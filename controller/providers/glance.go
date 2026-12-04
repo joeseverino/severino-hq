@@ -218,7 +218,7 @@ func (r *Registry) infrastructureGlance(ctx context.Context, targets []runtime.G
 
 func (r *Registry) hostGlance(ctx context.Context, key, ref string) (runtime.GlanceObservationMachine, error) {
 	output, err := timedStep("call", "host reading", func() ([]byte, error) {
-		return r.commands().SSH(ctx, ref, "python3 -", []byte(hostGlanceScript))
+		return r.Commands.SSH(ctx, ref, "python3 -", []byte(hostGlanceScript))
 	})
 	if err != nil {
 		return runtime.GlanceObservationMachine{}, err

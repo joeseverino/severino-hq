@@ -189,14 +189,14 @@ func (r *Registry) HandOffGrants(ctx context.Context) {
 	if r.Env.Grants == "" {
 		return
 	}
-	log := r.commands().logger()
+	log := r.Commands.logger()
 	c, err := r.githubConnection("")
 	if err != nil {
 		log.Warn("grants are due, but this pass holds no GitHub App to mint them with",
 			slog.String("event", "controller.grant.skipped"), slog.Any("error", err))
 		return
 	}
-	fail := func(step string, err error) { r.commands().record(step, c.ref, runtime.ReportText(err.Error())) }
+	fail := func(step string, err error) { r.Commands.record(step, c.ref, runtime.ReportText(err.Error())) }
 	requests, err := readGrantRequests(r.Env.Grants)
 	if err != nil {
 		fail(grantStep("requests"), err)

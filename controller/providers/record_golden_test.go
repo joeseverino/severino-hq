@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -188,7 +189,7 @@ func filled(t reflect.Type, depth int) reflect.Value {
 // Every reader's record types are named here, and the golden file is each
 // of them filled as the controller writes it.
 func TestRecordsGoldenHoldsEveryReadersRecords(t *testing.T) {
-	readers := New(runtime.Environment{}, supplied(), &fakeHTTP{}).Coverage().Readers
+	readers := slices.Sorted(maps.Keys(New(runtime.Environment{}, supplied(), &fakeHTTP{}).readers))
 	named := []string{}
 	for kind := range recordTypes {
 		named = append(named, string(kind))

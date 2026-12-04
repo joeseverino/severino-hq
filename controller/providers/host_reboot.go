@@ -92,7 +92,7 @@ func (r *Registry) ownReboot() (runtime.HostRebootRecord, error) {
 
 // edgeReboot is what one edge's receiver says of its machine.
 func (r *Registry) edgeReboot(ctx context.Context, ref string) (runtime.HostEdgeRebootRecord, error) {
-	data, err := r.commands().SSH(ctx, ref, edge.OperationReboot, nil)
+	data, err := r.Commands.SSH(ctx, ref, edge.OperationReboot, nil)
 	if err != nil {
 		return runtime.HostEdgeRebootRecord{}, &ProviderError{Message: hostRebootUnanswered, Err: err}
 	}

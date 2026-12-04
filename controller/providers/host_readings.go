@@ -164,7 +164,7 @@ func (r *Registry) hostFirewall(context.Context) ([]any, error) {
 func (r *Registry) hostPerimeter(ctx context.Context) ([]any, error) {
 	found := []any{}
 	for _, ref := range r.Supplied.RoleRefs(caddyRole) {
-		output, err := r.commands().SSH(ctx, ref, "perimeter", nil)
+		output, err := r.Commands.SSH(ctx, ref, "perimeter", nil)
 		if err != nil {
 			return nil, err
 		}
