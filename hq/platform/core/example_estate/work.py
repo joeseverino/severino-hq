@@ -27,6 +27,7 @@ from hq.domains.control_plane.observations.host import (
     UNIT_KIND,
     HostRehearsalRecord,
 )
+from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.github import granting
@@ -50,6 +51,7 @@ from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import ADOPT
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
+from hq.platform.core.models import ReleaseSnapshot
 
 from . import doors, rehearsals
 from .names import (
@@ -755,24 +757,63 @@ def releases() -> None:
 
 
 def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
-    """What HQ read of itself once ``release``'s container had run ``SETTLE``, and
-    what its rehearsal measured."""
+    """What ``release``'s rehearsal measured, and what HQ read of itself once
+    its container had run ``SETTLE``, where it ran that long."""
 
     def production(measure: Measure, value: float, subject: str = "") -> Measurement:
         return Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION)
 
+    live = (
+        production(ANONYMOUS, release.memory_mb * 1_048_576),
+        production(PEAK, (release.memory_mb + 24) * 1_048_576),
+        production(CPU, 0.015 + at % 3 * 0.003),
+        production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
+        production(UNIT_RUN, 3, DRIFT_UNIT),
+    )
     return KeptRelease(
         went_live_at=timezone.now() - rehearsals.ended(release),
         subject=release.subject,
         failed=release.failed,
         measurements=(
             *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
-            production(ANONYMOUS, release.memory_mb * 1_048_576),
-            production(PEAK, (release.memory_mb + 24) * 1_048_576),
-            production(CPU, 0.015 + at % 3 * 0.003),
-            production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
-            production(UNIT_RUN, 3, DRIFT_UNIT),
+            *(live if release.read_live else ()),
         ),
+    )
+
+
+def deploying_next() -> None:
+    """HQ's next release (``rehearsals.APPROVED``) deploying a minute after the
+    running one went live, which kept its rehearsal's figures as a sweep takes
+    them from the readings, its container not yet up ``SETTLE``."""
+
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+    (hq,) = (record for record in held.records if record["repository"] == "example/hq")
+    running, *before = hq["deployments"]
+    live = {**running, "created_at": iso(timedelta(minutes=7)), "ended_at": iso(timedelta(minutes=1))}
+    runtimes = ProviderInventory.objects.get(kind=RUNTIME_KIND)
+    runtimes.records = [
+        {**record, "started_at": iso(timedelta(minutes=2)), "usage_read_at": iso()}
+        if record["container"] == "hq"
+        else record
+        for record in runtimes.records
+    ]
+    runtimes.save(update_fields=["records"])
+    others = [other for other in held.records if other is not hq]
+    store(REPOSITORY_KIND, *others, {**hq, "deployments": [live, *before]}, observed_at=held.observed_at)
+    ReleaseSnapshot.objects.filter(commit=rehearsals.RUNNING.sha).delete()
+    releases()
+    # Its deploy under way: no outcome reported, so no end.
+    deploying = {
+        **{key: value for key, value in _deployment(rehearsals.APPROVED).items() if key not in {"outcome", "ended_at"}},
+        "state": "in_progress",
+        "check_failed": False,
+        "created_at": iso(timedelta(minutes=8)),
+    }
+    store(
+        REPOSITORY_KIND,
+        *others,
+        {**hq, "waiting": [], "deployments": [deploying, live, *before]},
+        observed_at=held.observed_at,
     )
 
 

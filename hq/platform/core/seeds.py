@@ -378,6 +378,10 @@ def _rehearsal_refused(owner) -> None:
     example_estate.work.rehearsal_refused()
 
 
+def _deploying_next(owner) -> None:
+    example_estate.work.deploying_next()
+
+
 def _updates(owner, on: str = "") -> None:
     """The example estate with an update of each app in a state of its own
     (``example_estate.work.update_states``), applied by a playbook written
@@ -522,6 +526,8 @@ SEEDS: dict[str, Seed] = {
     },
     # HQ's newest deploy refused by its rehearsal on production's copy.
     "deploy-rehearsal-failed": _on_estate(_rehearsal_refused),
+    # HQ's next release deploying a minute after the running one went live.
+    "deploy-next": _on_estate(_deploying_next),
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),

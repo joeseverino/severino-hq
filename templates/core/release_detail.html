@@ -11,7 +11,7 @@ of its deployment.
 {% block page %}
 {% card element="div" %}{% facts layout="band" label="Release" %}
   {% fact "Outcome" %}{% status outcome %}{% endfact %}
-  {% fact "Deployed" %}{{ release.ended_at|default:release.created_at|when }}{% endfact %}
+  {% if release.live_from %}{% fact "Deployed" %}{{ release.live_from|when }}{% endfact %}{% endif %}
   {% if release.verdict.said %}{% fact "Since the release before" %}{% status verdict %}{% detail %}{% if release.verdict.compared_with %}<small><a href="{{ release.previous.url }}"><code>{{ release.verdict.compared_with|slice:":7" }}</code></a></small>{% endif %}{% endfact %}{% endif %}
 {% endfacts %}{% endcard %}
 {% include "partials/_problems.html" %}

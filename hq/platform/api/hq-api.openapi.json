@@ -2394,6 +2394,8 @@
               "image",
               "readings_kept",
               "replaced",
+              "live_from",
+              "live_until",
               "retry",
               "verdict",
               "verdict.said",
@@ -2441,6 +2443,8 @@
               "image",
               "readings_kept",
               "replaced",
+              "live_from",
+              "live_until",
               "retry",
               "verdict",
               "verdict.said",
@@ -2475,8 +2479,6 @@
               "previous.commit",
               "previous.short",
               "previous.url",
-              "live_from",
-              "live_until",
               "history",
               "history.commit",
               "history.short",
@@ -28082,6 +28084,30 @@
             "description": "The digest-pinned image it deployed.",
             "type": "string"
           },
+          "live_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it went live; null where it never did.",
+            "format": "date-time"
+          },
+          "live_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the next release went live; null while it runs or never went live.",
+            "format": "date-time"
+          },
           "outcome": {
             "description": "The outcome its deploy reported, as deploy/outcomes.json names it; empty for none.",
             "type": "string"
@@ -28150,6 +28176,8 @@
           "image",
           "readings_kept",
           "replaced",
+          "live_from",
+          "live_until",
           "retry",
           "verdict"
         ],
@@ -28209,6 +28237,12 @@
           },
           "image": {
             "$ref": "#/components/schemas/ReleaseItem/properties/image"
+          },
+          "live_from": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/live_from"
+          },
+          "live_until": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/live_until"
           },
           "outcome": {
             "$ref": "#/components/schemas/ReleaseItem/properties/outcome"
@@ -28393,28 +28427,10 @@
             "$ref": "#/components/schemas/ReleaseItem/properties/image"
           },
           "live_from": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When it went live; null where it never did.",
-            "format": "date-time"
+            "$ref": "#/components/schemas/ReleaseItem/properties/live_from"
           },
           "live_until": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the next release went live; null while it runs or never went live.",
-            "format": "date-time"
+            "$ref": "#/components/schemas/ReleaseItem/properties/live_until"
           },
           "outcome": {
             "$ref": "#/components/schemas/ReleaseItem/properties/outcome"
@@ -28500,6 +28516,8 @@
           "image",
           "readings_kept",
           "replaced",
+          "live_from",
+          "live_until",
           "retry",
           "verdict",
           "figures",
@@ -28509,8 +28527,6 @@
           "pages_unread",
           "verified",
           "previous",
-          "live_from",
-          "live_until",
           "history"
         ],
         "type": "object"
@@ -28565,10 +28581,10 @@
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/image"
           },
           "live_from": {
-            "$ref": "#/components/schemas/ReleaseRecord/properties/live_from"
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/live_from"
           },
           "live_until": {
-            "$ref": "#/components/schemas/ReleaseRecord/properties/live_until"
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/live_until"
           },
           "outcome": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/outcome"

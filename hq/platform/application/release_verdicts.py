@@ -156,9 +156,9 @@ def verdict(
 
 
 def _moves(taken: KeptRelease, before: KeptRelease) -> tuple[tuple[str, Moved], ...]:
+    pages = tuple((PAGE, change) for change in page_moves(taken, before))
+    if not (taken.read_live and before.read_live):
+        return pages
     failing = [Moved(unit, f"{unit} failing", True) for unit in taken.failed if unit not in before.failed]
     recovered = [Moved(unit, f"{unit} no longer failing", False) for unit in before.failed if unit not in taken.failed]
-    return (
-        *((PAGE, change) for change in page_moves(taken, before)),
-        *((UNIT, change) for change in (*failing, *recovered)),
-    )
+    return (*pages, *((UNIT, change) for change in (*failing, *recovered)))
