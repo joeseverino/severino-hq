@@ -36,7 +36,8 @@ lazy from .app_update_open import OPEN, open_standing
 lazy from .asks import IDLE, Standing
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
-lazy from .findings.model import Fact
+lazy from .deploy_flow import deploy_from
+lazy from .findings.model import Fact, opens
 lazy from .findings.steps import Does
 lazy from .labels import dotted, lower_first
 lazy from .pages import PageAction, command_reach
@@ -44,6 +45,7 @@ lazy from .sequences import Lines, Sequence
 
 if TYPE_CHECKING:
     from .dependency_updates import Branch
+    from .workflow_contracts import ActionLink
 
 # What an update's new pins bring of their own, as every page labels it.
 BRINGS = "New vulnerabilities"
@@ -431,6 +433,9 @@ class UpdateState:
     plan: Plan | None = None
     # The update's identity, which every operation of it carries (``update_id``); "" where HQ moves none.
     identity: str = ""
+    # Where its step is taken while it offers no press: the plan of a move
+    # a person makes, the deploy of an image its repository deploys.
+    step: ActionLink | None = None
 
     @property
     def yours(self) -> UpdateAction | None:
@@ -447,9 +452,18 @@ class UpdateState:
 
     def control(self, back: str) -> PageAction | None:
         """The control a page draws for its press while it is the person's,
-        unusable with its reason while something holds it back."""
+        unusable with its reason while something holds it back; else the
+        page its step is taken on (``step``)."""
 
-        return press.control(back, refused=self.approval.held) if (press := self.yours) else None
+        if press := self.yours:
+            return press.control(back, refused=self.approval.held)
+        return PageAction.of(self.step) if self.step else None
+
+    @property
+    def unoffered(self) -> str:
+        """Why it offers no step: what holds it back, else its words."""
+
+        return self.approval.held or self.words
 
     @property
     def working(self) -> Standing | None:
@@ -510,7 +524,7 @@ def update_state(item: Container) -> UpdateState:
         deploy = Approval(
             ended(f"Deploy {branch} from {built.repository.name}"), clears="Deploy it through its release"
         )
-        return UpdateState(UpdateKind.DEPLOYS, "", words, approval=deploy)
+        return UpdateState(UpdateKind.DEPLOYS, "", words, approval=deploy, step=deploy_from(built.repository.name))
     managed = managed_by(item)
     if managed is None:
         plan = plan_to(item)
@@ -519,7 +533,7 @@ def update_state(item: Container) -> UpdateState:
             words = ended(f"HQ can't match it to the Compose files in {holder}")
             unmatched_by = Approval(why, clears="Match its Compose files")
             return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, approval=unmatched_by, plan=plan)
-        return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan)
+        return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan, step=_planned(item, plan))
     repository = repositories()[managed.repository]
     if (move := _behind(item, repository, managed.app)) is not None:
         head = str((repository.head or {}).get("sha") or "")
@@ -550,6 +564,13 @@ def update_state(item: Container) -> UpdateState:
     pull = opening or Standing(IDLE, dotted(UNOPENED, said), word="Not opened")
     asks = Approval(said=said)
     return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
+
+
+def _planned(item: Container, plan: Plan | None) -> ActionLink | None:
+    """The plan of the move a person makes, on its container's page, which
+    HQ draws only for a container it watches."""
+
+    return opens(plan.upgrade_said, f"{item.url}#upgrade") if plan is not None and item.running.watcher else None
 
 
 def _ahead(standing: ImageStanding) -> bool:

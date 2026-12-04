@@ -46,7 +46,7 @@ from .standard import HARDENING, STANDARD
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
 lazy from ..sequences import UNLESS_STALLED
 lazy from ..topology_estate import machine_nodes
-lazy from ..upgrades import HIGH, MAJOR, Plan
+lazy from ..upgrades import HIGH, Plan
 
 # The files a stack's override is read from, beside its compose file.
 OVERRIDES = (
@@ -227,9 +227,8 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         *_way(state),
     )
     if state.kind == UpdateKind.BY_HAND and plan is not None:
-        said = [*([MAJOR] if plan.change == MAJOR else []), *([f"fixes {len(plan.fixes)}"] if plan.fixes else [])]
-        label = f"Upgrade to {plan.target_tag}" + (f" ({', '.join(said)})" if said else "")
-        return {"primary": opens(label, page.url), "fixes": _by_hand(running, plan), "evidence": evidence}
+        primary = state.step or opens(plan.upgrade_said, page.url)
+        return {"primary": primary, "fixes": _by_hand(running, plan), "evidence": evidence}
     if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens its run.
         at = state.lines.step
@@ -239,7 +238,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         }
     if held := state.approval.held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return _said_once(Do(held, label=state.approval.clears), evidence)
+        return {"primary": state.step, **_said_once(Do(held, label=state.approval.clears), evidence)}
     if (offered := state.offered) is None:
         # No press of the person's moves it now: where its way stands is the one step.
         return _said_once(Do(_way_said(state), label=state.lines.claim if state.lines else ""), evidence)

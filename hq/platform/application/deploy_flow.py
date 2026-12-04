@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
@@ -35,6 +35,9 @@ from .sequences import UNLESS_STALLED, Example, Finds, Read, SequenceSpec, Step,
 from .ui import counted
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
+
+if TYPE_CHECKING:
+    from .workflow_contracts import ActionLink
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
@@ -330,3 +333,11 @@ def sequences() -> tuple[SequenceSpec, ...]:
     """The workflows HQ's infrastructure declares."""
 
     return (DEPLOYS,)
+
+
+def deploy_from(repository: str) -> ActionLink | None:
+    """Where the deploy from ``repository`` stands, as its finding leads
+    with it (``SequenceSpec.leads``); None where no deploy HQ reads is from it."""
+
+    found = (key for key, deploy in DEPLOYS.now().items() if deploy.repository and deploy.repository.name == repository)
+    return DEPLOYS.leads(key) if (key := next(found, None)) else None

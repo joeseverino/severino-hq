@@ -126,7 +126,7 @@ class ContainerListView(PageMixin, TemplateView):
             key=lambda standing: standing.read_at,
             default=None,
         )
-        # Each image to update offers the press its update stands on, as its
+        # Each image to update offers the step its update stands on, as its
         # finding does, else says how the work HQ holds on it stands.
         back = self.request.get_full_path()
         update_now, no_update = [], []
@@ -137,9 +137,11 @@ class ContainerListView(PageMixin, TemplateView):
             state = update_state(lead)
             group = {"standing": standing, "containers": running, "plan": state.plan}
             if has_update(lead, state):
-                update_now.append(
-                    {**group, "said": update_said(lead, state), "act": state.control(back), "working": state.working}
-                )
+                act, working = state.control(back), state.working
+                # With no step to offer and no work under way, why it offers none.
+                unoffered = "" if act or working else state.unoffered
+                said = update_said(lead, state)
+                update_now.append({**group, "said": said, "act": act, "working": working, "unoffered": unoffered})
             elif standing.state == VULNERABLE and needs_you(running):
                 no_update.append(group)
         # Each reason is a section of its own, so its heading says what it holds.

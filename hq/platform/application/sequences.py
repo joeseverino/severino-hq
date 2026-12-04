@@ -45,6 +45,8 @@ lazy from .work_runs import run_url
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import ManagedResource
 
+    from .workflow_contracts import ActionLink
+
 # What a step queues once the operation it asked ends, however it ended:
 # handed that operation and what it carries, the record of what it queued.
 type FollowOn = Callable[[Any, dict[str, Any]], dict[str, Any]]
@@ -596,7 +598,6 @@ class SequenceSpec[Subject]:
             return None
         at = lines.step
         since = at.standing.since
-        page = at.standing.url or entity_link("resource", key).url
         press = self.press(subject) if at.by == PERSON else ""
         return Finding(
             rule=finds.rule,
@@ -605,13 +606,23 @@ class SequenceSpec[Subject]:
             severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
             explanation=lines.explanation or ended(capfirst(finds.failed if lines.failed else finds.under_way)),
             evidence=lines.facts,
-            primary=opens(f"Open {lower_first(at.title)}", page),
+            primary=self.leads(key, lines.sequence),
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
             since=since,
             under_way=lines.under_way,
             says_its_work=True,
             notice=Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
         )
+
+    def leads(self, key: str, sequence: Sequence | None = None) -> ActionLink:
+        """The page that holds the step the subject ``key`` stands at, as its
+        finding leads with it; its record's page once it stands at none."""
+
+        sequence = sequence or self.read(key)
+        record = entity_link("resource", key).url
+        if (at := sequence.at) is None:
+            return opens(f"Open {lower_first(sequence.about)}", record)
+        return opens(f"Open {lower_first(at.title)}", at.standing.url or record)
 
     def _declared(self, step: Step) -> StepSpec[Subject]:
         return next(each for each in self.steps if each.title == step.title)

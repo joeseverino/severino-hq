@@ -123,6 +123,13 @@ class Plan:
         return f"{capfirst(self.change)} update" if self.change != UNKNOWN_CHANGE else "Update"
 
     @property
+    def upgrade_said(self) -> str:
+        """The move as the step that makes it says it: "Upgrade to 2.0.0 (major, fixes 1)"."""
+
+        said = [*([MAJOR] if self.change == MAJOR else []), *([f"fixes {len(self.fixes)}"] if self.fixes else [])]
+        return f"Upgrade to {self.target_tag}" + (f" ({', '.join(said)})" if said else "")
+
+    @property
     def risk_reason(self) -> str:
         """Why upgrading carries the risk it does, or "" when the risk is low.
 

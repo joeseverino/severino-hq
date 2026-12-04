@@ -192,7 +192,7 @@ NEED_COLUMNS = (
 def need_table(heading: str, groups: Sequence[Mapping[str, Any]]) -> DataTable:
     """Each image a reason holds, once however many containers run it: the
     change to make and its risk, what is known against it, and where it
-    runs, and the press its update stands on, else how the work HQ holds on
+    runs, and the step its update stands on, else how the work HQ holds on
     it stands. Its open line says what the change takes and what it fixes."""
 
     return DataTable(
@@ -222,6 +222,8 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     )
     if (working := group.get("working")) and (worked := Cell.standing(working)):
         runs = (*runs, worked)
+    if unoffered := group.get("unoffered"):
+        runs = (*runs, Cell(unoffered, muted=True))
     return (
         replace(image, below=(Below("", _need_lines(standing, plan, said)),)),
         Cell(plan.change_label, lines=(Cell(f"risk {plan.risk}", muted=True),))
