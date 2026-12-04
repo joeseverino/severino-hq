@@ -4,18 +4,16 @@ its family folded under a row of its own, each said once by its decision
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import timedelta
 from typing import Any
 
 from django.utils.text import slugify
 
 from hq.platform.application import action_items
 from hq.platform.application.action_links import read_now_link
-from hq.platform.application.asks import Ask, read_ask
+from hq.platform.application.asks import Ask, read_ask, said_in
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
-from hq.platform.application.moments import Span
 from hq.platform.application.pieces import Partial
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
@@ -154,7 +152,8 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
     said = [] if where.grouped else [Cell(item["source"])]
     if late := item.get("late"):
         said.append(Cell.reading(reading=late))
-    lines: tuple[Cell, ...] = (_under_way(under),) if (under := item.get("under_way")) else ()
+    under = item.get("under_way")
+    lines: tuple[Cell, ...] = _under_way(under, f"{item['claim']} {item.get('detail') or ''}") if under else ()
     if said:
         first, *rest = said
         lines = (
@@ -164,14 +163,18 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
     return replace(title, parts=tuple(line), lines=lines, below=_below(item))
 
 
-def _under_way(standing: Mapping[str, Any]) -> Cell:
+def _under_way(standing: Mapping[str, Any], said: str) -> tuple[Cell, ...]:
     """How the work HQ does on it now stands, as every follower of it says
     it (``asks.Standing``): its state's word in its tone, linked to its page,
-    then what it does and how long since it was asked."""
+    then what it does, each where the row's claim and detail (``said``) do
+    not already say it; no line where they say it all. Since when it stands
+    so is among the row's facts."""
 
-    since = Span(timedelta(seconds=standing["seconds"])) if standing["seconds"] else ""
-    rest = tuple(Cell(said, dot=True) for said in (standing["note"], since) if said)
-    return replace(Cell.toned(standing["label"], standing["tone"], standing["url"]), parts=rest)
+    note = standing["note"] if not said_in(standing["note"], said) else ""
+    if not (note or standing["url"]) and said_in(standing["label"], said):
+        return ()
+    word = Cell.toned(standing["label"], standing["tone"], standing["url"])
+    return (replace(word, parts=(Cell(note, dot=True),) if note else ()),)
 
 
 def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:
