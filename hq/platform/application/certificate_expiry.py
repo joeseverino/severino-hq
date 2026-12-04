@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
@@ -194,7 +196,7 @@ def _reads_as(certificate: HeldCertificate, days: int) -> tuple[str, str, str]:
 def _issued(_node, certificate: HeldCertificate) -> tuple[str, str]:
     issuer = certificate.issuer
     # An uploaded one has no issuer to name, so the word leads the title.
-    return (UPLOADED.capitalize(), "") if issuer == UPLOADED else ("", f"from {issuer or 'an unnamed issuer'}")
+    return (capfirst(UPLOADED), "") if issuer == UPLOADED else ("", f"from {issuer or 'an unnamed issuer'}")
 
 
 # What tells two certificates of one title apart, in the order tried: two for

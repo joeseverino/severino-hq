@@ -13,6 +13,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from django.utils.text import capfirst
 lazy from django import urls
 
 from hq.domains.control_plane.names import normalized_hostname
@@ -639,7 +640,7 @@ def _machine_health(hops, index: int) -> tuple[str, Tone] | None:
     """A machine's own state pill."""
 
     found = machines.machine(hops[index].name)
-    return (found.state.capitalize(), found.state.tone) if found else None
+    return (capfirst(found.state), found.state.tone) if found else None
 
 
 def _on_the_tailnet(hop) -> bool:
@@ -675,7 +676,7 @@ def _container_health(hops, index: int) -> tuple[str, Tone] | None:
     running = next((item for item in found.containers if item.name == container.name), None)
     if running is None:
         return None
-    return (running.state.capitalize(), running.state.tone)
+    return (capfirst(running.state), running.state.tone)
 
 
 # The step each reading covers, and how its health is read.

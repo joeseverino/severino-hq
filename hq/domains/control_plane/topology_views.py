@@ -67,7 +67,7 @@ _RECORD_LANES: dict[str, str] = {
 _LANES: dict[str, tuple[str, str, str]] = {
     **{
         kind: _LANE_NOUNS.get(kind)
-        or (NODE_KINDS[kind].plural.capitalize(), NODE_KINDS[kind].noun, NODE_KINDS[kind].plural)
+        or (capfirst(NODE_KINDS[kind].plural), NODE_KINDS[kind].noun, NODE_KINDS[kind].plural)
         for kind in NODE_KIND_ORDER
         if kind != Kind.RESOURCE
     },

@@ -11,6 +11,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
+from django.utils.text import capfirst
 
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
@@ -321,7 +322,7 @@ class StepsTests(SimpleTestCase):
             ("machine", "example-box"),
             ("container", "example-web"),
         )
-        route = Route("internal DNS", tuple(Hop(kind, kind.capitalize(), name) for kind, name in steps))
+        route = Route("internal DNS", tuple(Hop(kind, capfirst(kind), name) for kind, name in steps))
         with mock.patch("hq.platform.application.machines.machine", return_value=None):
             rows = part_rows(SimpleNamespace(claims=()), route)
 
@@ -340,9 +341,7 @@ class ObservedHealthTests(SimpleTestCase):
         from ..service_context import part_rows
 
         # A network hop carries its address as its detail too, as paths builds it.
-        hops = tuple(
-            Hop(kind, kind.capitalize(), name, detail=name if kind == "network" else "") for kind, name in steps
-        )
+        hops = tuple(Hop(kind, capfirst(kind), name, detail=name if kind == "network" else "") for kind, name in steps)
         with mock.patch("hq.platform.application.machines.machine", return_value=machine):
             rows = part_rows(SimpleNamespace(claims=()), Route("internal DNS", hops))
         return next(row.observed_health for row in rows if row.hop.step == step)

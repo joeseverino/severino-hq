@@ -243,7 +243,7 @@ def kind_label(kind: str) -> str:
     """What a kind is called in a sentence. Never the identifier itself."""
 
     if kind in NODE_KINDS:
-        return NODE_KINDS[kind].noun.capitalize()
+        return capfirst(NODE_KINDS[kind].noun)
     # A reading only HQ's own work takes is called what that work is.
     if kind not in PROVIDERS and kind not in OBSERVATIONS and (reader := reader_of(kind)):
         return job_names()[reader]

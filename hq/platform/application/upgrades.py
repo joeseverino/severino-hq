@@ -120,7 +120,7 @@ class Plan:
     def change_label(self) -> str:
         """The size of the move, as a page says it: "Patch update"."""
 
-        return f"{self.change.capitalize()} update" if self.change != UNKNOWN_CHANGE else "Update"
+        return f"{capfirst(self.change)} update" if self.change != UNKNOWN_CHANGE else "Update"
 
     @property
     def risk_reason(self) -> str:

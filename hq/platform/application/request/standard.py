@@ -318,7 +318,7 @@ def _agent_device(facts: RequestFacts) -> Reading:
     identity = facts.identity
     standing, detail = _AGENT_DEVICE[identity.device_standing]
     evidence = dotted(
-        identity.device_standing.capitalize(),
+        capfirst(identity.device_standing),
         f"device owner {identity.tailnet_user}" if identity.tailnet_user else "",
         approved_words(identity.approved_by),
     )

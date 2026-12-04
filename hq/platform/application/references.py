@@ -419,7 +419,7 @@ def _found(references: Iterable[Reference], *, principal: Principal) -> dict[Ref
                     label=target.name_of(row),
                     url=entity_links.page_of(row),
                     kind=kind,
-                    kind_label=target.noun.capitalize(),
+                    kind_label=capfirst(target.noun),
                     identity=identity,
                 )
             )
@@ -448,7 +448,7 @@ def _keys(target: Target, identities: Iterable[str]) -> list[Any]:
 
 def _noun(kind: str) -> str:
     target = targets().get(kind)
-    return target.noun.capitalize() if target is not None else kind_label(kind)
+    return capfirst(target.noun) if target is not None else kind_label(kind)
 
 
 def resolve_many(stored: Sequence[tuple[str, str]], *, principal: Principal) -> list[EntityLink | None]:
@@ -637,7 +637,7 @@ def _record_groups(field: ReferenceField, principal: Principal) -> list[_Group]:
     rows = _rows([(target.model, target.columns, Q()) for target in picked])
     return [
         (
-            target.plural.capitalize(),
+            capfirst(target.plural),
             _by_name(
                 (str(Reference(target.kind, str(getattr(row, target.declared.key)))), target.name_of(row))
                 for row in found
@@ -709,7 +709,7 @@ def referenced_by(kind: str, identity: str, *, principal: Principal) -> tuple[Me
                         label=known[field.model].name_of(row) if field.model in known else str(row),
                         url=entity_links.page_of(row),
                         kind=field.model._meta.label_lower,
-                        kind_label=str(field.model._meta.verbose_name).capitalize(),
+                        kind_label=capfirst(field.model._meta.verbose_name),
                     ),
                     str(getattr(row, field.note) or "") if field.note else "",
                 )

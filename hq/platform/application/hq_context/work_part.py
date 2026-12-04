@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils import timezone
+from django.utils.text import capfirst
 lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND, SystemdName
@@ -302,7 +303,7 @@ def _result(unit: Any) -> tuple[str, Tone]:
         return JobRow.State.RUNNING.label, Tone.GOOD
     if unit.active == "active" and unit.sub in ("listening", "mounted"):
         # A socket or a mount doing its work, in systemd's word for it.
-        return unit.sub.capitalize(), Tone.GOOD
+        return capfirst(unit.sub), Tone.GOOD
     if unit.condition == "no":
         return "Skipped", Tone.NEUTRAL
     if unit.result == "success":
