@@ -584,8 +584,9 @@ class DataTable:
     # controls take their own width at its end rather than one shared down
     # the table, so a fold that opens moves no other row.
     controls_per_row: bool = False
-    # Each column of states whose every row says the same, by its heading,
-    # with that one value: said once above the rows, its column gone. Found
+    # Each column of states whose every row says the same, by its heading and
+    # how many rows say it, with that one value: said once above the rows, its
+    # column gone. Found
     # by the table itself (``_share``), and kept by a copy (``replace``).
     shared: tuple[tuple[str, Cell], ...] = ()
 
@@ -647,7 +648,8 @@ class DataTable:
                 return row
             return replace(row, cells=tuple(cell for at, cell in enumerate(row.cells) if at not in alike))
 
-        found = tuple((self.columns[at].label, cell) for at, cell in alike.items())
+        # Said of every row, so it never reads as a state of the table.
+        found = tuple((f"{self.columns[at].label} of all {len(things)}", cell) for at, cell in alike.items())
         object.__setattr__(self, "shared", (*self.shared, *found))
         object.__setattr__(self, "columns", tuple(c for at, c in enumerate(self.columns) if at not in alike))
         object.__setattr__(self, "rows", tuple(map(kept, self.rows)))
