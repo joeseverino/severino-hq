@@ -277,6 +277,10 @@ class Scratch:
         return parse.cookie(self._read("dev:session"))
 
     def queries(self, pages: list[str]) -> dict[str, dict[str, int] | None]:
+        """Each page's queries, counted once the server stops, so its background passes (the keeper, the
+        sweeps) write nothing while the walk counts: the last of a side's measurements."""
+
+        self.stop()
         return page_queries(self._read("manage:scratch", "--", "page_costs", *pages))
 
     def memory(self) -> int:

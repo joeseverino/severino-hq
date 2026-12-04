@@ -81,6 +81,8 @@ class Plan:
     alone: str = ""
     # The set a base's server composes, as the environment names it: the one its commit can load.
     base_set: dict[str, str] = field(default_factory=dict)
+    # The extension commits each side composes, by side, said with its numbers.
+    loaded: dict[str, str] = field(default_factory=dict)
 
     @property
     def target(self) -> str:
@@ -183,19 +185,20 @@ def served(
     return list(dict.fromkeys(chosen))
 
 
-def set_up(base: str | None = None) -> tuple[str, dict[str, str]]:
+def set_up(base: str | None = None) -> tuple[str, dict[str, str], str]:
     """Django set up with the pages the servers measured will compose, why the host is measured
-    alone, as ``alone_because``, and the set the ``base`` commit's server composes. A base that can
-    load no extension this tree composes has the host measured alone on both sides, so the
-    extensions' cost is never counted as the change's."""
+    alone, as ``alone_because``, and the set the ``base`` commit's server composes, with the commits
+    it composes. A base that can load no extension this tree composes has the host measured alone on
+    both sides, so the extensions' cost is never counted as the change's."""
 
     alone = alone_because()
     base_set: dict[str, str] = {}
+    base_at = ""
     if base and not alone and os.environ.get("SEVERINO_HQ_PLUGINS"):
         picked = extension_set.at_commit(base)
         print(f"Base {base[:12]}: {picked.said}", flush=True)
         if picked.plugins:
-            base_set = picked.named
+            base_set, base_at = picked.named, "; ".join(picked.commits)
         else:
             alone = picked.said
     if alone:
@@ -203,7 +206,7 @@ def set_up(base: str | None = None) -> tuple[str, dict[str, str]]:
         os.environ["SEVERINO_HQ_PLUGINS"] = ""
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "hq.config.settings")
     django.setup()
-    return alone, base_set
+    return alone, base_set, base_at
 
 
 def _unsaid(_said: str) -> None:
@@ -242,8 +245,10 @@ def refuse_early() -> None:
 def plan(base: str | None = None) -> Plan:
     """The pages asked, the phone's and the wide desktop's viewports, and the task's flags."""
 
-    alone, base_set = set_up(base)
+    alone, base_set, base_at = set_up(base)
     asked = usage()
+    extensions = [spec for spec in os.environ.get("SEVERINO_HQ_PLUGINS", "").split(",") if spec]
+    here_at = "; ".join(extension_set.for_tree(ROOT).commits) if extensions else ""
     seed = seed_of(asked.text("seed"))
     # The pages the set's navigation reaches, and those asked, under the settings it is shown with.
     with override_settings(**seeds.get(seed).settings):
@@ -259,9 +264,10 @@ def plan(base: str | None = None) -> Plan:
         requests=int(asked.text("requests")),
         image=asked.switch("image"),
         seed=seed,
-        extensions=[spec for spec in os.environ.get("SEVERINO_HQ_PLUGINS", "").split(",") if spec],
+        extensions=extensions,
         alone=alone,
         base_set=base_set,
+        loaded={"here": here_at, "base": base_at if base_set else ""},
     )
 
 
@@ -457,6 +463,7 @@ def serve(
     if side not in kept.doc:
         kept.doc[side] = runs.side(commit, asked.key())
         kept.doc[side]["pages"] = [{"page": page, "server": {}, "browser": {}} for page in asked.pages]
+        kept.doc[side]["extensions_at"] = asked.loaded.get(side, "")
     recorder = Recorder(kept.doc[side], kept.save)
     kept.save()
     log = OUT / f"{kept.name}.{side}.log"
@@ -544,7 +551,10 @@ def verdict(here: runs.Report) -> str:
 
 
 def closing(kept: runs.Run, here: runs.Report, base: runs.Report | None) -> str:
-    said = f"perf {here['commit']}" + (f" beside {base['commit']}" if base else "")
+    def loaded(report: runs.Report) -> str:
+        return f" with {report['extensions_at']}" if report.get("extensions_at") else ""
+
+    said = f"perf {here['commit']}{loaded(here)}" + (f" beside {base['commit']}{loaded(base)}" if base else "")
     said += f" ({here['target']}, {kept.doc['plan']['seed']})"
     if kept.doc.get("alone"):
         said += f", the host measured alone{' on both sides' if base else ''} because {kept.doc['alone'].rstrip('.')}"

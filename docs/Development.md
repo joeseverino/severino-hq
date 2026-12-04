@@ -1561,7 +1561,10 @@ A page's queries are `page q`, the first of each SQL statement it sends, and
 `row q`, every repeat of one (N+1), which grows with the rows it draws. Its
 HTML is `page KB`, outside its records' rows, and `B/row`, their bytes per
 record. Each ref is measured on its own seed, so a page that drew more rows at
-the same cost moves only `rows`, `row q` and its total HTML.
+the same cost moves only `rows`, `row q` and its total HTML. A scratch
+server's queries are counted last, once it stops, so its background passes
+(the keeper, the sweeps) add none. The closing line names the extension commit
+each side composed.
 
 A first load's bytes are also shown by type (document, stylesheet, script,
 font, image). A load whose stylesheets and scripts all came uncompressed, as a
