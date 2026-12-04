@@ -73,7 +73,7 @@ from .names import (
     stamp,
 )
 from .open_work import open_work
-from .sweep import store
+from .sweep import amend, store
 from .testing import as_production
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
@@ -502,10 +502,7 @@ def readings_aged():
     ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
     certificate_late = cadence(CERTIFICATE_KIND).stale_after + timedelta(hours=3)
     ManagedResource.objects.filter(kind=CERTIFICATE_KIND).update(last_observed_at=timezone.now() - certificate_late)
-    images = ProviderInventory.objects.get(kind=IMAGE_KIND)
-    aged = stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))
-    images.records = [{**record, "read_at": aged} for record in images.records]
-    images.save(update_fields=["records"])
+    amend(IMAGE_KIND, change={"read_at": stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))})
     store(
         ALLOWANCE_KIND,
         reachable=False,
@@ -786,20 +783,13 @@ def deploying_next() -> None:
     running one went live, which kept its rehearsal's figures as a sweep takes
     them from the readings, its container not yet up ``SETTLE``."""
 
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
-    (hq,) = (record for record in held.records if record["repository"] == "example/hq")
-    running, *before = hq["deployments"]
-    live = {**running, "created_at": iso(timedelta(minutes=7)), "ended_at": iso(timedelta(minutes=1))}
-    runtimes = ProviderInventory.objects.get(kind=RUNTIME_KIND)
-    runtimes.records = [
-        {**record, "started_at": iso(timedelta(minutes=2)), "usage_read_at": iso()}
-        if record["container"] == "hq"
-        else record
-        for record in runtimes.records
-    ]
-    runtimes.save(update_fields=["records"])
-    others = [other for other in held.records if other is not hq]
-    store(REPOSITORY_KIND, *others, {**hq, "deployments": [live, *before]}, observed_at=held.observed_at)
+    def went_live(record):
+        running, *before = record["deployments"]
+        live = {**running, "created_at": iso(timedelta(minutes=7)), "ended_at": iso(timedelta(minutes=1))}
+        return {**record, "deployments": [live, *before]}
+
+    amend(RUNTIME_KIND, change={"started_at": iso(timedelta(minutes=2)), "usage_read_at": iso()}, container="hq")
+    amend(REPOSITORY_KIND, change=went_live, repository="example/hq")
     ReleaseSnapshot.objects.filter(commit=rehearsals.RUNNING.sha).delete()
     releases()
     # Its deploy under way: no outcome reported, so no end.
@@ -809,11 +799,10 @@ def deploying_next() -> None:
         "check_failed": False,
         "created_at": iso(timedelta(minutes=8)),
     }
-    store(
+    amend(
         REPOSITORY_KIND,
-        *others,
-        {**hq, "waiting": [], "deployments": [deploying, live, *before]},
-        observed_at=held.observed_at,
+        change=lambda record: {**record, "waiting": [], "deployments": [deploying, *record["deployments"]]},
+        repository="example/hq",
     )
 
 
@@ -933,9 +922,8 @@ def unlisted() -> None:
 
     image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == UPDATED_APP))
     pinned = f"{image.name}@{digest(image.name, NEWER[UPDATED_APP])}"
-    held = {kind: ProviderInventory.objects.get(kind=kind).records for kind in (DIGEST_KIND, VULNERABILITY_KIND)}
-    store(DIGEST_KIND, *({**each, "packages": []} if each["digest"] == pinned else each for each in held[DIGEST_KIND]))
-    store(VULNERABILITY_KIND, *(each for each in held[VULNERABILITY_KIND] if each["digest"] != pinned))
+    amend(DIGEST_KIND, change={"packages": []}, digest=pinned)
+    amend(VULNERABILITY_KIND, change=lambda _each: None, digest=pinned)
 
 
 def deploying(state: str) -> None:
@@ -944,19 +932,13 @@ def deploying(state: str) -> None:
     (``github_delivery.go``), or, given "", every admission live."""
 
     run = "https://github.com/example/hq/actions/runs/4101"
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
-    store(
-        REPOSITORY_KIND,
-        *({**record, "waiting": [], **_composed(record, state)} for record in held.records),
-        observed_at=held.observed_at,
-    )
+    held = amend(REPOSITORY_KIND, change=lambda record: {**record, "waiting": [], **_composed(record, state)})
     if state == "failed":
         # HQ's main fails on the composing run, as GitHub reads the run on its head.
-        (hq,) = (record for record in held.records if record["repository"] == "example/hq")
-        runs = ProviderInventory.objects.get(kind=WORKFLOW_RUN_KIND)
+        (hq,) = (record for record in held if record["repository"] == "example/hq")
         failed = {"name": "Compose", "url": run, "status": "completed", "conclusion": "failure", "branch": "main"}
         named = {"connection_ref": hq["connection_ref"], "repository": hq["repository"], "sha": hq["head"]["sha"]}
-        store(WORKFLOW_RUN_KIND, *runs.records, {**named, **failed}, observed_at=runs.observed_at)
+        amend(WORKFLOW_RUN_KIND, {**named, **failed})
     if not state:
         return
     stage = {"running": "Compose run 4101 is running", "failed": "Compose run 4101 failed"}[state]
@@ -998,17 +980,11 @@ def rehearsal_refused() -> None:
     release its rehearsal refused (``rehearsals.REFUSED``)."""
 
     deploying("")
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
     refused = _deployment(rehearsals.REFUSED)
-    store(
+    amend(
         REPOSITORY_KIND,
-        *(
-            {**record, "deployments": [refused, *record["deployments"]]}
-            if record["repository"] == "example/hq"
-            else record
-            for record in held.records
-        ),
-        observed_at=held.observed_at,
+        change=lambda record: {**record, "deployments": [refused, *record["deployments"]]},
+        repository="example/hq",
     )
     rehearsals.refused()
 
@@ -1017,11 +993,7 @@ def update_states(newer: dict[str, str]) -> None:
     """The apps repository as Renovate and its merges leave it beside the
     open update, the newer releases ``newer`` names out."""
 
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
-    store(
-        REPOSITORY_KIND,
-        *(_states(record, newer) if record["repository"] == f"example/{APPS}" else record for record in held),
-    )
+    amend(REPOSITORY_KIND, change=lambda record: _states(record, newer), repository=f"example/{APPS}")
     # The morning's run left one app's branch held until its release is old enough.
     held_back = {
         "repository": f"example/{APPS}",
@@ -1030,16 +1002,9 @@ def update_states(newer: dict[str, str]) -> None:
         "pull_request": None,
         "files": [f"compose/{HELD_APP}/compose.yaml"],
     }
-    run = ProviderInventory.objects.get(kind=DEPENDENCY_RUN_KIND)
-    store(
-        DEPENDENCY_RUN_KIND, *({**each, "branches": [held_back]} for each in run.records), observed_at=run.observed_at
-    )
+    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back]})
     named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
-    store(
-        PULL_REQUEST_KIND,
-        *ProviderInventory.objects.get(kind=PULL_REQUEST_KIND).records,
-        named | resolver_update(newer),
-    )
+    amend(PULL_REQUEST_KIND, named | resolver_update(newer))
 
 
 def resolver_update(newer: dict[str, str]) -> dict:

@@ -1,9 +1,31 @@
 """The estate's controller's sweeps, each reported as the machine it runs on."""
 
+from collections.abc import Callable, Mapping
 from functools import partial
+from typing import Any
 
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import inventory_testing
 
 from .names import CONTROLLER
 
 store = partial(inventory_testing.store, controller_id=CONTROLLER)
+
+Change = Mapping[str, Any] | Callable[[dict], dict | None]
+
+
+def amend(kind: str, /, *added: dict, change: Change | None = None, **match: Any) -> list[dict]:
+    """The reading of ``kind`` the estate holds, as a later sweep read it:
+    each record whose fields hold ``match`` changed by ``change`` (its fields
+    laid over the record, or what the function makes of it, None leaving it
+    out), then ``added``; returned as stored, read when it was."""
+
+    def changed(record: dict) -> dict | None:
+        if change is None or any(record.get(field) != value for field, value in match.items()):
+            return record
+        return {**record, **change} if isinstance(change, Mapping) else change(record)
+
+    held = ProviderInventory.objects.get(kind=kind)
+    held.records = [*(each for each in map(changed, held.records) if each is not None), *added]
+    held.save(update_fields=["records"])
+    return held.records

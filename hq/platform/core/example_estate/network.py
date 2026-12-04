@@ -6,7 +6,6 @@ from datetime import timedelta
 
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import record_spec
 
 from .docker import BY_TAG
@@ -39,7 +38,7 @@ from .names import (
     tailnet_v4,
     tailnet_v6,
 )
-from .sweep import store
+from .sweep import amend, store
 
 # The tailnet: the owner reaches the server on 443, and nothing else is granted.
 POLICY = {
@@ -415,21 +414,10 @@ def short_named():
     AdGuard rewrite also answers and the LAN looks up: the machine's page
     shows the device and never that name's lookups or rewrite."""
 
-    devices = ProviderInventory.objects.get(kind="tailscale.device")
-    for device in devices.records:
-        if device["name"] == MACHINE:
-            device.update(name=SHORT_NAME, dns_name=magic_dns(SHORT_NAME))
-    devices.save(update_fields=["records"])
-    for kind, record in (
-        ("adguard.rewrite", {"domain": SHORT_NAME, "answer": LAN, "connection_ref": ADGUARD}),
-        (
-            "adguard.query_summary",
-            {"connection_ref": ADGUARD, "domain": SHORT_NAME, "queries": 42, "last_seen": iso(timedelta(minutes=2))},
-        ),
-    ):
-        held = ProviderInventory.objects.get(kind=kind)
-        held.records = [*held.records, record]
-        held.save(update_fields=["records"])
+    amend("tailscale.device", change={"name": SHORT_NAME, "dns_name": magic_dns(SHORT_NAME)}, name=MACHINE)
+    amend("adguard.rewrite", {"domain": SHORT_NAME, "answer": LAN, "connection_ref": ADGUARD})
+    looked_up = {"connection_ref": ADGUARD, "domain": SHORT_NAME, "queries": 42, "last_seen": iso(timedelta(minutes=2))}
+    amend("adguard.query_summary", looked_up)
 
 
 # The proxy's admin port, which the grant opens beside 443 and the proxy binds
@@ -454,36 +442,19 @@ def loopback_granted():
         "tests": [{**test, "accept": [*test["accept"], opened]} for test in POLICY["tests"]],
     }
 
-    def edit(kind, change):
-        held = ProviderInventory.objects.get(kind=kind)
-        held.records = [change(dict(record)) for record in held.records]
-        held.save(update_fields=["records"])
-
-    def granted(record):
-        return {
-            **record,
-            "grants": policy["grants"],
-            "tests": policy["tests"],
-            "document": json.dumps(policy, indent=2),
-        }
-
-    def answered(record):
-        if record["name"] != MACHINE:
-            return record
-        rule = {"who": [OWNER], "to": [opened], "line": 2}
-        return {**record, "reach": [*record["reach"], {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}]}
+    granted = {"grants": policy["grants"], "tests": policy["tests"], "document": json.dumps(policy, indent=2)}
+    rule = {"who": [OWNER], "to": [opened], "line": 2}
+    reached = {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}
 
     def bound(record):
-        if record.get("container") != BY_TAG:
-            return record
         return {**record, "port_bindings": [{**item, "host_ip": "127.0.0.1"} for item in record["port_bindings"]]}
 
-    edit("tailscale.policy", granted)
+    amend("tailscale.policy", change=granted)
     ManagedResource.objects.create(
         key=POLICY_KEY, kind="tailscale.policy", spec={"document": json.dumps(policy, indent=2)}
     )
-    edit("tailscale.device", answered)
-    edit(RUNTIME_KIND, bound)
+    amend("tailscale.device", change=lambda record: {**record, "reach": [*record["reach"], reached]}, name=MACHINE)
+    amend(RUNTIME_KIND, change=bound, container=BY_TAG)
     # Its admin read the way a proxy bound to loopback is, from the machine itself.
     ProviderConnection.objects.filter(connection_ref=PROXY_REF).update(endpoint=f"http://127.0.0.1:{ADMIN_PORT}")
 

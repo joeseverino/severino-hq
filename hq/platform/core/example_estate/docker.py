@@ -14,7 +14,6 @@ from hq.domains.control_plane.observations.public_registry import (
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
 )
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.containers.findings import UNPINNED, UPDATE as IMAGE_UPDATE
 from hq.platform.application.docker_estate import release_pins
 from hq.platform.application.images import ImageRef
@@ -35,7 +34,7 @@ from .names import (
     iso,
     stamp,
 )
-from .sweep import store
+from .sweep import amend, store
 from .work import UPDATED_APP
 
 UP_FOR = timedelta(days=12)
@@ -187,15 +186,11 @@ def _pulled(name, image):
 
 
 def recreated(name, image):
-    """``name``'s container recreated on ``image``, as Portainer lists it and the image it pulled next."""
+    """``name``'s declared container recreated on ``image``, as Portainer lists it and the image it pulled."""
 
-    def runs(record):
-        return name in (record.get("name"), *(each["container"] for each in record.get("containers") or ()))
-
-    moved = {CONTAINER_KIND: {"image": started_by(name, image)}, portainer.IMAGE_KIND: _pulled(name, image)}
-    for kind, fields in moved.items():
-        held = ProviderInventory.objects.get(kind=kind).records
-        store(kind, *({**each, **fields} if runs(each) else each for each in held))
+    (port,) = (port for each, port, _image in CONTAINERS if each == name)
+    amend(CONTAINER_KIND, change=_running(name, port, image), name=name)
+    amend(portainer.IMAGE_KIND, change=_pulled(name, image), id=digest("image-id", name))
 
 
 def _runtime(name, port):

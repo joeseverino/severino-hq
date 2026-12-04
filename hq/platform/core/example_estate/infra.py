@@ -73,7 +73,7 @@ from .names import (
     tailnet_v4,
     tailnet_v6,
 )
-from .sweep import store
+from .sweep import amend, store
 
 CERTIFICATE = "wildcard-example-com"
 # Inside its renewal window, so renewing it is one of the things to do.
@@ -320,7 +320,7 @@ def edge():
             for name, upstream in routes.items()
         ),
     )
-    _appended(
+    amend(
         "tailscale.device",
         {
             "name": EDGE,
@@ -336,7 +336,7 @@ def edge():
             "last_handshake": iso(timedelta(minutes=1)),
         },
     )
-    _appended(
+    amend(
         "portainer.container",
         {
             "id": container_id(EDGE_CONTAINER),
@@ -356,7 +356,7 @@ def edge():
     # Its image as its registry publishes it, and its source's releases and
     # advisories, read with the rest.
     source = "https://github.com/louislam/uptime-kuma"
-    _appended(
+    amend(
         IMAGE_KIND,
         {
             "image": ImageRef.parse(EDGE_IMAGE).name,
@@ -367,19 +367,23 @@ def edge():
             "read_at": stamp(timedelta(hours=3)),
         },
     )
-    _appended(
+    amend(
         UPSTREAM_KIND,
         {
             "repository": source.removeprefix("https://github.com/"),
             "url": source,
             "releases": [
-                {"tag": EDGE_TAG, "url": f"{source}/releases/tag/{EDGE_TAG}", "published_at": stamp(timedelta(days=40))}
+                {
+                    "tag": EDGE_TAG,
+                    "url": f"{source}/releases/tag/{EDGE_TAG}",
+                    "published_at": stamp(timedelta(days=40)),
+                }
             ],
             "advisories": [],
             "read_at": stamp(timedelta(hours=3)),
         },
     )
-    _appended("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
+    amend("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
     # Two weeks after a release upgrade disabled its agent's package source:
     # the agent's update job failing on it, and security upgrades waiting.
     stated_health(
@@ -438,7 +442,7 @@ def retired():
             },
         )
         ManagedResource.objects.create(key=f"{name}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
-    _appended(
+    amend(
         "portainer.container",
         *(
             {
@@ -459,25 +463,17 @@ def retired():
             if state
         ),
     )
-    _appended(
+    amend(
         "npm.proxy_host",
         *(
             {**_route(hostname, port), "connection_ref": PROXY_REF, "access_list_id": 1}
             for hostname, port, _state in ON_DEMAND.values()
         ),
     )
-    _appended(
+    amend(
         "adguard.rewrite",
         *({"connection_ref": ADGUARD, "domain": hostname, "answer": LAN} for hostname, _p, _s in ON_DEMAND.values()),
     )
-
-
-def _appended(kind, *records):
-    """``records`` added to the reading of ``kind`` the estate already holds."""
-
-    held = ProviderInventory.objects.get(kind=kind)
-    held.records = [*held.records, *records]
-    held.save(update_fields=["records"])
 
 
 def proxy():

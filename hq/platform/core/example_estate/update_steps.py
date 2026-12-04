@@ -13,13 +13,13 @@ from hq.domains.control_plane.observations.github import (
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
 )
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.audit import stamped
 
 from . import docker, doors
 from .names import GITHUB, HQ, MACHINE, hexed, iso
-from .sweep import store
+from .sweep import amend, store
 from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 
 # How the app update's approval ends in each seed that draws one: its preview
@@ -59,16 +59,7 @@ def _applying(applied) -> None:
 def _moved_on(merged: str) -> None:
     """A commit merged after ``merged`` that changes none of the apps: the default branch's head moves alone."""
 
-    repository = f"example/{APPS}"
-    store(
-        REPOSITORY_KIND,
-        *(
-            {**each, "head": {"sha": hexed("since", merged, length=40)}}
-            if each.get("repository") == repository
-            else each
-            for each in ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
-        ),
-    )
+    amend(REPOSITORY_KIND, change={"head": {"sha": hexed("since", merged, length=40)}}, repository=f"example/{APPS}")
 
 
 def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
@@ -106,14 +97,11 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
         )
         return
     held = {"environment": MACHINE, "sha": merged, "run": run, "state": state, "url": log, "created_at": iso()}
-    store(
+    deployment = {**held, "verified": [], "check_failed": False}
+    amend(
         REPOSITORY_KIND,
-        *(
-            {**each, "deployments": [{**held, "verified": [], "check_failed": False}, *each.get("deployments", [])]}
-            if each.get("repository") == repository
-            else each
-            for each in ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
-        ),
+        change=lambda each: {**each, "deployments": [deployment, *each.get("deployments", [])]},
+        repository=repository,
     )
 
 
@@ -121,37 +109,27 @@ def _merged_on_main(update: dict, merged: str) -> None:
     """GitHub read after ``update`` merged as ``merged``: its pull request
     closed, and the default branch at that commit pinning what it moved."""
 
-    pulls = ProviderInventory.objects.get(kind=PULL_REQUEST_KIND)
-    store(PULL_REQUEST_KIND, *(each for each in pulls.records if each.get("number") != update["number"]))
+    amend(PULL_REQUEST_KIND, change=lambda _each: None, number=update["number"])
     pins = [
         {"path": file["path"], "service": image["service"], "image": image["after"]}
         for file, app in zip(update["files"], update["apps"], strict=True)
         for image in app["images"]
     ]
-    repository = f"example/{APPS}"
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
-    store(
+    amend(
         REPOSITORY_KIND,
-        *(
-            {**each, "head": {"sha": merged}, "compose_images": [*(each.get("compose_images") or ()), *pins]}
-            if each.get("repository") == repository
-            else each
-            for each in held
-        ),
+        change=lambda each: {
+            **each,
+            "head": {"sha": merged},
+            "compose_images": [*(each.get("compose_images") or ()), *pins],
+        },
+        repository=f"example/{APPS}",
     )
 
 
 def _stopped() -> None:
     """The updated app's container as HQ read it after its apply failed: stopped."""
 
-    inventory = ProviderInventory.objects.get(kind="portainer.container")
-    inventory.records = [
-        {**record, "state": "exited", "status": "Exited (1) 4 minutes ago"}
-        if record.get("name") == UPDATED_APP
-        else record
-        for record in inventory.records
-    ]
-    inventory.save(update_fields=["records"])
+    amend(CONTAINER_KIND, change={"state": "exited", "status": "Exited (1) 4 minutes ago"}, name=UPDATED_APP)
 
 
 def approval(owner, ended: str) -> None:
@@ -351,26 +329,25 @@ def checks_running() -> None:
     queued when it was read, and running since, as GitHub's job event told
     HQ after the read."""
 
-    held = ProviderInventory.objects.get(kind=PULL_REQUEST_KIND).records
     queued = {**check_run("scan", "", timedelta(minutes=2)), "status": "queued", "started_at": None}
     running = {
         "checks": {"state": "pending", "total": 2, "failing": [], "running": 1, "names": ["validate", "scan"]},
         "check_runs": [check_run("validate", "success", timedelta(minutes=3), seconds=58), queued],
     }
-    store(PULL_REQUEST_KIND, *({**each, **running} if each.get("number") == 58 else each for each in held))
-    update = next(each for each in held if each.get("number") == 58)
+    update = app_update(APPS)
+    amend(PULL_REQUEST_KIND, change=running, number=update["number"])
     job = INBOUND[PROVIDER].facts["workflow_job"]
     said = job.read(job.example)
     started = iso(timedelta(minutes=1))
     InboundEvent.objects.create(
         provider=PROVIDER,
         event="workflow_job.in_progress",
-        subject=str(update["repository"]),
+        subject=f"example/{APPS}",
         delivery_id=hexed("scan", length=36),
         source=InboundSource.WORKER,
         received_at=timezone.now(),
         outcome=InboundOutcome.APPLIED,
-        about=str(update["head"]),
+        about=update["head"],
         said_at=timezone.now(),
         fact={**said["fact"], "name": "scan", "started_at": started, "url": queued["url"]},
     )
