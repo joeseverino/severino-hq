@@ -84,6 +84,8 @@ class BuiltTests(TestCase):
         for spec in declared():
             for name, example in spec.examples.items():
                 examples.setdefault(example.seed, []).append((spec, name, example))
+        # A seed no set is named for would leave its examples unwalked.
+        self.assertEqual(examples.keys() - seeds.SEEDS.keys(), set())
 
         def holds(seed):
             with self.subTest(seed=seed):

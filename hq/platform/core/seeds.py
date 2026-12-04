@@ -382,14 +382,20 @@ def _deploying_next(owner) -> None:
     example_estate.work.deploying_next()
 
 
-def _updates(owner, on: str = "") -> None:
+def _updates_out(_owner=None) -> None:
     """The example estate with an update of each app in a state of its own
-    (``example_estate.work.update_states``), applied by a playbook written
-    for its machine, or, given ``on``, only for that other machine; the
-    agent's approval of the DNS server's update waits for a person."""
+    (``example_estate.work.update_states``): one open, one merged, one held."""
 
     example_estate.docker.updates_out()
     example_estate.work.update_states(example_estate.docker.UPDATES)
+
+
+def _updates(owner, on: str = "") -> None:
+    """The updates (``_updates_out``) applied by a playbook written for its
+    machine, or, given ``on``, only for that other machine; the agent's
+    approval of the DNS server's update waits for a person."""
+
+    _updates_out()
     example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
     update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
     example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
@@ -459,7 +465,8 @@ def _on_estate(plant: Callable[[Any], object], **settings: str) -> Seed:
 
 SEEDS: dict[str, Seed] = {
     "showcase": _on_estate(lambda _owner: None, SEVERINO_POSTURE="advanced"),
-    "standard": _on_estate(lambda _owner: None),
+    # With an app update open and one merged, so a walk over it pays what an update row costs.
+    "standard": _on_estate(_updates_out),
     "reading": _on_estate(_reading),
     "read-empty": _on_estate(_read_empty),
     "advised": _on_estate(_advised),
