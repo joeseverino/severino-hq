@@ -79,7 +79,7 @@ def standing(held: ApprovalRequest) -> HoldStanding:
     if settled is None:
         return HoldStanding(None, ended(f"It waits for approval in HQ, at {review_url}"))
     if held.state != ApprovalRequest.State.APPROVED:
-        return HoldStanding(settled, refusal_of(settled).message)
+        return HoldStanding(settled, refusal_of(settled).said)
     queued = applying(held)
     if queued is None:
         return HoldStanding(settled, "It was approved in HQ, and it is done.")

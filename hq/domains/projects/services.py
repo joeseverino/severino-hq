@@ -275,7 +275,7 @@ def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, 
         "connection_ref": connection_ref,
         "error": str(answer.get("message") or "The controller was not asked.")
         if answer.get("ok")
-        else refusal_of(answer).message,
+        else refusal_of(answer).said,
     }
 
 

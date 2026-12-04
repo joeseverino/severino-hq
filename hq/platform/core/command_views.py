@@ -238,7 +238,7 @@ class CommandView(View):
         try:
             self.spec.authorize(self.principal)
         except Exception as exc:
-            raise PermissionDenied(refusal_of(exc, name=self.spec.name, principal=self.principal).message) from exc
+            raise PermissionDenied(refusal_of(exc, name=self.spec.name, principal=self.principal).said) from exc
         self.target_options = capability_target_options(self.spec, principal=self.principal)
         if self.target_options is not None:
             self.target_options = with_requested_target(

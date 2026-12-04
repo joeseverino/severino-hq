@@ -42,7 +42,8 @@ lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
 lazy from .cadence import every_sweep
 lazy from .facts import stored_snapshots
 lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
-lazy from .refusal_status import refusal_of, refusal_response
+lazy from .refusal_codes import Code
+lazy from .refusal_status import refusal_of, refusal_response, refuse
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
 lazy from .web_writes import execute_posted, run_posted
@@ -380,7 +381,7 @@ class AskMixin:
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         if said := self.cannot():
             if _scripted(request):
-                return _said(said, 403)
+                return refusal_response(refuse(Code.FORBIDDEN, said))
             messages.error(request, said)
             return redirect(safe_next(request, fallback=self.back()))
         answered = partial(self.answered, request)
@@ -410,10 +411,10 @@ def asked_answer(
             return refusal_response(answer)
         standing = Asked.of(answer).standing
         if standing.state == FAILED:
-            return _said(standing.note, 409)
+            return refusal_response(refuse(Code.WORK_FAILED, standing.note))
         return answered() if answered else redirect(safe_next(request, fallback=back))
     result = execute_posted(*call, target=target)
-    asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).message))
+    asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).said))
     failed = asked.standing.state == FAILED
     if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
         (messages.error if failed else messages.success)(request, note)
@@ -422,10 +423,6 @@ def asked_answer(
 
 def _scripted(request: HttpRequest) -> bool:
     return request.headers.get("X-Requested-With") == "XMLHttpRequest"
-
-
-def _said(sentence: str, status: int) -> HttpResponse:
-    return HttpResponse(sentence, status=status, content_type="text/plain; charset=utf-8")
 
 
 # ----- Reads the controller takes ---------------------------------------------

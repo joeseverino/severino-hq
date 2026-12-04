@@ -95,8 +95,8 @@ class ProposalDecisionView(View):
         playbook = str(request.POST.get("playbook", ""))
         payload = {"proposal": pk, **({"playbook": playbook} if playbook else {})}
         result = execute_posted(request, self.capability, payload)
-        if not result.get("ok") and refusal_of(result).code in WANTS_A_GRANT:
-            raise PermissionDenied(refusal_of(result).message)
+        if not result.get("ok") and (refusal := refusal_of(result)).code in WANTS_A_GRANT:
+            raise PermissionDenied(refusal.said)
         if refused(request, result) is not None:
             scan = scan_result(pk)
             return redirect(entry_url(scan) if scan else reverse("control_plane:playbooks"))

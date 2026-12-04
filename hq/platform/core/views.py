@@ -764,7 +764,7 @@ class PublicAddressView(View):
             context["reading"] = stored_address(address, principal=principal)
         except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
             recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
-            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).message
+            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said
         return render(request, self.template_name, context | lookup_action(address, context["reading"]))
 
     def post(self, request):
@@ -774,5 +774,5 @@ class PublicAddressView(View):
         result = execute_posted(request, LOOK_UP_ADDRESS, {"address": address, "refresh": True})
         context = {"address": address, "reading": result if result["ok"] else None}
         if not result["ok"]:
-            context["failure"] = refusal_of(result).message
+            context["failure"] = refusal_of(result).said
         return render(request, self.template_name, context | lookup_action(address, context["reading"]))
