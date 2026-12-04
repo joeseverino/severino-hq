@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 from typing import override
 
@@ -27,11 +28,12 @@ from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 from .models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
 
 
-def _live(row) -> Cell:
-    """The item's live page, where it is published at a web address."""
+def _title(row) -> Cell:
+    """The item's title, then on its line its live page, where it is published at a web address."""
 
     url = web_url(row["published_url"])
-    return Cell("Live", url, external=True) if url else Cell()
+    live = (Cell("Live", url, external=True, dot=True),) if url else ()
+    return replace(Cell.of(entity_link("writeup", row["slug"], label=row["title"])), parts=live)
 
 
 class _ContentSectionView(ListPageMixin, TemplateView):
@@ -96,11 +98,7 @@ class _ContentSectionView(ListPageMixin, TemplateView):
             else ()
         )
         return (
-            TableColumn(
-                "Title",
-                "title",
-                cell=lambda row: Cell.of(entity_link("writeup", row["slug"], label=row["title"])),
-            ),
+            TableColumn("Title", "title", cell=_title),
             *typed,
             TableColumn("Status", "status", css="key-col", cell=lambda row: Cell.state(row["state"])),
             TableColumn("Description", drop=1, cell=lambda row: Cell(row["topic"] or "", muted=True)),
@@ -118,7 +116,6 @@ class _ContentSectionView(ListPageMixin, TemplateView):
                 drop=3,
                 cell=lambda row: Cell(moment=stamp_day(row["published_at"]), muted=True),
             ),
-            TableColumn("Live page", css="actions-col", drop=4, cell=_live),
         )
 
     @override
