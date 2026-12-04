@@ -61,6 +61,7 @@ lazy from .labels import lower_first
 lazy from .moments import Span, moment, since_when
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
+lazy from .projection import read_once
 lazy from .resource_operations import (
     Prepared,
     RunAsked,
@@ -347,30 +348,47 @@ def adopted_record(manifest: OperationManifest) -> ManagedResource:
     return resource
 
 
-def _holding(resource: ManagedResource | None, hosts: list[str]) -> OperationRequest | None:
-    """A run waiting or working on this procedure (none before its first run), else one on any of these hosts.
+def _holding(key: str, hosts: list[str]) -> OperationRequest | None:
+    """A run waiting or working on the procedure ``key`` names, else the oldest on any of these hosts.
 
     One run per procedure is also the database's rule
     (``one_active_operation_per_resource_action``); one writer per host is
     this, read where no other writer commits before the run it queues.
     """
 
-    active = OperationRequest.objects.select_related("resource").filter(
-        action=OperationRequest.Action.RUN, state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
+    active = _active()
+    same = next((run for run in active if run.resource is not None and run.resource.key == key), None)
+    return same or next((run for run in active if _machines(run) & set(hosts)), None)
+
+
+def _active() -> tuple[OperationRequest, ...]:
+    """Every run waiting or working, oldest first, read once for every press a page weighs."""
+
+    return read_once(
+        "automation_runs.active",
+        lambda: tuple(
+            OperationRequest.objects.select_related("resource")
+            .prefetch_related("hosts")
+            .filter(
+                action=OperationRequest.Action.RUN,
+                state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
+            )
+            .order_by("created_at", "pk")
+        ),
     )
-    same = active.filter(resource=resource).first() if resource is not None else None
-    if same is not None:
-        return same
-    return active.filter(hosts__host__in=hosts).order_by("created_at").first()
 
 
-def _held_by(holder: OperationRequest, resource: ManagedResource | None, hosts: list[str]) -> dict[str, Any]:
+def _machines(run: OperationRequest) -> set[str]:
+    return {each.host for each in run.hosts.all()}
+
+
+def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, Any]:
     """What a refusal says of the run in the way: the run, the machines it is
     on, and the asked machines it holds, none when it is this playbook's own
     run, so a page can say which of the two is held (``held_words``)."""
 
-    machines = sorted(holder.hosts.values_list("host", flat=True))
-    own = resource is not None and holder.resource_id == resource.pk
+    machines = sorted(_machines(holder))
+    own = holder.resource is not None and holder.resource.key == key
     shared = [] if own else sorted(set(machines) & set(hosts))
     return {
         "holding": serialize_operation(holder),
@@ -385,10 +403,9 @@ def run_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> str:
     another run waiting or working (``_holding``), as a page says it; "" when
     none is in its way, so a page offers no press it refuses."""
 
-    asked = list(hosts)
-    resource = ManagedResource.objects.filter(key=resource_key(manifest.id)).first()
-    holder = _holding(resource, asked)
-    words = held_words(_held_by(holder, resource, asked)) if holder is not None else None
+    asked, key = list(hosts), resource_key(manifest.id)
+    holder = _holding(key, asked)
+    words = held_words(_held_by(holder, key, asked)) if holder is not None else None
     return words.sentence if words else ""
 
 
@@ -535,12 +552,12 @@ def _enqueue_run(
         # A claim whose lease ran out is ended or put back first, by the rule
         # a claim applies too, so a worker that went quiet holds nothing.
         release_lapsed(timezone.now())
-        holder = _holding(resource, bound["hosts"])
+        holder = _holding(resource.key, bound["hosts"])
         if holder is not None:
             raise PolicyError(
                 "Another run holds this playbook or one of these machines; details.holding is that run. "
                 "Ask again once it ends.",
-                details=_held_by(holder, resource, bound["hosts"]),
+                details=_held_by(holder, resource.key, bound["hosts"]),
             )
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
