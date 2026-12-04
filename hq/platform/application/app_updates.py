@@ -628,7 +628,7 @@ def merged_of(repository: str, app: str) -> tuple[Container, ...]:
     return tuple(item for item in of_app(repository, app) if _behind(item, repositories()[repository], app) is not None)
 
 
-def _behind(item: Container, repository: Any, app: str) -> str | None:
+def _behind(item: Container, repository: Repository, app: str) -> str | None:
     """How ``item`` runs behind its repository's default branch, as its move
     says it: to the pin the head holds, or, for an image built on its host,
     from the revision its machine last released the app at to the head, when
@@ -658,13 +658,13 @@ def target_at_head(item: Container) -> str:
     return str(((_build(repository, managed.app) or {}).get("commits") or [""])[-1])
 
 
-def _build(repository: Any, app: str) -> Mapping[str, Any] | None:
+def _build(repository: Repository, app: str) -> Mapping[str, Any] | None:
     """What ``repository``'s default branch says of building ``app``: the commits that changed it."""
 
     return next((each for each in repository.builds or () if each.get("app") == app), None)
 
 
-def _pinned_at_head(item: Container, repository: Any) -> ImageRef | None:
+def _pinned_at_head(item: Container, repository: Repository) -> ImageRef | None:
     """The image the default branch's head pins for ``item``, where it is not what runs."""
 
     tails = set(map(_tail, item.compose_files))
