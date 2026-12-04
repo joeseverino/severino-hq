@@ -5,6 +5,7 @@ it, and ``demo/all`` each page the demo's own check loads
 served as ``browser:demo`` serves it (``demo.serve``), so the probes judge
 what a visitor of the published demo is drawn."""
 
+import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -45,7 +46,10 @@ def demo_pages(asked: tuple[str, ...], seed: str) -> list[str]:
     pages: list[str] = []
     for name in asked:
         if name == ALL:
-            pages += (estate_name(address, DEMO) for address in sample(root))
+            # A saved copy of a page with a query is asked at that address, as a visitor reaches it.
+            copies = json.loads((root / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"]
+            asked_at = {target: key for key, target in copies.items()}
+            pages += (estate_name(asked_at.get(address, address), DEMO) for address in sample(root))
             continue
         path = urlsplit(demo_address(name)).path
         if not (root / path.lstrip("/") / "index.html").is_file():
