@@ -447,8 +447,10 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         if not self.playbooks_here:
             return ()
         if len(self.playbooks_here) == 1:
-            hosts = (normalized_hostname(self.record["name"]),)
-            only = PageAction.command(self.playbooks_here[0].capability, variant=HERE, query={"hosts": hosts})
+            here, hosts = self.playbooks_here[0], (normalized_hostname(self.record["name"]),)
+            # A run already in its way draws the press refused, rather than refusing its form.
+            refused = here.in_way.sentence if here.in_way else ""
+            only = PageAction.command(here.capability, variant=HERE, query={"hosts": hosts}, refused=refused)
             return (only,) if only is not None else ()
         dialog = PageDialog("run-playbook", RUN_HERE, "control_plane/_run_playbook.html")
         return (PageAction(RUN_HERE, reverse("control_plane:playbooks"), modal=dialog),)

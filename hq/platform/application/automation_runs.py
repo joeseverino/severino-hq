@@ -75,7 +75,7 @@ lazy from .resource_operations import (
 lazy from .run_reads import RUNS
 lazy from .sequences import Flow
 lazy from .ui import agreed, ended
-lazy from .work_runs import RUN, WorkRun, run_url
+lazy from .work_runs import RUN, WorkRun, run_rows, run_url, seen_as_runs
 
 if TYPE_CHECKING:
     from .pages import PageAction
@@ -369,8 +369,7 @@ def _active() -> tuple[OperationRequest, ...]:
     return read_once(
         "automation_runs.active",
         lambda: tuple(
-            OperationRequest.objects.select_related("resource")
-            .prefetch_related("hosts")
+            seen_as_runs(OperationRequest.objects.select_related("resource").prefetch_related("hosts"))
             .filter(
                 action=OperationRequest.Action.RUN,
                 state__in=UNENDED,
@@ -378,6 +377,10 @@ def _active() -> tuple[OperationRequest, ...]:
             .order_by("created_at", "pk")
         ),
     )
+
+
+def _active_rows() -> dict[str, WorkRun]:
+    return {row.id: row for row in run_rows(_active())}
 
 
 def _machines(run: OperationRequest) -> set[str]:
@@ -393,7 +396,8 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
     own = holder.resource is not None and holder.resource.key == key
     shared = [] if own else sorted(set(machines) & set(hosts))
     return {
-        "holding": serialize_operation(holder),
+        # Every run in the way is read as a row of work at once, however many presses a page weighs.
+        "holding": serialize_operation(holder, read_once("automation_runs.rows", _active_rows).get(str(holder.pk))),
         "playbook": str((holder.input or {}).get("operation", "")),
         "machines": machines,
         "shared": shared,
@@ -779,12 +783,13 @@ def run_here_url(operation_id: str, hosts: tuple[str, ...], *, finding: str = ""
 
 
 class PlaybookHere(NamedTuple):
-    """A playbook that may run on one machine: its title, its command, and its
-    Run page with the machine chosen."""
+    """A playbook that may run on one machine: its title, its command, its
+    Run page with the machine chosen, and the run in the way of one asked now."""
 
     title: str
     capability: str
     url: str
+    in_way: HeldWords | None
 
 
 def playbooks_on(machine: str, principal: Principal) -> tuple[PlaybookHere, ...]:
@@ -794,7 +799,10 @@ def playbooks_on(machine: str, principal: Principal) -> tuple[PlaybookHere, ...]
     titles = automation_adoption.playbook_titles()
     found = (
         PlaybookHere(
-            run_title(manifest.id, titles), capability_name(manifest.id), run_here_url(manifest.id, (machine,))
+            run_title(manifest.id, titles),
+            capability_name(manifest.id),
+            run_here_url(manifest.id, (machine,)),
+            run_in_way(manifest, (machine,)),
         )
         for manifest in operation_registry().values()
         if machine in reachable(manifest) and principal.permits(run_authority(manifest.effect))

@@ -19,8 +19,13 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Row, TableColumn
 from hq.platform.application.tone import Tone
 lazy from hq.platform.application import outbound_work, work_runs
-lazy from hq.platform.application.automation_runs import AGAIN, apply_action, cancel_action
-lazy from hq.platform.application.capabilities import capability_spec
+lazy from hq.platform.application.automation_runs import (
+    AGAIN,
+    apply_action,
+    cancel_action,
+    operation_registry,
+    run_in_way,
+)
 lazy from hq.platform.application.labels import lower_first
 lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
@@ -140,11 +145,12 @@ class RunView(RecordPageMixin, TemplateView):
         run = self.record
         playbook = run["playbook"]
         cancel = cancel_action(run["id"], playbook, run["state"], run["effect"], web_principal(self.request.user))
-        # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that playbook is adopted.
-        again = (
-            PageAction.command(run["kind"], variant=AGAIN, query={"again": str(run["id"])})
-            if not self.following_run and playbook and capability_spec(run["kind"])
-            else None
+        # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that
+        # playbook is adopted, drawn refused while another run is in its way.
+        manifest = None if self.following_run else operation_registry().get(playbook)
+        in_way = run_in_way(manifest, run["hosts"]) if manifest is not None else None
+        again = manifest and PageAction.command(
+            run["kind"], variant=AGAIN, query={"again": str(run["id"])}, refused=in_way.sentence if in_way else ""
         )
         return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
 
