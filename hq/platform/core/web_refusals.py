@@ -34,13 +34,13 @@ def refused(request: HttpRequest, answer: dict[str, Any], *, form: BaseForm | No
 
 
 def _said(refusal: Refusal, principal: Principal | None) -> str:
-    """The refusal's sentence as a page says it: a run in the way is named and linked,
-    with its cancel where the reader may, where the API points at ``details.holding``."""
+    """The refusal's sentence (``Refusal.said``) as a page says it: a run in the way is
+    linked, with its cancel where the reader may, where the API points at ``details.holding``."""
 
     held = held_words(refusal.details, principal)
     if held is None:
-        return refusal.message
-    said = format_html('{} <a href="{}">{}</a>', breakable(held.sentence), held.href, breakable(held.link))
+        return refusal.said
+    said = format_html('{} <a href="{}">{}</a>', breakable(refusal.said), held.href, breakable(held.link))
     if held.cancel is None:
         return said
     return format_html("{} {}", said, offer_markup(held.cancel, look=f"{held.cancel.look} compact"))

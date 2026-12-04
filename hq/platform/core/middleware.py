@@ -195,7 +195,7 @@ class LoginRequiredMiddleware(auth_middleware.LoginRequiredMiddleware):
         refusal = page_refusal(request.user, view_func)
         if refusal is not None:
             # Django's own 403 page, which names no capability and shows nothing of the page's.
-            raise PermissionDenied(refusal.message)
+            raise PermissionDenied(refusal.said)
         return None
 
 
