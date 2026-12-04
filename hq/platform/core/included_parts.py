@@ -724,7 +724,10 @@ PARTS = (
         `{% history_table %}`; each readout a fold under it. A band whose rows are the latest of more links
         to the rest from its heading (`more_url`), and a folded one's heading is its toggle, its count
         saying what is behind it. A page draws the bands that take a flow's whole row (`spans_row=True`)
-        ahead of its short ones (`spans_row=False`), so its flow paints in the order it reads.
+        ahead of its short ones (`spans_row=False`), so its flow paints in the order it reads. A band
+        that `follows` a read set is a live region of its page, drawn again as a change to that set
+        commits; a band of runs follows `run` while one it shows has yet to end, so a run started from
+        the page moves from Waiting to its end in place.
         """,
         example=pages.PAGE_SECTIONS,
     ),

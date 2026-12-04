@@ -27,6 +27,7 @@ from .findings.steps import ByHand, Why
 lazy from . import resource_operations
 lazy from .capabilities import capability_words
 lazy from .facts import inventory_records
+lazy from .infrastructure import enabled_resources
 lazy from .machines import connections_inside, container_context
 lazy from .pages import PageAction
 lazy from .projection import read_once
@@ -193,6 +194,20 @@ def resource_capabilities(
     )
 
 
+def offers(key: str, verb: str) -> bool:
+    """Whether the declaration ``key`` can be asked for ``verb`` now, as its
+    own page would offer it: the one test any control that asks a record's
+    verb from elsewhere (a finding's press) passes."""
+
+    # Read once for every press a page derives: a record switched off offers nothing.
+    resource = next((each for each in enabled_resources() if each.key == key), None)
+    if resource is None:
+        return False
+    manages = read_once("resource_capabilities.manages", manages_through)
+    allowed = resource_capabilities(resource, manages=manages).actions.get(verb)
+    return allowed is not None and allowed.enabled
+
+
 def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, ...]:
     """Edit and removal of the declaration ``resource``, as the page of what it
     declares (a machine, a domain) offers them; none when HQ keeps none."""
@@ -291,7 +306,8 @@ def _unit_verbs(record: Mapping[str, object]) -> tuple[str, ...]:
     return (
         *(("start",) if active in ("inactive", "failed") else ()),
         *(("restart",) if active == "active" else ()),
-        *(("reset-failed",) if active == "failed" else ()),
+        # Clearing a failure also clears the count of systemd's own restarts.
+        *(("reset-failed",) if active == "failed" or int(str(record.get("restarts") or 0)) else ()),
         *(("enable",) if record.get("file_state") == "disabled" else ()),
     )
 

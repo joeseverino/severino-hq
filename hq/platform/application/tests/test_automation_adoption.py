@@ -23,7 +23,7 @@ from ..automation_adoption import REJECT
 from ..automation_sources import queue_scan
 from ..capabilities import capability_spec, run_capability
 from ..machines import Machine
-from ..security import MCP_INTERFACE, Capability, Principal, internal_principal, mcp_principal
+from ..security import Capability, Principal, internal_principal, mcp_principal
 from .test_approvals import an_operator
 from .test_automation_sources import DOORBELL, SOURCE, ScanTestCase
 
@@ -281,13 +281,6 @@ class RegistryTests(AdoptionTestCase):
         self.adopt(self.proposed(catalog(procedure("check"))))
 
         self.assertEqual(heard, [True])
-
-
-class AgentAdoptionTests(AdoptionTestCase):
-    def setUp(self):
-        super().setUp()
-        # An agent whose grant names adopting too, as a token could.
-        self.agent = Principal("example-agent", MCP_INTERFACE, OPERATOR.capabilities)
 
 
 class ReviewTests(AdoptionTestCase):

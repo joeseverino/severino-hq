@@ -137,7 +137,7 @@ func (g *githubRepository) stepLog(ctx context.Context, job, step int) (string, 
 	address := fmt.Sprintf("%s/repos/%s/%s/actions/jobs/%d/steps/%d/logs", githubAPI, url.PathEscape(g.owner), url.PathEscape(g.repo), job, step)
 	var said string
 	var lines []string
-	_, err := g.r.githubSpending(g.token, true, func() (runtime.Answer, error) {
+	_, err := g.r.githubSpending(ctx, g.token, true, func() (runtime.Answer, error) {
 		return g.r.HTTP.Download(ctx, address, githubHeaders(g.token), githubLogRead, func(body io.Reader) error {
 			var err error
 			said, lines, err = githubLogError(body)

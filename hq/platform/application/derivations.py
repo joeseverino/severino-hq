@@ -10,11 +10,8 @@ docs/Architecture.md#derived-once-per-change.
 import hashlib
 import inspect
 import logging
-import math
-import os
 import pickle
 import re
-import sys
 import threading
 import time as monotonic_time
 from collections import Counter
@@ -22,56 +19,27 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import Context, ContextVar, copy_context
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import datetime
 from functools import partial, wraps
-from pathlib import Path
-from types import FrameType
 from typing import Any
 
-import django
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 lazy from django.apps import apps
 lazy from django.core.cache import caches
+lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import DatabaseError, OperationalError, connection, transaction
 
 lazy from hq.platform.core import revisions
 lazy from hq.platform.core.database import holds_write_lock, without_waiting
+lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
-from .projection import projection_scope, read_once, seeded
+from .projection import answering, projection_scope, read_once, seeded
 
 logger = logging.getLogger("severino.derivations")
 
 
-# The clock, as the module holds it. The host's derivations reach it only
-# through the functions below, which is what lets a test forbid every other way
-# in, ``derivation_testing.frozen`` hold it still, and ``pinned`` hold it for
-# one read.
-_wall = timezone.now
-_localdate = timezone.localdate
-
-
-def clock() -> datetime:
-    """Now, or the moment the block in progress is ``pinned`` at."""
-
-    return _PINNED.get() or _wall()
-
-
-@contextmanager
-def pinned(moment: datetime) -> Iterator[None]:
-    """Read the clock at ``moment`` in the block, deriving every answer
-    afresh: one kept at another moment says that moment's words, and one
-    derived at ``moment`` is kept for no other reader."""
-
-    with _PINNED.set(moment), _UNCACHED.set(True):
-        yield
-
-
-# The longest an answer stands when its computation reads the instant itself,
-# through Django's clock (``timezone.now``, ``localtime()``): the finest unit
-# HQ words an age in.
-UNSEEN = timedelta(minutes=1)
 # How many ways of asking one derivation are asked again ahead of a request
 # unless it says otherwise, and how long after a request last asked that way.
 REMEMBERED = 8
@@ -87,15 +55,14 @@ SERVED: Counter[str] = Counter()
 
 @dataclass
 class _Frame:
-    """One derivation in progress: what it may read, the instant it reads the
-    clock at, and how long it holds."""
+    """One derivation in progress: what it may read, and the moment its
+    answer stops standing."""
 
     tables: frozenset[str]
     until: datetime | None = None
     undeclared: set[str] = field(default_factory=set)
     # Whether what it reads is learned as it reads, not declared ahead.
     learns: bool = False
-    at: datetime = field(default_factory=clock)
 
     def note(self, execute: Callable, sql: str, params: Any, many: bool, context: dict) -> Any:
         """Record a table read that the derivation did not declare."""
@@ -127,133 +94,46 @@ def _bookkeeping() -> frozenset[str]:
 _BOOKKEEPING: list[frozenset[str]] = []
 _FRAME: ContextVar[_Frame | None] = ContextVar("hq_derivation_frame", default=None)
 _UNCACHED: ContextVar[bool] = ContextVar("hq_derivation_uncached", default=False)
-_PINNED: ContextVar[datetime | None] = ContextVar("hq_derivation_pinned", default=None)
 _AHEAD: ContextVar[bool] = ContextVar("hq_derivation_ahead", default=False)
 
 
-# ----- The clock ---------------------------------------------------------------
-
-
-def holds_until(moment: datetime) -> None:
-    """Say the derivation in progress stops being true at ``moment``."""
-
-    frame = _FRAME.get()
-    if frame is not None:
-        frame.hold_until(moment)
-
-
 def reached(moment: datetime) -> bool:
-    """Whether ``moment`` has come. False now turns true at ``moment``."""
+    """Whether ``moment`` has come. False now turns true at ``moment``, so the
+    derivation in progress, and each that asks it, is stored until then."""
 
-    current = clock()
-    if current >= moment:
+    if timezone.now() >= moment:
         return True
-    holds_until(moment)
+    if (frame := _FRAME.get()) is not None:
+        frame.hold_until(moment)
     return False
 
 
-def passed(moment: datetime) -> bool:
-    """Whether ``moment`` is behind us. False now turns true just after it."""
+def as_of(lapse: Lapse, rows: Any) -> datetime:
+    """The instant, which holds the derivation in progress until the first of
+    ``rows`` lapses under ``lapse``: what an answer that filters by the lapse
+    at the instant reads the clock through."""
 
-    current = clock()
-    if current > moment:
-        return True
-    holds_until(moment)
-    return False
-
-
-def since(moment: datetime) -> timedelta:
-    """How long ago ``moment`` was, for wording as an age.
-
-    An age is written to one unit: minutes inside the hour and no finer than
-    hours after it. The wording therefore holds until the next whole minute of
-    age, or the next whole hour once it is an hour old. A threshold is asked
-    of ``reached`` or ``passed``, never of this.
-    """
-
-    current = clock()
-    age = current - moment
-    unit = timedelta(minutes=1) if abs(age) < timedelta(hours=1) else timedelta(hours=1)
-    holds_until(moment + (math.floor(age / unit) + 1) * unit)
-    return age
-
-
-def whole(since: datetime, unit: timedelta) -> int:
-    """Whole ``unit``s elapsed since ``since``; negative before it."""
-
-    current = clock()
-    count = math.floor((current - since) / unit)
-    holds_until(since + (count + 1) * unit)
-    return count
-
-
-def today() -> date:
-    """The local day, which holds until the next local midnight."""
-
-    local = timezone.localtime(clock())
-    holds_until(_midnight_after(local))
-    return local.date()
-
-
-def this_year() -> int:
-    """The local year, which holds until the next local New Year: an answer that
-    only asks the year is not derived again every midnight."""
-
-    local = timezone.localtime(clock())
-    holds_until(datetime(local.year + 1, 1, 1, tzinfo=timezone.get_current_timezone()))
-    return local.year
-
-
-def _midnight_after(local: datetime) -> datetime:
-    following = datetime.combine(local.date() + timedelta(days=1), time.min)
-    return timezone.make_aware(following, timezone.get_current_timezone())
-
-
-# ----- Django's clock, read inside a derivation ----------------------------------
-#
-# An extension's code is not the host's to hold to the functions above, so
-# Django's own clock says what it was asked: read inside a derivation, the day
-# (``localdate()``) holds the answer until local midnight and the instant
-# (``now()``, ``localtime()``) for one ``UNSEEN``. What a derivation reads
-# nowhere else stands until a table it reads is written. Django's own
-# machinery (the cache's expiry, a session) reads the clock for itself, never
-# for the answer, and is not counted.
-
-_DJANGO = str(Path(django.__file__).parent) + os.sep
-_TIMEZONE = timezone.__file__
-
-
-def _read_for_the_answer() -> bool:
-    """Whether the code that read Django's clock is a derivation's own."""
-
-    caller: FrameType | None = sys._getframe(2)
-    while caller is not None and caller.f_code.co_filename == _TIMEZONE:
-        caller = caller.f_back
-    return caller is not None and not caller.f_code.co_filename.startswith(_DJANGO)
-
-
-def _now() -> datetime:
-    """``django.utils.timezone.now``, held to the instant inside a derivation."""
-
-    if _FRAME.get() is None or not _read_for_the_answer():
-        return _django_now()
-    now = clock()
-    local = timezone.localtime(now)
-    holds_until(min(local + UNSEEN, _midnight_after(local)))
+    now = timezone.now()
+    if (lapses := lapse.next(rows, now)) is not None:
+        reached(lapses)
     return now
 
 
-def _local_day(value: datetime | None = None, timezone: Any = None) -> date:
-    """``django.utils.timezone.localdate``, held to the day inside a derivation."""
+@contextmanager
+def holding_nothing() -> Iterator[None]:
+    """Read the clock in the block for words that are worded again when read
+    back (``moments.Reworded``), so the derivation in progress is not held by them."""
 
-    if value is None and timezone is None and _FRAME.get() is not None and _read_for_the_answer():
-        return today()
-    return _localdate(value, timezone)
+    with _FRAME.set(None):
+        yield
 
 
-_django_now = _wall
-timezone.now = _now
-timezone.localdate = _local_day
+def unstored() -> None:
+    """Say the answer in progress, and each that asks it, stands for no time,
+    so none of them is stored."""
+
+    if (frame := _FRAME.get()) is not None:
+        frame.hold_until(timezone.now())
 
 
 # ----- Declaring and answering -------------------------------------------------
@@ -420,7 +300,7 @@ def _answer(
                 key = _key(declared, variant)
             found = _keep(key, value, until)
     if found and key is not None:
-        # What this projection was answered from, for ``standing``.
+        # What this projection was answered from, for asking ahead (``_again``).
         read_once("derivation.answered", dict)[key] = until
         return value, until, until
     return value, until, None
@@ -441,6 +321,9 @@ class _InFlight:
 # waits for it, so an answer two requests need at once is derived by one of them.
 _IN_FLIGHT: dict[str, _InFlight] = {}
 _IN_FLIGHT_LOCK = threading.Lock()
+# How much sooner than its moment a stored answer expires, in seconds: well
+# above the float error of the timestamp Django stamps an expiry from.
+_STEP = 0.001
 # The longest a thread waits for another's answer before deriving its own, in seconds.
 WAITS = 5.0
 
@@ -462,16 +345,36 @@ def _awaited(key: str | None) -> tuple[Any, datetime | None] | None:
     return pickle.loads(flight.answer)  # noqa: S301 - pickled by this process, as the cache's values are
 
 
-# Set unless a request is deriving for itself. Two threads deriving at once
-# each run at half speed, so the pass waits between two questions for requests
-# to finish; a request never waits on the pass, only on a thread deriving the
-# very answer it needs (``_awaited``).
-_NO_REQUEST = threading.Event()
-_NO_REQUEST.set()
-# The requests deriving for themselves, each by a token of its own, under _IN_FLIGHT_LOCK.
+# The requests deriving for themselves, each by a token of its own. Two threads
+# deriving at once each run at half speed, so the pass waits between two
+# questions for requests to finish; a request never waits on the pass, only on
+# a thread deriving the very answer it needs (``_awaited``). Their end, or the
+# keeper asked meanwhile (``stop_giving_way``), ends the pass's wait.
 _REQUESTS: set[object] = set()
+_GIVE_WAY = threading.Condition()
+_CUT_SHORT = threading.Event()
 # The longest a pass waits between questions for requests to finish, in seconds.
 GIVES_WAY = 2.0
+
+
+def _give_way() -> bool:
+    """Wait for the requests deriving to finish, at most ``GIVES_WAY``, or
+    until the keeper is asked meanwhile; whether none is deriving now."""
+
+    with _GIVE_WAY:
+        _GIVE_WAY.wait_for(lambda: not _REQUESTS or _CUT_SHORT.is_set(), GIVES_WAY)
+        none = not _REQUESTS
+    _CUT_SHORT.clear()
+    return none
+
+
+def stop_giving_way() -> None:
+    """End the pass's wait for requests, so what the keeper was asked is
+    settled before the next question."""
+
+    _CUT_SHORT.set()
+    with _GIVE_WAY:
+        _GIVE_WAY.notify_all()
 
 
 @contextmanager
@@ -482,16 +385,15 @@ def _for_a_request() -> Iterator[None]:
         yield
         return
     request = object()
-    with _IN_FLIGHT_LOCK:
+    with _GIVE_WAY:
         _REQUESTS.add(request)
-        _NO_REQUEST.clear()
     try:
         yield
     finally:
-        with _IN_FLIGHT_LOCK:
+        with _GIVE_WAY:
             _REQUESTS.discard(request)
             if not _REQUESTS:
-                _NO_REQUEST.set()
+                _GIVE_WAY.notify_all()
 
 
 @contextmanager
@@ -544,9 +446,9 @@ def _stored(key: str | None) -> tuple[Any, datetime | None, bool]:
 def _served(key: str, entry: Any) -> tuple[Any, datetime | None, bool]:
     if entry is None:
         return None, None, False
+    # Kept with the moment it stops standing, so a derivation answered from it
+    # stands no longer; Django's cache refuses it once that moment comes.
     value, until = entry
-    if until is not None and clock() >= until:
-        return None, None, False
     SERVED[key.partition(":")[0]] += 1
     return value, until, True
 
@@ -625,14 +527,13 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     """
 
     frame = _Frame(declared.tables, learns=declared.learns)
-    # A derivation and every one it asks read the clock at one instant, the
-    # outermost's, so a rule set's rules all judge one moment.
-    with _FRAME.set(frame), _PINNED.set(_PINNED.get() or frame.at):
+    with _FRAME.set(frame):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.
         apart = projection_scope(seeded(), apart=True) if declared.learns else nullcontext()
-        with apart, connection.execute_wrapper(frame.note):
+        # Kept for every reader, so derived whole.
+        with apart, connection.execute_wrapper(frame.note), answering(None, None):
             value = declared.compute(*args, **kwargs)
     COMPUTED[declared.name] += 1
     learned = declared.learn(frame.undeclared)
@@ -651,10 +552,11 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
 
     if key is None:
         return False
-    # Its own moment, read on this module's clock when it is asked for
-    # (``_stored``), is when it stops standing; the cache's timeout only
-    # bounds how long a key no one asks for again is kept.
-    if until is not None and until <= clock():
+    # Stored until its own moment, or the cache's own timeout, which bounds how
+    # long a key no one asks for again is kept. Django serves an entry through
+    # its expiry and the answer ends at it, so it expires a step before.
+    timeout = DEFAULT_TIMEOUT
+    if until is not None and (timeout := (until - timezone.now()).total_seconds() - _STEP) <= 0:
         return False
 
     # The pass stores what it asks. A request stores what it derived only if
@@ -663,7 +565,7 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
     waits = _AHEAD.get()
     try:
         with nullcontext() if waits else without_waiting():
-            _store().set(key, (value, until))
+            _store().set(key, (value, until), timeout=timeout)
     except OperationalError:
         if waits:
             logger.exception("A derived value could not be stored.")
@@ -672,43 +574,6 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
         logger.exception("A derived value could not be stored.")
         return False
     return True
-
-
-@dataclass(frozen=True, slots=True)
-class DerivedKey:
-    """What an answer was derived at, and the moment it stops holding."""
-
-    key: str
-    until: datetime | None
-
-
-def standing_key(function: Callable[..., Any], *args: Any) -> str | None:
-    """The key this call is answered under now; None when that cannot be known.
-
-    It moves whenever a table the derivation reads is written or the arguments
-    it varies by change. None when ``function`` is not a derivation or its
-    revisions are not kept: a caller then computes, and never reads silence as
-    "unchanged".
-    """
-
-    declared = getattr(function, "derivation", None)
-    if declared is None:
-        return None
-    return _key(declared, repr(declared.vary(*args) if declared.vary else (args, [])))
-
-
-def standing(function: Callable[..., Any], *args: Any) -> DerivedKey | None:
-    """The key and the expiry of the answer this projection was just given.
-
-    None unless the call was answered in the projection in progress from a
-    stored value, or stored by it.
-    """
-
-    key = standing_key(function, *args)
-    answered = read_once("derivation.answered", dict)
-    if key is None or key not in answered:
-        return None
-    return DerivedKey(key, answered[key])
 
 
 # ----- Asking again, ahead of the next request ----------------------------------
@@ -798,18 +663,21 @@ def _remembered() -> list[tuple[str, str, _Ask]]:
         return [(name, variant, ask) for name, asks in _ASKS.items() for variant, ask in asks.items()]
 
 
-def derive_ahead() -> list[str]:
+def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
     """Ask again every remembered question whose answer no longer stands; the
     derivations asked.
 
     One that fails is forgotten and logged: the next request asks it afresh and
     is told what went wrong. Between two questions the pass waits for requests
-    that are deriving for themselves, and finds what they stored standing.
+    that are deriving for themselves, and finds what they stored standing, and
+    then runs ``between``, where the keeper settles what was asked of it
+    meanwhile.
     """
 
     asked: list[str] = []
     for name, variant, ask in _remembered():
-        _NO_REQUEST.wait(GIVES_WAY)
+        _give_way()
+        between()
         derived, _key = _ask_once(name, variant, ask)
         if derived:
             asked.append(name)
@@ -843,7 +711,7 @@ def _again(ask: _Ask) -> tuple[bool, str]:
             # would store nothing a request could be answered from.
             return False, ""
         if _standing_stored(key):
-            if ask.until is not None and ask.until <= clock():
+            if ask.until is not None and ask.until <= timezone.now():
                 # Derived since by a request: learn how long that stands.
                 ask.until = _stored(key)[1]
             return False, key

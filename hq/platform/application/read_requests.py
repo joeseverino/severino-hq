@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.conf import settings
+from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations.contract import read_together
@@ -23,7 +24,7 @@ lazy from hq.platform.core.audit import say_on_delete
 lazy from . import entity_links
 lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
-lazy from .derivations import clock, passed
+lazy from .derivations import reached
 lazy from .facts import kinds_tried
 lazy from .projection import read_once
 lazy from .references import Kind
@@ -136,7 +137,7 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
     ``asked`` where a caller holds every request already, else of all."""
 
     if asked is None:
-        since = clock() - read_request_lifetime()
+        since = timezone.now() - read_request_lifetime()
         # Read once for every caller a page draws, each container's plan among them.
         asked = read_once("read_requests.pending", lambda: tuple(ReadRequest.objects.filter(requested_at__gte=since)))
     return unanswered(
@@ -158,7 +159,7 @@ def unanswered(reads: Iterable[ForcedRead]) -> tuple[ForcedRead, ...]:
     # Each stands until it expires, which is when the answer next changes.
     lifetime = read_request_lifetime()
     pending = sorted(
-        (read for read in reads if not passed(read.requested_at + lifetime)), key=lambda read: read.requested_at
+        (read for read in reads if not reached(read.requested_at + lifetime)), key=lambda read: read.requested_at
     )
     if not pending:
         return ()

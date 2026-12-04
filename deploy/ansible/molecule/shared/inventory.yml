@@ -1,0 +1,8 @@
+# The host, by the name hq-host's inventory gives it, reached as root on its
+# own python3.
+all:
+  hosts:
+    host:
+      ansible_connection: local
+      ansible_become: true
+      ansible_python_interpreter: /usr/bin/python3

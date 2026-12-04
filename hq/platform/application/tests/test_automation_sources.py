@@ -22,6 +22,7 @@ from hq.domains.control_plane.tests import bridge_client
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog
 
+from ..derivation_testing import frozen
 from ..report_testing import bridged
 
 RECORDED = Path(__file__).resolve().parents[4] / "hq_runner" / "tests" / "recorded_scan.json"
@@ -136,11 +137,11 @@ class ScanTestCase(TestCase):
 
 class ScanDueTests(ScanTestCase):
     def test_a_push_to_the_source_makes_its_scan_due_and_hq_asks_for_it_itself(self):
-        from ..inbound import apply_events
+        from ..report_testing import bridged
 
         self.scanned(CATALOG)
         with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
-            apply_events({"source": "worker", "events": [PUSH]})
+            bridged("events", {"source": "worker", "events": [PUSH]})
         self.assertIn(REPOSITORY_KIND, ReadRequest.objects.values_list("kind", flat=True))
 
         self.read("1" * 40)
@@ -173,7 +174,7 @@ class ScanDueTests(ScanTestCase):
         self.read("1" * 40)
         self.assertEqual(len(scans()), 2)
 
-        with patch("django.utils.timezone.now", return_value=scans()[-1].created_at + timedelta(days=1)):
+        with frozen(scans()[-1].created_at + timedelta(days=1)):
             # The worker still arrives each pass, so what is asked of it is taken.
             self.claim()
             self.read("1" * 40)

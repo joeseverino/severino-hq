@@ -11,13 +11,15 @@ import hashlib
 import json
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import get_text_list
+from pydantic import Field
 
+from hq.domains.control_plane.bridge_names import FailureClass
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -32,6 +34,7 @@ from hq.domains.control_plane.providers import (
     reported_asks,
 )
 from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
+from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.application.labels import field_label
 from hq.platform.core.attribution import continuing
 from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, say_on_delete
@@ -507,6 +510,13 @@ def reads_since(kind: Any, moment: Any) -> QuerySet[ProviderInventory]:
     return ProviderInventory.objects.filter(kind=kind, observed_at__gte=moment)
 
 
+def tried_since(moment: Any) -> QuerySet[ProviderInventory]:
+    """Every kind whose provider was asked at or after ``moment``, answered or
+    not; ``moment`` may be an outer reference."""
+
+    return ProviderInventory.objects.filter(read_at__gte=moment)
+
+
 def strike_removed(kind: str, spec: dict[str, Any]) -> None:
     """Take a record HQ has removed at its provider off the kind's stored list.
 
@@ -877,3 +887,35 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
             }
         )
     return tuple(found)
+
+
+@MESSAGE
+class ConnectionRecord(TypedDict):
+    """One connection the controller carries and what its probe found."""
+
+    connection_ref: str
+    provider: str
+    endpoint: str
+    manages: bool
+    probed: bool
+    ok: bool
+    detail: str
+    """What the probe found, or HQ's words for why it failed."""
+    cause: NotRequired[str]
+    """A failed probe's cause in its own text, kept apart from the detail; empty for none."""
+    reaches: list[str]
+    failure: NotRequired[FailureClass]
+    carried: NotRequired[bool]
+    expires_at: NotRequired[str]
+    """Credential expiry the probe read, when it read one."""
+    store: NotRequired[Annotated[Any, Field(json_schema_extra={"x-go-type": "any"})]]
+    """Where the connection's credentials are stored, as connection_env reports it."""
+
+
+@MESSAGE
+class StepFailure(TypedDict):
+    """Work one pass could not finish; subject is the connection ref it used."""
+
+    step: str
+    subject: str
+    reason: str

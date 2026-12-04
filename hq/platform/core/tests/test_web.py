@@ -67,7 +67,8 @@ class AuthGateTests(TestCase):
         self.assertFalse(response.json()["checks"]["storage"])
 
     def test_readiness_fails_closed_without_collected_assets(self):
-        """A start collects nothing, so an image built without its assets is not ready."""
+        """A start collects nothing, so an image built without its assets is
+        not ready. Once collected, no static URL on the shell is plain."""
 
         with (
             tempfile.TemporaryDirectory() as root,
@@ -87,6 +88,7 @@ class AuthGateTests(TestCase):
             empty = self.client.get("/health/ready/")
             call_command("collectstatic", interactive=False, verbosity=0)
             collected = self.client.get("/health/ready/")
+            shell = self.client.get("/accounts/login/").content.decode()
             modes = {path.stat().st_mode & 0o777 for path in Path(root).rglob("*") if path.is_file()}
 
         self.assertEqual(empty.status_code, 503)
@@ -95,6 +97,11 @@ class AuthGateTests(TestCase):
         self.assertEqual(collected.status_code, 200)
         # Root collects into the image and another account serves from it.
         self.assertEqual(modes, {0o644})
+        assets = re.findall(r'/static/([^"?]+)', shell)
+        self.assertTrue(assets)
+        for asset in assets:
+            with self.subTest(asset=asset):
+                self.assertRegex(asset, r"\.[0-9a-f]{12}\.\w+$")
 
     @override_settings(STATIC_LIVE=True)
     def test_serving_live_needs_nothing_collected(self):
@@ -178,29 +185,6 @@ class AuthGateTests(TestCase):
             if "'unsafe-inline'" in directive or "'unsafe-eval'" in directive
         )
         self.assertEqual(relaxed, ["style-src-attr"])
-
-    def test_application_shell_names_every_asset_by_its_content(self):
-        """Production's storage, collected: no static URL on the shell is plain."""
-
-        # DEBUG off: with it on, Django's manifest storage hands out plain names.
-        with (
-            tempfile.TemporaryDirectory() as root,
-            override_settings(
-                DEBUG=False,
-                STATIC_ROOT=root,
-                STORAGES={
-                    **settings.STORAGES,
-                    "staticfiles": {"BACKEND": "hq.platform.core.static.HashedStaticStorage"},
-                },
-            ),
-        ):
-            call_command("collectstatic", interactive=False, verbosity=0)
-            content = self.client.get("/accounts/login/").content.decode()
-        assets = re.findall(r'/static/([^"?]+)', content)
-        self.assertTrue(assets)
-        for asset in assets:
-            with self.subTest(asset=asset):
-                self.assertRegex(asset, r"\.[0-9a-f]{12}\.\w+$")
 
     def test_an_uncollected_asset_keeps_its_plain_name(self):
         """A checkout that never collected still renders, unversioned."""

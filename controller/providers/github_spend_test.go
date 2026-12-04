@@ -236,6 +236,38 @@ func TestTheFuseStopsASweepAtItsCeiling(t *testing.T) {
 	}
 }
 
+// Wherever in a repository's read the ceiling trips, the repository is sent
+// as fully read or not at all: a record missing a part the ceiling stopped
+// would stand as read, and HQ's plan would rank it last the round after.
+func TestTheCeilingNeverSendsARepositoryReadInPart(t *testing.T) {
+	sweep := func(left int) (runtime.KindReport, int) {
+		h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})
+		h.refuse(githubFakeAPI, "/repos/example/app/releases/latest", 404)
+		snap, done := h.r.BeginSnapshot(t.Context())
+		defer done()
+		ledger := h.r.githubSpend()
+		ledger.mu.Lock()
+		ledger.budget(7).spent = githubSweepCeiling - left
+		ledger.mu.Unlock()
+		report := NewController(h.r, runtime.ControllerRegistry{}).readKind(snap, h.r.readers[string(runtime.ResourceKindGitHubRepository)])
+		return report, h.r.GitHubSpent() - (githubSweepCeiling - left)
+	}
+	whole, cost := sweep(githubSweepCeiling)
+	refused := func(report runtime.KindReport) []runtime.ReadingPartName {
+		parts := []runtime.ReadingPartName{}
+		for _, part := range report.RefusedParts {
+			parts = append(parts, part.Part)
+		}
+		return parts
+	}
+	for left := range cost {
+		report, _ := sweep(left)
+		if len(report.Records) > 0 && !slices.Equal(refused(report), refused(whole)) {
+			t.Errorf("with %d of %d requests left, the repository was sent with parts refused: %v", left, cost, refused(report))
+		}
+	}
+}
+
 // A 403 or 429 GitHub gives for its rate limit is the limit, with when it
 // lifts: never "the service answered 403", and never a permission to grant.
 func TestARefusalForTheRateLimitIsNamedAsTheLimit(t *testing.T) {
@@ -281,13 +313,14 @@ func TestEveryStopForAnAllowanceIsMarkedLimited(t *testing.T) {
 		refusal, ok := errors.AsType[*ProviderError](err)
 		return ok && refusal.Limited
 	}
-	for name, budget := range map[string]*githubBudget{
-		"the sweep's ceiling":      {spent: githubSweepCeiling},
-		"the floor left to others": {known: true, remaining: githubFloor - 1},
+	floor := &githubBudget{known: true, remaining: githubFloor - 1}
+	floor.check(now)
+	for name, refusal := range map[string]error{
+		"the sweep's ceiling":      (&githubBudget{spent: githubSweepCeiling}).admit(true),
+		"the floor left to others": floor.admit(false),
 	} {
-		budget.check(now)
-		if !limited(budget.tripped) {
-			t.Errorf("%s: %#v", name, budget.tripped)
+		if !limited(refusal) {
+			t.Errorf("%s: %#v", name, refusal)
 		}
 	}
 	secondary := githubRefusal(http.Header{"Retry-After": {"60"}}, &ProviderError{HTTPStatus: http.StatusTooManyRequests}, now)

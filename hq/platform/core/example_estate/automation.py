@@ -18,6 +18,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from django.contrib.auth import get_user_model
 from django.db.models.signals import pre_save
 from django.utils import timezone
+from pydantic import MISSING
 
 from hq.domains.control_plane.models import (
     AdoptedCatalog,
@@ -41,6 +42,7 @@ from hq.platform.application.automation_sources import SCAN, queue_scan
 from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbeat, note_automation
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
@@ -53,6 +55,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.tokens import token_principal
+from hq.platform.application.work_runs import RunEvent, TaskOutcome
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading
@@ -60,7 +63,6 @@ from hq.platform.core.models import UpstreamReading
 from . import doors
 from .agents import CLAIMS, ruled
 from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
-from .testing import clock_at
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -260,10 +262,17 @@ WIDENED = (
         title="Free space on <mount>",
         preconditions=["The mount point exists on the machine, and its old logs and caches may be deleted."],
         verification=["The mount has more free space than before the run."],
-        argument_spec={
-            "short_description": "Free space on one mount",
-            "options": {"mount": {"type": "path", "default": "/", "description": "The mount point to free space on."}},
-        },
+        roles=[
+            {
+                **_REPORT["roles"][0],
+                "argument_spec": {
+                    "short_description": "Free space on one mount",
+                    "options": {
+                        "mount": {"type": "path", "default": "/", "description": "The mount point to free space on."}
+                    },
+                },
+            }
+        ],
     ),
 )
 WIDENED_REVISION = _commit("Escalate the cache flush; add a disk cleanup; retire the upgrade.")
@@ -285,7 +294,7 @@ PARTLY_REVISION = _commit("Escalate the cache flush; add a disk cleanup and a ca
 UNREADY_PLUGINS = ("collections",)
 
 
-def _scanned(key: str, found: dict[str, Any] | None, message: str, ago: timedelta | None = None) -> OperationRequest:
+def _scanned(key: str, found: dict[str, Any] | MISSING, message: str, ago: timedelta | None = None) -> OperationRequest:
     """A scan HQ asked for as the repository's default branch moved, once
     for ``key``, claimed by its worker and reported: reading ``found``, or
     failing with ``message`` when it found nothing. Asked ``ago``, with
@@ -307,7 +316,7 @@ def _scanned(key: str, found: dict[str, Any] | None, message: str, ago: timedelt
             raise RuntimeError("The estate's scan was not the one its worker claimed.")
         scan = OperationRequest.objects.get(pk=queued.pk)
         report = ControllerReport(
-            success=found is not None, observed_generation=scan.input["generation"], message=message, catalog=found
+            success=found is not MISSING, observed_generation=scan.input["generation"], message=message, catalog=found
         )
         with doors.controller("report"):
             report_operation(claimed["id"], report, controller_id=WORKER)
@@ -432,7 +441,7 @@ def proposed() -> None:
         timedelta(days=1),
     )
     _scanned("example-scan-widened", catalog(WIDENED, WIDENED_REVISION), "Read the playbooks.", timedelta(hours=3))
-    _scanned("example-scan-failed", None, "HQ couldn't reach your repository's host.", timedelta(minutes=25))
+    _scanned("example-scan-failed", MISSING, "HQ couldn't reach your repository's host.", timedelta(minutes=25))
 
 
 def fixed_from_finding(owner) -> None:
@@ -532,9 +541,9 @@ class Ended:
 
 def _events(
     host: str, events: tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...]
-) -> list[dict[str, Any]]:
+) -> list[RunEvent]:
     return [
-        {"host": host, "task": task, "outcome": outcome, "message": said, "warnings": list(warned), "data": ""}
+        RunEvent(host=host, task=task, outcome=TaskOutcome(outcome), message=said, warnings=list(warned), data="")
         for task, outcome, said, warned in ((*each, ())[:4] for each in events)
     ]
 
@@ -788,7 +797,7 @@ def _asked(
         # The decision's own time is the clock's when it is written, and its row says it.
         with (
             stamped(lambda *_: {"created_at": queued}),
-            clock_at(queued),
+            frozen(queued),
             doors.page("core:approval_entry", approval_id=held),
         ):
             answer = _ran(APPROVE, {"approval_id": held}, principal=approver, key=f"{key}-approved")["result"]
@@ -885,7 +894,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
                 host=host if ended.ending in (Ending.TASK_FAILED, Ending.UNREACHABLE, Ending.KEY_REFUSED) else "",
                 message=ended.message,
             ),
-            stated={"readings": {host: ended.readings}} if ended.readings else None,
+            stated={"readings": {host: ended.readings}} if ended.readings else MISSING,
         )
         with doors.controller("report"):
             report_operation(str(run.pk), report, controller_id=WORKER)

@@ -2,8 +2,8 @@
 document's shape, are the contracts'.
 
 The worker ships without HQ, so it cannot read either contract at run time;
-each bound it holds a report or a call to is held here to the declaration in
-``bridge_base.json``, and each key of the connections document it reads to
+each bound it holds a report or a call to is held here to the bridge
+contract HQ emits (``hq-controller.openapi.json``), and each key of the connections document it reads to
 the schema HQ's registry emits (``hq-connections.openapi.json``), and each
 value it checks a connection with to the bridge contract's, so a change there
 that the worker misses fails here.
@@ -19,7 +19,6 @@ from django.test import tag
 from hq_runner import bridge, events, worker
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = ROOT / "hq" / "domains" / "control_plane" / "bridge_base.json"
 CONNECTIONS = ROOT / "controller" / "api" / "hq-connections.openapi.json"
 CONTROLLER = ROOT / "controller" / "api" / "hq-controller.openapi.json"
 
@@ -29,7 +28,7 @@ class ContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.schemas = json.loads(BASE.read_text(encoding="utf-8"))["components"]["schemas"]
+        cls.schemas = json.loads(CONTROLLER.read_text(encoding="utf-8"))["components"]["schemas"]
 
     def test_a_reported_event_is_held_to_run_event_s_bounds(self):
         run_event = self.schemas["RunEvent"]["properties"]
@@ -68,7 +67,7 @@ class ContractTests(unittest.TestCase):
 
         from . import fakes
 
-        contract = json.loads(BASE.read_text(encoding="utf-8"))
+        contract = json.loads(CONTROLLER.read_text(encoding="utf-8"))
         uri = "urn:hq-bridge"
         registry = Registry().with_resource(uri, Resource.from_contents(contract, default_specification=DRAFT202012))
         validator = Draft202012Validator({"$ref": f"{uri}#/components/schemas/RunStated"}, registry=registry)
@@ -86,7 +85,7 @@ class ContractTests(unittest.TestCase):
 
         from . import fakes
 
-        contract = json.loads(BASE.read_text(encoding="utf-8"))
+        contract = json.loads(CONTROLLER.read_text(encoding="utf-8"))
         uri = "urn:hq-bridge"
         registry = Registry().with_resource(uri, Resource.from_contents(contract, default_specification=DRAFT202012))
         validator = Draft202012Validator({"$ref": f"{uri}#/components/schemas/RunProgress"}, registry=registry)
@@ -134,7 +133,7 @@ class ContractTests(unittest.TestCase):
         from referencing import Registry, Resource
         from referencing.jsonschema import DRAFT202012
 
-        contract = json.loads(BASE.read_text(encoding="utf-8"))
+        contract = json.loads(CONTROLLER.read_text(encoding="utf-8"))
         uri = "urn:hq-bridge"
         registry = Registry().with_resource(uri, Resource.from_contents(contract, default_specification=DRAFT202012))
         recorded = json.loads((Path(__file__).with_name("recorded_scan.json")).read_text(encoding="utf-8"))

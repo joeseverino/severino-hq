@@ -8,7 +8,17 @@ from django.core.validators import MaxLengthValidator, MaxValueValidator, MinLen
 from django.utils.datastructures import MultiValueDict
 
 from .capabilities import CapabilitySpec
-from .command_fields import ACCEPTS, MAX_BYTES, among_now, for_agents, is_upload, named_records, referred
+from .command_fields import (
+    ACCEPTS,
+    MAX_BYTES,
+    PREVIEWS,
+    among_now,
+    for_agents,
+    is_upload,
+    named_records,
+    previews,
+    referred,
+)
 from .command_targets import CommandTargetOption
 from .contracts import Effect
 from .describe import meanings
@@ -275,6 +285,19 @@ def switch_field(spec: CapabilitySpec) -> str:
     return next(iter(own_fields(schema)))
 
 
+def preview_field(spec: CapabilitySpec) -> str:
+    """The field that makes a call of ``spec`` a preview, where it declares
+    the words its button says then; "" for any other command."""
+
+    if PREVIEWS not in dict(spec.variants):
+        return ""
+    return previews(spec.command_type)
+
+
+# The field a command that changes a live system is confirmed by.
+CONFIRMATION = "__confirm_effect"
+
+
 class CapabilityCommandForm(forms.Form):
     """Presentation from JSON Schema; execution still validates canonically."""
 
@@ -290,21 +313,44 @@ class CapabilityCommandForm(forms.Form):
     nested: ClassVar[Mapping[str, tuple[tuple[str, bool], ...]]] = {}
     # The field a switch sets, which its buttons post instead of a checkbox.
     switch = ""
+    # What its button says (``capability_words``), and the field that makes
+    # it a preview with what the button says then (``command_fields.Previews``).
+    words = ""
+    previews = ""
+    preview_words = ""
 
     @property
     def primary_fields(self):
-        drawn_elsewhere = {"__confirm_effect", "next", self.switch}
+        drawn_elsewhere = {CONFIRMATION, "next", self.switch}
         return tuple(field for field in self.visible_fields() if field.name not in drawn_elsewhere)
 
     @property
     def confirmation_fields(self):
-        return tuple(field for field in self.visible_fields() if field.name == "__confirm_effect")
+        return tuple(field for field in self.visible_fields() if field.name == CONFIRMATION)
+
+    @property
+    def previewing(self) -> bool:
+        """Whether it is drawn or sent as a preview: its ``previews`` field set."""
+
+        if not self.previews:
+            return False
+        field = self[self.previews]
+        return bool(field.data if self.is_bound else field.value())
+
+    @property
+    def verb(self) -> str:
+        """What its button says, a preview's words while it is one."""
+
+        return self.preview_words if self.previewing else self.words
 
     def __init__(self, *args, held_names: Mapping[str, str] | None = None, **kwargs):
         """``held_names`` is what the record calls each reference it holds, by
         field, so one whose thing has gone still shows by its name."""
 
         super().__init__(*args, **kwargs)
+        if self.previewing and (confirmation := self.fields.get(CONFIRMATION)):
+            # A preview changes nothing, so nothing is confirmed, whatever the page's script did.
+            confirmation.required = False
         for name in self.record_names:
             holding(self.fields[name], self.initial.get(name), (held_names or {}).get(name, ""))
         leave_off_unoffered(
@@ -494,14 +540,17 @@ def command_form_class(
     if fields is None:
         controls = _command_page_controls(spec, controls, target_options)
     if spec.effect.rank >= Effect.INFRASTRUCTURE_CHANGE.rank:
-        controls["__confirm_effect"] = forms.BooleanField(
+        controls[CONFIRMATION] = forms.BooleanField(
             label=(
                 "I understand this changes a live system."
                 if spec.effect is Effect.INFRASTRUCTURE_CHANGE
                 else "I understand this stops or deletes something."
             )
         )
-        mark(controls["__confirm_effect"], confirms=True)
+        mark(controls[CONFIRMATION], confirms=True)
+    previewed = preview_field(spec)
+    if previewed in controls:
+        mark(controls[previewed], previews=(spec.title, spec.words(PREVIEWS)))
     return type(
         f"{schema.get('title', 'Capability')}WebForm",
         (CapabilityCommandForm,),
@@ -512,6 +561,9 @@ def command_form_class(
             "record_names": tuple(name for name, choices in offered.items() if choices is not None),
             "nested": nested,
             "switch": switch_field(spec),
+            "words": spec.title,
+            "previews": previewed if previewed in controls else "",
+            "preview_words": spec.words(PREVIEWS) if previewed in controls else "",
             **controls,
         },
     )

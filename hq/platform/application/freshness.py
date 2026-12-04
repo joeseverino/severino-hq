@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, op
 from .absence import Absent, NotRead
 from .derivations import reached
 from .labels import dotted
-from .moments import Span, when
+from .moments import Reworded, Span, when
 from .pieces import Partial
 from .process_caches import kept
 from .tone import Phrase, Tone
@@ -46,8 +46,13 @@ COULD_NOT_READ = "Could not be read"
 
 
 def last_read(at: datetime | str) -> str:
-    """When a reading was taken, as a sentence in plain text."""
+    """When a reading was taken, as a sentence in plain text, worded as of
+    its reading (``moments.Reworded``)."""
 
+    return Reworded(_last_read, at)
+
+
+def _last_read(at: datetime | str) -> str:
     return f"{LAST_READ} {when(at)}"
 
 
@@ -77,7 +82,11 @@ class Age:
     def words(self) -> str:
         if self.absent:
             return self.absent.words
-        return dotted(self.lead, last_read(self.at) if self.at else "", self.note)
+        return Reworded(_age_words, self.lead, self.at, self.note)
+
+
+def _age_words(lead: str, at: datetime | None, note: str) -> str:
+    return dotted(lead, last_read(at) if at else "", note)
 
 
 def age_of(

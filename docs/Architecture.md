@@ -459,15 +459,17 @@ creates the cache table. Reading the revisions also reads which triggers exist,
 in one statement. A table without its triggers has no revision, and its
 derivations run on every call.
 
-**The clock.** A derivation does not read the clock. It asks `reached`,
-`passed`, `since`, `whole` or `today` (and `expiry.days_until`), and each
-answer records the moment it stops being true. A stored value carries the
-earliest such moment and is derived again after it, so a certificate crosses
-its warning threshold on time, with no write. An age `when`, `since_when` or a
-container's uptime words is a `moments.Age`, worded again each time a stored
-answer holding it is read back, so it holds nothing; words copied out of it
-into other text hold the answer until they next change. Ages a template prints
-(`|when`) are rendered per request from the stored timestamp.
+**The clock.** A threshold is asked of `reached` (and through it
+`expiry.days_until`, `moments.today`), which records the moment the answer
+stops being true. The value is stored with Django's cache `timeout=` ending at
+the earliest such moment, so a certificate crosses its warning threshold on
+time, with no write. An age `when`, `since_when`, `length` or a container's
+uptime words is a `moments.Age`, and text that quotes ages (a finding's why,
+`last_read`, `expiry_words`) is a `moments.Reworded`: each is worded again
+each time a stored answer holding it is read back, so it holds nothing. Words
+copied out of an age into plain text hold the answer until they next change.
+Ages a template prints (`|when`) are rendered per request from the stored
+timestamp.
 
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ
@@ -485,8 +487,11 @@ call raises, unless its own reads are learned. What one derivation reads and
 how long it stands passes to whatever asks it, on every call.
 
 `test_derivations` holds every declared derivation to its `reads` over the
-bench estate. It forbids a direct clock read inside one, and writes a row every
-way Django can to show the revision moves.
+bench estate, and writes a row every way Django can to show the revision moves.
+It also holds each host derivation to reading the clock only through a
+function that holds what it reads: `reached`, `as_of` (the instant, held until
+the first of some rows lapses), `today`, an `Age` or `Elapsed`, and
+`expiry.days_until`.
 
 **An extension's part.** What an extension contributes to a shared composition
 (attention items, dashboard cards, overview, each calendar source's events) is
@@ -495,13 +500,10 @@ asked through a derivation the host declares as it meets the provider,
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
 
-An extension's code is not the host's to hold to the clock functions above,
-so Django's own clock says what it was asked. Read inside a derivation, the day
-(`timezone.localdate()`) holds the answer until local midnight, and the instant
-(`timezone.now()`, `localtime()`) for one minute (`UNSEEN`), the finest unit
-HQ words an age in, never past local midnight. What reads neither stands until
-a table it reads is written. Django's own machinery (the cache's expiry) reads
-the clock for itself and is not counted. Whatever asks a derivation stands no
+An extension reads the clock through the same functions, from `hq_sdk.reads`
+(`today`, `reached`) and `hq_sdk.ui` (`when`), so its answer is held as the
+host's is. What reads Django's clock directly stands until a table it reads is
+written. Whatever asks a derivation stands no
 longer than it does. The rules an extension keeps are in
 [Extensions](Plugins.md#derived-reads).
 
@@ -524,7 +526,8 @@ changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
 
 The same wake settles each of the keeper's duties, work that is no derived
-answer (`core.duties`). Whether a controller pass is due is one
+answer (`core.duties`), before it derives anything, and settles one asked
+meanwhile between two questions, so a ring never waits on deriving. Whether a controller pass is due is one
 (`cadence.ring_when_due`): asked when a write to queued work, a managed record
 or a read request commits, when the moment the last ask named comes
 (`cadence.next_due`), and when a capability's write asks for it
@@ -1024,11 +1027,23 @@ follow, each held by `controller/providers/github_spend_test.go`:
   half its ceiling, so no read of one repository nears it.
 - A fuse caps each installation's spend
   (`controller/providers/github_limit.go`). It counts each answer GitHub
-  counts, and stops reads under that installation for the rest of the sweep at
-  a ceiling per sweep, or when GitHub says the installation has fewer requests
-  left than a floor. What is still to read is carried where HQ holds it.
+  counts, and stops the sweep's reads under that installation at a ceiling
+  per sweep, and every read, an operation's too, when GitHub says the
+  installation has fewer requests left than a floor. What is still to read is
+  carried where HQ holds it. The repositories' read spends what a round
+  leaves (`Registry.leftover`), so it comes after every other kind of its
+  provider, and it reads what moved in HQ's plan order, read longest ago
+  first: what the ceiling stopped leads the next round. It reads in waves,
+  each starting once the one before has ended, and every repository HQ
+  holds no record of before any it holds, so the ceiling never stops a read
+  while one in a later wave spends. A part the ceiling stops refuses the
+  whole repository, so a partial record never stands as read.
 - A read refused for an allowance names it, with when it lifts ("rate limited
   until 18:06 UTC, the last reading stands"), never as a permission to grant.
+  An operation it refuses is reported `limited` over the bridge, and HQ
+  queues it again under the same key, held until a read is next asked
+  (`controller._next_round`), so its pass ends cleanly and the round after
+  tries it once more.
 
 Each sweep reports the hour it spent from as the `github.allowance` reading,
 one record per installation, from the fuse's own count. A record holds the
@@ -1128,8 +1143,9 @@ naming none is offered nothing, so no worker takes work only another has a
 handler for. A claim may carry an `attempt` name: retried under the same
 name, as Amazon SQS's receive attempt id is, it is answered the operation it
 already leased rather than a second one. A claimed run's answer carries its
-`input` (`RunInput`), what it was asked and approved to run; a peek, and a
-claim of other work, carry none.
+`input` (`RunInput`), what it was asked and approved to run, and a claimed try
+of the logins its machines (`LoginsInput`); a peek, and a claim of other work,
+carry none.
 
 Long work keeps its lease through `renew`, which only the claimant may call and
 only before the lease runs out. A run's renewal also carries its tasks so far
@@ -1183,23 +1199,27 @@ fuse by hand. Bridge messages decode into types generated from
 
 **The bridge contract is emitted, and each fact in it has one owner.**
 
-| Half | Written by | Holds |
+| Part | Declared by | Holds |
 |---|---|---|
-| What the bridge alone defines | hand, in `hq/domains/control_plane/bridge_base.json` | each action's path, parameters and payload; the messages that are not registry facts (claims, reports, sweep verdicts, problems) |
+| The paths | `bridge_actions`, one `Action` per path | each action's name, summary, query (a closed model), payload type and answer type |
+| The messages | the type HQ reads or answers each with, in the domain module that owns it | claims, reports, sweeps, readings, plans, verdicts, problems |
 | Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), and the values both sides check |
 
 A module that owns such a value (a Caddyfile token pattern, the
 `github.delivery` defaults, a certificate name) declares it once in `SHARED`.
-It uses the same type in its own models.
+It uses the same type in its own models. A message's member typed with an
+alias named for a registry component (`ResourceKind`, `FailureClass`) refers
+to that component.
 
-`manage.py bridge_contract` joins the two and writes the document; `--check` is
-a gate. `go generate` regenerates the controller's types under its own no-diff
-gate. A name both halves state, or a reference to a schema neither states,
-fails the join.
+`manage.py bridge_contract` writes the document from one schema pass over every
+action's types; `--check` is a gate. `go generate` regenerates the controller's
+types under its own no-diff gate. A reference to a schema nothing declares
+fails the build of the document.
 
-HQ never reads the written file. Its bridge application builds routes and
-parses requests from the same join in memory, so an action, parameter or limit
-exists once.
+HQ never reads the written file. Its bridge application routes each action and
+reads its query through the action's model, and holds the payload to the
+action's type with its `TypeAdapter`, strictly, before the action sees it; a
+refusal is worded by `input_errors`.
 
 What the Go generator does not emit (a pattern, a default, a bound) the
 controller reads from the copy embedded in its binary
@@ -1680,6 +1700,11 @@ preview is a field of the run, never a command of its own, as AWX makes check
 a run's job type that the same execute role launches and ansible-playbook
 makes it a flag on the same playbook: one grant, one approval and one code
 path, so a preview cannot be allowed where its run is refused.
+
+`check` is marked `command_fields.Previews`, so the command's form asks no
+confirmation of a change while it is ticked and its button says the
+command's `preview` variant. The form decides that from the posted value; the
+page's script only sets the confirmation aside as the box is ticked.
 
 A preview runs through the playbook's own privilege login, the apply's. Check
 mode is no sandbox: a module that supports it reports what it would change and

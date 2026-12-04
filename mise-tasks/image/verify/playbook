@@ -1,0 +1,81 @@
+#!/bin/sh
+#MISE description="Its host playbook passes its Molecule scenario on this machine's systemd (deploy/ansible/molecule) for a fresh host and for the host of the release production runs: set up as a deploy does, set up again to no change, and checked clean with what an earlier release shipped retired, the upgraded host checked before the apply too; and on the fresh host, HQ under its unit waits for its environment as at a boot, survives a crash, and a release that migrates and cannot serve rolls back, schema and all (tools/pipeline/host-boot-drill.sh)"
+#MISE lock=["gate", "heavy"]
+#MISE timeout="30m"
+#MISE hide=true
+#MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
+#MISE depends_post=["image:docker stop"]
+set -eu
+# shellcheck source=tools/lib/heavy-turn.sh
+. ./tools/lib/heavy-turn.sh
+# shellcheck source=tools/lib/local-registry.sh
+. ./tools/lib/local-registry.sh
+# shellcheck source=tools/lib/production-images.sh
+. ./tools/lib/production-images.sh
+
+if [ "$(cat /proc/1/comm 2>/dev/null || true)" != systemd ] || ! sudo -n true 2>/dev/null; then
+    if [ "${CI:-}" = true ]; then
+        echo "::error title=Host playbook::Its scenario needs systemd as PID 1 and passwordless sudo, and CI has neither." >&2
+        exit 1
+    fi
+    echo "The host playbook's scenario did not run: it needs systemd as PID 1 and passwordless sudo."
+    exit 0
+fi
+
+# The scenario erases everything of HQ's on this machine (molecule/shared/cleanup.yml),
+# so it starts only where no HQ is deployed but what an earlier run of it left.
+made=/var/tmp/severino-hq-molecule
+for found in /etc/severino-hq /var/lib/severino-hq /opt/apps/severino-hq; do
+    if [ -e "${found}" ] && [ ! -e "${made}" ]; then
+        echo "::error title=Host playbook::${found} is a deployment of HQ its scenario did not make, and the scenario erases it, so it did not run." >&2
+        exit 1
+    fi
+done
+# A run that ended clean took down all it made, so only the mark of one that
+# did not leaves anything to take down first.
+left=""
+[ ! -e "${made}" ] || left=true
+sudo touch "${made}"
+
+image="${IMAGE:-severino-hq:ci-local}"
+runner="${RUNNER_IMAGE:-severino-hq-runner:ci-local}"
+trap local_registry_stop EXIT
+local_registry_start
+HQ_IMAGE="$(local_registry_pin "${image}" severino-hq:molecule)"
+HQ_RUNNER="$(local_registry_pin "${runner}" severino-hq-runner:molecule)"
+export HQ_IMAGE HQ_RUNNER
+
+# The upgrade starts from the release production runs.
+previous="$(production_images '' /runner)"
+if [ -n "${previous}" ]; then
+    # The two references, one a line.
+    previous_image="$(local_registry_pin "${previous%%[[:space:]]*}" severino-hq-previous:molecule)"
+    previous_runner="$(local_registry_pin "${previous##*[[:space:]]}" severino-hq-runner-previous:molecule)"
+else
+    echo "No release of HQ is live, so there is no upgrade to set up."
+fi
+
+# Each run goes on; the last line names every one that failed. The fresh host
+# stays up past its scenario for the boot drill, and the upgrade's scenario,
+# which starts with its destroy, takes it down.
+cd deploy/ansible
+failed=""
+[ -z "${left}" ] || uv run --group molecule molecule destroy
+if uv run --group molecule molecule test --destroy never; then
+    ../../tools/pipeline/host-boot-drill.sh || failed=" boot"
+else
+    failed=" fresh"
+fi
+if [ -n "${previous_image:-}" ]; then
+    HQ_PREVIOUS_IMAGE="${previous_image}" HQ_PREVIOUS_RUNNER="${previous_runner}" uv run --group molecule molecule test \
+        || failed="${failed} upgrade"
+else
+    uv run --group molecule molecule destroy
+fi
+if [ -n "${failed}" ]; then
+    echo "::error title=Host playbook::These failed:${failed}" >&2
+    exit 1
+fi
+# Each run destroyed what it made; one that failed may have left some, which
+# the mark lets the next run take down.
+sudo rm -f "${made}"

@@ -11,10 +11,11 @@ from typing import Any
 from hq.platform.application import derivations as _derivations
 
 # A derivation that asks one of these is derived again at the moment its answer would change.
-from hq.platform.application.derivations import reached, today, whole
+from hq.platform.application.derivations import reached
 
 # A reading's state (current, due, stale or never) and the cadence it is judged by.
 from hq.platform.application.freshness import Freshness, ReadCadence, freshness
+from hq.platform.application.moments import today
 
 # A read_once key starts with the extension's own name and holds every argument
 # the answer depends on; outside a request it loads every time. day_span turns a
@@ -30,8 +31,7 @@ def derivation[**P, T](
     """Declare an extension's function as a derived fact of the tables it reads.
 
     The host's own, which learns what it reads as it runs: any table beyond
-    ``reads``, and the clock, a day holding the answer until local midnight and
-    an instant for a minute. The name starts with the extension's own; ``reads``
+    ``reads``, and the clock read through ``today`` and ``reached``. The name starts with the extension's own; ``reads``
     names the models it queries; its arguments are plain values, or ``vary``
     says what of them the answer depends on; what it returns must pickle.
     """
@@ -61,5 +61,4 @@ __all__ = [
     "reached",
     "read_once",
     "today",
-    "whole",
 ]

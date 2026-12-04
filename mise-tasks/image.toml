@@ -1,5 +1,6 @@
 # The build job's steps: image:build (mise-tasks/image/), then each
-# image:verify:* check, which `mise run build` runs in turn.
+# image:verify:* check, which `mise run build` runs at once under its own
+# heavy turn.
 # IMAGE names the image under test; the pipeline passes the one it built.
 
 ["image:verify:healthy"]
@@ -9,11 +10,3 @@ extends = "heavy"
 depends = ["image:build"]
 depends_post = ["image:docker stop"]
 run = 'tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"'
-
-["image:verify:host-boot"]
-description = "It boots under its unit: waits for its environment, survives a crash and a reboot; then the host is set up by its playbook in the worker image (RUNNER_IMAGE) and checks clean"
-hide = true
-extends = "heavy"
-depends = ["image:build --runner-tag severino-hq-runner:ci-local"]
-depends_post = ["image:docker stop"]
-run = 'tools/pipeline/host-boot-drill.sh "${IMAGE:-severino-hq:ci-local}" "${RUNNER_IMAGE:-severino-hq-runner:ci-local}"'

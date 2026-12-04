@@ -2,14 +2,17 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 
-from hq.domains.control_plane.models import ManagedResource
+from django.utils import timezone
+
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.platform.core.testing import connection, declare
 
+from ....controller import schedule_automatic_operations
 from ....findings.steps import ByHand, Why
 from ....refused_reports import note
 from ...inventory_records import kind_read
 from ...test_findings import observed
-from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, on, stored
+from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, managed, on, stored
 from ..certificate_renewal import NAMED, expiring
 
 REWRITE, CONTAINER, MACHINE = "adguard.rewrite", "portainer.container", "machine"
@@ -31,10 +34,19 @@ EXPIRING = ("ExpiringSoon", "A certificate a site serves expires in 5 days.")
 UNREACHABLE = ("ConsumerUnreachable", "Could not be read: shop.example.com")
 
 
+def reconciled() -> None:
+    """HQ's automatic work on what is declared, queued by its schedule and ended."""
+
+    schedule_automatic_operations("example-controller")
+    OperationRequest.objects.update(state=OperationRequest.State.FAILED, completed_at=timezone.now())
+
+
 def held(key: str, kind: str = REWRITE, *, seen: Ago | None = NOW, spec=None, status=None, **row):
-    """A record HQ declares (a rewrite unless ``kind`` says), last seen ``seen`` ago or never, with ``row`` over it."""
+    """A record HQ declares (a rewrite unless ``kind`` says) through connections
+    that manage, last seen ``seen`` ago or never, with ``row`` over it."""
 
     def make():
+        managed(kind)
         resource = declare(key, kind, spec or {"domain": f"{key}.example.com", "answer": "10.0.0.10"})
         if seen is not None:
             observed(resource, AT - seen.age, status=status)
@@ -266,9 +278,11 @@ EXAMPLES = (
                 held("broken", generation=2, conditions=DEGRADED),
                 raises=offering(on("broken.example.com at 10.0.0.10", "The provider refused it")),
             ),
-            # What it reports of itself, applied or not, which no config of HQ's differs from.
+            # What it reports of itself, applied or not, which no config of HQ's differs from, once HQ's
+            # own reconcile of it has ended.
             estate(
                 held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF),
+                reconciled,
                 raises=(
                     Raised(
                         (f"HQ deploys: {UNCONFIRMED}", UNCONFIRMED),
@@ -280,13 +294,15 @@ EXAMPLES = (
             replace(expiring(60, UNREACHABLE), raises=offering(on(NAMED, "Could not be read"))),
         ),
         # A deploy on its way, or waiting on a reviewer, is not one, nor is a change waiting to apply.
-        # Nor is a fault a renewal explains while its own finding says it.
+        # Nor is a fault a renewal explains while its own finding says it, nor a record's own report
+        # while HQ's reconcile of it is due, queued or under way.
         quiet=(
             HEALTHY,
             delivery_findings.RUNNING,
             delivery_findings.WAITING,
             estate(held("pending", generation=2)),
             expiring(5, EXPIRING),
+            estate(held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF)),
         ),
     ),
     Examples(
@@ -307,8 +323,13 @@ EXAMPLES = (
                 held("half", status={"domain": "half.example.com"}),
                 raises=offering(on("half.example.com at 10.0.0.10", "HQ could not confirm 1 setting")),
             ),
-            # Zero is a value.
-            estate(dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))),
+            # Zero is a value. A public record is applied where public DNS changes are on.
+            replace(
+                estate(
+                    dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))
+                ),
+                settings={"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": True},
+            ),
         ),
         # A field with no value asserts nothing, and one the provider declares it cannot read is a known gap.
         quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web", serves_ports=[8080]))),

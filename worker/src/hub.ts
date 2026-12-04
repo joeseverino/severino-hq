@@ -1,21 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import arrival from "./generated/arrival.json";
-
-/**
- * What reaches a listener for one verified delivery: its names, and its
- * fact's values where its declaration gives one, never its body, as the
- * bridge contract's InboundArrival has them.
- */
-export interface InboundEvent {
-  provider: string;
-  event: string;
-  subject: string;
-  delivery_id: string;
-  received_at: string;
-  about?: string;
-  said_at?: string;
-  fact?: Record<string, string>;
-}
+import type { InboundArrival } from "./generated/arrival";
 
 const length = (text: string): number => [...text].length;
 
@@ -25,7 +10,7 @@ const length = (text: string): number => [...text].length;
  * code points as JSON Schema counts them. HQ refuses a batch holding one
  * event outside it, so such an event is refused here, alone.
  */
-export function withinContract(event: InboundEvent): boolean {
+export function withinContract(event: InboundArrival): boolean {
   const { fact: bound, ...texts } = arrival.properties;
   const fact = Object.entries(event.fact ?? {});
   return (
@@ -48,7 +33,7 @@ const ROTATED = "The socket token has changed";
 
 /** A logged event's message, from the names the log holds as JSON. */
 const logged = (id: number, names: string): string =>
-  JSON.stringify({ id, arrival: JSON.parse(names) as InboundEvent } satisfies Logged);
+  JSON.stringify({ id, arrival: JSON.parse(names) as InboundArrival } satisfies Logged);
 
 /** The token a `Bearer <token>` header presents, or null when it presents none. */
 export function bearer(header: string | null): string | null {
@@ -94,10 +79,10 @@ export interface Opening {
 /** Every later message: one event, under the id the log holds it by. */
 export interface Logged {
   id: number;
-  arrival: InboundEvent;
+  arrival: InboundArrival;
 }
 
-const MEMBERS = Object.keys(arrival.properties) as (keyof InboundEvent)[];
+const MEMBERS = Object.keys(arrival.properties) as (keyof InboundArrival)[];
 
 /** An id a listener can present: a positive integer JavaScript holds exactly. */
 const ID = /^[1-9]\d{0,14}$/;
@@ -177,7 +162,7 @@ export class Hub extends DurableObject<Env> {
   }
 
   /** Logs the event, then sends it to every listener holding the current token, and closes the rest. */
-  async broadcast(event: InboundEvent): Promise<void> {
+  async broadcast(event: InboundArrival): Promise<void> {
     const current = await tag(this.env.SOCKET_TOKEN);
     const names = JSON.stringify(Object.fromEntries(MEMBERS.map((member) => [member, event[member]])));
     const { id } = this.ctx.storage.sql

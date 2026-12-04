@@ -89,7 +89,7 @@ class PlanTests(TestCase):
 
     def test_a_code_scanning_alert_event_leaves_the_alerts_it_told_of_to_read_afresh(self):
         from .. import cadence
-        from ..inbound import apply_events
+        from ..report_testing import bridged
 
         read_at = timezone.now() - timedelta(minutes=1)
         sweep(read("example/alpha", read_at=read_at))
@@ -114,7 +114,7 @@ class PlanTests(TestCase):
                 "fact": {"state": state, "url": "https://github.com/example/alpha/security/code-scanning/10"},
             }
             with mock.patch.object(cadence, "_ring", return_value=True), self.captureOnCommitCallbacks(execute=True):
-                apply_events({"source": "worker", "events": [arrived]})
+                bridged("events", {"source": "worker", "events": [arrived]})
 
         def held():
             (repository,) = plan()["held"]

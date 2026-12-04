@@ -1,13 +1,6 @@
 {
-  "type": "object",
   "additionalProperties": false,
   "description": "One event by its names: the provider's event, and its action after a dot; what it is about; the sender's delivery ID, which a repeat keeps; when it arrived; and, for an event its declaration gives one, its fact: the text at each of the declaration's pointers into the signed body, never the body.",
-  "required": [
-    "provider",
-    "event",
-    "delivery_id",
-    "received_at"
-  ],
   "properties": {
     "provider": {
       "type": "string",
@@ -26,42 +19,49 @@
       ]
     },
     "event": {
-      "type": "string",
-      "maxLength": 120
+      "maxLength": 120,
+      "type": "string"
     },
     "subject": {
-      "type": "string",
-      "maxLength": 255
+      "maxLength": 255,
+      "type": "string"
     },
     "delivery_id": {
-      "type": "string",
-      "maxLength": 128
+      "maxLength": 128,
+      "type": "string"
     },
     "received_at": {
-      "type": "string",
-      "format": "date-time"
+      "format": "date-time",
+      "type": "string"
     },
     "about": {
-      "type": "string",
+      "description": "What the fact is about, such as the commit a check ran on.",
       "maxLength": 255,
-      "description": "What the fact is about, such as the commit a check ran on."
+      "type": "string"
     },
     "said_at": {
-      "type": "string",
+      "description": "When the body says the fact was said, in the provider's words.",
       "maxLength": 64,
-      "description": "When the body says the fact was said, in the provider's words."
+      "type": "string"
     },
     "fact": {
-      "type": "object",
+      "additionalProperties": {
+        "maxLength": 512,
+        "type": "string"
+      },
+      "description": "Each value of the fact, by its field.",
       "maxProperties": 12,
       "propertyNames": {
         "maxLength": 64
       },
-      "additionalProperties": {
-        "type": "string",
-        "maxLength": 512
-      },
-      "description": "Each value of the fact, by its field."
+      "type": "object"
     }
-  }
+  },
+  "required": [
+    "provider",
+    "event",
+    "delivery_id",
+    "received_at"
+  ],
+  "type": "object"
 }

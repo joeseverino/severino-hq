@@ -2163,13 +2163,13 @@ type ControllerRegistry struct {
 	// ControllerMachine Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.
 	ControllerMachine []ResourceKind `json:"controller_machine"`
 
-	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or somebody asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
 
 	// Extensions Each admitted extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
 
-	// GithubProfiles Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones a person's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or somebody asked.
+	// GithubProfiles Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
 	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
 
 	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
@@ -2195,6 +2195,9 @@ type ControllerReport struct {
 
 	// Detail A refused operation's cause in its own text, kept apart from the message; empty for none.
 	Detail string `json:"detail,omitempty"`
+
+	// Limited Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next round of reads instead of ending.
+	Limited bool `json:"limited,omitempty"`
 
 	// Logins Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.
 	Logins []AutomationLoginRecord `json:"logins,omitempty"`
@@ -2226,7 +2229,7 @@ type DependencyUpdatesOwner struct {
 	Repositories []string `json:"repositories"`
 }
 
-// DependencyUpdatesPlan Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or somebody asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+// DependencyUpdatesPlan Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 type DependencyUpdatesPlan struct {
 	Due           bool                     `json:"due"`
 	LastStartedAt string                   `json:"last_started_at"`
@@ -2438,7 +2441,7 @@ type GitHubOpenPullRequestWithheldLog struct {
 	Name string   `json:"name,omitempty"`
 }
 
-// GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones a person's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or somebody asked.
+// GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
 type GitHubProfilePlan struct {
 	// Accounts GitHub logins.
 	Accounts []string `json:"accounts"`
@@ -3234,7 +3237,7 @@ type InboundProvider string
 // InboundSource Who was told an event happened: the listener on the Worker's socket, or HQ's own host jobs.
 type InboundSource string
 
-// Inventory One sweep: each kind read, by kind name.
+// Inventory One pass's readings, by kind name.
 type Inventory map[string]KindReport
 
 // JobOutcome How one piece of scheduled work ended. Running means a job of this kind was already live.
@@ -3281,6 +3284,15 @@ type LockedAction struct {
 	// Kind Every kind of resource or reading HQ's provider registry declares.
 	Kind   ResourceKind `json:"kind"`
 	Reason string       `json:"reason"`
+}
+
+// LoginsInput What a claimed try of the logins binds to, as it was asked for.
+type LoginsInput struct {
+	// Generation The generation of the playbook record it was asked on, which its report names.
+	Generation int64 `json:"generation"`
+
+	// Hosts The machines whose logins it tries, by the names the worker's logins name them.
+	Hosts []string `json:"hosts"`
 }
 
 // Material A stored certificate's material, released only to the controller applying it. Its secrets cross sealed.
@@ -3385,18 +3397,23 @@ type PassPhases struct {
 	Sweep    int64 `json:"sweep"`
 }
 
-// Pending The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what a claimed run binds to.
+// Pending The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run binds to; a claim of any other work, and a peek, carry none.
-	Input         *RunInput  `json:"input,omitempty"`
-	OK            bool       `json:"ok"`
-	Operation     *Operation `json:"operation"`
-	Resource      Resource   `json:"resource,omitempty"`
-	SchemaVersion int        `json:"schema_version,omitempty"`
-	Unresolvable  string     `json:"unresolvable,omitempty"`
+	// Input What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.
+	Input         *Pending_Input `json:"input,omitempty"`
+	OK            bool           `json:"ok"`
+	Operation     *Operation     `json:"operation"`
+	Resource      Resource       `json:"resource,omitempty"`
+	SchemaVersion int            `json:"schema_version,omitempty"`
+	Unresolvable  string         `json:"unresolvable,omitempty"`
 
 	// Verification The operation's action's verification policy, when it declares one.
 	Verification *Verification `json:"verification,omitempty"`
+}
+
+// Pending_Input What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.
+type Pending_Input struct {
+	union json.RawMessage
 }
 
 // PlanPassOutput The line a plan pass prints on stdout.
@@ -3780,7 +3797,7 @@ type ScannedProcedure struct {
 	Verification  []string      `json:"verification"`
 }
 
-// ScannedRole A role a procedure's plays list, and its main entry point's argument spec as ansible-doc read it.
+// ScannedRole A role a playbook's plays list, and its main entry point's argument spec as ansible-doc read it.
 type ScannedRole struct {
 	// ArgumentSpec Null when the role declares none or could not be found.
 	ArgumentSpec any    `json:"argument_spec"`
@@ -3793,7 +3810,7 @@ type SecretRenderer string
 // SettingName A setting's name, as a vault item's projection states it.
 type SettingName = string
 
-// SourceCatalog The procedures an automation source's repository declares at the tip of its default branch, as the automation worker read them without running any: HQ stores it as a proposal and judges it.
+// SourceCatalog The playbooks an automation source's repository declares at the tip of its default branch, as the automation worker read them without running any: HQ stores it as a scan result and judges it.
 type SourceCatalog struct {
 	Branch     string             `json:"branch"`
 	Files      []ScannedFile      `json:"files"`
@@ -4244,6 +4261,68 @@ func (a Operation) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return runtime.JSONMarshal(object)
+}
+
+// AsRunInput returns the union data inside the Pending_Input as a RunInput
+func (t Pending_Input) AsRunInput() (RunInput, error) {
+	var body RunInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRunInput overwrites any union data inside the Pending_Input as the provided RunInput
+func (t *Pending_Input) FromRunInput(v RunInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRunInput performs a merge with any union data inside the Pending_Input, using the provided RunInput
+func (t *Pending_Input) MergeRunInput(v RunInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsLoginsInput returns the union data inside the Pending_Input as a LoginsInput
+func (t Pending_Input) AsLoginsInput() (LoginsInput, error) {
+	var body LoginsInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLoginsInput overwrites any union data inside the Pending_Input as the provided LoginsInput
+func (t *Pending_Input) FromLoginsInput(v LoginsInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLoginsInput performs a merge with any union data inside the Pending_Input, using the provided LoginsInput
+func (t *Pending_Input) MergeLoginsInput(v LoginsInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t Pending_Input) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Pending_Input) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
 }
 
 // RequestEditorFn is the function signature for the RequestEditor callback function

@@ -255,7 +255,8 @@ def reached(
     if started <= changed_tests and all(importers(files).get(module) == set() for module in started):
         return {}, started
     every = outlines(files)
-    record = ran.recorded()
+    found_record = ran.recorded(base)
+    record = found_record.record
     tests = {module_name(path) for path in files if is_test(path)}
     exempt = urls | tests
     reverse = with_gone(importers(files), deleted, files)
@@ -263,14 +264,14 @@ def reached(
     found = name_reach(seeded, every, exempt, record.started if record else None)
     names = found.names
     if record is None:
-        print(f"[fast] {ran.said(None)}")
+        print(f"[fast] {ran.said(found_record)}")
     else:
         # A test the record does not describe takes the reach read from the source: one it does not hold, one
         # that ran a body changed since, which may run something else now, and a source test, which reads the
         # repository's files that the record's run leaves out.
         sourced = {module_name(p) for p in files if is_test(p) and '@tag("source"' in (chain.ROOT / p).read_text()}
         described = record.tests - sourced - record.changed(every)
-        print(f"[fast] {ran.said(record, len(described & tests), len(tests))}")
+        print(f"[fast] {ran.said(found_record, len(described & tests), len(tests))}")
         static = name_reach(seeded, every, exempt).names.keys() & (tests - described)
         names = names | {test: set() for test in record.ran(found.ran) | static}
     start = (started - seeded.keys()) | found.dynamic

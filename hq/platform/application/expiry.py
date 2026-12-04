@@ -9,7 +9,9 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .derivations import clock, holds_until
+from django.utils import timezone
+
+from .derivations import reached
 from .moments import moment
 
 DEFAULT_RENEWAL_WINDOW_DAYS = 30
@@ -24,15 +26,15 @@ def days_until(when: datetime) -> int:
 
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
-    left = (when - clock()).total_seconds() / 86400
+    left = (when - timezone.now()).total_seconds() / 86400
     if left > 0:
         days = max(1, math.floor(left + 0.5))
         # N holds while N - 0.5 <= left; 1 holds until the moment itself.
-        holds_until(when - timedelta(days=days - 0.5) if days > 1 else when)
+        reached(when - timedelta(days=days - 0.5) if days > 1 else when)
         return days
     days = math.floor(left)
     # Past by k days, and by k + 1 a day after that.
-    holds_until(when + timedelta(days=-days))
+    reached(when + timedelta(days=-days))
     return days
 
 

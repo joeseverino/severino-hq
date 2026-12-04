@@ -9,6 +9,7 @@ from django.template.loader import render_to_string
 
 from hq.platform.application import asks
 from hq.platform.application.asks import Ask, Standing
+from hq.platform.application.drawings import SERIES_SLOTS
 from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.ui import ActivityCalendar, CalendarDay, ChartSeries, line_chart
@@ -351,7 +352,10 @@ class ComponentLayoutTests(LayoutBrowserTests):
         """A legend of three kinds and the missed mark, as a training calendar
         draws it, leaves its count whole on a line at every width."""
 
-        kinds = tuple(ChartSeries(label, (), slot) for slot, label in enumerate(("Running", "Cycling", "Strength"), 1))
+        kinds = tuple(
+            ChartSeries(label, (), slot)
+            for slot, label in zip(SERIES_SLOTS, ("Running", "Cycling", "Strength"), strict=False)
+        )
         start = date(2026, 1, 5)
         calendar = ActivityCalendar(
             "Example training",
@@ -392,7 +396,7 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 ((title, tuple((start + timedelta(days=day), float(day * slot + 3)) for day in range(7)), slot),),
                 unit="example",
             )
-            for slot, title in enumerate(("Example pace", "Example cadence", "Example power"), 1)
+            for slot, title in zip(SERIES_SLOTS, ("Example pace", "Example cadence", "Example power"), strict=False)
         ]
         self.pages = {
             **self.pages,

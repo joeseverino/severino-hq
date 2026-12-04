@@ -6,10 +6,10 @@ from typing import Any
 
 from django.test import TestCase
 from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 
 from hq.domains.control_plane import bridge_application
-from hq.domains.control_plane.bridge_actions import ACTIONS, EVENTS_ACTIONS
-from hq.domains.control_plane.bridge_contract import operations
+from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED, EVENTS_ACTIONS
 
 from . import bridge_client
 
@@ -151,10 +151,10 @@ def _pointer(path: tuple[str | int, ...]) -> str:
 
 
 def _recording(ran: list[tuple[str, Any]]):
-    """The bridge with each action replaced by a note of the payload it was given."""
+    """The bridge with each action replaced by a note of the payload it was given, as JSON."""
 
     def noted(name: str):
-        return lambda parameters, payload: ran.append((name, payload)) or {"ok": True}
+        return lambda parameters, payload: ran.append((name, to_jsonable_python(payload))) or {"ok": True}
 
     return bridge_application.bridge(
         tuple(replace(action, run=noted(action.name)) for action in (*ACTIONS, *EVENTS_ACTIONS))
@@ -168,7 +168,7 @@ def _at(value: Any, path: tuple[str | int, ...]) -> Any:
 
 
 def _query(action: str) -> dict[str, str]:
-    names = {parameter.name for parameter in operations()[action].parameters}
+    names = set(DECLARED[action].query.parameters())
     return {name: value for name, value in (("controller-id", "example"), ("operation", "1")) if name in names}
 
 
@@ -178,16 +178,18 @@ def _send(action: str, payload: Any, app: Any) -> bridge_client.Answer:
 
 class InboundDoorTests(TestCase):
     def test_every_action_with_a_payload_has_an_example_that_conforms_and_passes(self):
-        taking = {name for name, operation in operations().items() if operation.takes_body}
+        taking = {name for name, operation in DECLARED.items() if (operation.body is not None)}
         self.assertEqual(set(EXAMPLES), taking)
         ran: list[tuple[str, Any]] = []
         app = _recording(ran)
         for action, payload in EXAMPLES.items():
             with self.subTest(action=action):
-                self.assertIsNone(operations()[action].violation(payload))
+                self.assertIsNone(DECLARED[action].refusal(payload))
                 answer = _send(action, payload, app)
                 self.assertEqual(answer.status, 200, answer.body)
-        self.assertEqual(ran, list(EXAMPLES.items()))
+        self.assertEqual(
+            ran, [(action, to_jsonable_python(DECLARED[action].read(payload))) for action, payload in EXAMPLES.items()]
+        )
 
     def test_a_secret_in_any_string_of_any_payload_is_struck_where_it_stands(self):
         # The actions where a planted string still conforms, so the action ran
@@ -206,7 +208,7 @@ class InboundDoorTests(TestCase):
                         self.assertNotIn(secret, answer.body.decode())
                         self.assertNotIn(secret, "\n".join(logged.output))
                         self.assertIn(_pointer(path), "\n".join(logged.output))
-                        if operations()[action].violation(planted) is not None:
+                        if DECLARED[action].refusal(planted) is not None:
                             # A member the controller fills from a closed list.
                             self.assertEqual(answer.status, 422, answer.body)
                             continue
@@ -216,7 +218,6 @@ class InboundDoorTests(TestCase):
                         self.assertEqual(name, action)
                         self.assertNotIn(secret, json.dumps(given))
                         self.assertIn(REDACTED, _at(given, path))
-                        self.assertIsNone(operations()[action].violation(given))
         self.assertEqual(reached, set(EXAMPLES))
 
     def test_a_secret_in_a_query_parameter_is_refused(self):

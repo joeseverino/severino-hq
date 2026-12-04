@@ -1,0 +1,109 @@
+- name: Stage this release on a host that never ran HQ, or on the host of the release HQ_PREVIOUS_IMAGE names
+  hosts: all
+  gather_facts: false
+  vars:
+    host_program: /usr/local/lib/severino-hq/deploy/bin/hq-host
+    systemd_dir: /etc/systemd/system
+    previous: "{{ lookup('ansible.builtin.env', 'HQ_PREVIOUS_IMAGE') }}"
+    absent: "{{ found.results | rejectattr('stat.exists') | map(attribute='item') | list }}"
+  tasks:
+    - name: Set the host up with the release production runs
+      when: previous | length > 0
+      block:
+        - name: Stage it
+          ansible.builtin.include_tasks: ../shared/stage.yml
+          vars:
+            hq_release: "{{ previous }}"
+            hq_runner: "{{ lookup('ansible.builtin.env', 'HQ_PREVIOUS_RUNNER') }}"
+
+        - name: Set the host up with it, through its own hq-host
+          ansible.builtin.command:
+            argv: ["{{ host_program }}", setup, "{{ lookup('ansible.builtin.env', 'HQ_PREVIOUS_RUNNER') }}"]
+          changed_when: true
+
+        # Units an earlier release shipped and this one does not, whichever
+        # release production runs: a template with an instance running, and a
+        # path and a timer enabled and started. The setup finds them by the name
+        # every unit of HQ's carries.
+        - name: Install units an earlier release shipped
+          ansible.builtin.copy:
+            content: "{{ item.content }}"
+            dest: "{{ systemd_dir }}/{{ item.name }}"
+            mode: "0644"
+          loop:
+            - name: severino-hq-retired@.service
+              content: "[Service]\nExecStart=/bin/sleep infinity\n"
+            - name: severino-hq-retired.path
+              content: "[Path]\nPathExists=/run/severino-hq-retired-doorbell\nUnit=severino-hq-retired@ring.service\n\n[Install]\nWantedBy=paths.target\n"
+            - name: severino-hq-retired.timer
+              content: "[Timer]\nOnCalendar=2099-01-01\nUnit=severino-hq-retired@due.service\n\n[Install]\nWantedBy=timers.target\n"
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: Enable and start the path and the timer
+          ansible.builtin.systemd_service:
+            name: "{{ item }}"
+            enabled: true
+            state: started
+            daemon_reload: true
+          loop: [severino-hq-retired.path, severino-hq-retired.timer]
+
+        - name: Run an instance of the template
+          ansible.builtin.systemd_service:
+            name: severino-hq-retired@due.service
+            state: started
+
+    - name: Stage this release
+      ansible.builtin.include_tasks: ../shared/stage.yml
+      vars:
+        hq_release: "{{ lookup('ansible.builtin.env', 'HQ_IMAGE') }}"
+        hq_runner: "{{ lookup('ansible.builtin.env', 'HQ_RUNNER') }}"
+        hq_under_test: true
+
+    # What a deploy meets: HQ restarted on the release, and a drop-in
+    # directory the release adds missing, made so when none is. A host that
+    # never ran HQ lacks them all, the same path of the check.
+    - name: Bring the host to where a deploy's setup finds it
+      when: previous | length > 0
+      block:
+        - name: Restart HQ on it, as a deploy does before its setup
+          ansible.builtin.systemd_service:
+            name: severino-hq-web.service
+            state: restarted
+
+        - name: Find this release's drop-in directories
+          ansible.builtin.find:
+            paths: /usr/local/lib/severino-hq/deploy/systemd
+            patterns: "*.d"
+            file_type: directory
+          register: shipped
+
+        - name: Look for each on the host
+          ansible.builtin.stat:
+            path: "{{ systemd_dir }}/{{ item }}"
+          loop: "{{ shipped.files | map(attribute='path') | map('basename') | sort }}"
+          register: found
+
+        - name: Remove one when the host has them all
+          ansible.builtin.file:
+            path: "{{ systemd_dir }}/{{ found.results[0].item }}"
+            state: absent
+          when: absent | length == 0
+
+        # The check `hq-host install --check` runs must run to its end on such a
+        # host and name each directory it lacks as one to make.
+        - name: Check what an install would change
+          ansible.builtin.command:
+            argv: ["{{ host_program }}", install, --check]
+          register: check
+          changed_when: false
+          failed_when: check.rc != 1
+
+        - name: The check names each directory the host lacks
+          ansible.builtin.assert:
+            that:
+              - missing | length > 0
+              - missing | difference(check.stderr_lines) | length == 0
+            fail_msg: "{{ check.stdout }}{{ check.stderr }}"
+          vars:
+            missing: "{{ (absent or [found.results[0].item]) | map('regex_replace', '^', 'drift: Make the drop-in directories: ' ~ systemd_dir ~ '/') | list }}"

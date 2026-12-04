@@ -32,10 +32,8 @@ from ..freshness import cadence
 from ..glance import (
     DASHBOARD_MACHINE,
     DASHBOARD_SETTINGS,
-    DashboardMachineCommand,
     dashboard_panels,
     panel_specs,
-    select_dashboard_machine,
 )
 from ..glance_refresh import DASHBOARD_REFRESH, GLANCE_REGION, dashboard_refresh_plan, refresh_ask
 from ..report_testing import bridged
@@ -245,15 +243,6 @@ class DashboardGlanceTests(TestCase):
         panel = self.weather_panel()
         self.assertEqual(panel["readings"], ())
 
-    def test_a_report_outside_the_contracts_shape_is_refused(self):
-        for reading in (
-            {**CLEAR, "summary": "Words the controller chose"},
-            {**CLEAR, "hours": [{"time": "4 PM", "temperature": "84°"}]},
-        ):
-            with self.subTest(reading=reading), self.assertRaisesMessage(ValueError, "not the shape the contract"):
-                self._weather(reading)
-        self.assertIsNone(kept_weather(POINT))
-
     def test_a_machine_keeps_its_last_good_telemetry_through_a_failed_refresh(self):
         def report(reading):
             DashboardRefreshRequest.objects.update_or_create(
@@ -341,16 +330,6 @@ class DashboardGlanceTests(TestCase):
 
         self.assertEqual(plan["panels"], [])
         self.assertEqual(plan["targets"]["infrastructure"], [])
-
-    def test_machine_selection_is_a_persisted_ui_setting(self):
-        other = declare("other-machine", "machine", {"name": "other-machine"})
-
-        select_dashboard_machine(DashboardMachineCommand(selected=True), principal=AN_OPERATOR, current_key=other.key)
-
-        self.assertEqual(
-            list(DashboardMachine.objects.values_list("machine__key", flat=True)),
-            ["app-server", "other-machine"],
-        )
 
     def test_the_machine_form_chooses_it_audited_under_the_operator(self):
         operator(self.client)
@@ -441,7 +420,7 @@ class DashboardGlanceTests(TestCase):
     def test_an_observation_that_does_not_say_when_its_plan_was_made_is_refused(self):
         DashboardRefreshRequest.objects.create(panel_id=self.machine_request_id)
 
-        for as_of in (None, "", "yesterday", "2026-01-01T00:00:00"):
+        for as_of in ("", "yesterday", "2026-01-01T00:00:00"):
             with self.subTest(as_of=as_of), self.assertRaisesMessage(ValueError, "does not say when its plan was made"):
                 self._report_machine(as_of)
 

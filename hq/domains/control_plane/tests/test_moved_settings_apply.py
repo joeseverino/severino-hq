@@ -16,7 +16,7 @@ from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from hq.platform.application import cadence
+from hq.platform.application import cadence, outbound_work
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
@@ -284,6 +284,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         # A kind that rechecks itself is due on its own schedule, applied or not.
         rechecked = {kind for kind, provider in PROVIDERS.items() if provider.rechecked_every}
         asked_only = set(PROVIDERS) - {kind for kind, _ in enabled_controller_actions(automatic_only=True)}
+        performed = enabled_controller_actions()
         for kind in PROVIDERS:
             # A record no pass has work for, and what it leaves due before any pass.
             for state, fields, due in (
@@ -296,7 +297,11 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
 
                     if due is not None:
                         self.assertEqual(bool(cadence.pass_due()), due)
-            for action in OperationRequest.Action.values:
+            # A claim tells work apart only by whether a controller performs it
+            # (``controller._performs``): each the kind performs, and one it does not.
+            actions = [action for action in OperationRequest.Action.values if (kind, action) in performed]
+            actions += [next(action for action in OperationRequest.Action.values if action not in actions)]
+            for action in actions:
                 with self.subTest(kind=kind, action=action):
                     self.waiting(kind, action)
 
@@ -306,7 +311,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         """An apply held to the live record as it was read waits for a read,
         which no pass is due for until it was asked."""
 
-        for kind in PROVIDERS:
+        for kind in self.one_of_each(PROVIDERS, self.applies):
             with self.subTest(kind=kind):
                 resource = self.waiting(kind, RECONCILE, replaces=True)
 
@@ -317,7 +322,13 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         """A subject gone, a connection no longer reported, or a kind no pass
         reads: none of them is a read the pass can miss, so none rings again."""
 
-        asks = [{"reads": (kind,), "subject": "example-gone"} for kind in sorted({*PROVIDERS, *OBSERVATIONS})]
+        def read_as(kind):
+            # What an ask's answer turns on: whether the sweep reads the kind,
+            # HQ reads it itself, or it is read on a clock of its own.
+            return cadence.swept(kind), bool(outbound_work.reader_of(kind)), cadence.own_clock(kind) is not None
+
+        kinds = self.one_of_each({*PROVIDERS, *OBSERVATIONS}, read_as)
+        asks = [{"reads": (kind,), "subject": "example-gone"} for kind in kinds]
         for asked in (*asks, {"connection": "example-gone"}, {"every": True}):
             with self.subTest(**asked):
                 ReadRequest.objects.all().delete()
@@ -330,11 +341,24 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         since: the schedule's apply of the record as it stands takes its place."""
 
         AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
-        for kind in PROVIDERS:
+        for kind in self.one_of_each(PROVIDERS, self.applies):
             with self.subTest(kind=kind):
                 self.waiting(kind, RECONCILE, generation=1, requested_interface="mcp")
 
                 self.assert_settles()
+
+    @staticmethod
+    def one_of_each(kinds, told_by):
+        """One of ``kinds`` for each answer ``told_by`` gives: the code under
+        test tells kinds apart by that answer alone."""
+
+        return list({told_by(kind): kind for kind in sorted(kinds, reverse=True)}.values())
+
+    @staticmethod
+    def applies(kind):
+        """Whether a controller reconciles ``kind``, and of its own accord."""
+
+        return tuple((kind, RECONCILE) in enabled_controller_actions(automatic_only=only) for only in (False, True))
 
     @staticmethod
     def record(kind, **fields):

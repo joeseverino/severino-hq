@@ -150,6 +150,12 @@ EXAMPLES = (
         fires=(
             # A failed service nothing starts again is serious, and says how it ended.
             raising(failed(ended_at=ago(hours=5)), raises=(FAILED,)),
+            # A unit HQ declares is started again by the verb its own page offers, pressed.
+            Example(
+                readings={KIND: (failed(),)},
+                given=lambda: declare("example-unit", KIND, {"unit": SERVICE}),
+                raises=(Raised(FAILED, presses=("infrastructure.resource.start",)),),
+            ),
             # A failed job its timer starts again is attention.
             raising(failed(), timer(), raises=(Raised((FAILED[0], FAILED[1]), severity=Tone.ATTENTION),)),
             # One service among scheduled jobs makes it serious.
@@ -325,6 +331,12 @@ EXAMPLES = (
         "unit-restarting",
         fires=(
             raising(service(), looping(), raises=(LOOPING,)),
+            # One HQ ships and declares has its restart count cleared, pressed.
+            Example(
+                readings={KIND: (looping(SERVICE, foreign=False, file_state="enabled"),)},
+                given=lambda: declare("example-unit", KIND, {"unit": SERVICE}),
+                raises=(Raised(LOOPING, presses=("infrastructure.resource.reset_failed",)),),
+            ),
             # Up only minutes since its last restart, it is still looping.
             raising(looping(active="active", sub="running", active_at=ago(minutes=2)), raises=(LOOPING,)),
             # Up minutes is measured from the reading, not from now.

@@ -32,7 +32,6 @@ from hq.platform.core.example_estate import automation
 from hq.platform.core.example_estate.agents import AGENT, NOT_CARRIED, REWRITE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
-from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.estate_pages import (
     estate_pages,
     fragments_of,
@@ -286,6 +285,10 @@ class WalkedStatesTests(TestCase):
         cls.enterClassContext(throwaway_media())
         with seeds.built("showcase") as owner:
             cls.user = owner
+        # Each page the walk lands on, asked for once and read by every test.
+        client = Client()
+        sign_in(client, owner)
+        cls.landed = {address: page.content.decode() for address, page in landings(client.get, estate_pages()).items()}
 
     def setUp(self):
         sign_in(self.client, self.user)
@@ -310,16 +313,16 @@ class WalkedStatesTests(TestCase):
         # does, so the page drawn with it open (the address its placeholder falls
         # back to, the page's own with a query) is walked in its own right. A
         # fallback to another page is that page's to walk.
-        walked = landings(self.client.get, estate_pages())
         opened = (
             urlsplit(urljoin(address, region.attrs["data-fragment-fallback"]))._replace(fragment="")
-            for address in walked
-            for region in select(self.client.get(address), "data-fragment-fallback")
+            for address, body in self.landed.items()
+            for region in select(body, "data-fragment-fallback")
         )
-        folded = {page.geturl() for page in opened if page.query and page.path in {urlsplit(at).path for at in walked}}
+        walked = {urlsplit(at).path for at in self.landed}
+        folded = {page.geturl() for page in opened if page.query and page.path in walked}
 
         self.assertIn(f"{reverse('agent_policy')}?endpoint=1", folded)
-        self.assertLessEqual(folded, set(walked))
+        self.assertLessEqual(folded, set(self.landed))
 
     def test_every_part_a_walked_page_fetches_is_drawn_at_that_page_s_address(self):
         # A part is asked at the address of the page that holds it, its query
@@ -331,8 +334,8 @@ class WalkedStatesTests(TestCase):
             return response
 
         parts = {}
-        for address in landings(self.client.get, estate_pages()):
-            fragments_of(self.client, address, answered(self.client.get(address)), parts, ask)
+        for address, body in self.landed.items():
+            fragments_of(self.client, address, body, parts, ask)
 
         self.assertIn((f"{reverse('agent_policy')}?endpoint=1", "every_rule"), parts)
 

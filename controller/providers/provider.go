@@ -161,9 +161,8 @@ type Registry struct {
 	ACMEHTTP *http.Client
 	actions  map[actionKey]Action
 	readers  map[string]Reader
-	// tallies is the kinds read from what the rest of their provider's kinds
-	// did this sweep, so read after them (tally).
-	tallies    map[string]bool
+	// turns is where in its provider's turn each kind is read, when not first.
+	turns      map[string]readTurn
 	held       map[string]heldSource
 	probes     map[runtime.ConnectionProvider]Probe
 	snapshotMu sync.Mutex
@@ -188,7 +187,7 @@ type cachedRead struct {
 func New(env runtime.Environment, held runtime.Connections, transport Transport) *Registry {
 	r := &Registry{
 		Env: env, Supplied: held, HTTP: transport, Commands: &Commands{Env: env, Supplied: held}, TLS: NetTLSDialer{CAFile: env.CAFile}, Now: time.Now,
-		actions: map[actionKey]Action{}, readers: map[string]Reader{}, tallies: map[string]bool{}, held: map[string]heldSource{}, probes: map[runtime.ConnectionProvider]Probe{}, zoneIDs: map[string]string{},
+		actions: map[actionKey]Action{}, readers: map[string]Reader{}, turns: map[string]readTurn{}, held: map[string]heldSource{}, probes: map[runtime.ConnectionProvider]Probe{}, zoneIDs: map[string]string{},
 	}
 	r.admitAdGuard()
 	r.admitNPM()
@@ -227,11 +226,30 @@ func (r *Registry) reader(kind runtime.ResourceKind, handler Reader) {
 	r.readers[string(kind)] = handler
 }
 
+// readTurn is where in its provider's turn a kind is read: one whose cost is
+// its own first, so a reader that spends what a round leaves never starves
+// it, then that reader, then the tallies of what both did.
+type readTurn int
+
+const (
+	_ readTurn = iota // the zero turn, every reader not declared otherwise
+	readLeftover
+	readTally
+)
+
+// leftover declares a reader that spends what its provider's round leaves of
+// a limit and carries what the limit stops to the next round, which reads it
+// first: it is read after every reader whose cost is its own.
+func (r *Registry) leftover(kind runtime.ResourceKind, handler Reader) {
+	r.reader(kind, handler)
+	r.turns[string(kind)] = readLeftover
+}
+
 // tally declares a reader of what this sweep's other readers of its provider
 // did: it is read after them, and whenever any of them is.
 func (r *Registry) tally(kind runtime.ResourceKind, handler Reader) {
 	r.reader(kind, handler)
-	r.tallies[string(kind)] = true
+	r.turns[string(kind)] = readTally
 }
 
 // heldSource is a kind read from something this controller was given, not
@@ -307,6 +325,10 @@ func (r *Registry) BeginSnapshot(ctx context.Context) (context.Context, func()) 
 }
 
 type snapshotKey struct{}
+
+// sweeping is whether ctx is a sweep's, which BeginSnapshot made, rather than
+// an operation's.
+func sweeping(ctx context.Context) bool { return ctx.Value(snapshotKey{}) != nil }
 
 // snapshot is one sweep's reads, by key.
 type snapshot struct {

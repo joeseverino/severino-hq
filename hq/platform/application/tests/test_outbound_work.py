@@ -331,6 +331,10 @@ class DeclarationTests(SimpleTestCase):
             {"effect": "read"},
             {"refuse": "never"},
             {"run": lambda progress: {}},
+            {"every": timedelta(0)},
+            {"every": timedelta(hours=-1)},
+            {"every": 3600},
+            {"subject_label": "Note", "every": timedelta(days=1)},
         ):
             with self.subTest(changed), self.assertRaises(ImproperlyConfigured):
                 validate(self.work(**changed))
@@ -343,15 +347,6 @@ class DeclarationTests(SimpleTestCase):
         self.assertIsNone(spec.target_kind)
         self.assertEqual(capability_for(self.work(subject_label="Note")).target_kind, "key")
 
-    def test_two_declarations_of_one_name_fail(self):
-        from hq.platform.application import outbound_work
-
-        with (
-            offering_work(self.work(), self.work()),
-            self.assertRaisesMessage(ImproperlyConfigured, "Duplicate outbound work"),
-        ):
-            outbound_work.declared_work()
-
     def test_an_extension_cannot_declare_work_the_host_declares(self):
         from hq.domains.projects.services import REFRESH
         from hq.platform.application import outbound_work
@@ -361,9 +356,6 @@ class DeclarationTests(SimpleTestCase):
             self.assertRaisesMessage(ImproperlyConfigured, f"Duplicate outbound work {REFRESH!r}"),
         ):
             outbound_work.declared_work()
-
-    def test_failed_is_a_sentence_and_not_a_fault(self):
-        self.assertEqual(str(Failed("The registry lists nothing.")), "The registry lists nothing.")
 
 
 class DeclaredWorkRunsOnItsCadenceTests(ComposedExample):
@@ -435,23 +427,6 @@ class DeclaredWorkRunsOnItsCadenceTests(ComposedExample):
         self.assertEqual((job.state, job.actor, job.result), ("succeeded", runner.SCHEDULER, {"seen": 4}))
         self.assertEqual(self.registry.asked, list(example.NOTES))
         self.assertEqual(self.started(), ([], job.finished_at + timedelta(days=1)))
-
-
-class CadenceDeclarationTests(SimpleTestCase):
-    def declared(self, **fields):
-        return OutboundWork("example.cadence", "Cadence", "Example.", "notes.write", example.refresh, **fields)
-
-    def test_work_about_one_record_cannot_be_due_on_a_cadence(self):
-        with self.assertRaisesMessage(ImproperlyConfigured, "about one record"):
-            validate(self.declared(subject_label="Note", every=timedelta(days=1)))
-
-    def test_a_cadence_is_a_positive_span_of_time(self):
-        for every in (timedelta(0), timedelta(hours=-1), 3600):
-            with self.subTest(every=every), self.assertRaisesMessage(ImproperlyConfigured, "positive timedelta"):
-                validate(self.declared(every=every))
-
-    def test_a_cadence_is_accepted_for_work_about_no_record(self):
-        self.assertEqual(validate(self.declared(every=timedelta(days=1))).every, timedelta(days=1))
 
 
 class JobWordingTests(ComposedExample):

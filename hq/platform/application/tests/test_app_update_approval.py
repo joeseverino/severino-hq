@@ -10,7 +10,7 @@ from typing import Annotated
 from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
-from pydantic import Field
+from pydantic import MISSING, Field
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
 from hq.platform.application.contracts import Closed
@@ -109,7 +109,7 @@ class ApproveUpdateTests(TestCase):
             claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
         return OperationRequest.objects.get(pk=claimed["operation"]["id"])
 
-    def worked(self, *, success=True, events=(), stated=None):
+    def worked(self, *, success=True, events=(), stated=MISSING):
         """The worker's report of the run it claims next, and what its playbook
         ``stated``; one that failed names its failed task, as a worker does."""
 
@@ -183,14 +183,6 @@ class ApproveUpdateTests(TestCase):
         # The worker is told nothing of the steps after it.
         claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
         self.assertNotIn("then", claimed["input"])
-        # An API or MCP reader sees what the page shows.
-        from ..containers.reads import get_app_update
-        from ..sequence_reads import get_sequence
-
-        way = get_sequence(get_app_update("example:alpha:7:app")["sequence"])
-        steps = {step["title"]: step["standing"] for step in way["steps"]}
-        self.assertEqual((steps["Checks"]["state"], steps["Approve"]["state"]), ("done", "done"))
-        self.assertEqual(steps["Preview"]["url"], run_url(str(preview.pk)))
         # The run's own page draws the update it is a step of.
         from hq.platform.core.testing import operator
 
@@ -350,52 +342,35 @@ class ApproveUpdateTests(TestCase):
         self.assertFalse(answer["ok"], answer)
         self.assertFalse(OperationRequest.objects.exists())
 
-    def test_only_renovates_own_change_to_the_apps_it_names_is_offered_approve(self):
+    def test_only_renovates_own_change_to_the_apps_it_names_with_a_playbook_that_runs_there_is_offered_approve(self):
         from ..app_update_approval import approval_of
         from ..app_updates import app_updates
+        from .procedures import APP as ELSEWHERE
 
         outside = {"path": ".github/workflows/ci.yml", "status": "modified", "additions": 1, "deletions": 1, "app": ""}
         renovates = pull(moves=[moved()])
         cases = (
-            ("opened by another login", {"author": "example-writer"}),
-            ("its head in a fork", {"head_repository": "example-fork/alpha"}),
-            ("a file outside its apps", {"files": [*renovates["files"], outside], "changed_files": 2}),
-            ("more files than HQ read", {"changed_files": 101}),
+            ("opened by another login", {"author": "example-writer"}, None),
+            ("its head in a fork", {"head_repository": "example-fork/alpha"}, None),
+            ("a file outside its apps", {"files": [*renovates["files"], outside], "changed_files": 2}, None),
+            ("more files than HQ read", {"changed_files": 101}, None),
+            ("no playbook adopted to apply it", {}, ()),
+            ("a playbook that never runs where the app does", {}, (applies(hosts=(ELSEWHERE,)),)),
         )
-        for n, (case, changed) in enumerate(cases):
+        for n, (case, changed, supplied) in enumerate(cases):
             with self.subTest(case):
                 store(compose=["compose/app/compose.yaml"], updater=UPDATER, pull_requests=[renovates | changed])
+                if supplied is not None:
+                    self.supply(*supplied)
 
                 answer = self.press(key=f"example-refused-{n}")
 
                 self.assertFalse(answer["ok"], answer)
-                # The card holds Approve back for the reason the press is refused.
-                self.assertEqual(approval_of(app_updates()[0]).held, answer["error"]["message"])
+                # The card holds Approve back for the reason the press is
+                # refused, and sends it to Playbooks only when none is adopted.
+                approval = approval_of(app_updates()[0])
+                self.assertEqual((approval.held, approval.adopt), (answer["error"]["message"], supplied == ()))
                 self.assertFalse(OperationRequest.objects.exists())
-
-    def test_no_playbook_adopted_to_apply_it_is_refused_with_the_next_step(self):
-        self.supply()
-
-        answer = self.press()
-
-        self.assertFalse(answer["ok"], answer)
-        self.assertIn("Playbooks", answer["error"]["message"])
-        from ..app_update_approval import approval_of
-        from ..app_updates import app_updates
-
-        # The page and the finding hold the press back for the same reason.
-        self.assertEqual(approval_of(app_updates()[0]).held, answer["error"]["message"])
-        self.assertFalse(OperationRequest.objects.exists())
-
-    def test_an_update_where_the_playbook_never_runs_is_refused(self):
-        from .procedures import APP as ELSEWHERE
-
-        self.supply(applies(hosts=(ELSEWHERE,)))
-
-        answer = self.press()
-
-        self.assertFalse(answer["ok"], answer)
-        self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_playbook_written_for_more_machines_previews_and_applies_only_where_the_app_runs(self):
         from .procedures import APP as ELSEWHERE

@@ -13,6 +13,9 @@ from dataclasses import KW_ONLY, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from hq.domains.control_plane.providers import PROVIDERS
+from hq.platform.core.testing import connection
+
 from ...findings.model import LookInto
 from ...findings.steps import ByHand, Do
 from ...tone import Tone
@@ -52,6 +55,14 @@ class Stored:
 
 def stored(*records: Mapping[str, Any], **fields: Any) -> Stored:
     return Stored(records, fields)
+
+
+def managed(kind: str) -> None:
+    """A managing connection of each provider ``kind`` acts through, so a
+    record of it can be asked to change, as its own page would offer."""
+
+    for provider in PROVIDERS[kind].connection_providers:
+        connection(provider, manages=True)
 
 
 # A finding's line: the same on every page, or away from its subject's

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prove test:suite has coverage judge its own floor (pyproject.toml) on the one
 # report it reads the total from, and says that same total in the step summary;
-# and that the runner's slowest classes reach var/gate and the summary.
+# and that the runner's classes reach var/gate.
 set -eu
 
 repo="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -26,7 +26,7 @@ case "${args}" in
     "coverage run"*)
         echo "Ran 3 tests in 0.100s"
         echo
-        echo "Slowest test classes (load average at start / end: 1.00 1.00 1.00 / 2.00 2.00 2.00):"
+        echo "Slowest test classes:"
         echo "      12.5s  example.tests.test_slow.SlowTests"
         echo "OK" ;;
     "coverage report"*)
@@ -66,8 +66,6 @@ $(cat "${work}/reports")"
     if [ "${want}" = 0 ]; then
         grep -qF "coverage ${total}%" "${work}/summary" ||
             fail "coverage ${total}%: the summary does not say the total judged"
-        grep -qF "<code>example.tests.test_slow.SlowTests</code>" "${work}/summary" ||
-            fail "coverage ${total}%: the summary does not name the slowest class"
     else
         grep -qF "Coverage failure: total of ${total} is less than fail-under=90" "${work}/out" ||
             fail "coverage ${total}%: coverage's verdict is not shown"

@@ -265,7 +265,11 @@ def stopped_reporting(
     and the unit's start. A worker that reported before is installed, so
     starting its unit is what brings it back."""
 
-    start = ByHand("Start the worker again", f"sudo systemctl start {shlex.quote(unit)}", Why.NOT_GRANTED)
+    # A worker silent while its unit runs is hung, so it is restarted; one
+    # whose unit stopped is started.
+    runs = any(each.unit == unit and each.active == "active" for _, units in machine_units(estate) for each in units)
+    verb = "restart" if runs else "start"
+    start = ByHand("Start the worker again", f"sudo systemctl {verb} {shlex.quote(unit)}", Why.NOT_GRANTED)
 
     return Finding(
         rule=rule,
@@ -276,7 +280,7 @@ def stopped_reporting(
         severity=severity,
         explanation=explanation,
         evidence=(("Last seen", when(seen_at)),),
-        fixes=on_unit("infrastructure.resource.start", unit, (start,), intent="Start the worker"),
+        fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start the worker"),
         primary=primary,
         follows=unit_causes(estate, unit),
         look_into=LookInto(machine=unit_machine(estate, unit), service_unit=unit),
@@ -348,12 +352,12 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                     step
                     for unit in failed
                     for step in on_unit(
-                        "infrastructure.resource.restart",
+                        "infrastructure.resource.start",
                         unit.unit,
                         ByHand.on(
                             node.label,
                             f"Start {unit.named} again",
-                            f"systemctl restart {shlex.quote(unit.unit)}",
+                            f"systemctl start {shlex.quote(unit.unit)}",
                             Why.NOT_GRANTED,
                         ),
                     )

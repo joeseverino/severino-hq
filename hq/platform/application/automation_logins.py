@@ -24,13 +24,14 @@ machine refused (``connections.lifecycle``).
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from typing import Any, TypedDict
 
 from django.utils import timezone
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.automation import LOGIN_KIND, REFUSED
+from hq.platform.application.json_schemas import MESSAGE, Int64
 
 from .findings.model import FindingRule
 from .findings.steps import Do
@@ -53,6 +54,16 @@ TRY = "automation.logins"
 RULE = "login-refused"
 # Why a run is refused before it starts while a machine it logs in to refuses its login.
 LOGIN_REFUSED = worded("A machine this runs on refuses the login it plays as. Authorize its key there first.")
+
+
+@MESSAGE
+class LoginsInput(TypedDict):
+    """What a claimed try of the logins binds to, as it was asked for."""
+
+    generation: Int64
+    """The generation of the playbook record it was asked on, which its report names."""
+    hosts: list[str]
+    """The machines whose logins it tries, by the names the worker's logins name them."""
 
 
 def plays() -> dict[str, dict[str, tuple[str, ...]]]:
@@ -106,7 +117,7 @@ def _try(principal: Principal, manifest: Any, hosts: list[str]) -> Any:
     """The playbook record a try of ``hosts``' logins is asked on, and what it asks."""
 
     resource = adopted_record(manifest)
-    return resource, asked_fields(principal, reason="", generation=resource.generation, hosts=hosts)
+    return resource, asked_fields(principal, reason="", **LoginsInput(generation=resource.generation, hosts=hosts))
 
 
 def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) -> None:

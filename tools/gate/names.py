@@ -346,10 +346,12 @@ def functions(statements: list[ast.stmt], prefix: str = "") -> list[tuple[str, a
 
 
 def fingerprint(name: str, function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
-    """A digest of a function body (``functions`` names it) as Python runs it, comments and layout left out."""
+    """A digest of a function body (``functions`` names it) as Python runs it, comments, layout and its
+    docstring left out: the docstring is set as the definition loads (``loaded``), never run by the body."""
 
+    statements = function.body[1:] if docstring(function.body) else function.body
     # A method's signature is its body's: Python reads neither as its class loads.
-    parts = [*function.body, function.args, function.returns] if "." in name else function.body
+    parts = [*statements, function.args, function.returns] if "." in name else statements
     shape = " ".join(ast.dump(part) for part in parts if part is not None)
     return hashlib.blake2b(shape.encode(), digest_size=8).hexdigest()
 

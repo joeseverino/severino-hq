@@ -31,7 +31,7 @@ from .ui import DomainOverview
 lazy from . import pages, plugins
 lazy from .connections.contracts import ConnectionSpec
 lazy from .derivation_testing import frozen
-lazy from .derivations import UNSEEN, counting
+lazy from .derivations import counting
 lazy from .projection import projection_scope, read_once
 lazy from .security import WEB_INTERFACE, Principal
 lazy from .web_writes import RETRY_KEY_FIELD, new_key
@@ -88,7 +88,7 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
 
     Named when what it returned does not pickle, comes back unequal to what was
     stored, is built anew around something that cannot be compared, or stands
-    a minute because it reads the instant (docs/Plugins.md#derived-reads),
+    a minute because it words an age as text (docs/Plugins.md#derived-reads),
     and when a page would show it as
     unreadable: an attention item, card or overview the host refuses. Call it
     with the extension's records in
@@ -122,8 +122,8 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
             with projection_scope():
                 stored[name] = ask()
                 held = read_once("derivation.answered", dict).values()
-            if any(until and until <= noon + UNSEEN for until in held):
-                again.append(f"{name}: derived again every minute, it reads the instant; read the day")
+            if any(until and until <= noon + timedelta(minutes=1) for until in held):
+                again.append(f"{name}: derived again within a minute, it words an age as text; draw it through when")
         again += _refused(plugin_id, stored)
         for name, ask in questions().items():
             with projection_scope(), counting() as (ran, served):

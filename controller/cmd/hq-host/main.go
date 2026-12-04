@@ -11,7 +11,8 @@
 //	hq-host install          set the host up for the release in the root-owned tree;
 //	                         --check to print what that would change, changing nothing
 //	hq-host setup RUNNER     apply the tree's setup in RUNNER, a digest this host holds,
-//	                         verified by nothing here: install's second half
+//	                         verified by nothing here: install's second half;
+//	                         --vars to print the variables it applies the playbook with
 //	hq-host deploy IMAGE     verify and pull IMAGE, then hand over to its hq-host
 //	hq-host release IMAGE    switch HQ to IMAGE, install it, or roll back
 //	hq-host sync IMAGE       replace the root-owned tree with IMAGE's
@@ -51,7 +52,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
+const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
 
 // passes are the controller passes `hq-host controller` launches, by flag.
 var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
@@ -151,6 +152,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		if len(args) != 2 {
 			fmt.Fprintln(stderr, usage)
 			return 2
+		}
+		if args[1] == "--vars" {
+			var vars []byte
+			if vars, err = machine(stdout).SetupVariables(host.Lib); err == nil {
+				_, err = fmt.Fprintln(stdout, string(vars))
+			}
+			break
 		}
 		var runner string
 		if runner, err = host.Pinned(args[1]); err == nil {

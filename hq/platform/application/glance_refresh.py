@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from django.db import transaction
 from django.utils import timezone
-from pydantic import ValidationError
+from pydantic import MISSING
 
 from hq.domains.control_plane.glance_shapes import GlanceObservation, Machine, Weather
 from hq.domains.control_plane.models import (
@@ -215,7 +215,7 @@ def _record_machine_readings(
             MACHINE_KIND,
             "key",
             machine,
-            worked=lambda kept: kept.host is not None or kept.docker is not None,
+            worked=lambda kept: kept.host is not MISSING or kept.docker is not MISSING,
             now=observed_at,
         )
         _answer(f"machine-{resource.pk}", as_of=as_of, observed_at=observed_at)
@@ -227,32 +227,28 @@ def _record_weather_reading(
     observation: GlanceObservation, *, configuration: DashboardConfiguration, as_of: Any, observed_at: Any
 ) -> None:
     weather = observation.weather
-    if weather is None or weather.point != configuration.weather_point:
+    if weather is MISSING or weather.point != configuration.weather_point:
         raise ValueError("Weather was reported without a configured point.")
     _keep(WEATHER_KIND, "point", weather, worked=lambda kept: bool(kept.hours), now=observed_at)
     _answer("weather", as_of=as_of, observed_at=observed_at)
 
 
 @transaction.atomic
-def record_dashboard_observations(payload: list[dict[str, Any]], *, admitted: Admitted) -> dict[str, Any]:
+def record_dashboard_observations(payload: list[GlanceObservation], *, admitted: Admitted) -> dict[str, Any]:
     controller_id = admission(admitted).controller_id
     configuration = dashboard_configuration()
     allowed = {spec.id for spec in panel_specs(configuration)}
     now = timezone.now()
     stored = []
-    for item in payload:
-        panel_id = str(item.get("panel_id", "")).strip()
+    for observation in payload:
+        panel_id = observation.panel_id
         if panel_id not in allowed:
             raise ValueError(f"Unknown dashboard panel {panel_id!r}.")
         if not _refresh_is_pending(panel_id):
             raise ValueError(f"No refresh is pending for {panel_id!r}.")
-        planned = moment(item.get("as_of"), naive="refuse")
+        planned = moment(observation.as_of, naive="refuse")
         if planned is None:
             raise ValueError(f"The reading of {panel_id!r} does not say when its plan was made.")
-        try:
-            observation = GlanceObservation.model_validate(item)
-        except ValidationError as exc:
-            raise ValueError(f"The reading of {panel_id!r} is not the shape the contract states.") from exc
         as_of = min(planned, now)
         if panel_id == "infrastructure":
             _record_machine_readings(observation, controller_id=controller_id, as_of=as_of, observed_at=now)

@@ -8,7 +8,6 @@ from unittest import mock
 
 from django.db import transaction
 from django.test import TestCase
-from django.utils import timezone
 
 from hq.domains.contacts.inbox import Inbox
 from hq.domains.control_plane.models import ManagedResource
@@ -19,7 +18,7 @@ from hq.platform.core.example_estate.testing import throwaway_media
 
 from ..derivation_testing import frozen
 from ..projection import MAX_PAGE_SIZE
-from ..resources import list_resource, resource_registry
+from ..resources import every_item, list_resource, resource_registry
 from ..security import Principal, operator_capabilities
 
 # The query field a page past the first is asked by.
@@ -69,6 +68,9 @@ class ListPagingTests(TestCase):
                 self.assertTrue(all(page["truncated"] for page in pages[:-1]))
                 self.assertFalse(pages[-1]["truncated"])
                 self.assertEqual({page["total"] for page in pages}, {ROWS})
+                # A page drawing the whole list reads it page after page.
+                whole = [item for page in pages for item in page["items"]]
+                self.assertEqual(every_item(name, principal=READER, fields=["*"]), whole)
 
     def test_a_derived_list_is_walked_to_its_end(self):
         pages = walked("readings", {}, limit=7)
@@ -108,11 +110,9 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         rows = tuple({"id": n, "name": f"Example {n}", "email": "a@example.com", "status": "new"} for n in range(3))
         self.assertTrue(paged)
         walked_past = set()
-        # Both clocks held, Django's and the one derivations read, since a row that says
-        # how long ago its work began reads the same on each page.
+        # The clock held, since a row that says how long ago its work began reads the same on each page.
         with (
             mock.patch("hq.domains.contacts.inbox.current", return_value=Inbox("ok", rows=rows)),
-            mock.patch("django.utils.timezone.now", return_value=timezone.now()),
             frozen(),
         ):
             for name in sorted(paged):

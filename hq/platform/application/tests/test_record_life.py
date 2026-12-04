@@ -334,7 +334,11 @@ class RecordLifeTests(TestCase):
         managing_everything()
 
     def test_every_order_of_a_record_s_life_keeps_hqs_promises(self):
-        run_state_machine_as_test(RecordLife, settings=settings())
+        # Each defect the machine has found, put back, is found within 25
+        # examples: the two the tests below replay, and work queued before a
+        # switch-off reaching the controller. CI's run is derandomized, so more
+        # replays the same orders; the profile's steps and randomness stay.
+        run_state_machine_as_test(RecordLife, settings=settings(max_examples=25))
 
     def test_applying_one_record_while_its_kind_cannot_be_read_leaves_the_others_settled(self):
         """The shortest order the machine found: HQ's own apply moved no read."""

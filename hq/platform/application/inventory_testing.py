@@ -6,15 +6,18 @@ from typing import Any
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_parts import clean_refused_parts
 
 
 def store(kind: str, *records: Any, age: timedelta = timedelta(0), **fields: Any) -> None:
     """One kind as a connected, reachable sweep reported it ``age`` ago.
 
     ``fields`` override the stored snapshot's own: ``reachable``, ``error``,
-    ``refused_parts`` and the rest.
+    ``refused_parts`` (stored as a sweep stores them) and the rest.
     """
 
+    if "refused_parts" in fields:
+        fields["refused_parts"] = clean_refused_parts(kind, fields["refused_parts"])
     read_at = timezone.now() - age
     ProviderInventory.objects.update_or_create(
         kind=kind,

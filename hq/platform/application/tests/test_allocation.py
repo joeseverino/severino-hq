@@ -13,7 +13,7 @@ class AllocationTests(SimpleTestCase):
         self.assertNotIn("None", bar.spoken)
         self.assertEqual(AllocationBar("Example whole", (Share("None", 0.0, 2),)).drawn, ())
 
-    def test_a_part_off_the_palette_or_not_an_amount_is_refused(self):
-        for parts in ((Share("Cash", 1.0, 6),), (Share("Cash", -1.0, 1),), (Share("Cash", float("nan"), 1),)):
+    def test_a_part_that_is_not_an_amount_is_refused(self):
+        for parts in ((Share("Cash", -1.0, 1),), (Share("Cash", float("nan"), 1),)):
             with self.subTest(parts=parts), self.assertRaises(ValueError):
                 AllocationBar("Example whole", parts)

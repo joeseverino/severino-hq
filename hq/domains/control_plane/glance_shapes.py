@@ -7,10 +7,11 @@ same models (``provider_spec.SHARED``), so the controller's types are generated
 from them.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
-from pydantic.json_schema import SkipJsonSchema
+from pydantic import MISSING, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+
+from hq.platform.application.json_schemas import MESSAGE, POINTER
 
 # A number the controller holds as a float64.
 Double = Annotated[float, Field(json_schema_extra={"format": "double"})]
@@ -19,9 +20,8 @@ Bytes = Annotated[int, Field(ge=0)]
 # The failure class of a read that failed (runtime.Classify).
 Failure = Annotated[str, StringConstraints(max_length=60)]
 
-# A part or value present only on some readings. The contract leaves the null
-# out, so the controller holds it behind a pointer and sends nothing for none.
-_ABSENT = Field(default=None, json_schema_extra={"x-go-type-skip-optional-pointer": False})
+# A panel a glance plan asks for.
+PanelID = Literal["infrastructure", "weather"]
 
 
 class _Shape(BaseModel):
@@ -57,8 +57,8 @@ class Machine(_Shape):
     and no failure is one the controller had no way to read."""
 
     key: str
-    host: Host | SkipJsonSchema[None] = _ABSENT
-    docker: Docker | SkipJsonSchema[None] = _ABSENT
+    host: Annotated[Host | MISSING, POINTER] = MISSING
+    docker: Annotated[Docker | MISSING, POINTER] = MISSING
     refresh_failed: Failure = ""
 
 
@@ -67,7 +67,7 @@ class Hour(_Shape):
 
     start: AwareDatetime
     name: str = ""
-    temperature: Double | SkipJsonSchema[None] = _ABSENT
+    temperature: Annotated[Double | MISSING, POINTER] = MISSING
     temperature_unit: str = ""
     forecast: str = ""
     chance: int = 0
@@ -98,7 +98,50 @@ class Weather(_Shape):
 class GlanceObservation(_Shape):
     """One panel the controller read for a glance plan."""
 
-    panel_id: Literal["infrastructure", "weather"]
+    panel_id: PanelID
     as_of: str
     machines: list[Machine] = []
-    weather: Weather | SkipJsonSchema[None] = _ABSENT
+    weather: Annotated[Weather | MISSING, POINTER] = MISSING
+
+
+type GlancePanelID = Annotated[
+    PanelID,
+    Field(
+        description="A dashboard panel the glance plan can ask the controller to read.",
+        json_schema_extra={"x-enum-varnames": ["GlancePanelIDInfrastructure", "GlancePanelIDWeather"]},
+    ),
+]
+
+
+@MESSAGE
+class GlanceMachineTarget(TypedDict):
+    key: str
+    connections: list[str]
+    request_id: str
+
+
+@MESSAGE
+class GlanceWeatherTarget(TypedDict):
+    point: str
+    endpoint: str
+    """The National Weather Service API the forecast is read from, as HQ's connection states it."""
+
+
+@MESSAGE
+class GlancePlanTargets(TypedDict):
+    infrastructure: list[GlanceMachineTarget]
+    weather: GlanceWeatherTarget
+
+
+@MESSAGE
+class GlancePlan(TypedDict):
+    ok: bool
+    panels: list[GlancePanelID]
+    targets: GlancePlanTargets
+    as_of: str
+    """When HQ made the plan. The controller returns it on each observation unchanged, and the observation answers only
+    the requests made by then.
+    """
+
+
+type GlanceObservations = list[GlanceObservation]

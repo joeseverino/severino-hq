@@ -20,11 +20,12 @@ from hq.platform.core.network import is_address
 
 from .locate import Machines, host_of
 lazy from . import machines
-lazy from .containers.running import containers
+lazy from .containers.running import container_on
 lazy from .entity_links import entity_link
 lazy from .projection import read_once
 lazy from .reach import TAILNET
 lazy from .request import path as request_path
+lazy from .service_list import served_where
 
 
 def site_label() -> str:
@@ -267,20 +268,30 @@ def own_container() -> Any | None:
 
 
 def _own_container() -> Any | None:
-    running = containers()
+    # Each candidate is derived alone, so finding HQ's container never costs
+    # every container's standing or every name's path.
     here = request_path.own_container_id()
     # Docker's short ID: twelve characters, whichever length a reading stored.
-    by_id = [item for item in running if here and item.running.id and item.running.id[:12] == here[:12]]
+    by_id = [
+        (machine, running)
+        for machine in machines.machines_once()
+        for running in machine.containers
+        if here and running.id and running.id[:12] == here[:12]
+    ]
     if len(by_id) == 1:
-        return by_id[0]
+        return container_on(*by_id[0])
     machine = own_machine()
-    near = [item for item in running if machine is not None and item.machine.name == machine.name]
-    names = set(hq_hostnames())
-    serving = [item for item in near if names.intersection(item.serves)]
+    if machine is None:
+        return None
+    hosting = served_where(hq_hostnames())
+    serving = [running for running in machine.containers if (machine.name, running.name) in hosting]
     if len(serving) == 1:
-        return serving[0]
+        return container_on(machine, serving[0])
     source = settings.SEVERINO_HQ_SOURCE.lower()
-    built = [item for item in serving or near if source and item.standing.source.lower() == source]
+    if not source:
+        return None
+    candidates = (container_on(machine, running) for running in serving or machine.containers)
+    built = [item for item in candidates if item.standing.source.lower() == source]
     return built[0] if len(built) == 1 else None
 
 

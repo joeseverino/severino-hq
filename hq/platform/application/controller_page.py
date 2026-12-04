@@ -12,11 +12,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from django.utils import timezone
+
 from hq.domains.control_plane.models import InboundSource
 
 from .cadence import WorkerStanding, controller_standing, every_sweep
 from .connections.credential_sight import Standing
-from .derivations import clock
 from .freshness import freshness
 from .moments import Span
 from .read_requests import forced_reads
@@ -67,7 +68,7 @@ class ControllerPage:
 
 
 def controller_page() -> ControllerPage:
-    now = clock()
+    now = timezone.now()
     verdict: dict[str, Any] = sweep_due()
     # Every reading tried, as HQ's page lists them, with when.
     readings = sight().rows

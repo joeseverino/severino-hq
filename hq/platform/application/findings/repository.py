@@ -14,7 +14,7 @@ from hq.domains.control_plane.observations.github import JobFailure
 from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
-from ..derivations import reached, whole
+from ..derivations import reached
 from ..entity_links import web_url
 from ..github_estate import (
     ARTIFACT_ATTENTION_DAYS,
@@ -30,7 +30,7 @@ from ..github_estate import (
 )
 from ..github_posture import COMMANDS, REASONS, STANDARD, calls_workflows, left_out, postures
 from ..github_public import repository_key
-from ..moments import Span, moment
+from ..moments import Span, length, moment
 from ..standards import Check
 from ..tone import Tone
 from ..ui import counted, ended
@@ -98,7 +98,6 @@ def _each(
 def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     for run in repo.waiting or ():
         started = moment(run.get("created_at", ""))
-        hours = max(0, whole(started, timedelta(hours=1))) if started else 0
         where = ", ".join(run.get("environments") or ()) or "an environment"
         name = run.get("name") or "A run"
         finding = _about(
@@ -108,7 +107,7 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
             claim=f"{name} waits for your approval to deploy to {where}",
             severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
             explanation=f"Commit {run.get('sha', '')[:7]} of {repo.short}",
-            evidence=(("Waiting", Span(timedelta(hours=hours))),),
+            evidence=(("Waiting", length(started) if started else Span(timedelta(0))),),
             primary=opens("Review deployment", web_url(run.get("url")) or repo.url),
         )
         yield finding, f"{name} was waiting for your approval to deploy to {where}"

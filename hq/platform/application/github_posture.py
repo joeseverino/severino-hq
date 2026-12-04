@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND, DeployKey, RepositoryAccess, RepositoryRecord
 from hq.domains.control_plane.secret_words import NAMED
 
-from .derivations import passed
+from .derivations import reached
 from .github_estate import Repository, repositories
 from .github_public import repository_key
 from .moments import Span
@@ -75,7 +75,7 @@ def _keys_read_only(_repo: Repository, access: RepositoryAccess) -> bool:
 
 def _idle(key: DeployKey) -> bool:
     seen = key.last_used or key.created_at
-    return seen is not None and passed(seen + KEY_IDLE)
+    return seen is not None and reached(seen + KEY_IDLE)
 
 
 def _keys_in_use(_repo: Repository, access: RepositoryAccess) -> bool:

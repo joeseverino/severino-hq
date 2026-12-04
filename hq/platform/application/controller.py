@@ -2,20 +2,23 @@
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import field
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Annotated, Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, QuerySet, Value, When
 from django.utils import timezone
+from pydantic import MISSING, ConfigDict, Field
+from pydantic.dataclasses import dataclass as pydantic_dataclass
 lazy from django.conf import settings
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations.automation import AutomationLoginRecord
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
@@ -24,57 +27,64 @@ from hq.domains.control_plane.providers import (
     enabled_controller_actions,
     observed_by_sweep,
 )
+from hq.platform.application.json_schemas import POINTER, Int64
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
-lazy from hq.domains.control_plane.bridge_contract import declared_names, departs, limit
+lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
 from .adoption import manages_through, observes_only
-from .conditions import DRIFTED, PROBLEMS, holding, stamped
+from .automation_catalog import SourceCatalog
+from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
-from .inventory import keep_stated, read_as, reads_since, strike_removed
+from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
-from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, answering, enqueue, follow, serialize_operation
-from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
-lazy from .automation_logins import record_logins
-lazy from .automation_runs import claimant, other_profiles
+from .resource_operations import FOLLOWED, REPLACES, Prepared, answering, enqueue, follow, serialize_operation
+from .run_outcome import LEFT_OUT, OUTCOME, STATED_BYTES, Ending, RunOutcome, RunStated, ended_as
+lazy from .automation_logins import LoginsInput, record_logins
+lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .dependency_updates import plan as dependency_updates
-lazy from .derivations import clock
 lazy from .expiry import certificate_expiry
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
-lazy from .work_runs import RUN_EVENTS, run_said
+lazy from .work_runs import RUN_EVENTS, RunEvent, run_said
 
 
-@dataclass(frozen=True, slots=True)
+@pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))
 class ControllerReport:
     success: bool
-    observed_generation: int
-    status: dict[str, Any] = field(default_factory=dict)
-    conditions: list[dict[str, Any]] = field(default_factory=list)
+    observed_generation: Int64
+    status: Annotated[dict[str, Any], Field(json_schema_extra={"x-go-type": "any"})] = field(default_factory=dict)
+    """The provider's status for the resource; its shape belongs to the kind."""
+    conditions: list[Condition] = field(default_factory=list)
     message: str = ""
-    # A refused operation's cause in its own text, kept apart from ``message``.
+    """How the work ended, in a line; a run says only what its report leaves out, beside its outcome."""
     detail: str = ""
-    # What a scan found (``SourceCatalog``); no other operation reports one.
-    catalog: dict[str, Any] | None = None
-    # What a run's playbook stated beside its result (``RunStated``); no other
-    # operation reports any.
-    stated: dict[str, Any] | None = None
-    # How a run ended (``RunOutcome``); every run reports one, nothing else does.
-    outcome: dict[str, Any] | None = None
-    # What each login a try of a playbook's logins tried found
-    # (``AutomationLoginRecord``); no other operation reports any.
-    logins: list[dict[str, Any]] | None = None
+    """A refused operation's cause in its own text, kept apart from the message; empty for none."""
+    catalog: Annotated[SourceCatalog | MISSING, POINTER] = MISSING
+    """What a scan of an automation source found; an operation other than a scan reports none."""
+    stated: Annotated[RunStated | MISSING, POINTER] = MISSING
+    """What a run's playbook stated beside its result; an operation other than a run reports none."""
+    outcome: Annotated[RunOutcome | MISSING, POINTER] = MISSING
+    """How a run ended; HQ refuses a run's report without one, and any other operation's with one."""
+    logins: Annotated[list[AutomationLoginRecord] | MISSING, Field(max_length=1000)] = MISSING
+    """Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation
+    other than a try reports none.
+    """
+    limited: bool = False
+    """Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next
+    round of reads instead of ending.
+    """
 
 
 def _confirm_delivery_targets(resource: ManagedResource, status: dict[str, Any]) -> None:
@@ -199,11 +209,15 @@ def _pending(operation: OperationRequest, *, claimed: bool = False) -> dict[str,
     verification = _verification(operation)
     if verification is not None:
         pending["verification"] = verification
-    # A run's worker learns what to run from its claim alone: the parameters
-    # and hosts it was asked and approved for. A peek leases nothing, so it
+    # A worker learns what to do from its claim alone: its declared input
+    # (the bridge's ``Pending.input``) and nothing else of the row, a run's
+    # the parameters and hosts it was asked and approved for, a try of the
+    # logins the machines it was asked to try. A peek leases nothing, so it
     # is told none of it.
-    if claimed and operation.action == OperationRequest.Action.RUN:
-        pending["input"] = {name: value for name, value in (operation.input or {}).items() if name != THEN}
+    inputs = {OperationRequest.Action.RUN: RunInput, OperationRequest.Action.TRY_LOGINS: LoginsInput}
+    if claimed and (shape := inputs.get(operation.action)) is not None:
+        named = shape.__required_keys__ | shape.__optional_keys__
+        pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
     return pending
 
 
@@ -345,15 +359,29 @@ def schedules() -> list[Scheduled]:
     A pass is due for it (``cadence.pass_due``) exactly when the schedule
     would queue it, so work held or ended at its key rings nothing."""
 
-    due = _automatic_due(ManagedResource.objects.all(), clock())
+    due = _automatic_due(ManagedResource.objects.all(), timezone.now())
     answered = answering((resource, action, key) for resource, action, _reason, key in due)
     return [each for each in due if each[3] not in answered]
+
+
+def doing_itself(resources: QuerySet[ManagedResource]) -> frozenset[str]:
+    """The keys of ``resources`` whose automatic work is due on the schedule,
+    queued or under way: what HQ is still doing about them itself, which a
+    finding leaves to it until that work has ended."""
+
+    due = _automatic_due(resources, timezone.now())
+    answered = answering((resource, action, key) for resource, action, _reason, key in due)
+    return frozenset(
+        resource.key
+        for resource, _action, _reason, key in due
+        if (work := answered.get(key)) is None or not work.completed_at
+    )
 
 
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []
-    now = clock()
+    now = timezone.now()
     for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
         operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
         if created:
@@ -365,6 +393,8 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
 
 
 _ATTEMPT_LENGTH = 64
+# Marks the result of work a spent allowance refused, queued again (``_next_round``).
+LIMITED = "limited"
 
 
 def _check_lease(lease_seconds: int) -> None:
@@ -409,6 +439,7 @@ def _holds(capabilities: tuple[tuple[str, str], ...]) -> tuple[tuple[Q, str], ..
         # what it asks next. Left queued, so lifting the brake resumes it.
         (agent_access.held_askers(), "Held while its asker is paused or blocked."),
         (_awaiting_read(), "Waits for a read of its record."),
+        (_awaiting_round(), "Waits for the next round, past a rate limit."),
         (~_performs(capabilities), "No controller does this work."),
     )
 
@@ -422,6 +453,14 @@ def _awaiting_read() -> Q:
     return Q(input__has_key=REPLACES, input__generation=F("resource__generation")) & ~Exists(
         reads_since(OuterRef("resource__kind"), OuterRef("created_at"))
     )
+
+
+def _awaiting_round() -> Q:
+    """Work a spent allowance refused (``_next_round``) while no read has
+    been asked since, so a pass tries it once a round rather than on every
+    ring until the allowance comes back."""
+
+    return Q(result__has_key=LIMITED) & ~Exists(tried_since(OuterRef("updated_at")))
 
 
 @transaction.atomic
@@ -580,7 +619,7 @@ def renew_operation(
     *,
     controller_id: str,
     lease_seconds: int = 300,
-    events: list[dict[str, Any]] | None = None,
+    events: list[RunEvent] | None = None,
 ) -> dict[str, Any]:
     """Extend the lease the claimant holds, hold a run's tasks so far, and say whether it may go on.
 
@@ -597,8 +636,6 @@ def renew_operation(
     """
 
     _check_lease(lease_seconds)
-    if events is not None and (violation := departs("RunProgress", {"events": events})) is not None:
-        raise ValueError(violation)
     if not controller_id:
         raise ValueError("A renewal names the controller making it.")
     now = timezone.now()
@@ -663,26 +700,26 @@ def report_operation(
     run = operation.action == OperationRequest.Action.RUN
     if run and report.status:
         raise ValueError("A run reports what its tasks did as events, never a status for its record.")
-    if run != (report.outcome is not None):
+    if run != (report.outcome is not MISSING):
         raise ValueError("A run reports how it ended, and nothing else does.")
-    if run and (violation := departs("RunOutcome", report.outcome)) is not None:
-        raise ValueError(violation)
-    if run and report.success != ((report.outcome or {}).get("ending") == Ending.SUCCEEDED):
+    if run and report.success != (report.outcome["ending"] == Ending.SUCCEEDED):
         raise ValueError("A run succeeded exactly when it ran to the end.")
-    if report.stated is not None:
+    if report.stated is not MISSING:
         if not run:
             raise ValueError("Only a run reports what its playbook stated.")
         _hold_stated(operation, report.stated)
     scan = operation.action == OperationRequest.Action.SCAN
     tries = operation.action == OperationRequest.Action.TRY_LOGINS
-    if report.catalog is not None and not scan:
+    if report.catalog is not MISSING and not scan:
         raise ValueError("Only a scan of the playbooks' source reports the playbooks it found.")
-    if report.logins is not None and not tries:
+    if report.logins is not MISSING and not tries:
         raise ValueError("Only a try of a playbook's logins reports what each login found.")
     if (scan or tries) and report.status:
         raise ValueError("A scan or a try of the logins reports what it found, never a status for its record.")
-    if (scan or tries) and report.success and (report.logins if tries else report.catalog) is None:
+    if (scan or tries) and report.success and (report.logins if tries else report.catalog) is MISSING:
         raise ValueError("A scan or a try of the logins that succeeded reports what it found.")
+    if report.limited and (report.success or run or scan or tries):
+        raise ValueError("Only a refused apply to a record waits for the next round.")
 
     with own_operation(operation):
         if run:
@@ -719,27 +756,23 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any]) -> Non
     follow(operation)
 
 
-def _hold_stated(operation: OperationRequest, stated: dict[str, Any]) -> None:
-    """Refuse what a run's playbook stated unless it keeps to ``RunStated``
-    and names only the run's own machines.
+def _hold_stated(operation: OperationRequest, stated: RunStated) -> None:
+    """Refuse what a run's playbook stated unless it names only the run's own
+    machines and fits ``StatedBytes``.
 
     So a run states nothing about a machine it was not asked on: a worker,
     even a compromised one, misstates only the machines of the runs it
-    claims. Held here as well as at the bridge's door, so a report built
-    outside a request keeps to the same bounds.
+    claims.
     """
 
-    violation = departs("RunStated", stated)
-    if violation is not None:
-        raise ValueError(violation)
     hosts = set((operation.input or {}).get("hosts") or ())
-    if any(set(stated.get(stat) or {}) - hosts for stat in ("readings", "preview")):
+    if (set(stated.get("readings", {})) | set(stated.get("preview", {}))) - hosts:
         raise ValueError("A run states only what it found on the machines it was run on.")
-    if _stated_bytes(stated) > limit("StatedBytes", "maxLength"):
+    if _stated_bytes(stated) > STATED_BYTES:
         raise ValueError("What the run's playbook stated is larger than the bridge accepts.")
 
 
-def _stated_bytes(stated: dict[str, Any]) -> int:
+def _stated_bytes(stated: RunStated) -> int:
     """How many bytes ``stated`` is as ``StatedBytes`` measures it: compact JSON in UTF-8."""
 
     return len(json.dumps(stated, separators=(",", ":"), ensure_ascii=False).encode())
@@ -758,10 +791,10 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
     result: dict[str, Any] = {OUTCOME: report.outcome, RUN_EVENTS: list(held.get(RUN_EVENTS) or ())}
     if report.message:
         result[LEFT_OUT] = report.message
-    if report.stated:
+    if report.stated is not MISSING:
         result["stated"] = struck(report.stated, declared_names())[0]
         keep_stated(result["stated"].get("readings") or {}, read_at=timezone.now())
-    ending = (report.outcome or {}).get("ending")
+    ending = report.outcome["ending"]
     # Ended as a run whose lease lapsed is (``_fail_lapsed_runs``).
     if ending == Ending.UNKNOWN:
         _stopped(operation, result)
@@ -777,7 +810,7 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
     proposes. The source's record holds nothing a scan found."""
 
     result: dict[str, Any] = {"message": report.message, "conditions": report.conditions}
-    if report.catalog is not None:
+    if report.catalog is not MISSING:
         result["proposal"] = propose(operation, report.catalog).pk
     _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}
@@ -786,8 +819,8 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
 def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
     """Store what a try of the logins found, as the reading of them, and record how it ended."""
 
-    if report.logins is not None:
-        record_logins(operation, report.logins)
+    if report.logins is not MISSING:
+        record_logins(operation, [login.model_dump(mode="json", exclude_unset=True) for login in report.logins])
     _finish(operation, report, {"message": report.message, "conditions": report.conditions})
     return {"ok": True, "operation": serialize_operation(operation)}
 
@@ -795,6 +828,8 @@ def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dic
 def _settle_report(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
     """Record what the controller reports of ``operation`` and of its resource."""
 
+    if report.limited:
+        return _next_round(operation, report)
     resource = operation.resource
     _finish(
         operation,
@@ -837,6 +872,21 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         return {**answer, "removed": True}
     release_anchor(operation)
     return answer
+
+
+def _next_round(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
+    """Queue ``operation`` again, as its refusal for a spent allowance leaves
+    it, held until the next round of reads (``_holds``). Its once-a-day key
+    stays its own, so the schedule asks for nothing new, and its record keeps
+    its last reading."""
+
+    operation.state = OperationRequest.State.QUEUED
+    operation.claimed_by, operation.claimed_at, operation.lease_expires_at, operation.claim_attempt = "", None, None, ""
+    operation.result = {"message": report.message, "detail": report.detail, LIMITED: True}
+    operation.save(
+        update_fields=("state", "claimed_by", "claimed_at", "lease_expires_at", "claim_attempt", "result", "updated_at")
+    )
+    return {"ok": True, "operation": serialize_operation(operation)}
 
 
 def release_anchor(operation: OperationRequest) -> None:

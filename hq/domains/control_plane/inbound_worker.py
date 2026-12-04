@@ -4,10 +4,11 @@ and the operator subscribes each provider to exactly the events HQ takes.
 
 ``routes.json`` is the one place the Worker and its tests learn each
 provider's route and the listener's socket, ``arrival.json`` the bridge
-contract's ``InboundArrival``, the one shape the Worker sends, and
-``wrangler.jsonc`` requires each route's secret and sends only those paths to
-the Worker. Every other request is answered from ``public/``: HQ's page frame
-rendered once, saying what the Worker is, and its not-found page.
+contract's ``InboundArrival``, the one shape the Worker sends (typed by
+``arrival.ts``), and ``wrangler.jsonc`` requires each route's secret and sends
+only those paths to the Worker. Every other request is answered from
+``public/``: HQ's page frame rendered once, saying what the Worker is, and its
+not-found page.
 The stylesheet, font and scripts those pages link are HQ's own ``static/``,
 which ``worker:deploy`` copies beside them.
 """
@@ -16,6 +17,7 @@ import hashlib
 import json
 from dataclasses import asdict, fields, is_dataclass
 from pathlib import Path
+from typing import Any
 
 from django.conf import settings
 from django.template.loader import render_to_string
@@ -109,7 +111,7 @@ def routes() -> list[dict[str, object]]:
     ]
 
 
-def arrival() -> dict[str, object]:
+def arrival() -> dict[str, Any]:
     """The contract's ``InboundArrival``, each member a reference names
     resolved, so the Worker reads every member's bound in one place."""
 
@@ -120,6 +122,26 @@ def arrival() -> dict[str, object]:
         for name, member in shape["properties"].items()
     }
     return {**shape, "properties": members}
+
+
+def _typed(shape: dict[str, Any]) -> str:
+    # A kind the contract gains fails the derivation here, never reaching the Worker untyped.
+    if "enum" in shape:
+        return " | ".join(map(json.dumps, shape["enum"]))
+    if shape["type"] == "object":
+        return f"Record<string, {_typed(shape['additionalProperties'])}>"
+    return {"string": "string"}[shape["type"]]
+
+
+def arrival_type() -> str:
+    """``arrival()`` as the TypeScript interface the Worker types what it sends by."""
+
+    shape = arrival()
+    optional = shape["properties"].keys() - set(shape["required"])
+    members = "".join(
+        f"  {name}{'?' * (name in optional)}: {_typed(kind)};\n" for name, kind in shape["properties"].items()
+    )
+    return f"// arrival.json's type, written with it.\nexport interface InboundArrival {{\n{members}}}\n"
 
 
 def _drawn(template: str, context: dict[str, object]) -> str:
@@ -198,8 +220,10 @@ def emitted() -> dict[Path, str]:
     """Every file, with its content."""
 
     files = _worker_files()
-    told = Path(settings.BASE_DIR) / "worker/spec/generated/facts.json"
-    return {**files, _tag_file(): _digest(files) + "\n", told: json.dumps(examples(), indent=2) + "\n"}
+    worker, told = Path(settings.BASE_DIR) / "worker", json.dumps(examples(), indent=2) + "\n"
+    # Neither is deployed, so both are outside the deploy tag.
+    typed = {worker / "src/generated/arrival.ts": arrival_type(), worker / "spec/generated/facts.json": told}
+    return {**files, _tag_file(): _digest(files) + "\n", **typed}
 
 
 def examples() -> list[dict[str, object]]:

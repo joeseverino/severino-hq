@@ -9,8 +9,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict
 
-from hq.domains.control_plane.providers import PROVIDERS
-
 from ..action_links import ActionLink, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
@@ -422,14 +420,9 @@ def open_the_path(node: TopologyNode) -> tuple[Does, ...]:
 
 
 def reconcile_remedy(node: TopologyNode) -> tuple[Does, ...]:
-    """The one capability that makes the live record match HQ's config, where
-    the kind allows it: it creates a record that is missing and corrects one
-    that differs."""
+    """The one capability that makes the live record match HQ's config: it
+    creates a record that is missing and corrects one that differs."""
 
-    provider = PROVIDERS.get(node.kind_key)
-    policy = provider.actions.get("reconcile") if provider else None
-    if policy is not None and policy.mode == "locked":
-        return ()
     return (Does("infrastructure.resource.reconcile", node.label),)
 
 

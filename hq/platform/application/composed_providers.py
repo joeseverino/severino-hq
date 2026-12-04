@@ -6,8 +6,8 @@ host therefore asks through a derivation of its own, named for the plugin and
 the provider: the answer is kept until a table the provider was seen to read is
 written, and an extension is cached without knowing a cache exists.
 
-What a provider reads is learned as it runs, the clock included: a day it
-reads holds the answer until local midnight, an instant for a minute. It
+What a provider reads is learned as it runs, and the clock it reads through
+``hq_sdk.reads`` holds the answer until the moment it would change. It
 varies by the one thing a provider is given that is not a row or the clock:
 whether the reader asked for a demo.
 """

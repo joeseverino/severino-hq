@@ -9,7 +9,7 @@ those readings, and a page says when they were taken.
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from types import SimpleNamespace as Row
@@ -450,9 +450,17 @@ class Container:
     running: Any
     machine: Any
     standing: ImageStanding
-    serves: tuple[str, ...] = field(default_factory=tuple)
     # How it is run, from Docker's inspect; None where that was not read.
     runtime: Mapping[str, Any] | None = None
+    # The names it serves where its maker states them (``example``); None
+    # reads them from where every name runs, only when asked.
+    named: tuple[str, ...] | None = None
+
+    @property
+    def serves(self) -> tuple[str, ...]:
+        if self.named is not None:
+            return self.named
+        return served_by().get((self.machine.name, self.running.name), Serving()).names
 
     @property
     def uptime(self) -> str:
@@ -547,19 +555,7 @@ def containers() -> list[Container]:
 
 
 def _containers() -> list[Container]:
-    serves = served_by()
-    found = []
-    for machine in machines.machines_once():
-        found.extend(
-            Container(
-                running=running,
-                machine=machine,
-                standing=_standing(running.image, machine.name, running.name),
-                serves=serves.get((machine.name, running.name), Serving()).names,
-                runtime=_runtimes().get((machine.name, running.name)),
-            )
-            for running in machine.containers
-        )
+    found = [container_on(machine, running) for machine in machines.machines_once() for running in machine.containers]
     order = (VULNERABLE, BEHIND, UNKNOWN, CURRENT)
     return sorted(
         found,
@@ -570,6 +566,19 @@ def _containers() -> list[Container]:
             item.running.name,
         ),
     )
+
+
+def container_on(machine: Any, running: Any) -> Container:
+    """One running container of a catalog machine, derived alone: what a
+    caller wanting one pays, never every container's standing."""
+
+    with projection_scope():
+        return Container(
+            running=running,
+            machine=machine,
+            standing=_standing(running.image, machine.name, running.name),
+            runtime=_runtimes().get((machine.name, running.name)),
+        )
 
 
 def standings_on(machine: str) -> dict[str, ImageStanding]:
@@ -877,8 +886,8 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
         standing=ImageStanding(
             **{"image": ImageRef("ghcr.io", "example/web", "1.0"), "tag": "1.0", "pinned": True, **standing}
         ),
-        serves=serves,
         runtime=record or None,
+        named=serves,
     )
 
 

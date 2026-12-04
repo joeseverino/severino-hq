@@ -3,9 +3,9 @@
 import django.db.models.functions.comparison
 import django.db.models.functions.text
 import django.db.models.lookups
+import django.utils.timezone
 from django.db import migrations, models
 
-import hq.platform.application.derivations
 import hq.platform.core.rules
 
 
@@ -24,7 +24,7 @@ class Migration(migrations.Migration):
             name="InboundEvent",
             fields=[
                 ("id", models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name="ID")),
-                ("created_at", models.DateTimeField(default=hq.platform.application.derivations._now, editable=False)),
+                ("created_at", models.DateTimeField(default=django.utils.timezone.now, editable=False)),
                 ("updated_at", models.DateTimeField(auto_now=True)),
                 ("provider", models.CharField(max_length=64)),
                 ("event", models.CharField(max_length=120)),
@@ -32,7 +32,7 @@ class Migration(migrations.Migration):
                 ("delivery_id", models.CharField(max_length=128, verbose_name="delivery ID")),
                 ("source", models.CharField(choices=[("worker", "Worker"), ("host", "Host")], max_length=16)),
                 ("received_at", models.DateTimeField()),
-                ("applied_at", models.DateTimeField(db_index=True, default=hq.platform.application.derivations._now)),
+                ("applied_at", models.DateTimeField(db_index=True, default=django.utils.timezone.now)),
                 ("outcome", models.CharField(choices=[("applied", "Applied"), ("ignored", "Ignored")], max_length=16)),
                 ("reads", models.JSONField(blank=True, default=list)),
             ],

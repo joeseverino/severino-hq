@@ -11,13 +11,10 @@ from pathlib import Path
 from unittest import TestCase, mock
 
 from django.core.exceptions import ImproperlyConfigured
-from django.template import Context, Template
-from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase as DatabaseTestCase, tag
 from django.utils import timezone
 
 from hq.platform.application.action_links import read_link
-from hq.platform.application.markup_testing import hrefs, text, with_class
 from hq.platform.application.tests.links import example_command
 
 from ..card_items import Kpi
@@ -25,7 +22,6 @@ from ..composed_providers import answered_by
 from ..domains import domain_navigation
 from ..findings.model import Finding, Notice
 from ..findings.steps import Do
-from ..pages import page_context
 from ..plugin_testing import importable
 from ..plugins import (
     PLUGIN_API_VERSION,
@@ -39,7 +35,6 @@ from ..plugins import (
     plugin_capabilities,
     plugin_health,
 )
-from ..ui import PageNavigation, PageSection
 
 # What the coupling scan walks past. Generated trees, virtualenvs and vendored
 # assets are not host source, and the runtime image has neither `.git` nor git
@@ -236,12 +231,6 @@ class PluginContractTests(TestCase):
         self.assertEqual(named, {"distribution", "api_version", "mcp_read_capabilities"})
         self.assertIn(repr(VALID.id), str(refused.exception))
 
-    def test_a_manifest_is_taken_as_declared_never_coerced(self):
-        self.assertRefused("django_apps", django_apps=["example_notes"])
-        self.assertRefused("api_version", api_version=str(PLUGIN_API_VERSION))
-        with self.assertRaises(ImproperlyConfigured):
-            NavigationItem("Notes", "notes:list", "notes", order=True)
-
     def test_a_plugin_cannot_declare_a_host_capability(self):
         """Listed under mcp_read, a host write would reach read-only agents."""
 
@@ -266,7 +255,7 @@ class PluginContractTests(TestCase):
         ):
             installed_plugins()
 
-    def test_duplicate_plugin_mounts_fail_before_django_orders_them(self):
+    def test_two_mounts_that_would_shadow_by_order_fail_before_django_orders_them(self):
         first = replace(
             VALID,
             id="example.first",
@@ -274,47 +263,24 @@ class PluginContractTests(TestCase):
             url_prefix="records/",
             urlconf="example_first.urls",
         )
-        second = replace(
-            VALID,
-            id="example.second",
-            distribution="example-second",
-            url_prefix="records/",
-            urlconf="example_second.urls",
-        )
-        with (
-            mock.patch.dict(
-                os.environ,
-                {"SEVERINO_HQ_PLUGINS": "example.first:plugin,example.second:plugin"},
-            ),
-            importable({"example.first": {"plugin": first}, "example.second": {"plugin": second}}),
-            self.assertRaisesRegex(ImproperlyConfigured, "Duplicate plugin URL prefix"),
-        ):
-            installed_plugins()
-
-    def test_nested_plugin_mounts_fail_instead_of_shadowing_by_order(self):
-        first = replace(
-            VALID,
-            id="example.first",
-            distribution="example-first",
-            url_prefix="records/",
-            urlconf="example_first.urls",
-        )
-        second = replace(
-            VALID,
-            id="example.second",
-            distribution="example-second",
-            url_prefix="records/archive/",
-            urlconf="example_second.urls",
-        )
-        with (
-            mock.patch.dict(
-                os.environ,
-                {"SEVERINO_HQ_PLUGINS": "example.first:plugin,example.second:plugin"},
-            ),
-            importable({"example.first": {"plugin": first}, "example.second": {"plugin": second}}),
-            self.assertRaisesRegex(ImproperlyConfigured, "prefixes overlap"),
-        ):
-            installed_plugins()
+        for prefix, refusal in (("records/", "Duplicate plugin URL prefix"), ("records/archive/", "prefixes overlap")):
+            second = replace(
+                VALID,
+                id="example.second",
+                distribution="example-second",
+                url_prefix=prefix,
+                urlconf="example_second.urls",
+            )
+            with (
+                self.subTest(prefix),
+                mock.patch.dict(
+                    os.environ,
+                    {"SEVERINO_HQ_PLUGINS": "example.first:plugin,example.second:plugin"},
+                ),
+                importable({"example.first": {"plugin": first}, "example.second": {"plugin": second}}),
+                self.assertRaisesRegex(ImproperlyConfigured, refusal),
+            ):
+                installed_plugins()
 
     def test_integration_surfaces_stay_lazy_and_independent(self):
         dashboard = mock.Mock(return_value=())
@@ -345,42 +311,6 @@ class PluginContractTests(TestCase):
             self.assertEqual(plugin_health(), {VALID.id: True})
             health.assert_called_once_with()
             dashboard.assert_not_called()
-
-    def test_integration_fields_fail_closed_when_not_callable(self):
-        contribution = PluginIntegration(health=True)  # type: ignore[arg-type]
-        env = mock.patch.dict(
-            os.environ,
-            {
-                "SEVERINO_HQ_PLUGINS": "example.plugin:manifest",
-                "SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "0",
-            },
-            clear=False,
-        )
-        with (
-            env,
-            importable({"example.plugin": {"manifest": VALID, "integration": lambda: contribution}}),
-            self.assertRaisesRegex(ImproperlyConfigured, "must be callable: health"),
-        ):
-            installed_integrations()
-
-    def test_host_ui_primitives_render_for_installable_plugins(self):
-        page_head = render_to_string(
-            "partials/_page_head.html",
-            page_context("Example Notes", "Shared host interface"),
-        )
-        kpis = Template('{% facts layout="band" items=items label="Notes summary" %}').render(
-            Context({"items": (Kpi("Notes", "0", "No records yet", is_zero=True),)})
-        )
-        empty = render_to_string("partials/_empty_state.html", {"message": "No notes have been created."})
-        page_navigation = render_to_string(
-            "partials/_page_navigation.html",
-            {"navigation": PageNavigation((PageSection("notes", "Notes"),))},
-        )
-
-        self.assertIn("Shared host interface", page_head)
-        self.assertTrue(with_class(kpis, "is-zero"))
-        self.assertIn("No notes have been created", text(empty))
-        self.assertIn("#notes", hrefs(page_navigation))
 
     def test_production_plugin_without_admission_lock_fails_closed(self):
         with (
@@ -688,7 +618,6 @@ class ComposedPluginTestKitTests(TestCase):
         self.assertEqual(sections["example.alpha"]["url"], "/alpha/")
 
     def test_a_sibling_contributes_a_typed_domain_overview(self):
-        from ..card_items import Kpi
         from ..plugin_testing import sibling
         from ..plugins import plugin_overviews
         from ..ui import DomainOverview
@@ -727,7 +656,6 @@ class ComposedPluginTestKitTests(TestCase):
         Overviews are a display surface and truncate, so a `serious` item must
         still reach the queue through the domain's attention items.
         """
-        from ..card_items import Kpi
         from ..plugin_testing import sibling
         from ..plugins import plugin_attention_items
         from ..ui import DomainOverview

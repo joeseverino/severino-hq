@@ -11,7 +11,8 @@ import json
 import secrets
 from collections.abc import Iterable
 from dataclasses import fields
-from typing import Any
+from functools import cache
+from typing import Any, TypeAliasType, get_type_hints
 
 from django.contrib import messages
 from django.core.exceptions import ImproperlyConfigured
@@ -19,12 +20,14 @@ from django.core.files.uploadedfile import UploadedFile
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db.models import Model
 from django.http import HttpRequest
+from pydantic import ConfigDict, TypeAdapter, ValidationError
+from pydantic_core import to_json
 lazy from django.forms import BaseForm
 
 from . import capabilities
-from .capabilities import Ran, as_documented, first_answer, run_capability
+from .capabilities import Ran, first_answer, run_capability
 from .forms import file_as_sent
-from .integration_specs import command_schema
+from .integration_specs import command_adapter, command_schema
 from .json_schemas import fields as whole_fields
 from .security import web_principal
 lazy from .records.commands import records_for
@@ -49,17 +52,58 @@ def run_posted(
     expected_updated_at: str | None = None,
 ) -> Ran:
     """Run ``name`` as the signed-in person, under the key their form posted,
-    with what the form sent as text read in the command's types (``as_documented``)."""
+    with what the form sent as text read in the command's types (``_as_documented``)."""
 
     spec = capabilities.capability_spec(name)
     return run_capability(
         name,
-        payload if spec is None else as_documented(spec.command_type, payload),
+        payload if spec is None else _as_documented(spec.command_type, payload),
         principal=web_principal(request.user),
         target=target,
         expected_updated_at=expected_updated_at,
         idempotency_key=_call_key(request),
     )
+
+
+def _as_documented(command_type: type, payload: dict[str, Any]) -> dict[str, Any]:
+    """``payload`` with each field the command's strict read refuses read as a form's text.
+
+    A form posts text: a weekday's checkbox sends ``"0"`` where the document
+    says an integer. Each such field is read leniently and sent as its JSON, so
+    what the call holds for approval and records is what an agent would send.
+    A field even that cannot read stays as sent, for the call's refusal to name.
+    """
+
+    try:
+        command_adapter(command_type).validate_json(to_json(payload), strict=True)
+    except ValidationError as refused:
+        wrong = {error["loc"][0] for error in refused.errors() if error["loc"]}
+    else:
+        return payload
+    return {
+        name: _read_as_typed(command_type, name, value) if name in wrong else value for name, value in payload.items()
+    }
+
+
+def _read_as_typed(command_type: type, name: str, value: Any) -> Any:
+    adapter = _field_adapter(command_type, name)
+    if adapter is None:
+        return value
+    try:
+        return adapter.dump_python(adapter.validate_python(value), mode="json")
+    except ValidationError:
+        return value
+
+
+@cache
+def _field_adapter(command_type: type, name: str) -> TypeAdapter[Any] | None:
+    hint = get_type_hints(command_type, include_extras=True).get(name)
+    if hint is None:
+        return None
+    # Closed as the command's own validator is (``command_adapter``), so a
+    # field it would refuse is never read into one it takes.
+    alias: Any = TypeAliasType(f"{command_type.__name__}_{name}", hint)
+    return TypeAdapter(alias, config=ConfigDict(extra="forbid"))
 
 
 def execute_posted(

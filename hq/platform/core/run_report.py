@@ -289,8 +289,8 @@ class CompositionRemoteRunner(RemoteTestRunner):
 
 
 def measuring(module: str) -> None:
-    """Under coverage with a core that keeps contexts (``mise run fast:map``'s), what runs from here on is
-    kept under the test module's name: tools/gate/ran.py reads which tests ran which lines by it."""
+    """Under coverage with a core that keeps contexts (CI's suite run, mise-tasks/test/suite), what runs from
+    here on is kept under the test module's name: tools/gate/ran.py reads which tests ran which lines by it."""
 
     # Imported only by a run under coverage, which the image never makes.
     coverage = sys.modules.get("coverage")
@@ -341,22 +341,23 @@ class ClassTimedSuite(unittest.TestSuite):
             record(first, monotonic() - began)
 
 
-# Enough to show where a run's wall time went: a parallel run lasts as long as
-# its slowest class.
-SLOWEST_SHOWN = 10
-
-
-def report_class_times(result, stream, began_load: tuple[float, ...]) -> None:
-    """The slowest classes of a run, and the load the machine was under."""
+def report_class_times(result, stream) -> None:
+    """Every class of a run, the slowest first, appended to the job's summary
+    on GitHub too. What the run spent is tools/lib/measured's line."""
 
     times = sorted(vars(result).get("class_times", {}).items(), key=lambda item: item[1], reverse=True)
     if not times:
         return
-    load = " / ".join(f"{a:.2f} {b:.2f} {c:.2f}" for a, b, c in (began_load, os.getloadavg()))
-    stream.write(f"\nSlowest test classes (load average at start / end: {load}):\n")
-    for name, seconds in times[:SLOWEST_SHOWN]:
+    heading = "Slowest test classes"
+    stream.write(f"\n{heading}:\n")
+    for name, seconds in times:
         stream.write(f"  {seconds:8.1f}s  {name}\n")
     stream.flush()
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        rows = "".join(f"| {seconds:.1f} | `{name}` |\n" for name, seconds in times)
+        task = os.environ.get("MISE_TASK_NAME", "")
+        with Path(summary).open("a", encoding="utf-8") as kept:
+            kept.write(f"### {task}{': ' if task else ''}{heading}\n\n| Seconds | Class |\n| ---: | --- |\n{rows}\n")
 
 
 def report_profiles(stream) -> None:

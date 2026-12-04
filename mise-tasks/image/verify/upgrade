@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="It upgrades the release production runs (UPGRADE_FROM, else the host image of the commit GitHub's production deployment runs) on a database that release seeds larger than production's: its release phase migrates it, it comes up healthy and every stored value loads; says how long the migration and the start took"
+#MISE description="It upgrades the release production runs (UPGRADE_FROM, else the host image of the commit GitHub's production deployment runs) on that release's database: its release phase migrates it, it comes up healthy and every stored value loads; on the one main's Upgrade estate job kept for that release, larger than production's, it says how long the migration and the start took"
 #MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
 #MISE hide=true
@@ -9,6 +9,8 @@
 set -eu
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh
+# shellcheck source=tools/lib/production-images.sh
+. ./tools/lib/production-images.sh
 
 # As GitLab's migration pipeline runs each migration on a production-like
 # clone before merge: CI cannot read production's data, so the release before
@@ -17,9 +19,11 @@ set -eu
 # production's. That database depends on nothing but the release and the
 # scale, so main's Upgrade estate job seeds each main commit's once and keeps
 # it beside its images (--publish), as the layer cache is kept, and the drill
-# restores it, seeding its own where none was kept. A seconds
-# figure is reported, never held to a bound: what grows with rows in a
-# migration's receivers is held by its own test.
+# restores it. Where none was kept, the release seeds the estate at the bench
+# tests' small scale, which proves the migration, the start and the stored
+# values in seconds and times nothing. A seconds figure is reported, never
+# held to a bound: what grows with rows in a migration's receivers is held by
+# its own test.
 scale=11
 
 repository="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
@@ -30,16 +34,11 @@ else
     previous="${UPGRADE_FROM:-}"
 fi
 if [ -z "${previous}" ]; then
-    commit="$(python3 -m tools.pipeline.production running --if-live)"
-    if [ -z "${commit}" ]; then
-        echo "No release of HQ is live, so there is no upgrade to drill."
-        exit 0
-    fi
-    # The tag CI's Build job gives a main commit's host image.
-    previous="ghcr.io/${repository}:sha-$(printf '%.12s' "${commit}")"
-    # The one platform CI publishes the host image for, its runners'; a
-    # machine of another runs it emulated.
-    docker pull --quiet --platform linux/amd64 "${previous}" >/dev/null
+    previous="$(production_images '')"
+fi
+if [ -z "${previous}" ]; then
+    echo "No release of HQ is live, so there is no upgrade to drill."
+    exit 0
 fi
 UPGRADE_FROM="${previous}" UPGRADE_SCALE="${scale}" UPGRADE_ESTATE="ghcr.io/${repository}/upgrade-estate" \
     exec tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"

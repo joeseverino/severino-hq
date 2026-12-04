@@ -164,8 +164,7 @@ def host_half(host: str, step: str, *args: str) -> list[str]:
 
 def bring_back(archive: bytes, sent: Sent, there: Where, host: str, task: str) -> None:
     """Keep what the run there wrote: each verdict that names the tree sent, the logs, looks and perf runs, and
-    the pass and the record of what each test ran (fast:map's) it kept, the verdicts and logs naming this
-    checkout where they named the worktree there."""
+    the pass it kept, the verdicts and logs naming this checkout where they named the worktree there."""
 
     tree = sent.tree
     with tempfile.TemporaryDirectory() as folder:
@@ -186,8 +185,6 @@ def bring_back(archive: bytes, sent: Sent, there: Where, host: str, task: str) -
         fast = back / "var/gate/fast.txt"
         if (back / "var/back" / chain.PASSES[1] / tree).is_file() and fast.is_file():
             chain.record_elsewhere(tree, fast.read_text(), host)
-        if (record := back / "var/back" / ran.RECORD[1]).is_file():
-            ran.keep(record)
 
 
 def here(text: bytes, where: str, home: str) -> bytes:
@@ -296,8 +293,10 @@ def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
     # fast's chain: the trees passed here, so it selects as it would here.
     if chain.passes().is_dir():
         done(["rsync", "-a", "-e", shlex.join(SSH), str(chain.passes()), f"{remote}/.git/severino/"])
-    if task == "fast" and (record := ran.kept()).is_file():
-        done(["rsync", "-a", "-e", shlex.join(SSH), str(record), f"{remote}/.git/severino/"])
+    # The records of what each test ran fetched from CI here, fetched first, since the machine there may
+    # have no gh signed in, and read there before it asks GitHub.
+    if task == "fast" and (ran.recorded("HEAD").record or ran.kept().is_dir()):
+        done(["rsync", "-a", "-e", shlex.join(SSH), str(ran.kept()), f"{remote}/.git/severino/"])
     return Sent(tree, commit, git("rev-parse", "HEAD", root=ROOT)[0], argv, run, extension, packages, fixed)
 
 

@@ -528,15 +528,14 @@ def _names(scale: float) -> list[tuple[str, str]]:
 _ADDRESS = {f"lab-{index}": f"192.0.2.{10 + index}" for index in range(1, 7)}
 
 
-def _hosts() -> list[ManagedResource]:
-    """The machines, their devices and the connections that reach them, the
-    same few at any scale."""
+def _hosts(scale: float) -> list[ManagedResource]:
+    """The machines, their devices and the connections that reach them."""
 
     now = timezone.now()
     resources, devices = _machines(now)
     ManagedResource.objects.bulk_create(resources)
     _store("tailscale.device", devices)
-    _connections(now)
+    _connections(now, scale)
     return resources
 
 
@@ -559,6 +558,9 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
             "ttl": 1,
         }
         records.append({**record, "connection_ref": "example-cloudflare_api"})
+        if index % 4 == 2:
+            # Held at the provider and declared by none, so the zone page offers to adopt it.
+            records.append({**record, "name": f"www.{name}", "connection_ref": "example-cloudflare_api"})
         resources.append(_resource("cloudflare.dns_record", f"record-{index}", record, now))
         container = {
             "host": host,
@@ -645,16 +647,23 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
     return sorted([*hosts, *resources], key=lambda resource: (resource.kind, resource.key))
 
 
-def _connections(now: datetime) -> None:
+def _connections(now: datetime, scale: float) -> None:
+    """The connections the declarations name, and portainers on the machines,
+    a few more at each scale."""
+
     endpoints = [
-        ("example-cloudflare_api", "cloudflare_api", "https://api.example.com"),
-        ("example-tailscale", "tailscale", "https://api.example.net"),
-        ("example-npm", "npm", "https://npm.example.com"),
-        ("example-adguard", "adguard", "https://adguard.example.com"),
-        ("example-portainer", "portainer", "https://portainer.example.com"),
-        ("example-edge", "ssh", f"{EDGE_ADDRESS}:22"),
+        ("example-cloudflare_api", "cloudflare_api", "https://api.example.com", []),
+        ("example-tailscale", "tailscale", "https://api.example.net", []),
+        ("example-npm", "npm", "https://npm.example.com", []),
+        ("example-adguard", "adguard", "https://adguard.example.com", []),
+        ("example-portainer", "portainer", "https://portainer.example.com", []),
+        ("example-edge", "ssh", f"{EDGE_ADDRESS}:22", []),
     ]
-    endpoints += [(name, "ssh", f"{host}:22") for name, host in _ADDRESS.items()]
+    endpoints += [(name, "ssh", f"{host}:22", []) for name, host in _ADDRESS.items()]
+    endpoints += [
+        (f"example-portainer-{index}", "portainer", f"https://portainer-{index}.example.com", [f"lab-{index % 6 + 1}"])
+        for index in range(_count(scale, 16))
+    ]
     ProviderConnection.objects.bulk_create(
         [
             ProviderConnection(
@@ -662,13 +671,14 @@ def _connections(now: datetime) -> None:
                 controller_id=CONTROLLER,
                 provider=provider,
                 endpoint=endpoint,
+                reaches=reaches,
                 reachable=True,
                 probed=True,
                 manages=True,
                 observed_at=now,
                 reported_at=now,
             )
-            for ref, provider, endpoint in endpoints
+            for ref, provider, endpoint, reaches in endpoints
         ]
     )
 
@@ -741,7 +751,7 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
     jobs = _jobs(scale, user)
     _events(scale)
     _analytics(rng, scale, today)
-    hosts = _hosts()
+    hosts = _hosts(scale)
     # Before the records that grow with scale: each run reads every declaration
     # as it is asked, claimed and reported, so they would make the seed's time
     # grow with the square of its scale.

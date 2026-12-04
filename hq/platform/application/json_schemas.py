@@ -15,7 +15,7 @@ from datetime import datetime
 from types import get_original_bases
 from typing import Annotated, Any, TypedDict, is_typeddict, override
 
-from pydantic import GetCoreSchemaHandler, PlainSerializer, TypeAdapter
+from pydantic import Field, GetCoreSchemaHandler, PlainSerializer, TypeAdapter, with_config
 from pydantic.json_schema import DEFAULT_REF_TEMPLATE, GenerateJsonSchema, JsonRef, JsonSchemaMode, JsonSchemaValue
 from pydantic_core import core_schema
 
@@ -24,6 +24,20 @@ from .labels import field_label
 
 # Where a schema's own definitions are, as Pydantic refers to them.
 LOCAL = "#/$defs/"
+
+# A message the controller bridge carries: closed, each member described by
+# the docstring beneath it, as its Go type's comment.
+MESSAGE = with_config(extra="forbid", use_attribute_docstrings=True)
+# One that may carry members it does not declare, which the controller keeps
+# as they came.
+OPEN_MESSAGE = with_config(
+    extra="allow", use_attribute_docstrings=True, json_schema_extra={"additionalProperties": {"x-go-type": "any"}}
+)
+# What the controller's generator reads beside the schema: a member it holds
+# behind a pointer, an integer it holds in 64 bits, a day it holds as text.
+POINTER = Field(json_schema_extra={"x-go-type-skip-optional-pointer": False})
+Int64 = Annotated[int, Field(json_schema_extra={"format": "int64"})]
+Day = Annotated[str, Field(json_schema_extra={"format": "date", "x-go-type": "string"})]
 
 
 class PublishedSchema(GenerateJsonSchema):

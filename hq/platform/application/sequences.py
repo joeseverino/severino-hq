@@ -424,7 +424,7 @@ class Flow:
 class SequenceSpec[Subject]:
     """A workflow declared once: its steps in order, what a subject is said
     as, each subject by its key, and the subjects its examples leave at each
-    step, which one test walks (``test_sequences``) and each page draws."""
+    step, which the walk of every seed checks (``test_seeds``) and each page draws."""
 
     name: str
     steps: tuple[StepSpec[Subject], ...]

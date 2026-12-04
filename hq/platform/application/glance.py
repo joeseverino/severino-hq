@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from django.db import transaction
 from django.db.models import Max
-from pydantic import Field, TypeAdapter
+from pydantic import MISSING, Field, TypeAdapter
 
 from hq.domains.control_plane.glance_shapes import Hour, Machine, Weather
 from hq.domains.control_plane.models import (
@@ -423,7 +423,7 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
         if containers is not None and not containers.unlisted
         else []
     )
-    if host := machine.host:
+    if (host := machine.host) is not MISSING:
         return {
             "summary": f"Host load {measured(host.load_1m, '', 2)}",
             "metrics": [
@@ -442,7 +442,7 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
             ],
             **failed,
         }
-    if docker := machine.docker:
+    if (docker := machine.docker) is not MISSING:
         return {
             "summary": dotted(counted(docker.cores, "core"), f"{human_bytes(docker.memory_total)} memory"),
             "metrics": [
@@ -490,9 +490,9 @@ def weather_words(weather: Weather) -> dict[str, Any]:
     if hours:
         now = hours[0]
         metrics.append(_metric("Conditions", now.forecast or UNREPORTED.words, now.name))
-        if now.temperature is not None:
+        if now.temperature is not MISSING:
             metrics.append(_metric("Temperature", _degrees(now) + (now.temperature_unit or "F")))
-    if temperatures := [hour.temperature for hour in hours if hour.temperature is not None]:
+    if temperatures := [hour.temperature for hour in hours if hour.temperature is not MISSING]:
         metrics.append(
             _metric(
                 "Range",

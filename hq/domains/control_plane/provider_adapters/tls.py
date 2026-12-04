@@ -515,6 +515,17 @@ def consumer_kinds() -> tuple[str, ...]:
 
 SHARED = (
     SharedValue(
+        "TLSCertificateDomain",
+        Annotated[
+            str,
+            Field(
+                pattern=r"^(\*\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
+            ),
+        ],
+        "A domain a certificate order asks for: DNS labels, optionally under one wildcard. The controller checks it "
+        "again before it reaches an order or a challenge record name.",
+    ),
+    SharedValue(
         "TLSCertificateName",
         Annotated[str, Field(max_length=CERTIFICATE_NAME_LENGTH, pattern=CERTIFICATE_NAME_PATTERN)],
         "A certificate's lineage name: the directory under live/ its certificate and key "

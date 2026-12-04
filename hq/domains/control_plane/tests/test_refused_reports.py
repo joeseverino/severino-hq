@@ -13,7 +13,7 @@ from . import bridge_client
 EVERYTHING = Principal("test", "operator", frozenset(Capability))
 # A member the contract types as a boolean, sent as a string.
 DEPARTING = {"adguard.rewrite": {"ok": "false", "records": []}}
-POINTER = "/adguard.rewrite/ok"
+POINTER = "adguard.rewrite.ok"
 CONFORMING = {"adguard.rewrite": {"ok": True, "records": []}}
 
 
@@ -65,7 +65,7 @@ class RefusedReportTests(TestCase):
         self.assertEqual(send({"adguard.rewrite": {"ok": True, "records": ["app.example.com"]}}), 422)
 
         (row,) = kept().all()
-        self.assertIn("/adguard.rewrite/records/0", row.detail)
+        self.assertIn("adguard.rewrite.records[0]", row.detail)
         self.assertNotIn("app.example.com", row.detail)
 
     def test_a_query_holding_a_secret_names_no_controller(self):

@@ -13,11 +13,14 @@ docs/Derived-Facts.md#dependency-updates.
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
+
+from pydantic import Field
 
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
+from hq.platform.application.json_schemas import MESSAGE
 
 from .asks import AskedAnswer, asked_read
 from .derivations import reached
@@ -269,3 +272,30 @@ def request_open(repository: str, branch: str, *, message: str) -> AskedAnswer |
         return refuse(Code.PRECONDITION, f"{repository} is not opted in to dependency updates.")
     at = ask(reads=(KIND,), subject=f"{key}@{branch}" if branch else key, activity=True)
     return asked_read((KIND,), at, message=message).answer()
+
+
+@MESSAGE
+class DependencyUpdatesOwner(TypedDict):
+    """One account's opted-in repositories, each as owner/name under that account: what one token names."""
+
+    owner: str
+    """A GitHub login, lower-cased, as GitHubDependencyRunRecord's owner."""
+    repositories: Annotated[list[str], Field(min_length=1)]
+    """Repositories as owner/name, lower-cased, as GitHubDependencyRunRecord's repositories."""
+    branches: Annotated[list[str], Field(max_length=50)]
+    """The branches Renovate is to open, as if their boxes on the Dependency Dashboard were ticked (its
+    checkedBranches), each as GitHubDependencyRunRecord's branches name one, in the one repository a run that names
+    any covers; empty for a run of every repository named.
+    """
+
+
+@MESSAGE
+class DependencyUpdatesPlan(TypedDict):
+    """Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ
+    holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run
+    HQ holds started or was handed off, or empty: a result is news only when it started after it.
+    """
+
+    owners: list[DependencyUpdatesOwner]
+    due: bool
+    last_started_at: str

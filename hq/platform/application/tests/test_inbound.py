@@ -52,13 +52,13 @@ def asked() -> list[str]:
 class ApplyEventsTests(TestCase):
     def apply(self, batch: dict) -> dict:
         from .. import cadence
-        from ..inbound import apply_events
+        from ..report_testing import bridged
 
         with (
             mock.patch.object(cadence, "_ring", return_value=True) as self.ring,
             self.captureOnCommitCallbacks(execute=True),
         ):
-            return apply_events(batch)
+            return bridged("events", batch)
 
     def test_a_declared_event_is_stored_once_and_makes_its_reading_due(self):
         from hq.domains.control_plane.models import InboundEvent

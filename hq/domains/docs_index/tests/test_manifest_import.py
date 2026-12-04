@@ -97,4 +97,6 @@ class ManifestTypeTests(SimpleTestCase):
             with self.subTest(field=field, sent=sent), self.assertRaises(ValidationError) as refused:
                 validate_command(spec, {"manifest": [{**ENTRY, field: sent}]})
 
-            self.assertEqual([error["loc"] for error in refused.exception.errors()], [("manifest", 0, field)])
+            self.assertEqual(
+                [error["loc"] for error in refused.exception.errors()], [("manifest", 0, "ManifestDoc", field)]
+            )

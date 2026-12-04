@@ -8,7 +8,7 @@ from ... import readings
 from ...inbound_events import channel
 from ...inbound_findings import READERS
 from . import AT, Example, Examples, Raised, Says
-from .findings.unit import KIND as UNITS, failed
+from .findings.unit import KIND as UNITS, failed, service
 
 SILENT = "The event listener stopped reporting"
 HOST_SILENT = "The host event reader stopped reporting"
@@ -95,12 +95,21 @@ EXAMPLES = (
                 units=(failed(READERS[InboundSource.WORKER]),),
                 raises=(SILENT,),
             ),
-            # HQ declares its reader's unit: the unit's start, pressed.
+            # HQ declares its reader's unit, read stopped: the unit's start, pressed.
             heard(
                 InboundSource.HOST,
                 timedelta(hours=1),
+                units=(service(READERS[InboundSource.HOST]),),
                 declared=True,
                 raises=(Raised(HOST_SILENT, presses=("infrastructure.resource.start",)),),
+            ),
+            # Read running, it is hung: the unit's restart, pressed.
+            heard(
+                InboundSource.HOST,
+                timedelta(hours=1),
+                units=(service(READERS[InboundSource.HOST], active="active", sub="running"),),
+                declared=True,
+                raises=(Raised(HOST_SILENT, presses=("infrastructure.resource.restart",)),),
             ),
         ),
         # Never set up; heard lately.

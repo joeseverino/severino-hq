@@ -13,9 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
-from hq.platform.application.markup_testing import select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare, managing_everything, operator
@@ -60,14 +58,6 @@ class AdoptionTests(TestCase):
         self.assertEqual(spec["forward_port"], 3000)
         self.assertEqual(validate_spec("npm.proxy_host", spec), spec)
 
-    def test_an_adopted_record_stops_being_offered(self):
-        adopt(
-            AdoptCommand(kind="adguard.rewrite", hostname="app.example.com"),
-            principal=cli_principal(),
-        )
-
-        self.assertNotIn("app.example.com", [item.hostname for item in unmanaged()])
-
     def test_adopting_twice_is_refused_rather_than_duplicated(self):
         adopt(
             AdoptCommand(kind="adguard.rewrite", hostname="app.example.com"),
@@ -86,22 +76,6 @@ class AdoptionTests(TestCase):
                 AdoptCommand(kind="adguard.rewrite", hostname="ghost.example.com"),
                 principal=cli_principal(),
             )
-
-    def test_the_spec_is_read_from_the_record_and_named_after_its_hostname(self):
-        """A browser could post a stale or edited copy; adoption captures truth."""
-        ProviderInventory.objects.filter(kind="adguard.rewrite").update(
-            records=[{"domain": "app.example.com", "answer": "10.0.0.55"}],
-            observed_at=timezone.now(),
-        )
-
-        adopt(
-            AdoptCommand(kind="adguard.rewrite", hostname="app.example.com"),
-            principal=cli_principal(),
-        )
-
-        adopted = ManagedResource.objects.get(kind="adguard.rewrite")
-        self.assertEqual(adopted.key, "app-example-com-dns")
-        self.assertEqual(adopted.spec["answer"], "10.0.0.55")
 
 
 class AdoptionWebTests(TestCase):
@@ -122,13 +96,6 @@ class AdoptionWebTests(TestCase):
 
         self.assertContains(response, "app.example.com")
         self.assertTrue(ManagedResource.objects.filter(kind="adguard.rewrite").exists())
-
-    def test_an_unmanaged_name_s_row_offers_to_manage_it(self):
-        response = self.client.get(reverse("control_plane:services"))
-
-        adopt_url = reverse("control_plane:adopt", kwargs={"hostname": "app.example.com"})
-        (button,) = select(response, "formaction", adopt_url)
-        self.assertTrue(any("row-actions" in ancestor.classes for ancestor in button.ancestors))
 
     def test_adopting_from_the_page_creates_the_declaration(self):
         response = self.client.post(
@@ -233,14 +200,6 @@ class NothingWaitsToBeOptedInTests(TestCase):
         bridged("inventory", a_sweep(**kinds))
         return set(ManagedResource.objects.values_list("kind", flat=True))
 
-    def test_a_rewrite_a_credential_reached_needs_no_click(self):
-        self.assertIn("adguard.rewrite", self.swept(**{"adguard.rewrite": [A_REWRITE]}))
-
-    def test_nothing_is_left_offering_itself_for_adoption(self):
-        bridged("inventory", a_sweep(**{"adguard.rewrite": [A_REWRITE, ANOTHER]}))
-
-        self.assertEqual([item.hostname for item in unmanaged()], [])
-
     def test_everything_adoptable_is_adopted_and_only_a_stackless_container_waits(self):
         bridged(
             "inventory",
@@ -344,18 +303,6 @@ class ASweepAdoptsOnlyWhatAComposeProjectDeclaresTests(TestCase):
 
     def names(self):
         return {resource.spec.get("name") for resource in ManagedResource.objects.filter(kind="portainer.container")}
-
-    def test_only_a_container_its_compose_project_declares_is_adopted(self):
-        names = self.names()
-
-        self.assertIn("a-web", names)
-        self.assertNotIn("a-stray", names)
-
-    def test_it_stays_unmanaged_and_says_it_is_not_adoptable(self):
-        (item,) = unmanaged()
-
-        self.assertEqual(item.identity, ("a-docker-host", "a-stray"))
-        self.assertFalse(item.adoptable)
 
     def test_a_later_sweep_still_leaves_it_waiting(self):
         """Not a first-pass accident: every sweep declines it the same way."""

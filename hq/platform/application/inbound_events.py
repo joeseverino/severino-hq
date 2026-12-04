@@ -10,12 +10,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import reduce
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from django.db.models import Q
 from django.utils.text import capfirst
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
+from hq.domains.control_plane.bridge_names import Enumeration
 from hq.domains.control_plane.models import InboundEvent, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 lazy from hq.domains.control_plane import inbound_worker
@@ -25,7 +26,7 @@ lazy from hq.domains.control_plane.provider_spec import InboundSpec
 
 from . import readings, workers
 from .card_items import Answer, Kpi
-from .derivations import passed
+from .derivations import reached
 from .entity_links import provider_label
 from .projection import read_once
 from .record_errors import worded
@@ -49,6 +50,61 @@ HOST_NAMED: Final = "host event reader"
 # is silent: two of these.
 CHANNEL_EVERY = timedelta(minutes=5)
 SILENT_AFTER = 2 * CHANNEL_EVERY
+
+
+# A provider whose events HQ takes, the registry's component of that name.
+INBOUND_PROVIDER = Enumeration(
+    "A provider whose events HQ takes, as an admitted module's INBOUND declares it.",
+    lambda: sorted(INBOUND),
+    "InboundProvider",
+)
+type InboundProvider = Annotated[str, INBOUND_PROVIDER]
+
+
+@with_config(extra="forbid")
+class InboundArrival(TypedDict):
+    """One event by its names: the provider's event, and its action after a
+    dot; what it is about; the sender's delivery ID, which a repeat keeps;
+    when it arrived; and, for an event its declaration gives one, its fact:
+    the text at each of the declaration's pointers into the signed body,
+    never the body."""
+
+    provider: InboundProvider
+    event: Annotated[str, Field(max_length=120)]
+    subject: NotRequired[Annotated[str, Field(max_length=255)]]
+    delivery_id: Annotated[str, Field(max_length=128)]
+    received_at: Annotated[str, WithJsonSchema({"type": "string", "format": "date-time"})]
+    about: NotRequired[
+        Annotated[str, Field(max_length=255, description="What the fact is about, such as the commit a check ran on.")]
+    ]
+    said_at: NotRequired[
+        Annotated[
+            str, Field(max_length=64, description="When the body says the fact was said, in the provider's words.")
+        ]
+    ]
+    fact: NotRequired[
+        Annotated[
+            dict[Annotated[str, Field(max_length=64)], Annotated[str, Field(max_length=512)]],
+            Field(max_length=12, description="Each value of the fact, by its field."),
+        ]
+    ]
+
+
+@with_config(extra="forbid")
+class InboundBatch(TypedDict):
+    """What one source was told happened (inbound.apply_events). No events says it is listening."""
+
+    source: InboundSource
+    events: Annotated[list[InboundArrival], Field(max_length=500)]
+    reconnected: NotRequired[
+        Annotated[
+            bool,
+            Field(
+                description="The source has just reconnected and may have missed events, so HQ asks every reading "
+                "they make due, at most once a minute."
+            ),
+        ]
+    ]
 
 
 def unheard(source: InboundSource) -> WorkerState:
@@ -81,7 +137,7 @@ def channel_standing(source: InboundSource) -> WorkerStanding:
     seen_at = readings.heard(channel(source))
     if seen_at is None:
         return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard(source))
-    silent = passed(seen_at + SILENT_AFTER)
+    silent = reached(seen_at + SILENT_AFTER)
     return WorkerStanding(seen_at=seen_at, silent=silent, here=True, named=named)
 
 

@@ -4,17 +4,16 @@ import json
 from dataclasses import replace
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.urls import Resolver404, resolve
-from jsonschema import Draft202012Validator
+from pydantic import TypeAdapter
 
 from hq.domains.control_plane import bridge_application
-from hq.domains.control_plane.bridge_actions import ACTIONS, Action
-from hq.domains.control_plane.bridge_contract import contract, max_body_bytes, operations
+from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED, Problem
 
 from . import bridge_client
 
-PROBLEM = contract()["components"]["schemas"]["Problem"]
+PROBLEM = TypeAdapter(Problem)
 
 
 def recording(ran: list[str]):
@@ -34,7 +33,7 @@ class RefusalTests(TestCase):
         self.assertEqual(answer.status, status, answer.body)
         self.assertEqual(answer.media_type, "application/problem+json")
         problem = answer.json()
-        Draft202012Validator(PROBLEM).validate(problem)
+        PROBLEM.validate_python(problem, strict=True)
         self.assertEqual(problem["status"], status)
         self.assertIn(detail, problem["detail"])
 
@@ -53,11 +52,11 @@ class RefusalTests(TestCase):
         self.refused(400, "resource is required", "/export")
 
     def test_a_parameter_the_action_does_not_take(self):
-        self.refused(400, "registry takes no force", "/registry", query={"force": "1"})
-        self.refused(400, "peek takes no controller-id", "/peek", query={"controller-id": "x"})
+        self.refused(400, "force is not a known field", "/registry", query={"force": "1"})
+        self.refused(400, "controller-id is not a known field", "/peek", query={"controller-id": "x"})
 
     def test_a_parameter_given_twice(self):
-        self.refused(400, "given more than once", "/schedule", query={"controller-id": ["a", "b"]})
+        self.refused(400, "controller-id must be one text", "/schedule", query={"controller-id": ["a", "b"]})
 
     def test_a_lease_outside_the_contracts_range(self):
         for lease in ("29", "3601", "-1", "soon", "1.5"):
@@ -97,7 +96,7 @@ class RefusalTests(TestCase):
     def test_a_payload_over_the_limit_is_refused_before_it_is_read_or_run(self):
         ran = []
         app = recording(ran)
-        with patch.object(bridge_application, "max_body_bytes", return_value=8):
+        with patch.object(bridge_application, "MAX_BODY_BYTES", 8):
             # Declared too large, and too large without declaring it.
             self.refused(
                 413,
@@ -119,7 +118,7 @@ class RefusalTests(TestCase):
         self.assertEqual(ran, [])
 
     def test_an_answer_over_the_limit_is_not_sent(self):
-        with patch.object(bridge_application, "max_body_bytes", return_value=8):
+        with patch.object(bridge_application, "MAX_BODY_BYTES", 8):
             self.refused(500, "larger than the bridge sends", "/registry")
 
     def test_an_action_that_fails_says_which_and_leaves_why_to_the_log(self):
@@ -137,9 +136,6 @@ class RefusalTests(TestCase):
         self.assertNotIn("example_inside_detail", detail)
         self.assertNotIn("RuntimeError", detail)
         self.assertIn("example_inside_detail", "\n".join(logged.output))
-
-    def test_the_limit_is_the_contracts(self):
-        self.assertEqual(max_body_bytes(), 64 * 1024 * 1024)
 
 
 A_CONNECTION = {
@@ -181,51 +177,52 @@ class PayloadContractTests(TestCase):
 
     # Each case is one a field-by-field coercion would take as something else.
     DEPARTURES = (
-        ("inventory", {"adguard.rewrite": {"ok": "false", "records": []}}, "/adguard.rewrite/ok", "boolean"),
-        ("inventory", {"adguard.rewrite": {"ok": True, "records": None}}, "/adguard.rewrite/records", "array"),
-        ("inventory", {"adguard.rewrite": {"ok": False}}, "/adguard.rewrite", "records"),
+        ("inventory", {"adguard.rewrite": {"ok": "false", "records": []}}, "adguard.rewrite.ok", "boolean"),
+        ("inventory", {"adguard.rewrite": {"ok": True, "records": None}}, "adguard.rewrite.records", "array"),
+        ("inventory", {"adguard.rewrite": {"ok": False}}, "adguard.rewrite.records", "required"),
         (
             "inventory",
             {"adguard.rewrite": {"ok": False, "records": [], "refusal": "other"}},
-            "/adguard.rewrite/refusal",
-            "not one of the values",
+            "adguard.rewrite.refusal",
+            "one of",
         ),
         (
             "inventory",
             {"adguard.rewrite": {"ok": True, "records": [], "refused_parts": ["rewrites"]}},
-            "/adguard.rewrite/refused_parts/0",
+            "adguard.rewrite.refused_parts[0]",
             "object",
         ),
         (
             "inventory",
             {"adguard.rewrite": {"ok": True, "records": ["a record"]}},
-            "/adguard.rewrite/records/0",
+            "adguard.rewrite.records[0]",
             "object",
         ),
-        ("connections", [{**A_CONNECTION, "manages": "1"}], "/0/manages", "boolean"),
-        ("connections", [{**A_CONNECTION, "ok": "false"}], "/0/ok", "boolean"),
-        ("connections", [{**A_CONNECTION, "reaches": [7]}], "/0/reaches/0", "string"),
-        ("connections", [{**A_CONNECTION, "ok": False, "failure": "gremlins"}], "/0/failure", "not one of the values"),
-        ("connections", [A_CONNECTION, {"provider": "npm"}], "/1", "connection_ref"),
-        ("connections", [{**A_CONNECTION, "password": "x"}], "/0", "password"),
-        ("steps", ["a string"], "/0", "object"),
-        ("steps", [{"subject": "example-npm", "step": 4, "reason": ""}], "/0/step", "string"),
-        ("analytics", _analytics(pageviews="many"), "/sites/0/rows/0/pageviews", "integer"),
-        ("analytics", _analytics(pageviews=-1), "/sites/0/rows/0/pageviews", "less than 0"),
-        ("analytics", _analytics(sample_interval=0), "/sites/0/rows/0/sample_interval", "less than 1"),
-        ("analytics", _analytics(dimension="fingerprint"), "/sites/0/rows/0/dimension", "not one of the values"),
-        ("analytics", _analytics(value="x" * 513), "/sites/0/rows/0/value", "longer than 512"),
-        ("analytics", {"sites": None}, "/sites", "array"),
-        ("analytics-plan", [{"site_tag": "tag"}], "/0", "connection_ref"),
-        ("report", {"success": "maybe", "observed_generation": 1}, "/success", "boolean"),
-        ("report", {"success": True}, "/", "observed_generation"),
+        ("connections", [{**A_CONNECTION, "manages": "1"}], "[0].manages", "boolean"),
+        ("connections", [{**A_CONNECTION, "ok": "false"}], "[0].ok", "boolean"),
+        ("connections", [{**A_CONNECTION, "reaches": [7]}], "[0].reaches[0]", "string"),
+        ("connections", [{**A_CONNECTION, "ok": False, "failure": "gremlins"}], "[0].failure", "one of"),
+        ("connections", [A_CONNECTION, {"provider": "npm"}], "[1].connection_ref", "required"),
+        ("connections", [{**A_CONNECTION, "password": "x"}], "[0].password", "not a known field"),
+        ("steps", ["a string"], "[0]", "object"),
+        ("steps", [{"subject": "example-npm", "step": 4, "reason": ""}], "[0].step", "string"),
+        ("analytics", _analytics(pageviews="many"), "sites[0].rows[0].pageviews", "integer"),
+        ("analytics", _analytics(pageviews=-1), "sites[0].rows[0].pageviews", "at least 0"),
+        ("analytics", _analytics(sample_interval=0), "sites[0].rows[0].sample_interval", "at least 1"),
+        ("analytics", _analytics(dimension="fingerprint"), "sites[0].rows[0].dimension", "one of"),
+        ("analytics", _analytics(value="x" * 513), "sites[0].rows[0].value", "at most 512"),
+        ("analytics", {"sites": None}, "sites", "array"),
+        ("analytics-plan", [{"site_tag": "tag"}], "[0].connection_ref", "required"),
+        ("report", {"success": "maybe", "observed_generation": 1}, "success", "boolean"),
+        ("report", {"success": True}, "observed_generation", "required"),
+        ("report", {"success": True, "observed_generation": 1, "logins": "x"}, "logins", "must be a valid array."),
     )
 
     def test_each_departure_is_refused_with_its_path_and_runs_nothing(self):
         ran = []
         app = recording(ran)
-        for action, payload, pointer, reason in self.DEPARTURES:
-            with self.subTest(action=action, pointer=pointer):
+        for action, payload, path, reason in self.DEPARTURES:
+            with self.subTest(action=action, path=path):
                 query = {"controller-id": "x", "operation": "1"} if action == "report" else {"controller-id": "x"}
                 answer = bridge_client.request(
                     f"/{action}",
@@ -236,8 +233,8 @@ class PayloadContractTests(TestCase):
                 self.assertEqual(answer.status, 422, answer.body)
                 self.assertEqual(answer.media_type, "application/problem+json")
                 problem = answer.json()
-                Draft202012Validator(PROBLEM).validate(problem)
-                self.assertIn(f"The {action} payload at {pointer} ", problem["detail"])
+                PROBLEM.validate_python(problem, strict=True)
+                self.assertIn(f"The {action} payload: {path} ", problem["detail"])
                 self.assertIn(reason, problem["detail"])
         self.assertEqual(ran, [])
 
@@ -292,50 +289,6 @@ class PayloadContractTests(TestCase):
         self.assertEqual(len(ProviderInventory.objects.get(kind="adguard.rewrite").records), 1)
         self.assertEqual(RumDaily.objects.get().pageviews, 3)
 
-    def test_every_payload_an_action_takes_is_held_to_a_schema(self):
-        for name, operation in operations().items():
-            with self.subTest(action=name):
-                declared = "requestBody" in contract()["paths"][f"/{name}"]["post"]
-                self.assertEqual(operation.takes_body, declared)
-                self.assertEqual(operation.violation(object()) is not None, declared)
-
-
-class ContractBindingTests(SimpleTestCase):
-    def test_the_routes_are_the_contracts_paths(self):
-        routes = [
-            route
-            for app in (
-                bridge_application.application,
-                bridge_application.worker_application,
-                bridge_application.events_application,
-            )
-            for route in app.application.routes
-        ]
-        self.assertEqual({route.path for route in routes}, set(contract()["paths"]))
-        for route in routes:
-            self.assertEqual(route.methods, {"POST"})
-
-    def test_actions_and_paths_that_differ_stop_the_import(self):
-        extra = (
-            *ACTIONS,
-            Action("undeclared", "The controller asked for something undeclared", lambda parameters, payload: None),
-        )
-        for actions in (extra, (*ACTIONS, ACTIONS[0])):
-            with (
-                self.subTest(count=len(actions)),
-                self.assertRaisesMessage(RuntimeError, "differ"),
-            ):
-                bridge_application.bridge(actions)
-
-    def test_every_parameter_is_a_kind_the_application_parses(self):
-        for operation in operations().values():
-            for parameter in operation.parameters:
-                with self.subTest(action=operation.name, parameter=parameter.name):
-                    if parameter.repeated:
-                        self.assertEqual(parameter.schema["items"], {"type": "string"})
-                    else:
-                        self.assertIn(parameter.schema["type"], {"string", "integer"})
-
 
 class ReachabilityTests(TestCase):
     """The bridge answers on its Unix socket and nowhere else; the web answers no bridge action."""
@@ -344,7 +297,7 @@ class ReachabilityTests(TestCase):
         ran = []
         app = recording(ran)
         for server in (("127.0.0.1", 8000), ("0.0.0.0", 8000), ("::1", 8000), None):
-            for action in operations():
+            for action in DECLARED:
                 with self.subTest(server=server, action=action):
                     answer = bridge_client.request(f"/{action}", query={"controller-id": "x"}, server=server, app=app)
                     self.assertEqual(answer.status, 403)
@@ -352,11 +305,11 @@ class ReachabilityTests(TestCase):
         self.assertEqual(ran, [])
 
     def test_the_web_application_serves_no_bridge_action(self):
-        for action, operation in operations().items():
+        for action, operation in DECLARED.items():
             with self.subTest(action=action):
                 response = self.client.post(
                     f"/{action}?controller-id=x&resource=x&operation=1",
-                    data=b"[]" if operation.takes_body else b"",
+                    data=b"[]" if (operation.body is not None) else b"",
                     content_type="application/json",
                 )
                 self.assertNotEqual(response.status_code, 200)
@@ -365,7 +318,7 @@ class ReachabilityTests(TestCase):
     def test_no_web_route_is_a_bridge_action(self):
         from hq.config.asgi import application as web
 
-        for action in operations():
+        for action in DECLARED:
             with self.subTest(action=action), self.assertRaises(Resolver404):
                 resolve(f"/{action}")
         mounted = [getattr(route, "app", None) for route in web.routes]

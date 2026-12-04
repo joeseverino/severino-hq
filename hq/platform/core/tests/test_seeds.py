@@ -17,13 +17,16 @@ from django.utils import timezone
 from hq.config import sandbox
 from hq.domains.projects.models import Project
 from hq.platform.application import plugin_testing
+from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import WEB_INTERFACE
+from hq.platform.application.sequences import declared
 from hq.platform.core import seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
 from hq.platform.core.example_estate.names import OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog
+from hq.platform.core.stored_json import refusals
 from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser import estate_pages
 
@@ -67,15 +70,41 @@ class BuiltTests(TestCase):
         self.assertEqual(settings.SEVERINO_POSTURE, "")
 
     def test_only_a_set_that_scales_is_planted_at_a_scale(self):
-        owner = example_owner()
         with self.assertRaises(seeds.SeedRefused):
-            seeds.plant("empty", owner, 2)
+            seeds.plant("empty", example_owner(), 2)
         self.assertFalse(seeds.records_held())
 
-        with throwaway_media():
-            seeds.plant("scale", owner, 0.01)
+    def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
+        """Every set built once: each stored value loads through its declared
+        shape, and each workflow example's subject stands at its step. The
+        scaled set is planted at a tenth, where every variant it cycles
+        through is still stored."""
 
-        self.assertTrue(seeds.records_held())
+        examples: dict[str, list] = {}
+        for spec in declared():
+            for name, example in spec.examples.items():
+                examples.setdefault(example.seed, []).append((spec, name, example))
+
+        def holds(seed):
+            with self.subTest(seed=seed):
+                self.assertEqual([str(refused) for refused in refusals()], [])
+            for spec, name, example in examples.get(seed, ()):
+                with self.subTest(spec.name, seed=seed, example=name), projection_scope():
+                    sequence = spec.read(example.key)
+                    at = sequence.at
+                    self.assertEqual(
+                        (at.title, at.standing.state) if at else ("", ""),
+                        (example.at.title if example.at else "", example.state),
+                        f"{name}: {[(step.title, step.standing.label) for step in sequence.steps]}",
+                    )
+
+        with throwaway_media():
+            for seed, _owner in seeds.each_built(sorted(set(seeds.SEEDS) - {"scale"})):
+                holds(seed)
+            with transaction.atomic():
+                seeds.plant("scale", example_owner(), 0.1)
+                holds("scale")
+                transaction.set_rollback(True)
 
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:

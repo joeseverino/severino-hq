@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
+from django.utils import timezone
 from django.utils.text import capfirst
 
 from hq.domains.control_plane.observations.contract import ReadingPart
@@ -40,7 +41,6 @@ from . import asks, deploy_outcomes
 from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
 from .containers.image_findings import SERIOUS
-from .derivations import whole
 from .entity_links import web_url
 from .expiry import days_until
 from .freshness import Freshness, freshness
@@ -419,7 +419,8 @@ class Repository:
         """How many whole days the longest open update has been open."""
 
         opened = [pull.created_at for pull in self.update_pulls if pull.created_at is not None]
-        return max((max(0, whole(at, timedelta(days=1))) for at in opened), default=None)
+        now = timezone.now()
+        return max((max(0, (now - at) // timedelta(days=1)) for at in opened), default=None)
 
     @property
     def unmatched_alerts(self) -> list[dict[str, Any]]:

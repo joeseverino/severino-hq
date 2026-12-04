@@ -31,7 +31,6 @@ was told, kept for the routine window; the reads an event asks are audited
 as asks.
 """
 
-from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
@@ -41,17 +40,14 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
-lazy from hq.domains.control_plane.bridge_contract import departs
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import readings
-from .inbound_events import arrives_by, channel
+from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel
 from .moments import moment
 lazy from . import outbound_work
 lazy from .cadence import ask
 
-# The contract's name for a batch, the one shape every source reports in.
-BATCH = "InboundBatch"
 # A channel reports far more often than an age is worded.
 _NOTED_EVERY = timedelta(minutes=1)
 
@@ -70,20 +66,18 @@ def _carried(source: InboundSource) -> list[str]:
 
 
 @transaction.atomic
-def apply_events(batch: Mapping[str, Any]) -> dict[str, Any]:
-    """Store each new event in ``batch`` and ask once for every reading they
-    make due, of what each names; how many were applied, repeated and
-    ignored, and the kinds asked.
+def apply_events(batch: InboundBatch) -> dict[str, Any]:
+    """Store each new event in ``batch``, and ask once
+    for every reading they make due, of what each names; how many were
+    applied, repeated and ignored, and the kinds asked.
 
-    ``batch`` is the contract's ``InboundBatch``. One with no events says its
+    One with no events says its
     source is listening and nothing happened. One that says its source
     reconnected asks every reading that source's events make due, since a
     gap is repaired by reading again, never by replaying what was missed.
     """
 
-    if departed := departs(BATCH, batch):
-        raise ValueError(departed)
-    source = InboundSource(batch["source"])
+    source = batch["source"]
     readings.note(channel(source), every=_NOTED_EVERY)
     # The kinds asked of each subject; "" is all of each kind.
     asked: dict[str, dict[str, None]] = {}
@@ -137,7 +131,7 @@ def apply_events(batch: Mapping[str, Any]) -> dict[str, Any]:
     return {"ok": True, **counts, "asked": list(dict.fromkeys(kind for kinds in asked.values() for kind in kinds))}
 
 
-def _told(arrived: Mapping[str, Any]) -> dict[str, Any]:
+def _told(arrived: InboundArrival) -> dict[str, Any]:
     """The fact ``arrived`` holds, as ``InboundEvent`` stores it: one its
     declaration's shape reads, said at a time its body states; else none,
     and the event is only its names."""

@@ -3,11 +3,11 @@
 import re
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 
 lazy from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import Applied
+from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
 from hq.domains.control_plane.providers import PROVIDERS, unswept
@@ -15,12 +15,11 @@ from hq.domains.control_plane.providers import PROVIDERS, unswept
 from ..absence import NotRead
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
-from ..derivations import since
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import field_label, lower_first, plural
-from ..moments import Span, when
+from ..moments import Reworded, Span, length, when
 from ..reading_facts import refusals
 from ..references import Kind
 from ..tone import Tone
@@ -41,11 +40,16 @@ from .model import (
 )
 from .steps import ByHand, Does, Fix, Why, read_again
 lazy from ..containers.standard import socket_holders
+lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, inventory_records
 lazy from ..moments import moment
 lazy from ..sequences import spoken_for
 lazy from ..topology_estate import machine_nodes
 lazy from .steps import on_unit
+
+
+def _unread_for(many: str, newest: datetime) -> str:
+    return f"{many} have not been read for {length(newest)}"
 
 
 def _many(kind_key: str) -> str:
@@ -259,7 +263,6 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
     for kind_key, newest in sorted(estate.latest_by_kind.items()):
         if not freshness(kind_key, newest).stale or unswept(kind_key):
             continue
-        silent = since(newest)
         # Staleness is a statement about declarations, and a kind HQ declares
         # nothing of has none to be stale. An inventory also carries rows
         # written on their own schedule by something that is not the sweep;
@@ -271,7 +274,8 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="kind-never-swept",
                 subject="",
                 scope=kind_key,
-                claim=f"{_many(kind_key)} have not been read for {Span(silent)}",
+                # Reworded, so the age it quotes never holds the findings.
+                claim=Reworded(_unread_for, _many(kind_key), newest),
                 severity=Tone.SERIOUS,
                 explanation=REFRESH_OR_FIX,
                 evidence=(
@@ -469,9 +473,17 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
     `reconciled-but-still-wrong` covers the case where a reconcile has already
     been tried against this exact declaration. This is the rest: a fault the
     resource is reporting while a change is still outstanding, or one that is
-    its own report, which no config of HQ's differs from.
+    its own report, which no config of HQ's differs from, once HQ's own
+    automatic work on it has ended (``controller.doing_itself``).
     """
 
+    faults = [
+        (held, claim, explanation)
+        for held, claim, explanation in _faults(estate, ("Reports an error", ended(Applied.BEHIND)))
+        if held.record.applied is not Applied.CHECKED or _reports_itself(held.record)
+    ]
+    reports = {Kind.RESOURCE.identity_in(held.record.id) for held, *_ in faults if _reports_itself(held.record)}
+    doing = doing_itself(ManagedResource.objects.filter(key__in=reports)) if reports else frozenset()
     return tuple(
         Finding(
             rule="reporting-a-fault",
@@ -483,8 +495,8 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             fixes=_fault_remedies(node),
             no_help_reason=_cannot_fix_report(node),
         )
-        for held, claim, explanation in _faults(estate, ("Reports an error", ended(Applied.BEHIND)))
-        if (node := held.record).applied is not Applied.CHECKED or _reports_itself(node)
+        for held, claim, explanation in faults
+        if Kind.RESOURCE.identity_in((node := held.record).id) not in doing
     )
 
 

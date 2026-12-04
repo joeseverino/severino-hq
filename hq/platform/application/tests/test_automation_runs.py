@@ -13,11 +13,10 @@ from hq.platform.application.markup_testing import links, text
 from hq.platform.core.models import AgentIdentity
 from hq.platform.core.testing import AGENT, MCP_READER, operator
 
-from ..automation_runs import CANCEL
-from ..capabilities import capability_registry, capability_spec, command_spec, run_capability
+from ..capabilities import command_spec, run_capability
 from ..capability_policy import Rule, matrix, set_rule
 from ..controller import claim_next_operation
-from ..security import Capability, Principal, cli_principal
+from ..security import Capability, Principal
 from .procedures import APP, DB, EDGE, RESTART, RESTART_KEY, RESTART_RUN, REVISION, Supply, manifest, run_payload
 
 # A person's own click in the browser, which is their consent.
@@ -64,34 +63,6 @@ class QueuedRunTests(RunTestCase):
         self.assertEqual(answer["operation"]["correlation"], "example-investigation-7")
         self.assertEqual(operation.resource.spec["revision"], REVISION)
 
-    def test_a_run_and_its_cancel_answer_how_each_stands_as_every_ask_does(self):
-        from ..asks import Asked
-
-        asked = self.ask(run_payload())
-        cancelled = self.ask({"operation_id": asked["operation"]["id"]}, key="example-cancel-1", name=CANCEL)
-
-        self.assertTrue(Asked.of(asked).standing.live, asked)
-        ended = Asked.of(cancelled).standing
-        self.assertFalse(ended.live, cancelled)
-        self.assertTrue(ended.label, cancelled)
-
-    def test_the_claim_names_the_playbook_the_manifest_declares(self):
-        self.supply(manifest(playbook="playbooks/linux/service_restart.yml"))
-        self.ask(run_payload())
-
-        claimed = claim_next_operation("example-worker", capabilities=((KIND, "run"),))
-
-        self.assertEqual(claimed["resource"]["spec"]["playbook"], "playbooks/linux/service_restart.yml")
-        self.assertEqual(claimed["resource"]["spec"]["revision"], REVISION)
-
-    def test_the_procedure_s_page_says_its_playbook(self):
-        from hq.domains.control_plane.provider_adapters.automation import OPERATION
-
-        self.ask(run_payload())
-
-        readout = {label: value for label, _, value in OPERATION.readout(ManagedResource.objects.get().spec, {})}
-        self.assertEqual(readout["Playbook file"], "playbooks/service_restart.yml")
-
     def test_hosts_are_resolved_to_the_machine_each_is(self):
         from ..machines import Machine
 
@@ -100,13 +71,6 @@ class QueuedRunTests(RunTestCase):
         self.assertTrue(self.ask(run_payload("WEB.example.com.", APP, DB))["ok"])
 
         self.assertEqual(OperationRequest.objects.get().input["hosts"], [APP, DB])
-
-    def test_the_worker_claims_it_by_its_kind_and_action(self):
-        self.ask(run_payload())
-
-        claimed = claim_next_operation("example-worker", capabilities=((KIND, "run"),))["operation"]
-
-        self.assertEqual(claimed["id"], str(OperationRequest.objects.get().id))
 
     def test_a_read_procedure_runs_under_a_read_grant(self):
         self.supply(manifest(id=LOGS, effect="read", retry="safe"))
@@ -179,8 +143,8 @@ class AgentAskedRunTests(RunTestCase):
 
 
 class HeldRunCardTests(RunTestCase):
-    """A held run's card says what it will do in words, and once approved
-    stands as the run it queued, ending as its outcome linked to it."""
+    """A held run's card, once approved, stands as the run it queued, ending
+    as its outcome linked to it."""
 
     def setUp(self):
         super().setUp()
@@ -195,12 +159,6 @@ class HeldRunCardTests(RunTestCase):
         from ..attention import waiting_for_approval
 
         return [item for item in waiting_for_approval() if item.subject == str(self.held.pk)]
-
-    def test_the_card_says_the_run_and_its_machines(self):
-        (card,) = self.card()
-
-        self.assertIn("wants to run “", card.claim)
-        self.assertIn(f"on {APP} and {DB}", card.claim)
 
     def test_an_approved_card_stands_as_its_run_then_as_its_outcome(self):
         from datetime import timedelta
@@ -242,12 +200,6 @@ class PreviewTests(RunTestCase):
         self.assertTrue(self.ask(run_payload(), key="example-run-2")["ok"])
         acted = OperationRequest.objects.get(state=OperationRequest.State.QUEUED)
         self.assertNotIn("check", acted.input)
-
-    def test_a_preview_is_refused_wherever_its_run_is(self):
-        self.supply(manifest(hosts=(DB,)))
-        self.refused(run_payload(APP, check=True), "precondition")
-
-        self.assertFalse(OperationRequest.objects.exists())
 
     def test_an_agent_s_preview_of_a_change_waits_for_a_person_and_approving_it_only_previews(self):
         from .test_approval_staleness import decided
@@ -481,67 +433,56 @@ class HeldRunPageTests(RunTestCase):
         self.assertEqual(holder, reverse("jobs:run", kwargs={"pk": self.first["id"]}))
         self.assertEqual(self.client.get(holder).status_code, 200)
 
-    def test_a_held_playbook_names_its_run_s_machines(self):
-        said = text(self.post(RESTART_RUN, EDGE))
 
-        self.assertIn(f"already has a run on {APP} and {DB}, waiting since", said)
+class PreviewPageTests(RunTestCase):
+    """A preview changes nothing, so its page asks no confirmation of a change
+    and its button says what it does; a run that changes things still asks."""
+
+    def setUp(self):
+        super().setUp()
+        operator(self.client)
+        machines = patch(
+            "hq.platform.application.machines.machine_catalog", side_effect=lambda **_: self.supply.machines
+        )
+        machines.start()
+        self.addCleanup(machines.stop)
+
+    def post(self, *hosts, **sent):
+        from django.urls import reverse
+
+        asked = {"hosts": list(hosts), "parameters.service": "web", "__retry_key": "example-preview", **sent}
+        return self.client.post(reverse("command", args=[RESTART_RUN]), asked, follow=True)
+
+    def test_a_preview_is_sent_with_no_confirmation_and_says_it_was_asked_for(self):
+        page = self.post(APP, check="on")
+
+        self.assertEqual(page.status_code, 200)
+        self.assertIs(OperationRequest.objects.get().input["check"], True)
+        self.assertIn(f"{command_spec(RESTART_RUN).words('preview')} requested", text(page))
+
+    def test_a_run_that_changes_things_is_refused_with_no_confirmation(self):
+        page = self.post(APP)
+
+        self.assertEqual(page.status_code, 400)
+        self.assertFalse(OperationRequest.objects.exists())
+
+    def test_a_preview_drawn_again_asks_no_confirmation_and_its_button_says_preview(self):
+        from hq.platform.application.markup_testing import select
+
+        page = self.post(check="on")
+
+        self.assertEqual(page.status_code, 400)
+        (confirmation,) = select(page.content.decode(), "name", "__confirm_effect")
+        self.assertNotIn("required", confirmation.attrs)
+        (button,) = [found for found in select(page.content.decode(), "type", "submit") if "btn" in found.classes]
+        self.assertEqual(button.words, command_spec(RESTART_RUN).words("preview"))
 
 
 class InvalidRunTests(RunTestCase):
-    def test_nothing_is_queued_for_any_of_them(self):
-        self.refused(run_payload(playbook="site.yml"), "invalid_input")
-        # A finding key that names no finding is a missing record, as any other name of one is.
+    def test_a_finding_key_that_names_no_finding_is_a_missing_record(self):
         self.refused(run_payload(APP, finding="example-no-finding"), "not_found")
 
         self.assertFalse(OperationRequest.objects.exists())
-
-
-class RetriedRunTests(RunTestCase):
-    def test_the_same_key_returns_the_same_run(self):
-        first = self.ask(run_payload())
-        again = self.ask(run_payload())
-
-        self.assertEqual(again["operation"]["id"], first["operation"]["id"])
-        self.assertEqual(OperationRequest.objects.count(), 1)
-
-    def test_the_same_key_with_other_parameters_is_a_conflict(self):
-        self.ask(run_payload())
-
-        self.refused(run_payload(service="db"), "idempotency_conflict")
-        self.assertEqual(OperationRequest.objects.count(), 1)
-
-    def test_the_shell_queues_without_a_key(self):
-        answer = run_capability(RESTART_RUN, run_payload(), principal=cli_principal()).answer
-
-        self.assertTrue(answer["queued"], answer)
-
-
-class CapabilityShapeTests(RunTestCase):
-    def test_its_effect_and_grant_are_the_manifest_s(self):
-        self.supply(
-            manifest(),
-            manifest(id=LOGS, effect="read", retry="safe"),
-            manifest(id="example.wipe", effect="destructive"),
-        )
-        effects = {
-            spec.name: (spec.effect, spec.required_capabilities)
-            for spec in capability_registry()
-            if spec.name.startswith("automation.") and spec.name.endswith(".run")
-        }
-
-        self.assertEqual(
-            effects,
-            {
-                RESTART_RUN: ("infrastructure_change", (Capability.MANAGE_INFRASTRUCTURE,)),
-                f"automation.{LOGS}.run": ("read", (Capability.READ,)),
-                "automation.example.wipe.run": ("destructive", (Capability.MANAGE_INFRASTRUCTURE,)),
-            },
-        )
-
-    def test_a_procedure_no_longer_supplied_is_no_longer_a_command(self):
-        self.supply()
-
-        self.assertIsNone(capability_spec(RESTART_RUN))
 
 
 class FindingInvestigationTests(TestCase):

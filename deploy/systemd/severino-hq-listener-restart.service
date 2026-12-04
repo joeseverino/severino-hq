@@ -1,0 +1,12 @@
+[Unit]
+Description=Restart the Severino HQ inbound-events listener for a changed connections document
+# The listener reads its connection as it starts and stays until stopped,
+# holding the socket or, with no events connection, idling. So a render that
+# moves a changed connections document into place restarts it, through
+# severino-hq-listener.path, and it holds what the document names now.
+
+[Service]
+Type=oneshot
+User=root
+# Queued rather than waited for: the listener orders itself after HQ.
+ExecStart=/usr/bin/systemctl --no-block restart severino-hq-listener.service

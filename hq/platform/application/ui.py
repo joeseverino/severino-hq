@@ -26,7 +26,7 @@ from .chart_numbers import (
     round_axis,
 )
 from .display_words import display, refused
-from .drawings import LegendKey
+from .drawings import LegendKey, SeriesSlot
 from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
@@ -253,7 +253,7 @@ SCREEN_PLOT_PX = 254.0 * PLOT_WIDTH / STANDARD_SVG
 class ChartSeries:
     label: str
     values: tuple[float, ...]
-    slot: int
+    slot: SeriesSlot
 
 
 @display
@@ -264,7 +264,7 @@ class ChartBar:
     height: float
     value: float
     label: str
-    slot: int
+    slot: SeriesSlot
     # Rendered by the host's own tooltip rather than an SVG <title>. The native
     # one waits a second or two before appearing, which is long enough that
     # reading a chart stops feeling like reading and starts feeling like
@@ -455,7 +455,7 @@ class LineSeries:
     """One line, already projected into the plot's coordinates."""
 
     label: str
-    slot: int
+    slot: SeriesSlot
     path: str
     points: tuple[LinePoint, ...]
     # A fitted line through the same points, drawn dashed. Optional because a
@@ -524,7 +524,7 @@ MARK_CHAR = 2.2
 
 
 type DatedPoints = tuple[tuple[date, float], ...]
-type DatedSeries = tuple[str, DatedPoints, int]
+type DatedSeries = tuple[str, DatedPoints, SeriesSlot]
 
 
 def line_chart(
@@ -584,10 +584,8 @@ def line_chart(
     )
 
 
-def _check_line_slots(slots: list[int]) -> None:
-    """Refuse a slot outside the palette, or two lines drawn in one color."""
-    if any(slot not in range(1, 6) for slot in slots):
-        raise ValueError("Chart series slots must be between 1 and 5.")
+def _check_line_slots(slots: list[SeriesSlot]) -> None:
+    """Refuse two lines drawn in one color."""
     if len(set(slots)) != len(slots):
         # The slot is the color. Two series sharing one draws a legend with
         # the same swatch twice and two indistinguishable lines under it,
@@ -742,7 +740,7 @@ class CalendarDay:
 
     when: date
     state: str = "empty"
-    slots: tuple[int, ...] = ()
+    slots: tuple[SeriesSlot, ...] = ()
     detail: str = ""
     # Whether the plan asked for this day, kept separately from `state` so a
     # completed day can still say whether it was scheduled or extra.
@@ -834,7 +832,7 @@ class PlannedDay:
 
     label: str
     full_label: str
-    slots: tuple[int, ...] = ()
+    slots: tuple[SeriesSlot, ...] = ()
     note: str = ""
     detail: str = ""
 
@@ -947,9 +945,7 @@ def stacked_bar_chart(
 
 
 def _check_stacked_series(labels: tuple[str, ...], series: tuple[ChartSeries, ...]) -> None:
-    """Refuse series a stacked bar cannot draw: off the palette, misaligned, or not a quantity."""
-    if any(item.slot not in range(1, 6) for item in series):
-        raise ValueError("Chart series slots must be between 1 and 5.")
+    """Refuse series a stacked bar cannot draw: misaligned, or not a quantity."""
     if any(len(item.values) != len(labels) for item in series):
         raise ValueError("Every chart series must align with the category labels.")
     if any(value < 0 or not math.isfinite(value) for item in series for value in item.values):

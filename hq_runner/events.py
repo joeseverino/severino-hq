@@ -3,9 +3,9 @@
 An event takes six fields of what Ansible said, never its whole result, so
 what a module returned beside its message and its warnings never leaves the
 worker, and no program's output does. A task that polls with ``until:`` stands as started
-until it ends: a pass that goes again is no event. HQ strikes known
-credential shapes again at the bridge; this is the worker's own strike, of
-what it alone knows to be secret.
+until it ends: a pass that goes again is no event. The worker strikes each
+event whole (``struck_all``) before anything here reads it, of what it alone
+knows to be secret; HQ strikes known credential shapes again at the bridge.
 """
 
 import json
@@ -161,7 +161,7 @@ def _acted_on(play_host: str, result: Mapping[str, Any], said: Any, logins: Mapp
     return reached[0] if len(reached) == 1 else play_host
 
 
-def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target], secrets: Collection[str] = ()) -> Event | None:
+def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target]) -> Event | None:
     """The outcome one ansible-runner event reports, ``STARTED`` for a task it
     begins on a machine, or None for an event that is neither; a task's
     machine is the one of ``logins`` it acted on (``_acted_on``)."""
@@ -184,17 +184,17 @@ def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target], secrets
     said = result.get("msg", "")
     if outcome == "unreachable" and isinstance(said, str) and _KEY_REFUSED in said:
         outcome = LOGIN_REFUSED
-    message = HIDDEN if hidden else strike(_one_line(said), secrets) if isinstance(said, str) else ""
-    returned = "" if hidden or isinstance(said, str) else strike(json.dumps(said, sort_keys=True, default=str), secrets)
-    play_host = _clip(strike(_one_line(data.get("host", "")), secrets), HOST_LIMIT)
-    host = _clip(strike(_one_line(_acted_on(play_host, result, said, logins)), secrets), HOST_LIMIT)
-    task = strike(_one_line(data.get("task", "")), secrets)
+    message = HIDDEN if hidden else _one_line(said) if isinstance(said, str) else ""
+    returned = "" if hidden or isinstance(said, str) else json.dumps(said, sort_keys=True, default=str)
+    play_host = _clip(_one_line(data.get("host", "")), HOST_LIMIT)
+    host = _clip(_one_line(_acted_on(play_host, result, said, logins)), HOST_LIMIT)
+    task = _one_line(data.get("task", ""))
     return Event(
         host,
         _clip(task, TASK_LIMIT),
         outcome,
         _clip(message, MESSAGE_LIMIT),
-        () if hidden else tuple(_clip(strike(_one_line(each), secrets), MESSAGE_LIMIT) for each in warnings),
+        () if hidden else tuple(_clip(_one_line(each), MESSAGE_LIMIT) for each in warnings),
         _clip(returned, MESSAGE_LIMIT),
         play_host if host != play_host else "",
     )
@@ -224,13 +224,12 @@ class Stopped:
     """Why Ansible stopped a run before any task ended: the first error line it
     printed, with the project file and line it named.
 
-    The one event read from stdout, struck and clipped as a task's message is,
-    and a path outside the project is never said.
+    The one event read from stdout, clipped as a task's message is, and a
+    path outside the project is never said.
     """
 
-    def __init__(self, project_dir: PurePath, secrets: Collection[str] = ()) -> None:
+    def __init__(self, project_dir: PurePath) -> None:
         self._project_dir = project_dir
-        self._secrets = secrets
         self._error = ""
         self._where = ""
         self._next = False
@@ -267,7 +266,7 @@ class Stopped:
         if not self._error:
             return None
         said = f"{self._where}: {self._error}" if self._where else self._error
-        return _clip(strike(said, self._secrets), MESSAGE_LIMIT)
+        return _clip(said, MESSAGE_LIMIT)
 
 
 # The stats a playbook states with ``ansible.builtin.set_stats`` that a report
@@ -312,12 +311,20 @@ class Stated:
 
 
 def struck_all(node: Any, secrets: Collection[str]) -> Any:
-    """``node`` with ``secrets`` struck from every string in it, at any depth."""
+    """``node`` struck (``strike``) in every string and number at any depth, a
+    member's name too, and a string under a name that says it is secret struck
+    whole. A number is struck as its text, since a digit-only secret a
+    playbook prints as JSON arrives as one."""
 
-    if isinstance(node, str):
-        return strike(node, secrets)
+    if isinstance(node, str | int | float) and not isinstance(node, bool):
+        return node if (struck := strike(str(node), secrets)) == str(node) else struck
     if isinstance(node, Mapping):
-        return {key: struck_all(value, secrets) for key, value in node.items()}
+        return {
+            strike(str(key), secrets): REDACTED
+            if isinstance(value, str) and NAMED.search(str(key))
+            else struck_all(value, secrets)
+            for key, value in node.items()
+        }
     if isinstance(node, list):
         return [struck_all(value, secrets) for value in node]
     return node
@@ -346,9 +353,8 @@ class _Parts:
     left out whole: a part past a bound is never cut down, since a reading cut
     short would say something false."""
 
-    def __init__(self, hosts: Collection[str], secrets: Collection[str]) -> None:
+    def __init__(self, hosts: Collection[str]) -> None:
         self._hosts = hosts
-        self._secrets = secrets
         self.left_out: dict[str, int] = {}
 
     def leave_out(self, why: str, parts: int = 1) -> None:
@@ -372,16 +378,15 @@ class _Parts:
         return mine
 
     def kept(self, values: Any, shaped: Callable[[Any], bool]) -> list[Any] | None:
-        """``values`` struck of secrets, or None when it is left out."""
+        """``values``, or None when it is left out."""
 
         if not isinstance(values, list) or not all(shaped(value) for value in values):
             self.leave_out(MISSHAPEN)
             return None
-        struck: list[Any] = struck_all(values, self._secrets)
-        if len(struck) > RECORD_LIMIT or not _texts_within(struck):
+        if len(values) > RECORD_LIMIT or not _texts_within(values):
             self.leave_out(PAST_BOUNDS)
             return None
-        return struck
+        return values
 
     def readings(self, stat: Any) -> dict[str, dict[str, list[Any]]]:
         found: dict[str, dict[str, list[Any]]] = {}
@@ -407,12 +412,12 @@ class _Parts:
         return found
 
 
-def stated(event: Mapping[str, Any], hosts: Collection[str] = (), secrets: Collection[str] = ()) -> Stated | None:
+def stated(event: Mapping[str, Any], hosts: Collection[str] = ()) -> Stated | None:
     """What a playbook stated as it ended, from the ``playbook_on_stats`` event, or None for any other event.
 
     Only ``result``, ``readings`` and ``preview`` are read. A machine outside
     the run's ``hosts``, a misshapen part or one past ``RunStated``'s bounds is
-    left out, and what is kept is struck of secrets.
+    left out.
     """
 
     data = event.get("event_data")
@@ -420,17 +425,17 @@ def stated(event: Mapping[str, Any], hosts: Collection[str] = (), secrets: Colle
         return None
     artifact = data.get("artifact_data")
     artifact = artifact if isinstance(artifact, Mapping) else {}
-    parts = _Parts(hosts, secrets)
+    parts = _Parts(hosts)
     readings = parts.readings(artifact.get(READINGS_STAT))
     preview = parts.preview(artifact.get(PREVIEW_STAT))
-    found = Stated(_result(artifact.get(RESULT_STAT), secrets), readings, preview, parts.left_out)
+    found = Stated(_result(artifact.get(RESULT_STAT)), readings, preview, parts.left_out)
     if stated_bytes(found.as_report()) <= STATED_BYTES:
         return found
     parts.leave_out(PAST_BOUNDS, sum(map(len, readings.values())) + len(preview))
     return Stated(found.result, {}, {}, parts.left_out)
 
 
-def _result(result: Any, secrets: Collection[str]) -> str | None:
+def _result(result: Any) -> str | None:
     """A playbook's ``result`` in one line; a result keyed by machine, as a
     playbook on several sets it, is said machine by machine."""
 
@@ -443,7 +448,7 @@ def _result(result: Any, secrets: Collection[str]) -> str | None:
         result = "; ".join(said)
     if result is None or not _one_line(result):
         return None
-    return _clip(strike(_one_line(result), secrets), MESSAGE_LIMIT)
+    return _clip(_one_line(result), MESSAGE_LIMIT)
 
 
 # The tasks a run's progress keeps first when it has more than it can carry:

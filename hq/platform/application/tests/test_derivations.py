@@ -20,7 +20,7 @@ from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import derivations
+from hq.platform.application import derivations, expiry, moments
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
@@ -438,38 +438,20 @@ class DerivationTests(TestCase):
             with self.assertRaises(ImproperlyConfigured):
                 derivation("test.twice", reads=("core.UpstreamReading",))(_readings)
 
-    def test_standing_names_the_revisions_and_the_moment_an_answer_holds_to(self):
-        deadline = MOMENT + timedelta(minutes=5)
+    def test_an_answer_that_stands_no_longer_than_now_is_not_kept(self):
         with (
-            declared("test.standing", reads=("core.UpstreamReading",)) as (register, _),
+            declared("test.unstored", reads=("core.UpstreamReading",)) as (register, calls),
             frozen(MOMENT),
         ):
-            due = register(lambda: derivations.reached(deadline))
+            gone = register(derivations.unstored)
 
-            self.assertIsNone(derivations.standing_key(_readings))
-            first = derivations.standing_key(due)
-            with projection_scope():
-                self.assertIsNone(derivations.standing(due))
-                due()
-                self.assertEqual(derivations.standing(due), derivations.DerivedKey(first, deadline))
-            with projection_scope():
-                due()
-                self.assertEqual(derivations.standing(due).until, deadline)
+            self.assertEqual((gone(), gone(), len(calls)), (None, None, 2))
 
-            UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
-            self.assertNotIn(derivations.standing_key(due), (None, first))
 
-    def test_an_answer_that_was_not_stored_has_no_standing(self):
-        with (
-            declared("test.unstored", reads=("core.UpstreamReading",)) as (register, _),
-            frozen(MOMENT),
-        ):
-            # An answer that stands no longer than now is not kept.
-            gone = register(lambda: derivations.passed(MOMENT))
+def _seen(at: datetime) -> str:
+    from ..moments import when
 
-            with projection_scope():
-                self.assertFalse(gone())
-                self.assertIsNone(derivations.standing(gone))
+    return f"Seen {when(at)}"
 
 
 class ClockTests(SimpleTestCase):
@@ -484,31 +466,9 @@ class ClockTests(SimpleTestCase):
 
         self.assertEqual(self._held(lambda: derivations.reached(later)), (False, later))
         self.assertEqual(self._held(lambda: derivations.reached(MOMENT)), (True, None))
-        self.assertEqual(self._held(lambda: derivations.passed(MOMENT)), (False, MOMENT))
-        self.assertEqual(self._held(lambda: derivations.passed(MOMENT - timedelta(seconds=1))), (True, None))
-
-    def test_whole_units_hold_until_the_next_one(self):
-        start = MOMENT - timedelta(hours=2, minutes=30)
-
-        self.assertEqual(
-            self._held(lambda: derivations.whole(start, timedelta(hours=1))),
-            (2, start + timedelta(hours=3)),
-        )
-
-    def test_an_age_is_worded_to_the_minute_then_to_the_hour(self):
-        recent = MOMENT - timedelta(minutes=5, seconds=20)
-        old = MOMENT - timedelta(hours=7, minutes=10)
-
-        self.assertEqual(
-            self._held(lambda: derivations.since(recent)),
-            (timedelta(minutes=5, seconds=20), recent + timedelta(minutes=6)),
-        )
-        self.assertEqual(self._held(lambda: derivations.since(old))[1], old + timedelta(hours=8))
 
     def test_a_stored_age_is_worded_as_of_its_reading_and_holds_only_text_made_from_it(self):
-        import pickle
-
-        from ..moments import when
+        from ..moments import Reworded, when
 
         seen = MOMENT - timedelta(minutes=5, seconds=20)
         kept, until = self._held(lambda: (when(seen),))
@@ -521,16 +481,25 @@ class ClockTests(SimpleTestCase):
         self.assertEqual(
             self._held(lambda: f"Seen {when(seen)}"), ("Seen 5\xa0minutes ago", seen + timedelta(minutes=6))
         )
+        # Quoted in a Reworded, it holds nothing, and the text reads as of its reading too.
+        quoted_text, until = self._held(lambda: Reworded(_seen, seen))
+        self.assertEqual((quoted_text, until), ("Seen 5\xa0minutes ago", None))
+        with frozen(MOMENT + timedelta(hours=2)):
+            self.assertEqual(pickle.loads(pickle.dumps(quoted_text)), "Seen 2\xa0hours ago")
 
     def test_today_holds_until_local_midnight(self):
-        day, until = self._held(derivations.today)
+        from ..moments import today
+
+        day, until = self._held(today)
 
         self.assertEqual(day, timezone.localtime(MOMENT).date())
         self.assertEqual(timezone.localtime(until).date(), day + timedelta(days=1))
         self.assertEqual(timezone.localtime(until).hour, 0)
 
     def test_the_year_holds_until_local_new_year(self):
-        year, until = self._held(derivations.this_year)
+        from ..moments import this_year
+
+        year, until = self._held(this_year)
 
         self.assertEqual(year, timezone.localtime(MOMENT).year)
         self.assertEqual(timezone.localtime(until).timetuple()[:4], (year + 1, 1, 1, 0))
@@ -588,20 +557,6 @@ def _of(module: str, name: str):
     return getattr(import_module(module if module.startswith("hq.") else f"hq.platform.application.{module}"), name)
 
 
-def _clock_read_directly():
-    """Stand in for ``timezone.now``: refuse a derivation's own code, serve Django's."""
-
-    caller = sys._getframe(1)
-    if caller.f_code.co_filename.endswith("django/utils/timezone.py"):
-        caller = caller.f_back
-    if derivations._FRAME.get() is not None and "/hq/" in caller.f_code.co_filename:
-        raise AssertionError(
-            f"{caller.f_code.co_filename}:{caller.f_lineno} reads the clock inside a "
-            "derivation; ask hq.platform.application.derivations instead."
-        )
-    return derivations.clock()
-
-
 # Served at a name, as production is, so HQ's own service is listed and each
 # derivation that reaches its health reads HQ's own findings.
 @override_settings(SEVERINO_SITE_HOST=HQ, ALLOWED_HOSTS=[HQ])
@@ -637,11 +592,28 @@ class DeclaredDerivationTests(TestCase):
 
         self.assertEqual(derivations.UNDECLARED, {})
 
-    def test_each_reads_the_clock_only_through_the_primitive(self):
-        with mock.patch("django.utils.timezone.now", _clock_read_directly):
+    def test_each_reads_the_clock_only_through_the_primitives(self):
+        """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""
+
+        now, host = timezone.now, str(settings.BASE_DIR / "hq")
+        primitives, direct = (derivations.__file__, moments.__file__, expiry.__file__), set()
+
+        def read():
+            caller = sys._getframe(1)
+            while caller.f_code.co_filename == timezone.__file__:
+                caller = caller.f_back
+            where = caller.f_code.co_filename
+            # A test's clock stands in for the cache's, which stamps what it stores.
+            ours = where.startswith(host) and not where.endswith("testing.py")
+            if derivations._FRAME.get() is not None and ours and where not in primitives:
+                direct.add(f"{where.removeprefix(host)}:{caller.f_lineno}")
+            return now()
+
+        with mock.patch.object(timezone, "now", read):
             for name in SAMPLES:
-                with self.subTest(derivation=name):
-                    self._run(name)
+                self._run(name)
+
+        self.assertEqual(direct, set(), "each reads the clock inside a derivation")
 
     def test_each_answer_is_stored_and_served_back_equal(self):
         for name in SAMPLES:

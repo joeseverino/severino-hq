@@ -172,6 +172,24 @@ def for_agents(kind: type) -> frozenset[str]:
     return frozenset(name for name, hint in hints.items() if _marker(hint, ForAgents) is not None)
 
 
+# The variant a command's button says while its ``Previews`` field is set.
+PREVIEWS = "preview"
+
+
+@dataclass(frozen=True, slots=True)
+class Previews:
+    """A yes-or-no field that, set, makes the call change nothing it acts on,
+    as a run in check mode does. A form asks no confirmation of a change while
+    it is set, and its button says the command's ``PREVIEWS`` variant."""
+
+
+def previews(kind: type) -> str:
+    """The field of ``kind`` marked ``Previews``, or ""."""
+
+    hints = get_type_hints(kind, include_extras=True)
+    return next((name for name, hint in hints.items() if _marker(hint, Previews) is not None), "")
+
+
 def names_of(hint: Any) -> Names | None:
     """The ``Names`` a field's type carries, when it names other records."""
 

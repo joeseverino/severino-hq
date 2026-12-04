@@ -6,9 +6,11 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.platform.core.testing import declare
 
 from ..absence import NOT_MANAGED, NOT_SET_UP, NotRead, Unreadable
+from ..report_testing import refused_part
 from ..zones import find_zone
 from .zone_records import APEX, record, sweep
 
@@ -260,7 +262,7 @@ class TLSPostureInsightTests(TestCase):
             defaults={
                 "records": [record],
                 "observed_at": timezone.now(),
-                "refused_parts": list(refused_parts),
+                "refused_parts": clean_refused_parts("cloudflare.zone", [refused_part(**p) for p in refused_parts]),
             },
         )
         return Zone(zone="example.com", connection_ref="a-dns")
@@ -358,9 +360,9 @@ class TLSPostureInsightTests(TestCase):
             kind="cloudflare.zone",
             defaults={
                 "records": [{"zone": "example.com", "registration": {}}],
-                "refused_parts": [
-                    {"part": "registration", "refusal": "", "reason": "Cloudflare refused: 403", "scope": ""}
-                ],
+                "refused_parts": clean_refused_parts(
+                    "cloudflare.zone", [refused_part("registration", reason="Cloudflare refused: 403")]
+                ),
                 "observed_at": timezone.now(),
             },
         )

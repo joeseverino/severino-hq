@@ -9,7 +9,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from django.db.models import Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
@@ -17,13 +17,14 @@ from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.db.models.lookups import Exact
 from django.utils import timezone
 from django.utils.text import get_text_list
+from pydantic import Field, with_config
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
-from .asks import DONE, FAILED, QUEUED, RUNNING, Standing, read_standing
+from .asks import DONE, FAILED, LIVE, QUEUED, RUNNING, Standing, read_standing
 from .automation_runs import CHECK, capability_name, run_title
 from .conditions import PROBLEMS, holding
 from .display_words import Code
@@ -79,6 +80,51 @@ class TaskOutcome(Toned):
     UNREACHABLE = "unreachable", Tone.SERIOUS
     # The machine answered and refused the login's key.
     REFUSED = "refused", Tone.SERIOUS
+
+
+@with_config(extra="forbid")
+class RunEvent(TypedDict):
+    """One task on one machine: started while it is under way, else how it ended."""
+
+    host: Annotated[str, Field(max_length=253)]
+    task: Annotated[str, Field(max_length=200)]
+    outcome: Annotated[
+        TaskOutcome,
+        Field(
+            description="How the task ended on its machine, or started while it is under way: refused where the "
+            "machine answered and refused the login's key, unreachable where it could not be reached at all."
+        ),
+    ]
+    message: Annotated[str, Field(max_length=500)]
+    warnings: Annotated[
+        list[Annotated[str, Field(max_length=500)]],
+        Field(
+            max_length=10,
+            description="Each warning Ansible gave of the task, each in one line; empty when it gave none.",
+        ),
+    ]
+    data: Annotated[
+        str,
+        Field(
+            max_length=500,
+            description="The task's message as JSON when it said data rather than words, with message empty; "
+            "empty when it said words or nothing.",
+        ),
+    ]
+
+
+@with_config(extra="forbid")
+class RunProgress(TypedDict, total=False):
+    """What a claimant says of its work as it renews the lease: a run's tasks so far."""
+
+    events: Annotated[
+        list[RunEvent],
+        Field(
+            max_length=200,
+            description="A run's tasks so far, in the order they started, replacing what HQ held of them; left "
+            "out, what HQ holds stands. An operation other than a run sends none.",
+        ),
+    ]
 
 
 # Where a run's result holds its tasks so far, each a ``RunEvent``: written
@@ -310,10 +356,18 @@ class WorkRun:
     resource: str = ""
     # What a read asked of the controller reads, which is no record's key.
     reads: EntityLink | None = None
+    # A run in check mode, which changes nothing (``RunCommand.check``).
+    preview: bool = False
 
     @property
     def tone(self) -> Tone:
         return self.word.tone
+
+    @property
+    def live(self) -> bool:
+        """Whether it has yet to end, so a list showing it reads otherwise later."""
+
+        return self.state in LIVE
 
     @property
     def stopped(self) -> tuple[str, str]:
@@ -899,6 +953,7 @@ def _run_row(
         evidence=evidence,
         effect=str((record.spec or {}).get("effect", "")) if record else "",
         resource=record.key if record else "",
+        preview=asked.get(CHECK) is True,
     )
 
 

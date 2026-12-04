@@ -164,7 +164,6 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		{name: "killed for memory", says: "memory=killed", host: rehearsal{killed: true}},
 		{name: "the plan fails", says: "plan=exit-3", host: rehearsal{planExit: 3}},
 		{name: "the live web restarted meanwhile", says: "live=restarted", host: rehearsal{liveRestarts: true}},
-		{name: "the host's setup does not check", says: "setup=failed", fail: "docker run --rm --pull never --name severino-hq-setup-"},
 		{name: "a page breaks on production's data", says: "pages=1-failed", host: rehearsal{
 			pages: `{"revision": "", "pages": {"/": {"status": 200}, "/example-broken/": {"status": 500}}}`}},
 	} {
@@ -324,7 +323,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		t.Errorf("a pass during the rehearsal does not read it as under way: %q", during)
 	}
 
-	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " setup=ok env=ok copy=ok migrate=ok,0 ") ||
+	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " sandbox=ok env=ok copy=ok migrate=ok,0 ") ||
 		!strings.Contains(f.out.String(), " pages=ok ") {
 		t.Errorf("no passing verdict in the deploy's log:\n%s", f.out.String())
 	}

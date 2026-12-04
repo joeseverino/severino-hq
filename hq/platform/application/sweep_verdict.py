@@ -11,15 +11,18 @@ no step waits on a pass that reads everything.
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import cast
+from typing import Annotated, NotRequired, TypedDict, cast
 
 from django.utils import timezone
+from pydantic import Field
 
+from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.observations.contract import read_together
+from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 
 from . import cadence, readings
-from .derivations import passed
+from .derivations import reached
 from .moments import Span
 from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
 from .ui import counted, ended
@@ -107,7 +110,7 @@ def _forced() -> tuple[ForcedRead, ...]:
     (``release_snapshots.settles_at``)."""
 
     at = release_snapshots.settles_at()
-    if at is None or not passed(at):
+    if at is None or not reached(at):
         return forced_reads()
     settling = unanswered(ForcedRead("", kind, at, forced_kinds("", kind)) for kind in release_snapshots.READS)
     return (*forced_reads(), *settling)
@@ -184,13 +187,13 @@ def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], i
     if _asks_everything(forced):
         return None
     every = [(name, read_at) for name, read_at in held if _on_sweep(name)]
-    near = {name for name, read_at in every if passed(read_at + interval / 2)}
+    near = {name for name, read_at in every if reached(read_at + interval / 2)}
     if len(near) == len(every):
         return None
     return near | {
         kind
         for kind, read_at in held
-        if cadence.swept(kind) and (clock := cadence.own_clock(kind)) is not None and passed(read_at + clock)
+        if cadence.swept(kind) and (clock := cadence.own_clock(kind)) is not None and reached(read_at + clock)
     }
 
 
@@ -208,7 +211,7 @@ def _carry_kinds(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...
         if kind not in asked
         and covers(kind)
         and (every := cadence.own_clock(kind)) is not None
-        and not passed(read_at + every)
+        and not reached(read_at + every)
     )
 
 
@@ -245,3 +248,33 @@ def _some(kinds: set[str], forced: tuple[ForcedRead, ...], *, whole: set[str]) -
         if asked and all(asked):
             subjects[kind] = sorted(set(asked))
     return {"every_kind": False, "kinds": sorted(kinds), "subjects": subjects}
+
+
+@MESSAGE
+class SweepRead(TypedDict):
+    """What a pass reads of the kinds."""
+
+    every_kind: bool
+    """The pass reads every kind it has a reader for; when false, it reads kinds."""
+    kinds: list[ResourceKind]
+    """The kinds a pass that does not read every kind reads, and none beside them."""
+    carry_kinds: list[ResourceKind]
+    """Kinds events keep current that the sweep reports as carried, asking nothing of their provider."""
+    subjects: dict[str, list[Annotated[str, Field(max_length=255)]]]
+    """Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a
+    repository; a kind not named is read in full.
+    """
+
+
+@MESSAGE
+class SweepVerdict(TypedDict):
+    ok: bool
+    interval_seconds: int
+    carry: list[str]
+    read: SweepRead
+    steps: list[SweepStep]
+    """What the pass does beside reading kinds."""
+    due: bool
+    reason: str
+    age_seconds: NotRequired[int]
+    """Absent before anything has been swept."""

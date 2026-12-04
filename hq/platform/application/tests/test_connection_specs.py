@@ -97,16 +97,6 @@ def _abilities(item: dict) -> list[dict]:
 
 
 class ConnectionExecutionTests(SentinelMixin, TestCase):
-    def test_hyphenated_plugin_route_names_are_valid(self):
-        spec = replace(
-            _finance_spec(),
-            web_route="example:connection-list",
-            management_route="example:connection-list",
-        )
-
-        with offering(spec):
-            self.assertIn(spec, held_graph().connections.values())
-
     def test_core_spec_derives_controller_abilities_and_carries_no_credential(self):
         plant_credentials()
         connection(
@@ -129,21 +119,6 @@ class ConnectionExecutionTests(SentinelMixin, TestCase):
         self.assertEqual(listed["controller_id"], "controller")
         self.assertIn(SENTINEL_CONNECTION, {instance["label"] for instance in core})
         self.assertNoSentinel(outcome)
-
-    def test_a_provider_is_asked_once_for_one_answer(self):
-        from ..projection import projection_scope
-
-        spec = _finance_spec()
-        provider = mock.Mock(side_effect=spec.instance_provider)
-        spec = replace(spec, instance_provider=provider)
-        with (
-            offering(spec),
-            projection_scope(),
-        ):
-            connection_catalog(principal=FINANCE)
-            connection_catalog(principal=FINANCE)
-
-        self.assertEqual(provider.call_count, 1)
 
     def test_the_first_steps_ask_no_extension_for_its_connections_once_one_was_added(self):
         from .. import getting_started
@@ -390,80 +365,6 @@ class ConnectionRegistrationTests(TestCase):
         ):
             held_graph()
 
-    def test_unknown_instance_abilities_fail_closed(self):
-        broken = ConnectionSpec(
-            "example.broken",
-            "Broken",
-            "Broken instance contract.",
-            Capability.READ,
-            lambda: (
-                ConnectionInstance(
-                    "one",
-                    "One",
-                    "example",
-                    "good",
-                    "healthy",
-                    ability_names=("example.missing",),
-                    credential_model="none",
-                ),
-            ),
-        )
-        with (
-            offering(broken),
-            self.assertRaisesRegex(ImproperlyConfigured, "unknown abilities"),
-        ):
-            connection_catalog(principal=READER)
-
-    def test_unsafe_relationship_urls_fail_closed(self):
-        broken = ConnectionSpec(
-            "example.broken",
-            "Broken",
-            "Broken instance contract.",
-            "example.finance.read",
-            lambda: (
-                ConnectionInstance(
-                    "one",
-                    "One",
-                    "example",
-                    "good",
-                    "healthy",
-                    targets=(ConnectionLink("Bad", "javascript:alert(1)"),),
-                    credential_model="none",
-                ),
-            ),
-        )
-        with (
-            offering(broken),
-            self.assertRaisesRegex(ImproperlyConfigured, "invalid relationship"),
-        ):
-            connection_catalog(principal=FINANCE)
-
-    def test_credential_parts_in_an_endpoint_fail_closed_before_any_adapter_can_render_them(self):
-        for endpoint in (
-            f"https://operator:{SENTINEL}@example.test/api",
-            f"https://api.example.test/link?access_token={SENTINEL}",
-        ):
-            spec = _finance_spec()
-            instance = replace(spec.instance_provider()[0], endpoint=endpoint)
-            spec = replace(spec, instance_provider=lambda instance=instance: (instance,))
-            with (
-                self.subTest(endpoint),
-                offering(spec),
-                self.assertRaisesRegex(ImproperlyConfigured, "private URL parts") as refused,
-            ):
-                connection_catalog(principal=FINANCE)
-            self.assertNotIn(SENTINEL, str(refused.exception))
-
-    def test_blank_controller_identity_fails_closed(self):
-        spec = _finance_spec()
-        instance = replace(spec.instance_provider()[0], controller_id=" ")
-        spec = replace(spec, instance_provider=lambda: (instance,))
-        with (
-            offering(spec),
-            self.assertRaisesRegex(ImproperlyConfigured, "invalid controller id"),
-        ):
-            connection_catalog(principal=FINANCE)
-
     def test_every_malformed_instance_fails_closed_naming_what_is_wrong(self):
         good = _finance_spec().instance_provider()[0]
         cases = (
@@ -474,20 +375,21 @@ class ConnectionRegistrationTests(TestCase):
             ("invalid relationship", replace(good, dependencies=(ConnectionLink("Box", resource_key=" box"),))),
             ("invalid relationship", replace(good, targets=(ConnectionLink(" "),))),
             ("invalid fact", replace(good, facts=(ConnectionFact("Last refresh", " "),))),
+            ("unknown abilities", replace(good, ability_names=("example.missing",))),
+            ("invalid relationship", replace(good, targets=(ConnectionLink("Bad", "javascript:alert(1)"),))),
+            ("private URL parts", replace(good, endpoint=f"https://operator:{SENTINEL}@example.test/api")),
+            ("private URL parts", replace(good, endpoint=f"https://api.example.test/link?access_token={SENTINEL}")),
+            ("invalid controller id", replace(good, controller_id=" ")),
         )
         for refusal, emitted in cases:
             spec = replace(_finance_spec(), instance_provider=lambda emitted=emitted: (emitted,))
             with (
                 self.subTest(refusal),
                 offering(spec),
-                self.assertRaisesRegex(ImproperlyConfigured, refusal),
+                self.assertRaisesRegex(ImproperlyConfigured, refusal) as refused,
             ):
                 connection_catalog(principal=FINANCE)
-
-    def test_a_connection_read_in_a_word_that_is_no_tone_is_refused_as_it_is_made(self):
-        good = _finance_spec().instance_provider()[0]
-        with self.assertRaisesRegex(ValueError, "status"):
-            replace(good, status="fine")
+            self.assertNotIn(SENTINEL, str(refused.exception))
 
     def test_documentation_urls_are_restricted_to_safe_destinations(self):
         spec = replace(_finance_spec(), documentation_url="javascript:alert(1)")

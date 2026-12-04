@@ -1,17 +1,15 @@
 [Unit]
-Description=Hold the Severino HQ inbound-events socket once a render gives it one
+Description=Restart the Severino HQ inbound-events listener once a render changes its connection
 # The secrets render moves the connections document into place whenever it
-# changes, so a host that gains an events connection starts its listener
-# then, and one without one never polls for it: the listener exits cleanly
-# with nothing to hold, and nothing starts it again until the next change.
-# A start of the listener while it runs does nothing.
+# changes, so a host that gains, loses or rotates an events connection
+# restarts its listener then, and nothing polls for it.
 #
 # PathChanged: the render renames the document into place, which systemd
 # sees on the directory (IN_MOVED_TO, systemd's src/core/path.c).
 
 [Path]
 PathChanged=/run/severino-hq-secrets/controller-connections.json
-Unit=severino-hq-listener.service
+Unit=severino-hq-listener-restart.service
 
 [Install]
 WantedBy=paths.target

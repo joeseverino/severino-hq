@@ -1,0 +1,66 @@
+- name: Check the host the release set up
+  hosts: all
+  gather_facts: false
+  vars:
+    setup: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/setup.json') | from_json }}"
+    web_unit: "{{ setup.systemd_dir }}/{{ setup.web_unit }}"
+  tasks:
+    - name: Its timers and socket run
+      ansible.builtin.command:
+        argv: [systemctl, is-active, --quiet, "{{ item }}"]
+      loop: [severino-hq-secrets.timer, severino-hq-controller.timer, severino-hq-unit.socket]
+      changed_when: false
+
+    - name: Read the deploy rule
+      ansible.builtin.stat:
+        path: "{{ setup.sudoers_dir }}/severino-hq-deploy"
+      register: rule
+
+    - name: The deploy rule is installed
+      ansible.builtin.assert:
+        that: rule.stat.exists
+
+    - name: List the units of HQ's that run
+      ansible.builtin.command:
+        argv: [systemctl, list-units, --plain, --no-legend, --state=active, "severino-hq*"]
+      register: running
+      changed_when: false
+
+    - name: Find the units of HQ's installed
+      ansible.builtin.find:
+        paths: "{{ setup.systemd_dir }}"
+        patterns: "{{ setup.unit_patterns }}"
+        file_type: file
+      register: installed
+
+    - name: Only the release's units are installed and none an earlier one shipped runs
+      ansible.builtin.assert:
+        that:
+          - extra | length == 0
+          - running.stdout_lines | select('search', 'severino-hq-retired') | list | length == 0
+        fail_msg: "Installed beyond the release: {{ extra }}. Running: {{ running.stdout }}"
+      vars:
+        extra: "{{ installed.files | map(attribute='path') | map('basename') | difference(setup.shipped) }}"
+
+    - name: Edit a unit after the setup
+      ansible.builtin.lineinfile:
+        path: "{{ web_unit }}"
+        line: "# edited"
+
+    - name: Verify the host
+      ansible.builtin.command:
+        argv: ["{{ setup.host_program }}", verify]
+      register: verified
+      changed_when: false
+      failed_when: false
+
+    # Of what verify reports, a change the setup would make names the file it
+    # writes; the edited unit must be the only one.
+    - name: Verify names the unit edited and nothing else the setup would change
+      ansible.builtin.assert:
+        that: >-
+          verified.stderr_lines | select('search', ': (' ~ written | map('regex_escape') | join('|') ~ ')/') | list
+          == ["drift: Install every drop-in and the units the restart needs: " ~ web_unit]
+        fail_msg: "{{ verified.stdout }}{{ verified.stderr }}"
+      vars:
+        written: ["{{ setup.systemd_dir }}", "{{ setup.tmpfiles_dir }}", "{{ setup.sudoers_dir }}"]

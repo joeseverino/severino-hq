@@ -7,9 +7,9 @@ import sys
 import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import asdict, dataclass, replace
 from importlib import import_module
-from typing import TYPE_CHECKING, Any, get_args, get_origin
+from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -17,7 +17,7 @@ from hq.platform.application.routes import reverse
 
 from .card_items import Counted
 from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, provided_under
-from .derivations import clock, forget, holds_until
+from .derivations import forget, unstored
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
 from .tone import Phrase, Tone, words_and_tone
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 38
+PLUGIN_API_VERSION = 39
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -60,40 +60,16 @@ class DeclarationRefused(ImproperlyConfigured):
         super().__init__(f"{subject} is refused, field by field:{lines}")
 
 
-def _declared_as(value: object, kind: Any) -> bool:
-    """Whether ``value`` has a field's declared type as written: a list is no tuple, a bool no int."""
-
-    if get_origin(kind) is tuple:
-        item = get_args(kind)[0]
-        return type(value) is tuple and all(_declared_as(part, item) for part in value)
-    return isinstance(value, kind) and not (kind is int and isinstance(value, bool))
-
-
-def _declared_types(cls: Any) -> dict[str, Any]:
-    return {field.name: field.type for field in fields(cls)}
-
-
 def _violations(declaration: object, checks: tuple[Check, ...]) -> list[tuple[str, str]]:
-    """Every field of ``declaration`` of the wrong type, then every check it fails on a field typed right.
+    """Every check ``declaration`` fails, each ``(field, holds, message)``:
+    ``holds`` is given the field's value and the whole declaration, and
+    ``message`` is formatted with the value. A field's type is mypy's to hold."""
 
-    A check is ``(field, holds, message)``: ``holds`` is given the field's
-    value and the whole declaration, and ``message`` is formatted with the value.
-    """
-
-    declared = _declared_types(type(declaration))
-    wrong = [name for name, kind in declared.items() if not _declared_as(getattr(declaration, name), kind)]
-    found = [(name, f"is not {_type_name(declared[name])}: {getattr(declaration, name)!r}") for name in wrong]
-    for name, holds, message in checks:
-        value = getattr(declaration, name)
-        if name not in wrong and not holds(value, declaration):
-            found.append((name, message.format(value=value)))
-    return found
-
-
-def _type_name(kind: Any) -> str:
-    if get_origin(kind) is tuple:
-        return f"a tuple, each item {_type_name(get_args(kind)[0])}"
-    return {str: "a string", int: "an integer"}.get(kind, f"a {kind.__name__}")
+    return [
+        (name, message.format(value=getattr(declaration, name)))
+        for name, holds, message in checks
+        if not holds(getattr(declaration, name), declaration)
+    ]
 
 
 def _matches(pattern: re.Pattern[str]) -> Callable[[str, Any], bool]:
@@ -231,8 +207,7 @@ class PluginManifest:
 
 
 def _held_by_its_operator(granted: tuple[str, ...], manifest: PluginManifest) -> bool:
-    operator = manifest.operator_capabilities
-    return not _declared_as(operator, tuple[str, ...]) or set(granted) <= set(operator)
+    return set(granted) <= set(manifest.operator_capabilities)
 
 
 MANIFEST_CHECKS: tuple[Check, ...] = (
@@ -435,16 +410,6 @@ def installed_integrations() -> tuple[tuple[PluginManifest, PluginIntegration], 
         integration = provider()
         if not isinstance(integration, PluginIntegration):
             raise ImproperlyConfigured(f"Plugin {plugin.id!r} integration provider must return PluginIntegration.")
-        # Every field is a provider, so each one is held to being callable.
-        invalid = [
-            field.name
-            for field in fields(integration)
-            if (value := getattr(integration, field.name)) is not None and not callable(value)
-        ]
-        if invalid:
-            raise ImproperlyConfigured(
-                f"Plugin {plugin.id!r} integration fields must be callable: {', '.join(invalid)}."
-            )
         integrations.append((plugin, _derived(plugin.id, integration)))
     return tuple(integrations)
 
@@ -484,7 +449,7 @@ def read_source[T](source_id: str, ask: Callable[[], T], unreadable: Callable[[]
         return ask()
     except Exception:  # whatever one source raises is that source's failure alone
         logger.exception("%s could not be read.", source_id, extra={"event": "composition.source.unreadable"})
-        holds_until(clock())
+        unstored()
         return unreadable()
 
 

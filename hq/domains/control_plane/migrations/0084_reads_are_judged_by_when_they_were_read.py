@@ -5,9 +5,8 @@ pass that took it. Each stored reading's last try was when it was stored,
 which is where its read time starts.
 """
 
+import django.utils.timezone
 from django.db import migrations, models
-
-import hq.platform.application.derivations
 
 
 def _tried(apps, schema_editor):
@@ -28,7 +27,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="providerinventory",
             name="read_at",
-            field=models.DateTimeField(default=hq.platform.application.derivations._now),
+            field=models.DateTimeField(default=django.utils.timezone.now),
         ),
         migrations.RunPython(_tried, migrations.RunPython.noop),
     ]

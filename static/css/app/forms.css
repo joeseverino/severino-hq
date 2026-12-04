@@ -348,6 +348,8 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--tone-mark) 7%, var(--surface));
 }
+/* A preview asks no confirmation; the field's own grid would draw it anyway. */
+.command-confirm[hidden] { display: none; }
 /* Text to paste ({% command %}): its title over the code, the words and
    notes under it. The copy button sits in the code's corner rather than on a
    line of its own; the code leaves room for it. */

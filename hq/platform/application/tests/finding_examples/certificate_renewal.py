@@ -4,7 +4,7 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import AT, Example, Examples, Raised, on
+from . import AT, Example, Examples, Raised, managed, on
 
 CERTIFICATE = "wildcard-example-com"
 # What the map names it by: the name declared for it, apart from its key.
@@ -19,9 +19,12 @@ def expiring(days: float, *faults: tuple[str, str]) -> Example:
     expires = (AT + timedelta(days=days, hours=12)).isoformat()
     spec = {"certificate_name": NAMED, "domains": ["*.example.com"], "renewal_window_days": 30}
     conditions = [{"type": "Degraded", "status": True, "reason": reason, "message": said} for reason, said in faults]
-    return Example(
-        given=lambda: declare(CERTIFICATE, CERTIFICATE_KIND, spec, status={"not_after": expires}, conditions=conditions)
-    )
+
+    def given() -> None:
+        managed(CERTIFICATE_KIND)
+        declare(CERTIFICATE, CERTIFICATE_KIND, spec, status={"not_after": expires}, conditions=conditions)
+
+    return Example(given=given)
 
 
 def raising(example: Example, claim: str, **said) -> Example:

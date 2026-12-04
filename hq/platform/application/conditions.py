@@ -6,31 +6,27 @@ outside HQ" is only half an answer without the moment it was first seen, which
 is what lets a finding name what happened near then.
 """
 
-import json
 from collections.abc import Iterable, Mapping
 from datetime import datetime
-from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal, TypedDict, get_args
 
 from django.utils import timezone
+from pydantic import Field
+
+from hq.platform.application.json_schemas import MESSAGE
 
 from .moments import moment
 
-
-def _condition_types() -> dict[str, str]:
-    """The bridge's condition types by their generated names, from the schema
-    the controller's Go constants are generated from."""
-
-    path = Path(__file__).resolve().parents[2] / "domains" / "control_plane" / "bridge_base.json"
-    base = json.loads(path.read_text(encoding="utf-8"))
-    declared = base["components"]["schemas"]["ConditionType"]
-    return dict(zip(declared["x-enum-varnames"], declared["enum"], strict=True))
-
-
-_TYPES = _condition_types()
-READY = _TYPES["ConditionReady"]
-DRIFTED = _TYPES["ConditionDrifted"]
-DEGRADED = _TYPES["ConditionDegraded"]
+Kind = Literal["Ready", "Drifted", "Degraded"]
+READY, DRIFTED, DEGRADED = get_args(Kind)
+type ConditionType = Annotated[
+    Kind,
+    Field(
+        description="What a condition says of a resource: it is as declared, it differs from the declaration, or it "
+        "needs attention.",
+        json_schema_extra={"x-enum-varnames": ["ConditionReady", "ConditionDrifted", "ConditionDegraded"]},
+    ),
+]
 # What says something is wrong with a resource, whatever its own state.
 PROBLEMS = (DRIFTED, DEGRADED)
 # The reason of a ``Degraded`` a reading raises where what differs is the
@@ -71,3 +67,11 @@ def held_since(conditions: Iterable[Any], condition_type: str) -> datetime | Non
 
     found = holding(conditions, condition_type)
     return moment(found[0].get("since")) if found else None
+
+
+@MESSAGE
+class Condition(TypedDict):
+    type: ConditionType
+    status: bool
+    reason: str
+    message: str

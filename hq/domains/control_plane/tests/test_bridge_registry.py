@@ -1,9 +1,8 @@
 """What the registry declares reaches the controller's contracts by derivation.
 
-Each fact has one owner. The registry's are built into schemas every time
-(``bridge_registry``), the bridge's own are written in ``bridge_base.json``,
+Each fact has one owner, built into schemas every time (``bridge_registry``),
 and the files the controller's generator and the secret renderer read are
-written from the two. These hold the join and what the registry refuses to
+written from them. These hold the files and what the registry refuses to
 emit.
 """
 
@@ -21,10 +20,6 @@ from django.test import SimpleTestCase, tag
 from hq.domains.control_plane import bridge_contract, bridge_registry
 from hq.domains.control_plane.provider_adapters import caddy
 from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
-
-
-def _base() -> dict:
-    return json.loads(bridge_contract.BASE_PATH.read_text(encoding="utf-8"))
 
 
 @tag("source")
@@ -45,17 +40,7 @@ class CheckCommandTests(SimpleTestCase):
         self.assertIn("current", out.getvalue())
 
 
-class JoinTests(SimpleTestCase):
-    def test_a_name_stated_twice_is_refused(self):
-        base = _base()
-        name = next(iter(base["components"]["schemas"]))
-        with self.assertRaisesMessage(ValueError, "restates"):
-            bridge_contract.joined(base, {name: {"type": "string"}})
-
-    def test_a_reference_to_nothing_is_refused(self):
-        with self.assertRaisesMessage(ValueError, "nothing declares"):
-            bridge_contract.joined(_base(), {})
-
+class DeclarationTests(SimpleTestCase):
     def test_two_declarations_under_one_name_are_refused(self):
         with (
             patch.object(caddy, "SHARED", (*caddy.SHARED, caddy.SHARED[0])),
@@ -66,15 +51,6 @@ class JoinTests(SimpleTestCase):
     def test_two_values_under_one_constant_are_refused(self):
         with self.assertRaisesMessage(ValueError, "its own controller constant"):
             bridge_registry._enumeration("Example", ("example.a_b", "example_a.b"), "Example")
-
-
-class RunOutcomeTests(SimpleTestCase):
-    def test_hq_words_every_ending_a_worker_may_report(self):
-        from hq.platform.application.run_outcome import Ending
-
-        self.assertEqual(
-            set(Ending), set(_base()["components"]["schemas"]["RunOutcome"]["properties"]["ending"]["enum"])
-        )
 
 
 class CleanTests(SimpleTestCase):

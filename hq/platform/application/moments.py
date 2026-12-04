@@ -6,13 +6,14 @@ raises its own.
 """
 
 import math
-from datetime import UTC, date, datetime, timedelta
-from typing import TYPE_CHECKING, Literal, Self, cast
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 lazy from django.utils import dateformat, timezone
 
 from .figured import UNITS, Figure
-lazy from .derivations import clock as now, holds_until, since, this_year
+lazy from .derivations import holding_nothing, reached
 lazy from .expiry import days_until
 
 if TYPE_CHECKING:
@@ -159,13 +160,13 @@ class Age(Figure):
     back, so a derived answer keeping one stands until a table it reads is
     written, never only until its words next change. Words copied out of it
     into other text are fixed there, so turning it into text holds the
-    derivation in progress until they next change, as ``since`` does."""
+    derivation in progress until they next change; a ``Reworded`` holds nothing."""
 
     at: datetime
     form: str
 
     def __new__(cls, form: str, at: datetime) -> Self:
-        words, figure, _changes = _AGED[form](at, now())
+        words, figure, _changes = _AGED[form](at, timezone.now())
         said = super().__new__(cls, words, figure)
         said.at, said.form = at, form
         return said
@@ -175,9 +176,9 @@ class Age(Figure):
         return (Age, (self.form, self.at))
 
     def _held(self) -> str:
-        changes = _AGED[self.form](self.at, now())[2]
+        changes = _AGED[self.form](self.at, timezone.now())[2]
         if changes is not None:
-            holds_until(changes)
+            reached(changes)
         return str.__str__(self)
 
     def __str__(self) -> str:
@@ -194,6 +195,25 @@ class Age(Figure):
 
     def __getitem__(self, index):
         return self._held()[index]
+
+
+class Reworded(str):
+    """Text that quotes ages, worded afresh each time a stored answer that
+    holds it is read back, as an ``Age`` is, so wording it holds nothing.
+
+    ``words`` is a module-level function of picklable ``args``."""
+
+    words: Callable[..., str]
+    args: tuple[Any, ...]
+
+    def __new__(cls, words: Callable[..., str], *args: Any) -> Self:
+        with holding_nothing():
+            said = super().__new__(cls, words(*args))
+        said.words, said.args = words, args
+        return said
+
+    def __reduce__(self):
+        return (Reworded, (self.words, *self.args))
 
 
 # Each form's words as of ``current``, its figure, and the moment its words next change.
@@ -232,12 +252,58 @@ def _aged_up(started: datetime, current: datetime) -> Aged:
 def _aged_since(value: datetime, current: datetime) -> Aged:
     local = _local(current)
     if _local(value).date() == local.date():
-        midnight = timezone.make_aware(datetime.combine(local.date() + timedelta(days=1), datetime.min.time()))
-        return f"since {clock(value)}", epoch(value), midnight
+        return f"since {clock(value)}", epoch(value), midnight_after(local)
     return f"since {when_day(value)}", epoch(value), None
 
 
-_AGED = {"when": _aged_when, "up": _aged_up, "since": _aged_since}
+def _aged_length(at: datetime, current: datetime) -> Aged:
+    age = abs(current - at)
+    # An age never counts in seconds.
+    words = "under a minute" if age < _MINUTE else str(Span(age))
+    return words, age.total_seconds(), _next_unit(at, current)
+
+
+_AGED = {"when": _aged_when, "up": _aged_up, "since": _aged_since, "length": _aged_length}
+
+
+def midnight_after(local: datetime) -> datetime:
+    """The midnight that ends ``local``'s day, in its own timezone (HQ's for a naive one)."""
+
+    return timezone.make_aware(datetime.combine(local.date() + timedelta(days=1), datetime.min.time()), local.tzinfo)
+
+
+def today(zone: tzinfo | None = None) -> date:
+    """The day in ``zone``, HQ's own by default, which holds the derivation in
+    progress until that day's midnight."""
+
+    local = timezone.localtime(timezone.now(), zone)
+    reached(midnight_after(local))
+    return local.date()
+
+
+def this_year() -> int:
+    """The local year, which holds the derivation in progress until the next
+    local New Year: a day worded without its year is not derived again every
+    midnight."""
+
+    local = _local(timezone.now())
+    reached(datetime(local.year + 1, 1, 1, tzinfo=timezone.get_current_timezone()))
+    return local.year
+
+
+class Elapsed(int):
+    """Whole seconds since a moment, counted afresh each time a stored answer
+    that holds it is read back, as an ``Age`` is worded, so it holds nothing."""
+
+    at: datetime
+
+    def __new__(cls, at: datetime) -> Self:
+        counted = super().__new__(cls, max(0, int((timezone.now() - at).total_seconds())))
+        counted.at = at
+        return counted
+
+    def __reduce__(self):
+        return (Elapsed, (self.at,))
 
 
 def epoch(found: date) -> float:
@@ -294,16 +360,14 @@ def _day_of(value: date) -> date:
     return _local(value) if isinstance(value, datetime) else value
 
 
-def length(moment: date) -> str:
+def length(moment: date) -> Figure | Sentence:
     """How far ``moment`` lies from now, either way, as a ``Span``: "5 minutes",
     and "under a minute" inside the first, which an age never counts in
     seconds. A bare date is the day."""
 
     if not isinstance(moment, datetime):
         return when_day(moment)
-    # ``since`` holds the wording until the next whole unit, ahead or behind.
-    age = abs(since(moment))
-    return "under a minute" if age < _MINUTE else Span(age)
+    return Age("length", moment)
 
 
 def when_range(start: date, end: date) -> str:
@@ -388,6 +452,10 @@ def expiry_words(when: datetime | int) -> str:
     ``controller/providers/testdata/expiry-words.json`` holds both to one table.
     """
 
+    return _expiry_words(when) if isinstance(when, int) else Reworded(_expiry_words, when)
+
+
+def _expiry_words(when: datetime | int) -> str:
     days = when if isinstance(when, int) else days_until(when)
     if days > 0:
         return f"expires in {span(days)}"

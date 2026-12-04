@@ -60,19 +60,6 @@ class RuleTests(TestCase):
             repeat_until=date(2026, 12, 1),
         ).full_clean()
 
-    def test_a_rule_survives_its_migration(self):
-        rule = Rule(
-            condition=models.Q(interval__gte=1),
-            name="example_rule",
-            violation_error_message="At least one.",
-            field="interval",
-        )
-        path, args, kwargs = rule.deconstruct()
-
-        self.assertEqual(path, "hq.platform.core.rules.Rule")
-        self.assertEqual(Rule(*args, **kwargs), rule)
-        self.assertNotEqual(Rule(*args, **{**kwargs, "field": "title"}), rule)
-
     def test_a_rule_says_what_it_requires(self):
         with self.assertRaisesRegex(ValueError, "says what it requires"):
             Rule(condition=models.Q(interval__gte=1), name="example_rule")

@@ -13,8 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -264,7 +262,7 @@ type githubPass struct {
 // refused for every kind, and a part for the kind whose records it fills.
 func (r *Registry) githubPassReaders() {
 	share := func(kind runtime.ResourceKind, records func(githubPass) []any, owns func(runtime.ReadingPartName) bool) {
-		r.reader(kind, func(ctx context.Context) ([]any, error) {
+		r.leftover(kind, func(ctx context.Context) ([]any, error) {
 			pass, _ := cached(ctx, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
 			if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
 				ledger.mu.Lock()
@@ -347,30 +345,57 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 		found.record.Fingerprint, found.record.ReadAt = fingerprints[names[i]], readAt
 		records[i], failures[i] = &found, err
 	}
-	var group errgroup.Group
-	group.SetLimit(githubReadConcurrency)
-	due := []int{}
+	moved, due := []int{}, []int{}
 	for i, name := range names {
 		if told {
 			if reads(name) {
-				group.Go(func() error { read(i, false); return nil })
+				moved = append(moved, i)
 			}
 			continue
 		}
 		standing, isHeld := held[name]
 		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint {
-			group.Go(func() error { read(i, false); return nil })
+			moved = append(moved, i)
 			continue
 		}
 		if standing.Due {
 			due = append(due, i)
 		}
 	}
-	_ = group.Wait()
-	// One unchanged but due is read after what moved, one at a time in the
-	// plan's order, while the round has spent under half its ceiling; the rest
-	// stay carried and due, leaving room for the reconciles after the sweep.
-	slices.SortFunc(due, func(a, b int) int { return cmp.Compare(order[names[a]], order[names[b]]) })
+	// Each is read in the plan's order, which is read longest ago first, and
+	// one HQ holds no record of before any: what the ceiling stopped last
+	// round is still moved, and now leads, so no repository waits behind the
+	// same busy ones round after round. The ceiling trips on whichever request
+	// crosses it, so the order holds only where a read shares the round with
+	// none ranked well behind it: they go in waves of githubReadConcurrency,
+	// each starting once the one before it has ended, and every one HQ holds
+	// no record of ends before any it holds starts.
+	byPlan := func(a, b int) int {
+		rank := func(i int) int {
+			if at, isHeld := order[names[i]]; isHeld {
+				return at
+			}
+			return -1
+		}
+		return cmp.Compare(rank(a), rank(b))
+	}
+	slices.SortStableFunc(moved, byPlan)
+	unknown := slices.IndexFunc(moved, func(i int) bool { _, isHeld := held[names[i]]; return isHeld })
+	if unknown < 0 {
+		unknown = len(moved)
+	}
+	for _, tier := range [][]int{moved[:unknown], moved[unknown:]} {
+		for wave := range slices.Chunk(tier, githubReadConcurrency) {
+			var group sync.WaitGroup
+			for _, i := range wave {
+				group.Go(func() { read(i, false) })
+			}
+			group.Wait()
+		}
+	}
+	// One unchanged but due is read after what moved, one at a time, while the
+	// round has spent under half its ceiling; the rest stay carried and due.
+	slices.SortFunc(due, byPlan)
 	for _, i := range due {
 		if r.GitHubSpent() >= githubWaitsPast {
 			break
@@ -431,6 +456,10 @@ type githubRepository struct {
 	api         *githubapi.ClientWithResponses
 	// archived is what GitHub said of the repository, which leaves its parts unread.
 	archived bool
+	// stopped is the spent allowance that refused one of its parts: the read
+	// is refused whole, so HQ's last reading stands and the plan, ranking it
+	// by that reading, leads the next round with it.
+	stopped error
 	// updater is githubBot, read once: a sweep shares one across every
 	// repository it reads.
 	updater func() (string, error)
@@ -502,13 +531,18 @@ func (r *Registry) githubRepository(ctx context.Context, c githubConnection, nam
 
 // part reads one refusable part: what it read, or ok false with the refusal
 // reported. An archived repository's parts are not read: GitHub keeps it
-// read-only and scans it no more, and HQ measures nothing of it.
+// read-only and scans it no more, and HQ measures nothing of it. A spent
+// allowance ends the read, as on any other call (stopped).
 func part[T any](ctx context.Context, g *githubRepository, name runtime.ReadingPartName, read func() (T, error)) (T, bool) {
 	var zero T
-	if g.archived {
+	if g.archived || g.stopped != nil {
 		return zero, false
 	}
 	found, err := read()
+	if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
+		g.stopped = err
+		return zero, false
+	}
 	if err != nil {
 		refuse(ctx, name, g.c.ref, g.name, asRepositoryRefusal(err))
 		return zero, false
@@ -540,6 +574,9 @@ func (g *githubRepository) read(ctx context.Context) (githubRepositoryRead, erro
 	found := githubRepositoryRead{}
 	var err error
 	found.record, found.runs, found.pulls, err = g.readAll(ctx)
+	if err == nil {
+		err = g.stopped
+	}
 	return found, err
 }
 

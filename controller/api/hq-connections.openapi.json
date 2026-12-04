@@ -8,113 +8,8 @@
   "paths": {},
   "components": {
     "schemas": {
-      "Connection": {
-        "type": "object",
-        "description": "One connection: its reference, provider, credential store and settings, and whether HQ may change things through it.",
-        "properties": {
-          "ref": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "manages": {
-            "type": "boolean"
-          },
-          "store": {
-            "$ref": "#/components/schemas/Store"
-          },
-          "acme": {
-            "$ref": "#/components/schemas/ACME",
-            "x-go-name": "ACME",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "api_token": {
-            "$ref": "#/components/schemas/APIToken",
-            "x-go-name": "APIToken",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "github_app": {
-            "$ref": "#/components/schemas/GitHubApp",
-            "x-go-name": "GitHubApp",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "login": {
-            "$ref": "#/components/schemas/Login",
-            "x-go-name": "Login",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "oauth_client": {
-            "$ref": "#/components/schemas/OAuthClient",
-            "x-go-name": "OAuthClient",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "s3_bucket": {
-            "$ref": "#/components/schemas/S3Bucket",
-            "x-go-name": "S3Bucket",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "service_account": {
-            "$ref": "#/components/schemas/ServiceAccount",
-            "x-go-name": "ServiceAccount",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "ssh_transport": {
-            "$ref": "#/components/schemas/SSHTransport",
-            "x-go-name": "SSHTransport",
-            "x-go-type-skip-optional-pointer": false
-          }
-        },
-        "required": [
-          "ref",
-          "provider",
-          "manages",
-          "store"
-        ],
-        "additionalProperties": false
-      },
-      "Document": {
-        "type": "object",
-        "description": "Every connection the controller may open.",
-        "properties": {
-          "schema_version": {
-            "type": "integer"
-          },
-          "connections": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Connection"
-            }
-          }
-        },
-        "required": [
-          "schema_version",
-          "connections"
-        ],
-        "additionalProperties": false
-      },
-      "Store": {
-        "type": "object",
-        "description": "References to a connection's credential: its vault, its item, and the bootstrap item that mints a replacement.",
-        "properties": {
-          "vault": {
-            "type": "string"
-          },
-          "item": {
-            "type": "string"
-          },
-          "bootstrap": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vault",
-          "item"
-        ],
-        "additionalProperties": false
-      },
       "ACME": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the acme shape arrives with.",
         "properties": {
           "directory_url": {
@@ -136,21 +31,21 @@
           "directory_url",
           "email"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "APIToken": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the api_token shape arrives with.",
         "properties": {
           "api_token": {
             "type": "string",
             "x-go-name": "APIToken",
-            "x-oapi-codegen-extra-tags": {
-              "setting": "API_TOKEN"
-            },
             "x-go-type": "secret.Value",
             "x-go-type-import": {
               "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "API_TOKEN"
             }
           },
           "url": {
@@ -165,10 +60,103 @@
           "api_token",
           "url"
         ],
-        "additionalProperties": false
+        "type": "object"
+      },
+      "Connection": {
+        "additionalProperties": false,
+        "description": "One connection: its reference, provider, credential store and settings, and whether HQ may change things through it.",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "manages": {
+            "type": "boolean"
+          },
+          "store": {
+            "$ref": "#/components/schemas/Store"
+          },
+          "acme": {
+            "$ref": "#/components/schemas/ACME",
+            "default": null,
+            "x-go-name": "ACME",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "api_token": {
+            "$ref": "#/components/schemas/APIToken",
+            "default": null,
+            "x-go-name": "APIToken",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "github_app": {
+            "$ref": "#/components/schemas/GitHubApp",
+            "default": null,
+            "x-go-name": "GitHubApp",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "login": {
+            "$ref": "#/components/schemas/Login",
+            "default": null,
+            "x-go-name": "Login",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "oauth_client": {
+            "$ref": "#/components/schemas/OAuthClient",
+            "default": null,
+            "x-go-name": "OAuthClient",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "s3_bucket": {
+            "$ref": "#/components/schemas/S3Bucket",
+            "default": null,
+            "x-go-name": "S3Bucket",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "service_account": {
+            "$ref": "#/components/schemas/ServiceAccount",
+            "default": null,
+            "x-go-name": "ServiceAccount",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "ssh_transport": {
+            "$ref": "#/components/schemas/SSHTransport",
+            "default": null,
+            "x-go-name": "SSHTransport",
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "ref",
+          "provider",
+          "manages",
+          "store"
+        ],
+        "type": "object"
+      },
+      "Document": {
+        "additionalProperties": false,
+        "description": "Every connection the controller may open.",
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/Connection"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema_version",
+          "connections"
+        ],
+        "type": "object"
       },
       "GitHubApp": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the github_app shape arrives with.",
         "properties": {
           "app_id": {
@@ -179,45 +167,46 @@
             }
           },
           "failure_log_identity": {
+            "default": "",
+            "description": "The age identity that opens a failed run's sealed failure logs, and nothing else.",
             "type": "string",
             "x-go-name": "FailureLogIdentity",
-            "x-oapi-codegen-extra-tags": {
-              "setting": "FAILURE_LOG_IDENTITY"
-            },
-            "description": "The age identity that opens a failed run's sealed failure logs, and nothing else.",
             "x-go-type": "secret.Value",
             "x-go-type-import": {
               "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "FAILURE_LOG_IDENTITY"
             }
           },
           "signing_key": {
+            "description": "The ID or title of the SSH key item holding the app's private key, never the key itself.",
             "type": "string",
             "x-go-name": "SigningKey",
             "x-oapi-codegen-extra-tags": {
               "setting": "SIGNING_KEY"
-            },
-            "description": "The ID or title of the SSH key item holding the app's private key, never the key itself."
+            }
           }
         },
         "required": [
           "app_id",
           "signing_key"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "Login": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the login shape arrives with.",
         "properties": {
           "password": {
             "type": "string",
             "x-go-name": "Password",
-            "x-oapi-codegen-extra-tags": {
-              "setting": "PASSWORD"
-            },
             "x-go-type": "secret.Value",
             "x-go-type-import": {
               "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "PASSWORD"
             }
           },
           "url": {
@@ -240,10 +229,10 @@
           "url",
           "username"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "OAuthClient": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the oauth_client shape arrives with.",
         "properties": {
           "client_id": {
@@ -256,12 +245,12 @@
           "client_secret": {
             "type": "string",
             "x-go-name": "ClientSecret",
-            "x-oapi-codegen-extra-tags": {
-              "setting": "CLIENT_SECRET"
-            },
             "x-go-type": "secret.Value",
             "x-go-type-import": {
               "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "CLIENT_SECRET"
             }
           }
         },
@@ -269,10 +258,10 @@
           "client_id",
           "client_secret"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "S3Bucket": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the s3_bucket shape arrives with.",
         "properties": {
           "access_key_id": {
@@ -292,12 +281,12 @@
           "secret_access_key": {
             "type": "string",
             "x-go-name": "SecretAccessKey",
-            "x-oapi-codegen-extra-tags": {
-              "setting": "SECRET_ACCESS_KEY"
-            },
             "x-go-type": "secret.Value",
             "x-go-type-import": {
               "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "SECRET_ACCESS_KEY"
             }
           },
           "url": {
@@ -314,10 +303,10 @@
           "secret_access_key",
           "url"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "SSHTransport": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the ssh_transport shape arrives with.",
         "properties": {
           "host": {
@@ -335,20 +324,21 @@
             }
           },
           "identity": {
+            "description": "The ID or title of the SSH key item to sign in with, never the key itself.",
             "type": "string",
             "x-go-name": "Identity",
             "x-oapi-codegen-extra-tags": {
               "setting": "IDENTITY"
-            },
-            "description": "The ID or title of the SSH key item to sign in with, never the key itself."
+            }
           },
           "machine": {
+            "default": "",
+            "description": "The machine a runner transport reaches, by its name in HQ.",
             "type": "string",
             "x-go-name": "Machine",
             "x-oapi-codegen-extra-tags": {
               "setting": "MACHINE"
-            },
-            "description": "The machine a runner transport reaches, by its name in HQ."
+            }
           },
           "port": {
             "type": "string",
@@ -358,14 +348,16 @@
             }
           },
           "profile": {
+            "default": "",
+            "description": "The privilege profile a runner transport's login is: read, or a procedure's privilege.",
             "type": "string",
             "x-go-name": "Profile",
             "x-oapi-codegen-extra-tags": {
               "setting": "PROFILE"
-            },
-            "description": "The privilege profile a runner transport's login is: read, or a procedure's privilege."
+            }
           },
           "role": {
+            "default": "",
             "type": "string",
             "x-go-name": "Role",
             "x-oapi-codegen-extra-tags": {
@@ -387,28 +379,49 @@
           "port",
           "user"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "ServiceAccount": {
-        "type": "object",
+        "additionalProperties": false,
         "description": "The settings a connection of the service_account shape arrives with.",
         "properties": {
           "api_token": {
             "type": "string",
             "x-go-name": "APIToken",
-            "x-oapi-codegen-extra-tags": {
-              "setting": "API_TOKEN"
-            },
             "x-go-type": "secret.Value",
             "x-go-type-import": {
               "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            },
+            "x-oapi-codegen-extra-tags": {
+              "setting": "API_TOKEN"
             }
           }
         },
         "required": [
           "api_token"
         ],
-        "additionalProperties": false
+        "type": "object"
+      },
+      "Store": {
+        "additionalProperties": false,
+        "description": "References to a connection's credential: its vault, its item, and the bootstrap item that mints a replacement.",
+        "properties": {
+          "vault": {
+            "type": "string"
+          },
+          "item": {
+            "type": "string"
+          },
+          "bootstrap": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vault",
+          "item"
+        ],
+        "type": "object"
       }
     }
   }

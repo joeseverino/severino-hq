@@ -4,8 +4,11 @@ and names only the run's own machines; the run's row and its read carry
 each reading it stated with its records. Every procedure here is a synthetic
 ``example.*`` one."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from unittest import mock
+
+from pydantic import MISSING
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -59,7 +62,7 @@ class RunStatedTestCase(WorkRunsTestCase):
         self.assertEqual(run.state, OperationRequest.State.CLAIMED)
         self.assertNotIn("stated", run.result or {})
         # Ended, so the next case's run is not held behind it.
-        self.report(run, None)
+        self.report(run, MISSING)
 
 
 class BoundsTests(RunStatedTestCase):
@@ -133,6 +136,9 @@ class KeptTests(RunStatedTestCase):
         self.assertEqual(record["machine"], APP)
         self.assertEqual(record["units_failed"], ["example-agent.service"])
         self.assertFalse(ProviderInventory.objects.filter(kind="host.filesystem").exists())
+        run.refresh_from_db()
+        # As JSON, so a whole number read back as a float is caught.
+        self.assertEqual(json.dumps(run.result["stated"]["readings"][APP]["host.filesystem"]), json.dumps([FILESYSTEM]))
 
     def test_security_upgrades_are_dated_from_the_first_reading_still_stating_them(self):
         def kept(upgrades: int, at: datetime) -> dict:

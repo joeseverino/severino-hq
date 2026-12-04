@@ -172,8 +172,12 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 		return err
 	}
 	line.took("secrets")
+	// A listener with nothing to hold stays until it is stopped, so its unit
+	// runs whether or not the host has an events connection, and the path
+	// unit's restart on a changed connections document starts one that holds.
 	if pass == Listen && lent == 0 {
 		line.message = "No events connection is configured, so there is no socket to hold."
+		<-ctx.Done()
 		return nil
 	}
 	image, source, err := c.image(ctx)

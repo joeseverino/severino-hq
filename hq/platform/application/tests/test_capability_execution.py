@@ -5,7 +5,25 @@ from io import StringIO
 from unittest import mock
 
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
+
+
+class PayloadTypeTests(SimpleTestCase):
+    def test_a_payload_is_held_to_the_json_types_its_schema_publishes(self):
+        """A whole number sent as ``2.0`` is the integer JSON Schema calls it;
+        a fraction, a numeral's text or a boolean is no integer."""
+
+        from pydantic import ValidationError
+
+        from ..capabilities import command_spec, validate_command
+
+        spec = command_spec("app_update.approve")
+        sent = {"repository": "example/alpha", "head_sha": "f" * 40}
+
+        self.assertEqual(validate_command(spec, {**sent, "number": 7.0}).number, 7)
+        for number in (7.5, "7", True):
+            with self.subTest(number=number), self.assertRaises(ValidationError):
+                validate_command(spec, {**sent, "number": number})
 
 
 class CapabilityTests(TestCase):

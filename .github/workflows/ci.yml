@@ -203,8 +203,19 @@ jobs:
         if: needs.legs.outputs.controller != 'false'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends nftables
       - name: Test
+        id: test
         # Every gate named test:* (mise-tasks/test.toml, mise-tasks/test/).
         run: mise run test
+      # What each test module ran, which fast fetches by the tree it names
+      # (tools/gate/ran.py) to select a change's tests on a developer's machine.
+      - name: Test record
+        if: steps.test.outputs.record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-record-${{ steps.test.outputs.record }}
+          path: var/test-record/record.json
+          retention-days: 30
+          overwrite: true
 
   # Real-browser layout invariants over synthetic example.* pages
   # (tools/browser/). Every request the page makes is answered in

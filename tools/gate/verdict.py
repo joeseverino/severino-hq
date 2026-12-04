@@ -64,7 +64,7 @@ FAILED_UNDER = re.compile(r"^(?:\[[^\]\s]+\] )*\[([^\]\s]+)\] (?:FAIL|ERROR): \S
 # since that file is what outlives the run: the test runner's slowest classes
 # under their heading (hq/platform/core/run_report.py, report_class_times),
 # and tools/lib/measured's line on a heavy run's process tree.
-CLASSES = re.compile(r"^(?:\[[^\]\s]+\] )*(Slowest test classes .*)$")
+CLASSES = re.compile(r"^(?:\[[^\]\s]+\] )*(Slowest test classes:)\s*$")
 CLASS_TIME = re.compile(r"^(?:\[[^\]\s]+\] )*(\s+\d+(?:\.\d+)?s\s+\S+)\s*$")
 MEASURED = re.compile(r"^((?:\[[^\]\s]+\] )*)heavy: (.+\bwall\b.+)$")
 # A terminal escape sequence. mise colors its task lines on a CI runner even

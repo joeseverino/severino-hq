@@ -3,39 +3,66 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import Token
-from datetime import datetime
+from datetime import datetime, tzinfo
 
 from django.utils import timezone
 
-from . import derivations
 from .derivations import _UNCACHED
 
 
 @contextmanager
 def frozen(moment: datetime | None = None) -> Iterator[datetime]:
-    """The clock held at ``moment`` (now, when not given) for the block.
-
-    An answer stored inside the block stands until a table it reads is written,
-    never until a moment passes, so asking twice and being served the second
-    time holds across midnight and on a slow machine alike.
-    """
+    """Django's clock held at ``moment`` (now, when not given) for the block,
+    the derived cache's expiry with it, so asking twice and being served the
+    second time holds across midnight and on a slow machine alike."""
 
     at = moment or timezone.now()
     with following(lambda: at):
         yield at
 
 
+class _Instances(type):
+    def __instancecheck__(cls, value: object) -> bool:
+        return isinstance(value, datetime)
+
+
+class _Held(datetime, metaclass=_Instances):
+    """What ``django.utils.timezone`` calls ``datetime``, its ``now`` read
+    from the clock a test holds. ``timezone.now`` reads that module's name on
+    every call, so a reader that bound the function before the test (a
+    field's default, the database cache's expiry) reads the held clock too."""
+
+    clock: Callable[[], datetime] = staticmethod(datetime.now)
+
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:  # type: ignore[override]  # read from the held clock
+        return cls.clock().astimezone(tz)
+
+
+def clock() -> Callable[[], datetime]:
+    """The clock Django reads now."""
+
+    return _Held.clock if timezone.datetime is _Held else datetime.now  # type: ignore[attr-defined]  # django-stubs leave out the module's imports
+
+
+def hold(clock: Callable[[], datetime]) -> None:
+    """Django's clock read from ``clock`` from now on."""
+
+    _Held.clock = staticmethod(clock)  # type: ignore[assignment]  # a function, as the class declares
+    timezone.datetime = _Held  # type: ignore[attr-defined]  # django-stubs leave out the module's imports
+
+
 @contextmanager
 def following(clock: Callable[[], datetime]) -> Iterator[None]:
-    """Every derivation's clock read from ``clock`` for the block."""
+    """Django's clock read from ``clock`` for the block."""
 
-    # The wall clock, so a read ``pinned`` inside the block still reads its pin.
-    held = derivations._wall
-    derivations._wall = clock
+    held, read = _Held.clock, timezone.datetime  # type: ignore[attr-defined]  # django-stubs leave out the module's imports
+    hold(clock)
     try:
         yield
     finally:
-        derivations._wall = held
+        _Held.clock = staticmethod(held)  # type: ignore[assignment]  # a function, as the class declares
+        timezone.datetime = read  # type: ignore[attr-defined]  # django-stubs leave out the module's imports
 
 
 def uncached() -> Token[bool]:

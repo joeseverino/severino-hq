@@ -8,8 +8,12 @@ import each other, so the composition lives above both.
 
 import logging
 from functools import partial
-from typing import Any
+from typing import Annotated, Any, NotRequired, Required, TypedDict
 
+from pydantic import Field
+
+from hq.domains.control_plane.bridge_names import Enumeration, FailureClass, Refusal
+from hq.platform.application.json_schemas import MESSAGE, POINTER
 from hq.platform.core import bindings
 from hq.platform.core.database import serialized
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
@@ -17,6 +21,8 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND, RUNTIME_KIND
 lazy from hq.domains.control_plane.observations.public_registry import IMAGE_KIND as REGISTRY_IMAGE_KIND
+lazy from hq.domains.control_plane.providers import STORED_KINDS
+lazy from hq.domains.control_plane.reading_parts import parts_of
 
 from .adoption import adopt_discovered, unmanaged
 from .inventory import (
@@ -120,3 +126,61 @@ def _adoptable_kinds() -> tuple[str, ...]:
     # Everything except records, which `zones` adopts by domain rather than one
     # at a time. Domains are in, through a connection that manages.
     return tuple(sorted({item.kind for item in unmanaged()} - {RECORD_KIND}))
+
+
+# Filed under the registry's component of the name, which ``bridge_names``
+# cannot import beneath the registry.
+READING_PART = Enumeration(
+    "A part a reading is read in, as HQ's registry declares them; empty for the whole reading. HQ stores a "
+    "refusal only for a part the kind declares.",
+    lambda: sorted({part for kind in STORED_KINDS for part in parts_of(kind)}),
+    "Part",
+    blank="PartWhole",
+)
+type ReadingPartName = Annotated[str, READING_PART]
+
+
+@MESSAGE
+class RefusedPart(TypedDict):
+    """One declared part of a reading that was refused: which part, why, and on what ("" scope for all of it)."""
+
+    part: ReadingPartName
+    connection_ref: str
+    scope: str
+    refusal: FailureClass
+    reason: str
+    """HQ's words for what failed."""
+    detail: NotRequired[str]
+    """The cause's own text, kept apart from the reason; empty for none."""
+    address: NotRequired[str]
+
+
+@MESSAGE
+class KindReport(TypedDict, total=False):
+    ok: Required[bool]
+    connected: Annotated[bool, POINTER]
+    """False when nothing this controller holds can read the kind; absent means it was read."""
+    records: Required[
+        list[
+            Annotated[
+                dict[str, Any],
+                Field(
+                    description="One record of the kind; Django validates it against that kind's observation schema.",
+                    json_schema_extra={"x-go-type": "any"},
+                ),
+            ]
+        ]
+    ]
+    error: str
+    """HQ's words for what failed."""
+    detail: str
+    """The cause's own text, kept apart from the error; empty for none."""
+    refusal: Refusal
+    refused_parts: list[RefusedPart]
+    carried: bool
+    """True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and
+    HQ keeps the last records and when they were read.
+    """
+
+
+type Inventory = Annotated[dict[str, KindReport], Field(description="One pass's readings, by kind name.")]

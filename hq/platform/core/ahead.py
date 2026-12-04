@@ -21,7 +21,8 @@ the module that owns it: whether a pass is due (``cadence.RINGS``), and the
 work whose cadence has come round (``host_work.SCHEDULED``). A turn settles
 each when a table it reads was written, when the moment it last named comes,
 or when it is asked to (``Duty.ask``), so no request pays for it and an idle
-HQ asks nothing.
+HQ asks nothing, and settles it before it derives, so a ring never waits on
+the answers.
 """
 
 import logging
@@ -101,7 +102,7 @@ class Keeper:
         self._started.clear()
         self._writes = Watch(Path(connection.settings_dict["NAME"]))
         for duty in duties:
-            duty.wakes = self._writes.ring
+            duty.wakes = self._asked
         self._thread = threading.Thread(target=self._run, args=(self._writes,), name="hq-derive-ahead", daemon=True)
         self._thread.start()
         self._started.wait(STOPS_WITHIN)
@@ -121,6 +122,12 @@ class Keeper:
     def running(self) -> bool:
         return self._writes is not None
 
+    def _asked(self) -> None:
+        """A duty was asked: end the wait, the thread's or its pass's for requests."""
+
+        self.wake()
+        derivations.stop_giving_way()
+
     def wake(self) -> None:
         """End the thread's wait, if it runs."""
 
@@ -128,9 +135,13 @@ class Keeper:
             writes.ring()
 
     def turn(self, *, due: bool = False) -> set[str]:
-        """One pass: the tables written since the last, every question that
-        reads one asked again (every one, when an answer's moment is ``due``),
-        and only then the pages told and each duty settled. The tables written."""
+        """One pass: the tables written since the last, each duty settled,
+        every question that reads one asked again (every one, when an answer's
+        moment is ``due``), and only then the pages told. The tables written.
+
+        Duties come first, and a duty asked or come due meanwhile is settled
+        between two questions, so a ring never waits on deriving, which grows
+        with the estate."""
 
         found = revisions.read()
         if found is None:
@@ -141,14 +152,17 @@ class Keeper:
             if was is not None
             else set()
         )
+        self._settle_duties(changed)
         try:
             if due or any(map(derivations.asked_of, changed)):
-                derivations.derive_ahead()
+                derivations.derive_ahead(between=lambda: self._settle_duties(set()))
         finally:
             live.HUB.told(changed)
-            for duty in self.duties:
-                duty.settle(changed)
         return changed
+
+    def _settle_duties(self, changed: set[str]) -> None:
+        for duty in self.duties:
+            duty.settle(changed)
 
     def _run(self, writes: Watch) -> None:
         version: int | None = None

@@ -13,9 +13,10 @@ from typing import Any
 from urllib.parse import urlencode
 
 from asgiref.sync import async_to_sync
+from pydantic import TypeAdapter, ValidationError
 
+from hq.domains.control_plane.bridge_actions import DECLARED
 from hq.domains.control_plane.bridge_application import application
-from hq.domains.control_plane.bridge_contract import contract, departs
 
 UNIX_LISTENER = ("/run/example/bridge.sock", None)
 
@@ -102,9 +103,8 @@ def call(action: str, payload: Any = None, *, app: Any = application, **query: A
     )
     if answer.status != 200:
         raise AssertionError(f"bridge {action} answered {answer.status}: {answer.body.decode()}")
-    answered = answer.json()
-    schema = contract()["paths"][f"/{action}"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]
-    problem = departs(schema["$ref"].rsplit("/", 1)[-1], answered)
-    if problem is not None:
-        raise AssertionError(problem)
-    return answered
+    try:
+        TypeAdapter(DECLARED[action].answer).validate_json(answer.body, strict=True)
+    except ValidationError as exc:
+        raise AssertionError(f"bridge {action} answered off its contract: {exc}") from exc
+    return answer.json()

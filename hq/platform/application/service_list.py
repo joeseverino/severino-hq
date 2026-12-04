@@ -5,6 +5,7 @@ reading holds in a known domain that nothing declares, marked observed. The
 list page, the topology, the domain cards and the API read this one list.
 """
 
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -84,15 +85,29 @@ def served_from() -> dict[tuple[str, str], tuple[str, ...]]:
 
 
 def _served_from() -> dict[tuple[str, str], tuple[str, ...]]:
-    named = {alias: machine.name for machine in machines.machines_once() for alias in (machine.name, *machine.aliases)}
     found: dict[tuple[str, str], list[str]] = {}
-    for service in listed_services():
+    for where, service in _placed(listed_services()):
+        found.setdefault(where, []).append(service.hostname)
+    return {key: tuple(sorted(names)) for key, names in found.items()}
+
+
+def served_where(hostnames: tuple[str, ...]) -> frozenset[tuple[str, str]]:
+    """Where ``hostnames`` run, ``(machine, container)`` as ``served_from``
+    places them, from those names' services alone: what a caller asking about a
+    few names pays, never every listed service's path."""
+
+    return frozenset(where for where, _service in _placed(prospects(hostnames)))
+
+
+def _placed(services: tuple[Service, ...]) -> Iterator[tuple[tuple[str, str], Service]]:
+    """Each service that runs on a machine, by where: the machine as the
+    catalog names it, the container "" where none is placed."""
+
+    named = {alias: machine.name for machine in machines.machines_once() for alias in (machine.name, *machine.aliases)}
+    for service in services:
         answers = service.answers
         if answers.machine:
-            found.setdefault((named.get(answers.machine, answers.machine), answers.container), []).append(
-                service.hostname
-            )
-    return {key: tuple(sorted(names)) for key, names in found.items()}
+            yield (named.get(answers.machine, answers.machine), answers.container), service
 
 
 def served_on(machine: str) -> tuple[str, ...]:

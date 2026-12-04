@@ -52,9 +52,9 @@ from .action_links import READ_NOW_CAPABILITY
 from .asks import Asked, AskedAnswer, Standing, asked_read
 from .command_fields import Choices, Describe, Names
 from .contracts import Effect
-from .derivations import asked_ahead, passed, since
+from .derivations import asked_ahead, reached
 from .integration_specs import CapabilitySpec, requested
-from .moments import Span
+from .moments import Age
 from .projection import read_once
 from .read_requests import connection_providers, forced_kinds
 from .record_errors import Sentence, worded
@@ -159,7 +159,7 @@ def note_activity() -> None:
 
     global _used
     last, _used = _used, timezone.now()
-    if last is None or passed(last + _active_window()):
+    if last is None or reached(last + _active_window()):
         # Somebody arrived after a quiet spell: the sweep's interval shortens.
         wake()
 
@@ -172,7 +172,7 @@ def recently_used() -> bool:
         return True
     last = _used
     # On the derivations' clock, which holds the answer until the window closes.
-    return last is not None and not passed(last + _active_window())
+    return last is not None and not reached(last + _active_window())
 
 
 def note_controller() -> None:
@@ -273,7 +273,7 @@ class WorkerStanding:
 
         if not self.absent:
             return worded("")
-        late = worded(Span(since(self.seen_at)) if self.seen_at is not None and self.here else "")
+        late = worded(Age("length", self.seen_at) if self.seen_at is not None and self.here else "")
         if not doing:
             return worded(
                 f"Starts when a {self.named} reports; {late} since one last did."
@@ -299,7 +299,7 @@ def controller_standing() -> WorkerStanding:
         seen_at, here = newest_reading(), False
     if seen_at is None:
         return WorkerStanding(seen_at=None, silent=False)
-    silent = passed(seen_at + CONTROLLER_SILENT_AFTER)
+    silent = reached(seen_at + CONTROLLER_SILENT_AFTER)
     return WorkerStanding(seen_at=seen_at, silent=silent, here=here)
 
 
@@ -396,8 +396,8 @@ def automation_standing(profile: str) -> WorkerStanding:
     if not seen:
         return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard)
     seen_at = max(seen)
-    holding = leased is not None and not passed(leased)
-    silent = not holding and passed(seen_at + AUTOMATION_SILENT_AFTER)
+    holding = leased is not None and not reached(leased)
+    silent = not holding and reached(seen_at + AUTOMATION_SILENT_AFTER)
     return WorkerStanding(seen_at=seen_at, silent=silent, here=True, named=named, claimed_at=claimed)
 
 

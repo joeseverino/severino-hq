@@ -233,7 +233,7 @@ func (w *Worker) retryNetwork(ctx context.Context, connections []ConnectionRecor
 // applyQueued applies up to ApplyLimit operations; how many applied, whether
 // a refused one stopped the queue, and whether that refusal is a failure. A
 // refusal for an allowance spent stops the queue without failing the pass:
-// HQ is told the operation did not apply and the next pass tries again.
+// HQ is told it was limited and queues the operation again for the next round.
 func (q *queue) applyQueued(ctx context.Context) (applied int, stopped, failed bool, err error) {
 	for range ApplyLimit {
 		claimed, refusal, err := q.applyOne(ctx)
@@ -291,6 +291,7 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Conditions:         result.Conditions,
 		Message:            result.Message,
 		Detail:             detail,
+		Limited:            refusal != nil && refusal.Limited,
 	}
 	if err := q.report(func() error { return w.Bridge.Report(ctx, w.ID, pending.Operation.ID, report) }); err != nil {
 		return true, nil, err

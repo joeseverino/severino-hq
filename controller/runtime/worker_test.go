@@ -351,8 +351,8 @@ func TestWrappedProviderFailureIsReportedWithItsContext(t *testing.T) {
 }
 
 // An operation stopped for an allowance spent is reported to HQ as not
-// applied, in the provider's words, and stops the queue; the pass still
-// exits 0, since nothing failed. Any other refusal fails the pass.
+// applied and limited, in the provider's words, and stops the queue; the pass
+// still exits 0, since nothing failed. Any other refusal fails the pass.
 func TestAStopForAnAllowanceSpentDoesNotFailThePass(t *testing.T) {
 	for name, tc := range map[string]struct {
 		err  error
@@ -378,8 +378,8 @@ func TestAStopForAnAllowanceSpentDoesNotFailThePass(t *testing.T) {
 			for _, call := range b.Calls {
 				if report, ok := call.Payload.(ControllerReport); ok && call.Action == "report" {
 					reports++
-					if report.Success || report.Message != tc.err.Error() {
-						t.Fatalf("HQ is told the operation did not apply, and why: %#v", report)
+					if report.Success || report.Message != tc.err.Error() || report.Limited != (tc.code == 0) {
+						t.Fatalf("HQ is told the operation did not apply, why, and whether it was limited: %#v", report)
 					}
 				}
 			}

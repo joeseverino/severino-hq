@@ -66,9 +66,8 @@ loads for them, since every process builds the manifests at start.
 
 A manifest must pass these checks:
 
-- Every field is declared by the class, and every value has its declared type
-  as written. Nothing is converted, so a tuple field takes a tuple and never a
-  list, and `api_version` takes an int and never a string or a bool.
+- Every field is declared by the class, and every value has its declared type,
+  which mypy over the extension holds. Nothing is converted.
 - `id`, `distribution`, `source_repository`, `source_workflow`,
   `integration_provider` (`module:attribute`), each Django app and each
   capability name match their patterns in `hq/platform/application/plugins.py`.
@@ -303,6 +302,9 @@ The check:
 - enforces SDK-only imports;
 - type checks it;
 - runs Django checks, migration drift checks and the extension's tests;
+- holds every page of the extension, and every host page that takes no
+  argument, to the rules each page keeps, and refuses a GET of its routes
+  that answer only POST;
 - then installs the package (built as a wheel) with `--no-deps` into a clean
   host environment.
 
@@ -1147,6 +1149,10 @@ its readings are dated by, and draws each one step after the one before.
 which a test holds with `derivation_testing.frozen`.
 `PLUGIN_API_VERSION` 38 retires `NotRead`'s `after`: a value never read
 says when its first read comes in `due`, where that is known.
+`PLUGIN_API_VERSION` 39 retires `hq_sdk.reads.whole`: an age is worded
+where it is drawn (`hq_sdk.ui.when`), and a threshold is asked of `reached`.
+It also retires `CadenceWeek`'s `hit` and `no_data` for one `state`,
+`"hit"`, `"miss"` or `"no-data"`, so a period cannot be both.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1436,16 +1442,17 @@ is true:
   tuples, dates and decimals do; a lambda, a generator held in the value, an
   open file or a lazy queryset does not. An answer that cannot be kept is
   derived on every request, and the log says so.
-- **Read the day, not the instant.** HQ sees the clock read through Django
-  (`timezone.now()`, `localtime()`, `localdate()`) or `hq_sdk.reads`. A day
-  holds the answer until local midnight; an instant holds it one minute, so an
-  answer that reads `timezone.now()` is derived again every minute while
-  anybody uses HQ. A window of days is `today()` and `day_span`. HQ cannot see
-  `date.today()` or `datetime.now()`, whose answer stands until a write.
+- **Read the clock through `hq_sdk.reads`.** `today()` is the local day and
+  holds the answer until local midnight; `reached(moment)` says whether a
+  moment has come and holds the answer until it. An age is drawn through
+  `hq_sdk.ui.when` or `when_day`, worded afresh each time the answer is read
+  back. A window of days is `today()` and `day_span`. HQ cannot see Django's
+  clock read directly (`timezone.now()`, `localdate()`) or `date.today()`, whose
+  answer stands until a write.
 
 `hq_sdk.testing.providers_derived_again(plugin_id)` holds an extension to them:
 with its records in place, it names every provider not answered from what is
-stored, or derived again every minute because it reads the instant.
+stored, or derived again within a minute because it words an age as text.
 
 ```python
 def test_every_provider_is_answered_from_what_is_stored(self):
@@ -1467,7 +1474,7 @@ def overview():
 
 HQ counts writes to every model table in the writing transaction, an
 extension's included, so nothing is invalidated by hand and nothing is served
-older than its rows. Asking `today`, `reached` or `whole`
+older than its rows. Asking `today` or `reached`
 also derives the answer again when one of them would change. An extension keeps
 no process-level cache, `cache.set` or timestamp table beside this; the
 extension check refuses `django.core.cache` in its source.
@@ -1479,7 +1486,8 @@ its providers, is derived and stored in the writer's own process, so no request
 after the write derives one.
 
 A test of an answer that turns on the day holds the clock those reads ask with
-`with hq_sdk.testing.frozen(moment):`. Patching `timezone.now` misses it.
+`with hq_sdk.testing.frozen(moment):`, which holds the derived cache's expiry
+too. Patching `timezone.now` misses it.
 
 ### How old a reading may get
 

@@ -337,11 +337,19 @@ def mark(
     starts_pair: bool = False,
     confirms: bool = False,
     change_effect: str = "",
+    previews: tuple[str, str] | tuple[()] = (),
 ) -> None:
     """What templates/django/forms/field.html draws a field with beyond Django's own: a whole row,
-    a range's start, the callout confirming the submission, or what changing it does."""
+    a range's start, the callout confirming the submission, what changing it does, or, for the
+    box that makes the submission a preview, what the button says without it and with it."""
 
-    marks = {"wide": wide, "starts_pair": starts_pair, "confirms": confirms, "change_effect": change_effect}
+    marks = {
+        "wide": wide,
+        "starts_pair": starts_pair,
+        "confirms": confirms,
+        "change_effect": change_effect,
+        "previews": previews,
+    }
     vars(field).update({name: value for name, value in marks.items() if value})
 
 
