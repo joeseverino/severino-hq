@@ -51,8 +51,6 @@ from .providers import PROVIDERS
 # where the node kind registry's words are not what the map says.
 _LANE_NOUNS: dict[str, tuple[str, str, str]] = {
     "ability": ("What HQ can read", "thing HQ can read", "things HQ can read"),
-    "registry": ("Lookups", "lookup", "lookups"),
-    "target": ("Accounts and items", "account or item", "accounts and items"),
     "dependency": ("Not in HQ", "thing not in HQ", "things not in HQ"),
 }
 
