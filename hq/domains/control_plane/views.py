@@ -608,10 +608,9 @@ def verb_action(
     it is not ``allowed``. A destructive one opens its confirmation, named,
     which comes back to ``origin``; the rest post at once."""
 
-    refusal = "" if allowed.enabled else allowed.reason
     back = {"next": origin} if is_destructive(verb) else None
     return PageAction.command(
-        ACTION_CAPABILITY[verb], key, variant=variant, primary=primary, query=back, refused=refusal
+        ACTION_CAPABILITY[verb], key, variant=variant, primary=primary, query=back, refused=allowed.refused
     )
 
 

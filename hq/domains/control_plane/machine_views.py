@@ -159,8 +159,9 @@ def _route_approval(device: ManagedResource | None) -> PageAction | None:
     )
     if allowed is None:
         return None
-    refusal = "" if allowed.enabled else allowed.reason
-    return PageAction.command(ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key, refused=refusal)
+    return PageAction.command(
+        ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key, refused=allowed.refused
+    )
 
 
 # The policy test's dialog, which the tailnet page's head and a machine's page open.

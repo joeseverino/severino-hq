@@ -50,6 +50,12 @@ class Allowed:
     reason: str = ""
     automatic: bool = False
 
+    @property
+    def refused(self) -> str:
+        """Why its press is drawn unusable, or "" while it is offered: an offered renewal's reason is a note."""
+
+        return "" if self.enabled else self.reason
+
 
 class Offered(NamedTuple):
     """Whether a declaration's edit and its removal are offered.
