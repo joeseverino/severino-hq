@@ -849,9 +849,8 @@ def _run_row(
     record = operation.resource
     claimed = operation.state == OperationState.CLAIMED
     lapsed = seen == JobState.LOST and claimed
-    stuck = seen == JobState.QUEUED and bool(untaken)
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
-    word = NOT_STARTED if stuck else PROBLEM_FOUND if problem else seen
+    word = NOT_STARTED if untaken else PROBLEM_FOUND if problem else seen
     started, finished = operation.claimed_at, operation.completed_at
     procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
     evidence = RunEvidence(
@@ -879,15 +878,7 @@ def _run_row(
         procedure=procedure,
         state=seen.value,
         word=word,
-        # A run not yet ended says only its state, in the State column, unless
-        # it will not start.
-        note=untaken
-        if stuck
-        else STOPPED_REPORTING
-        if lapsed
-        else _held(operation, seen)
-        if operation.state in UNENDED
-        else _said(operation, problem, evidence),
+        note=untaken or (STOPPED_REPORTING if lapsed else _said(operation, seen, problem, evidence)),
         by=by,
         created_at=operation.created_at,
         started=started,
@@ -908,11 +899,14 @@ def _kind_of(action: str, procedure: str) -> str:
     return capability_name(procedure) if action == OperationRequest.Action.RUN else action
 
 
-def _said(operation: OperationRequest, problem: dict[str, Any] | None, evidence: RunEvidence) -> str:
-    """How an ended operation went, in a sentence: a run's from how it ended
-    (``run_said``); any other's the condition that says what went wrong,
-    else what its controller said."""
+def _said(operation: OperationRequest, seen: JobState, problem: dict[str, Any] | None, evidence: RunEvidence) -> str:
+    """How an operation went, in a sentence: one not yet ended says only its
+    state, in the State column, unless no claim is offered it (``_held``); a
+    run's from how it ended (``run_said``); any other's the condition that
+    says what went wrong, else what its controller said."""
 
+    if operation.state in UNENDED:
+        return _held(operation, seen)
     result = operation.result or {}
     if operation.action == OperationRequest.Action.RUN:
         return run_said(result, evidence)
@@ -934,7 +928,8 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
     found = result.get(OUTCOME)
     if not found:
         return ""
-    evidence = evidence or RunEvidence(events=run_events(dict(result)), **stated(dict(result)))
+    if evidence is None:
+        evidence = RunEvidence(events=run_events(dict(result)), **stated(dict(result)))
     message = Quoted(found["message"])
     task, host = found["task"], found["host"]
     match Ending(found["ending"]):
