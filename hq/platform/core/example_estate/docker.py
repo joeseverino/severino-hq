@@ -14,6 +14,7 @@ from hq.domains.control_plane.observations.public_registry import (
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
 )
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.containers.findings import UNPINNED, UPDATE as IMAGE_UPDATE
 from hq.platform.application.docker_estate import release_pins
 from hq.platform.application.images import ImageRef
@@ -35,6 +36,7 @@ from .names import (
     stamp,
 )
 from .sweep import store
+from .work import UPDATED_APP
 
 UP_FOR = timedelta(days=12)
 # How a well-run container is run: a user, no-new-privileges, a limit, a check.
@@ -56,10 +58,10 @@ PACKAGES = ("pkg:apk/alpine/musl@1.2.5-r1", "pkg:apk/alpine/openssl@3.3.2-r1", "
 # the digest it could be pinned to and HQ names that pin.
 BY_TAG = "nginx-proxy-manager"
 # Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): each image with an update, which fold under one name, and
+# ``__init__``): each image with an update but the one settling applies, and
 # the image run by tag alone.
 LEFT_ON_PURPOSE = (
-    *((IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), name) for name in sorted(NEWER)),
+    *((IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), name) for name in sorted(NEWER) if name != UPDATED_APP),
     (UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),
 )
 # The DNS server tailnet devices use, on the host's network its job needs and
@@ -182,6 +184,18 @@ def _pulled(name, image):
         size=180_000_000 + len(name) * 9_000_000,
         containers=[{"container": name, "reference": started_by(name, image), "service": name}],
     )
+
+
+def recreated(name, image):
+    """``name``'s container recreated on ``image``, as Portainer lists it and the image it pulled next."""
+
+    def runs(record):
+        return name in (record.get("name"), *(each["container"] for each in record.get("containers") or ()))
+
+    moved = {CONTAINER_KIND: {"image": started_by(name, image)}, portainer.IMAGE_KIND: _pulled(name, image)}
+    for kind, fields in moved.items():
+        held = ProviderInventory.objects.get(kind=kind).records
+        store(kind, *({**each, **fields} if runs(each) else each for each in held))
 
 
 def _runtime(name, port):

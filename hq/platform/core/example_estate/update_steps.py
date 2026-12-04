@@ -17,7 +17,7 @@ from hq.domains.control_plane.provider_adapters import INBOUND, github as delive
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.audit import stamped
 
-from . import doors
+from . import docker, doors
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import store
 from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
@@ -270,6 +270,10 @@ def approval(owner, ended: str) -> None:
     )
     if ended == APPLYING:
         _applying(applied)
+    if ended == APPLIED:
+        # Read after its apply, the container runs what the pull request pins.
+        (image,) = (each["after"] for app in update["apps"] for each in app["images"])
+        docker.recreated(UPDATED_APP, image)
     if failed:
         _merged_on_main(update, merged)
         _stopped()
