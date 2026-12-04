@@ -75,7 +75,7 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION,
                 explanation="A challenge record is made while a certificate is issued and removed after; these serve nothing.",
                 evidence=tuple(("Record", Code(name)) for name in stale),
-                fixes=(Do("Delete each record named here at the DNS provider."),),
+                fixes=(Do("Delete each record named here at the DNS provider.", label="Delete the records"),),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -108,7 +108,13 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Permits", ", ".join(sorted(permitted))),
                     *(("Renewed by HQ", entity_link("resource", resource.key)) for resource in renewed),
                 ),
-                fixes=(Do(ended(f"Add this CAA record to {zone.zone}"), value=f'0 issue "{MANAGED_ISSUER}"'),),
+                fixes=(
+                    Do(
+                        ended(f"Add this CAA record to {zone.zone}"),
+                        value=f'0 issue "{MANAGED_ISSUER}"',
+                        label="Add the CAA record",
+                    ),
+                ),
                 primary=opens("Open certificate", certificate.url),
             )
         )
@@ -180,7 +186,12 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Posture", _said(mine) or never_read(ZONE_KIND).words),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
                 ),
-                fixes=(Do(ended(f"In Cloudflare's SSL/TLS settings for {name}, {change}, as on {best}")),),
+                fixes=(
+                    Do(
+                        ended(f"In Cloudflare's SSL/TLS settings for {name}, {change}, as on {best}"),
+                        label="Change the SSL/TLS setting",
+                    ),
+                ),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -213,7 +224,8 @@ def _spf_over(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=(
                     Do(
                         f"Remove senders from the SPF record, or name their addresses in place of an include, "
-                        f"until it needs {SPF_LOOKUP_LIMIT} lookups or fewer."
+                        f"until it needs {SPF_LOOKUP_LIMIT} lookups or fewer.",
+                        label="Cut the SPF record's lookups",
                     ),
                 ),
                 primary=opens("Open senders", f"{_mail_page(zone)}#senders"),
@@ -240,7 +252,8 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=(
                     Do(
                         "Once the reports show every real sender passing, set what happens to failing mail "
-                        "to Send it to spam or Reject it outright."
+                        "to Send it to spam or Reject it outright.",
+                        label="Tighten the DMARC policy",
                     ),
                 ),
                 primary=opens("Open failed mail", f"{_mail_page(zone)}#failed-mail"),
@@ -256,7 +269,9 @@ RULES: tuple[FindingRule, ...] = (
         "Left-over ACME challenges",
         Tone.ATTENTION,
         _left_over,
-        operator_action="Delete the left-over challenge records at the DNS provider.",
+        operator_action=Do(
+            "Delete the left-over challenge records at the DNS provider.", label="Delete the challenge records"
+        ),
         no_help_reason="HQ never declares a challenge record, so it has none to remove.",
         bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
@@ -267,7 +282,7 @@ RULES: tuple[FindingRule, ...] = (
         "CAA refuses a renewal",
         Tone.ATTENTION,
         _caa_refuses,
-        operator_action="Add a CAA record that permits the authority HQ renews with.",
+        operator_action=Do("Add a CAA record that permits the authority HQ renews with.", label="Add a CAA record"),
         no_help_reason="HQ does not change a domain's CAA policy for you.",
         bars={Tone.ATTENTION: "a domain's CAA records refuse the authority a certificate HQ renews there needs"},
         clears="the CAA records permit that authority",
@@ -278,7 +293,10 @@ RULES: tuple[FindingRule, ...] = (
         "Weaker encryption than elsewhere",
         Tone.ATTENTION,
         _weaker,
-        operator_action="Raise the domain's TLS posture at Cloudflare to the strongest one held here.",
+        operator_action=Do(
+            "Raise the domain's TLS posture at Cloudflare to the strongest one held here.",
+            label="Raise the domain's TLS posture",
+        ),
         no_help_reason="HQ's credential reads a domain's TLS settings and cannot change them.",
         bars={Tone.ATTENTION: "another domain here is held to a stronger TLS posture"},
         clears="no domain here holds a stronger posture",
@@ -289,7 +307,9 @@ RULES: tuple[FindingRule, ...] = (
         "SPF over its lookup limit",
         Tone.ATTENTION,
         _spf_over,
-        operator_action=f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.",
+        operator_action=Do(
+            f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut the SPF record's lookups"
+        ),
         no_help_reason="Which senders to keep is yours to decide.",
         card=MAIL_CARD,
         bars={Tone.ATTENTION: f"an SPF record needs more than {SPF_LOOKUP_LIMIT} DNS lookups"},
@@ -301,7 +321,9 @@ RULES: tuple[FindingRule, ...] = (
         "DMARC not enforcing",
         Tone.ATTENTION,
         _dmarc_not_enforcing,
-        operator_action="Set the DMARC policy to quarantine or reject on the domain's Email page.",
+        operator_action=Do(
+            "Set the DMARC policy to quarantine or reject on the domain's Email page.", label="Set the DMARC policy"
+        ),
         no_help_reason="When every real sender passes is yours to judge from the reports.",
         card=MAIL_CARD,
         bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},

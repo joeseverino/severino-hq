@@ -9,7 +9,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 
 from ..tone import Tone
 from .model import Finding, FindingEstate, FindingRule
-from .steps import Does
+from .steps import Do, Does
 lazy from .. import uploads
 lazy from ..infrastructure import enabled_resources
 lazy from ..resource_operations import ALLOW_UPLOADS
@@ -50,7 +50,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _refusing,
         gathered=True,
-        operator_action="Raise the proxy's largest request to what HQ takes.",
+        operator_action=Do(
+            "Raise the proxy's largest request to what HQ takes.", label="Raise the proxy's largest request"
+        ),
         no_help_reason="HQ cannot change a proxy it does not manage.",
         bars={Tone.SERIOUS: "a proxy in front of HQ refuses a request smaller than the largest HQ takes"},
     ),

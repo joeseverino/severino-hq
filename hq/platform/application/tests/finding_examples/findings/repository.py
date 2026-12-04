@@ -175,6 +175,7 @@ EXAMPLES = (
                             Do(
                                 "Move Go to go1.27.4, the release that fixes GO-2026-6859 in net/http.",
                                 value="go1.27.4",
+                                label="Move Go to the fixed release",
                             ),
                         ),
                     ),

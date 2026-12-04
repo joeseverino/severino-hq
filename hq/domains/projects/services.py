@@ -421,7 +421,7 @@ def _updates_refusal(project: Project, *, enabling: bool) -> str:
     if posture is not None and posture.state_of(UPDATES_NEED) == Standing.MET:
         return ""
     check = next(check for check in STANDARD if check.id == UPDATES_NEED)
-    return f'Dependency updates need the repository check "{check.label}" ({check.id}) to pass first. {check.fix}'
+    return f'Dependency updates need the repository check "{check.label}" ({check.id}) to pass first. {check.fix.text if check.fix else ""}'
 
 
 def swept(kinds: Collection[str], *, principal: Principal) -> None:

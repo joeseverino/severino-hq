@@ -121,7 +121,12 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                 ),
                 fixes=()
                 if copy.manages
-                else (Do("Set manages to 1 on the connection's item, so the controller uploads each archive"),),
+                else (
+                    Do(
+                        "Set manages to 1 on the connection's item, so the controller uploads each archive",
+                        label="Set manages to 1",
+                    ),
+                ),
                 observed_at=copy.read_at,
                 reads=BACKUP_KIND,
                 follows=unit_causes(estate, BACKUP_UNIT),
@@ -139,7 +144,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _late,
         gathered=True,
-        operator_action="Check the backup unit ran, then that the controller's next pass copies its archive.",
+        operator_action=Do(
+            "Check the backup unit ran, then that the controller's next pass copies its archive.",
+            label="Check the backup unit ran",
+        ),
         no_help_reason="HQ cannot run its own machine's backup.",
         bars={Tone.ATTENTION: f"the newest off-site backup is older than {_ALLOWED}"},
         clears=f"a copy newer than {_ALLOWED} arrives",

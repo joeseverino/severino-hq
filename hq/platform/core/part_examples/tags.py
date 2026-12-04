@@ -280,7 +280,11 @@ STEPS_STATES = {
                 Why.TOUCH_ID,
                 notes=("HQ could not tell which example account holds it.", "Then press Refresh."),
             ),
-            "pin": Do("Pin example-app's image by its digest", value="example/app:1.2@sha256:" + "0f" * 32),
+            "pin": Do(
+                "Pin example-app's image by its digest",
+                value="example/app:1.2@sha256:" + "0f" * 32,
+                label="Pin the image by digest",
+            ),
         },
     ),
     # Steps side by side: done and plain.

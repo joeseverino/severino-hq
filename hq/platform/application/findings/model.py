@@ -19,7 +19,7 @@ from ..references import Kind
 from ..tone import Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from ..ui import ended
-from .steps import Advice, Does, Press, Step
+from .steps import Advice, Do, Does, Press, Step
 
 if TYPE_CHECKING:
     from ..asks import Standing
@@ -298,10 +298,11 @@ class FindingRule:
     title: str
     severity: Tone
     detect: Callable[[FindingEstate], tuple[Finding, ...]]
-    # The precise action that resolves a finding of this rule by hand. Required:
-    # a finding either offers an operation through the gated queue or says
-    # exactly what to do. A finding may state a more specific one.
-    operator_action: RequiredText
+    # The precise action that resolves a finding of this rule by hand, the
+    # step a finding with no fix of its own is shown. Required: a finding
+    # either offers an operation through the gated queue or says exactly
+    # what to do. A finding may state a more specific one.
+    operator_action: Do
     # Why HQ cannot resolve a finding of this rule itself: shown whenever one
     # carries no remedy and no exact command. Required, so no finding reaches
     # an operator as bare prose.

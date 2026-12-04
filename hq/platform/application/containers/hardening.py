@@ -8,7 +8,7 @@ not read, gets no change; one that can break the container carries its
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
@@ -94,19 +94,25 @@ class Hardening:
         compose lines that meet it, with what they can break, or why HQ cannot
         write them."""
 
+        if (fix := check.fix) is None:
+            return None
         where = self.compose_file or "its compose file"
         then = f"Then run docker compose up -d {self.service} in its directory."
         if changes := [change for change in self.changes if check.id in change.checks]:
             body = "\n".join(_indent(change.yaml, 4) for change in changes)
             cautions = tuple(change.caution for change in changes if change.caution)
-            return Do(f"Set in {where}", value=f"services:\n  {self.service}:\n{body}", notes=(*cautions, then))
+            return replace(
+                fix, text=f"Set in {where}", value=f"services:\n  {self.service}:\n{body}", notes=(*cautions, then)
+            )
         for removal in self.removals:
             if removal.check == check.id:
                 cautions = (removal.caution,) if removal.caution else ()
-                return Do(f"Remove from {where}", value="\n".join(removal.lines), notes=(*cautions, then))
+                return replace(
+                    fix, text=f"Remove from {where}", value="\n".join(removal.lines), notes=(*cautions, then)
+                )
         for gap in self.unwritten:
             if gap.check == check.id:
-                return Do(check.fix, notes=(gap.reason,))
+                return replace(fix, notes=(gap.reason,))
         return None
 
     def covers(self, check_id: str) -> bool:

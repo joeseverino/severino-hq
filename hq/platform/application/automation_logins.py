@@ -236,8 +236,14 @@ def _evidence(row: LoginRow) -> tuple[tuple[str, str], ...]:
 
 def _fixes(node: Any, row: LoginRow) -> tuple[Do, ...]:
     if not row.key:
-        return (Do(ended(f"Authorize the {row.login} login's key on {node.label}")),)
-    return (Do(ended(f"Add this line to {row.login}'s ~/.ssh/authorized_keys on {node.label}"), value=row.key),)
+        return (Do(ended(f"Authorize the {row.login} login's key on {node.label}"), label="Authorize the login's key"),)
+    return (
+        Do(
+            ended(f"Add this line to {row.login}'s ~/.ssh/authorized_keys on {node.label}"),
+            value=row.key,
+            label="Add the login's key",
+        ),
+    )
 
 
 _refused = OnEachMachine(
@@ -260,7 +266,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _refused,
         gathered=True,
-        operator_action="Authorize the login's key on the machine.",
+        operator_action=Do("Authorize the login's key on the machine.", label="Authorize the login's key"),
         no_help_reason="HQ cannot authorize a key on a machine that refuses its login.",
         bars={Tone.SERIOUS: "a machine refuses the key of a login a playbook runs as"},
     ),

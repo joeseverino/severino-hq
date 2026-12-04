@@ -252,17 +252,32 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     if state.in_way is not None and state.yours:
         # Another run holds it back: its line names that run and links to it.
         waits = Standing(word=state.in_way.waits, url=state.in_way.href)
-        return {"under_way": waits, **_said_once("Ask again once that run ends.", evidence)}
+        return {
+            "under_way": waits,
+            **_said_once(Do("Ask again once that run ends.", label=state.in_way.waits), evidence),
+        }
     if state.offered is None:
         # What holds it back is what to clear, so it is the one step, said once.
-        return _said_once(state.reason or _way_said(state), evidence)
+        return _said_once(Do(state.reason or _way_said(state), label=_clears(state)), evidence)
     return {"evidence": evidence, "fixes": (state.offered.remedy,)}
 
 
-def _said_once(step: str, evidence: tuple[Fact, ...]) -> dict[str, Any]:
+def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
     """``step`` as its one step and its reason, so the row says it once."""
 
-    return {"fixes": (Do(step),), "evidence": evidence, "no_help_reason": step}
+    return {"fixes": (step,), "evidence": evidence, "no_help_reason": step.text}
+
+
+def _clears(state: UpdateState) -> str:
+    """The words on the control of what holds an update's press back."""
+
+    if state.adopt:
+        return "Adopt its playbook"
+    if state.login:
+        return "Authorize its run's login"
+    if state.kind == UpdateKind.UNMATCHED:
+        return "Match its Compose files"
+    return "Clear what holds it back" if state.reason else "Open where it stands"
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:
@@ -355,7 +370,10 @@ def _by_hand(running: list[Container], plan: Plan) -> tuple[Advice, ...]:
     standing = running[0].standing
     if standing.repository is not None:
         return (
-            Do(f"{_names(running)} on {running[0].machine.name} is HQ's own image. Its release pipeline deploys it."),
+            Do(
+                f"{_names(running)} on {running[0].machine.name} is HQ's own image. Its release pipeline deploys it.",
+                label="Deploy it through HQ's release",
+            ),
         )
     wanted = f"{standing.image.name}:{plan.target_tag}" + (f"@{plan.target_digest}" if plan.target_digest else "")
     return _compose_steps(running, lambda _item: wanted)
@@ -389,7 +407,11 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
         )
         if start:
             steps.append(
-                Do(ended(f"On {machine}, set the image of {names} in {_sets_image(files)}"), value=f"image: {wanted}")
+                Do(
+                    ended(f"On {machine}, set the image of {names} in {_sets_image(files)}"),
+                    value=f"image: {wanted}",
+                    label="Set the image",
+                )
             )
             steps.extend(start)
         else:
@@ -397,6 +419,7 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
                 Do(
                     f"On {machine}, set the image of {names} where it is defined, then start it again.",
                     value=f"image: {wanted}",
+                    label="Set the image",
                 )
             )
     return tuple(steps)
@@ -454,7 +477,7 @@ HARDENING_STANDARD = Standard(
     checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
-    operator_action="Make the compose change on the container's page.",
+    operator_action=Do("Make the compose change on the container's page.", label="Make the compose change"),
     no_help_reason=CANNOT_EDIT_COMPOSE,
     bars={
         Tone.SERIOUS: "a container anyone may reach fails a serious hardening check",
@@ -473,7 +496,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(ADVISORY),
         gathered=True,
-        operator_action="Move it to a release that fixes it.",
+        operator_action=Do("Move it to a release that fixes it.", label="Move to a release that fixes it"),
         no_help_reason=BY_HAND,
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container the internet may reach has an advisory no release fixes"},
@@ -484,7 +507,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(UPDATE),
         gathered=True,
-        operator_action="Move it to the newer release.",
+        operator_action=Do("Move it to the newer release.", label="Move to the newer release"),
         no_help_reason=BY_HAND,
         card=CONTAINERS_CARD,
         bars={
@@ -499,7 +522,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(UNPINNED),
         gathered=True,
-        operator_action="Pin it by digest in its compose file, then recreate it.",
+        operator_action=Do("Pin it by digest in its compose file, then recreate it.", label="Pin it by digest"),
         no_help_reason=CANNOT_EDIT_COMPOSE,
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "an image a registry holds is run by its tag, with no digest"},

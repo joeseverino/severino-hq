@@ -67,7 +67,7 @@ EXAMPLES = (
                             ("Record", Code("_acme-challenge.example.com")),
                             ("Record", Code("_acme-challenge.www.example.com")),
                         ),
-                        steps=(Do("Delete each record named here at the DNS provider."),),
+                        steps=(Do("Delete each record named here at the DNS provider.", label="Delete the records"),),
                     ),
                 ),
             ),
@@ -84,7 +84,13 @@ EXAMPLES = (
                     Raised(
                         on("example.com", "CAA records refuse letsencrypt.org"),
                         explanation="The next renewal of example-wildcard will be refused, and the certificate lapses.",
-                        steps=(Do("Add this CAA record to example.com.", value='0 issue "letsencrypt.org"'),),
+                        steps=(
+                            Do(
+                                "Add this CAA record to example.com.",
+                                value='0 issue "letsencrypt.org"',
+                                label="Add the CAA record",
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -114,7 +120,8 @@ EXAMPLES = (
                         steps=(
                             Do(
                                 "In Cloudflare's SSL/TLS settings for example.com, set the encryption mode to "
-                                "Full (strict) and the minimum TLS version to 1.2, as on example.net."
+                                "Full (strict) and the minimum TLS version to 1.2, as on example.net.",
+                                label="Change the SSL/TLS setting",
                             ),
                         ),
                     ),

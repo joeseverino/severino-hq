@@ -27,6 +27,7 @@ from hq.platform.application.url_query import with_query
 from .. import sections
 from ..entity_links import EntityLink, entity_link
 from ..findings.model import Finding, FindingEstate, FindingRule, Notice, opens
+from ..findings.steps import Do
 from ..references import naming_nothing
 from ..tone import Tone
 from ..ui import counted, ended
@@ -92,7 +93,7 @@ class _Backlog:
 
 
 def _backlog(
-    rule: str, title: str, backlog: _Backlog, *, domain: str, operator_action: str, no_help_reason: str, bar: str
+    rule: str, title: str, backlog: _Backlog, *, domain: str, operator_action: Do, no_help_reason: str, bar: str
 ) -> FindingRule:
     """The rule of a section's backlog: one finding when the section holds records to work on, none when it holds none."""
 
@@ -162,7 +163,7 @@ def _links_to_nothing(rule: str, model: type) -> FindingRule:
         "Links to nothing",
         Tone.ATTENTION,
         detect,
-        operator_action="Choose something else for the link, or clear it.",
+        operator_action=Do("Choose something else for the link, or clear it.", label="Choose something else"),
         no_help_reason="Only you know what the record was meant to name.",
         bars={Tone.ATTENTION: "a record links to something HQ no longer has"},
         domain={Expense: "hq.expenses", Asset: "hq.assets", Entry: "hq.calendar"}[model],
@@ -188,7 +189,7 @@ RULES: tuple[FindingRule, ...] = (
             occurrence=_newest_draft,
         ),
         domain="hq.content",
-        operator_action="Finish each draft and publish it, or delete it.",
+        operator_action=Do("Finish each draft and publish it, or delete it.", label="Finish or delete each draft"),
         no_help_reason="Only you decide when a piece is ready.",
         bar="a draft is not published",
     ),
@@ -213,7 +214,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         domain="hq.content",
-        operator_action="Link each published piece to its doc.",
+        operator_action=Do("Link each published piece to its doc.", label="Link each piece to its doc"),
         no_help_reason="Only you know which doc a piece belongs with.",
         bar="a published piece has no doc linked",
     ),
@@ -231,7 +232,7 @@ RULES: tuple[FindingRule, ...] = (
             count=_unread,
         ),
         domain="hq.contacts",
-        operator_action="Read each message, and reply where one asks for it.",
+        operator_action=Do("Read each message, and reply where one asks for it.", label="Read each message"),
         no_help_reason="A reply is yours to write.",
         bar="a message from the contact form is unread",
     ),
@@ -249,7 +250,7 @@ RULES: tuple[FindingRule, ...] = (
             count=lambda: Expense.objects.filter(NO_RECEIPT.keeps).count(),
         ),
         domain="hq.expenses",
-        operator_action="Upload or attach the receipt for each expense.",
+        operator_action=Do("Upload or attach the receipt for each expense.", label="Attach each receipt"),
         no_help_reason="A receipt is a file only you can hand HQ.",
         bar="an expense has no receipt, and a deduction needs its receipt",
     ),
@@ -268,7 +269,9 @@ RULES: tuple[FindingRule, ...] = (
             count=lambda: Receipt.objects.filter(UNLINKED.keeps).count(),
         ),
         domain="hq.receipts",
-        operator_action="Attach each receipt to the expense or asset it proves.",
+        operator_action=Do(
+            "Attach each receipt to the expense or asset it proves.", label="Attach each receipt to its record"
+        ),
         no_help_reason="Only you know what a receipt was for.",
         bar="a receipt is attached to nothing",
     ),
@@ -285,7 +288,7 @@ RULES: tuple[FindingRule, ...] = (
             named=_unpriced,
         ),
         domain="hq.assets",
-        operator_action="Fill in each asset's purchase date and cost.",
+        operator_action=Do("Fill in each asset's purchase date and cost.", label="Fill in each purchase date"),
         no_help_reason="Only you have the receipt that says them.",
         bar="an active asset lacks the purchase date or cost depreciation needs",
     ),

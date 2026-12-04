@@ -4,7 +4,7 @@ Apart from ``standards`` so the checks, which much of HQ imports, load no
 finding vocabulary."""
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -59,7 +59,7 @@ class Standard:
     checks: tuple[Check, ...]
     subjects: Callable[[FindingEstate], Iterable[Measured]]
     raises: Per
-    operator_action: str
+    operator_action: Do
     no_help_reason: str
     bars: dict[str, str]
     primary: Callable[[], ActionLink] | None = None
@@ -153,7 +153,7 @@ def worded(
                 for check, help in zip(checks, helped, strict=True)
                 for step in (
                     tuple(fix for fix in help.fixes if not isinstance(fix, Does))
-                    or ((Do(check.fix, notes=why(check, explanation)),) if check.fix else ())
+                    or ((replace(check.fix, notes=why(check, explanation)),) if check.fix else ())
                 )
             ),
         ),

@@ -14,6 +14,7 @@ from typing import Any
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 
 from .containers.findings import ADVISORY, UPDATE
+from .findings.steps import Do
 from .standards import Check, Examples, Measurement, Reading, measure
 from .ui import counted
 lazy from .containers.running import example
@@ -72,7 +73,7 @@ STANDARD: tuple[Check, ...] = (
         "Source repository known",
         _source_known,
         "Without it, no release or advisory can be matched to what runs.",
-        "Name the repository it is built from in its settings in HQ.",
+        Do("Name the repository it is built from in its settings in HQ.", label="Name its source repository"),
         applies=_pulled,
         unmet="Source repository unknown",
         breaks=({"source": ""},),
@@ -82,7 +83,7 @@ STANDARD: tuple[Check, ...] = (
         "No fixable serious vulnerability",
         _no_urgent,
         "It has a critical or high vulnerability that its newest release fixes.",
-        "Upgrade to its newest release.",
+        Do("Upgrade to its newest release.", label="Upgrade to its newest release"),
         serious=True,
         raised_by=UPDATE,
         unmet="Has a serious vulnerability its newest release fixes",
@@ -110,7 +111,7 @@ STANDARD: tuple[Check, ...] = (
         "No advisory against its version",
         _no_advisory,
         "Its own project says this version is affected.",
-        "Upgrade past the patched version.",
+        Do("Upgrade past the patched version.", label="Upgrade past the patched version"),
         serious=True,
         raised_by=ADVISORY,
         unmet="An advisory names its version",
@@ -121,7 +122,7 @@ STANDARD: tuple[Check, ...] = (
         "Tag still points at the running build",
         _tag_current,
         "The tag was rebuilt or moved since this was pulled, often for a fix.",
-        "Pull it again, or pin the new digest.",
+        Do("Pull it again, or pin the new digest.", label="Pull it again"),
         applies=_pulled,
         unmet="The tag has moved since this build was pulled",
         breaks=({"moved_to": "sha256:bbb"},),

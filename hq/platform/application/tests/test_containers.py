@@ -194,6 +194,7 @@ class StandingTests(TestCase):
                 Do(
                     "On example-box, set the image of kuma in /opt/apps/kuma/compose.override.yaml.",
                     value="image: docker.io/example/kuma:2",
+                    label="Set the image",
                 ),
                 ByHand(
                     "Then start it again",

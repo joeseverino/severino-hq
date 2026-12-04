@@ -74,7 +74,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _on_workers_dev,
         gathered=True,
-        operator_action=CLOSE,
+        operator_action=Do(CLOSE, label="Turn off workers.dev"),
         no_help_reason="HQ reads Workers and holds no credential that changes one.",
         bars={Tone.ATTENTION: "a Worker with a custom domain also answers at its workers.dev address or Preview URLs"},
         clears="the Worker answers only at its custom domains",

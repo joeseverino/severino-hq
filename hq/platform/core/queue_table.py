@@ -76,12 +76,13 @@ def _entries(context: Any, entries: Iterable[Mapping[str, Any]], where: Where) -
             continue
         family = slugify(f"{where.prefix}-{entry['id']}")
         away = triage(family=entry["id"], url=where.aside_url) if where.aside_url else triage(sorts=False)
-        yield _family(context, entry, family, away)
+        yield _family(context, entry, family, away, where)
         yield from _rows(context, entry["items"], where, folded=family)
 
 
-def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any) -> Row:
-    """A family's row: what kind, how many and how bad, what is inside, and the act its items share."""
+def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, where: Where) -> Row:
+    """A family's row: what kind, how many and how bad, what is inside, and the act its items share,
+    else the way to its lead's own."""
 
     status = entry["status"]
     css = "is-mark" if status == "serious" else "is-mark visually-hidden"
@@ -89,9 +90,10 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any) -> R
     mark = Cell.toned(words, "", css=css, tip=words)
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
     name = Cell(entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=(mark, gist))
+    lead = decision(entry["items"][0])
     return Row(
         (name,),
-        actions=tuple(remedies(context, entry["lead"])),
+        actions=_offers(context, entry["lead"], lead, _id(lead, where)),
         put_away=away,
         folds=family,
         heads=True,
@@ -110,7 +112,7 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
         row = _id(item, where)
         yield Row(
             (_said(item, title, where),),
-            actions=tuple(remedies(context, item["actions"])) or _first_step(item, row),
+            actions=_offers(context, item["actions"], item, row),
             put_away=away,
             id=row,
             # A row HQ is acting on is drawn again as that work moves, until it ends.
@@ -119,13 +121,15 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
         )
 
 
-def _first_step(item: Mapping[str, Any], row: str) -> tuple[PageAction, ...]:
-    """A row with nothing to press offers its first step by its own words, as
-    a link to the row, which lands on it open at the step (tables.js); none
-    where no step declares the words its control says."""
+def _offers(context: Any, actions: list[dict[str, Any]], lead: Mapping[str, Any], row: str) -> tuple[PageAction, ...]:
+    """What a queue row offers: its ``actions`` to press, else a link to the
+    ``row`` of ``lead``, which lands on it open (tables.js), in the words of
+    what that row offers first: its own press, else its first step's short words."""
 
-    label = next((step.get("label", "") for step in item["steps"]), "")
-    return (PageAction(label, f"#{row}", primary=True),) if label else ()
+    if pressed := tuple(remedies(context, actions)):
+        return pressed
+    first = next((each["label"] for each in (*lead["actions"], *lead["steps"])), "")
+    return (PageAction(first, f"#{row}", primary=True),) if first else ()
 
 
 def _id(item: Mapping[str, Any], where: Where) -> str:

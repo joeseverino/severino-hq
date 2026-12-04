@@ -17,6 +17,7 @@ from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, inventory_records
 from .findings.model import Finding, FindingEstate, FindingRule
+from .findings.steps import Do
 from .labels import lower_first
 from .moments import expiry_words, moment
 from .thresholds import Threshold
@@ -261,7 +262,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         expiring,
         gathered=True,
-        operator_action="Renew it where it is held, or fix its renewal there.",
+        operator_action=Do("Renew it where it is held, or fix its renewal there.", label="Renew the certificate"),
         no_help_reason="HQ cannot renew this certificate.",
         bars={
             Tone.SERIOUS: f"a certificate in use expires within {SERIOUS_DAYS}",

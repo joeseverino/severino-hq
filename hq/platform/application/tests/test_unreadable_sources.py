@@ -24,7 +24,7 @@ GOOD_ITEM = Finding(
     severity="serious",
     claim="Good source item",
     explanation="Look into it.",
-    steps=(Do("Look into it."),),
+    steps=(Do("Look into it.", label="Look into it"),),
 )
 
 
@@ -134,7 +134,7 @@ class UnreadableSiblingTests(SimpleTestCase):
             severity="attention",
             claim="Lapses in ten days",
             explanation="Example.",
-            steps=(Do("Look into it."),),
+            steps=(Do("Look into it.", label="Look into it"),),
         )
         sooner = replace(later, severity="serious", claim="Lapsed")
         other = Finding(
@@ -143,7 +143,7 @@ class UnreadableSiblingTests(SimpleTestCase):
             severity="attention",
             claim="Something else",
             explanation="Example.",
-            steps=(Do("Look into it."),),
+            steps=(Do("Look into it.", label="Look into it"),),
         )
         self.installed(PluginIntegration(), PluginIntegration(attention=lambda: (later, other, sooner)))
 

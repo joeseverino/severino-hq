@@ -258,13 +258,15 @@ def _device_check(found: Connection) -> HopCheck:
         return HopCheck(
             Standing.UNMET,
             f"{found.address} forwarded this request and is not a trusted proxy.",
-            "If it is your proxy, add it to HQ's trusted proxies.",
+            Do("If it is your proxy, add it to HQ's trusted proxies.", label="Add it to the trusted proxies"),
         )
     if channel == "opaque":
         return HopCheck(
             Standing.UNMET,
             "Every hop is a trusted proxy, so HQ has no address for you.",
-            "Have the proxy pass the client's address in X-Forwarded-For.",
+            Do(
+                "Have the proxy pass the client's address in X-Forwarded-For.", label="Have the proxy pass your address"
+            ),
         )
     if channel == "tailnet":
         return _tailnet_device_check(found)
@@ -281,7 +283,10 @@ def _device_check(found: Connection) -> HopCheck:
     return HopCheck(
         Standing.UNMET,
         f"{found.address} is in none of the ranges HQ accepts.",
-        "Turn on the trusted-network check in HQ's settings so HQ refuses other networks.",
+        Do(
+            "Turn on the trusted-network check in HQ's settings so HQ refuses other networks.",
+            label="Turn on the trusted-network check",
+        ),
     )
 
 
@@ -305,7 +310,7 @@ def _tailnet_device_check(found: Connection) -> HopCheck:
     return HopCheck(
         Standing.UNMET,
         f"No tailnet device holds {ended(found.address)}",
-        "Refresh the tailnet. A device shared in from another tailnet never appears.",
+        Do("Refresh the tailnet. A device shared in from another tailnet never appears.", label="Refresh the tailnet"),
     )
 
 
@@ -340,7 +345,10 @@ def _network(hop: Hop, context: _Context):
         ended(
             f"The name points to {hop.detail} on the {here}, but this request came from {found.address} on the {came}"
         ),
-        ended(f"Check which DNS server the device uses for {context.host}, and that the device is on the {here}"),
+        Do(
+            ended(f"Check which DNS server the device uses for {context.host}, and that the device is on the {here}"),
+            label="Check the device's DNS server",
+        ),
     )
 
 
@@ -362,7 +370,10 @@ def _machine(hop: Hop, context: _Context):
         return evidence, HopCheck(
             Standing.UNMET,
             ended(f"HQ's records put it behind {hop.name}, but HQ answered this request on {own}"),
-            "Correct the proxy host's forward address, or the machine HQ is recorded on.",
+            Do(
+                "Correct the proxy host's forward address, or the machine HQ is recorded on.",
+                label="Correct the forward address",
+            ),
         )
     if own:
         return evidence, HopCheck(
@@ -386,13 +397,16 @@ def _ingress(hop: Hop, context: _Context):
         return evidence, HopCheck(
             Standing.UNMET,
             ended(f"{proxy} is in front of {context.host}, but this request reached HQ straight from {peer}"),
-            "Bind HQ to an address only the proxy can reach.",
+            Do("Bind HQ to an address only the proxy can reach.", label="Bind HQ to a private address"),
         )
     if not forwarding.trusted:
         return evidence, HopCheck(
             Standing.UNMET,
             f"{peer} forwarded this request but is not on HQ's list of trusted proxies.",
-            f"If {peer} is {proxy}, add it to the trusted proxies in HQ's settings.",
+            Do(
+                f"If {peer} is {proxy}, add it to the trusted proxies in HQ's settings.",
+                label="Add it to the trusted proxies",
+            ),
         )
     return evidence, _forwarder_check(hop, context, peer, proxy)
 
@@ -411,7 +425,7 @@ def _forwarder_check(hop: Hop, context: _Context, peer: str, proxy: str) -> HopC
         return HopCheck(
             Standing.UNMET,
             f"{proxy}'s own headers differ from the address HQ used.",
-            "Check the proxy host's forwarding settings.",
+            Do("Check the proxy host's forwarding settings.", label="Check the forwarding settings"),
         )
     return HopCheck(
         Standing.MET,
@@ -447,7 +461,10 @@ def _edge(_hop: Hop, context: _Context):
         return evidence, HopCheck(
             Standing.UNMET,
             f"Access protects {context.host}, and this request has no Access header.",
-            "Check that the name is proxied through the edge and that HQ cannot be reached around it.",
+            Do(
+                "Check that the name is proxied through the edge and that HQ cannot be reached around it.",
+                label="Check the name is proxied",
+            ),
         )
     return evidence, HopCheck(
         Standing.UNAVAILABLE,
@@ -595,7 +612,7 @@ class RequestPath:
                     severity=Tone.ATTENTION,
                     claim=hop.label,
                     explanation=hop.check.detail,
-                    fixes=(Do(hop.check.step),) if hop.check.step else (),
+                    fixes=(hop.check.step,) if hop.check.step else (),
                 )
                 for hop in self.findings
             ),
@@ -646,7 +663,12 @@ def serialize_request_path(found: RequestPath) -> dict[str, Any]:
         "hostname": found.path.hostname,
         "proof": found.proof,
         "findings": [
-            {"step": hop.step, "label": hop.label, "detail": hop.check.detail, "fix": hop.check.step}
+            {
+                "step": hop.step,
+                "label": hop.label,
+                "detail": hop.check.detail,
+                "fix": hop.check.step.text if hop.check.step else "",
+            }
             for hop in found.findings
         ],
         "unread": list(found.path.gaps),

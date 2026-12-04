@@ -11,6 +11,7 @@ from ..findings.model import (
     open_the_path,
     reconcile_remedy,
 )
+from ..findings.steps import Do
 from ..moments import when
 from ..tone import Tone
 from ..ui import agreed, ended
@@ -123,7 +124,7 @@ RULES: tuple[FindingRule, ...] = (
         "Connection not answering",
         Tone.ATTENTION,
         _connection_not_answering,
-        operator_action="Open the connection and fix what its error says.",
+        operator_action=Do("Open the connection and fix what its error says.", label="Fix the connection's error"),
         no_help_reason="HQ cannot change 1Password or your network.",
         bars={Tone.ATTENTION: "a connection fails its check"},
     ),
@@ -132,7 +133,7 @@ RULES: tuple[FindingRule, ...] = (
         "Certificate not checked",
         Tone.SERIOUS,
         _unreachable_consumer,
-        operator_action="Make it reachable from the controller's machine.",
+        operator_action=Do("Make it reachable from the controller's machine.", label="Make it reachable"),
         no_help_reason="HQ cannot reach it any other way.",
         # Says the same thing with the name of the consumer in it. The generic
         # rule would otherwise put this in front of an operator twice.

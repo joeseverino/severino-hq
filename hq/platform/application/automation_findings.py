@@ -31,6 +31,7 @@ _ENTRY = (
     Do(
         "Add this, naming the repository your playbooks are in and, for a private one, the grant that reads it",
         value='"automation": {"repository": "OWNER/REPOSITORY", "grant": "GRANT"}',
+        label="Add the automation entry",
     ),
 )
 _START = ByHand("Start the worker, which names anything still missing", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL)
@@ -102,7 +103,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _absent,
         gathered=True,
-        operator_action=f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
+        operator_action=Do(
+            f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
+            label="Add an automation entry",
+        ),
         no_help_reason="HQ cannot change its own machine's setup.",
         bars={
             Tone.SERIOUS: "playbooks stopped reporting, or one profile's worker did",

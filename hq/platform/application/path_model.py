@@ -16,6 +16,7 @@ from hq.platform.core.network import IGNORED, JUDGED
 
 from .describe import Describe
 from .entity_links import EntityLink, entity_link, kind_label
+from .findings.steps import Do
 from .json_schemas import ObservedMoment
 from .labels import dotted, lower_first
 from .standards import Standing
@@ -43,7 +44,7 @@ _CHECK_LABELS = {
 class HopCheck:
     state: Standing
     detail: Annotated[str, Describe("What the request showed beside what was read.")]
-    step: Annotated[str, Describe("What you do to settle a disagreement; empty for none.")] = ""
+    step: Annotated[Do | None, Describe("What you do to settle a disagreement; null for none.")] = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

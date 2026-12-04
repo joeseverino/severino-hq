@@ -25,6 +25,7 @@ from .conditions import DEGRADED, holding
 from .derivations import reached
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
+from .findings.steps import Do
 from .labels import dotted, lower_first
 from .tone import Phrase, Tone
 from .ui import ended
@@ -314,7 +315,7 @@ class Lines:
 
 
 # What a person does about work HQ or a provider carries on its own.
-UNLESS_STALLED = "Nothing, unless it stalls: then open its run and read why."
+UNLESS_STALLED = Do("Nothing, unless it stalls: then open its run and read why.", label="Open its run")
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,7 +329,7 @@ class Finds:
 
     rule: str
     title: str
-    operator_action: str
+    operator_action: Do
     no_help_reason: str
     clears: str
     under_way: str

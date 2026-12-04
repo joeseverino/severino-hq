@@ -170,7 +170,7 @@ class DashboardQueueTests(SignedInTestCase):
                     severity="serious",
                     claim=f"Example finding {n}",
                     explanation="Inspect it.",
-                    steps=(Do("Look into it."),),
+                    steps=(Do("Look into it.", label="Look into it"),),
                 )
                 for n in range(findings)
             )

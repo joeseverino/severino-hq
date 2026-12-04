@@ -18,7 +18,6 @@ from ..references import Reference
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Fact, Finding, FindingRule, matter_key
-from .steps import Do
 lazy from .rules import rule_for
 
 # How each consequence is said beneath its cause, and its reason beside it.
@@ -186,7 +185,7 @@ def _one(members: list[Finding]) -> Finding:
         count=len(members),
         # Each thing's own step where they differ, its rule's for them all.
         steps=same,
-        fixes=() if same or rule is None else (Do(rule.operator_action),),
+        fixes=() if same or rule is None else (rule.operator_action,),
         no_help_reason=first.no_help_reason,
         since=min(since) if since else None,
         observed_at=min(seen) if seen else None,

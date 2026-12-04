@@ -66,7 +66,13 @@ EXAMPLES = (
                             ("Blocks", TITLE),
                             ("Said", REFUSED["said"]),
                         ),
-                        steps=(Do(f"Add this line to hq-runner's ~/.ssh/authorized_keys on {BOX}.", value=KEY),),
+                        steps=(
+                            Do(
+                                f"Add this line to hq-runner's ~/.ssh/authorized_keys on {BOX}.",
+                                value=KEY,
+                                label="Add the login's key",
+                            ),
+                        ),
                     ),
                 ),
             ),

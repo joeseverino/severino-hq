@@ -50,7 +50,8 @@ FINGERPRINT_COMMAND = "openssl rsa -in PATH_TO_PEM_FILE -pubout -outform DER | o
 
 STEPS = (
     Do(
-        "Open the App's settings on GitHub and count the keys under Private keys. Each one listed can sign for the App."
+        "Open the App's settings on GitHub and count the keys under Private keys. Each one listed can sign for the App.",
+        label="Count the App's keys",
     ),
     ByHand(
         "Take the fingerprint of the key HQ holds, and compare it with the ones GitHub lists.",
@@ -65,6 +66,7 @@ STEPS = (
         "Delete every key that is not HQ's. Then rotate HQ's: generate a new key, store it with "
         "mise run wire-github-app, and delete the old one.",
         notes=("A token issued under the old key lasts up to an hour after the key is deleted.",),
+        label="Delete the other keys",
     ),
 )
 
@@ -177,8 +179,21 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
         evidence=tuple(facts),
         primary=opens("Open the App's settings", settings) if settings else None,
         fixes=(
-            *((Do(f"Tick {events} under Subscribe to events, then save."),) if missing else ()),
-            *((Do("Read the failed delivery's answer under Advanced, in Recent Deliveries."),) if failing else ()),
+            *(
+                (Do(f"Tick {events} under Subscribe to events, then save.", label="Tick the missing events"),)
+                if missing
+                else ()
+            ),
+            *(
+                (
+                    Do(
+                        "Read the failed delivery's answer under Advanced, in Recent Deliveries.",
+                        label="Read the failed delivery",
+                    ),
+                )
+                if failing
+                else ()
+            ),
         ),
     )
 
@@ -259,7 +274,7 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
                     explanation="GitHub refuses each read and token for it.",
                     evidence=(("Repository", name), ("Named by", by)),
                     primary=primary,
-                    fixes=(Do(ended(f"Choose {name} {where}")),),
+                    fixes=(Do(ended(f"Choose {name} {where}"), label="Choose the repository"),),
                 )
             )
     return tuple(found)
@@ -272,7 +287,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         others_spent,
         gathered=True,
-        operator_action="Delete every App key on GitHub that is not HQ's, then rotate HQ's.",
+        operator_action=Do(
+            "Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete the other App keys"
+        ),
         no_help_reason="GitHub lists the App's keys only on its settings page.",
         bars={Tone.ATTENTION: "something besides HQ spends the App's requests in an hour"},
     ),
@@ -282,7 +299,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         webhook,
         gathered=True,
-        operator_action="Fix what the failed delivery's answer names, and tick each event HQ takes, in the App's settings.",
+        operator_action=Do(
+            "Fix what the failed delivery's answer names, and tick each event HQ takes, in the App's settings.",
+            label="Fix the failed delivery",
+        ),
         no_help_reason="HQ reads the App's settings and never changes them.",
         bars={Tone.ATTENTION: "the App's newest webhook deliveries failed, or it is not sent an event HQ takes"},
         clears="a delivery succeeds and the App is subscribed to every event HQ takes",
@@ -293,7 +313,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         unreached,
         gathered=True,
-        operator_action="Choose the repository in the App's installation settings, or install the App on its account.",
+        operator_action=Do(
+            "Choose the repository in the App's installation settings, or install the App on its account.",
+            label="Choose the repository",
+        ),
         no_help_reason="Only the account's owner chooses what an installation covers, on GitHub.",
         bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
         clears="an installation of the App covers every repository HQ acts on",

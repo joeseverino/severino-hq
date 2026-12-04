@@ -104,7 +104,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
           {% if hop.link and hop.link.url %}{% entity hop.link %}{% endif %}
         {% body %}
           {% if hop.check.label or hop.check.detail or hop.source %}{% muted element="p" %}{% if hop.check %}{{ hop.check.label }}. {{ hop.check.detail }}{% endif %}{% if hop.source %} Read from {% with mark=hop.source.observed_at|then:",|." %}{{ hop.source.phrase|breakable:mark }}{% endwith %}{% if hop.source.observed_at %} {{ hop.source.observed_at|when }}.{% endif %}{% endif %}{% endmuted %}{% endif %}
-          {% if hop.check.step %}{% notice tone="warning" %}{{ hop.check.step }}{% endnotice %}{% endif %}
+          {% if hop.check.step %}{% notice tone="warning" %}{{ hop.check.step.text }}{% endnotice %}{% endif %}
           {% if hop.facts %}{% list kind="dots" muted=True %}{% for text, url in hop.facts %}<li>{% if url %}{% entity url|outside label=text %}{% else %}{{ text }}{% endif %}</li>{% endfor %}{% endlist %}{% endif %}
           {% if hop.certificate %}{% muted element="p" %}{{ hop.certificate.statement }}{% endmuted %}{% endif %}
           {% if hop.unread %}{% muted element="p" %}{{ hop.unread|capfirst }}{% endmuted %}{% endif %}

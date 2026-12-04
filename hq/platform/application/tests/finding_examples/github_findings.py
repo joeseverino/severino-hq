@@ -131,7 +131,12 @@ EXAMPLES = (
                             ("Event", "push"),
                             ("Delivered", "10\xa0minutes ago"),
                         ),
-                        steps=(Do("Read the failed delivery's answer under Advanced, in Recent Deliveries."),),
+                        steps=(
+                            Do(
+                                "Read the failed delivery's answer under Advanced, in Recent Deliveries.",
+                                label="Read the failed delivery",
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -152,7 +157,12 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("GitHub App", "The GitHub App does not send deployment_review"),
-                        steps=(Do("Tick deployment_review under Subscribe to events, then save."),),
+                        steps=(
+                            Do(
+                                "Tick deployment_review under Subscribe to events, then save.",
+                                label="Tick the missing events",
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -173,7 +183,9 @@ EXAMPLES = (
                     Raised(
                         on("GitHub App", "Cannot reach example/hq"),
                         evidence=(("Repository", "example/hq"), ("Named by", "HQ deploys")),
-                        steps=(Do("Choose example/hq under Repository access, then save."),),
+                        steps=(
+                            Do("Choose example/hq under Repository access, then save.", label="Choose the repository"),
+                        ),
                         primary=("Open the installation's settings", INSTALLATION_URL),
                     ),
                 ),
@@ -184,7 +196,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("GitHub App", "Cannot reach other/hq"),
-                        steps=(Do("Choose other/hq when installing the App on other."),),
+                        steps=(Do("Choose other/hq when installing the App on other.", label="Choose the repository"),),
                         primary=("Install the App", "https://github.com/apps/example-hq/installations/new"),
                     ),
                 ),

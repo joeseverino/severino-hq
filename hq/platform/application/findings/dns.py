@@ -21,6 +21,7 @@ from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted
 from .model import Finding, FindingEstate, FindingRule
+from .steps import Do
 
 
 def _values(node: TopologyNode, key: str) -> tuple[str, ...]:
@@ -120,7 +121,7 @@ RULES: tuple[FindingRule, ...] = (
         title="DNS protection is off",
         severity=Tone.ATTENTION,
         detect=protection_off,
-        operator_action="Turn protection back on in AdGuard.",
+        operator_action=Do("Turn protection back on in AdGuard.", label="Turn protection back on"),
         no_help_reason=_CANNOT_SWITCH_ON,
         bars={Tone.ATTENTION: "AdGuard's protection is switched off"},
     ),
@@ -129,7 +130,7 @@ RULES: tuple[FindingRule, ...] = (
         title="DNS filtering is off",
         severity=Tone.ATTENTION,
         detect=filtering_off,
-        operator_action="Turn filtering on under Filters, DNS blocklists in AdGuard.",
+        operator_action=Do("Turn filtering on under Filters, DNS blocklists in AdGuard.", label="Turn filtering on"),
         no_help_reason=_CANNOT_SWITCH_ON,
         bars={Tone.ATTENTION: "AdGuard's filtering is switched off"},
     ),
@@ -138,7 +139,10 @@ RULES: tuple[FindingRule, ...] = (
         title="DNS lookups sent unencrypted",
         severity=Tone.NEUTRAL,
         detect=plain_upstream,
-        operator_action="Switch each to its DNS-over-TLS or DNS-over-HTTPS address in AdGuard.",
+        operator_action=Do(
+            "Switch each to its DNS-over-TLS or DNS-over-HTTPS address in AdGuard.",
+            label="Switch to encrypted upstreams",
+        ),
         no_help_reason="HQ cannot change AdGuard's upstream servers.",
         bars={Tone.NEUTRAL: "an upstream server takes lookups unencrypted"},
     ),
@@ -147,7 +151,10 @@ RULES: tuple[FindingRule, ...] = (
         title="Unused name",
         severity=Tone.NEUTRAL,
         detect=unused_names,
-        operator_action="Remove the service, or check its devices use AdGuard for DNS.",
+        operator_action=Do(
+            "Remove the service, or check its devices use AdGuard for DNS.",
+            label="Remove the service, or check its DNS",
+        ),
         no_help_reason="HQ cannot tell whether anything still needs it.",
         bars={Tone.NEUTRAL: "nothing has looked up a name AdGuard answers"},
     ),

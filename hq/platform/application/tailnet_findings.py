@@ -1,6 +1,6 @@
 """Findings about the tailnet's policy and settings."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
 from hq.domains.control_plane.providers import PROVIDERS
@@ -54,7 +54,8 @@ class _GrantedToNobody:
     counted_as: tuple[str, str]
     many: str
     because: tuple[str, str]
-    step: str
+    # Its step, ``{names}`` in its text the names.
+    step: Do
 
     def __post_init__(self) -> None:
         counted_forms(*self.counted_as)
@@ -76,7 +77,7 @@ class _GrantedToNobody:
         return {
             "claim": self.one.format(names=joined) if one else f"{counted(len(names), *self.counted_as)} {self.many}",
             "explanation": self.because[0 if one else 1].format(names=joined),
-            "fixes": (*remedies, Do(self.step.format(names=joined))),
+            "fixes": (*remedies, replace(self.step, text=self.step.text.format(names=joined))),
         }
 
 
@@ -89,7 +90,10 @@ _EMPTY_GROUP_GRANTED = _GrantedToNobody(
     counted_as=("group has", "groups have"),
     many="no members but are still granted access",
     because=(_EMPTY_GROUP, _EMPTY_GROUP),
-    step="Remove {names} from the policy's groups and from every rule that names them, or add their members.",
+    step=Do(
+        "Remove {names} from the policy's groups and from every rule that names them, or add their members.",
+        label="Remove the group, or add members",
+    ),
 )
 _TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
     rule="tag-granted-to-nobody",
@@ -99,7 +103,10 @@ _TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
     counted_as=("tag is", "tags are"),
     many="granted access but no device has them",
     because=("Any device tagged later gets this access.", "Any device tagged later gets that access."),
-    step="Remove {names} from the rules that name them, or tag the devices they were meant for.",
+    step=Do(
+        "Remove {names} from the rules that name them, or tag the devices they were meant for.",
+        label="Remove the tag, or tag its devices",
+    ),
 )
 
 
@@ -210,7 +217,9 @@ RULES: tuple[FindingRule, ...] = (
         "Tag no device has",
         Tone.NEUTRAL,
         _tag_granted_to_nobody,
-        operator_action="Remove the tag from its rules, or tag its devices.",
+        operator_action=Do(
+            "Remove the tag from its rules, or tag its devices.", label="Remove the tag, or tag its devices"
+        ),
         no_help_reason="HQ cannot tell whether the rule or the devices are wrong.",
         bars={Tone.NEUTRAL: "the policy grants a tag that no device carries"},
     ),
@@ -219,7 +228,10 @@ RULES: tuple[FindingRule, ...] = (
         "Tailnet DNS is not a tailnet address",
         Tone.ATTENTION,
         _tailnet_dns_off_tailnet,
-        operator_action="In Tailscale's DNS settings, set the nameserver to the DNS server's tailnet address.",
+        operator_action=Do(
+            "In Tailscale's DNS settings, set the nameserver to the DNS server's tailnet address.",
+            label="Set the tailnet's nameserver",
+        ),
         no_help_reason="HQ cannot change the tailnet's DNS settings.",
         bars={Tone.ATTENTION: "the tailnet's nameserver is not a tailnet address"},
     ),
@@ -228,7 +240,9 @@ RULES: tuple[FindingRule, ...] = (
         "New devices join without approval",
         Tone.ATTENTION,
         _devices_join_without_approval,
-        operator_action="In Tailscale's device management settings, turn on Device approval.",
+        operator_action=Do(
+            "In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval"
+        ),
         no_help_reason="HQ cannot change this setting.",
         bars={Tone.ATTENTION: "a new device can join the tailnet without anyone approving it"},
     ),
@@ -237,7 +251,9 @@ RULES: tuple[FindingRule, ...] = (
         "Empty group still granted access",
         Tone.NEUTRAL,
         _empty_group_granted,
-        operator_action="Remove the group from the policy, or add its members.",
+        operator_action=Do(
+            "Remove the group from the policy, or add its members.", label="Remove the group, or add members"
+        ),
         no_help_reason="HQ edits only a policy it manages.",
         bars={Tone.NEUTRAL: "the policy grants access to a group with no members"},
     ),
@@ -247,7 +263,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _grant_reaches_only_loopback,
         gathered=True,
-        operator_action="Remove the port from the grant, and deny it in its policy test.",
+        operator_action=Do(
+            "Remove the port from the grant, and deny it in its policy test.", label="Remove the port from the grant"
+        ),
         no_help_reason="HQ edits only a policy it manages.",
         bars={Tone.NEUTRAL: "a grant opens a port that only answers on the machine itself"},
     ),
@@ -256,7 +274,10 @@ RULES: tuple[FindingRule, ...] = (
         "Trusted networks wider than the tailnet",
         Tone.NEUTRAL,
         trusted_networks.wider_than_tailnet,
-        operator_action="Narrow HQ's trusted networks to the tailnet's addresses and routes, then restart HQ.",
+        operator_action=Do(
+            "Narrow HQ's trusted networks to the tailnet's addresses and routes, then restart HQ.",
+            label="Narrow HQ's trusted networks",
+        ),
         no_help_reason="HQ cannot change its own deploy settings.",
         bars={Tone.NEUTRAL: "HQ trusts addresses beyond the tailnet's"},
     ),

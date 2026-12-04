@@ -65,7 +65,12 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Auto-renew", "Off"),
                     ("Registrar", registrar or UNREPORTED.head),
                 ),
-                fixes=(Do(ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}")),),
+                fixes=(
+                    Do(
+                        ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}"),
+                        label="Renew the domain",
+                    ),
+                ),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -78,7 +83,7 @@ RULES: tuple[FindingRule, ...] = (
         "Domain registration expiring",
         Tone.SERIOUS,
         _registration_lapsing,
-        operator_action="Renew the domain or turn on auto-renew at its registrar.",
+        operator_action=Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew the domain"),
         no_help_reason="HQ cannot renew a domain.",
         bars={
             Tone.SERIOUS: f"a domain that will not renew lapses within {SERIOUS_DAYS}",

@@ -66,6 +66,7 @@ def wider_than_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
                         "Set this where HQ is deployed, then restart HQ",
                         value=f"SEVERINO_TRUSTED_NETWORKS={narrowed(wide, addresses, routes)}",
                         notes=("A device that joins later is refused until it is added.",),
+                        label="Narrow the trusted networks",
                     ),
                 ),
             )

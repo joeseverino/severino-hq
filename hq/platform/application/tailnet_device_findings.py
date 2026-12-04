@@ -163,6 +163,7 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                         else ended(f"Sign in to Tailscale again on {name}")
                     ),
                     notes=_console(row),
+                    label="Sign in to Tailscale again",
                 ),
             ),
         )
@@ -190,7 +191,7 @@ def _sign_key(name: str) -> tuple[ByHand, ...]:
 
 
 NOT_SIGNED = "Other machines ignore it until its key is signed."
-SIGN_IT = "On a machine that can sign, run tailscale lock sign with the machine's key."
+SIGN_IT = Do("On a machine that can sign, run tailscale lock sign with the machine's key.", label="Sign its key")
 ONLY_SIGNERS = "Only a machine holding a tailnet lock key can sign."
 
 
@@ -223,7 +224,13 @@ def _unauthorized(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.SERIOUS,
                 claim="Waiting for tailnet approval",
                 explanation="It cannot reach anything yet.",
-                fixes=(Do("Approve it in the Tailscale admin console, under Machines.", notes=_console(row)),),
+                fixes=(
+                    Do(
+                        "Approve it in the Tailscale admin console, under Machines.",
+                        notes=_console(row),
+                        label="Approve it in Tailscale",
+                    ),
+                ),
             )
             if row.unauthorized
             else None
@@ -332,7 +339,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _key_expiring,
         gathered=True,
-        operator_action="Sign in to Tailscale again on the machine, or turn off its key expiry in the admin console.",
+        operator_action=Do(
+            "Sign in to Tailscale again on the machine, or turn off its key expiry in the admin console.",
+            label="Sign in to Tailscale again",
+        ),
         no_help_reason="HQ cannot sign a machine in to the tailnet.",
         card=TAILNET_CARD,
         bars={
@@ -358,7 +368,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _unauthorized,
         gathered=True,
-        operator_action="Approve it in the Tailscale admin console, under Machines.",
+        operator_action=Do(
+            "Approve it in the Tailscale admin console, under Machines.", label="Approve it in Tailscale"
+        ),
         no_help_reason="HQ cannot approve a device on the tailnet.",
         card=TAILNET_CARD,
         bars={Tone.SERIOUS: "a device waits for approval to join the tailnet"},
@@ -380,7 +392,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _server_signs,
         gathered=True,
-        operator_action="On another signing device, run tailscale lock remove with the server's key.",
+        operator_action=Do(
+            "On another signing device, run tailscale lock remove with the server's key.",
+            label="Remove the server's signing key",
+        ),
         no_help_reason="Only a signing device changes the keys tailnet lock trusts.",
         card=TAILNET_CARD,
         bars={Tone.SERIOUS: "tailnet lock trusts a server's key to sign"},
@@ -391,7 +406,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _client_update,
         gathered=True,
-        operator_action="Run tailscale update on the machine, as an administrator.",
+        operator_action=Do("Run tailscale update on the machine, as an administrator.", label="Run tailscale update"),
         no_help_reason="HQ cannot run commands on the machine.",
         card=TAILNET_CARD,
         bars={Tone.ATTENTION: "a newer Tailscale client is out for a device"},
@@ -402,7 +417,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _routes_unapproved,
         gathered=True,
-        operator_action="Approve the routes you want on the machine's page, and stop offering the rest.",
+        operator_action=Do(
+            "Approve the routes you want on the machine's page, and stop offering the rest.",
+            label="Approve the routes you want",
+        ),
         no_help_reason="Only you know which routes to approve.",
         card=TAILNET_CARD,
         bars={Tone.ATTENTION: "a machine offers routes nobody has approved"},

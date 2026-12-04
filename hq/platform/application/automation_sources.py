@@ -47,6 +47,7 @@ from .command_fields import Checked, Reason, RequiredText
 from .contracts import Closed
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
+from .findings.steps import Do
 from .host_recap import RECAP, RECAP_KIND
 from .labels import dotted
 from .security import Capability, Principal, internal_principal
@@ -733,7 +734,7 @@ def preview_heads(*, principal: Principal) -> None:
 WAITS = Finds(
     "head-change-waits",
     "Merged changes waiting to apply",
-    operator_action="Read on its preview's page what would change, and apply it there.",
+    operator_action=Do("Read on its preview's page what would change, and apply it there.", label="Open its preview"),
     no_help_reason="HQ applies a change to the machines only once you approve it.",
     clears="its apply runs, or a newer head previews with nothing to change",
     under_way="a merge to its branch changes the machines a playbook runs on once applied",

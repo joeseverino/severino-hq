@@ -515,7 +515,7 @@ class AttentionContractTests(TestCase):
                         severity="attention",
                         claim="A watch",
                         explanation="Example.",
-                        steps=(Do("Look into it."),),
+                        steps=(Do("Look into it.", label="Look into it"),),
                     )
                 ],
                 "example.b": [
@@ -525,7 +525,7 @@ class AttentionContractTests(TestCase):
                         severity="serious",
                         claim="B urgent",
                         explanation="Example.",
-                        steps=(Do("Look into it."),),
+                        steps=(Do("Look into it.", label="Look into it"),),
                     )
                 ],
             },
@@ -551,7 +551,7 @@ class AttentionContractTests(TestCase):
                         severity="serious",
                         claim="Broken",
                         explanation="Example.",
-                        steps=(Do("Look into it."),),
+                        steps=(Do("Look into it.", label="Look into it"),),
                     ),
                 ]
             },
@@ -571,7 +571,7 @@ class AttentionContractTests(TestCase):
                         severity="serious",
                         claim="T",
                         explanation="Example.",
-                        steps=(Do("Look into it."),),
+                        steps=(Do("Look into it.", label="Look into it"),),
                     )
                 ]
             },
@@ -638,7 +638,7 @@ class ComposedPluginTestKitTests(TestCase):
             severity="serious",
             claim="Something is wrong",
             explanation="Body.",
-            steps=(Do("Look into it."),),
+            steps=(Do("Look into it.", label="Look into it"),),
         )
         self.case(siblings=(sibling(attention=(item,)),))
 
@@ -666,7 +666,7 @@ class ComposedPluginTestKitTests(TestCase):
             severity="serious",
             claim="Still wrong",
             explanation="Body.",
-            steps=(Do("Look into it."),),
+            steps=(Do("Look into it.", label="Look into it"),),
         )
         self.case(
             siblings=(
@@ -716,7 +716,7 @@ class AttentionOrderTests(SimpleTestCase):
             explanation="Example.",
             since=since,
             notice=notice,
-            steps=tuple(Press(action) for action in actions) or (Do("Fix it."),),
+            steps=tuple(Press(action) for action in actions) or (Do("Fix it.", label="Fix it"),),
         )
         return {"finding": finding, "source": source, "source_id": "example"}
 

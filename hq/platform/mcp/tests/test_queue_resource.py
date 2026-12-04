@@ -26,7 +26,7 @@ RAISED = tuple(
         severity="serious",
         claim=f"Example {n} needs you",
         explanation="Body.",
-        steps=(Do("Look into it."),),
+        steps=(Do("Look into it.", label="Look into it"),),
     )
     for n in range(max(LIST_PAGE, ACTION_ITEMS_PAGE) + 2)
 )

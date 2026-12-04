@@ -17,7 +17,7 @@ from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted
 from .model import FindingRule, cannot_run_commands
-from .steps import ByHand, Why
+from .steps import ByHand, Do, Why
 
 SOURCES = "/etc/apt/sources.list.d"
 
@@ -102,7 +102,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _sources_disabled,
         gathered=True,
-        operator_action="Convert the source to the release's format and enable it again, or delete it.",
+        operator_action=Do(
+            "Convert the source to the release's format and enable it again, or delete it.",
+            label="Convert the source, or delete it",
+        ),
         no_help_reason=cannot_run_commands(),
         bars={Tone.ATTENTION: "a package source is disabled, so its packages no longer update"},
     ),
@@ -112,7 +115,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _security_waiting,
         gathered=True,
-        operator_action="Install the waiting upgrades.",
+        operator_action=Do("Install the waiting upgrades.", label="Install the waiting upgrades"),
         no_help_reason=cannot_run_commands(),
         bars={Tone.ATTENTION: "security upgrades still wait a reading after one first stated them"},
     ),

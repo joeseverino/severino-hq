@@ -26,6 +26,7 @@ from hq.platform.application.labels import dotted
 from hq.platform.core.network import split_host_port
 
 from ..absence import NotRead
+from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
 from ..posture import SCOPE, STANDARD, Inputs, advanced
 from ..reach import TAILNET
@@ -240,7 +241,7 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "Keys are kept in a vault",
         _custody,
         "a compromised web process leaking keys",
-        "Name the store that keeps each connection's secret on its item.",
+        Do("Name the store that keeps each connection's secret on its item.", label="Name the store that keeps it"),
         unmet="A key is kept outside a vault",
         # Each connection says where its secret is kept, or that it needs none.
         breaks=(),
@@ -252,7 +253,7 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "Connections have been read",
         _freshness,
         "a page showing a connection HQ never read",
-        "Start the controller, or press Refresh on the connection.",
+        Do("Start the controller, or press Refresh on the connection.", label="Start the controller"),
         unmet="A connection has no current reading",
         breaks=({"observed_at": None}, {"lifecycle": Lifecycle.STALE}),
     ),

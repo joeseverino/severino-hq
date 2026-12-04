@@ -263,7 +263,7 @@ def _steps(
     if steps := offered((*finding.fixes, *adopted), principal, subject, reads):
         return steps
     found = rules.rule_for(finding.rule)
-    return (Do(found.operator_action),) if found else ()
+    return (found.operator_action,) if found else ()
 
 
 def offered(

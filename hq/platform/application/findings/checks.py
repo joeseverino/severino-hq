@@ -76,7 +76,7 @@ COLUMNS = (
         "To resolve",
         drop=1,
         cell=lambda check: Cell(
-            check.rule.operator_action, lines=(Cell(f"By hand: {check.rule.no_help_reason}", muted=True),)
+            check.rule.operator_action.text, lines=(Cell(f"By hand: {check.rule.no_help_reason}", muted=True),)
         ),
     ),
     TableColumn("Open", kind="numeric", css="key-col", cell=_open),

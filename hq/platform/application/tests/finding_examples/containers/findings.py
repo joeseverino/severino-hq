@@ -9,8 +9,9 @@ from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
 from ....findings.steps import Do
 from ....machines import Machine
+from ....sequences import UNLESS_STALLED
 from ....tone import Tone
-from ...test_app_update_approval import applies
+from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
 from ...test_app_updates import UPDATER, arranged, moved, pull
 from ...test_container_standard import KEPT, runtime
 from ...test_containers import HIGH, built, estate, exposed, inventory, running
@@ -74,6 +75,7 @@ BROUGHT = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}
 SET_APP = Do(
     "On example-box, set the image of app where it is defined, then start it again.",
     value="image: ghcr.io/example/app:v1.3.0",
+    label="Set the image",
 )
 PINNED = f"ghcr.io/example/app:v1.2.1@{TARGET}"
 PLANNED, LISTED = "/infrastructure/example-box-app/#upgrade", "/infrastructure/containers/"
@@ -85,7 +87,7 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
     """A vulnerable app the internet reaches with no move worth making: said,
     not urged, and no step makes one."""
 
-    steps = (Do("Move it to a release that fixes it."),)
+    steps = (Do("Move it to a release that fixes it.", label="Move to a release that fixes it"),)
     away, here = on("app", f"{ADVISED}, and {why}")
     # On the page of a container HQ declares, it is said without the container's name.
     here = here if "declared" in said else away
@@ -117,13 +119,21 @@ def applied_on(*hosts: str) -> ExitStack:
 
 
 def update(
-    *pulls, on: tuple[str, ...] | None = (BOX,), raises, scanned=(TARGET,), digests=(), branches=(), **held
+    *pulls,
+    on: tuple[str, ...] | None = (BOX,),
+    raises,
+    scanned=(TARGET,),
+    digests=(),
+    branches=(),
+    queued: bool | None = None,
+    **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
     repository's ``held`` fields, applied by a playbook written for ``on``
     (None for no playbook); its new pin's packages ``scanned``, what its
-    publisher attached to each digest in ``digests``, and the ``branches``
-    its last dependency run reported."""
+    publisher attached to each digest in ``digests``, the ``branches`` its
+    last dependency run reported, and a run of that playbook waiting
+    (``waiting_run``) where ``queued`` says whose, None for none."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
@@ -136,6 +146,8 @@ def update(
             )
         if digests:
             inventory("registry.digest", list(digests))
+        if queued is not None:
+            waiting_run(own=queued)
         return applied_on(*on) if on is not None else None
 
     return Example(given=given, raises=(*raises, KUMA))
@@ -145,10 +157,34 @@ def update(
 NO_PLAYBOOK = "No adopted playbook applies an app update. On Playbooks, adopt the one that does."
 
 
-def held_by(why: str) -> Raised:
-    """The update, held back by ``why``, which is all it says to do."""
+def held_by(why: str, label: str = "Clear what holds it back") -> Raised:
+    """The update, held back by ``why``, which is all it says to do, under ``label``."""
 
-    return Raised(MOVED, steps=(Do(why),))
+    return Raised(MOVED, steps=(Do(why, label=label),))
+
+
+def waiting_run(*, own: bool) -> None:
+    """A run of the playbook that applies app updates, waiting on example-box:
+    the update's own preview, filed as its step, or another run in its way."""
+
+    from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+
+    from ....app_update_approval import updates_of
+    from ....app_updates import app_updates
+    from ....automation_runs import resource_key
+    from ....cadence import note_automation
+    from ....playbook_reach import login_profile
+    from ....resource_operations import asked_fields, enqueue
+
+    # The worker that takes it has reported, so the run waits on nothing but its turn.
+    note_automation(login_profile(applies()))
+    playbook = declare(resource_key(APPLIER), OPERATION_KIND)
+    (found,) = app_updates()
+    filed = updates_of(found.repository, [[found.app, target] for target in found.targets], found.head)
+    # The preview its approval asks: the run in check mode at the head reviewed.
+    preview = {"parameters": {"revision": found.head}, "check": True} if own else {}
+    asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX], **preview)
+    enqueue("run", lambda: (playbook, asked), flow=filed if own else None)
 
 
 def facts(pulled, brings) -> tuple[tuple[str, str], ...]:
@@ -228,11 +264,21 @@ STATES = (
     ),
     # No press where no playbook applies it, or where the one that does never runs where it runs:
     # what holds it back is its one step.
-    update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK),)),
+    update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK, "Adopt its playbook"),)),
     update(
         pull(moves=[moved()]),
         on=(EDGE,),
         raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
+    ),
+    # Its own run under way: the row opens that run, and nothing is asked until it stalls.
+    update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
+    # Another run holds its playbook: it waits on that run, by name.
+    update(
+        pull(moves=[moved()]),
+        queued=False,
+        raises=(
+            Raised(MOVED, steps=(Do("Ask again once that run ends.", label="Waits on “Run example.apps_apply”"),)),
+        ),
     ),
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
@@ -258,7 +304,10 @@ STATES = (
     update(
         compose=["compose/app/docker-compose.yml"],
         raises=(
-            held_by(f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml."),
+            held_by(
+                f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
+                "Match its Compose files",
+            ),
         ),
     ),
 )

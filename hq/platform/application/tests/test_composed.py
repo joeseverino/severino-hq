@@ -40,7 +40,7 @@ ITEM = Finding(
     severity="serious",
     claim="Something is wrong",
     explanation="Body.",
-    steps=(Do("Look into it."),),
+    steps=(Do("Look into it.", label="Look into it"),),
 )
 CARDS = (
     {"id": "alpha-open", "label": Counted(3, "Open item", "Open items"), "url": "/alpha/"},

@@ -8,7 +8,7 @@ requires it to fail, declared or derived with the reason, is "by design" and nev
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from .labels import dotted
 from .tone import Phrase, Tone, Toned
@@ -17,6 +17,9 @@ lazy from . import dashboard
 lazy from .cadence import ControllerSweepCommand
 lazy from .findings.model import Finding
 lazy from .findings.standard import worded
+
+if TYPE_CHECKING:
+    from .findings.steps import Do
 
 
 class Standing(Toned):
@@ -135,7 +138,8 @@ class Check:
     label: str
     test: Callable[[Any], Reading]
     why: str
-    fix: str
+    # What a person does to meet it; None where nothing they do settles it.
+    fix: Do | None
     # Someone or something gaining reach, rather than a setting drifting.
     serious: bool = False
     # The rule that raises it on the queue, where one does: its subject's

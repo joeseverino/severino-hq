@@ -168,17 +168,18 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 |---|---|---|
 | `Press` | an `ActionLink` to an HQ capability, resolved once from the finding's remedies for the reader | HQ, on the reader's press |
 | `Run` | a label, a command HQ never runs, notes | the operator, at a shell |
-| `Do` | what to do in words, notes | the operator, elsewhere |
+| `Do` | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
 
-A `Run` with no command or a `Do` with no words cannot be built. Where no
-step can be offered, `no_help_reason` says why, from the finding or its rule
-(`FindingRule.no_help_reason`, refused at import when blank); `check` is the
-link that reads it again. Resolution (`findings.derived._resolved`) leaves a host
-finding its presses, its own steps, and its rule's `operator_action` as a
-`Do` when nothing is pressed. An extension's finding with no step, remedy,
-page, reason or held decision is refused when its source is read
-(`plugins.checked_attention`), so the source reads as unreadable. The API's
-findings and MCP's `get_findings` carry the same steps, MCP writing each
+A `Run` with no command or a `Do` with no words or no short words cannot be
+built, so a closed queue row with nothing to press offers its first step.
+Where no step can be offered, `no_help_reason` says why, from the finding or
+its rule (`FindingRule.no_help_reason`, refused at import when blank); `check`
+is the link that reads it again. Resolution (`findings.derived._resolved`)
+leaves a host finding its presses, its own steps, and its rule's
+`operator_action`, a `Do`, when nothing is pressed. An extension's finding
+with no step, remedy, page, reason or held decision is refused when its source
+is read (`plugins.checked_attention`), so the source reads as unreadable. The
+API's findings and MCP's `get_findings` carry the same steps, MCP writing each
 press as the tool call that runs it.
 
 Every item also says why it is as urgent as it is, in one sentence on what HQ

@@ -367,6 +367,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                     Do(
                         f"Restart 1Password Connect on {node.label} and read its sync container's log",
                         notes=("TOKEN_NEEDED means it has not been given its credentials file.",),
+                        label="Restart 1Password Connect",
                     ),
                     *_run_again(node, stalled, "Then run the refresh again"),
                 ),
@@ -428,7 +429,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _failing,
         gathered=True,
-        operator_action="Read the refresh job's log, fix the cause, then run it again.",
+        operator_action=Do(
+            "Read the refresh job's log, fix the cause, then run it again.", label="Read the refresh job's log"
+        ),
         no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: f"a refresh fails and nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}",
@@ -442,7 +445,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _stale,
         gathered=True,
-        operator_action="Check the refresh job's timer is on, then run the job.",
+        operator_action=Do(
+            "Check the refresh job's timer is on, then run the job.", label="Check the refresh job's timer"
+        ),
         no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: (
@@ -458,7 +463,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _sync_stalled,
         gathered=True,
-        operator_action="Restart 1Password Connect, then run the refresh job.",
+        operator_action=Do("Restart 1Password Connect, then run the refresh job.", label="Restart 1Password Connect"),
         no_help_reason=cannot_run_commands(),
         bars={Tone.ATTENTION: "1Password Connect no longer reports its sync as active"},
     ),
@@ -468,7 +473,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _unread,
         gathered=True,
-        operator_action="Run the refresh job. If this stays, deploy HQ.",
+        operator_action=Do("Run the refresh job. If this stays, deploy HQ.", label="Run the refresh job"),
         no_help_reason=cannot_run_commands(),
         bars={Tone.ATTENTION: "HQ cannot read when credentials were last refreshed"},
     ),

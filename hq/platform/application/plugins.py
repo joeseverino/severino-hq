@@ -482,6 +482,7 @@ def source_attention(
                         f"Find the line in HQ's log with this event whose message names {source_id}; the traceback "
                         "under it says what failed.",
                         value="composition.source.unreadable",
+                        label="Find the failure in HQ's log",
                     ),
                 ),
                 read_capabilities=read_capabilities,

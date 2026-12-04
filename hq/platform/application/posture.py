@@ -17,6 +17,7 @@ lazy from hq.domains.control_plane.providers import registry_label
 from .action_links import ActionLink
 from .findings.model import opens
 from .findings.standard import Measured, Per, Standard
+from .findings.steps import Do
 from .standards import Check, Counted, Measurement, Reading, Standing, measure, tallied
 from .tone import Tone
 from .ui import counted
@@ -99,7 +100,7 @@ SIGN_IN = Check(
     "Sign-in is single sign-on only",
     _sign_in,
     "a guessed or reused password",
-    "Turn password sign-in off in HQ's settings once single sign-on works.",
+    Do("Turn password sign-in off in HQ's settings once single sign-on works.", label="Turn password sign-in off"),
     unmet="Password sign-in is installed",
     boundary="Human identity",
     mechanism="HQ's sign-in settings",
@@ -217,7 +218,10 @@ EDGE = Check(
     "The proxy lets in tailnet addresses only",
     _edge,
     "the proxy exposing HQ beyond the tailnet",
-    "Give HQ's proxy host an access list that allows the two tailnet ranges and denies everything else.",
+    Do(
+        "Give HQ's proxy host an access list that allows the two tailnet ranges and denies everything else.",
+        label="Give the proxy an access list",
+    ),
     applies=lambda subject: subject.edge is not None,
     unmet="The proxy lets in more than the tailnet",
     hop="ingress",
@@ -230,7 +234,10 @@ FIREWALL = Check(
     "The firewall requires the tailnet interface",
     _firewall,
     "a forged tailnet address arriving another way",
-    "Accept HQ's port only on the tailnet interface in the host firewall.",
+    Do(
+        "Accept HQ's port only on the tailnet interface in the host firewall.",
+        label="Accept HQ's port on the tailnet only",
+    ),
     applies=lambda subject: subject.firewall is not None,
     unmet="The firewall accepts HQ's port by address alone",
     hop="machine",
@@ -244,7 +251,7 @@ SCOPE = Check(
     "Tokens hold the permissions HQ uses, and no more",
     _scope,
     "a stolen token reaching the whole account",
-    "Give the connection a scoped token holding the permissions it lists.",
+    Do("Give the connection a scoped token holding the permissions it lists.", label="Give it a scoped token"),
     unmet="A token lacks a permission or reaches further than it must",
     boundary="Credentials",
     mechanism="Each connection's permission check",
@@ -267,7 +274,7 @@ STANDARD: tuple[Check, ...] = (
         "The tailnet policy has no allow-all rule",
         _tailnet_policy,
         "any device on the tailnet opening HQ",
-        "Replace the allow-all rule with grants that name who reaches HQ.",
+        Do("Replace the allow-all rule with grants that name who reaches HQ.", label="Replace the allow-all rule"),
         unmet="The tailnet policy lets every device reach every device",
         boundary="Zero trust policy",
         mechanism="The tailnet policy",
@@ -277,7 +284,7 @@ STANDARD: tuple[Check, ...] = (
         "Tailnet lock is on",
         _tailnet_lock,
         "a device added to your tailnet without your key",
-        "Turn on tailnet lock, with signing keys on devices you hold.",
+        Do("Turn on tailnet lock, with signing keys on devices you hold.", label="Turn on tailnet lock"),
         unmet="Tailnet lock is off",
         boundary="Device identity",
         mechanism="Tailnet lock, read by the host's own daemon",
@@ -289,7 +296,10 @@ STANDARD: tuple[Check, ...] = (
         "Deploys wait for your approval",
         _approval,
         "a merge reaching production before you see it",
-        "Add yourself as a required reviewer on the repository's production environment.",
+        Do(
+            "Add yourself as a required reviewer on the repository's production environment.",
+            label="Add yourself as a reviewer",
+        ),
         unmet="Deploys do not wait for approval",
         boundary="Release",
         mechanism="The production environment's reviewers, read by the GitHub App",
@@ -342,7 +352,7 @@ POSTURE_STANDARD = Standard(
     checks=STANDARD,
     subjects=_hq,
     raises=Per.CHECK,
-    operator_action="Meet the check, or turn Advanced HQ posture off.",
+    operator_action=Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check"),
     no_help_reason="HQ does not change these settings.",
     bars={Tone.ATTENTION: "a check of the standard HQ holds itself to is not met"},
     primary=_connections,

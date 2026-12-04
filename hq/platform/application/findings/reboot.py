@@ -14,7 +14,7 @@ from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from .model import Finding, FindingEstate, FindingRule, cannot_run_commands
-from .steps import ByHand, Why
+from .steps import ByHand, Do, Why
 
 # What logind's scheduled action does, as a sentence says it.
 _ACTIONS = {"reboot": "restart", "poweroff": "power off", "halt": "halt"}
@@ -139,7 +139,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _restarts,
         gathered=True,
-        operator_action="Schedule the restart for a quiet hour.",
+        operator_action=Do("Schedule the restart for a quiet hour.", label="Schedule the restart"),
         no_help_reason=cannot_run_commands(),
         bars={Tone.ATTENTION: "an update waits on a restart to take effect"},
     ),

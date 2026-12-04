@@ -1219,6 +1219,11 @@
               "check.state",
               "check.detail",
               "check.step",
+              "check.step.text",
+              "check.step.notes",
+              "check.step.value",
+              "check.step.kind",
+              "check.step.label",
               "check.label",
               "evidence",
               "evidence.label",
@@ -1869,6 +1874,11 @@
               "routes.hops.check.state",
               "routes.hops.check.detail",
               "routes.hops.check.step",
+              "routes.hops.check.step.text",
+              "routes.hops.check.step.notes",
+              "routes.hops.check.step.value",
+              "routes.hops.check.step.kind",
+              "routes.hops.check.step.label",
               "routes.hops.check.label",
               "routes.hops.evidence",
               "routes.hops.evidence.label",
@@ -2829,6 +2839,11 @@
               "path.routes.hops.check.state",
               "path.routes.hops.check.detail",
               "path.routes.hops.check.step",
+              "path.routes.hops.check.step.text",
+              "path.routes.hops.check.step.notes",
+              "path.routes.hops.check.step.value",
+              "path.routes.hops.check.step.kind",
+              "path.routes.hops.check.step.label",
               "path.routes.hops.check.label",
               "path.routes.hops.evidence",
               "path.routes.hops.evidence.label",
@@ -12949,8 +12964,8 @@
             "type": "string"
           },
           "label": {
-            "default": "",
-            "description": "Its words on the control that opens it on a closed row, short as a button's; empty for none.",
+            "description": "Its words on the control that opens it on a closed row, short as a button's.",
+            "minLength": 1,
             "type": "string"
           },
           "notes": {
@@ -12959,6 +12974,7 @@
           },
           "text": {
             "description": "What to do, in a sentence or two.",
+            "minLength": 1,
             "type": "string"
           },
           "value": {
@@ -12971,8 +12987,8 @@
           "text",
           "notes",
           "value",
-          "label",
-          "kind"
+          "kind",
+          "label"
         ],
         "type": "object"
       },
@@ -17013,9 +17029,17 @@
             "$ref": "#/components/schemas/Standing"
           },
           "step": {
-            "default": "",
-            "description": "What you do to settle a disagreement; empty for none.",
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Do",
+                "title": "Do"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What you do to settle a disagreement; null for none."
           }
         },
         "required": [
@@ -17039,7 +17063,17 @@
             "$ref": "#/components/schemas/Standing"
           },
           "step": {
-            "$ref": "#/components/schemas/HopCheck/properties/step"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DoPartial",
+                "title": "Do"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "What you do to settle a disagreement; null for none."
           }
         },
         "type": "object"

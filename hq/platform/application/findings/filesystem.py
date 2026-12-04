@@ -16,6 +16,7 @@ from ..thresholds import Threshold
 from ..tone import Tone
 from ..ui import counted, measured
 from .model import FindingRule, LookInto, cannot_run_commands
+from .steps import Do
 
 GIB = 1 << 30
 MIB = 1 << 20
@@ -88,7 +89,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _nearly_full,
         gathered=True,
-        operator_action="Free space on the mount.",
+        operator_action=Do("Free space on the mount.", label="Free space on the mount"),
         no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: f"free space is under {SERIOUS_FREE} and {SERIOUS_SHARE} of the disk",

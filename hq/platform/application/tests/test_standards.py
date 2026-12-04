@@ -1,12 +1,13 @@
 from django.test import SimpleTestCase, TestCase
 
+from ..findings.steps import Do
 from ..standards import Check, CheckResult, Measurement, Reading, Standing, measure
 from ..tone import Tone
 
 
 def _check(label, unmet, reading=None):
     found = reading or Reading.unavailable("Not read")
-    return Check(id=label, label=label, test=lambda _subject: found, why="", fix="", unmet=unmet)
+    return Check(id=label, label=label, test=lambda _subject: found, why="", fix=None, unmet=unmet)
 
 
 class SummaryTests(SimpleTestCase):
@@ -120,7 +121,7 @@ class RaisesTests(SimpleTestCase):
                 checks=held,
                 subjects=lambda _estate: measured,
                 raises=raises,
-                operator_action="Meet the check.",
+                operator_action=Do("Meet the check.", label="Meet the check"),
                 no_help_reason="HQ does not change it.",
                 bars={Tone.ATTENTION: "a check is not met"},
             ).rule()
@@ -218,7 +219,9 @@ class UnmetCheckRowTests(SimpleTestCase):
     def test_its_fix_is_the_rows_step_and_it_links_to_no_findings_page(self):
         from dataclasses import replace
 
-        check = replace(_check("Alerts on", "Alerts are off"), fix="Turn the alerts on.")
+        check = replace(
+            _check("Alerts on", "Alerts are off"), fix=Do("Turn the alerts on.", label="Turn the alerts on")
+        )
         measurement = Measurement(subject=None, results=(CheckResult(check, Reading.unmet()),))
 
         (row,) = measurement.notes()

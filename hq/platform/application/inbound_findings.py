@@ -96,7 +96,7 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Secret", route.secret),
             ),
             fixes=(
-                Do(f"Set the Worker's {route.secret} to the one {route.named} uses."),
+                Do(f"Set the Worker's {route.secret} to the one {route.named} uses.", label="Set the Worker's secret"),
                 ByHand("Upload it", "mise run worker:deploy --with-secrets", Why.NOT_GRANTED),
             ),
             primary=opens("Open events", reverse("control_plane:events")),
@@ -116,7 +116,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _silent,
         gathered=True,
-        operator_action="Check that the event listener on HQ's machine is running and reaches the Worker.",
+        operator_action=Do(
+            "Check that the event listener on HQ's machine is running and reaches the Worker.",
+            label="Check the event listener",
+        ),
         no_help_reason="HQ cannot tell why the listener does not reach the Worker.",
         bars={Tone.ATTENTION: "a channel that reports events stopped reporting"},
     ),
@@ -126,7 +129,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _behind,
         gathered=True,
-        operator_action="Run Deploy Worker, which deploys the events Worker from the commit production runs.",
+        operator_action=Do(
+            "Run Deploy Worker, which deploys the events Worker from the commit production runs.",
+            label="Run Deploy Worker",
+        ),
         no_help_reason="HQ holds no credential that deploys the Worker.",
         bars={Tone.ATTENTION: "the deployed Worker carries other routes than HQ generates"},
         clears="the deployed Worker's version carries the routes HQ generates",
@@ -137,7 +143,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _refusing,
         gathered=True,
-        operator_action="Set the Worker secret the route checks to the one its sender uses.",
+        operator_action=Do(
+            "Set the Worker secret the route checks to the one its sender uses.", label="Set the Worker secret"
+        ),
         no_help_reason="HQ holds no credential that sets the Worker's secrets.",
         bars={Tone.ATTENTION: "every request to a route in the last hour was refused for its signature or token"},
         clears="the route accepts a request again",

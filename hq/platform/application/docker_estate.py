@@ -285,7 +285,10 @@ def images_untagged(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Image", running),
                 *((("Started from", reference),) if reference else ()),
             ),
-            fixes=(Do("Pin a tag in its compose file."), *_recreate(container, service, host or node.label)),
+            fixes=(
+                Do("Pin a tag in its compose file.", label="Pin a tag"),
+                *_recreate(container, service, host or node.label),
+            ),
         )
         for node, container, host, reference, running, _tagged, service in _stated(estate, IMAGE_UNTAGGED)
     )
@@ -311,7 +314,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         unrecognized_containers,
         gathered=True,
-        operator_action="Adopt it, or remove it on its machine.",
+        operator_action=Do("Adopt it, or remove it on its machine.", label="Adopt it or remove it"),
         no_help_reason="HQ cannot remove a container it did not start.",
         card=CONTAINERS_CARD,
         bars={Tone.SERIOUS: "a container runs that no compose project started"},
@@ -322,7 +325,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         images_behind,
         gathered=True,
-        operator_action="Recreate it from its compose project.",
+        operator_action=Do("Recreate it from its compose project.", label="Recreate it from its project"),
         no_help_reason=cannot_run_commands(),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs an older image than its tag names now"},
@@ -333,7 +336,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         images_untagged,
         gathered=True,
-        operator_action="Pin a tag in its compose file, then recreate it.",
+        operator_action=Do("Pin a tag in its compose file, then recreate it.", label="Pin a tag"),
         no_help_reason=CANNOT_EDIT_COMPOSE,
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs an image with no tag"},
@@ -344,7 +347,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         images_unused,
         gathered=True,
-        operator_action="Remove the images nothing runs from the machine.",
+        operator_action=Do("Remove the images nothing runs from the machine.", label="Remove the unused images"),
         no_help_reason=cannot_run_commands(),
         card=CONTAINERS_CARD,
         bars={Tone.NEUTRAL: "a machine holds images no container runs and HQ does not keep"},

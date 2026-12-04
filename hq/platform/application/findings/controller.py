@@ -38,7 +38,7 @@ from .model import (
     per_connection,
     reconcile_remedy,
 )
-from .steps import ByHand, Does, Fix, Why, read_again
+from .steps import ByHand, Do, Does, Fix, Why, read_again
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, inventory_records
@@ -781,7 +781,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _report_refused,
         gathered=True,
-        operator_action="Deploy HQ so it and the controller match. If it stays, fix what the reason names.",
+        operator_action=Do(
+            "Deploy HQ so it and the controller match. If it stays, fix what the reason names.", label="Deploy HQ"
+        ),
         no_help_reason="HQ cannot change what the controller sends.",
         bars={Tone.SERIOUS: "HQ refuses the controller's report, so nothing new is read"},
     ),
@@ -791,8 +793,11 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _connections_lost,
         operator_action=(
-            f"Check the machine's vault holds the connection items, run the refresh job, then press "
-            f"{CONTROLLER_REFRESH.words()}."
+            Do(
+                f"Check the machine's vault holds the connection items, run the refresh job, then press "
+                f"{CONTROLLER_REFRESH.words()}.",
+                label="Check the vault's connection items",
+            )
         ),
         no_help_reason="HQ cannot read the vault.",
         bars={Tone.SERIOUS: "the controller reports no connections at all"},
@@ -802,7 +807,7 @@ RULES: tuple[FindingRule, ...] = (
         "Work that keeps failing",
         Tone.ATTENTION,
         _work_that_keeps_failing,
-        operator_action="Read the controller's log and fix what it names.",
+        operator_action=Do("Read the controller's log and fix what it names.", label="Read the controller's log"),
         no_help_reason="HQ cannot read the controller's log.",
         bars={Tone.ATTENTION: "work through a connection that answers keeps failing"},
     ),
@@ -811,7 +816,10 @@ RULES: tuple[FindingRule, ...] = (
         "Controller stopped reading",
         Tone.SERIOUS,
         _controller_sweep_stale,
-        operator_action=f"Check the controller is running, then press {CONTROLLER_REFRESH.words('all')}.",
+        operator_action=Do(
+            f"Check the controller is running, then press {CONTROLLER_REFRESH.words('all')}.",
+            label="Check the controller is running",
+        ),
         no_help_reason="HQ cannot start the controller.",
         subsumes=("kind-never-swept",),
         bars={Tone.SERIOUS: "one controller is behind on two or more types of record"},
@@ -821,7 +829,10 @@ RULES: tuple[FindingRule, ...] = (
         "Docker lists no containers",
         Tone.SERIOUS,
         _environment_read_empty,
-        operator_action="Restart what holds Docker's socket on the machine, then Portainer or its agent.",
+        operator_action=Do(
+            "Restart what holds Docker's socket on the machine, then Portainer or its agent.",
+            label="Restart what holds Docker's socket",
+        ),
         no_help_reason="HQ restarts containers through Portainer, which cannot reach Docker there.",
         bars={Tone.SERIOUS: "a Docker environment that had containers lists none"},
     ),
@@ -830,7 +841,10 @@ RULES: tuple[FindingRule, ...] = (
         "Missing from HQ's last read",
         Tone.SERIOUS,
         _skipped_by_a_sweep,
-        operator_action="Remove it from HQ if it is gone, or mark it as running only sometimes.",
+        operator_action=Do(
+            "Remove it from HQ if it is gone, or mark it as running only sometimes.",
+            label="Remove it from HQ",
+        ),
         no_help_reason="HQ cannot tell whether it was removed on purpose.",
         subsumes=("resource-unchecked",),
         bars={Tone.SERIOUS: "the last read found the others but not it"},
@@ -840,7 +854,10 @@ RULES: tuple[FindingRule, ...] = (
         "Not read lately",
         Tone.SERIOUS,
         _kind_never_swept,
-        operator_action=f"Fix the connection that reads them, then press {CONTROLLER_REFRESH.words()}.",
+        operator_action=Do(
+            f"Fix the connection that reads them, then press {CONTROLLER_REFRESH.words()}.",
+            label="Fix the connection that reads them",
+        ),
         no_help_reason="HQ cannot fix a connection that does not answer.",
         # When the sweep itself is the fault, every record of the kind looks
         # skipped. Saying it once about the kind beats saying it about each.
@@ -852,7 +869,7 @@ RULES: tuple[FindingRule, ...] = (
         "Errors reported",
         Tone.SERIOUS,
         _reporting_a_fault,
-        operator_action="Open it, fix the error, then apply again.",
+        operator_action=Do("Open it, fix the error, then apply again.", label="Fix the error and apply again"),
         no_help_reason="HQ cannot tell what to change from the error.",
         bars={Tone.SERIOUS: "the service reports an error"},
     ),
@@ -861,7 +878,9 @@ RULES: tuple[FindingRule, ...] = (
         "Differs from HQ's config",
         Tone.SERIOUS,
         _reconciled_but_still_wrong,
-        operator_action="Change HQ's config to one the service accepts, then apply again.",
+        operator_action=Do(
+            "Change HQ's config to one the service accepts, then apply again.", label="Change HQ's config"
+        ),
         no_help_reason="HQ cannot tell which setting was refused.",
         bars={Tone.SERIOUS: "HQ applied its config and the service still differs"},
     ),
@@ -870,7 +889,7 @@ RULES: tuple[FindingRule, ...] = (
         "Unconfirmed settings",
         Tone.ATTENTION,
         _weakly_verified,
-        operator_action="Apply HQ's config to read them back.",
+        operator_action=Do("Apply HQ's config to read them back.", label="Apply HQ's config"),
         no_help_reason="HQ cannot read this setting from the service.",
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "HQ cannot read back a setting it holds"},
@@ -881,7 +900,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _not_saved,
         gathered=True,
-        operator_action="Fix what the write said, then apply HQ's config to write it again.",
+        operator_action=Do(
+            "Fix what the write said, then apply HQ's config to write it again.", label="Fix the write and apply again"
+        ),
         no_help_reason="HQ cannot tell what to change from what the write said.",
         bars={Tone.SERIOUS: "the controller could not write a fact where its record says to"},
     ),
@@ -890,7 +911,9 @@ RULES: tuple[FindingRule, ...] = (
         "Records never found",
         Tone.ATTENTION,
         _never_observed,
-        operator_action="Check its exact name on the service, or remove it from HQ.",
+        operator_action=Do(
+            "Check its exact name on the service, or remove it from HQ.", label="Check its name on the service"
+        ),
         no_help_reason="HQ cannot tell whether it exists under another name.",
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "a record in HQ was never found on its service"},
@@ -900,7 +923,7 @@ RULES: tuple[FindingRule, ...] = (
         "Records not checked",
         Tone.ATTENTION,
         _unchecked,
-        operator_action="Apply HQ's config to it to read it back.",
+        operator_action=Do("Apply HQ's config to it to read it back.", label="Apply HQ's config to it"),
         no_help_reason="HQ does not change this type. Change it at its source.",
         bars={Tone.ATTENTION: "HQ has no way to check a record against its service"},
     ),

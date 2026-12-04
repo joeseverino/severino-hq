@@ -925,7 +925,7 @@ def opened_problems():
                     claim="Example certificate expired",
                     explanation="It serves no name, so nothing breaks when it expires.",
                     evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
-                    fixes=(Do("Renew the certificate where it is held."),),
+                    fixes=(Do("Renew the certificate where it is held.", label="Renew the certificate"),),
                     no_help_reason="HQ cannot renew this certificate.",
                 ),
             ),

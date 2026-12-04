@@ -36,7 +36,7 @@ from .model import (
     cannot_run_commands,
     matter_key,
 )
-from .steps import ByHand, Fix, Why, on_unit
+from .steps import ByHand, Do, Fix, Why, on_unit
 
 # ``LoadState`` when systemd holds the unit's configuration, and
 # ``UnitFileState`` when the file is there and nothing starts it at boot.
@@ -659,7 +659,9 @@ RULES: tuple[FindingRule, ...] = (
         # A failed unit's record reports the same failure (its ``failure``),
         # which this says with why and how to start it again.
         subsumes=("reporting-a-fault",),
-        operator_action="Read the job's log on the machine, fix what it names, then start it again.",
+        operator_action=Do(
+            "Read the job's log on the machine, fix what it names, then start it again.", label="Read the job's log"
+        ),
         no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: "a job failed that nothing is known to start again on its own",
@@ -672,7 +674,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _absent,
         gathered=True,
-        operator_action="Install HQ's release on the machine, or start the job there.",
+        operator_action=Do(
+            "Install HQ's release on the machine, or start the job there.", label="Install HQ's release there"
+        ),
         no_help_reason=cannot_run_commands(),
         bars={Tone.SERIOUS: "a job HQ needs is not installed or not turned on"},
     ),
@@ -682,7 +686,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _stalled,
         gathered=True,
-        operator_action="Read the job's log on the machine, then start the job.",
+        operator_action=Do(
+            "Read the job's log on the machine, then start the job.", label="Read the job's log, then start it"
+        ),
         no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: (
@@ -697,7 +703,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _restarting,
         gathered=True,
-        operator_action="Read the service's log on the machine, fix what it names, then clear its restart count.",
+        operator_action=Do(
+            "Read the service's log on the machine, fix what it names, then clear its restart count.",
+            label="Read the service's log",
+        ),
         no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: (f"a service restarted {RESTARTING_FROM} times without staying up for {Span(SETTLED_AFTER)}")
@@ -710,7 +719,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _unread,
         gathered=True,
-        operator_action="Check that systemd answers on the controller's machine. If it does and this stays, deploy HQ.",
+        operator_action=Do(
+            "Check that systemd answers on the controller's machine. If it does and this stays, deploy HQ.",
+            label="Check that systemd answers",
+        ),
         no_help_reason=cannot_run_commands(),
         bars={Tone.ATTENTION: "HQ cannot read whether its units run"},
     ),

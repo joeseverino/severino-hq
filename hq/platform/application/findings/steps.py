@@ -19,6 +19,7 @@ from ..command_fields import Describe
 from ..display_words import QUOTED, display
 from ..effects import Effect
 from ..json_schemas import Written
+from ..non_empty import RequiredText, holds_something
 lazy from ..capabilities import capability_spec, capability_words
 lazy from ..infrastructure import enabled_resources
 lazy from ..pages import command_reach
@@ -147,19 +148,18 @@ class Do:
     """What to do, in words, where no exact command can be named, with the
     value it has the reader set or copy, drawn as code since words cannot hold it."""
 
-    text: Annotated[str, Describe("What to do, in a sentence or two.")]
+    text: Annotated[RequiredText, Describe("What to do, in a sentence or two.")]
     notes: StepNotes = ()
     value: Annotated[str, Describe("What it has the reader set or paste, exactly; empty when it has none.")] = field(
         default="", metadata=QUOTED
     )
     label: Annotated[
-        str, Describe("Its words on the control that opens it on a closed row, short as a button's; empty for none.")
-    ] = ""
+        RequiredText, Describe("Its words on the control that opens it on a closed row, short as a button's.")
+    ] = field(kw_only=True)
     kind: Annotated[Literal["do"], Describe("An instruction in words.")] = "do"
 
     def __post_init__(self) -> None:
-        if not self.text.strip():
-            raise ValueError("A Do says what to do.")
+        holds_something(self)
 
 
 # What can be done about a finding: HQ does it, or a person does it by hand,
