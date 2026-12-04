@@ -141,6 +141,8 @@ class ProjectionTests(TestCase):
         # Each names the branch that is ahead.
         self.assertIn("main", found.release.standing)
         self.assertIn("main", found.container.standing.update)
+        # Its row says it in attention, as the count of updates counts it.
+        self.assertEqual(found.container.standing.update_said.tone, "attention")
 
 
 @SITE

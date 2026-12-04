@@ -15,6 +15,8 @@ from functools import partial
 from types import SimpleNamespace as Row
 from typing import Any
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
     IMAGE_KIND as PULLED_KIND,
@@ -40,7 +42,7 @@ from ..ui import counted
 from .image_findings import SERIOUS, ImageFindings, ranked
 from .standard import STANDARD, posture_of, runtime_path
 from .state import ContainerState, HealthCheck, uptime_of
-from .words import UP_TO_DATE, ImageStandingWords
+from .words import UP_TO_DATE, UPDATE_AVAILABLE, ImageStandingWords
 lazy from .. import domains, machines
 lazy from ..app_updates import builds
 lazy from ..attestations import github_source, module_repository
@@ -406,12 +408,16 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
     @property
     def update_said(self) -> Phrase:
-        """Whether a newer version is out, in its band's words: in attention
-        where it is one worth moving to, good once it is known to be the newest."""
+        """Whether a newer version is out, in its row's and its band's words:
+        in attention exactly where it is one worth moving to (``update_state``),
+        good once it is known to be the newest."""
 
         if self.newer:
             return Phrase(self.latest, Tone.ATTENTION if self.recommended else "")
-        return Phrase("Up to date", Tone.GOOD) if self.update_state == UP_TO_DATE else Phrase("Unknown")
+        if (state := self.update_state) == UPDATE_AVAILABLE:
+            # Its repository's default branch is past what production runs.
+            return Phrase(capfirst(self.update), Tone.ATTENTION)
+        return Phrase("Up to date", Tone.GOOD) if state == UP_TO_DATE else Phrase("Unknown")
 
     @property
     def latest(self) -> str:

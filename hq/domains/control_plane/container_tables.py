@@ -24,10 +24,10 @@ _URGENT_SHOWN = 3
 
 
 def standing_cells(item: Any) -> tuple[Cell, Cell]:
-    """What is known against the version ``item`` runs, and its update, each
-    a status led by its mark. A newer version is its name alone, heard as
-    available; an image built on its host says its update as its finding
-    and every count do (``app_updates.update_said``)."""
+    """What is known against the version ``item`` runs, and its update as
+    its finding and every count say it (``app_updates.update_said``), each a
+    status led by its mark. A newer version is its name alone, heard as
+    available."""
 
     standing = item.standing
     if standing.state == "vulnerable":
@@ -36,23 +36,15 @@ def standing_cells(item: Any) -> tuple[Cell, Cell]:
         )
     else:
         known = Cell(capfirst(standing.vulnerabilities), muted=True, tip=standing.vulnerabilities_note)
-    if standing.built_here:
-        said = update_said(item)
-        if said.tone == "attention":
-            update = Cell.toned(said, said.tone, icon="deploy")
-        elif said.tone:
-            update = Cell.toned(said, said.tone, icon="check-circle", ink="context")
-        else:
-            update = Cell(said, muted=True)
-    elif standing.update_state == "available":
-        newer = standing.latest or standing.update
-        update = replace(
-            Cell.toned(newer, "attention", icon="deploy"), aloud=f"{newer} available" if standing.latest else ""
-        )
-    elif standing.update_state == "current":
-        update = Cell.toned(standing.update, "good", icon="check-circle", ink="context")
+    said = update_said(item)
+    if said.tone == "attention":
+        update = Cell.toned(said, said.tone, icon="deploy")
+    elif said.tone:
+        update = Cell.toned(said, said.tone, icon="check-circle", ink="context")
     else:
-        update = Cell(capfirst(standing.update), muted=True, tip=standing.update_note)
+        update = Cell(said, muted=True, tip=standing.update_note)
+    if standing.latest:
+        update = replace(update, aloud=f"{standing.latest} available")
     return known, update
 
 

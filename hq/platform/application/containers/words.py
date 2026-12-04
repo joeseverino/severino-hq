@@ -187,7 +187,7 @@ class ImageStandingWords:
 
         if self.held_back:
             return ended(capfirst(self.held_back))
-        if self.update_state != UPDATE_UNKNOWN:
+        if self.update_state != UPDATE_UNKNOWN or self.built_here:
             return ""
         if self.repository is not None:
             return "Its repository's head or its production deploy has not been read."
