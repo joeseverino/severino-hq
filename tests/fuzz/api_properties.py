@@ -303,6 +303,8 @@ class APIPropertyTests(APIProperties):
             "example.write",
             ExampleCommand,
             handler,
+            # Homed on a page a domain holds, since every operation stands in one's section.
+            home="api_reference:reference",
         )
         graph = compile_integration_graph(capabilities=(spec,), resources=(), connections=())
         with (

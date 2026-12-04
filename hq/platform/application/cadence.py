@@ -99,7 +99,7 @@ class ControllerSweepCommand:
 
     @classmethod
     def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, Any]:
-        # The rule ``_read_subject`` holds, which no field can say alone:
+        # The rule ``_read_refs`` holds, which no field can say alone:
         # every connection names no connection or type besides.
         declared: dict[str, Any] = handler(schema)
         handler.resolve_ref_schema(declared)["anyOf"] = [
@@ -498,22 +498,21 @@ def every_sweep(kind: str) -> bool:
     return swept(kind) and own_clock(kind) is None
 
 
-def _read_subject(command: ControllerSweepCommand) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """``(connection_refs, kinds)`` the command forces.
+def _read_refs(command: ControllerSweepCommand) -> tuple[str, ...]:
+    """The connections the command forces a read of.
 
     Fails closed: a ref no controller reported. The command's type holds each
     kind to one HQ stores.
     """
 
     refs = tuple(dict.fromkeys(ref.strip() for ref in command.connection_refs if ref.strip()))
-    kinds = tuple(dict.fromkeys(command.kinds))
-    if command.every_connection and (refs or kinds):
+    if command.every_connection and (refs or command.kinds):
         raise ValidationError({"every_connection": "Name connections and types of reading, or every connection."})
     if unknown := [ref for ref in refs if not connection_providers(ref)]:
         raise ValidationError(
             {"connection_refs": ValidationError(f"No such connection: {', '.join(unknown)}.", code=Code.NOT_FOUND)}
         )
-    return refs, kinds
+    return refs
 
 
 def pass_due() -> str:
@@ -763,7 +762,8 @@ class ControllerSweepRequested(AskedAnswer):
 def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweepRequested:
     """Wake the pull-based controller; with subjects, have it read those now."""
 
-    refs, kinds = _read_subject(command)
+    refs = _read_refs(command)
+    kinds = tuple(dict.fromkeys(command.kinds))
     every, bare = command.every_connection, not (refs or kinds or command.every_connection)
     # Noted before policy is read, so the active cadence (not the twelve-hour
     # idle economy) decides the sweep.

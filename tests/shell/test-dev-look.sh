@@ -35,7 +35,7 @@ chmod +x "${work}/bin/uv"
 
 look() { # look <uv behavior> <what the run writes>; the task's exit status is its own
     (cd "${fixture}" && env PATH="${work}/bin:${PATH}" TEST_UV="$1" TEST_WRITES="$2" TEST_SEEN="${work}/seen" \
-        MISE_CONFIG_ROOT="${fixture}" MISE_TASK_LOCKS=heavy HQ_MEASURED=1 \
+        MISE_CONFIG_ROOT="${fixture}" MISE_TASK_LOCKS=heavy HQ_MEASURED=1 HQ_GATE_SAID=1 \
         usage_pages=example usage_engine=webkit "./${task}") >/dev/null 2>&1 || true
 }
 
