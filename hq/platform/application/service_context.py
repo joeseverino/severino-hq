@@ -505,11 +505,10 @@ def _repository_detail(repo) -> tuple[str, ...]:
     if repo is None:
         return ()
 
-    head, deployed = (repo.head or {}).get("sha", ""), (repo.production or {}).get("sha", "")
     parts = [repo.short]
     if repo.pull_requests:
         parts.append(counted(len(repo.pull_requests), "open pull request", "open pull requests"))
-    if head and deployed and head != deployed:
+    if repo.undeployed:
         parts.append(f"{repo.default_branch} is ahead of production")
     return lines(*parts)
 

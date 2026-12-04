@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.github import Checks, PullRequestReco
 from .card_items import Answer
 from .containers.image_findings import ranked
 from .containers.running import Container, containers, published_digest, standing_of
-from .containers.words import named
+from .containers.words import UPDATE_AVAILABLE, named
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
 from .images import ImageRef
@@ -393,6 +393,8 @@ class UpdateKind(StrEnum):
     UNMATCHED = "unmatched"
     # No repository HQ reads holds its Compose files: a person moves it.
     BY_HAND = "by_hand"
+    # The repository that builds its image deploys it, and its default branch is past production.
+    DEPLOYS = "deploys"
 
 
 @dataclass(frozen=True, slots=True)
@@ -502,6 +504,11 @@ def update_state(item: Container) -> UpdateState:
             plan=plan,
             identity=identity,
         )
+    if (built := item.standing).update_state == UPDATE_AVAILABLE and not built.newer:
+        # Its repository's default branch is past what production runs (``ImageStanding.update_state``).
+        branch = built.repository.default_branch or "its branch"
+        words = ended(f"{capfirst(branch)} is ahead of production")
+        return UpdateState(UpdateKind.DEPLOYS, "", words, reason=ended(f"Deploy {branch} from {built.repository.name}"))
     managed = managed_by(item)
     if managed is None:
         plan = plan_to(item)
@@ -541,16 +548,15 @@ def update_state(item: Container) -> UpdateState:
 
 
 def has_update(item: Container, state: UpdateState | None = None) -> bool:
-    """Whether ``item`` has an update, as its finding raises it and every
-    count of updates counts it: for an image built on its host, a pull request
-    that changes it or a merge its host has not built; for a pulled one, a
-    move its plan recommends. ``state`` is ``update_state(item)`` where the
-    caller holds it."""
+    """Whether ``item`` has an update, as its row, its finding and every count
+    of updates say it: for an image built on its host, a pull request that
+    changes it or a merge its host has not built; for a pulled one, what its
+    standing says (``ImageStanding.update_state``). ``state`` is
+    ``update_state(item)`` where the caller holds it."""
 
-    state = state or update_state(item)
-    if item.standing.built_here:
-        return state.kind in (UpdateKind.OPEN, UpdateKind.MERGED)
-    return state.plan is not None and state.plan.recommended
+    if not item.standing.built_here:
+        return item.standing.update_state == UPDATE_AVAILABLE
+    return (state or update_state(item)).kind in (UpdateKind.OPEN, UpdateKind.MERGED)
 
 
 def _move(item: Container, plan: Plan | None) -> str:
@@ -605,7 +611,7 @@ def _behind(item: Container, repository: Any, app: str) -> str | None:
 
     if (pinned := _pinned_at_head(item, repository)) is not None:
         return f"{item.standing.tag or item.standing.image.short} to {pinned.tag}"
-    build = next((each for each in repository.builds or () if each.get("app") == app), None)
+    build = _build(repository, app)
     if not item.standing.built_here or build is None:
         return None
     applied = applied_at(item.machine.name, app)
@@ -623,8 +629,13 @@ def target_at_head(item: Container) -> str:
     repository = repositories()[managed.repository]
     if (pinned := _pinned_at_head(item, repository)) is not None:
         return _reference(pinned)
-    build = next((each for each in repository.builds or () if each.get("app") == managed.app), None)
-    return str(((build or {}).get("commits") or [""])[-1])
+    return str(((_build(repository, managed.app) or {}).get("commits") or [""])[-1])
+
+
+def _build(repository: Any, app: str) -> Mapping[str, Any] | None:
+    """What ``repository``'s default branch says of building ``app``: the commits that changed it."""
+
+    return next((each for each in repository.builds or () if each.get("app") == app), None)
 
 
 def _pinned_at_head(item: Container, repository: Any) -> ImageRef | None:

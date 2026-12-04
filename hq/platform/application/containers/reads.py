@@ -48,7 +48,6 @@ def _repository(repo: Any) -> RepositoryPart | None:
         "default_branch": repo.default_branch,
         "head": head.get("sha", ""),
         "deployed": deploy.get("sha", ""),
-        "undeployed": bool(repo.undeployed),
         "verified": repo.production_verified,
         "open_pull_requests": [
             {

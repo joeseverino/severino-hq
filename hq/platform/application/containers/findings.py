@@ -149,13 +149,6 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     )
 
 
-def _moves(standing: ImageStanding, plan: Plan | None) -> bool:
-    """Whether an update may be due: a move its plan recommends, or, for an
-    image built on its host, whatever its repository says."""
-
-    return standing.built_here or (plan is not None and plan.recommended)
-
-
 def needs_you(standing: ImageStanding, running: list[Container]) -> bool:
     """Whether a version asks something of you: an upgrade its plan
     recommends, or, a vulnerable one with none, the internet may reach it.
@@ -230,9 +223,10 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     lead = _lead(running)
     # HQ plans only what it watches; the containers page stands in for any other.
     page = opens("Upgrade plan", f"{lead.url}#upgrade") if plan is not None and lead.running.watcher else _containers()
-    if not _moves(lead.standing, plan):
-        return {"primary": page}
     state = state or update_state(lead)
+    # An image built on its host offers whatever its repository's state does.
+    if not lead.standing.built_here and not has_update(lead, state):
+        return {"primary": page}
     evidence = (
         *(state.update.evidence if state.update else ()),
         *(_risk(plan) if plan else ()),

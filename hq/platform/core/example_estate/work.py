@@ -213,7 +213,7 @@ def repositories():
     def repository(name):
         # HQ's main has moved past what production runs, to the commit its
         # deploy waits to take there.
-        head = hexed("release", name, length=40) if name == "hq" else hexed("head", name, length=40)
+        head = rehearsals.APPROVED.sha if name == "hq" else hexed("head", name, length=40)
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",

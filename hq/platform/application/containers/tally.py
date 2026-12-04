@@ -9,7 +9,7 @@ from ..tone import Phrase, Tone
 from ..ui import counted, measured
 from .running import Container, containers
 from .state import ContainerCount
-from .words import UP_TO_DATE, UPDATE_HELD
+from .words import UP_TO_DATE, UPDATE_HELD, UPDATE_UNKNOWN
 lazy from ..app_updates import has_update
 
 
@@ -83,25 +83,18 @@ def tally(found: list[Container]) -> Tally:
     """What ``found`` comes to, counted by what each one's row says."""
 
     vulnerable = [item.standing for item in found if item.standing.known_vulnerabilities]
-    due = [has_update(item) for item in found]
-    # The pulled containers with no update, each by what its registry says.
-    rest = [
-        item.standing.update_state
-        for item, update in zip(found, due, strict=True)
-        if not update and not item.standing.built_here
-    ]
-    held, current = rest.count(UPDATE_HELD), rest.count(UP_TO_DATE)
+    pulled = [item.standing.update_state for item in found if not item.standing.built_here]
     return Tally(
         count=ContainerCount.of(item.running.state for item in found),
         vulnerable=len(vulnerable),
         vulnerable_images=len({standing.label for standing in vulnerable}),
         vulnerable_tone=Tone.worst(standing.vulnerability_tone for standing in vulnerable),
-        update_available=sum(due),
-        update_held=held,
-        up_to_date=current,
-        update_unknown=len(rest) - held - current,
+        update_available=sum(has_update(item) for item in found),
+        update_held=pulled.count(UPDATE_HELD),
+        up_to_date=pulled.count(UP_TO_DATE),
+        update_unknown=pulled.count(UPDATE_UNKNOWN),
         pinned=sum(1 for item in found if item.standing.pinned),
-        pulled=sum(1 for item in found if not item.standing.built_here),
+        pulled=len(pulled),
         checkable=sum(1 for item in found if item.standing.checkable),
     )
 

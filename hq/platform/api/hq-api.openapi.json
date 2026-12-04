@@ -632,7 +632,6 @@
               "repository.default_branch",
               "repository.head",
               "repository.deployed",
-              "repository.undeployed",
               "repository.verified",
               "repository.open_pull_requests",
               "repository.open_pull_requests.number",
@@ -28738,10 +28737,6 @@
             },
             "type": "array"
           },
-          "undeployed": {
-            "description": "Whether the default branch is ahead of what production runs.",
-            "type": "boolean"
-          },
           "url": {
             "description": "The repository's page.",
             "type": "string"
@@ -28757,7 +28752,6 @@
           "default_branch",
           "head",
           "deployed",
-          "undeployed",
           "verified",
           "open_pull_requests"
         ],
@@ -28784,9 +28778,6 @@
               "$ref": "#/components/schemas/PullRequestPartPartial"
             },
             "type": "array"
-          },
-          "undeployed": {
-            "$ref": "#/components/schemas/RepositoryPart/properties/undeployed"
           },
           "url": {
             "$ref": "#/components/schemas/RepositoryPart/properties/url"

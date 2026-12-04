@@ -150,7 +150,8 @@ class ImageStandingWords:
     @property
     def update_state(self: ImageStanding) -> str:
         """Whether a newer version is published and worth moving to, whatever
-        is known against this one."""
+        is known against this one: for a pulled image, the one judgment its
+        row, its count and its finding read (``app_updates.has_update``)."""
 
         if self.newer:
             return UPDATE_HELD if self.held_back else UPDATE_AVAILABLE

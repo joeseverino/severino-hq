@@ -88,5 +88,4 @@ class ProvenanceJoinTests(TestCase):
 
         self.assertEqual(found["project"]["slug"], "app")
         self.assertEqual(found["repository"]["name"], "example/app")
-        self.assertTrue(found["repository"]["undeployed"])  # main moved past production
         self.assertEqual(found["repository"]["open_pull_requests"][0]["number"], 159)
