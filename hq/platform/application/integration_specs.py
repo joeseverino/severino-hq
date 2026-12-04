@@ -306,6 +306,8 @@ def _declared(command: type) -> frozenset[str]:
 @dataclass(frozen=True, slots=True)
 class CapabilitySpec(Requires):
     name: str
+    # What it does beyond what its label says, in a sentence; empty where the
+    # label says it all, so no reader is told the same thing twice.
     summary: str
     # Given as its value's string too, as an extension may write it.
     effect: Effect

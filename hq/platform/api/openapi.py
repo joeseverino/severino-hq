@@ -372,6 +372,9 @@ class _Builder:
             fields["description"] = " ".join(
                 part for part in (views.first_line(view.__doc__), fields.get("description")) if part
             )
+        # An empty description says nothing, so the operation carries none.
+        if not fields.get("description", True):
+            del fields["description"]
         operation: dict[str, Any] = {
             "operationId": operation_id,
             "summary": summary,

@@ -905,7 +905,8 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         run = waits_for_a_person(every_call)(run)
     return CapabilitySpec(
         name,
-        "Run this adopted playbook on the machines you name.",
+        # Its label and execution notes say what it does.
+        "",
         manifest.effect,
         run_authority(manifest.effect),
         command_type(manifest),

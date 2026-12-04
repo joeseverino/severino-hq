@@ -23,7 +23,7 @@ from hq.platform.application.contracts import Effect
 from hq.platform.application.deletion import DeleteCommand, delete_calendar_entry
 from hq.platform.application.describe import Describe, listed
 from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
-from hq.platform.application.records.commands import EDIT, KEPT
+from hq.platform.application.records.commands import EDIT
 from hq.platform.application.resources import BoundedQuery, limit_words
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -81,7 +81,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             "calendar.entry.update",
-            f"Change one of your events on the calendar. {KEPT}",
+            "Change one of your events on the calendar.",
             Effect.REMOTE_WRITE,
             Capability.WRITE_CALENDAR,
             EntryCommand,

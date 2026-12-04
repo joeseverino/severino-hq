@@ -135,8 +135,8 @@ def validate_capability_spec(spec: CapabilitySpec) -> None:
 def _validate_capability_identity(spec: CapabilitySpec) -> None:
     if why := capability_name_refusal(spec.name):
         raise ImproperlyConfigured(f"Invalid capability name: {why}")
-    if not spec.summary.strip():
-        raise ImproperlyConfigured(f"Capability {spec.name!r} has no summary.")
+    if spec.summary != spec.summary.strip() or not (spec.summary or spec.label):
+        raise ImproperlyConfigured(f"Capability {spec.name!r} needs a label or a summary, without padding.")
     words = (spec.label, spec.verb, *(text for _name, text in spec.variants))
     if any(text != text.strip() or len(text) > 60 for text in words):
         raise ImproperlyConfigured(f"Capability {spec.name!r} needs short words without padding.")

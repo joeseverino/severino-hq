@@ -7276,7 +7276,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "business_use_percentage": {
                 "$ref": "#/components/schemas/BusinessUseShare"
@@ -8313,7 +8313,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "One entry, as every surface states it.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "about": {
                 "$ref": "#/components/schemas/CalendarEntryAbout",
@@ -8738,7 +8738,7 @@
             "description": "The list its targets are read from, by the name `describe_resources` gives it; null for none."
           },
           "summary": {
-            "description": "What the command does, in a sentence.",
+            "description": "What the command does beyond what its label says, in a sentence; empty for none.",
             "type": "string"
           }
         },
@@ -10594,7 +10594,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "admin_notes": {
                 "$ref": "#/components/schemas/AdminNotes"
@@ -11746,7 +11746,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "content_type": {
                 "$ref": "#/components/schemas/ContentType",
@@ -13753,7 +13753,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "doc_id": {
                 "$ref": "#/components/schemas/DocId",
@@ -15422,7 +15422,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "about": {
                 "$ref": "#/components/schemas/ExpenseAbout",
@@ -18456,7 +18456,7 @@
                 "title": "Declared host unit spec"
               }
             ],
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "enabled": {
                 "description": "Whether HQ keeps the live record as it expects.",
@@ -25424,7 +25424,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "category": {
                 "$ref": "#/components/schemas/ProjectCategory",
@@ -27358,7 +27358,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "amount": {
                 "anyOf": [
@@ -35843,7 +35843,6 @@
     },
     "/api/v2/capabilities/asset.create/": {
       "post": {
-        "description": "Add a new asset.",
         "operationId": "assetCreateV2",
         "parameters": [
           {
@@ -35918,7 +35917,6 @@
     },
     "/api/v2/capabilities/asset.delete/": {
       "post": {
-        "description": "Delete one asset.",
         "operationId": "assetDeleteV2",
         "parameters": [
           {
@@ -35993,7 +35991,6 @@
     },
     "/api/v2/capabilities/asset.update/": {
       "post": {
-        "description": "Change one asset. A field left out keeps its value.",
         "operationId": "assetUpdateV2",
         "parameters": [
           {
@@ -36408,7 +36405,7 @@
     },
     "/api/v2/capabilities/calendar.entry.update/": {
       "post": {
-        "description": "Change one of your events on the calendar. A field left out keeps its value.",
+        "description": "Change one of your events on the calendar.",
         "operationId": "calendarEntryUpdateV2",
         "parameters": [
           {
@@ -36708,7 +36705,7 @@
     },
     "/api/v2/capabilities/contact.submission.review/": {
       "post": {
-        "description": "Mark one message read, replied, archived or spam, and keep a note on it. A field left out keeps its value.",
+        "description": "Mark one message read, replied, archived or spam, and keep a note on it.",
         "operationId": "contactSubmissionReviewV2",
         "parameters": [
           {
@@ -36783,7 +36780,6 @@
     },
     "/api/v2/capabilities/content.create/": {
       "post": {
-        "description": "Add a new content item.",
         "operationId": "contentCreateV2",
         "parameters": [
           {
@@ -36858,7 +36854,6 @@
     },
     "/api/v2/capabilities/content.delete/": {
       "post": {
-        "description": "Delete one content item.",
         "operationId": "contentDeleteV2",
         "parameters": [
           {
@@ -36933,7 +36928,6 @@
     },
     "/api/v2/capabilities/content.update/": {
       "post": {
-        "description": "Change one content item. A field left out keeps its value.",
         "operationId": "contentUpdateV2",
         "parameters": [
           {
@@ -37308,7 +37302,6 @@
     },
     "/api/v2/capabilities/documentation.create/": {
       "post": {
-        "description": "Add a new document.",
         "operationId": "documentationCreateV2",
         "parameters": [
           {
@@ -37383,7 +37376,6 @@
     },
     "/api/v2/capabilities/documentation.delete/": {
       "post": {
-        "description": "Delete one document.",
         "operationId": "documentationDeleteV2",
         "parameters": [
           {
@@ -37533,7 +37525,6 @@
     },
     "/api/v2/capabilities/documentation.update/": {
       "post": {
-        "description": "Change one document. A field left out keeps its value.",
         "operationId": "documentationUpdateV2",
         "parameters": [
           {
@@ -37608,7 +37599,6 @@
     },
     "/api/v2/capabilities/expense.create/": {
       "post": {
-        "description": "Add a new expense.",
         "operationId": "expenseCreateV2",
         "parameters": [
           {
@@ -37683,7 +37673,6 @@
     },
     "/api/v2/capabilities/expense.delete/": {
       "post": {
-        "description": "Delete one expense.",
         "operationId": "expenseDeleteV2",
         "parameters": [
           {
@@ -37758,7 +37747,6 @@
     },
     "/api/v2/capabilities/expense.update/": {
       "post": {
-        "description": "Change one expense. A field left out keeps its value.",
         "operationId": "expenseUpdateV2",
         "parameters": [
           {
@@ -38810,7 +38798,7 @@
     },
     "/api/v2/capabilities/infrastructure.resource.update/": {
       "post": {
-        "description": "Change HQ's copy of a record. HQ then applies it to the live system. A field left out keeps its value.",
+        "description": "Change HQ's copy of a record. HQ then applies it to the live system.",
         "operationId": "infrastructureResourceUpdateV2",
         "parameters": [
           {
@@ -39471,7 +39459,6 @@
     },
     "/api/v2/capabilities/project.create/": {
       "post": {
-        "description": "Add a new project.",
         "operationId": "projectCreateV2",
         "parameters": [
           {
@@ -39546,7 +39533,6 @@
     },
     "/api/v2/capabilities/project.delete/": {
       "post": {
-        "description": "Delete one project.",
         "operationId": "projectDeleteV2",
         "parameters": [
           {
@@ -39847,7 +39833,6 @@
     },
     "/api/v2/capabilities/project.update/": {
       "post": {
-        "description": "Change one project. A field left out keeps its value.",
         "operationId": "projectUpdateV2",
         "parameters": [
           {
@@ -39997,7 +39982,7 @@
     },
     "/api/v2/capabilities/receipt.update/": {
       "post": {
-        "description": "Change a receipt's details. The file itself does not change. A field left out keeps its value.",
+        "description": "Change a receipt's details. The file itself does not change.",
         "operationId": "receiptUpdateV2",
         "parameters": [
           {

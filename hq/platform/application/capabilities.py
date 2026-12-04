@@ -101,7 +101,9 @@ class CapabilitySummary(TypedDict):
 
     name: Annotated[str, Describe("The command's dotted name, which you run it by.", examples=("asset.update",))]
     label: Annotated[str, Describe("The command's name, as HQ's pages show it.")]
-    summary: Annotated[str, Describe("What the command does, in a sentence.")]
+    summary: Annotated[
+        str, Describe("What the command does beyond what its label says, in a sentence; empty for none.")
+    ]
     effect: Effect
     resource: Annotated[
         str | None,

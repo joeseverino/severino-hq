@@ -85,8 +85,8 @@ class EveryUpdateIsToldWhatWasSentTests(SimpleTestCase):
             if (kept := kept_by(spec)) is None:
                 continue
             with self.subTest(spec.name):
-                self.assertIn(KEPT, spec.summary)
                 schema = capability_schema(spec)
+                self.assertEqual(schema["description"], KEPT)
                 self.assertLessEqual(set(schema.get("required", ())), kept.always_sent)
                 properties = schema["properties"]
                 self.assertEqual([name for name, field in properties.items() if "default" in field], [])
