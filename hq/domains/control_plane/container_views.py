@@ -134,9 +134,14 @@ class ContainerListView(PageMixin, TemplateView):
         # only while the internet may reach it.
         update_now = [group for group in needs if group["plan"] is not None and group["plan"].recommended]
         no_update = [group for group in needs if group not in update_now]
-        # Each image to update offers the press its update stands on, as its finding does.
+        # Each image to update offers the press its update stands on, as its
+        # finding does, else says how the work HQ holds on it stands.
         back = self.request.get_full_path()
-        update_now = [{**group, "act": update_state(group["containers"][0]).control(back)} for group in update_now]
+        states = [update_state(group["containers"][0]) for group in update_now]
+        update_now = [
+            {**group, "act": state.control(back), "working": state.working}
+            for group, state in zip(update_now, states, strict=True)
+        ]
         # Each reason is a section of its own, so its heading says what it holds.
         need_sections = [
             {

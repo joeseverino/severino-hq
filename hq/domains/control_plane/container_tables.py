@@ -191,8 +191,8 @@ NEED_COLUMNS = (
 def need_table(heading: str, groups: Sequence[Mapping[str, Any]]) -> DataTable:
     """Each image a reason holds, once however many containers run it: the
     change to make and its risk, what is known against it, and where it
-    runs, and the press its update stands on. Its open line says what the
-    change takes and what it fixes."""
+    runs, and the press its update stands on, else how the work HQ holds on
+    it stands. Its open line says what the change takes and what it fixes."""
 
     return DataTable(
         heading,
@@ -214,18 +214,20 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
         known = replace(known, lines=(Cell(fixes, muted=True),))
     elif standing.state != "vulnerable":
         known = Cell()
+    runs = tuple(
+        Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
+        for item in group["containers"]
+    )
+    if working := group.get("working"):
+        note = (Cell(working.note, dot=True),) if working.note else ()
+        runs = (*runs, replace(Cell.toned(working.label, working.tone, working.url), parts=note))
     return (
         replace(image, below=(Below("", _need_lines(standing, plan)),)),
         Cell(plan.change_label, lines=(Cell(f"risk {plan.risk}", muted=True),))
         if plan
         else Cell("No newer release", muted=True),
         known,
-        Cell(
-            lines=tuple(
-                Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
-                for item in group["containers"]
-            )
-        ),
+        Cell(lines=runs),
     )
 
 

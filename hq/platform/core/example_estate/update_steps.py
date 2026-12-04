@@ -26,7 +26,9 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # waiting for the playbook worker, refused on the host, its merge made and the
 # apply refused, that and a commit merged since that leaves the app alone
 # (its deployment one HQ refused to ask GitHub for), still applying, applied,
-# or applied by a run that left its container on the release before.
+# or applied by a run that left its container on the release before, read
+# from GitHub since or, its read lost ("merge-unread"), with its pull request
+# still open.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 # The approval's steps in the order each queues the next, and how long each
@@ -253,8 +255,10 @@ def approval(owner, ended: str) -> None:
         # Read after its apply, the container runs what the pull request pins.
         (image,) = (each["after"] for app in update["apps"] for each in app["images"])
         docker.recreated(UPDATED_APP, image)
-    if failed:
+    # GitHub's events make the read that holds the merge long before an apply ends.
+    if failed or ended == BEHIND:
         _merged_on_main(update, merged)
+    if failed:
         _stopped()
     if ended == MERGED_SINCE:
         _moved_on(merged)

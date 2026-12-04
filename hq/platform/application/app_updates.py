@@ -10,14 +10,15 @@ and their image, and the move is judged by the one judge every upgrade uses
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
+from hq.domains.control_plane.observations.github import REPOSITORY_KINDS, Checks, PullRequestRecord
 
+from .action_links import READ_NOW_CAPABILITY
 from .card_items import Answer
 from .containers.image_findings import ranked
 from .containers.running import Container, containers, published_digest, standing_of
@@ -40,7 +41,7 @@ lazy from .app_update_approval import (
     approve_target,
     update_id,
 )
-lazy from .app_update_flow import UPDATE
+lazy from .app_update_flow import UPDATE, merge_unread
 lazy from .app_update_open import OPEN, open_standing, open_target
 lazy from .asks import IDLE, Standing
 lazy from .containers.findings import BY_HAND
@@ -399,18 +400,28 @@ class UpdateKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class UpdateAction:
-    """The one press a state offers: its command, and the route arguments it posts to."""
+    """The one press a state offers: its command, and the route arguments it
+    posts to, or the kinds of reading it reads where it is a read."""
 
     capability: str
-    target: Mapping[str, str]
+    target: Mapping[str, str] = field(default_factory=dict)
+    reads: tuple[str, ...] = ()
 
     @property
     def remedy(self) -> Does:
+        if self.reads:
+            # A finding's read presses what the finding rests on (``read_now``).
+            return Does(self.capability)
         url, _ = command_reach(self.capability, self.target)
         return Does(self.capability, url=url, method="POST")
 
     def control(self, back: str, refused: str = "") -> PageAction | None:
-        return PageAction.command(self.capability, self.target, primary=True, query={"next": back}, refused=refused)
+        query = {"next": back, **({"kind": self.reads} if self.reads else {})}
+        return PageAction.command(self.capability, self.target, primary=True, query=query, refused=refused)
+
+
+# Reading GitHub again: what moves an update HQ merged on once the merge is read.
+READ_GITHUB = UpdateAction(READ_NOW_CAPABILITY, reads=REPOSITORY_KINDS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,24 +456,44 @@ class UpdateState:
     identity: str = ""
 
     @property
-    def yours(self) -> UpdateAction | None:
-        """Its press while the step it takes is the person's next and nothing
-        is at work on it, held back or not; None while work stands, whose own
-        line then says where."""
+    def press(self) -> UpdateAction | None:
+        """The press its way stands on: reading GitHub again once HQ merged
+        it and GitHub's read has not shown that yet, else its own."""
 
-        return None if self.flow.at_work or self.flow.next is None else self.action
+        return READ_GITHUB if merge_unread(self) else self.action
+
+    @property
+    def refused(self) -> str:
+        """Why its press is held back, "" when it is offered: its own press's reason."""
+
+        return self.reason if self.press is self.action else ""
+
+    @property
+    def yours(self) -> UpdateAction | None:
+        """Its press while its way offers the person a step (``Sequence.yours``),
+        held back or not; None while work stands (``working``)."""
+
+        return self.press if self.flow.yours else None
 
     @property
     def offered(self) -> UpdateAction | None:
         """Its press, while it is the person's (``yours``) and nothing holds it back."""
 
-        return None if self.reason else self.yours
+        return None if self.refused else self.yours
 
     def control(self, back: str) -> PageAction | None:
         """The control a page draws for its press while it is the person's,
         unusable with its reason while something holds it back."""
 
-        return press.control(back, refused=self.reason) if (press := self.yours) else None
+        return press.control(back, refused=self.refused) if (press := self.yours) else None
+
+    @property
+    def working(self) -> Standing | None:
+        """How the step HQ or a provider holds stands while that work is under
+        way, linked to its run; None while it is not."""
+
+        at = self.flow.at
+        return at.standing if self.flow.at_work and at is not None and at.live else None
 
     def behind(self, item: Container) -> bool:
         """Whether ``item`` runs a release before the one its update moves it

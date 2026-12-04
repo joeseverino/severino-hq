@@ -77,6 +77,8 @@ class ReadNowView(AskMixin, View):
     named by the form or the action's URL."""
 
     capability = READ_NOW_CAPABILITY
+    # So a control for the read posts here, its subjects in its address.
+    runs = (READ_NOW_CAPABILITY,)
     back_to = "control_plane:connections"
 
     @override

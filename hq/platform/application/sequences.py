@@ -211,6 +211,13 @@ class Sequence:
         return bool(self.steps) and (ended or (at is not None and at.by == PERSON and at.live))
 
     @property
+    def yours(self) -> Step | None:
+        """The step whose press a page offers the person now: their next,
+        while nothing is at work on it; None while work stands."""
+
+        return None if self.at_work else self.next
+
+    @property
     def said(self) -> str:
         """Where it stands and the person's next step, each in its few words,
         as the line a card leads with says them: ``Checks running. Approve:
@@ -243,6 +250,9 @@ class Read:
     # The provider that moves the step for this subject, where that varies by
     # subject (the provider that sent an event); "" for the step's declared one.
     by: str = ""
+    # The press that takes it for this subject, where that varies by subject;
+    # "" for the step's declared one (``StepSpec.takes``).
+    takes: str = ""
 
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
@@ -391,7 +401,7 @@ class StepSpec[Subject]:
             standing = replace(standing, state=FAILED, word=STALLED, note=dotted(stood, standing.note))
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
-        yours = read.yours and self.takes == press
+        yours = read.yours and (read.takes or self.takes) == press
         return Step(self.title, standing, read.parts, PERSON if yours else read.by or self.by, read.told, until)
 
 
@@ -399,12 +409,14 @@ class StepSpec[Subject]:
 class Example:
     """A subject a seed leaves at one step: the seed by its name
     (``hq.platform.core.seeds``), the subject's key, and the step it stands at
-    with the state it stands in there; no step once every step is done."""
+    with the state it stands in there; no step once every step is done; and
+    the step whose press its pages offer there (``Sequence.yours``), None for none."""
 
     seed: str
     key: str
     at: StepSpec | None = None
     state: str = ""
+    yours: StepSpec | None = None
 
     def __post_init__(self) -> None:
         if (self.at is None) != (self.state == "") or (self.at is not None and self.state not in _OPEN):
