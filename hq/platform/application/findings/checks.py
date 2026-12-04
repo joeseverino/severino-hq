@@ -16,6 +16,7 @@ from ..url_query import with_query
 from .derived import estate_findings
 from .model import FindingRule
 from .rules import finding_rules
+from .steps import Remedy, Runs
 lazy from ..domains import host_domains
 
 
@@ -42,6 +43,12 @@ def _lines(*said: str) -> Cell:
 
     first, *rest = said or ("",)
     return Cell(first, lines=tuple(Cell(line) for line in rest))
+
+
+def _why(remedy: Remedy) -> tuple[Cell, ...]:
+    """Why its remedy is a person's, under its step; nothing for one HQ runs."""
+
+    return () if isinstance(remedy, Runs) else (Cell(f"By hand: {remedy.why}", muted=True),)
 
 
 def _open(check: Check) -> Cell:
@@ -75,9 +82,7 @@ COLUMNS = (
     TableColumn(
         "To resolve",
         drop=1,
-        cell=lambda check: Cell(
-            check.rule.operator_action.text, lines=(Cell(f"By hand: {check.rule.no_help_reason}", muted=True),)
-        ),
+        cell=lambda check: Cell(check.rule.remedy.step.text, lines=_why(check.rule.remedy)),
     ),
     TableColumn("Open", kind="numeric", css="key-col", cell=_open),
 )

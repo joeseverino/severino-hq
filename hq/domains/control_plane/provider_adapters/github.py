@@ -17,7 +17,7 @@ from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 
 from ..connection_shapes import GITHUB_APP
-from ..credential_spec import Grants
+from ..credential_spec import Granted, Grants
 from ..observations import github as readings
 from ..observations.github import PROVIDER
 from ..permissions import GitHub, Permission
@@ -314,21 +314,36 @@ def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Pe
     return tuple(permission for permission in asked if not _gives(granted, permission))
 
 
-def _grant(records: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]) -> str:
-    """GitHub's step for ``missing``: an installation grants only what the
-    App's registration holds, so one that is granted somewhere waits only on
-    the others' owners accepting it ("Approving updated permissions for a
+def _grant(
+    records: tuple[Mapping[str, Any], ...], apps: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
+) -> Granted:
+    """GitHub's step for ``missing``, and the pages it is taken on: an
+    installation grants only what the App's registration holds, so one that
+    is granted somewhere waits only on the others' owners accepting it in
+    their installation's settings ("Approving updated permissions for a
     GitHub App"), and one granted nowhere is first added to the App's
-    permissions ("Modifying a GitHub App registration")."""
+    permissions in its settings ("Modifying a GitHub App registration")."""
 
-    accounts = get_text_list(
-        sorted(str(record.get("account", "")) for record in records if _short(record, missing)), "and"
-    )
+    short = [record for record in records if _short(record, missing)]
+    accounts = get_text_list(sorted(str(record.get("account", "")) for record in short), "and")
     accept = f"accept the App's new permissions in its installation's settings on {accounts}"
     behind = [name for name in missing if not any(_gives(record.get("permissions") or {}, name) for record in records)]
+    settings = (
+        tuple(("Open the App's settings", url) for app in apps if (url := readings.app_settings(app))) if behind else ()
+    )
     if behind:
         accept = f"Give the App {get_text_list([str(name) for name in behind], 'and')} under Permissions and events in its settings, then {accept}"
-    return ended(capfirst(accept))
+    installations = tuple(
+        (
+            f"Open the installation on {record.get('account', '')}"
+            if len(short) > 1
+            else "Open the installation's settings",
+            url,
+        )
+        for record in short
+        if (url := str(record.get("url", "")))
+    )
+    return Granted(ended(capfirst(accept)), (*settings, *installations))
 
 
 # The connection this provider's credential arrives through, beside its kinds:
@@ -348,7 +363,7 @@ CONNECTIONS = {
         # What a deployment an apply makes is created with.
         writes=(GitHub.DEPLOYMENTS_WRITE,),
         gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
-        grants=Grants(readings.INSTALLATION_KIND, _short, _grant),
+        grants=Grants(readings.INSTALLATION_KIND, _short, _grant, registration=readings.WEBHOOK_KIND),
     ),
 }
 

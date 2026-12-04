@@ -85,6 +85,8 @@ class Raised:
     presses: tuple[str, ...] = ()
     evidence: tuple[tuple[str, str], ...] | None = None
     steps: tuple[ByHand | Do, ...] | None = None
+    # Why HQ offers no press for it, as its row says it beside its steps.
+    reason: str | None = None
     primary: tuple[str, str] | None = None
     # The page its title opens, where an example is about what it links.
     opens: str | None = None

@@ -35,9 +35,9 @@ def connected(readings=READ, raises: tuple[Says, ...] = (), expires_in: int | No
 
 
 def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example:
-    """A GitHub App installed once for each of ``grants``, on accounts
-    example, other and so on, each granting what HQ asks of the App, with its
-    grant over that; a permission it grants "" it lacks."""
+    """A GitHub App, registered to example, installed once for each of
+    ``grants``, on accounts example, other and so on, each granting what HQ
+    asks of the App, with its grant over that; a permission it grants "" it lacks."""
 
     asked = granting(credential_permissions("github_app"))
 
@@ -48,16 +48,21 @@ def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example
                 "connection_ref": "example-app",
                 "installation": index,
                 "account": account,
+                "url": f"{INSTALLATIONS}/{index}",
                 "permissions": {key: level for key, level in {**asked, **grant}.items() if level},
             }
             for index, (account, grant) in enumerate(zip(("example", "other"), grants, strict=False))
         ]
-        record_inventory({"github.installation": {"ok": True, "records": records}})
+        app = {"connection_ref": "example-app", "app": "example-app", "owner": "example"}
+        record_inventory(
+            {"github.installation": {"ok": True, "records": records}, "github.webhook": {"ok": True, "records": [app]}}
+        )
 
     return Example(given=given, raises=raises)
 
 
 APP = "GitHub App"
+INSTALLATIONS = "https://github.com/settings/installations"
 ACCEPT = "the App's new permissions in its installation's settings on example."
 GRANT = "Grant what it is missing"
 
@@ -72,7 +77,11 @@ EXAMPLES = (
                 {"security_events": ""},
                 {},
                 raises=(
-                    Raised(on(APP, "Its token is missing 1 permission"), steps=(Do(f"Accept {ACCEPT}", label=GRANT),)),
+                    Raised(
+                        on(APP, "Its token is missing 1 permission"),
+                        steps=(Do(f"Accept {ACCEPT}", label=GRANT),),
+                        primary=("Open the installation's settings", f"{INSTALLATIONS}/0"),
+                    ),
                 ),
             ),
             # No installation grants it, so the App's registration lacks it.
@@ -88,6 +97,7 @@ EXAMPLES = (
                                 label=GRANT,
                             ),
                         ),
+                        primary=("Open the App's settings", "https://github.com/settings/apps/example-app"),
                     ),
                 ),
             ),

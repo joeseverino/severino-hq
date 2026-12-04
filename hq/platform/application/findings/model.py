@@ -19,7 +19,7 @@ from ..references import Kind
 from ..tone import Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from ..ui import ended
-from .steps import Advice, Do, Does, Press, Step
+from .steps import Advice, Do, Does, Press, Remedy, Runs, Step, Yours
 
 if TYPE_CHECKING:
     from ..asks import Standing
@@ -135,11 +135,8 @@ class Finding:
     affected_scopes: tuple[str, ...] = ()
     # What a reader is shown to do about it, from ``fixes``: derivation writes
     # each ``Does`` as a press for a reader who may run it, else its
-    # ``by_hand``, adding its rule's ``operator_action`` where it leaves none.
+    # ``by_hand``, adding its remedy's step where it leaves none.
     steps: tuple[Step, ...] = ()
-    # Why HQ can neither run a remedy nor name the exact command for this one.
-    # Derivation fills it from the rule when the finding carries neither.
-    no_help_reason: str = ""
     # When this was first seen open: when its condition began, where the
     # detector read it, else where a look recorded it (application.first_seen).
     since: datetime | None = None
@@ -209,6 +206,10 @@ class Finding:
     follows: tuple[str, ...] = field(default=(), kw_only=True)
     # What follows from it, set by derivation alone: each said beneath it, never alone.
     consequences: tuple[Finding, ...] = field(default=(), kw_only=True)
+    # How it is settled, where its rule's remedy does not say it for this one
+    # (a standard's check); derivation sets its rule's, and ``Runs`` for one
+    # whose fixes name a command HQ runs.
+    remedy: Remedy | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         as_members(self)
@@ -279,6 +280,21 @@ class Finding:
         return tuple(step.link for step in self.steps if isinstance(step, Press))
 
     @property
+    def no_help_reason(self) -> str:
+        """Why HQ offers no press for it, from its remedy: a held press's
+        refusal, said beside it; else, where its steps are words alone, why its
+        remedy is a person's. A command or a value to set says itself."""
+
+        if presses := self.presses:
+            return "" if any(not link.refusal for link in presses) else presses[0].refusal
+        remedy = self.remedy
+        if remedy is None or isinstance(remedy, Runs):
+            return ""
+        if any(not isinstance(step, Do) or step.value or step.text == remedy.why for step in self.steps):
+            return ""
+        return remedy.why
+
+    @property
     def pages(self) -> tuple[ActionLink, ...]:
         """The pages that help look into it, each once by its label: its investigations, then its offers."""
 
@@ -301,15 +317,13 @@ class FindingRule:
     title: str
     severity: Tone
     detect: Callable[[FindingEstate], tuple[Finding, ...]]
-    # The precise action that resolves a finding of this rule by hand, the
-    # step a finding with no fix of its own is shown. Required: a finding
-    # either offers an operation through the gated queue or says exactly
-    # what to do. A finding may state a more specific one.
-    operator_action: Do
-    # Why HQ cannot resolve a finding of this rule itself: shown whenever one
-    # carries no remedy and no exact command. Required, so no finding reaches
-    # an operator as bare prose.
-    no_help_reason: RequiredText = ""
+    # How its findings are settled: HQ runs it, it is done outside HQ, or it
+    # is its operator's to decide; its step is what a finding with no fix of
+    # its own is shown, and its reason is said only by the variant.
+    remedy: Remedy | None = None
+    # Until every rule declares its remedy: the two it is made from.
+    operator_action: Do | None = None
+    no_help_reason: str = ""
     subsumes: tuple[str, ...] = ()
     # The card of its subject's page that draws it, where the page has one for
     # the parts it is about ("containers" on a machine's page); empty, the
@@ -340,6 +354,10 @@ class FindingRule:
     def __post_init__(self) -> None:
         as_members(self)
         holds_something(self)
+        if self.remedy is None:
+            if self.operator_action is None or not self.no_help_reason.strip():
+                raise ValueError(f"Finding rule {self.name!r} must say how its findings are settled (remedy).")
+            object.__setattr__(self, "remedy", Yours(self.operator_action, self.no_help_reason))
         if not self.bars.get(self.severity, "").strip():
             raise ValueError(f"Finding rule {self.name!r} must say the bar its {self.severity} findings cross (bars).")
 

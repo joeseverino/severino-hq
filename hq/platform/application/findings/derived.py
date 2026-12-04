@@ -65,7 +65,7 @@ from .model import (
     records_by_part,
     written_fact,
 )
-from .steps import ByHand, Do, Does, Press, Step, WrittenReason, WrittenSteps
+from .steps import ByHand, Do, Does, Press, Remedy, Runs, Step, WrittenReason, WrittenSteps
 lazy from .. import automation_runs, cadence, capabilities, resource_capabilities
 lazy from ..domains import resources_of
 lazy from ..records.saves import row
@@ -246,6 +246,7 @@ def _press(
             variant=fix.variant,
             intent=fix.intent,
             recommended=True,
+            refused=fix.refused,
         )
     )
 
@@ -253,17 +254,29 @@ def _press(
 def _steps(
     finding: Finding,
     adopted: Iterable[Does],
+    remedy: Remedy | None,
     principal: Principal,
     subject: TopologyNode | None,
     reads: cadence.ControllerSweepCommand | None,
 ) -> tuple[Step, ...]:
     """What this principal is shown to do about ``finding``: its fixes as
-    ``offered``; else, where nothing is left, its rule's ``operator_action`` in words."""
+    ``offered``; else, where nothing is left, its remedy's step in words."""
 
     if steps := offered((*finding.fixes, *adopted), principal, subject, reads):
         return steps
-    found = rules.rule_for(finding.rule)
-    return (found.operator_action,) if found else ()
+    return (remedy.step,) if remedy else ()
+
+
+def _remedy(finding: Finding, adopted: Iterable[Does]) -> Remedy | None:
+    """How ``finding`` is settled: its own remedy, else its rule's; ``Runs``
+    wherever it names a command HQ runs, for a reader who may not press it
+    too, so nothing beside that command says HQ cannot."""
+
+    declared = rules.rule_for(finding.rule)
+    remedy = finding.remedy or (declared.remedy if declared else None)
+    if remedy is None or isinstance(remedy, Runs):
+        return remedy
+    return Runs(remedy.step) if any(isinstance(fix, Does) for fix in (*finding.fixes, *adopted)) else remedy
 
 
 def offered(
@@ -298,6 +311,7 @@ def _resolved(
     runs that as a node of its own (a watched container on its machine)."""
 
     adopted, diagnostics = _playbooks(finding, subject, principal)
+    remedy = _remedy(finding, adopted)
     about = part or subject
     subject_reads = tuple(
         action
@@ -312,8 +326,8 @@ def _resolved(
         fixes=(),
         offers=(*finding.offers, *diagnostics, *subject_reads),
         investigations=investigations,
-        steps=_steps(finding, adopted, principal, subject, wanted),
-        no_help_reason=_no_help_reason(finding),
+        steps=_steps(finding, adopted, remedy, principal, subject, wanted),
+        remedy=remedy,
         subject_link=read_link("subject", node_name(about), about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),
         read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,
@@ -374,19 +388,6 @@ def _scope_resource(scope: str) -> str | None:
 
 def _resource_gate(name: str) -> tuple[str, ...]:
     return required_capability_names(held_graph().resources[name])
-
-
-def _no_help_reason(finding: Finding) -> str:
-    """The finding's own reason, else its rule's, when it has no remedy to
-    offer and no exact command to name. Judged before a principal's remedies
-    are filtered: a remedy this reader may not run is still a remedy."""
-
-    if any(not isinstance(fix, Do) or fix.value for fix in finding.fixes):
-        return ""
-    found = rules.rule_for(finding.rule)
-    reason = finding.no_help_reason or (found.no_help_reason if found else "")
-    # A reason its step already says is said once, as the step.
-    return "" if any(isinstance(fix, Do) and fix.text == reason for fix in finding.fixes) else reason
 
 
 def _read_subject(finding: Finding, subject: TopologyNode | None) -> cadence.ControllerSweepCommand | None:

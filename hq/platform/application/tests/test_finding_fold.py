@@ -1,19 +1,30 @@
 """One item per cause, each saying why: what follows from a standing finding is said beneath it."""
 
 from datetime import timedelta
+from urllib.parse import parse_qs, urlsplit
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from hq.platform.core.testing import READER
+from hq.platform.core.testing import OPERATOR, READER
 
 from ..attention import readable_by
 from ..dashboard import finding_rows
 from ..findings.fold import beneath_causes, finding_key
 from ..findings.model import Finding, matter_key
+from ..findings.steps import Do
 from ..plugins import gather_attention
+from ..references import Kind
 from ..security import Capability
 from ..tone import Tone
+
+
+def settled():
+    """A remedy that is a person's, which is help enough for the queue to admit its finding."""
+
+    from ..findings.steps import Yours
+
+    return Yours(Do("Example step.", label="Example step"), "Example.")
 
 
 def finding(rule: str, severity: Tone = Tone.SERIOUS, **fields) -> Finding:
@@ -80,7 +91,7 @@ class OneCauseTests(SimpleTestCase):
             claim="Example update available",
             severity=Tone.ATTENTION,
             explanation=f"Example reason of {subject}.",
-            no_help_reason="Example.",
+            remedy=settled(),
             **fields,
         )
 
@@ -90,7 +101,7 @@ class OneCauseTests(SimpleTestCase):
         return [entry["finding"] for entry in gather_attention((("hq.example", "Example", lambda: findings, ()),))]
 
     def test_several_things_one_rule_says_alike_of_are_one_item_naming_each(self):
-        apart = finding("example-other", Tone.ATTENTION, no_help_reason="Example.")
+        apart = finding("example-other", Tone.ATTENTION, remedy=settled())
         alike = [self.alike(f"machine:example-{name}") for name in ("alpha", "beta", "gamma")]
 
         rows = sorted(
@@ -114,6 +125,58 @@ class OneCauseTests(SimpleTestCase):
         self.assertEqual([row["count"] for row in rows], [1])
         self.assertEqual(rows[0]["label"], "Example update available")
         self.assertNotIn("example-alpha", " ".join(fact["value"] for row in rows for fact in row["facts"]))
+
+
+class OneStepForAllTests(TestCase):
+    """A cause said of several machines keeps their press where each runs the
+    one playbook, as one run over them all, and else says each has its own."""
+
+    def alike(self, machine: str, steps) -> Finding:
+        return Finding(
+            rule="example-release",
+            subject=Kind.MACHINE.of(machine),
+            claim="Example update available",
+            severity=Tone.ATTENTION,
+            explanation="Example reason.",
+            steps=steps,
+        )
+
+    def test_a_playbook_each_machine_runs_is_one_run_over_them_all(self):
+        from hq.platform.application.contracts import Closed
+
+        from ..automation_runs import capability_name, run_here_url
+        from ..findings.derived import offered
+        from ..findings.fold import one_per_cause
+        from ..findings.steps import Does
+        from .procedures import APP, DB, Supply, manifest
+
+        class Asks(Closed):
+            pass
+
+        Supply(self, manifest(id="example.update", input_type=Asks, fixes=("example-release",)))
+        name = capability_name("example.update")
+        members = [
+            self.alike(host, offered((Does(name, url=run_here_url("example.update", (host,))),), OPERATOR))
+            for host in (APP, DB)
+        ]
+
+        (cause,) = one_per_cause(members)
+
+        (press,) = cause.presses
+        self.assertEqual(press.capability, name)
+        self.assertEqual(parse_qs(urlsplit(press.url).query)["hosts"], [APP, DB])
+
+    def test_machines_whose_steps_differ_each_take_their_own(self):
+        from ..findings.fold import one_per_cause
+
+        members = [
+            self.alike(host, (Do(f"Example step on {host}.", label="Example step"),))
+            for host in ("example-alpha", "example-beta")
+        ]
+
+        (cause,) = one_per_cause(members)
+
+        self.assertEqual([step.text for step in cause.steps], ["Each machine has its own step."])
 
 
 class SinceTests(SimpleTestCase):

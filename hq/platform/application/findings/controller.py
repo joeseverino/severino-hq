@@ -32,13 +32,12 @@ from .model import (
     Held,
     LookInto,
     Said,
-    cannot_run_commands,
     distinct,
     fact_values,
     per_connection,
     reconcile_remedy,
 )
-from .steps import ByHand, Do, Does, Fix, Why, read_again
+from .steps import ByHand, Do, Does, Fix, Why, Yours, read_again
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, inventory_records
@@ -223,7 +222,6 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
                 fixes=(read_again(), *restart),
-                no_help_reason=cannot_run_commands(machine),
             )
         )
     return tuple(found)
@@ -348,7 +346,6 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
             *((_when(LAST_READ, last),) if last else ()),
         ),
         fixes=(read_again(),),
-        no_help_reason=cannot_run_commands(machine),
         affected_scopes=tuple(sorted(kinds)),
         look_into=_controller(machine),
     )
@@ -463,8 +460,14 @@ def _reports_itself(node: TopologyNode) -> bool:
     return bool(provider and provider.reported_fields)
 
 
-def _cannot_fix_report(node: TopologyNode) -> str:
-    return f"HQ cannot fix what {node_name(node)} reports." if _reports_itself(node) else ""
+# What fixes a fault a resource reports, in words.
+_FIX_THE_ERROR = Do("Open it, fix the error, then apply again.", label="Fix the error and apply again")
+
+
+def _fixed_where_reported(node: TopologyNode) -> Yours | None:
+    """How a fault that is the resource's own report is settled: where it reports it."""
+
+    return Yours(_FIX_THE_ERROR, f"HQ cannot fix what {node_name(node)} reports.") if _reports_itself(node) else None
 
 
 def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -493,7 +496,7 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             explanation=explanation,
             evidence=_fault_evidence(node),
             fixes=_fault_remedies(node),
-            no_help_reason=_cannot_fix_report(node),
+            remedy=_fixed_where_reported(node),
         )
         for held, claim, explanation in faults
         if Kind.RESOURCE.identity_in((node := held.record).id) not in doing
@@ -714,7 +717,6 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                 ),
                 # The refresh job reports them, which no read of HQ's starts.
                 fixes=_refresh_steps(node.label),
-                no_help_reason=cannot_run_commands(node.label),
                 look_into=LookInto(machine=node.label, service_unit=SECRETS_UNIT),
             )
         )
@@ -754,7 +756,6 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Reason", refusal.detail),
                 ("Last refused", when(refusal.refused_at)),
             ),
-            no_help_reason=cannot_run_commands(node.label),
             look_into=_controller(node.label),
         )
         for node, held in refusals(estate)
@@ -869,7 +870,7 @@ RULES: tuple[FindingRule, ...] = (
         "Errors reported",
         Tone.SERIOUS,
         _reporting_a_fault,
-        operator_action=Do("Open it, fix the error, then apply again.", label="Fix the error and apply again"),
+        operator_action=_FIX_THE_ERROR,
         no_help_reason="HQ cannot tell what to change from the error.",
         bars={Tone.SERIOUS: "the service reports an error"},
     ),

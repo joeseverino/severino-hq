@@ -14,7 +14,7 @@ from ..standards import Check, CheckResult, Measurement
 from ..tone import Tone
 from ..workflow_contracts import ActionLink
 from .model import Finding, FindingEstate, FindingRule
-from .steps import Advice, Do, Does
+from .steps import Advice, Does, Outside, Yours
 
 
 class Per(StrEnum):
@@ -42,11 +42,12 @@ class Measured:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Help:
     """What a standard's finding offers for one check beyond its fix in words:
-    the commands HQ runs, and the steps that stand in for its fix."""
+    the commands HQ runs, the steps that stand in for its fix, and why HQ
+    cannot settle it where that is the check's own rather than its standard's."""
 
     fixes: tuple[Advice, ...] = ()
     offers: tuple[ActionLink, ...] = ()
-    no_help_reason: str = ""
+    why: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -59,8 +60,7 @@ class Standard:
     checks: tuple[Check, ...]
     subjects: Callable[[FindingEstate], Iterable[Measured]]
     raises: Per
-    operator_action: Do
-    no_help_reason: str
+    remedy: Outside | Yours
     bars: dict[str, str]
     primary: Callable[[], ActionLink] | None = None
     helps: Callable[[Check, tuple[Measured, ...]], Help] | None = None
@@ -73,8 +73,7 @@ class Standard:
             self.title,
             self.severity,
             self,
-            operator_action=self.operator_action,
-            no_help_reason=self.no_help_reason,
+            remedy=self.remedy,
             bars=self.bars,
             gathered=True,
             **declared,
@@ -99,7 +98,9 @@ class Standard:
                 checks = tuple(result.check for _item, result in failing) if about else (failing[0][1].check,)
                 said = [self.helps(check, _subjects(failing)) for check in checks] if self.helps else None
                 primary = self.primary() if self.primary else None
-                found.append(worded(self.name, checks, failing, about=about, said=said, primary=primary))
+                found.append(
+                    worded(self.name, checks, failing, about=about, said=said, primary=primary, remedy=self.remedy)
+                )
         return tuple(found)
 
 
@@ -115,6 +116,7 @@ def worded(
     about: Measured | None = None,
     said: list[Help] | None = None,
     primary: ActionLink | None = None,
+    remedy: Outside | Yours | None = None,
 ) -> Finding:
     """What is wrong as the claim, led by the subject's name for a finding
     about one; what reaches it, else why its checks matter, as the
@@ -158,7 +160,9 @@ def worded(
             ),
         ),
         offers=tuple(dict.fromkeys(offer for help in helped for offer in help.offers)),
-        no_help_reason=next((help.no_help_reason for help in helped if help.no_help_reason), ""),
+        remedy=replace(remedy, why=own)
+        if remedy and (own := next((help.why for help in helped if help.why), ""))
+        else None,
         read_capabilities=tuple(
             dict.fromkeys(name for _item, result in failing for name in result.reading.read_capabilities)
         ),

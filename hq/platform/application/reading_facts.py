@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, stored_record
 
-from .findings.model import Finding, FindingEstate, LookInto, cannot_run_commands
+from .findings.model import Finding, FindingEstate, LookInto
 from .findings.steps import Advice, read_again
 from .freshness import LAST_READ, freshness
 from .moments import when
@@ -216,7 +216,6 @@ class OnEachMachine[R: ReadingRow]:
                     explanation=self.explanation(picked),
                     evidence=tuple(item for row in picked for item in self.evidence(row)),
                     fixes=tuple(step for row in picked for step in self.fixes(node, row)),
-                    no_help_reason=cannot_run_commands(node.label),
                     observed_at=reading.taken,
                     reads=self.row.KIND,
                     look_into=self.look_into(picked[0]) if self.look_into and len(picked) == 1 else LookInto(),

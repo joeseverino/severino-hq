@@ -157,10 +157,10 @@ def update(
 NO_PLAYBOOK = "No adopted playbook applies an app update. On Playbooks, adopt the one that does."
 
 
-def held_by(why: str, label: str) -> Raised:
-    """The update, held back by ``why``, which is all it says to do, under ``label``."""
+def held_by(why: str, press: str = APPROVE) -> Raised:
+    """The update, its ``press`` drawn unusable, saying ``why`` it is held back."""
 
-    return Raised(MOVED, steps=(Do(why, label=label),))
+    return Raised(MOVED, presses=(press,), steps=(), reason=why)
 
 
 def waiting_run(*, own: bool) -> None:
@@ -279,23 +279,18 @@ STATES = (
             ),
         ),
     ),
-    # No press where no playbook applies it, or where the one that does never runs where it runs:
-    # what holds it back is its one step.
-    update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK, "Adopt its playbook"),)),
+    # Its press held back where no playbook applies it, or where the one that does never runs where
+    # it runs: what holds it back is said beside it.
+    update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK),)),
     update(
         pull(moves=[moved()]),
         on=(EDGE,),
-        raises=(
-            held_by(
-                "The playbook that applies it does not run on every machine the app runs on.",
-                "Check where its playbook runs",
-            ),
-        ),
+        raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
     ),
     # Its own run under way: the row opens that run, and nothing is asked until it stalls.
     update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
-    # Another run holds its playbook: its one step names that run and when it was asked, and nothing is pressed.
-    update(pull(moves=[moved()]), queued=False, raises=(Raised(MOVED),)),
+    # Another run holds its playbook: its press is held back, beside that run and when it was asked.
+    update(pull(moves=[moved()]), queued=False, raises=(Raised(MOVED, presses=(APPROVE,)),)),
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
@@ -320,9 +315,14 @@ STATES = (
     update(
         compose=["compose/app/docker-compose.yml"],
         raises=(
-            held_by(
-                f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
-                "Match its Compose files",
+            Raised(
+                MOVED,
+                steps=(
+                    Do(
+                        f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
+                        label="Match its Compose files",
+                    ),
+                ),
             ),
         ),
     ),

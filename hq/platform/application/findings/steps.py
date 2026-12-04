@@ -38,6 +38,7 @@ class Why(StrEnum):
     FIRST_INSTALL = "HQ is not set up there yet, so nothing of HQ's can run it."
     CHANNEL = "It restores the way HQ reaches the machine, so HQ cannot do it through that way."
     NOT_GRANTED = "HQ is not granted this."
+    NO_PLAYBOOK = "No playbook HQ has adopted does it on this machine."
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +95,8 @@ class Does:
     It names no command line, so nothing HQ can do is handed out to paste.
     ``intent`` is its words for the press where the command's would not say
     it; ``url`` and ``method`` name a route that runs it on something other
-    than its target."""
+    than its target; ``refused`` is why it is held back now, said beside its
+    press, which stays drawn unusable."""
 
     capability: str
     target: str = ""
@@ -103,6 +105,7 @@ class Does:
     variant: str = ""
     url: str = ""
     method: str = "GET"
+    refused: str = ""
 
     def __post_init__(self) -> None:
         # The one place a fix names a command, so the one place it is held to
@@ -160,6 +163,46 @@ class Do:
 
     def __post_init__(self) -> None:
         holds_something(self)
+
+
+@display
+class Runs:
+    """A finding HQ settles itself: by the command its detector names (a
+    ``Does``), or by an adopted playbook that lists its rule among those it
+    ``fixes``. It holds no reason, so nothing beside a press says HQ cannot;
+    ``step`` is said where neither is offered, and a ``ByHand`` standing in
+    says its own ``why``."""
+
+    step: Do
+
+
+@display
+class Outside:
+    """A finding settled outside HQ, on the page its detector links as its
+    ``primary``: what to do there, and why HQ cannot do it."""
+
+    step: Do
+    why: RequiredText
+
+    def __post_init__(self) -> None:
+        holds_something(self)
+
+
+@display
+class Yours:
+    """A finding its operator settles by judgment HQ cannot make for them:
+    what to decide, and why it is theirs."""
+
+    step: Do
+    why: RequiredText
+
+    def __post_init__(self) -> None:
+        holds_something(self)
+
+
+# How a rule's findings are settled, the one place its reason is said: a
+# rule that runs an operation has nowhere to put a sentence that HQ cannot.
+type Remedy = Runs | Outside | Yours
 
 
 # What can be done about a finding: HQ does it, or a person does it by hand,

@@ -356,7 +356,6 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 look_into=LookInto(service_unit=failed[0].unit if len(failed) == 1 else ""),
-                no_help_reason=cannot_run_commands(node.label),
                 # A job cannot start without a unit it requires, so its failure
                 # follows from that unit not being set up.
                 follows=(matter_key(NOT_INSTALLED, node.id),) if _requires_absent(failed, units) else (),
@@ -499,7 +498,6 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
                 explanation=sentence,
                 evidence=tuple(item for unit in absent for item in (("Job", unit.unit.said), ("State", unit.absent))),
                 fixes=steps,
-                no_help_reason=cannot_run_commands(node.label),
             )
         )
     return tuple(found)
@@ -565,7 +563,6 @@ def _stalled_finding(
                 ("Last ran", when(timer.last_trigger_at)),
             )
         ),
-        no_help_reason=cannot_run_commands(node.label),
         # The job a timer starts, whose state and log say why it is not running.
         look_into=LookInto(service_unit=timers[0].activates if len(timers) == 1 else ""),
     )
@@ -639,7 +636,6 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                         )
                     )
                 ),
-                no_help_reason=cannot_run_commands(node.label),
             )
         )
     return tuple(found)

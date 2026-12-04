@@ -17,7 +17,7 @@ from ..references import Kind
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
-from .steps import Do
+from .steps import Do, Outside
 lazy from ..facts import inventory_records
 lazy from ..freshness import never_read
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering
@@ -269,10 +269,10 @@ RULES: tuple[FindingRule, ...] = (
         "Left-over ACME challenges",
         Tone.ATTENTION,
         _left_over,
-        operator_action=Do(
-            "Delete the left-over challenge records at the DNS provider.", label="Delete the challenge records"
+        remedy=Outside(
+            Do("Delete the left-over challenge records at the DNS provider.", label="Delete the challenge records"),
+            "HQ removes a challenge record only in the issuance that made it, and these outlived theirs.",
         ),
-        no_help_reason="HQ never declares a challenge record, so it has none to remove.",
         bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
         gathered=True,
@@ -293,11 +293,13 @@ RULES: tuple[FindingRule, ...] = (
         "Weaker encryption than elsewhere",
         Tone.ATTENTION,
         _weaker,
-        operator_action=Do(
-            "Raise the domain's TLS posture at Cloudflare to the strongest one held here.",
-            label="Raise the domain's TLS posture",
+        remedy=Outside(
+            Do(
+                "Raise the domain's TLS posture at Cloudflare to the strongest one held here.",
+                label="Raise the domain's TLS posture",
+            ),
+            "HQ's Cloudflare credentials read a domain's TLS settings and hold no permission to change them.",
         ),
-        no_help_reason="HQ's credential reads a domain's TLS settings and cannot change them.",
         bars={Tone.ATTENTION: "another domain here is held to a stronger TLS posture"},
         clears="no domain here holds a stronger posture",
         gathered=True,

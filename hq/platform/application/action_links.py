@@ -125,8 +125,10 @@ def command_action(
     intent: str = "",
     reason: str = "",
     recommended: bool = False,
+    refused: str = "",
 ) -> ActionLink:
-    """A link that runs a command, in the command's own words.
+    """A link that runs a command, in the command's own words, unusable with
+    ``refused`` where its caller knows why it is held back now.
 
     The one place an ``ActionLink`` names a capability (its constructor
     refuses every caller), so its label, effect, address and method come from the
@@ -156,7 +158,7 @@ def command_action(
         # Why the command would be refused for ``target`` now, so every
         # renderer draws it unusable with that reason instead of offering a
         # press that fails.
-        refusal=outbound_work.refusal(capability, subject),
+        refusal=refused or outbound_work.refusal(capability, subject),
     )
 
 

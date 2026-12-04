@@ -10,6 +10,7 @@ once for them all with each beneath it (``one_per_cause``).
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from urllib.parse import parse_qs, urlsplit
 
 from django.utils.text import capfirst
 
@@ -18,6 +19,9 @@ from ..references import Reference
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Fact, Finding, FindingRule, matter_key
+from .steps import Do, Press, Step
+lazy from ..action_links import command_action, command_url
+lazy from ..automation_runs import runs_procedure
 lazy from .rules import rule_for
 
 # How each consequence is said beneath its cause, and its reason beside it.
@@ -170,8 +174,6 @@ def _one(members: list[Finding]) -> Finding:
     bar = rule.bars.get(first.severity, "") if rule is not None else ""
     seen = [member.observed_at for member in members if member.observed_at is not None]
     since = [member.since for member in members if member.since is not None]
-    steps = {member.steps for member in members}
-    same = steps.pop() if len(steps) == 1 else ()
     cause = Finding(
         rule=first.rule,
         subject="",
@@ -183,14 +185,32 @@ def _one(members: list[Finding]) -> Finding:
         severity=first.severity,
         explanation=first.explanation if len(reasons) == 1 or not bar else ended(capfirst(bar)),
         count=len(members),
-        # Each thing's own step where they differ, its rule's for them all.
-        steps=same,
-        fixes=() if same or rule is None else (rule.operator_action,),
-        no_help_reason=first.no_help_reason,
+        remedy=first.remedy,
         since=min(since) if since else None,
         observed_at=min(seen) if seen else None,
         reads=first.reads,
         notice=first.notice,
         read_capabilities=first.read_capabilities,
     )
-    return _with(cause, members)
+    return _with(replace(cause, steps=_steps(members, named.noun, finding_key(cause))), members)
+
+
+def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
+    """What one cause says to do for all its ``members``: their step where it
+    is the same; one run over every member's machine where each press runs
+    the one playbook; else that each has its own, which its row offers."""
+
+    steps = {member.steps for member in members}
+    if len(steps) == 1:
+        return steps.pop()
+    presses = [link for member in members for link in member.presses]
+    capabilities = {link.capability for link in presses}
+    if len(capabilities) == 1 and all(member.presses for member in members):
+        (capability,) = capabilities
+        hosts = tuple(
+            dict.fromkeys(host for link in presses for host in parse_qs(urlsplit(link.url).query).get("hosts", ()))
+        )
+        if runs_procedure(capability) and hosts:
+            url = command_url(capability, hosts=hosts, finding=key)
+            return (Press(command_action("remedy", capability, url, method="GET", recommended=True)),)
+    return (Do(f"Each {noun} has its own step.", label=f"Open each {noun}"),)

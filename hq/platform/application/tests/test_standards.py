@@ -1,6 +1,6 @@
 from django.test import SimpleTestCase, TestCase
 
-from ..findings.steps import Do
+from ..findings.steps import Do, Yours
 from ..standards import Check, CheckResult, Measurement, Reading, Standing, measure
 from ..tone import Tone
 
@@ -121,8 +121,7 @@ class RaisesTests(SimpleTestCase):
                 checks=held,
                 subjects=lambda _estate: measured,
                 raises=raises,
-                operator_action=Do("Meet the check.", label="Meet the check"),
-                no_help_reason="HQ does not change it.",
+                remedy=Yours(Do("Meet the check.", label="Meet the check"), "HQ does not change it."),
                 bars={Tone.ATTENTION: "a check is not met"},
             ).rule()
             self.assertTrue(rule.gathered, "its rule reads beyond the projection")

@@ -36,7 +36,7 @@ from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, Notice, opens
 from .standard import Help, Measured, Per, Standard
-from .steps import Advice, ByHand, Do, Why
+from .steps import Advice, ByHand, Do, Outside, Why
 lazy from .. import domains
 lazy from ..deploy_flow import failed_on
 lazy from ..plugins import installed_plugins
@@ -261,7 +261,7 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     settings = tuple(read_link("open", repo.short, f"{repo.url}/settings") for repo in missing)
     derive = COMMANDS.get(check.id)
     if derive is None:
-        return Help(no_help_reason=REASONS[check.id], offers=settings)
+        return Help(why=REASONS[check.id], offers=settings)
     runs = tuple(ByHand(label, command, Why.NOT_GRANTED) for repo in missing for label, command in derive(repo))
     called = tuple(
         Do(
@@ -274,7 +274,7 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     )
     said = left_out(check, missing)
     if not runs:
-        return Help(fixes=called, no_help_reason=said, offers=settings)
+        return Help(fixes=called, why=said, offers=settings)
     return Help(fixes=runs + called + ((Do(said, label="Pin the rest by hand"),) if said else ()), offers=settings)
 
 
@@ -298,10 +298,12 @@ REPOSITORY_STANDARD = Standard(
     checks=STANDARD,
     subjects=repositories_measured,
     raises=Per.CHECK,
-    operator_action=Do(
-        "Change the setting the check names in each repository that misses it.", label="Change the setting it names"
+    remedy=Outside(
+        Do(
+            "Change the setting the check names in each repository that misses it.", label="Change the setting it names"
+        ),
+        CANNOT_WRITE,
     ),
-    no_help_reason=CANNOT_WRITE,
     bars={
         Tone.SERIOUS: "a repository misses a check HQ's standard holds serious",
         Tone.ATTENTION: "a repository misses a check of HQ's standard",

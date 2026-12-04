@@ -58,6 +58,7 @@ lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .entity_links import web_url
+lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
@@ -736,7 +737,7 @@ def _approval(items: tuple[Container, ...], refused: tuple[str, str], does: str,
         return Approval(LOGIN_REFUSED, clears="Authorize its run's login", login=True)
     # A press while another run holds the playbook or its machines is refused (``queue_run``).
     if (busy := run_in_way(manifest, hosts, SEQUENCE.filed().get(identity, ()))) is not None:
-        return Approval(busy.sentence, clears=busy.waits)
+        return Approval(busy.sentence, clears=busy.waits, run=opens(busy.link, busy.href))
     interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
     said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")
     return Approval(said=ended(f"{said} Interrupts {get_text_list(interrupts, 'and')}") if interrupts else said)

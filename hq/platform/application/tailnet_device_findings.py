@@ -14,7 +14,7 @@ from hq.domains.control_plane.consoles import tailscale_machine
 
 from .expiry import days_until
 from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
-from .findings.steps import ByHand, Do, Does, Why
+from .findings.steps import ByHand, Do, Does, Runs, Why
 from .images import compare, version
 from .moments import Span, moment, when_day
 from .projection import read_once
@@ -299,7 +299,7 @@ def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION,
                 claim="Tailscale update available",
                 explanation=_update_said(row),
-                fixes=(ByHand(f"On {node.label}, as an administrator", "tailscale update", Why.OTHER_MACHINE),),
+                fixes=(ByHand(f"On {node.label}, as an administrator", "tailscale update", Why.NO_PLAYBOOK),),
             )
             if row.update
             else None
@@ -406,8 +406,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _client_update,
         gathered=True,
-        operator_action=Do("Run tailscale update on the machine, as an administrator.", label="Run tailscale update"),
-        no_help_reason="HQ cannot run commands on the machine.",
+        remedy=Runs(Do("Run tailscale update on the machine, as an administrator.", label="Run tailscale update")),
         card=TAILNET_CARD,
         bars={Tone.ATTENTION: "a newer Tailscale client is out for a device"},
     ),

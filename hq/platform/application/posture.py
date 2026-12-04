@@ -17,7 +17,7 @@ lazy from hq.domains.control_plane.providers import registry_label
 from .action_links import ActionLink
 from .findings.model import opens
 from .findings.standard import Measured, Per, Standard
-from .findings.steps import Do
+from .findings.steps import Do, Yours
 from .standards import Check, Counted, Measurement, Reading, Standing, measure, tallied
 from .tone import Tone
 from .ui import counted
@@ -352,8 +352,10 @@ POSTURE_STANDARD = Standard(
     checks=STANDARD,
     subjects=_hq,
     raises=Per.CHECK,
-    operator_action=Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check"),
-    no_help_reason="HQ does not change these settings.",
+    remedy=Yours(
+        Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check"),
+        "HQ does not change these settings.",
+    ),
     bars={Tone.ATTENTION: "a check of the standard HQ holds itself to is not met"},
     primary=_connections,
 )

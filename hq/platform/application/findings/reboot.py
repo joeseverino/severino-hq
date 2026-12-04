@@ -13,8 +13,8 @@ from ..moments import moment, since_when, when_at
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
-from .model import Finding, FindingEstate, FindingRule, cannot_run_commands
-from .steps import ByHand, Do, Why
+from .model import Finding, FindingEstate, FindingRule
+from .steps import ByHand, Do, Runs, Why
 
 # What logind's scheduled action does, as a sentence says it.
 _ACTIONS = {"reboot": "restart", "poweroff": "power off", "halt": "halt"}
@@ -88,12 +88,12 @@ def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
 def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
     # What waits on it and when it is due are its evidence already.
     if row.scheduled:
-        return ByHand.on(node.label, "Cancel it where it is not wanted", "shutdown -c", Why.NOT_GRANTED)
+        return ByHand.on(node.label, "Cancel it where it is not wanted", "shutdown -c", Why.NO_PLAYBOOK)
     return ByHand.on(
         node.label,
         "Schedule the restart for a quiet hour",
         "shutdown -r 03:00",
-        Why.NOT_GRANTED,
+        Why.NO_PLAYBOOK,
         ("HQ reads the time back and shows it here.",),
     )
 
@@ -139,8 +139,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _restarts,
         gathered=True,
-        operator_action=Do("Schedule the restart for a quiet hour.", label="Schedule the restart"),
-        no_help_reason=cannot_run_commands(),
+        remedy=Runs(Do("Schedule the restart for a quiet hour.", label="Schedule the restart")),
         bars={Tone.ATTENTION: "an update waits on a restart to take effect"},
     ),
 )

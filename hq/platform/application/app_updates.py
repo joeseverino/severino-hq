@@ -425,6 +425,8 @@ class Approval:
     # Held because a machine it runs on refuses the login its run plays as:
     # that machine's finding's step.
     login: bool = False
+    # The run in its way, where one holds it back.
+    run: ActionLink | None = None
 
 
 @dataclass(frozen=True)

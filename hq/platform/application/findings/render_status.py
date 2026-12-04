@@ -260,7 +260,6 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 fixes=_run_again(node, failed, "Run it again"),
-                no_help_reason=cannot_run_commands(node.label),
                 look_into=_look_into(failed),
             )
         )
@@ -323,7 +322,6 @@ def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("Due", f"Every {Span(RENDER_EVERY)}, in full every {Span(FULL_READ_EVERY)}"),
                 ),
                 fixes=_run_again(node, stale, "Run it now"),
-                no_help_reason=cannot_run_commands(node.label),
                 look_into=_look_into(stale),
             )
         )
@@ -371,7 +369,6 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                     ),
                     *_run_again(node, stalled, "Then run the refresh again"),
                 ),
-                no_help_reason=cannot_run_commands(node.label),
             )
         )
     return tuple(found)
@@ -412,7 +409,6 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 fixes=_run_again(node, unread, "Run it once", ("If this stays, deploy HQ.",)),
-                no_help_reason=cannot_run_commands(node.label),
             )
         )
     return tuple(found)

@@ -17,11 +17,13 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..derivations import reached
-from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values
-from ..findings.steps import ByHand, Do
+from ..entity_links import web_url
+from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
+from ..findings.steps import ByHand, Do, Outside
 from ..moments import moment
 from ..tone import Tone
 from ..ui import counted, ended
+from ..workflow_contracts import ActionLink
 from .lifecycle import UNREPORTED_FACT
 lazy from ..moments import expiry_words
 lazy from .credential_mint import address_fields, operator_steps
@@ -37,6 +39,9 @@ EXPIRES = "credential-expires"
 MINT = "credential-mint"
 MINT_NOTE = "credential-mint-note"
 BY_HAND = "credential-by-hand"
+# Each page its step by hand is taken on, its words then its address, in order.
+GRANT_PAGE = "credential-grant-page"
+GRANT_URL = "credential-grant-url"
 
 
 def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
@@ -53,7 +58,18 @@ def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
     found += [(MINT_NOTE, gap) for gap in fix.gaps]
     if fix.by_hand:
         found.append((BY_HAND, fix.by_hand))
+    found += [fact for label, url in fix.pages for fact in ((GRANT_PAGE, label), (GRANT_URL, url))]
     return tuple(found)
+
+
+def grant_pages(node: Any) -> tuple[ActionLink, ...]:
+    """The provider's pages a connection node's credential is granted on."""
+
+    return tuple(
+        opens(label, url)
+        for label, url in zip(fact_values(node, GRANT_PAGE), fact_values(node, GRANT_URL), strict=True)
+        if web_url(url)
+    )
 
 
 def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:
@@ -139,6 +155,8 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(("Cannot read", label) for label in unseen),
                 ),
                 fixes=mint_steps(node),
+                primary=next(iter(pages := grant_pages(node)), None),
+                offers=pages[1:],
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -183,10 +201,10 @@ RULES: tuple[FindingRule, ...] = (
         "Token missing permissions",
         Tone.ATTENTION,
         missing_permissions,
-        operator_action=Do(
-            "Grant what it is missing, by the step on the connection's page.", label="Grant what it is missing"
+        remedy=Outside(
+            Do("Grant what it is missing, by the step on the connection's page.", label="Grant what it is missing"),
+            "Only its provider grants a token a permission.",
         ),
-        no_help_reason="Only its provider grants a token a permission.",
         bars={Tone.ATTENTION: "a token lacks a permission HQ uses"},
     ),
     FindingRule(
