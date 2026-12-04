@@ -189,9 +189,14 @@ NEED_COLUMNS = (
 def need_table(heading: str, groups: Sequence[Mapping[str, Any]]) -> DataTable:
     """Each image a reason holds, once however many containers run it: the
     change to make and its risk, what is known against it, and where it
-    runs. Its open line says what the change takes and what it fixes."""
+    runs, and the press its update stands on. Its open line says what the
+    change takes and what it fixes."""
 
-    return DataTable(heading, NEED_COLUMNS, tuple(Row(_need_cells(group)) for group in groups))
+    return DataTable(
+        heading,
+        NEED_COLUMNS,
+        tuple(Row(_need_cells(group), actions=(act,) if (act := group.get("act")) else ()) for group in groups),
+    )
 
 
 def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:

@@ -59,6 +59,7 @@ def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example
 
 APP = "GitHub App"
 ACCEPT = "the App's new permissions in its installation's settings on example."
+GRANT = "Grant what it is missing"
 
 EXAMPLES = (
     Examples(
@@ -70,7 +71,9 @@ EXAMPLES = (
             installed(
                 {"security_events": ""},
                 {},
-                raises=(Raised(on(APP, "Its token is missing 1 permission"), steps=(Do(f"Accept {ACCEPT}"),)),),
+                raises=(
+                    Raised(on(APP, "Its token is missing 1 permission"), steps=(Do(f"Accept {ACCEPT}", label=GRANT),)),
+                ),
             ),
             # No installation grants it, so the App's registration lacks it.
             installed(
@@ -81,7 +84,8 @@ EXAMPLES = (
                         evidence=(("Missing", "Deployments: Read & write"),),
                         steps=(
                             Do(
-                                f"Give the App Deployments: Read & write under Permissions and events in its settings, then accept {ACCEPT}"
+                                f"Give the App Deployments: Read & write under Permissions and events in its settings, then accept {ACCEPT}",
+                                label=GRANT,
                             ),
                         ),
                     ),

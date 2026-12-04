@@ -14,6 +14,7 @@ from hq.platform.application.asks import Ask, read_ask, said_in
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
+from hq.platform.application.pages import PageAction
 from hq.platform.application.pieces import Partial
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
@@ -106,15 +107,25 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
         if item.get("aside"):
             yield Row((title,), put_away=away, id=_id(item, where), data={"attention-item": ""}, folded=folded)
             continue
+        row = _id(item, where)
         yield Row(
             (_said(item, title, where),),
-            actions=tuple(remedies(context, item["actions"])),
+            actions=tuple(remedies(context, item["actions"])) or _first_step(item, row),
             put_away=away,
-            id=_id(item, where),
+            id=row,
             # A row HQ is acting on is drawn again as that work moves, until it ends.
             data={"attention-item": "", **region("queue", bool(item.get("under_way")))},
             folded=folded,
         )
+
+
+def _first_step(item: Mapping[str, Any], row: str) -> tuple[PageAction, ...]:
+    """A row with nothing to press offers its first step by its own words, as
+    a link to the row, which lands on it open at the step (tables.js); none
+    where no step declares the words its control says."""
+
+    label = next((step.get("label", "") for step in item["steps"]), "")
+    return (PageAction(label, f"#{row}", primary=True),) if label else ()
 
 
 def _id(item: Mapping[str, Any], where: Where) -> str:

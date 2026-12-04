@@ -12947,6 +12947,11 @@
             "description": "An instruction in words.",
             "type": "string"
           },
+          "label": {
+            "default": "",
+            "description": "Its words on the control that opens it on a closed row, short as a button's; empty for none.",
+            "type": "string"
+          },
           "notes": {
             "$ref": "#/components/schemas/StepNotes",
             "default": []
@@ -12965,6 +12970,7 @@
           "text",
           "notes",
           "value",
+          "label",
           "kind"
         ],
         "type": "object"
@@ -12975,6 +12981,9 @@
         "properties": {
           "kind": {
             "$ref": "#/components/schemas/Do/properties/kind"
+          },
+          "label": {
+            "$ref": "#/components/schemas/Do/properties/label"
           },
           "notes": {
             "$ref": "#/components/schemas/StepNotes",

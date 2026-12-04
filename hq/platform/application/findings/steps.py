@@ -152,6 +152,9 @@ class Do:
     value: Annotated[str, Describe("What it has the reader set or paste, exactly; empty when it has none.")] = field(
         default="", metadata=QUOTED
     )
+    label: Annotated[
+        str, Describe("Its words on the control that opens it on a closed row, short as a button's; empty for none.")
+    ] = ""
     kind: Annotated[Literal["do"], Describe("An instruction in words.")] = "do"
 
     def __post_init__(self) -> None:
@@ -178,7 +181,7 @@ type Step = Annotated[
 def told(label: str, command: str, why: Why, notes: tuple[str, ...] = ()) -> ByHand | Do:
     """``command`` to run by hand where one could be written for it, else ``label`` in words."""
 
-    return ByHand(label, command, why, notes=notes) if command else Do(label, notes)
+    return ByHand(label, command, why, notes=notes) if command else Do(label, notes, label=label)
 
 
 # A finding's steps and its check as every answer that carries them says them.

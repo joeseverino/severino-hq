@@ -59,7 +59,7 @@ def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Custom domains", get_text_list(list(worker.domains), "and")),
                 ("workers.dev", get_text_list(list(hosted), "and")),
             ),
-            fixes=(Do(CLOSE, value='"workers_dev": false, "preview_urls": false'),),
+            fixes=(Do(CLOSE, value='"workers_dev": false, "preview_urls": false', label="Turn off workers.dev"),),
             reads=WORKER_KIND,
         )
         for worker in workers.workers()

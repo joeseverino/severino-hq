@@ -218,6 +218,11 @@
     row.scrollIntoView({ block: "start" });
   };
   window.addEventListener("hashchange", landOnRow);
+  // A link to the row the address already names changes no hash, so it lands here.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[href^='#']");
+    if (link && link.hash === window.location.hash) landOnRow();
+  });
 
   const cameIn = new WeakMap();
 
