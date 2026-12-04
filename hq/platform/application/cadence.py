@@ -215,6 +215,17 @@ class WorkerStanding:
     # When it last took work, for a worker that claims it.
     claimed_at: datetime | None = None
 
+    @classmethod
+    def heard(
+        cls, seen_at: datetime | None, silent_after: timedelta, *, holding: bool = False, here: bool = True, **said: Any
+    ) -> WorkerStanding:
+        """A worker last seen at ``seen_at``, silent once ``silent_after``
+        passes with no arrival unless it is ``holding`` work it took. One never
+        seen is never silent, and never here."""
+
+        silent = seen_at is not None and not holding and reached(seen_at + silent_after)
+        return cls(seen_at=seen_at, silent=silent, here=here and seen_at is not None, **said)
+
     @property
     def known(self) -> bool:
         return self.seen_at is not None
@@ -280,13 +291,9 @@ def controller_standing() -> WorkerStanding:
     Never seen is unknown, not silent: an installation with no controller has
     nothing to be late."""
 
-    seen_at, here = readings.heard(_CONTROLLER), True
-    if seen_at is None:
-        seen_at, here = newest_reading(), False
-    if seen_at is None:
-        return WorkerStanding(seen_at=None, silent=False)
-    silent = reached(seen_at + CONTROLLER_SILENT_AFTER)
-    return WorkerStanding(seen_at=seen_at, silent=silent, here=here)
+    if (seen_at := readings.heard(_CONTROLLER)) is not None:
+        return WorkerStanding.heard(seen_at, CONTROLLER_SILENT_AFTER)
+    return WorkerStanding.heard(newest_reading(), CONTROLLER_SILENT_AFTER, here=False)
 
 
 # HQ's playbook workers' arrivals, one per privilege profile, each a reading
@@ -375,16 +382,15 @@ def automation_standing(profile: str) -> WorkerStanding:
     # runs once a connection lends its profile a login.
     # A profile's name is the operator's, so a refusal says "its profile".
     read = profile == READ_PROFILE
-    named = worded(PLAYBOOK_WORKER_NAMED if read else f"{PLAYBOOK_WORKER_NAMED} for its privilege profile")
-    unheard = WorkerState.NOT_CONFIGURED if read else WorkerState.UNHEARD
     claimed, leased = _automation_claims().get(profile, (None, None))
-    seen = [moment for moment in (readings.heard(_automation(profile)), claimed) if moment is not None]
-    if not seen:
-        return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard)
-    seen_at = max(seen)
-    holding = leased is not None and not reached(leased)
-    silent = not holding and reached(seen_at + AUTOMATION_SILENT_AFTER)
-    return WorkerStanding(seen_at=seen_at, silent=silent, here=True, named=named, claimed_at=claimed)
+    return WorkerStanding.heard(
+        _later(readings.heard(_automation(profile)), claimed),
+        AUTOMATION_SILENT_AFTER,
+        holding=leased is not None and not reached(leased),
+        named=worded(PLAYBOOK_WORKER_NAMED if read else f"{PLAYBOOK_WORKER_NAMED} for its privilege profile"),
+        unheard=WorkerState.NOT_CONFIGURED if read else WorkerState.UNHEARD,
+        claimed_at=claimed,
+    )
 
 
 def newest_reading() -> datetime | None:
