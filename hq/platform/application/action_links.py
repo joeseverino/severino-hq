@@ -95,8 +95,7 @@ def command_url(name: str, target: str = "", *, kinds: Iterable[str] = (), **que
     """The one way to link to a command's form: its page, its target, encoded.
 
     So a target is encoded as the form reads it back, and an unmounted command
-    yields "" rather than a dead link. An architecture test holds every other
-    module to it.
+    yields "" rather than a dead link.
     """
 
     try:
