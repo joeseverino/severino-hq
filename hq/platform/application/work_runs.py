@@ -620,12 +620,12 @@ def _held(operation: OperationRequest, seen: JobState) -> str:
     )
 
 
-def run_rows(operations: Iterable[SeenRun], now: datetime | None = None) -> list[WorkRun]:
+def run_rows(operations: Iterable[SeenRun]) -> list[WorkRun]:
     """Operations read through ``seen_as_runs`` as the row every list of work
     draws, who asked for each read in one query."""
 
     found = list(operations)
-    return _seen_rows(found, now, asked_by(OperationRequest, found))
+    return _seen_rows(found, asked_by(OperationRequest, found))
 
 
 def standings(operations: Iterable[SeenRun], now: datetime | None = None) -> list[Standing]:
@@ -633,10 +633,10 @@ def standings(operations: Iterable[SeenRun], now: datetime | None = None) -> lis
     ``standing_of`` says it, reading no audit row: a derivation that shows
     only how a run stands is then not derived again by every audited write."""
 
-    return [standing_of(run) for run in _seen_rows(list(operations), now, {})]
+    return [standing_of(run) for run in _seen_rows(list(operations), {}, now)]
 
 
-def _seen_rows(found: list[SeenRun], now: datetime | None, who: Mapping[str, Attribution]) -> list[WorkRun]:
+def _seen_rows(found: list[SeenRun], who: Mapping[str, Attribution], now: datetime | None = None) -> list[WorkRun]:
     now = now or timezone.now()
     return [
         _run_row(operation, JobState(operation.seen), operation.title, now, who.get(str(operation.pk), NOBODY))
@@ -644,26 +644,22 @@ def _seen_rows(found: list[SeenRun], now: datetime | None, who: Mapping[str, Att
     ]
 
 
-def controllers_waiting(limit: int = 50) -> list[WorkRun]:
-    """The operations the controller has to take or is taking, oldest first:
-    every action but a run or a scan, which HQ's playbook worker takes. One
-    no claim is offered yet says why (``controller.held``)."""
+def controllers_waiting() -> list[WorkRun]:
+    """The first fifty operations the controller has to take or is taking,
+    oldest first: every action but a run or a scan, which HQ's playbook
+    worker takes. One no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
-    return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:limit])
+    return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:50])
 
 
-def run_of(operation_id: str, now: datetime | None = None) -> tuple[WorkRun, OperationRequest] | None:
+def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
     """The run or scan ``operation_id`` names as its page shows it, with its
     record; None for an id no listed run has."""
 
-    now = now or timezone.now()
     listed = OperationRequest.objects.filter(pk=operation_id, action__in=AUTOMATION_WORK).select_related("resource")
-    found = seen_as_runs(listed, now).first()
-    if found is None:
-        return None
-    who = asked_by(OperationRequest, (found,)).get(str(found.pk), NOBODY)
-    return _run_row(found, JobState(found.seen), found.title, now, who), found
+    found = seen_as_runs(listed).first()
+    return None if found is None else (run_rows((found,))[0], found)
 
 
 def run_url(operation_id: str) -> str:
