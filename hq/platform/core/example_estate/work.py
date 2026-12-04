@@ -40,6 +40,7 @@ from hq.platform.application import outbound_work, release_snapshots, unit_timer
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
+from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
 from hq.platform.application.images import ImageRef
@@ -87,7 +88,6 @@ FAILING = "homelab"
 APPS = "homelab"
 UPDATED_APP = "home-automation"
 _APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation is left short below
-LEFT_ON_PURPOSE = (("credential-missing-permissions", _APP), (UNREACHED_RULE, _APP, f"example/{APPS}"))
 # The app whose update the apps repository holds open beside it once each app
 # stands in a state of its own: the DNS server every name resolves through.
 RESOLVER_APP = "adguard"
@@ -912,6 +912,13 @@ def worker_image_missing() -> None:
 # open one does not: merged and not applied, held by Renovate, and a Compose
 # file HQ can't match; and the app it no longer holds, moved by hand.
 MERGED_APP, HELD_APP, UNMATCHED_APP, UNHELD_APP = "immich", "jellyfin", "nginx-proxy-manager", "portainer"
+# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
+# ``__init__``): the installation left short, and the release Renovate has yet to open.
+LEFT_ON_PURPOSE = (
+    ("credential-missing-permissions", _APP),
+    (UNREACHED_RULE, _APP, f"example/{APPS}"),
+    (IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), HELD_APP),
+)
 
 
 def unlisted() -> None:
