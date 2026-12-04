@@ -495,9 +495,8 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         # Whether what each container runs is current and safe, as the
         # containers page says it, and what the machine keeps that nothing runs.
         context.update(held := on_machine(found))
-        standings, uptimes = held["standings"], held["uptimes"]
-        context["shown_table"] = machine_containers("Shown containers", held["shown_containers"], standings, uptimes)
-        context["folded_table"] = machine_containers("Hidden containers", held["folded_containers"], standings, uptimes)
+        context["shown_table"] = machine_containers("Shown containers", held["shown_containers"], held["items"])
+        context["folded_table"] = machine_containers("Hidden containers", held["folded_containers"], held["items"])
         # Each line under the part it is about, as HQ's own page draws them.
         context["problems_in"] = grouped(problems_by_part(problem_parts(record), principal))
         # The same panel as the tailnet page, started on this machine. Asked

@@ -11,7 +11,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.app_updates import UpdateKind, managed_by, plan_for, update_state
+lazy from hq.platform.application.app_updates import UpdateKind, managed_by, plan_for, update_said, update_state
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
 lazy from hq.platform.application.containers.running import BEHIND, VULNERABLE, containers, standing_of
 lazy from hq.platform.application.containers.standard import HARDENING
@@ -41,6 +41,7 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         return {
             **found,
             "standing": None,
+            "update": None,
             "item": None,
             "plan": None,
             "state": None,
@@ -55,13 +56,17 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         None,
     )
     state = update_state(item) if item is not None else None
+    standing = item.standing if item is not None else standing_of(running.image, host, running.name)
+    # Its band's Update, as its row and its finding say it.
+    update = update_said(item, state) if item is not None else standing.update_said
     plan = state.plan if state is not None else None
     # A move under way stands with no newer release listed: an update open, or a pin merged it does not run yet.
     if plan is None and state is not None and state.kind not in (UpdateKind.OPEN, UpdateKind.MERGED):
         state = None
     return {
         **found,
-        "standing": item.standing if item is not None else standing_of(running.image, host, running.name),
+        "standing": standing,
+        "update": update,
         "item": item,
         "plan": plan,
         "state": state,

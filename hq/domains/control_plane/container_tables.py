@@ -8,6 +8,7 @@ from typing import Any
 
 from django.utils.text import capfirst, get_text_list, slugify
 
+from hq.platform.application.app_updates import update_said
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
 from hq.platform.application.figured import Figure
@@ -22,18 +23,28 @@ from .cells import change
 _URGENT_SHOWN = 3
 
 
-def standing_cells(standing: Any) -> tuple[Cell, Cell]:
-    """What is known against the version that runs, and whether a newer one
-    is published, each a status led by its mark. A newer version is its name
-    alone, heard as available."""
+def standing_cells(item: Any) -> tuple[Cell, Cell]:
+    """What is known against the version ``item`` runs, and its update, each
+    a status led by its mark. A newer version is its name alone, heard as
+    available; an image built on its host says its update as its finding
+    and every count do (``app_updates.update_said``)."""
 
+    standing = item.standing
     if standing.state == "vulnerable":
         known = Cell.toned(
             standing.vulnerabilities, standing.vulnerability_tone, icon="shield", tip=standing.vulnerabilities_note
         )
     else:
         known = Cell(capfirst(standing.vulnerabilities), muted=True, tip=standing.vulnerabilities_note)
-    if standing.update_state == "available":
+    if standing.built_here:
+        said = update_said(item)
+        if said.tone == "attention":
+            update = Cell.toned(said, said.tone, icon="deploy")
+        elif said.tone:
+            update = Cell.toned(said, said.tone, icon="check-circle", ink="context")
+        else:
+            update = Cell(said, muted=True)
+    elif standing.update_state == "available":
         newer = standing.latest or standing.update
         update = replace(
             Cell.toned(newer, "attention", icon="deploy"), aloud=f"{newer} available" if standing.latest else ""
@@ -68,16 +79,15 @@ MACHINE_COLUMNS = (
 )
 
 
-def machine_containers(
-    label: str, found: Sequence[Any], standings: Mapping[str, Any], uptimes: Mapping[str, str]
-) -> DataTable:
+def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any]) -> DataTable:
     """One machine's containers, those on show or those folded away, each
     addressed by name so a moment in the history links to its row. A
     container HQ watches leads to its own page; its compose project shows
     only when it is not its own name."""
 
     def cells(container: Any) -> tuple[Cell, ...]:
-        standing = standings.get(container.name)
+        item = items.get(container.name)
+        standing = item.standing if item else None
         name = (
             Cell.of(entity_link("resource", container.watcher, label=container.name))
             if container.watcher
@@ -92,9 +102,9 @@ def machine_containers(
         return (
             replace(name, lines=(Cell(stack, muted=True),) if stack else ()),
             image,
-            *(standing_cells(standing) if standing else (Cell(), Cell())),
+            *(standing_cells(item) if item else (Cell(), Cell())),
             Cell(container.published),
-            status_cell(container, uptimes.get(container.name) or container.uptime),
+            status_cell(container, (item.uptime if item else "") or container.uptime),
         )
 
     return DataTable(
@@ -131,7 +141,7 @@ def every_container(found: Sequence[Any]) -> DataTable:
                         lines=(Cell("on", muted=True, parts=(Cell.of(item.machine.link),)),),
                     ),
                     _image(item.standing),
-                    *standing_cells(item.standing),
+                    *standing_cells(item),
                     _hardening(item.posture),
                     Cell(lines=tuple(Cell.of(entity_link("service", hostname)) for hostname in item.serves)),
                     status_cell(item.running, item.uptime),

@@ -512,10 +512,19 @@ class ApproveUpdateTests(TestCase):
         built(head={"sha": commits[0]}, builds=[{"app": "thumb", "commits": list(commits)}])
         return self.container_page("thumb").context["container"]
 
+    def update_said(self, container):
+        """The tone its band and its Containers row say its update in, "" for none."""
+
+        from hq.domains.control_plane.container_tables import standing_cells
+
+        _known, row = standing_cells(container["item"])
+        return container["update"].tone, row.status.parts[0].tone if row.status else ""
+
     def test_an_app_built_on_its_host_changed_since_its_machine_released_it_is_applied_at_main(self):
         container = self.built_after("d" * 40, "e" * 40)
 
         self.assertEqual(container["state"].kind, "merged")
+        self.assertEqual(self.update_said(container), ("attention", "attention"))
         self.assertEqual(self.client.post(container["act"].url, {"__retry_key": "example-apply"}).status_code, 302)
         again = self.applies().last()
         self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": "d" * 40}, [APP]))
@@ -524,6 +533,7 @@ class ApproveUpdateTests(TestCase):
         container = self.built_after("d" * 40, MERGED, "e" * 40)
 
         self.assertEqual((container["state"], container["act"]), (None, None))
+        self.assertEqual(self.update_said(container), ("good", "good"))
 
     def test_run_again_of_a_preview_fills_no_run_that_acts(self):
         from ..findings.runs import run_again

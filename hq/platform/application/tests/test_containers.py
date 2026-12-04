@@ -484,7 +484,7 @@ class PageTests(SignedInTestCase):
 
         response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
-        self.assertEqual(response.context["standings"]["kuma"].latest, "2")
+        self.assertEqual(response.context["items"]["kuma"].standing.latest, "2")
         self.assertIn("2 available", text(response))
         self.assertIn("1 known", plain(response.content))
 

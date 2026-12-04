@@ -156,8 +156,8 @@ class ImageStandingWords:
         if self.newer:
             return UPDATE_HELD if self.held_back else UPDATE_AVAILABLE
         if self.built_here:
-            # Its repository's open pull request or a merge its host has not
-            # built says it is behind (``app_updates.update_state``), never a registry.
+            # Its container's update decides it, never a registry
+            # (``app_updates.update_said``), so its standing alone knows nothing.
             return UPDATE_UNKNOWN
         if self.repository is not None:
             # Built by a repository HQ reads: its registry may refuse an
@@ -173,8 +173,6 @@ class ImageStandingWords:
     def update(self: ImageStanding) -> str:
         """The update state in a few words."""
 
-        if self.built_here:
-            return "from its repository"
         state = self.update_state
         if state == UPDATE_AVAILABLE and self.repository is not None and not self.newer:
             return f"{self.repository.default_branch or 'its branch'} is ahead"
@@ -189,7 +187,7 @@ class ImageStandingWords:
 
         if self.held_back:
             return ended(capfirst(self.held_back))
-        if self.update_state != UPDATE_UNKNOWN or self.built_here:
+        if self.update_state != UPDATE_UNKNOWN:
             return ""
         if self.repository is not None:
             return "Its repository's head or its production deploy has not been read."

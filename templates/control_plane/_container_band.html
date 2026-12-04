@@ -1,6 +1,7 @@
 {% comment %}
 One running container as four facts (application.containers.running.ImageStanding): its state,
-what version it runs, whether a newer one is out, and what is known
+what version it runs, its update as its row says it (``update``,
+from app_updates.update_said), and what is known
 against it. HQ's own image answers the last two from the GitHub App's reading
 of its repository instead: the production deploy, and the repository's alerts.
 {% endcomment %}
@@ -31,7 +32,7 @@ of its repository instead: the production deploy, and the repository's alerts.
     {% endfact %}
   {% endwith %}{% else %}
     {% fact "Update" icon="deploy" %}
-      {% if standing.newer %}{% entity standing.release.url|outside label=standing.update_said code=True %}{% else %}{% status standing.update_said %}{% endif %}
+      {% if standing.newer %}{% entity standing.release.url|outside label=update code=True %}{% else %}{% status update %}{% endif %}
     {% detail %}
       {% if standing.built_here %}
       {% elif standing.newer %}

@@ -184,7 +184,7 @@ class PageTests(TestCase):
 
         response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
-        self.assertEqual(response.context["standings"]["app"].update_state, UP_TO_DATE)
+        self.assertEqual(response.context["items"]["app"].standing.update_state, UP_TO_DATE)
 
 
 @SITE

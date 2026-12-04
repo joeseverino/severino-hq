@@ -15,8 +15,6 @@ from functools import partial
 from types import SimpleNamespace as Row
 from typing import Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
     IMAGE_KIND as PULLED_KIND,
@@ -413,8 +411,6 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
         if self.newer:
             return Phrase(self.latest, Tone.ATTENTION if self.recommended else "")
-        if self.built_here:
-            return Phrase(capfirst(self.update))
         return Phrase("Up to date", Tone.GOOD) if self.update_state == UP_TO_DATE else Phrase("Unknown")
 
     @property

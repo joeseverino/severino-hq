@@ -548,15 +548,31 @@ def update_state(item: Container) -> UpdateState:
 
 
 def has_update(item: Container, state: UpdateState | None = None) -> bool:
-    """Whether ``item`` has an update, as its row, its finding and every count
-    of updates say it: for an image built on its host, a pull request that
-    changes it or a merge its host has not built; for a pulled one, what its
-    standing says (``ImageStanding.update_state``). ``state`` is
-    ``update_state(item)`` where the caller holds it."""
+    """Whether ``item`` has an update, as its row (``update_said``), its
+    finding and every count of updates say it: for an image built on its
+    host, a pull request that changes it or a merge its host has not built;
+    for a pulled one, what its standing says (``ImageStanding.update_state``).
+    ``state`` is ``update_state(item)`` where the caller holds it."""
 
     if not item.standing.built_here:
         return item.standing.update_state == UPDATE_AVAILABLE
     return (state or update_state(item)).kind in (UpdateKind.OPEN, UpdateKind.MERGED)
+
+
+def update_said(item: Container, state: UpdateState | None = None) -> Phrase:
+    """``item``'s update in the words its row and its page say, in attention
+    exactly where ``has_update`` counts it: for an image built on its host,
+    its update state's move or its words; for a pulled one, its standing's."""
+
+    if not item.standing.built_here:
+        return item.standing.update_said
+    state = state or update_state(item)
+    if has_update(item, state):
+        return Phrase(state.move or state.words, Tone.ATTENTION)
+    if state.kind is UpdateKind.UNOPENED and not state.move:
+        # Its repository's default branch pins what it runs, and no release is newer.
+        return Phrase("Up to date", Tone.GOOD)
+    return Phrase(state.move or state.words)
 
 
 def _move(item: Container, plan: Plan | None) -> str:
