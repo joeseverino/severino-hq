@@ -20,7 +20,7 @@ from hq.platform.application.arrivals import ARRIVALS, note as note_arrival
 from hq.platform.application.cadence import note_activity
 from hq.platform.application.demo import DEMO_SESSION_KEY, demo_scope
 from hq.platform.application.request import context as request_context
-from hq.platform.core import bindings, live, speculation, tracing
+from hq.platform.core import doorway, live, speculation, tracing
 from hq.platform.core.outbound import serving
 from hq.platform.core.write_bounds import NOTHING, writes
 lazy from hq.platform.application import automation_adoption, derivations, fragments, hq_self
@@ -82,9 +82,8 @@ def request_operation(path: str, *, operation_id: str) -> AbstractContextManager
         route = resolve(path)
     except Resolver404:
         route = None
-    return bindings.operation_context(
+    return doorway.opened(
         interface=API_INTERFACE if route is not None and API_NAMESPACE in route.app_names else WEB_INTERFACE,
-        actor="",
         operation=(route.view_name or route.route) if route is not None else UNROUTED,
         operation_id=operation_id,
     )

@@ -22,8 +22,8 @@ lazy from hq.platform.application import agent_admission, cadence, host_work, ou
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
 lazy from hq.platform.core import unix_server
 lazy from hq.platform.core.ahead import keeping
-lazy from hq.platform.core.attribution import BoundDoor
 lazy from hq.platform.core.compression import Compressed
+lazy from hq.platform.core.doorway import BoundDoor
 lazy from hq.platform.core.network import ForwardedCaller, TrustedNetworkASGI
 lazy from hq.platform.core.static import CachedStaticFiles
 lazy from hq.platform.mcp.security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_url

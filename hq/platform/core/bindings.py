@@ -52,10 +52,15 @@ def operation_context(
     rows as someone else's, but a held approval's (``own_operation``).
     """
 
-    outer = None if not actor else OPERATION.get()
+    outer = OPERATION.get()
+    if not actor and (outer is None or outer.actor):
+        raise audit.Unattributed(
+            f"{operation!r} binds nobody outside a door. Only a door, where a request or a process "
+            "first arrives, binds nobody yet (hq.platform.core.doorway): bind who acts."
+        )
     if outer is not None and outer.actor and not REBINDING.get() and actor != outer.actor:
         raise Rebound(
-            f"{operation!r} binds {interface}/{actor or '(nobody)'} inside {outer.operation!r}, "
+            f"{operation!r} binds {interface}/{actor} inside {outer.operation!r}, "
             f"which {outer.interface}/{outer.actor} started. An operation's rows are its starter's: "
             "run the inner work under the binding in force."
         )

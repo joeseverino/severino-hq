@@ -49,8 +49,8 @@ from hq.platform.core.run_report import (
 )
 from hq.platform.core.stalls import stall_watch
 lazy from hq.platform.application import plugins, roles
-lazy from hq.platform.core import append_only
-lazy from hq.platform.core.attribution import bind_this_thread, bound, command_operation, from_the_shell
+lazy from hq.platform.core import append_only, doorway
+lazy from hq.platform.core.attribution import bound, command_operation, from_the_shell
 lazy from hq.platform.core.tests import shards
 
 
@@ -116,7 +116,7 @@ def bind_test_arrangement() -> None:
     none of it, so a door that does not bind is still refused there.
     """
 
-    bind_this_thread(interface=TEST_INTERFACE, actor="", operation="test")
+    doorway.hold_thread(interface=TEST_INTERFACE, operation="test")
 
 
 def flush_through_the_audit_guard() -> None:
