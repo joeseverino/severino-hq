@@ -9,6 +9,7 @@
 /docs/Posture.md linguist-generated
 /docs/Shared-UI.md linguist-generated
 /hq/config/controller-connections.json linguist-generated
+/hq/domains/control_plane/github_permissions.py linguist-generated
 /hq/platform/api/hq-api.openapi.json linguist-generated
 /hq_runner/secret_words.py linguist-generated
 /policy/plugin-admission-v1.json linguist-generated

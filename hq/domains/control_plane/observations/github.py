@@ -21,6 +21,7 @@ lazy from hq.platform.application import dependency_updates
 lazy from hq.platform.application.moments import moment, since_when, when
 lazy from hq.platform.application.ui import counted
 
+from .. import github_permissions
 from ..permissions import GitHub
 from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
 
@@ -587,8 +588,17 @@ class InstallationRecord(ObservationRecord):
     # "all" where the installation covers every repository of the account.
     selection: Literal["all", "selected"] = "selected"
     repositories: list[str] = Field(default=[], max_length=INSTALLED_KEPT)
-    # Each permission granted, by GitHub's name, and its level.
-    permissions: dict[str, str] = {}
+    # Each permission granted, by GitHub's name, and its level. Every name
+    # GitHub's schema gives is a declared key, so the bridge's door never takes
+    # one (secret_scanning_alerts) for a member named as a secret; a name it
+    # does not give stays open, and a level under it is still struck.
+    permissions: dict[str, str] = Field(
+        default={},
+        json_schema_extra={
+            "properties": {name: {"type": "string"} for name in github_permissions.NAMES},
+            "x-go-type": "map[string]string",
+        },
+    )
 
 
 def _installed(record: Mapping[str, Any]) -> str:

@@ -3091,7 +3091,181 @@
               "type": "string"
             },
             "default": {},
-            "type": "object"
+            "properties": {
+              "actions": {
+                "type": "string"
+              },
+              "actions_variables": {
+                "type": "string"
+              },
+              "administration": {
+                "type": "string"
+              },
+              "artifact_metadata": {
+                "type": "string"
+              },
+              "attestations": {
+                "type": "string"
+              },
+              "checks": {
+                "type": "string"
+              },
+              "code_quality": {
+                "type": "string"
+              },
+              "codespaces": {
+                "type": "string"
+              },
+              "contents": {
+                "type": "string"
+              },
+              "custom_properties_for_organizations": {
+                "type": "string"
+              },
+              "dependabot_secrets": {
+                "type": "string"
+              },
+              "deployments": {
+                "type": "string"
+              },
+              "discussions": {
+                "type": "string"
+              },
+              "email_addresses": {
+                "type": "string"
+              },
+              "enterprise_custom_properties_for_organizations": {
+                "type": "string"
+              },
+              "environments": {
+                "type": "string"
+              },
+              "followers": {
+                "type": "string"
+              },
+              "git_ssh_keys": {
+                "type": "string"
+              },
+              "gpg_keys": {
+                "type": "string"
+              },
+              "interaction_limits": {
+                "type": "string"
+              },
+              "issues": {
+                "type": "string"
+              },
+              "members": {
+                "type": "string"
+              },
+              "merge_queues": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "string"
+              },
+              "organization_administration": {
+                "type": "string"
+              },
+              "organization_announcement_banners": {
+                "type": "string"
+              },
+              "organization_copilot_agent_settings": {
+                "type": "string"
+              },
+              "organization_copilot_seat_management": {
+                "type": "string"
+              },
+              "organization_custom_org_roles": {
+                "type": "string"
+              },
+              "organization_custom_properties": {
+                "type": "string"
+              },
+              "organization_custom_roles": {
+                "type": "string"
+              },
+              "organization_events": {
+                "type": "string"
+              },
+              "organization_external_properties_for_repos": {
+                "type": "string"
+              },
+              "organization_hooks": {
+                "type": "string"
+              },
+              "organization_packages": {
+                "type": "string"
+              },
+              "organization_personal_access_token_requests": {
+                "type": "string"
+              },
+              "organization_personal_access_tokens": {
+                "type": "string"
+              },
+              "organization_plan": {
+                "type": "string"
+              },
+              "organization_projects": {
+                "type": "string"
+              },
+              "organization_secrets": {
+                "type": "string"
+              },
+              "organization_self_hosted_runners": {
+                "type": "string"
+              },
+              "organization_user_blocking": {
+                "type": "string"
+              },
+              "packages": {
+                "type": "string"
+              },
+              "pages": {
+                "type": "string"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "pull_requests": {
+                "type": "string"
+              },
+              "repository_custom_properties": {
+                "type": "string"
+              },
+              "repository_hooks": {
+                "type": "string"
+              },
+              "repository_projects": {
+                "type": "string"
+              },
+              "secret_scanning_alerts": {
+                "type": "string"
+              },
+              "secrets": {
+                "type": "string"
+              },
+              "security_events": {
+                "type": "string"
+              },
+              "single_file": {
+                "type": "string"
+              },
+              "starring": {
+                "type": "string"
+              },
+              "statuses": {
+                "type": "string"
+              },
+              "vulnerability_alerts": {
+                "type": "string"
+              },
+              "workflows": {
+                "type": "string"
+              }
+            },
+            "type": "object",
+            "x-go-type": "map[string]string"
           }
         },
         "required": [
