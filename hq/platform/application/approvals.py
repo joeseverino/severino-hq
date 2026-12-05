@@ -48,7 +48,7 @@ from .titled import Titled
 from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import command_action
-lazy from .approval_review import asked, ends
+lazy from .approval_review import asked, ends, work
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
@@ -56,7 +56,7 @@ lazy from .integration_specs import capability_fields
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
 lazy from .roles import Role
-lazy from .ui import counted
+lazy from .ui import counted, ended
 
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
@@ -720,7 +720,10 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
                 _seal(Approval(spec, command, locked.target or None, acting, frozenset(held.payload)))
             )
         _record(locked, ApprovalRequest.State.APPROVED, result=result)
-    return {"ok": True, "approved": str(locked.id), "result": result, "message": "Approved and applied."}
+    # Work it queued is said as it stands now, the word its card draws.
+    queued = work(locked)
+    said = ended(f"Approved. {queued[1].label}") if queued is not None else "Approved and applied."
+    return {"ok": True, "approved": str(locked.id), "result": result, "message": said}
 
 
 def answered[**P, R](decide: Callable[P, R]) -> Callable[P, R | dict[str, Any]]:
