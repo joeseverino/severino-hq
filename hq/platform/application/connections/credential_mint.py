@@ -162,6 +162,13 @@ class CredentialFix:
     def steps(self) -> tuple[Any, ...]:
         return fix_steps(self)
 
+    @property
+    def words(self) -> str:
+        """What the fix says on one line: the permissions it lacks, else its
+        steps; "" when it has nothing to say, so nothing draws it."""
+
+        return ", ".join(self.missing or tuple(step.label for step in self.steps))
+
 
 def _accounts(provider: str) -> tuple[str, ...]:
     """Every account id the provider's readings name."""

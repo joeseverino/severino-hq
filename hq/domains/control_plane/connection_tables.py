@@ -177,12 +177,8 @@ def _name_below(row: Any) -> tuple[Below, ...]:
     return (
         *((Below("Also sees", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
-            (
-                Below(
-                    "To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, ", ".join(row.fix.missing))),)
-                ),
-            )
-            if row.fix and (row.fix.missing or row.fix.steps)
+            (Below("To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, row.fix.words)),)),)
+            if row.fix and row.fix.words
             else ()
         ),
     )
