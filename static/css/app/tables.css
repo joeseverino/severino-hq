@@ -60,6 +60,11 @@
   & > * > tr > [colspan] { grid-column: 1 / -1; contain: inline-size; }
 }
 .data-table[data-selectable-table] { --lead: fit-content(100%); }
+/* A packed table (`DataTable.packed`) gives the column that names its rows no more than its values, as every other: the room left past them goes to a last track, where each row's last cell stands, so its rule and fill reach the row's end. */
+.data-table[data-packed] {
+  grid-template-columns: var(--lead,) [name] repeat(16, fit-content(100%)) auto;
+  & > * > tr > :last-child { grid-column-end: -1; }
+}
 /* A key/value table's labels are as wide as the longest, and its values take the room. */
 .data-table:not(:has(> thead)):has(> tbody > tr > th[scope=row]:first-child) { --lead: fit-content(100%); }
 /* Every cell stands at the top of its row, where the row's toggle stands, as tall as the row, and draws the row's rule beneath it. */

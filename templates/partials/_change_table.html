@@ -8,19 +8,29 @@ same side and leave the other blank, since the record's row says its change;
 the fields of a record that moves each say their own. A record the change
 lets do more has its rows marked for attention. The rows keep the change's
 own order, so no heading sorts them. The count is of what moves as a reader
-sees it, a record as one. Status says each row's kind of change, as the
-preview's state words it: what a made change did, or what a held one would
-do, and is the row's state, which a phone keeps beside After, the key;
+sees it, a record as one. Status says how each row stands, as the
+preview words it: what a made change did, what a held one would do, or how
+a settled one stands, and is the row's state, which a phone keeps beside After, the key;
 Before leaves a narrow box for the row's open line. Where nothing stood before, every row would say the same, so the table
-is Field and Value alone. The preview's more link names the whole change
-where its rows are only part of it.
+is Field and Value alone, with Status once its request is settled. The preview's more link names the whole change
+where its rows are only part of it. Drawn without its `section`, the rows
+stand in the section around them, and its foot says the more link too.
 {% endcomment %}{% if not preview.empty %}
-{% section preview.label counts=preview.moves more_label=preview.more_label more_url=preview.more_url %}
+{% partialdef rows %}
   {% if table %}{% data_table table %}{% endif %}
   {% if preview.lines %}
     <pre tabindex="0"><code>{% for line in preview.lines %}{{ line }}
 {% endfor %}</code></pre>
   {% endif %}
-{% foot %}{% if preview.unchanged %}Unchanged: {% listed preview.unchanged kind="words" counted="record" %}{% endif %}
+{% endpartialdef %}
+{% partialdef unchanged %}{% if preview.unchanged %}Unchanged: {% listed preview.unchanged kind="words" counted="record" %}{% endif %}{% endpartialdef %}
+{% if section %}
+{% section preview.label counts=preview.moves more_label=preview.more_label more_url=preview.more_url %}
+  {% partial rows %}
+{% foot %}{% partial unchanged %}
 {% endsection %}
+{% else %}
+  {% partial rows %}
+  {% if preview.unchanged or preview.more_url %}<p class="section-foot">{% partial unchanged %}{% if preview.unchanged and preview.more_url %}{% dot %}{% endif %}{% if preview.more_url %}<a href="{{ preview.more_url }}">{{ preview.more_label }}</a>{% endif %}</p>{% endif %}
+{% endif %}
 {% endif %}

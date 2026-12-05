@@ -82,11 +82,16 @@ def _side(row: ChangeRow, side: str, *, whole: bool) -> Cell:
 def _cells(row: ChangeRow, preview: ChangePreview, *, whole: bool, status: bool = True, **head: Any) -> tuple:
     sides = (_side(row, "before", whole=whole),) if preview.compares else ()
     after = _side(row, "after", whole=whole)
-    tail = (_status(row.change, preview) if status else Cell(blank=True),) if preview.compares else ()
+    tail = (_status(row.change, preview) if status else Cell(blank=True),) if preview.states else ()
     return (Cell(row.label, header=True, name=True, **head), *sides, after, *tail)
 
 
-def change_table(preview: ChangePreview) -> dict[str, Any]:
+def change_table(
+    preview: ChangePreview,
+    section: Annotated[
+        bool, Describe("False draws the rows alone as part of the section around them, with no head of their own.")
+    ] = True,
+) -> dict[str, Any]:
     """The table of ``preview``: what belongs to no record, then each record
     that changes, one row with its fields folded under it by the id its fold
     is named by. A record that comes or goes ``whole`` says its change on its
@@ -107,18 +112,15 @@ def change_table(preview: ChangePreview) -> dict[str, Any]:
             # A record with no fields to fold is still the row its id names.
             named_by = {"folds": folds} if group.rows else {"id": folds}
             bodies.append(Group("", (Row(named, attention=group.widens, **named_by), *fields)))
-    columns = (
-        (
-            TableColumn("Field", kind="identifier"),
-            TableColumn("Before"),
-            TableColumn("After", css="key-col"),
-            TableColumn("Status", kind="status"),
-        )
+    sides = (
+        (TableColumn("Before"), TableColumn("After", css="key-col"))
         if preview.compares
-        else (TableColumn("Field", kind="identifier"), TableColumn("Value", css="key-col"))
+        else (TableColumn("Value", css="key-col"),)
     )
-    table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True)
-    return {"preview": preview, "table": table if bodies else None}
+    status = (TableColumn("Status", kind="status", css="key-col"),) if preview.states else ()
+    columns = (TableColumn("Field", kind="identifier"), *sides, *status)
+    table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True, packed=True)
+    return {"preview": preview, "table": table if bodies else None, "section": section}
 
 
 slotted(
@@ -127,8 +129,10 @@ slotted(
         about="What a change moves, each value before and after it, from an `approval_review.ChangePreview`.",
         rules="""
         A change's before and after is `{% change_table preview %}`: a section named by its label. Each
-        value that moves stands under Field, Before and After, each row's kind of change under Status,
-        or under Field and Value where nothing stood before. A redacted value is said only to have changed, and a document
+        value that moves stands under Field, Before and After, how each row stands under Status (its
+        kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
+        under Field and Value where nothing stood before. Each column is as wide as its values, so a
+        value is read beside its field (`DataTable.packed`). A redacted value is said only to have changed, and a document
         that would not parse is shown as its line diff. A comparison of many records of one kind (the
         adopted playbooks, from `approval_review.grouped`) names each field a record moves by the
         record and the field ("Empty a cache › Access"), says a record that comes or goes whole on one
@@ -136,7 +140,9 @@ slotted(
         line under the table. A record a held request's warning names has its rows marked for attention
         (`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
         change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
-        the whole as `more_label` and `more_url`, the section's quiet link. An empty preview draws nothing. An approval card and an audit event draw it
+        the whole as `more_label` and `more_url`, the section's quiet link. An empty preview draws nothing.
+        Drawn with `section=False`, its rows stand in the section around them with no head of their own,
+        its more link in its foot. An approval card and an audit event draw it
         (*Gate:* the `change-table` shape of `hand_drawn.SHAPES`).
         """,
         partial="partials/_change_table.html",

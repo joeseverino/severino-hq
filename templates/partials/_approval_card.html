@@ -1,35 +1,33 @@
 {% comment %}A held request, from `entry`, an approvals.review() entry (its Part's rules).{% endcomment %}
-{% section entry.asked|stringformat:"s" edge=entry.tone data_approval=entry.held.state more_label=entry.resource_label more_url=entry.resource_url %}
-  {% if entry.work %}<p>{% status entry.work.label %}{% if entry.work.note %}{% dot %}{{ entry.work.note }}{% endif %}</p>{% endif %}
-  {% if entry.offer.withheld or entry.ends %}
-    {% facts %}
-      {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld|breakable %}{% endif %}
-      {% if entry.ends %}{% fact "Ends if" value=entry.ends %}{% endif %}
-    {% endfacts %}
-  {% endif %}
-
+{% section entry.asked|stringformat:"s" edge=entry.tone data_approval=entry.held.state %}
   {% if entry.warnings %}
     {% notice tone="warning" %}
       {% if entry.warnings|length == 1 %}{{ entry.warnings.0 }}{% else %}{% list kind="prose" %}{% for warning in entry.warnings %}<li>{{ warning }}</li>{% endfor %}{% endlist %}{% endif %}
     {% endnotice %}
   {% endif %}
-  {% change_table entry.preview %}
+  {% change_table entry.preview section=False %}
 
-  {% if entry.held.reason or entry.held.decision_note %}
-    {% facts %}
-      {% if entry.held.reason %}{% fact "Reason" value=entry.held.reason|breakable %}{% endif %}
-      {% if entry.held.decision_note %}{% fact "Decision note" value=entry.held.decision_note|breakable %}{% endif %}
-    {% endfacts %}
-  {% endif %}
+  {% facts %}
+    {% fact "Asked by" %}{{ entry.who.asker }}{% dot %}{{ entry.held.created_at|when }}{% endfact %}
+    {% if entry.held.state == 'pending' %}
+      {% fact "Expires" %}{{ entry.held.expires_at|when }}{% endfact %}
+    {% elif entry.decided_by %}
+      {% fact entry.held.get_state_display|add:" by" %}{{ entry.decided_by.words }}{% if entry.held.decided_at %}{% dot %}{{ entry.held.decided_at|when }}{% endif %}{% endfact %}
+    {% else %}
+      {% fact entry.held.get_state_display %}{% if entry.held.decided_at %}{{ entry.held.decided_at|when }}{% endif %}{% endfact %}
+    {% endif %}
+    {% if entry.held.reason %}{% fact "Reason" value=entry.held.reason|breakable %}{% endif %}
+    {% if entry.held.decision_note %}{% fact "Decision note" value=entry.held.decision_note|breakable %}{% endif %}
+    {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld|breakable %}{% endif %}
+    {% if entry.ends %}{% fact "Ends if" value=entry.ends %}{% endif %}
+    {% if entry.resource_url %}{% fact "Applies to" value=entry.resource_label url=entry.resource_url %}{% endif %}
+    {% if entry.work and not entry.preview.states %}{% fact "Run" %}{% status entry.work.label %}{% if entry.work.note %}{% dot %}{{ entry.work.note }}{% endif %}{% endfact %}{% endif %}
+  {% endfacts %}
 
   {% remedies entry.offer.actions|default:entry.run as shown %}
   {% if shown %}
     {% button_row %}
       {% for action in shown %}{% include "partials/_page_action.html" with action=action only %}{% endfor %}
     {% endbutton_row %}
-  {% endif %}
-{% aside %}
-  Asked {% if entry.who.door %}{{ entry.who.door }} {% endif %}{{ entry.held.created_at|when_text }}{% if entry.held.state == 'pending' %}{% dot %}expires {{ entry.held.expires_at|when }}
-  {% else %}{% dot %}<strong>{{ entry.held.get_state_display }}</strong>{% if entry.decided_by %} by {{ entry.decided_by.words }}{% endif %}{% if entry.held.decided_at %} {{ entry.held.decided_at|when_text }}{% endif %}
   {% endif %}
 {% endsection %}

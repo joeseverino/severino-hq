@@ -261,7 +261,9 @@ DATA_TABLE = Part(
     Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at the least its cells
     can wrap to, every column grows alike toward its values whole, and the room left past every
     column's values goes to the column that names the rows, which is `auto` where every other is
-    `fit-content(100%)` (tables.css). The grid has a track for each of `table_layout.TRACKS` columns
+    `fit-content(100%)` (tables.css). A table of a few short values read beside their names (a
+    change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
+    that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
     after a row's tick-box, a row's controls among them, and a table that declares more is refused,
     so no column is drawn over another. A value that keeps its line (a status, a figure, a row's
     controls, a date) starts whole. A short value (`cell-short`, `table_layout.SHORT`: an address and

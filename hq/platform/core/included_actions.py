@@ -110,14 +110,17 @@ APPROVAL_CARD = _part(
     "approval_card",
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
     rules="""
-    Its heading is what was asked, the aside when and how, and what it acts on, with the edge of its
-    tone while it waits. A warning no row of the change carries stands above the change, and the
-    reason it was asked and the note its decider wrote stand below it. Its buttons are the decisions
-    its reader may take (`entry.offer`), and a decision withheld from them says why, as what waiting
-    elsewhere would end it says what (`entry.ends`). Once approved, the work its call queued
-    (`entry.work`, `approval_review.work`) is its first line, the run's state in its tone and what it
-    does now or how it ended. Its buttons open the run and cancel it while nothing has taken it (`entry.run`); its page
-    draws the card again as that work moves, until it ends.
+    Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
+    of the change carries stands above the change, whose rows stand in the card with no head of their
+    own (`{% change_table section=False %}`). Its state is said once, under the change's Status: what
+    approving would do while it waits; once approved, how the work its call queued stands (`entry.work`,
+    `approval_review.work`), its kind of change once that work is done; else how the request ended
+    (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
+    it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
+    waiting elsewhere would end it (`entry.ends`) and the record it applies to; a card whose change has
+    no Status says how its work stands as its Run. Its buttons come last: the decisions its reader may
+    take (`entry.offer`), or once approved the run's, opening it and cancelling it while nothing has
+    taken it (`entry.run`); its page draws the card again as that work moves, until it ends.
     """,
     example=tags.APPROVAL_CARD,
     states=tags.APPROVAL_CARD_STATES,

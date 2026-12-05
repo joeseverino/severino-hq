@@ -596,6 +596,10 @@ class DataTable:
     # controls take their own width at its end rather than one shared down
     # the table, so a fold that opens moves no other row.
     controls_per_row: bool = False
+    # Each column as wide as its values, the room past them left at the
+    # row's end rather than given to the column that names the rows: a
+    # table of a few short values (a change's fields), each read beside its name.
+    packed: bool = False
     # Each column of states whose every row says the same, by its heading and
     # how many rows say it, with that one value: said once above the rows, its
     # column gone. Found by the table itself (``_share``), and kept by a copy

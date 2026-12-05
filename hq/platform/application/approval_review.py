@@ -21,10 +21,10 @@ from .contracts import Effect
 from .doors import NOBODY, Attribution
 from .payload_words import ChangeRow, changed_words, document, field_words, value_words
 from .security import Principal
-from .tone import Tone
+from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
-lazy from .asks import Standing
+lazy from .asks import DONE, Standing
 lazy from .automation_runs import cancel_action
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
@@ -93,6 +93,10 @@ class ChangePreview:
     # Whether the change is made, as an audit entry's is, so each row says
     # what it did; one held for approval says what it would do.
     made: bool = False
+    # What every row that moves says under Status once its request is settled
+    # and the change is not made (``settled``): how the work making it stands,
+    # or how the request ended; None while it is held or once it is made.
+    stands: Phrase | None = None
     # The whole change where the rows show part of it (an update's files on
     # GitHub), the section's quiet link; "" for none.
     more_label: str = ""
@@ -128,6 +132,13 @@ class ChangePreview:
         """Whether there is a before to show, or only what would be written."""
 
         return any(row.change != "added" for row in self.changes)
+
+    @property
+    def states(self) -> bool:
+        """Whether each row says under Status how it stands: where there is a
+        before, and once its request is settled with the change not made."""
+
+        return self.compares or (self.stands is not None and bool(self.changes))
 
 
 def _text_fields(before: dict[str, Any], after: dict[str, Any]) -> tuple[str, ...]:
@@ -452,13 +463,28 @@ def _cancel(operation: OperationRequest, principal: Principal) -> PageAction | N
     return cancel_action(run.id, run.procedure, run.state, run.effect, principal)
 
 
+def settled(shown: ChangePreview, held: ApprovalRequest, standing: Standing | None) -> ChangePreview:
+    """``shown`` as each of its rows stands once ``held`` is settled: what
+    approving would do while it waits; once approved, how the ``standing``
+    work making it stands, or made once that work is done or there is none;
+    else how the request ended."""
+
+    if held.state == ApprovalRequest.State.PENDING:
+        return shown
+    if held.state != ApprovalRequest.State.APPROVED:
+        return replace(shown, stands=Phrase(held.get_state_display(), Tone.NEUTRAL))
+    if standing is None or standing.state == DONE:
+        return replace(shown, made=True)
+    return replace(shown, stands=Phrase(standing.label, standing.tone))
+
+
 def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     """What the decision card shows ``principal``: ``tone`` marks one still
     waiting for a decision, ``who`` who asked for it, and ``offer`` the
     decisions it offers them (``approvals.offers``)."""
 
-    shown, warnings = marked(preview(held), _warnings(held))
     standing = queued[1] if (queued := work(held)) is not None else None
+    shown, warnings = marked(settled(preview(held), held, standing), _warnings(held))
     asker, settler = who_did_each(asking(ApprovalRequest, (held,)), asking(ApprovalRequest, (held,), changed="state"))
     who = asker.get(str(held.pk), NOBODY)
     # Whoever settled an approval or a rejection decided it; any other end
@@ -470,12 +496,13 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     cancel = _cancel(queued[0], principal) if queued is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
+    decided_by = settler.get(str(held.pk), NOBODY) if decided else NOBODY
     return {
         "held": held,
         "who": who,
-        "decided_by": settler.get(str(held.pk), NOBODY) if decided else NOBODY,
+        "decided_by": decided_by,
         "tone": Tone.ATTENTION if held.state == ApprovalRequest.State.PENDING else "",
-        # A settled request offers nothing, and its aside says how it ended.
+        # A settled request offers nothing, and its facts say how it ended.
         "offer": offers(principal, (held,))[held.pk] if held.state == ApprovalRequest.State.PENDING else NO_OFFER,
         "asked": sentence,
         "preview": shown,
@@ -490,7 +517,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
 
 
 def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
-    """What the aside names the record it links by: the sentence's own name
+    """What the card names the record it applies to: the sentence's own name
     for it, else its name, else (a record filed by its key alone) its kind."""
 
     if record is None:
@@ -566,6 +593,12 @@ def change_words(kind: str, preview: ChangePreview | None) -> str:
 
 
 def change_cell(kind: str, preview: ChangePreview | None = None) -> Cell:
-    """A row's kind of change as its Status column's state, the missing mark for a row that stays."""
+    """A row's kind of change as its Status column's state, the missing mark
+    for a row that stays: how the row stands once its request is settled and
+    the change not made (``ChangePreview.stands``), else its kind's words."""
 
-    return Cell.toned(change_words(kind, preview), CHANGE_KINDS[kind].tone) if kind in CHANGE_KINDS else Cell()
+    if kind not in CHANGE_KINDS:
+        return Cell()
+    if preview is not None and preview.stands is not None:
+        return Cell.toned(preview.stands, preview.stands.tone)
+    return Cell.toned(change_words(kind, preview), CHANGE_KINDS[kind].tone)

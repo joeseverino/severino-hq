@@ -17,9 +17,17 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.models import ApprovalRequest
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
-lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangePreview, compare, grouped, opens_run
+lazy from hq.platform.application.approval_review import (
+    SUMMARY,
+    Asked,
+    ChangePreview,
+    compare,
+    grouped,
+    opens_run,
+    settled,
+)
 lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
-lazy from hq.platform.application.asks import DONE, FAILED, RUNNING, Ask, Standing
+lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
@@ -138,17 +146,19 @@ def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", w
     return {
         "entry": {
             "held": held,
+            "who": Attribution("example-agent", MCP_INTERFACE),
             "decided_by": decided_by,
             "tone": "attention" if pending else "",
             "asked": Asked("example-agent", "wants to adopt the playbooks", "", ""),
-            "preview": compare({}, _CHANGED_AFTER, label="Would change"),
+            "preview": settled(
+                compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"), held, work
+            ),
             "warnings": ("The check playbook can read changed files every playbook can read.",) if pending else (),
             "ends": ends,
             "work": work,
             "run": (opens_run(work),) if work is not None and work.url else (),
             "resource_url": "/example/",
             "resource_label": "Playbooks",
-            "resource_open": "Open Playbooks",
             # As an operator is offered it: both decisions while it waits.
             "offer": Offer(tuple(_decision_link(held.id, decision) for decision in offered or DECISIONS), withheld)
             if pending
@@ -500,6 +510,18 @@ CHANGE_TABLE = Example(
 
 
 CHANGE_TABLE_STATES = {
+    # Its rows in the section around them, as an approval card holds them,
+    # once approved: each row says how the work making it stands.
+    "in-section": Example(
+        '{% section "example-agent wants to change the example timeout" %}'
+        "{% change_table preview section=False %}{% endsection %}",
+        lambda: {
+            "preview": replace(
+                compare({"example_timeout_seconds": 60}, {"example_timeout_seconds": 300}, label="", amends=True),
+                stands=Standing(QUEUED).label,
+            )
+        },
+    ),
     "empty": Example(
         '{% section "Example request 3" %}<p>An example start, which changes no field.</p>'
         "{% change_table preview %}{% endsection %}",
@@ -756,7 +778,7 @@ ROW_ACTIONS_STATES = {
 }
 
 
-def _hosts(note: str = "", *, away: str = "example-host-two") -> DataTable:
+def _hosts(note: str = "", *, away: str = "example-host-two", packed: bool = False) -> DataTable:
     return DataTable.of(
         "Example hosts",
         (
@@ -768,6 +790,7 @@ def _hosts(note: str = "", *, away: str = "example-host-two") -> DataTable:
         ),
         ("example-host-01", "example-host-two"),
         note=note,
+        packed=packed,
     )
 
 
@@ -1001,6 +1024,8 @@ DATA_TABLE_STATES = {
     ),
     # A state every row shares, said once above them, its column gone.
     "shared": Example("{% data_table table %}", context=lambda: {"table": _hosts(away="")}),
+    # Each column as wide as its values, the room past them at the row's end.
+    "packed": Example("{% data_table table %}", context=lambda: {"table": _hosts(packed=True)}),
 }
 
 
