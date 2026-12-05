@@ -46,7 +46,7 @@ not designed. Adding or removing one is a record, through the domain's own
               {% muted %}{{ record.content }}{% endmuted %}
             {% endif %}
             {% if record.resource_key %}
-              {% with edit=record.edit %}{% if edit %}<a class="subtle-link" href="{{ edit.url|returning_to:request.get_full_path }}">{{ edit.label }}</a>{% endif %}{% endwith %}
+              {% with edit=edits|dictkey:record.resource_key %}{% if edit %}{% include "partials/_page_action.html" with action=edit extra="compact" only %}{% endif %}{% endwith %}
             {% else %}
               {% status "Not managed" tone="attention" %}
             {% endif %}

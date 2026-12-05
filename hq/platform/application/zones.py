@@ -108,11 +108,10 @@ class ZoneRecord:
     # What its declaration offers; None for a record HQ only watches.
     offered: Offered | None = None
 
-    @property
-    def edit(self) -> PageAction | None:
-        """The control that edits its declaration, where that is offered."""
+    def edit(self, here: str) -> PageAction | None:
+        """The control that edits its declaration and comes back to ``here``, where that is offered."""
 
-        return self.offered.edit(self.resource_key) if self.offered else None
+        return self.offered.edit(self.resource_key, next=here) if self.offered else None
 
     @property
     def managed(self) -> bool:

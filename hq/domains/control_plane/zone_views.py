@@ -182,6 +182,13 @@ class ZoneMailView(View):
             {
                 "zone": found,
                 "mail": overview,
+                # Each managed record's Edit, by its declaration, coming back here.
+                "edits": {
+                    record.resource_key: record.edit(request.get_full_path())
+                    for section in overview.sections
+                    for record in section.records
+                    if record.resource_key
+                },
                 # What is wrong with its mail, from the findings about the domain.
                 "problems": problems_of(About(urls=(found.url,), cards=(MAIL_CARD,)), web_principal(request.user)),
                 "senders_form": drawn[MailSendersForm.SECTION],
