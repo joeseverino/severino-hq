@@ -32,6 +32,19 @@ TRANSPORT_KEYS = ("host", "port", "user", "role", "machine", "profile")
 # (powershell or cmd), which Ansible's ssh connection is told as its shell type.
 SHELL_TYPE = "shell_type"
 
+# The ssh options every connection is opened with; the host's known_hosts is
+# the one the renderer wrote.
+_SSH_OPTIONS = (
+    "GlobalKnownHostsFile=/dev/null",
+    "StrictHostKeyChecking=yes",
+    "IdentitiesOnly=yes",
+    "IdentityAgent=none",
+    "BatchMode=yes",
+    "PasswordAuthentication=no",
+    "KbdInteractiveAuthentication=no",
+    "ForwardAgent=no",
+)
+
 # As the controller and the renderer hold them (controller/runtime/connections.go):
 # a host is a name or an address alone, the user a login name.
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]*")
@@ -62,6 +75,12 @@ class Target:
     identity: Path
     known_hosts: Path
     shell_type: str = ""
+
+    @property
+    def ssh_options(self) -> tuple[str, ...]:
+        """The ssh options it is opened with, wherever the worker opens it."""
+
+        return (f"UserKnownHostsFile={self.known_hosts}", *_SSH_OPTIONS)
 
 
 def _read(path: Path, uid: int) -> bytes:

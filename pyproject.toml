@@ -123,6 +123,14 @@ type = "forbidden"
 source_modules = ["hq", "hq_sdk"]
 forbidden_modules = ["hq_runner"]
 
+# A cycle's first module to load finds the others half built, which depends on
+# which one its entry point imports first, so no test catches every order.
+[[tool.importlinter.contracts]]
+name = "The automation worker's modules import one another without a cycle"
+type = "acyclic_siblings"
+ancestors = ["hq_runner"]
+broken_contract_guidance = "Move what both modules need into the one beneath them, or pass it in, so the import runs one way."
+
 [[tool.importlinter.contracts]]
 name = "The workflow contracts are a leaf: they import nothing of HQ"
 type = "forbidden"

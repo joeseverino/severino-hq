@@ -21,19 +21,6 @@ from .connections import Target
 from .preview import PREVIEW_DIR, handed
 from .worker import Ran, Runner
 
-# The ssh options every connection is opened with; the host's known_hosts is
-# the one the renderer wrote.
-_SSH_OPTIONS = (
-    "GlobalKnownHostsFile=/dev/null",
-    "StrictHostKeyChecking=yes",
-    "IdentitiesOnly=yes",
-    "IdentityAgent=none",
-    "BatchMode=yes",
-    "PasswordAuthentication=no",
-    "KbdInteractiveAuthentication=no",
-    "ForwardAgent=no",
-)
-
 # Each path Ansible searches for plugins and modules beyond the ones it ships
 # and the image installs, by the variable that sets it: its configuration's
 # ``*_PLUGIN_PATH``, ``DEFAULT_MODULE_PATH`` and ``DEFAULT_MODULE_UTILS_PATH``
@@ -124,16 +111,10 @@ PINNED: Mapping[str, str | None] = {
 DOC_TIMEOUT_SECONDS = 60
 
 
-def ssh_options(target: Target) -> tuple[str, ...]:
-    """The ssh options ``target`` is opened with, wherever the worker opens it."""
-
-    return (f"UserKnownHostsFile={target.known_hosts}", *_SSH_OPTIONS)
-
-
 def login(target: Target) -> dict[str, Any]:
     """How ``target`` is reached, as ``LOGINS`` holds it: every value ``PINNED`` reads."""
 
-    options = ssh_options(target)
+    options = target.ssh_options
     return {
         "host": target.host,
         "port": target.port,

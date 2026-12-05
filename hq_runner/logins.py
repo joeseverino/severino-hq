@@ -18,7 +18,6 @@ import threading
 from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
-from .ansible import ssh_options
 from .claim import Claimed, Reach, Refused
 from .connections import ConnectionsError, Target
 from .events import MESSAGE_LIMIT, strike
@@ -56,7 +55,7 @@ def argv(target: Target) -> list[str]:
         "-F",
         "/dev/null",
         "-N",
-        *(part for option in (*ssh_options(target), *options) for part in ("-o", option)),
+        *(part for option in (*target.ssh_options, *options) for part in ("-o", option)),
         "-i",
         str(target.identity),
         "-p",
