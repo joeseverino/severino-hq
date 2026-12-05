@@ -132,7 +132,6 @@ class ContactListView(RecordListMixin, TemplateView):
     required_capability = Capability.MANAGE_CONTACTS
     template_name = "contacts/contact_list.html"
     page_title = "Messages"
-    page_lede = "From the site's contact form."
     page_reads = ("cloudflare.contact_submission",)
 
     @cached_property

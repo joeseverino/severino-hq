@@ -26,10 +26,6 @@ class ControllerView(PageMixin, TemplateView):
 
     template_name = "control_plane/controller.html"
     page_title = "Controller"
-    page_lede = (
-        "The controller runs on your server. It reads what HQ shows from each connected "
-        "service and applies the changes you queue."
-    )
 
     @override
     def get_page_actions(self):

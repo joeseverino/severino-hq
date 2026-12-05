@@ -47,8 +47,6 @@ from hq.platform.application.tables import Cell, DataTable, Group, Row, TableCol
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, find_zone, zone_catalog
-from hq.platform.core.held_values import format_html
-from hq.platform.core.templatetags.value_tags import entity
 from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 
@@ -287,13 +285,6 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
     @cached_property
     def pins(self) -> frozenset[str]:
         return pinned(self.request.user, DOMAIN)
-
-    @override
-    def get_page_lede(self):
-        ref = self.record["connection_ref"]
-        if not ref:
-            return ""
-        return format_html("Records from {}.", entity({"request": self.request}, entity_link("connection", ref)))
 
     @override
     def get_page_actions(self):
