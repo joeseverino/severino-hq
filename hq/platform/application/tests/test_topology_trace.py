@@ -27,3 +27,13 @@ class TopologyTraceTests(TestCase):
         self.assertEqual(dict(unreadable.hops), {"a": 0, "b": 1, "c": 2})
         self.assertEqual(too_shallow.depth, 1)
         self.assertEqual(dict(too_shallow.hops), {"a": 0, "b": 1})
+
+    def test_a_trace_shows_the_links_it_took_never_one_between_two_neighbors(self):
+        graph = Topology(
+            nodes=self.graph.nodes,
+            edges=(*self.graph.edges, TopologyEdge("aside-b", "aside", "b", "feeds", "Feeds")),
+        )
+
+        traced, _ = apply_trace(graph, "a", direction="both", depth=1)
+
+        self.assertEqual({edge.id for edge in traced.edges}, {"ab", "aside-a"})
