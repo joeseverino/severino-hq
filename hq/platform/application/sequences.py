@@ -10,7 +10,7 @@ it is what its reader finds in a record HQ already keeps. A domain declares
 its workflows as it declares its commands, through its integration's
 ``sequences``."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
@@ -434,10 +434,14 @@ class Flow:
     sequence: str
     keys: tuple[str, ...]
 
-    def file(self, operation: OperationRequest) -> None:
-        OperationFlow.objects.bulk_create(
-            OperationFlow(operation=operation, sequence=self.sequence, key=key) for key in dict.fromkeys(self.keys)
-        )
+
+def file_in(operation: OperationRequest, flows: Iterable[Flow]) -> None:
+    """File ``operation`` under each key of each of ``flows``, once each."""
+
+    filed = dict.fromkeys((flow.sequence, key) for flow in flows for key in flow.keys)
+    OperationFlow.objects.bulk_create(
+        OperationFlow(operation=operation, sequence=sequence, key=key) for sequence, key in filed
+    )
 
 
 @dataclass(frozen=True, slots=True)

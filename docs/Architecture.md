@@ -1619,9 +1619,12 @@ Argo CD's manual sync does: a diff of each commit, then one press. Each time a
 reading of the repositories is stored, HQ queues a preview of it, as itself,
 at the head of the source's default branch, on the hosts it names, once for
 each head (`automation_sources.preview_heads`). The preview is the run in check mode,
-so it applies nothing. Its way (`automation_sources.HEAD`, on the playbook's record)
-stands at Approve while the preview's `host.recap` says a task would change,
-and raises a finding until it is applied. The preview's page draws what each
+so it applies nothing. Every run of the playbook, however asked, is filed on
+its way at the revision it runs (`automation_sources.head_flows`), so the
+newest preview at the head is the one its way reads, and one asked again
+after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
+stands at Approve while that preview's `host.recap` says a task would change,
+and raises a finding until the apply queued once for that preview runs. The preview's page draws what each
 machine would change and the press that applies it,
 `automation.run.apply`, which queues the same playbook as adopted then, on
 the same machines with the same inputs, acting, once for that preview, as

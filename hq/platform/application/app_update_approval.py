@@ -317,7 +317,7 @@ def _queue_apply(
     hosts = applied_on(manifest, items)
     reached(manifest, hosts)
     bound = _run_input(manifest, revision, hosts, then(hosts))
-    return queue_run(manifest, bound, reason="", consented=consented, check=check, flow=flow)
+    return queue_run(manifest, bound, reason="", consented=consented, check=check, flows=(flow,))
 
 
 def _bound(manifest: OperationManifest, hosts: tuple[str, ...] | list[str]) -> dict[str, Any]:

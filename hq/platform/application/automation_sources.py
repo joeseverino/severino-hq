@@ -20,6 +20,7 @@ read from the runs filed under the playbook's record: docs/Architecture.md,
 import json
 import re
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
@@ -51,7 +52,7 @@ from .findings.steps import Do, Yours
 from .host_recap import RECAP, RECAP_KIND
 from .labels import dotted
 from .security import Capability, Principal, internal_principal
-from .sequences import PERSON, Finds, Read, SequenceSpec, StepSpec
+from .sequences import PERSON, Finds, Flow, Read, SequenceSpec, StepSpec
 from .titled import Titled
 from .ui import ended
 lazy from . import approvals, asks, automation_adoption, pages
@@ -61,6 +62,7 @@ lazy from .automation_runs import (
     CHECK,
     READ_PROFILE,
     access_words,
+    applying,
     capability_name,
     operation_registry,
     queue_preview,
@@ -635,25 +637,20 @@ class HeadWay:
 
         return read_once("automation_sources.head", source_head) if self.manifest else ""
 
+    @property
+    def key(self) -> str:
+        """What its runs at the head are filed under (``head_flows``)."""
+
+        return _at(self.record.key, self.head)
+
     @cached_property
     def asked(self) -> tuple[OperationRequest | None, OperationRequest | None]:
-        """Its newest preview at the head, and the apply asked since."""
+        """Its newest preview at the head, however asked, and the apply of that preview."""
 
-        at_head = [
-            each
-            for each in HEAD.filed().get(self.record.key, ())
-            if ((each.input or {}).get("parameters") or {}).get(REVISION) == self.head
-        ]
+        at_head = HEAD.filed().get(self.key, ())
         preview = next((each for each in at_head if (each.input or {}).get(CHECK)), None)
-        apply = next(
-            (
-                each
-                for each in at_head
-                if preview is not None and not (each.input or {}).get(CHECK) and each.created_at >= preview.created_at
-            ),
-            None,
-        )
-        return preview, apply
+        once = applying(preview) if preview is not None else None
+        return preview, next((each for each in at_head if each.idempotency_key == once), None)
 
     @cached_property
     def stands(self) -> tuple[Standing | None, Standing | None]:
@@ -720,6 +717,22 @@ def _apply(way: HeadWay) -> Read | None:
     return Read(Standing(DONE, word="Nothing to apply") if way.passed and not way.changes else Standing(IDLE))
 
 
+def _at(key: str, revision: str) -> str:
+    return f"{key}@{revision}"
+
+
+def head_flows(manifest: OperationManifest, bound: Mapping[str, Any]) -> tuple[Flow, ...]:
+    """The way a run of ``manifest`` bound as ``bound`` is a step of: its
+    playbook's at the revision it runs, so each run of a playbook that
+    previews each head stands on that head's way however it was asked, and
+    a newer one replaces a failed one; none for any other playbook."""
+
+    revision = (bound.get("parameters") or {}).get(REVISION)
+    if not manifest.previews_head or not revision:
+        return ()
+    return (HEAD.flow(_at(resource_key(manifest.id), str(revision))),)
+
+
 def preview_heads(*, principal: Principal) -> None:
     """Queue, as HQ, ``principal``, a preview of each adopted playbook that
     previews each head, at the head of its repository's default branch,
@@ -739,7 +752,6 @@ def preview_heads(*, principal: Principal) -> None:
             {**bound, "hosts": list(manifest.hosts)},
             principal=principal,
             once=f"{manifest.id}:check:{head}",
-            flow=HEAD.flow(resource_key(manifest.id)),
         )
 
 
@@ -765,7 +777,7 @@ HEAD = SequenceSpec(
     about=lambda way: "Apply the new head",
     record=OPERATION_KIND,
     subject=HeadWay,
-    filed_as=lambda way: way.record.key,
+    filed_as=lambda way: way.key,
     finds=WAITS,
 )
 RULES = HEAD.rules()

@@ -6,7 +6,7 @@ here. What it binds to, and what its approval is measured against:
 docs/Architecture.md, "Running a playbook".
 """
 
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field, make_dataclass
 from datetime import timedelta
@@ -49,7 +49,7 @@ lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .action_links import command_url
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
-lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
+lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
@@ -468,12 +468,12 @@ def request_run(manifest: OperationManifest, command: RunCommand, *, consented: 
     procedure's one active run refuses the second.
     """
 
-    flow = None
+    flows = ()
     if command.finding:
         finding_run(capability_name(manifest.id), command.finding, consent(consented).principal)
-        flow = FINDING_RUN.flow(command.finding)
+        flows = (FINDING_RUN.flow(command.finding),)
     bound = _bound(manifest, command)
-    return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check, flow=flow)
+    return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check, flows=flows)
 
 
 @transaction.atomic
@@ -484,33 +484,29 @@ def queue_run(
     reason: str,
     consented: Consented,
     check: bool = False,
-    flow: Flow | None = None,
+    flows: Iterable[Flow] = (),
     once: str = "",
 ) -> RunAsked:
     """Queue a bound request through the same machine locks and audit trail,
-    as a preview where ``check`` says so, a step of ``flow`` where one is
-    given and once for ``once`` where that is: the one place a run's input is
-    made one, so a run asked any way previews only through this."""
+    as a preview where ``check`` says so, a step of each of ``flows`` and
+    once for ``once`` where that is: the one place a run's input is made
+    one, so a run asked any way previews only through this."""
 
     asked = {**bound, CHECK: True} if check else bound
     operation, queued = _enqueue_run(
-        partial(adopted_record, manifest), asked, consent(consented).principal, reason=reason, once=once, flow=flow
+        manifest, asked, consent(consented).principal, reason=reason, once=once, flows=flows
     )
     return operation_asked(operation, queued=queued)
 
 
-def queue_preview(
-    manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flow: Flow
-) -> None:
+def queue_preview(manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str) -> None:
     """Queue a preview HQ asks for itself, as ``principal``, once for
     ``once``; none while another run holds its playbook or machines, or no
     worker would take it, which the next ask tries again."""
 
     try:
         with transaction.atomic():
-            _enqueue_run(
-                partial(adopted_record, manifest), {**bound, CHECK: True}, principal, reason="", once=once, flow=flow
-            )
+            _enqueue_run(manifest, {**bound, CHECK: True}, principal, reason="", once=once)
     except PolicyError:
         return
 
@@ -529,23 +525,21 @@ def queue_follow_up(
     acting = acting_for(asked)
     # Its rows are its requester's, under the operation that carried it.
     with own_operation(asked, operation=capability_name(manifest.id), principal=acting):
-        operation, _ = _enqueue_run(
-            partial(adopted_record, manifest), bound, acting, reason=asked.reason, once=once, flow=flow
-        )
+        operation, _ = _enqueue_run(manifest, bound, acting, reason=asked.reason, once=once, flows=(flow,))
     return operation
 
 
 def _enqueue_run(
-    record: Callable[[], ManagedResource],
+    manifest: OperationManifest,
     bound: dict[str, Any],
     principal: Principal,
     *,
     reason: str,
     once: str = "",
-    flow: Flow | None = None,
+    flows: Iterable[Flow] = (),
 ) -> tuple[OperationRequest, bool]:
     def prepare() -> Prepared:
-        resource = record()
+        resource = adopted_record(manifest)
         # A run no worker will take would wait for nothing: the finding that
         # says so (``automation_findings``) carries how to set one up.
         untaken = automation_standing(_playbook_profile(resource)).cannot("run")
@@ -565,7 +559,8 @@ def _enqueue_run(
             )
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
-    operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flow=flow)
+    filed = (*flows, *head_flows(manifest, bound))
+    operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flows=filed)
     if queued:
         OperationHost.objects.bulk_create(OperationHost(operation=operation, host=host) for host in bound["hosts"])
         # The worker pulls the run over the bridge; the ring only says one
@@ -628,9 +623,14 @@ def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunA
     bound = {
         name: asked[name] for name in ("operation", "revision", "parameters", "hosts", "correlation") if name in asked
     }
-    filed = list(preview.flows.values_list("sequence", "key"))
-    flow = Flow(filed[0][0], tuple(key for name, key in filed if name == filed[0][0])) if filed else None
-    return queue_run(manifest, bound, reason=preview.reason, consented=consented, flow=flow, once=f"apply:{preview.pk}")
+    filed = tuple(Flow(name, (key,)) for name, key in preview.flows.values_list("sequence", "key"))
+    return queue_run(manifest, bound, reason=preview.reason, consented=consented, flows=filed, once=applying(preview))
+
+
+def applying(preview: OperationRequest) -> str:
+    """What the apply of ``preview`` is queued once for, which ties it to that preview."""
+
+    return f"apply:{preview.pk}"
 
 
 def apply_action(run: Mapping[str, Any]) -> PageAction | None:

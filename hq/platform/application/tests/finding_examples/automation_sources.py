@@ -3,7 +3,7 @@ from unittest import mock
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import OperationFlow, OperationRequest
+from hq.domains.control_plane.models import OperationRequest
 from hq.platform.core.testing import declare
 
 from ..procedures import APP, manifest
@@ -20,6 +20,8 @@ def previewed(changed: int) -> Example:
 
     def given() -> ExitStack:
         from ...automation_runs import resource_key
+        from ...automation_sources import head_flows
+        from ...sequences import file_in
 
         record = declare(resource_key(PLAYBOOK), "automation.operation", {"operation": PLAYBOOK})
         preview = OperationRequest.objects.create(
@@ -37,8 +39,8 @@ def previewed(changed: int) -> Example:
                 }
             },
         )
-        OperationFlow.objects.create(operation=preview, sequence="head_apply", key=record.key)
         adopted = manifest(id=PLAYBOOK, input_type=Revision, hosts=(APP,), previews_head=True)
+        file_in(preview, head_flows(adopted, preview.input))
         stack = ExitStack()
         for name, value in (("operation_registry", {PLAYBOOK: adopted}), ("source_head", HEAD)):
             stack.enter_context(mock.patch(f"hq.platform.application.automation_sources.{name}", return_value=value))

@@ -91,6 +91,20 @@ class HeadApplyTests(TestCase):
         self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
         self.assertIn(str(preview.pk), way.next.standing.url)
 
+    def test_a_preview_asked_again_at_the_head_replaces_the_one_that_failed(self):
+        from ..automation_runs import capability_name
+
+        self.swept()
+        self.worked(stated=recap(1), success=False)
+        asked = {"hosts": [APP], "parameters": {"revision": HEAD}, "check": True}
+        answer = run_capability(capability_name(PLAYBOOK), asked, principal=PERSON, idempotency_key="again").answer
+        self.assertTrue(answer["ok"], answer)
+        again = self.worked(stated=recap(1))
+
+        way = self.way()
+        self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
+        self.assertIn(str(again.pk), way.next.standing.url)
+
     def test_a_preview_with_nothing_to_change_asks_nothing_of_anyone(self):
         self.swept()
         self.worked(stated=recap(0))

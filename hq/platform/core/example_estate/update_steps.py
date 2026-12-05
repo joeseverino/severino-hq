@@ -199,7 +199,7 @@ def approval(owner, ended: str) -> None:
         door = doors.page("command", name=APPLY) if press else doors.controller("report")
         stamp = {"created_at": queued[step], **({"user": owner} if press else {})}
         with stamped(lambda *_: stamp), door:
-            operation, _ = enqueue(action, lambda: (resource, fields), flow=filed)
+            operation, _ = enqueue(action, lambda: (resource, fields), flows=(filed,))
         return operation
 
     def record(resource, action, state, *, step, asked, result):

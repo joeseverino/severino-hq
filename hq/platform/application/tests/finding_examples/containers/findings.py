@@ -184,7 +184,7 @@ def waiting_run(*, own: bool) -> None:
     # The preview its approval asks: the run in check mode at the head reviewed.
     preview = {"parameters": {"revision": found.head}, "check": True} if own else {}
     asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX], **preview)
-    enqueue("run", lambda: (playbook, asked), flow=filed if own else None)
+    enqueue("run", lambda: (playbook, asked), flows=(filed,) if own else ())
 
 
 def facts(pulled, brings) -> tuple[tuple[str, str], ...]:

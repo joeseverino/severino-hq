@@ -62,7 +62,7 @@ lazy from .machines import container_context
 lazy from .moments import when_day
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .sequences import Flow, follow_on
+lazy from .sequences import Flow, file_in, follow_on
 lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, standing_of
 
 
@@ -303,11 +303,11 @@ def enqueue(
     prepare: Callable[[], Prepared],
     *,
     once: str = "",
-    flow: Flow | None = None,
+    flows: Iterable[Flow] = (),
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits that answers it (``answering``), and once for ``once``, filed as a step of ``flow`` where
-    one is given. Returns it and whether this call queued it.
+    while one waits that answers it (``answering``), and once for ``once``, filed as a step of each of
+    ``flows``. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
     ``prepare`` checks anything. A caller's retry key is the capability
@@ -324,8 +324,8 @@ def enqueue(
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
-    if created and flow is not None:
-        flow.file(operation)
+    if created:
+        file_in(operation, flows)
     return operation, created
 
 
@@ -462,7 +462,7 @@ def queue_carried(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
             once=once,
-            flow=flow,
+            flows=(flow,) if flow is not None else (),
         )
     if queued:
         ask()
