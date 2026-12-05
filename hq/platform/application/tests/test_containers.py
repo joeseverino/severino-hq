@@ -612,6 +612,31 @@ class FrontDoorTests(TestCase):
         with self.entering({"app.example.com"}):
             self.assertEqual(front_door_names(host), {"app.example.com"})
 
+    def test_a_port_docker_publishes_for_a_neighbor_is_not_the_host_networks(self):
+        inventory(
+            "portainer.container",
+            [
+                {**running("proxy", "example/proxy:1"), "ports": [80, 443]},
+                {**running("dns", "example/dns:1"), "network_mode": "host"},
+            ],
+        )
+        inventory(
+            "portainer.runtime",
+            [
+                {
+                    "connection_ref": "example-portainer",
+                    "host": "example-box",
+                    "container": "dns",
+                    "network_mode": "host",
+                    "exposed_ports": [53, 80, 443],
+                }
+            ],
+        )
+
+        found = {item.running.name: listening_ports(item) for item in containers()}
+
+        self.assertEqual(found, {"proxy": (80, 443), "dns": (53,)})
+
     def test_a_container_off_the_front_door_takes_in_nothing(self):
         with self.entering({"app.example.com"}):
             self.assertEqual(front_door_names(self.item(ports=(9000,))), frozenset())

@@ -20,6 +20,7 @@ lazy from . import machines
 lazy from .connections.rows import connection_rows
 lazy from .containers.running import containers
 lazy from .entity_links import provider_label
+lazy from .exposure import listening_ports
 lazy from .hq_self import own_container, site_label
 lazy from .locate import host_of, points_at_host, split_endpoint
 lazy from .policy_links import PolicyNames
@@ -247,7 +248,7 @@ def _container_bindings(item, number: int) -> tuple[Binding, ...]:
     if runtime is None:
         return (Binding(""),) if number in item.running.ports else ()
     if runtime.get("network_mode") == "host":
-        return (Binding(""),) if number in (runtime.get("exposed_ports") or ()) else ()
+        return (Binding(""),) if number in listening_ports(item) else ()
     return tuple(
         Binding(
             str(binding.get("host_ip", "") or ""), str(binding.get("container_port", "")).partition("/")[2] or "tcp"

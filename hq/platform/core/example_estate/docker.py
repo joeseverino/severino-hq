@@ -72,6 +72,15 @@ LEFT_ON_PURPOSE = ((UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),)
 # more capabilities than NET_BIND_SERVICE.
 HOST_NETWORK = "adguard"
 DNS_PORT = 53
+# The front door's ports, which the proxy publishes and AdGuard's image
+# exposes too, though only one process can hold each.
+FRONT_DOOR, FRONT_DOOR_PORTS = BY_TAG, (80, 443)
+
+
+def _published(name, port):
+    if name == HOST_NETWORK:
+        return []
+    return [*(FRONT_DOOR_PORTS if name == FRONT_DOOR else ()), port]
 
 
 def containers():
@@ -145,7 +154,7 @@ def _running(name, port, image):
         "state": "running",
         "status": "Up 12 days (healthy)",
         # Docker reports no published port on the host's network.
-        "ports": [] if name == HOST_NETWORK else [port],
+        "ports": _published(name, port),
         "network_mode": "host" if name == HOST_NETWORK else "bridge",
         "portainer_managed": False,
         **({"revision": HQ_PULL_HEAD, "source": HQ_SOURCE} if name == "hq" else {}),
@@ -212,8 +221,16 @@ def _runtime(name, port):
         image_id=digest("image-id", name),
         **KEPT | ({"network_mode": "host", "user": "", "cap_add": ["NET_BIND_SERVICE", "CHOWN"]} if on_host else {}),
         mounts=mounts,
-        port_bindings=[] if on_host else [{"container_port": f"{port}/tcp", "host_ip": LAN, "host_port": str(port)}],
-        exposed_ports=[DNS_PORT, port] if on_host else [port],
+        # The front door is published on every address, as "80:80" publishes it.
+        port_bindings=[
+            {
+                "container_port": f"{each}/tcp",
+                "host_ip": "" if each in FRONT_DOOR_PORTS else LAN,
+                "host_port": str(each),
+            }
+            for each in _published(name, port)
+        ],
+        exposed_ports=[DNS_PORT, *FRONT_DOOR_PORTS, port] if on_host else _published(name, port),
         started_at=iso(UP_FOR),
         # What it used at the last sweep: a few hundred megabytes, a little CPU.
         memory_usage=(48 + 16 * len(name)) * 1_048_576,
