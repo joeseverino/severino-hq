@@ -31,6 +31,8 @@ def charts(
     they are drawn among, each chart two releases measured."""
 
     drawn = []
+    # Every chart of a page's figures sums its pages alike, so the first says so for all.
+    summed = "Every page summed."
     for testbed in testbeds:
         on = [
             (at, item, figures)
@@ -58,10 +60,11 @@ def charts(
             if sum(any(key in figures for key in keys) for _, _, figures in on) < 2:
                 continue
             first = MEASURES[keys[0][0]]
+            said, summed = (summed, "") if first.per_page else ("", summed)
             tabs.append(
                 line_chart(
                     title,
-                    "Every page summed." if first.per_page else "",
+                    said,
                     tuple(
                         (
                             _label(MEASURES[name], subject),
