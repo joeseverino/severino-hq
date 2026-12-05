@@ -7,6 +7,9 @@ docs/Design.md's "Asked-for work is an ask"; ask.js reads its data- hooks. `hear
 line of its own says it: the head's reading line, a panel's, a row's button
 and the line it opens to. `place` tells apart
 copies of one ask a page draws in several places, each a region of its own.
+`stands` is where a page's head draws it: `head` beside the title, its note
+on one line under the head, and `menu` in the head's menu, at the menu's
+inset; both say nothing until there is something to say.
 
   {% include "partials/_ask.html" with ask=ask %}
 
@@ -15,7 +18,7 @@ What ask.js writes beyond the control is each piece drawn here empty
 press refused at once, the line a row opens to, and the offer of a newer
 reading.
 {% endcomment %}
-<span class="ask{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}" id="{{ ask.anchor }}{% if place %}-{{ place }}{% endif %}{% if "menu" in extra %}-menu{% endif %}"{% live_region ask.follows ask.following until=ask.standing.left %} data-ask data-ask-state="{{ ask.standing.state }}"{% if ask.refresh %} data-ask-refresh="{{ ask.refresh }}"{% endif %}{% if ask.outcome %} data-ask-outcome{% endif %}{% if ask.standing.live %} aria-busy="true"{% endif %}>
+<span class="ask{% if stands == "head" %} ask-in-head{% elif stands == "menu" %} ask-in-menu{% endif %}{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}" id="{{ ask.anchor }}{% if place %}-{{ place }}{% endif %}{% if stands == "menu" %}-menu{% endif %}"{% live_region ask.follows ask.following until=ask.standing.left %} data-ask data-ask-state="{{ ask.standing.state }}"{% if ask.refresh %} data-ask-refresh="{{ ask.refresh }}"{% endif %}{% if ask.outcome %} data-ask-outcome{% endif %}{% if ask.standing.live %} aria-busy="true"{% endif %}>
   {% ask_button ask extra|default:"" %}
   <span class="ask-said"{% if heard %} data-heard{% endif %}>
     <span class="ask-note{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}" role="status" data-ask-note data-ask-word>{% if ask.standing.state == "idle" %}{% elif ask.standing.note %}{% partial said %}{% else %}{{ ask.standing.label }}{% endif %}</span>

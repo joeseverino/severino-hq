@@ -57,12 +57,6 @@
 
 /* What a field will cause, said before it is caused. */
 .field-effect { color: var(--tone-mark); font-weight: 500; }
-.form-will-act .form-actions button[type="submit"] { background: var(--accent-2); border-color: var(--accent-2); }
-
-/* ── Reachability answer ───────────────────────────────────────── */
-
-.modal .filter-bar { margin-bottom: var(--space-2); }
-.modal .filter-bar .control-label { margin: 0 var(--space-1) 0 0; }
 
 /* A long value the model puts no ceiling on: a policy document, a compose
    file. Monospace because it is structured text where alignment carries

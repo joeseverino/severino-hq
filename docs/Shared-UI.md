@@ -20,7 +20,7 @@ and those that hold across parts in [Design](Design.md).
 | --- | --- | --- | --- |
 | `partials/_activity_calendar.html` | `calendar` | `calendar_id` | One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`. |
 | `partials/_allocation.html` | `allocation` | `legend`, `stacked` | Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`. |
-| `partials/_ask.html` | `ask` | `extra`, `heard`, `place` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
+| `partials/_ask.html` | `ask` | `extra`, `heard`, `place`, `stands` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
 | `partials/_cadence.html` | `cadence` | nothing | Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`. |
 | `partials/_cadence_matrix.html` | `matrix` | `compact`, `label` | Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`. |
 | `partials/_chart.html` | `chart` | nothing | A measure over time from `hq_sdk.ui.line_chart`, or quantities that add up from `hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`. |
@@ -1112,7 +1112,9 @@ in, reserved before anything is said. In a page's head it takes no room: the hea
 keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
 drawn again, its line saying the new reading's age. A head with no reading line says it on one
-line in the gap beneath the head, as wide as the head, cut there and whole in its title. Beside a
+line in the gap beneath the head, as wide as the head, cut there and whole in its title. Its copy in
+the head's menu says nothing until there is something to say, then says it at the menu's inset. The
+head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
 section's heading (a queue's Refresh) it says it on its button's line, before the button.
 
 **A wait ends.** A read asked of the controller waits as long as a read request lives
@@ -1351,7 +1353,8 @@ item's actions (`ActionLink`s) is `partials/_action_links.html` with
 `actions=`, which leaves out a way that leads only to the view it is drawn on (`remedies`), so a box
 around them asks it first and is drawn only around a control. `extra` adds looks: a head draws a
 control twice, beside its title and in its menu, and both are the same control. `heard` marks the
-copy beside the title, whose ask is heard there and seen on the head's reading line.
+copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
+passes where the head draws it to the ask (`head`, `menu`).
 
 A disabled one, by any method, is never a link or a form: it stays in the tab order
 (`aria-disabled`) so its reason, the title, is read where it stands. One that names the view it is

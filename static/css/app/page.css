@@ -46,7 +46,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    their own from the head's start, never squeezing the name. The copy steps
    aside (`display: contents`) so its parts are the head's items. A container,
    so its controls fold by the head's width (surfaces.css). */
-.page-head { container: page-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-bottom: var(--stack-gap); }
+.page-head { position: relative; container: page-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-bottom: var(--stack-gap); }
 .page-head-copy { display: contents; }
 .page-head > *, .page-head-copy > * { flex: 1 1 100%; min-width: 0; }
 .page-head-copy > .page-name { flex: 1 1 auto; }
@@ -91,9 +91,9 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 /* Never squeezed by the lede beside it. A flex item defaults to shrinking at
    its content, which would wrap a control's label onto two lines and leave the
    controls beside it different heights. Its controls wrap rather than spill
-   past its start onto the title: a line one of them asks for (an ask's note)
-   takes a row of its own under them. */
-.page-head .page-actions { position: relative; display: flex; flex-wrap: wrap; gap: var(--space-4); flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
+   past its start onto the title. An ask's note beside the title stands
+   under the head, the box that holds it (forms.css). */
+.page-head .page-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
 .page-head .page-actions > * { white-space: nowrap; }
 /* A run of short things on one line (links, values, figures): one separator
    for all of them, drawn here, so no list writes its own commas or gaps. A

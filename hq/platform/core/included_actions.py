@@ -8,7 +8,8 @@ from hq.platform.core.template_parts import included as _part
 ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
-    *("ask", "ask-elapsed", "ask-note", "ask-said", "ask-sentence", "ask-why", "ask-word"),
+    *("ask", "ask-elapsed", "ask-in-head", "ask-in-menu", "ask-note", "ask-said"),
+    *("ask-sentence", "ask-why", "ask-word"),
     public=True,
     rules="""
     **Asked-for work is an ask.** A button that starts work which outlives the request is this part,
@@ -19,7 +20,9 @@ ASK = _part(
     keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
     line, whole in its title. The note is then heard and not seen, and once the work lands the head is
     drawn again, its line saying the new reading's age. A head with no reading line says it on one
-    line in the gap beneath the head, as wide as the head, cut there and whole in its title. Beside a
+    line in the gap beneath the head, as wide as the head, cut there and whole in its title. Its copy in
+    the head's menu says nothing until there is something to say, then says it at the menu's inset. The
+    head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
     section's heading (a queue's Refresh) it says it on its button's line, before the button.
 
     **A wait ends.** A read asked of the controller waits as long as a read request lives
@@ -84,7 +87,8 @@ PAGE_ACTION = _part(
     `actions=`, which leaves out a way that leads only to the view it is drawn on (`remedies`), so a box
     around them asks it first and is drawn only around a control. `extra` adds looks: a head draws a
     control twice, beside its title and in its menu, and both are the same control. `heard` marks the
-    copy beside the title, whose ask is heard there and seen on the head's reading line.
+    copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
+    passes where the head draws it to the ask (`head`, `menu`).
 
     A disabled one, by any method, is never a link or a form: it stays in the tab order
     (`aria-disabled`) so its reason, the title, is read where it stands. One that names the view it is

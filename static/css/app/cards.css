@@ -27,7 +27,7 @@
 
 /* A control that posts a form of its own (a posting `{% button %}` that sends
    more than one value) draws no box of its own, as an ask draws none
-   (pages.css), so its button is the box wherever it stands, as every other
+   (forms.css), so its button is the box wherever it stands, as every other
    kind of control's is. */
 .post-form { display: contents; }
 

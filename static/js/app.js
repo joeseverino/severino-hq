@@ -599,7 +599,7 @@ hqFragment.each("form.form", (form) => {
       current.length !== initial.size ||
       current.some((input) => !initial.has(input) || initial.get(input) !== input.value);
     submit.textContent = changed ? "Save and apply" : original;
-    form.classList.toggle("form-will-act", changed);
+    form.classList.toggle("has-change-effect", changed);
   };
   form.addEventListener("input", review);
   form.addEventListener("click", () => setTimeout(review, 0));
