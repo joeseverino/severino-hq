@@ -48,14 +48,23 @@ same lifecycle. The adapter parses and steps aside. The service validates,
 authorizes, opens the transaction, guards against stale state, writes, audits
 and returns one result. The adapter only chooses how it looks.
 
-A view reaches a domain write only through `run_posted` or `execute_posted`
-(`hq/platform/application/web_writes.py`), which run `execute_capability`.
-`test_view_writes` follows every call made from the module of each view the
-URL configuration routes, and of its bases. An audit row, a refusal or an
-agent's identity observation is not a domain write. What a write that ran
-says is its answer's `message`, worded once by its handler: the API and MCP
-answer carry it, the audit log keeps it for a write with no row of its own,
-and `execute_posted` puts it on the next page's messages.
+A view runs a command one way: it is a shared write view
+(`hq/platform/core/writes.py`, `command_views.py`, `asks.py`). A page that
+posts its form is `CapabilityCommandMixin` with Django's `FormView`, a record's
+create or edit page `CapabilityFormMixin` or `CommandFormPage`, a delete
+`CapabilityDeleteMixin`, a button that runs one command `CommandPress`, which
+answers back where it was pressed, quietly, in place for a script, or with the
+file the command hands over (`Answer`), and a command's own page `CommandView`.
+An ask answered at once is `AskMixin`. Each runs `execute_capability` through
+`run_posted` (`hq/platform/application/web_writes.py`), which only those
+modules call, and `test_architecture_pages` refuses a routed view that takes
+a post without one of them among its bases. `test_view_writes` follows every
+call made from the module of each view the URL configuration routes, and of
+its bases. An audit row, a refusal or an agent's identity observation is not
+a domain write. What a write that ran says is its answer's `message`, worded
+once by its handler: the API and MCP answer carry it, the audit log keeps it
+for a write with no row of its own, and the write view puts it on the next
+page's messages.
 
 A job whose process stopped and an approval nobody answered in time are
 computed by the read that shows them, and marked by the keeper as their moment

@@ -1275,20 +1275,18 @@ draws the table, each row's cell drawing its field with
 
 A form that posts carries `{% write_token %}` where Django's own form carries
 `{% csrf_token %}`: the CSRF field and a retry key drawn for that drawing of
-the form. A view runs the write through `hq_sdk.capabilities.execute_posted(request, name, payload)`,
-which acts as the signed-in person under that key, so the form sent twice acts
-once; HQ refuses a change from the browser that posts no key. What a write
-that ran says is its answer's `message`, which the handler words once and
-every door carries: `execute_posted` puts it on the next page's messages, so a
-view says nothing of its own (`PLUGIN_API_VERSION` 15 retires `WriteMessages`
-and `CommandFormMixin`'s `success_message`). A refused
-answer reaches the person through `hq_sdk.capabilities.refused(request,
-answer, form=form)`. It puts the answer on the form drawn again (each detail
-beside its field) or, without a form, on the next page's messages. It returns
-the refusal, whose `status` the view answers with, or None when the write ran.
-A post no page is drawn for answers `refusal_response(answer)`: the refusal's
-sentence at its status. A form view whose write is a service call of
-its own inherits `hq_sdk.writes`' mixins, which run it once under the same key.
+the form. A view runs its write one way, through `hq_sdk.writes`: a page that
+posts its form is `CapabilityCommandMixin` with Django's `FormView`, naming
+the command it `submits`, and a record's create or edit page is
+`CapabilityFormMixin` or `CommandFormPage`. Each acts as the signed-in person
+under that key, so the form sent twice acts once; HQ refuses a change from the
+browser that posts no key. What a write that ran says is its answer's
+`message`, which the handler words once and every door carries: the view puts
+it on the next page's messages and says nothing of its own
+(`PLUGIN_API_VERSION` 15 retires `WriteMessages` and `CommandFormMixin`'s
+`success_message`). A refused answer is drawn on the form again, each detail
+beside its field, at the refusal's status, and a form sent with what it
+refuses answers 400.
 A service refuses in words the person reads by raising
 `hq_sdk.capabilities.InputError(sentence)`, a sentence the extension wrote
 (`PLUGIN_API_VERSION` 13), and a record the call names that is not there by
