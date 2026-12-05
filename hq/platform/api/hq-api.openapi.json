@@ -939,6 +939,7 @@
               "insights.links.links.identity",
               "insights.note",
               "insights.note_title",
+              "insights.card",
               "*"
             ],
             "type": "string"
@@ -18619,6 +18620,10 @@
       "InsightPart": {
         "additionalProperties": false,
         "properties": {
+          "card": {
+            "description": "The card a finding about the domain names, whose problems lead it; empty for none.",
+            "type": "string"
+          },
           "detail": {
             "description": "More on it, in a sentence; empty for none.",
             "type": "string"
@@ -18666,13 +18671,17 @@
           "rows",
           "links",
           "note",
-          "note_title"
+          "note_title",
+          "card"
         ],
         "type": "object"
       },
       "InsightPartPartial": {
         "additionalProperties": false,
         "properties": {
+          "card": {
+            "$ref": "#/components/schemas/InsightPart/properties/card"
+          },
           "detail": {
             "$ref": "#/components/schemas/InsightPart/properties/detail"
           },

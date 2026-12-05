@@ -20,6 +20,7 @@ from django.views.generic import TemplateView
 
 from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, MailSendersForm
 from hq.domains.control_plane.models import ManagedResource
+from hq.platform.application.card_items import Answer
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.findings.zone import MAIL_CARD
 from hq.platform.application.inventory import inventory_state
@@ -42,7 +43,7 @@ from hq.platform.application.resources import every_item
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, find_zone, zone_catalog
@@ -98,6 +99,19 @@ def _page_relationships(domain, relationships):
         elif not (carded and all(end.url in carded for end in ends)):
             kept.append(group)
     return replace(relationships, groups=tuple(kept), readouts=()), tuple(read_with)
+
+
+def _answered(domain, principal) -> list[dict]:
+    """Each insight with the open problems of its card leading its answer,
+    each in its tone, so a card never reads as calm over a problem it holds."""
+
+    shown = []
+    for insight in domain["insights"]:
+        about = About(urls=(entity_link("zone", domain["name"]).url,), cards=(insight["card"],))
+        problems = problems_of(about, principal) if insight["card"] else ()
+        phrases = [Phrase(item["claim"], item["status"]) for item in problems]
+        shown.append({**insight, "said": Answer.of(insight["value"], *phrases) if phrases else None})
+    return shown
 
 
 class ZoneIndexView(View):
@@ -326,6 +340,7 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
                 ),
                 "relationships": relationships,
                 "read_with": read_with,
+                "insights": _answered(domain, web_principal(self.request.user)),
             }
         )
         return context

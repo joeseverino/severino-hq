@@ -209,6 +209,9 @@ class ZoneInsight:
     note_title: str = ""
     # ``(label, links)``: entities the card names, through the link builder.
     links: tuple[tuple[str, tuple[Any, ...]], ...] = ()
+    # The card a finding about the domain names (``FindingRule.card``): its
+    # open problems lead the card's answer in their tone.
+    card: str = ""
 
 
 # Each entry is a ``module:attribute`` taking a Zone and returning a

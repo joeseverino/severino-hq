@@ -76,6 +76,7 @@ class InsightPart(TypedDict):
     links: Annotated[list[LinkGroupPart], Describe("What it names, each group under what it is to the domain.")]
     note: Annotated[str, Describe("A reason kept beside it, in a line; empty for none.")]
     note_title: Annotated[str, Describe("The note's full reason, where `note` says it in fewer words; empty for none.")]
+    card: Annotated[str, Describe("The card a finding about the domain names, whose problems lead it; empty for none.")]
 
 
 class DomainRecord(DomainRow):

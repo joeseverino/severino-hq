@@ -38,6 +38,8 @@ from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .certificate_renewal import RENEWAL, RENEWALS
 lazy from .estate import edge_certificates
+lazy from .findings.registration import REGISTRATION_CARD
+lazy from .findings.zone import MAIL_CARD, SECURITY_CARD
 lazy from .freshness import never_read
 lazy from .service_list import services_by_zone
 
@@ -226,6 +228,7 @@ def security(zone) -> ZoneInsight | None:
         url=certificates_card.url if certificates_card is not None else "",
         # Only why a part could not be read; a readable edge is in the count.
         note=certificates_card.note if certificates_card is not None and not edge else "",
+        card=SECURITY_CARD,
     )
 
 
@@ -274,6 +277,7 @@ def email(zone) -> ZoneInsight | None:
                 "nothing stops anyone sending mail that says it comes from it."
             ),
             note="Next: publish v=spf1 -all and a DMARC p=reject record.",
+            card=MAIL_CARD,
         )
 
     # A null MX names no server: the domain says it takes no mail.
@@ -292,6 +296,7 @@ def email(zone) -> ZoneInsight | None:
         url=reverse("zones:mail", kwargs={"zone": zone.zone}),
         value=_mail_host(mail) if mail else "Not received",
         detail=" ".join(sentences),
+        card=MAIL_CARD,
     )
 
 
@@ -451,6 +456,7 @@ def registration(zone) -> ZoneInsight | None:
             if renews
             else f"Auto-renew is off{f' at {registrar}' if registrar else ''}, so this has to be renewed by hand."
         ),
+        card=REGISTRATION_CARD,
     )
 
 

@@ -98,9 +98,8 @@ class MailSendersForm(MailPolicyForm):
             breakable(policy.lookups),
             breakable(SPF_LOOKUP_LIMIT),
         )
-        # The qualifier on the record's `all` term decides everyone unlisted.
-        defaults = [term.qualifier for term in policy.terms if term.mechanism == "all"]
-        self.fields["default"].initial = defaults[-1] if defaults else "-"
+        # Drawn as it is published, so the form never says what the record does not.
+        self.fields["default"].initial = policy.unlisted
 
     def published(self) -> str:
         senders = parse_spf(" ".join([compose_spf(()), *self.cleaned_data["rule"]])).terms

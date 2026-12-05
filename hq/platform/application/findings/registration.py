@@ -76,6 +76,9 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
+# The card of a domain's page that draws its registration.
+REGISTRATION_CARD = "registration"
+
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -92,5 +95,6 @@ RULES: tuple[FindingRule, ...] = (
             Tone.ATTENTION: f"a domain that will not renew lapses within {WINDOW_DAYS}",
         },
         clears=f"auto-renew is on, or the domain runs more than {WINDOW_DAYS} out",
+        card=REGISTRATION_CARD,
     ),
 )

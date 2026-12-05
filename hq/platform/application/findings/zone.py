@@ -42,8 +42,10 @@ DMARC_NOT_ENFORCING = "dmarc-not-enforcing"
 # names it: that provider's summary says "Let's Encrypt" as prose.
 MANAGED_ISSUER = "letsencrypt.org"
 
-# The card of a domain's pages that draws a rule about its mail: the Email page's.
+# The cards of a domain's pages that draw a rule about it: its mail's, on its
+# page and its Email page, and its TLS and certificates'.
 MAIL_CARD = "mail"
+SECURITY_CARD = "security"
 
 # Cloudflare's documented order of SSL modes, weakest first.
 _SSL_ORDER = ("off", "flexible", "full", "strict")
@@ -314,6 +316,7 @@ RULES: tuple[FindingRule, ...] = (
             Do("Add a CAA record that permits the authority HQ renews with.", label="Add a CAA record"),
             "HQ does not change a domain's CAA policy for you.",
         ),
+        card=SECURITY_CARD,
         bars={Tone.ATTENTION: "a domain's CAA records refuse the authority a certificate HQ renews there needs"},
         clears="the CAA records permit that authority",
         gathered=True,
@@ -331,6 +334,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ's Cloudflare credentials read a domain's TLS settings and hold no permission to change them.",
             _tls_settings,
         ),
+        card=SECURITY_CARD,
         bars={Tone.ATTENTION: "another domain here is held to a stronger TLS posture"},
         clears="no domain here holds a stronger posture",
         gathered=True,
