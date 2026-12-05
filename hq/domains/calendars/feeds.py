@@ -41,9 +41,9 @@ from hq.platform.application.calendar import CalendarEvent, CalendarSource, Subs
 from hq.platform.application.command_fields import Describe, RequiredText
 from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
 from hq.platform.application.derivations import reached
-from hq.platform.application.entity_links import https_url, web_url
+from hq.platform.application.entity_links import web_url
 from hq.platform.application.moments import moment, stamp_day
-from hq.platform.application.record_errors import InputError, PolicyError
+from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.records.saves import Held, held
 from hq.platform.application.routes import reverse
 from hq.platform.application.sealed_secrets import sealed_slots, set_secret
@@ -64,6 +64,12 @@ REFRESH = "calendar.subscription.refresh"
 # feed is a fetch and up to EVENTS_PER_FEED records.
 SUBSCRIPTIONS = 20
 ADDRESS_LENGTH = 2048
+# What a feed address may be, said in its schema so a caller is refused only
+# what the schema refuses: https, or webcal for the https it stands for,
+# naming a host with no login, in printable ASCII, which a browser and
+# Python's parser read alike. A plain http address would send its token in
+# the clear.
+FEED_ADDRESS = r'^(?:https|webcals?)://[!"$-.0-9;->A-Z^-~]+(?::[0-9]*)?(?:[/?#][!-~]*)?$'
 # How long an event the feed has dropped is kept once it has ended, so a
 # feed that lists only recent days still leaves its past on the calendar.
 KEPT_AFTER = timedelta(days=400)
@@ -83,7 +89,12 @@ class SubscriptionCommand:
     # Written, never read back: it is sealed to the controller as it arrives.
     address: Annotated[
         RequiredText,
-        Field(max_length=ADDRESS_LENGTH, title="Feed address", json_schema_extra={"writeOnly": True}),
+        Field(
+            max_length=ADDRESS_LENGTH,
+            pattern=FEED_ADDRESS,
+            title="Feed address",
+            json_schema_extra={"writeOnly": True},
+        ),
         Describe("The calendar's iCalendar address, https or webcal; it is held sealed and never shown again."),
     ]
 
@@ -111,21 +122,13 @@ class SubscriptionSaved(TypedDict):
 
 
 def feed_address(text: str) -> str:
-    """The address HQ seals: an https address, ``webcal`` spelled as the https
-    it stands for. A plain http address would send its token in the clear,
-    and an address with a login in it is no feed address."""
+    """The address HQ seals, from one ``FEED_ADDRESS`` holds: ``webcal``
+    spelled as the https it stands for, without its fragment."""
 
-    text = text.strip()
     scheme, _, rest = text.partition("://")
-    if scheme.lower() in {"webcal", "webcals"}:
+    if scheme in {"webcal", "webcals"}:
         text = f"https://{rest}"
-    address = https_url(text)
-    if not address:
-        raise InputError("Give the calendar's https or webcal address.")
-    parts = urlsplit(address)
-    if parts.username or parts.password:
-        raise InputError("A feed address carries no login.")
-    return urlunsplit(parts._replace(fragment=""))
+    return urlunsplit(urlsplit(text)._replace(fragment=""))
 
 
 def _free_key(name: str) -> str:

@@ -8597,6 +8597,7 @@
                 "description": "The calendar's iCalendar address, https or webcal; it is held sealed and never shown again.",
                 "maxLength": 2048,
                 "minLength": 1,
+                "pattern": "^(?:https|webcals?)://[!\"$-.0-9;->A-Z^-~]+(?::[0-9]*)?(?:[/?#][!-~]*)?$",
                 "title": "Feed address",
                 "type": "string",
                 "writeOnly": true
