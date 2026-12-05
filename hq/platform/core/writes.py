@@ -143,13 +143,29 @@ class CapabilityFormMixin(_RecordWrite, _ModelFormView):
     """Create or update a record from its command's form through its capabilities.
 
     For ``CreateView`` and ``UpdateView``: ``creates`` and ``updates`` name
-    them, the update targeted at the record as stored. The form's values are
-    sent as the command's payload (``form_payload``), and a refusal's field
-    problems land beside their fields.
+    them, the update targeted at the record as stored. A single-row record,
+    whose update takes no target, is an ``UpdateView`` alone, on its one row,
+    or with none while no row is stored. The form's values are sent as the
+    command's payload (``form_payload``), and a refusal's field problems land
+    beside their fields.
     """
 
     creates = ""
     updates = ""
+
+    @property
+    def one_row(self) -> bool:
+        """Whether its record is a single row, which its update names by taking no target."""
+
+        return bool(self.updates) and not command_spec(self.updates).target_kind
+
+    def get_object(self, queryset: Any = None) -> Any:
+        if self.one_row:
+            return (self.get_queryset() if queryset is None else queryset).first()
+        return super().get_object(queryset)
+
+    def reload(self, answer: Mapping[str, Any]) -> Any:
+        return self.get_object() if self.one_row else super().reload(answer)
 
     def capability(self, form: BaseForm) -> str:
         """The capability this post runs."""
@@ -186,7 +202,7 @@ class CapabilityFormMixin(_RecordWrite, _ModelFormView):
     def form_valid(self, form: BaseForm) -> HttpResponse:
         name = self.capability(form)
         payload = form_payload(form, command_spec(name).command_type)
-        target = None if self.adding else self.stored_identity()
+        target = None if self.adding or self.one_row else self.stored_identity()
         return self._answered(form, run_posted(self.request, name, payload, target=target).answer)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
@@ -278,7 +294,7 @@ class CommandForm(CapabilityFormMixin):
     person's.
     """
 
-    template_name = "form_page.html"
+    template_name: str | None = "form_page.html"
     field_order: tuple[str, ...] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -301,7 +317,8 @@ class CommandForm(CapabilityFormMixin):
             kept = kept_by(command_spec(self.updates))
             if kept is None:
                 raise ImproperlyConfigured(f"{self.updates} keeps nothing of the record, so its form opens empty.")
-            kwargs["initial"] = {**kept.read(self.stored_identity()), **kwargs["initial"]}
+            stored = kept.read() if self.one_row else kept.read(self.stored_identity())
+            kwargs["initial"] = {**stored, **kwargs["initial"]}
             kwargs["held_names"] = {
                 column.name: getattr(self.object, column.name_attname)
                 for column in type(self.object)._meta.get_fields()

@@ -516,15 +516,15 @@ def _target_refusal(
 def validate_command(spec: CapabilitySpec, payload: dict[str, Any], target: str | int | None = None) -> Any:
     """The command ``payload`` becomes: what runs, and so what policy judges.
 
-    A write that keeps what it is not sent of the record ``target`` names
-    (``Kept``) is that record with ``payload`` laid over it, validated whole,
-    so a rule that reads two fields reads them as the record will hold them.
+    A write that keeps what it is not sent of its record (``Kept``), the one
+    ``target`` names or a single-row record's, is that record with
+    ``payload`` laid over it, validated whole, so a rule that reads two
+    fields reads them as the record will hold them.
     """
 
-    kept = kept_by(spec) if target is not None else None
-    if kept is not None:
-        (current,) = _target_keyword(spec, target).values()
-        payload = {**kept.read(current), **payload}
+    kept = kept_by(spec)
+    if kept is not None and (target is not None or not spec.target_kind):
+        payload = {**kept.read(*_target_keyword(spec, target).values()), **payload}
     # Read as JSON in strict mode, the form every door's payload holds: the
     # published schema's types are the only ones taken, so ``0`` is never
     # false nor ``"3"`` a number, and a day or a UUID is its text.

@@ -906,7 +906,9 @@ sent over that before it builds the command. The handler sets only
 caller's read and not sent stands. Its input schema says a field left out
 keeps its value, so its summary does not. All four
 come from `hq_sdk.capabilities`, and the host's composed suite refuses an
-update that would reset a field it was not sent.
+update that would reset a field it was not sent. A single-row record's
+command takes no target, and its `read` takes nothing and answers nothing
+while no row is stored.
 
 **Resources.** A `ResourceSpec` may expose a list read, a detail handler with
 one stable identifier, a `SearchDefinition`, or any combination. Its list read
@@ -1299,7 +1301,10 @@ one as it is made. The view names `result_key` and `identity_attr`, how the
 answer nests the record and the field its commands target it by,
 `listed_route`, where Cancel leads from a new one, and `field_order` where
 the command's order is not a person's. It closes with the create's words, or
-Save changes, on `form_page.html`.
+Save changes, on `form_page.html`. A single-row record, whose update takes no
+target, is one `UpdateView` naming the one command as both: it opens on the
+row, or as the set-up while none is stored, and returns to the row's
+`get_absolute_url`.
 
 A rule one row must keep on its own is a `hq_sdk.rules.Rule` in the model's
 `Meta.constraints`, never a refusal written in its service: the database

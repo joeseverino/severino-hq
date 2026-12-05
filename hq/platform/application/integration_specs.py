@@ -189,14 +189,16 @@ def declared(function: Callable[..., Any], keywords: Iterable[str]) -> frozenset
 
 @dataclass(frozen=True, slots=True)
 class Kept:
-    """What a write to the record it targets keeps, so it needs only its target.
+    """What a write to its record keeps, so it needs only the fields it changes.
 
-    ``read`` answers the record's value for each field; the fields sent are
-    laid over it and validated as one command. ``always_sent`` names a field
-    the record cannot send back.
+    ``read`` answers the record's value for each field, called with its
+    target, or with nothing for a write to a single-row record, whose command
+    and handler take none (and answers nothing while no row is stored). The
+    fields sent are laid over it and validated as one command.
+    ``always_sent`` names a field the record cannot send back.
     """
 
-    read: Callable[[Any], Mapping[str, Any]]
+    read: Callable[..., Mapping[str, Any]]
     always_sent: frozenset[str] = frozenset()
 
 
@@ -206,7 +208,7 @@ _KEPT = "kept"
 
 def keeps[Handler: Callable[..., Any]](kept: Kept) -> Callable[[Handler], Handler]:
     """Declare what a handler that writes only the fields it is ``sent`` keeps
-    of the record it targets."""
+    of its record."""
 
     def declare(handler: Handler) -> Handler:
         setattr(handler, _KEPT, kept)
@@ -216,11 +218,16 @@ def keeps[Handler: Callable[..., Any]](kept: Kept) -> Callable[[Handler], Handle
 
 
 def kept_by(spec: CapabilitySpec) -> Kept | None:
-    """What a capability keeps of the record it targets, or None for one that
-    targets none or keeps nothing."""
+    """What a capability keeps of its record, or None for one that keeps
+    nothing: a create, whose handler is its update's and takes a target the
+    create leaves out, keeps nothing."""
 
-    kept = getattr(spec.handler, _KEPT, None) if spec.target_kind else None
-    return kept if isinstance(kept, Kept) else None
+    kept = getattr(spec.handler, _KEPT, None)
+    if not isinstance(kept, Kept):
+        return None
+    if not spec.target_kind and declared(spec.handler, (kind.keyword for kind in TARGET_KINDS.values())):
+        return None
+    return kept
 
 
 @cache
