@@ -353,15 +353,14 @@ class AuditLogDetailView(PageMixin, DetailView):
         return context
 
     def _other_entries(self, event: AuditLog) -> list[history.HistoryGroup]:
-        """The other entries beside this one, one group each, as lines of the
-        history: the chain it is part of, each of its operations a line with
-        what it changed beneath it, then everything else to its object, which
-        folds away under the first."""
+        """The entries beside this one, one group each, as lines of the
+        history: the rest of the chain it is part of, each of its operations a
+        line with what it changed beneath it, then everything else to its
+        object, which folds away under the first."""
 
         others = AuditLog.objects.exclude(pk=event.pk).select_related("user")
         groups = []
-        if event.trace:
-            steps = history.chain(event.trace)
+        if event.trace and (steps := history.chain(event.trace, others)):
             groups.append(history.HistoryGroup(steps, history.ENTRIES))
             others = others.exclude(trace=event.trace)
         if event.object_type and event.object_id:

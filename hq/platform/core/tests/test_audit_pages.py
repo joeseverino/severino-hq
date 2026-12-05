@@ -27,6 +27,15 @@ class AuditDetailPageTests(SignedInTestCase):
 
         self.assertIn(reverse("core:audit_detail", args=[other.pk]), hrefs(page))
 
+    def test_an_entry_alone_in_its_operation_lists_no_others(self):
+        with operation_context(interface="cli", actor="op", operation="test.one", operation_id="op-alone"):
+            Project.objects.create(name="Alone", status=Project.Status.IDEA)
+        (event,) = AuditLog.objects.filter(operation_id="op-alone")
+
+        page = self.client.get(reverse("core:audit_detail", args=[event.pk]))
+
+        self.assertFalse(page.context["other_entries"])
+
     def test_a_row_whose_record_is_gone_or_unreadable_names_none(self):
         label = audited_labels()[ManagedResource]
         for object_id in ("00000000-0000-7000-8000-000000000000", "not-a-key"):

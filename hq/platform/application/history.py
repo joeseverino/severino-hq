@@ -619,11 +619,11 @@ def _chain(
     return HistoryLine(event.created_at, events=every, steps=ordered)
 
 
-def chain(trace: str) -> tuple[HistoryLine, ...]:
+def chain(trace: str, among: QuerySet | None = None) -> tuple[HistoryLine, ...]:
     """The operations of the chain ``trace``, oldest first, each a line with
-    what it changed beneath it."""
+    what it changed beneath it, of its rows in ``among`` (every row by default)."""
 
-    return _chain_of(AuditLog.objects.filter(trace=trace))
+    return _chain_of((AuditLog.objects.all() if among is None else among).filter(trace=trace))
 
 
 def chain_made(model: type, record_id: object) -> tuple[HistoryLine, ...]:
