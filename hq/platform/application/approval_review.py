@@ -23,6 +23,7 @@ from .payload_words import ChangeRow, changed_words, document, field_words, valu
 from .security import Principal
 from .tone import Tone
 lazy from . import capabilities
+lazy from .action_links import read_link
 lazy from .asks import Standing
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
@@ -35,6 +36,7 @@ lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
 lazy from .tables import Cell
 lazy from .work_runs import run_row, standing_of
+lazy from .workflow_contracts import ActionLink
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,6 +436,13 @@ def work(held: ApprovalRequest) -> tuple[OperationRequest, Standing] | None:
     return operation, standing_of(run_row(operation))
 
 
+def opens_run(standing: Standing) -> ActionLink | None:
+    """What opens the run an approved request's work is, on every card that
+    follows it; None for work with no page of its own."""
+
+    return read_link("open", "Open run", standing.url) if standing.url else None
+
+
 def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     """What the decision card shows ``principal``: ``tone`` marks one still
     waiting for a decision, ``who`` who asked for it, and ``offer`` the
@@ -447,6 +456,8 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     decided = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
     sentence = asked(held, shown, who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
+    standing = queued[1] if (queued := work(held)) is not None else None
+    opened = opens_run(standing) if standing is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     return {
@@ -462,7 +473,9 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
         "resource_url": record.url if record else "",
         "resource_label": _resource_label(held, record, sentence),
-        "work": queued[1] if (queued := work(held)) is not None else None,
+        "work": standing,
+        # Once its work has a page, the card's one control opens it.
+        "run": (opened,) if opened else (),
     }
 
 

@@ -17,9 +17,9 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.models import ApprovalRequest
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
-lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangePreview, compare, grouped
+lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangePreview, compare, grouped, opens_run
 lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
-lazy from hq.platform.application.asks import DONE, RUNNING, Ask, Standing
+lazy from hq.platform.application.asks import DONE, FAILED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
@@ -145,6 +145,7 @@ def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", w
             "warnings": ("The check playbook can read changed files every playbook can read.",) if pending else (),
             "ends": ends,
             "work": work,
+            "run": (opens_run(work),) if work is not None and work.url else (),
             "resource_url": "/example/",
             "resource_label": "Playbooks",
             "resource_open": "Open Playbooks",
@@ -421,7 +422,7 @@ def _approved(work):
     )
 
 
-# A held request: one waiting, its reason among its facts and its
+# A held request: one waiting, its reason below its change and its
 # decision's two buttons, and one decided, with the note its decider wrote.
 APPROVAL_CARD = Example(context=lambda: _approval(ApprovalRequest.State.PENDING))
 
@@ -437,7 +438,7 @@ APPROVAL_CARD_STATES = {
         '{% include "partials/_approval_card.html" %}',
         lambda: _approval(ApprovalRequest.State.PENDING, ends="Adopting the waiting playbooks"),
     ),
-    # Approved, and the run its call queued under way, then ended, each linked to the run's page.
+    # Approved, and the run its call queued under way, then ended well or failed, each opening the run's page.
     "applying": Example(
         '{% include "partials/_approval_card.html" %}',
         lambda: _approved(Standing(RUNNING, "Flush the cache on example-host-01", url="/jobs/runs/example/")),
@@ -445,6 +446,10 @@ APPROVAL_CARD_STATES = {
     "applied": Example(
         '{% include "partials/_approval_card.html" %}',
         lambda: _approved(Standing(DONE, "Flushed the cache on example-host-01", url="/jobs/runs/example/")),
+    ),
+    "failed": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approved(Standing(FAILED, "Empty the cache failed on example-host-01", url="/jobs/runs/example/")),
     ),
     "decided": Example(
         '{% include "partials/_approval_card.html" %}',

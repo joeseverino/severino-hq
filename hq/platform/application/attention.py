@@ -30,7 +30,7 @@ from .security import cli_principal, internal_principal
 from .tone import Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
-lazy from .approval_review import ENDS_ON, asked, ends, preview, work
+lazy from .approval_review import ENDS_ON, asked, ends, opens_run, preview, work
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
 lazy from .asks import FAILED
 lazy from .domains import host_domains
@@ -180,7 +180,7 @@ def _applying() -> tuple[Finding, ...]:
         if not standing.live and reached(operation.updated_at + OUTCOME_SHOWN):
             continue
         # Work with no page of its own is read on the request that asked for it.
-        page = opens("Open run", standing.url) if standing.url else opens("Open request", _approval_entry(held))
+        page = opens_run(standing) or opens("Open request", _approval_entry(held))
         items.append(
             Finding(
                 rule=APPROVAL,

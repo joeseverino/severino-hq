@@ -111,11 +111,13 @@ APPROVAL_CARD = _part(
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
     rules="""
     Its heading is what was asked, the aside when and how, and what it acts on, with the edge of its
-    tone while it waits. A warning no row of the change carries stands above the change. Its buttons
-    are the decisions its reader may take (`entry.offer`), and a decision withheld from them says why, as
-    what waiting elsewhere would end it says what (`entry.ends`). Once approved, the work its call
-    queued (`entry.work`, `approval_review.work`) is its first fact, the run's state word linked to the
-    run's page; its page draws the card again as that work moves, until it ends.
+    tone while it waits. A warning no row of the change carries stands above the change, and the
+    reason it was asked and the note its decider wrote stand below it. Its buttons are the decisions
+    its reader may take (`entry.offer`), and a decision withheld from them says why, as what waiting
+    elsewhere would end it says what (`entry.ends`). Once approved, the work its call queued
+    (`entry.work`, `approval_review.work`) is its first line, the run's state in its tone and what it
+    does now or how it ended, and its button opens the run (`entry.run`); its page draws the card
+    again as that work moves, until it ends.
     """,
     example=tags.APPROVAL_CARD,
     states=tags.APPROVAL_CARD_STATES,
