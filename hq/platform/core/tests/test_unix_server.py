@@ -11,7 +11,9 @@ from unittest.mock import patch
 from django.test import SimpleTestCase
 
 from hq.platform.core import unix_server
-from hq.platform.core.unix_server import SocketRefused, peer_uid, private_listener
+from hq.platform.core.unix_server import SocketRefused, private_listener
+from hq_bridge import protocol
+from hq_bridge.protocol import peer_uid
 
 from .unix_serving import post, served, socket_directory
 
@@ -110,7 +112,7 @@ class PrivateListenerTests(SimpleTestCase):
                 raise OSError("not a socket")
 
         self.assertIsNone(peer_uid(Unreadable()))
-        with patch.object(unix_server.sys, "platform", "example-os"):
+        with patch.object(protocol.sys, "platform", "example-os"):
             self.assertIsNone(peer_uid(Unreadable()))
 
 

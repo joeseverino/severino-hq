@@ -405,6 +405,7 @@ sources = [
   "docs/**/*",
   "examples/**/*",
   "hq/**/*",
+  "hq_bridge/**/*",
   "hq_runner/**/*",
   "hq_sdk/**/*",
   "mise-tasks/**/*",

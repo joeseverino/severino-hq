@@ -16,7 +16,7 @@ from pathlib import Path
 
 from django.test import tag
 
-from hq_runner import bridge, events, preview, worker
+from hq_runner import events, preview, worker
 
 ROOT = Path(__file__).resolve().parents[2]
 CONNECTIONS = ROOT / "controller" / "api" / "hq-connections.openapi.json"
@@ -144,7 +144,6 @@ class ContractTests(unittest.TestCase):
         self.assertEqual([error.message for error in validator.iter_errors(recorded)], [])
 
     def test_a_call_is_held_to_the_bridge_s_bounds(self):
-        self.assertEqual(bridge.MAX_BRIDGE_BODY, self.schemas["BridgeBody"]["maxLength"])
         lease = self.schemas["LeaseSeconds"]
         self.assertLessEqual(lease["minimum"], worker.LEASE_SECONDS)
         self.assertLessEqual(worker.LEASE_SECONDS, lease["maximum"])

@@ -11,15 +11,13 @@ import json
 import os
 import socket
 import stat
-import struct
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any, override
 from urllib.parse import urlencode
 
-# The bridge contract's BridgeBody maxLength: the most bytes either side sends.
-MAX_BRIDGE_BODY = 64 << 20
+from hq_bridge.protocol import MAX_BODY_BYTES, peer_uid
+
 # How long one call may take before the worker stops waiting for it.
 BRIDGE_TIMEOUT_SECONDS = 180
 # How much of a refusal's detail is quoted in the error it becomes.
@@ -28,22 +26,6 @@ _DETAIL_LIMIT = 300
 
 class BridgeError(Exception):
     """A call HQ refused, or one that got no answer the contract allows."""
-
-
-def peer_uid(connection: socket.socket) -> int:
-    """The account the kernel says is at the other end of ``connection``."""
-
-    if sys.platform == "linux":
-        raw = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-        uid = struct.unpack("3i", raw)[1]
-    elif sys.platform == "darwin":
-        # LOCAL_PEERCRED at SOL_LOCAL (0) answers a struct xucred: its version,
-        # then the uid.
-        raw = connection.getsockopt(0, 1, struct.calcsize("Ii") + 4 * 18)
-        uid = struct.unpack_from("Ii", raw)[1]
-    else:
-        raise BridgeError("peer credentials are not available on this platform")
-    return int(uid)
 
 
 def trusted(path: str, uid: int) -> None:
@@ -95,12 +77,7 @@ class _Connection(http.client.HTTPConnection):
         except OSError as exc:
             connection.close()
             raise BridgeError("HQ is not listening on the bridge socket") from exc
-        try:
-            peer = peer_uid(connection)
-        except OSError as exc:
-            connection.close()
-            raise BridgeError("the bridge socket's peer could not be read") from exc
-        if peer != self._uid:
+        if peer_uid(connection) != self._uid:
             connection.close()
             raise BridgeError("the bridge socket is answered by another account")
         self.sock = connection
@@ -122,7 +99,7 @@ class Bridge:
         body = None
         if payload is not None:
             body = json.dumps(payload, separators=(",", ":")).encode()
-            if len(body) > MAX_BRIDGE_BODY:
+            if len(body) > MAX_BODY_BYTES:
                 raise BridgeError("bridge payload is too large")
         connection = _Connection(self._path, self._uid, self._timeout)
         try:
@@ -134,14 +111,14 @@ class Bridge:
                     headers={"Content-Type": "application/json"} if body is not None else {},
                 )
                 response = connection.getresponse()
-                answer = response.read(MAX_BRIDGE_BODY + 1)
+                answer = response.read(MAX_BODY_BYTES + 1)
             except BridgeError:
                 raise
             except (OSError, http.client.HTTPException) as exc:
                 raise BridgeError("bridge call failed before HQ answered") from exc
         finally:
             connection.close()
-        if len(answer) > MAX_BRIDGE_BODY:
+        if len(answer) > MAX_BODY_BYTES:
             raise BridgeError("bridge returned too much data")
         if response.status != http.client.OK:
             raise BridgeError("bridge failed: " + _detail(answer, response.status))

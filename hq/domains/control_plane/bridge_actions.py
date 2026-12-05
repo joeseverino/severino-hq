@@ -61,6 +61,7 @@ from hq.platform.application.sealing import Sealed, sealer
 from hq.platform.application.security import Principal, internal_principal
 from hq.platform.application.sweep import Inventory, record_sweep
 from hq.platform.application.sweep_verdict import SweepVerdict, begin
+from hq_bridge.protocol import MAX_BODY_BYTES
 
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
@@ -579,8 +580,6 @@ class RefusedOperationOutput(TypedDict):
 LINES = (PlanPassOutput, IdlePassOutput, AppliedOperationOutput, RefusedOperationOutput)
 
 
-# The most bytes one bridge request or answer may be.
-MAX_BODY_BYTES = 64 * 1024 * 1024
 type BridgeBody = Annotated[
     str,
     Field(

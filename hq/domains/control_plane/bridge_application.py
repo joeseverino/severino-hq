@@ -24,7 +24,6 @@ from hq.domains.control_plane.bridge_actions import (
     ACTIONS,
     CONTROLLER,
     EVENTS_ACTIONS,
-    MAX_BODY_BYTES,
     WORKER_ACTIONS,
     Action,
 )
@@ -35,6 +34,7 @@ from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.security import CONTROLLER_INTERFACE
 from hq.platform.core import bindings, strict_json
 from hq.platform.core.outside_requests import thread_of_its_own
+from hq_bridge.protocol import MAX_BODY_BYTES
 
 logger = logging.getLogger("severino.bridge")
 

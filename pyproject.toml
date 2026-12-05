@@ -34,12 +34,12 @@ dependencies = [
     "whitenoise==6.12.0",
 ]
 
-# lint:deptry: the code is hq/, hq_sdk/ and hq_runner/, which the task names,
+# lint:deptry: the code is hq/, hq_sdk/, hq_runner/ and hq_bridge/, which the task names,
 # less every tests/ directory. The groups under [dependency-groups] are
 # development dependencies, which DEP002 leaves alone, all but the runner
 # group: the automation worker's own runtime, installed in its image alone.
 [tool.deptry]
-known_first_party = ["hq", "hq_sdk", "hq_runner"]
+known_first_party = ["hq", "hq_sdk", "hq_runner", "hq_bridge"]
 extend_exclude = [".*/tests/"]
 non_dev_dependency_groups = ["runner"]
 [tool.deptry.per_rule_ignores]
@@ -92,7 +92,7 @@ DEP004 = [
 # than `hq`: import-linter skips a forbidden module that contains the source.
 # Every package of the code is a root, so a path through the SDK is in the graph.
 [tool.importlinter]
-root_packages = ["hq", "hq_sdk", "hq_runner", "tools", "tests", "demo"]
+root_packages = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tools", "tests", "demo"]
 # A TYPE_CHECKING import is a name for the type checker and loads nothing, so it
 # is no edge; a lazy import still is one.
 exclude_type_checking_imports = true
@@ -101,7 +101,7 @@ contract_types = ["modules_in_cycles: tools.lint.import_cycles.ModulesInCycles"]
 [[tool.importlinter.contracts]]
 name = "Nothing outside tools/ imports it: it is development and CI code the image does not ship"
 type = "forbidden"
-source_modules = ["hq", "hq_sdk", "hq_runner", "tests", "demo"]
+source_modules = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tests", "demo"]
 forbidden_modules = ["tools"]
 
 [[tool.importlinter.contracts]]
@@ -122,6 +122,12 @@ name = "HQ and its SDK never import the automation worker, which their image doe
 type = "forbidden"
 source_modules = ["hq", "hq_sdk"]
 forbidden_modules = ["hq_runner"]
+
+[[tool.importlinter.contracts]]
+name = "What HQ and the automation worker share of their bridge imports neither, since it ships in both images"
+type = "forbidden"
+source_modules = ["hq_bridge"]
+forbidden_modules = ["hq", "hq_sdk", "hq_runner"]
 
 # A cycle's first module to load finds the others half built, which depends on
 # which one its entry point imports first, so no test catches every order.
@@ -654,6 +660,7 @@ files = [
     "hq/platform/mcp",
     "tests/sdk_consumer",
     "hq_runner",
+    "hq_bridge",
     "tools/credentials.py",
     "hq/platform/core/tests/browser",
     "tools/browser",
