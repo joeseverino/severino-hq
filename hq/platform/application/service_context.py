@@ -246,7 +246,8 @@ def recent_work(
         records=records,
         more_label="All runs",
         more_url=more_url,
-        below=tuple(run.evidence or None for run in runs) if shows else (),
+        # The page or the Machines column names each run's machines.
+        below=tuple(replace(run.evidence, machines_said=True) or None for run in runs) if shows else (),
         actions=tuple(run.actions for run in runs),
         follows=_following(runs),
     )

@@ -116,6 +116,9 @@ class RunEvidence:
     expected: str = ""
     consumers: tuple[dict[str, Any], ...] = ()
     raw: str = ""
+    # Where it is drawn already names its machines (a machine's page, a
+    # Machines column), so it does not name them again.
+    machines_said: bool = False
 
     def __post_init__(self) -> None:
         # Every way a run's evidence is built reads its tasks through one parser.
@@ -212,7 +215,7 @@ class RunEvidence:
 
     def __bool__(self) -> bool:
         return bool(
-            self.hosts
+            (self.hosts and not self.machines_said)
             or self.correlation
             or self.worker
             or self.attempts > 1

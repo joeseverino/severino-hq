@@ -14,7 +14,7 @@ row-below block its row's open line shows
 fact of the run's own page, inside its {% facts %}. Nothing for work with no
 evidence.
 {% endcomment %}{% if evidence %}
-  {% if evidence.hosts %}{% include "partials/_run_evidence.html#piece" with label="Machines" part="partials/_run_evidence.html#machines" %}{% endif %}
+  {% if evidence.hosts and not evidence.machines_said %}{% include "partials/_run_evidence.html#piece" with label="Machines" part="partials/_run_evidence.html#machines" %}{% endif %}
   {% if evidence.profile %}{% include "partials/_run_evidence.html#piece" with label="Profile" part="partials/_run_evidence.html#profile" %}{% endif %}
   {% if evidence.correlation %}{% include "partials/_run_evidence.html#piece" with label="Correlation" part="partials/_run_evidence.html#correlation" %}{% endif %}
   {% if evidence.worker %}{% include "partials/_run_evidence.html#piece" with label="Claimed by" part="partials/_run_evidence.html#lease" %}{% endif %}
