@@ -45,10 +45,10 @@ row after, their facts across it. A reading with nothing in it is not drawn.
 {% comment %}Each export once, by what it holds, its files beside it: a list on a card, not a wall of buttons.{% endcomment %}
 {% section "Exports" lede="Leaves out secrets, sensitive text and receipts." %}
   {% facts %}
-    {% url 'reports:expenses_csv' as expenses_csv %}{% url 'reports:assets_csv' as assets_csv %}{% url 'reports:year_summary_json' as summary_json %}{% url 'reports:year_summary_md' as summary_md %}
+    {% url 'reports:expenses_csv' as expenses_csv %}{% url 'reports:assets_csv' as assets_csv %}
     {% fact "Expenses" %}{% list kind="dots" %}<li><a href="{% with_query expenses_csv year=year %}">{{ year }} CSV</a></li><li><a href="{{ expenses_csv }}">All years CSV</a></li>{% endlist %}{% endfact %}
     {% fact "Assets" %}{% list kind="dots" %}<li><a href="{% with_query assets_csv year=year %}">{{ year }} CSV</a></li><li><a href="{{ assets_csv }}">All years CSV</a></li>{% endlist %}{% endfact %}
-    {% fact "Year summary" %}{% list kind="dots" %}<li><a href="{% with_query summary_json year=year %}">{{ year }} JSON</a></li><li><a href="{% with_query summary_md year=year %}">{{ year }} Markdown</a></li>{% endlist %}{% endfact %}
+    {% if summary_exports %}{% fact "Year summary" %}{% list kind="dots" %}{% with shown=year|stringformat:"s"|add:" " %}{% for offer in summary_exports %}<li>{% button shown|add:offer.label offer=offer look="link" %}</li>{% endfor %}{% endwith %}{% endlist %}{% endfact %}{% endif %}
     {% fact "Writeups and pages" %}<a href="{% url 'reports:content_csv' %}">CSV</a>{% endfact %}
     {% fact "Projects" %}<a href="{% url 'reports:projects_csv' %}">CSV</a>{% endfact %}
     {% fact "Documents" %}<a href="{% url 'reports:documentation_csv' %}">CSV</a>{% endfact %}

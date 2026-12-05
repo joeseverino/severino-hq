@@ -21,5 +21,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=("Name only the docs the caller may read.", "Record the export in the audit log."),
             label="Export a year summary",
             verb="Export",
+            # Each file it is exported as, worded as the page offers it.
+            variants=(("json", "JSON"), ("md", "Markdown")),
         ),
     )

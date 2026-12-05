@@ -14,12 +14,11 @@ from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import EXPENSE_CATEGORY_CHOICES, Expense
 from hq.domains.projects.models import Project
 from hq.domains.reports.services import YEAR_SUMMARY, ExportFormat, exported
-from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.card_items import Kpi, ListRow, RowTitle
 from hq.platform.application.cost_sums import cost_totals, costs_by_category
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.money import money
-from hq.platform.application.pages import PageMixin
+from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import years_of
 from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.routes import reverse
@@ -27,6 +26,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, TableColumn
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
+from hq.platform.application.web_writes import execute_posted
 
 from . import exports as exporters
 
@@ -96,6 +96,12 @@ class ReportsView(PageMixin, TemplateView):
                 Kpi(f"Assets {year}", money(bought.total), counted(bought.count, "asset")),
             ),
             year=year,
+            # Each press posts the year shown, as the file its words name.
+            summary_exports=[
+                offer
+                for form in SUMMARY_TYPES
+                if (offer := PageAction.post(YEAR_SUMMARY, sends={"year": str(year), "format": form}, variant=form))
+            ],
             available_years=sorted(
                 {*years_of(Expense, "date"), *years_of(Asset, "purchase_date"), timezone.localdate().year},
                 reverse=True,
@@ -230,17 +236,16 @@ class ExportView(View):
 
 
 class YearSummaryView(View):
-    """A year's summary as a file, this year's where none is asked, run as the capability every door runs."""
+    """A year's summary as a file, run as the capability every door runs.
 
-    format: ExportFormat = "md"
+    Posted, since each export is recorded: a GET is prefetched on press.
+    """
 
-    def get(self, request):
-        try:
-            year = _asked_year(request) or timezone.localdate().year
-        except BadYear:
-            return HttpResponseBadRequest(YEAR_REFUSAL)
-        payload = {"year": year, "format": self.format}
-        answer = execute_capability(YEAR_SUMMARY, payload, principal=web_principal(request.user))
+    runs = (YEAR_SUMMARY,)
+
+    def post(self, request):
+        payload = {field: request.POST[field] for field in ("year", "format") if field in request.POST}
+        answer = execute_posted(request, YEAR_SUMMARY, payload)
         if not answer.get("ok"):
             return refusal_response(answer)
-        return _attachment(answer["content"], answer["filename"], SUMMARY_TYPES[self.format])
+        return _attachment(answer["content"], answer["filename"], SUMMARY_TYPES[answer["format"]])

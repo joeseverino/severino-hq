@@ -4,6 +4,7 @@ import json
 from decimal import Decimal
 
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.assets.models import Asset
@@ -59,6 +60,7 @@ class ExportSmokeTests(SignedInTestCase):
             obsidian_path="Infra/Test.md",
         )
         self.content = ContentItem.objects.create(title="Test article", status=ContentItem.Status.DRAFT)
+        self.year = timezone.localdate().year
 
     def test_csv_exports(self):
         for url in [
@@ -74,7 +76,7 @@ class ExportSmokeTests(SignedInTestCase):
                 self.assertEqual(r["Content-Type"].split(";")[0], "text/csv")
 
     def test_year_summary_json_has_relationships(self):
-        r = self.client.get("/reports/export/year-summary.json")
+        r = self.client.post(reverse("reports:year_summary"), form_keyed({"year": self.year, "format": "json"}))
         self.assertEqual(r.status_code, 200)
         data = json.loads(r.content.decode("utf-8"))
         # Stable slugs / doc_ids exposed for the future MCP.
@@ -86,7 +88,7 @@ class ExportSmokeTests(SignedInTestCase):
         self.assertIn("not tax advice", data["disclaimer"].lower())
 
     def test_year_summary_markdown_is_ai_readable(self):
-        r = self.client.get("/reports/export/year-summary.md")
+        r = self.client.post(reverse("reports:year_summary"), form_keyed({"year": self.year, "format": "md"}))
         self.assertEqual(r.status_code, 200)
         body = r.content.decode("utf-8")
         self.assertIn("# Severino HQ year summary", body)
