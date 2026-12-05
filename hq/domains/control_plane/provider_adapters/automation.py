@@ -38,48 +38,46 @@ SOURCE_KIND = "automation.source"
 class OperationSpec(ProviderModel):
     """One adopted playbook: every field but its input type, which its schema's digest stands for."""
 
-    operation: Annotated[RequiredText, Describe("", api="The playbook's id, as its sidecar names it.")] = Field(
+    operation: Annotated[RequiredText, Describe(api="The playbook's id, as its sidecar names it.")] = Field(
         max_length=160, title="Playbook ID"
     )
-    revision: Annotated[str, Describe("", api="The commit of the repository the playbook was reviewed at.")] = Field(
+    revision: Annotated[str, Describe(api="The commit of the repository the playbook was reviewed at.")] = Field(
         pattern=REVISION, title="Reviewed commit"
     )
     # Inside the project the host's configuration names at that commit.
-    playbook: Annotated[str, Describe("", api="The playbook's path in the repository.")] = Field(
+    playbook: Annotated[str, Describe(api="The playbook's path in the repository.")] = Field(
         pattern=PLAYBOOK, max_length=PLAYBOOK_LONGEST, title="Playbook file"
     )
-    input_schema_sha256: Annotated[str, Describe("", api="The SHA-256 digest of the playbook's input schema.")] = Field(
+    input_schema_sha256: Annotated[str, Describe(api="The SHA-256 digest of the playbook's input schema.")] = Field(
         pattern=r"^[0-9a-f]{64}$", title="Input schema"
     )
-    target_kinds: Annotated[list[str], NonEmpty(), Describe("", api="The record types the playbook runs against.")] = (
-        Field(title="Record types")
+    target_kinds: Annotated[list[str], NonEmpty(), Describe(api="The record types the playbook runs against.")] = Field(
+        title="Record types"
     )
     hosts: Annotated[
-        list[str], Describe("", api="The machines the playbook may run on. Empty for any machine a target names.")
+        list[str], Describe(api="The machines the playbook may run on. Empty for any machine a target names.")
     ] = Field(default_factory=list, title="Machines")
     delegates_to: Annotated[
-        list[str], Describe("", api="The machines its tasks may be delegated to beside the one each runs for.")
+        list[str], Describe(api="The machines its tasks may be delegated to beside the one each runs for.")
     ] = Field(default_factory=list, title="Delegates to")
-    privilege: Annotated[str, Describe("", api="The privilege profile it runs with. Empty for none.")] = Field(
+    privilege: Annotated[str, Describe(api="The privilege profile it runs with. Empty for none.")] = Field(
         default="", max_length=160, title="Privilege"
     )
-    effect: Annotated[PlaybookEffect, Describe("", api="What running it does.")] = Field(title="Effect")
-    timeout_seconds: Annotated[int, Describe("", api="How many seconds a run may take.")] = Field(
+    effect: Annotated[PlaybookEffect, Describe(api="What running it does.")] = Field(title="Effect")
+    timeout_seconds: Annotated[int, Describe(api="How many seconds a run may take.")] = Field(
         ge=1, le=3600, title="Timeout"
     )
     # A read may assert nothing before or after it (``OperationManifest``).
-    preconditions: Annotated[list[str], Describe("", api="What must hold before it runs.")] = Field(
+    preconditions: Annotated[list[str], Describe(api="What must hold before it runs.")] = Field(
         default_factory=list, title="Preconditions"
     )
-    verification: Annotated[list[str], Describe("", api="What it checks once it has run.")] = Field(
+    verification: Annotated[list[str], Describe(api="What it checks once it has run.")] = Field(
         default_factory=list, title="Verification"
     )
-    recovery: Annotated[list[str], NonEmpty(), Describe("", api="What to do when a run fails.")] = Field(
-        title="Recovery"
-    )
+    recovery: Annotated[list[str], NonEmpty(), Describe(api="What to do when a run fails.")] = Field(title="Recovery")
     retry: Annotated[
         Literal["never", "observe_first", "safe"],
-        Describe("", api="Whether a run that did not finish may be run again."),
+        Describe(api="Whether a run that did not finish may be run again."),
     ] = Field(title="Retry")
 
 
@@ -149,7 +147,7 @@ class SourceSpec(ProviderModel):
     """Where the source's repository is named: the host's configuration
     (``automation`` in its host.json), never HQ's, which holds no repository."""
 
-    named_by: Annotated[Literal["host"], Describe("", api="Where the repository is named.")] = Field(
+    named_by: Annotated[Literal["host"], Describe(api="Where the repository is named.")] = Field(
         default="host", title="Repository named by"
     )
 

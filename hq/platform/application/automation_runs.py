@@ -150,7 +150,7 @@ type Hosts = Annotated[
     Checked(sorted_unique),
     Names("machines"),
     # The label says it on the form, so the sentence is the agent's alone.
-    Describe("", api="The machines to run it on, each by its name in HQ."),
+    Describe(api="The machines to run it on, each by its name in HQ."),
 ]
 # What a run's hosts are titled wherever a person reads them, as every page
 # names them: on the field's own use, since an alias's title names the alias.
@@ -164,21 +164,20 @@ CORRELATION_PATTERN = rf"^{CORRELATION_CHARACTER}*$"
 type Correlation = Annotated[
     StrictStr,
     Field(max_length=CORRELATION_LONGEST, pattern=CORRELATION_PATTERN),
-    Describe("", api="Your own id to find this run by later, kept with the run."),
+    Describe(api="Your own id to find this run by later, kept with the run."),
     ForAgents(),
 ]
 type StartedFrom = Annotated[
     StrictStr,
     Field(max_length=CORRELATION_LONGEST, pattern=CORRELATION_PATTERN),
     Describe(
-        "",
         api="The key of the finding this run is started from, which must offer it; HQ keeps the run as a step "
         "of that finding's way.",
     ),
     ForAgents(),
 ]
 type Reason = Annotated[
-    StrictStr, Field(max_length=300), Describe("", api="Why it is run, kept with the operation it queues.")
+    StrictStr, Field(max_length=300), Describe(api="Why it is run, kept with the operation it queues.")
 ]
 
 type Preview = Annotated[
@@ -186,7 +185,6 @@ type Preview = Annotated[
     Previews(),
     # The label says it on the form, so the sentence is the agent's alone.
     Describe(
-        "",
         api="True to run it in Ansible's check mode, which reports what it would change. Only a task its "
         "playbook marks `check_mode: false` acts, with the access a run has.",
     ),

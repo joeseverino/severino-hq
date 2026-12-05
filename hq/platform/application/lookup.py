@@ -78,7 +78,7 @@ class NameCommand:
         str,
         StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=HOSTNAME.pattern),
         Field(title="Hostname"),
-        Describe("", api="The hostname to resolve.", examples=("example.com",)),
+        Describe(api="The hostname to resolve.", examples=("example.com",)),
     ]
 
 
@@ -97,7 +97,7 @@ class AddressCommand:
         IPvAnyAddress,
         Checked(_stripped, Reason("ip_address", "must be an IP address"), mode="before"),
         Field(title="IP address"),
-        Describe("", api="The IP address to look up.", examples=("1.1.1.1",)),
+        Describe(api="The IP address to look up.", examples=("1.1.1.1",)),
     ]
     refresh: Annotated[bool, Describe("Ask again rather than reading the stored answer.")] = False
 

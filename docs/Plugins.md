@@ -822,13 +822,15 @@ type, the ones the host's commands use, all from `hq_sdk.capabilities`:
 @dataclass(frozen=True, slots=True)
 class NoteCommand:
     note: Annotated[str, Describe("What to write down.")]
-    project: Annotated[str, Names("example.projects"), Describe("The project it is for.")]
+    project: Annotated[str, Names("example.projects"), Describe(api="The project's slug.")]
     tone: Annotated[str, Choices(Note.Tone.choices)]
     about: Annotated[str, Refers(Note, "about"), Describe("What it is about, as type:identity.")]
 ```
 
-- `Describe(text)` is the field's help on the form and its description in the
-  machine contract.
+- `Describe(text, api="")` is the field's help on the form (`text`) and its
+  description in the machine contract (`text`, then `api`). A `text` says
+  what the field's label does not; a field its label already names takes
+  `api` alone, the words a client needs.
 - `Names(resource, key="")` makes the field one of that resource's records
   (several, for a list), offered as a choice from what the caller may list;
   `key` names the item field the value is, where that is not the identifier.
@@ -850,7 +852,7 @@ class NoteCommand:
 A marker writes itself into the field's schema through pydantic's
 `__get_pydantic_json_schema__`, so the schema every adapter reads carries it.
 A field several commands declare alike is a named type alias,
-`type Notes = Annotated[str, Describe("Anything else worth keeping.")]`, used
+`type Notes = Annotated[str, Describe(api="Anything else worth keeping.")]`, used
 as `notes: Notes = ""`: the schema holds its definition once, under the
 alias's name in `$defs`, and each use is a `$ref` to it beside that use's
 default.

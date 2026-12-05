@@ -226,7 +226,7 @@ class Note(models.Model):
 class Noting:
     # A field says what it is, which records it names, or which choices it takes.
     note: Annotated[str, capabilities.Describe("What to write down.")]
-    project: Annotated[str, capabilities.Names("example.projects"), capabilities.Describe("The project it is for.")]
+    project: Annotated[str, capabilities.Names("example.projects"), capabilities.Describe(api="The project's slug.")]
     owner: Annotated[str, capabilities.Names("example.people", key="email")]
     tone: Annotated[str, capabilities.Choices((("plain", "Plain"), ("loud", "Loud")))]
     about: Annotated[str, capabilities.Refers(Note, "about")]
@@ -247,7 +247,6 @@ def a_command_that_starts_somewhere() -> None:
         about=lambda _principal: "Notes",  # type: ignore[arg-type, return-value]
     )
 
-    capabilities.Describe()  # type: ignore[call-arg]
     capabilities.Describe("The project it is for.", api=None)  # type: ignore[arg-type]
     capabilities.Names(resource=1)  # type: ignore[arg-type]
     capabilities.Choices(("plain", "loud"))  # type: ignore[arg-type]

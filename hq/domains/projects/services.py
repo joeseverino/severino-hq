@@ -58,19 +58,19 @@ lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
 
 # A project's fields as its command writes them and its row reads them back, each said once.
-type ProjectName = Annotated[str, Describe("What the project is called.")]
+type ProjectName = Annotated[str, Describe(api="What the project is called.")]
 logger = logging.getLogger("severino.projects")
 
 _CATEGORY = one_of(PROJECT_CATEGORY_CHOICES)
 _STATUS = one_of(Project.Status.values)
-type ProjectCategory = Annotated[_CATEGORY, Describe("What type of project it is.")]
-type ProjectStatus = Annotated[_STATUS, Describe("Where it stands.")]
+type ProjectCategory = Annotated[_CATEGORY, Describe(api="What type of project it is.")]
+type ProjectStatus = Annotated[_STATUS, Describe(api="Where it stands.")]
 type ProjectDescription = Annotated[
     str, Describe("What it is, in a sentence or two.", api="Empty when none was written.")
 ]
-type TechnologiesUsed = Annotated[str, Describe("What it is built with.")]
-type RepositoryUrl = Annotated[str, Describe("Where its code lives.", api="Empty for none.")]
-type DeploymentNotes = Annotated[str, Describe("How it is deployed.")]
+type TechnologiesUsed = Annotated[str, Describe(api="What it is built with.")]
+type RepositoryUrl = Annotated[str, Describe(api="Where its code lives. Empty for none.")]
+type DeploymentNotes = Annotated[str, Describe(api="How it is deployed.")]
 type SecurityNotes = Annotated[str, Describe("What protects it, and what to watch.")]
 type DependencyUpdates = Annotated[
     bool, Describe("Whether HQ's dependency update run covers its repository, opening pull requests there.")

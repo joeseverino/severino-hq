@@ -192,15 +192,15 @@ def repeat_label(entry: Entry) -> str:
 
 
 # An entry's fields as its command writes them and its record reads them back, each said once.
-type CalendarEntryTitle = Annotated[str, Describe("What the entry is.")]
-type CalendarEntryStartsOn = Annotated[date, Describe("The day it starts.")]
+type CalendarEntryTitle = Annotated[str, Describe(api="What the entry is.")]
+type CalendarEntryStartsOn = Annotated[date, Describe(api="The day it starts.")]
 type CalendarEntryEndsOn = Annotated[
     date | None, Describe("The day it ends, for one that spans days.", api="Null for one that ends the day it starts.")
 ]
-type CalendarEntryLocation = Annotated[str, Describe("Where it happens.", api="Empty when not recorded.")]
+type CalendarEntryLocation = Annotated[str, Describe(api="Where it happens. Empty when not recorded.")]
 Repeat = Literal["", "daily", "weekly", "monthly", "yearly"]
 type CalendarEntryRepeat = Annotated[
-    Repeat, Choices(Entry.Repeat.choices), Describe("How often it repeats.", api="Empty for once.")
+    Repeat, Choices(Entry.Repeat.choices), Describe(api="How often it repeats. Empty for once.")
 ]
 type CalendarEntryInterval = Annotated[
     int,
@@ -211,9 +211,7 @@ type CalendarEntryWeekdays = Annotated[
     Sequence[Annotated[int, Choices((int(day), month_lengths.day_abbr[day]) for day in month_lengths.Day)]],
     Describe("For one that repeats weekly, the days of the week it falls on.", api="Monday as 0. Empty otherwise."),
 ]
-type CalendarEntryRepeatUntil = Annotated[
-    date | None, Describe("The last day it repeats.", api="Null for no last day.")
-]
+type CalendarEntryRepeatUntil = Annotated[date | None, Describe(api="The last day it repeats. Null for no last day.")]
 
 
 def _of_the_clock(value: time) -> time:
@@ -237,7 +235,7 @@ type ClockTime = Annotated[
     Describe("A time of day, as the clock on the wall reads it."),
 ]
 type CalendarEntryAbout = Annotated[
-    str, Refers(Entry, "about"), Describe("What it is about.", api="A `type:key` reference; empty for nothing.")
+    str, Refers(Entry, "about"), Describe(api="What it is about. A `type:key` reference; empty for nothing.")
 ]
 
 
@@ -252,7 +250,7 @@ class EntryCommand:
     starts_at: Annotated[ClockTime | None, Field(title="From"), Describe("The time it starts; blank for all day.")] = (
         None
     )
-    ends_at: Annotated[ClockTime | None, Field(title="To"), Describe("The time it ends.")] = None
+    ends_at: Annotated[ClockTime | None, Field(title="To"), Describe(api="The time it ends.")] = None
     location: CalendarEntryLocation = ""
     notes: Notes = ""
     repeat: CalendarEntryRepeat = ""
@@ -318,7 +316,7 @@ def calendar_choices(user: Any) -> dict[str, bool]:
 class SourceChoiceCommand:
     """One calendar source, and whether the month shows it."""
 
-    source: Annotated[str, Describe("The calendar source.")]
+    source: Annotated[str, Describe(api="The calendar source.")]
     shown: Annotated[bool, Describe("Whether the month shows it.")]
 
 

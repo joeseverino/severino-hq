@@ -112,7 +112,7 @@ class NPMProxyHostSpec(ProviderModel):
         title="Send traffic to",
         description="The service's address, usually an internal IP.",
     )
-    forward_port: Annotated[int, Describe("", api="The port the service listens on at that address.")] = Field(
+    forward_port: Annotated[int, Describe(api="The port the service listens on at that address.")] = Field(
         ge=1, le=65535, title="Port"
     )
     certificate_resource: str = Field(
@@ -125,7 +125,7 @@ class NPMProxyHostSpec(ProviderModel):
         title="Force HTTPS",
         description="Redirect HTTP to HTTPS.",
     )
-    http2: Annotated[bool, Describe("", api="Whether the proxy serves these names over HTTP/2.")] = Field(
+    http2: Annotated[bool, Describe(api="Whether the proxy serves these names over HTTP/2.")] = Field(
         default=True, title="HTTP/2"
     )
     websocket: bool = Field(
@@ -133,7 +133,7 @@ class NPMProxyHostSpec(ProviderModel):
         title="Allow websockets",
         description="Needed for live updates, terminals and chat.",
     )
-    caching_enabled: Annotated[bool, Describe("", api="Whether the proxy caches static assets.")] = Field(
+    caching_enabled: Annotated[bool, Describe(api="Whether the proxy caches static assets.")] = Field(
         default=False, title="Cache assets"
     )
     block_exploits: bool = Field(
@@ -168,12 +168,12 @@ class NPMProxyHostSpec(ProviderModel):
         title="Largest request",
         description="In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.",
     )
-    hsts_enabled: Annotated[bool, Describe("", api="Whether the proxy sends Strict-Transport-Security.")] = False
-    hsts_subdomains: Annotated[bool, Describe("", api="Whether that header covers every subdomain.")] = False
+    hsts_enabled: Annotated[bool, Describe(api="Whether the proxy sends Strict-Transport-Security.")] = False
+    hsts_subdomains: Annotated[bool, Describe(api="Whether that header covers every subdomain.")] = False
     trust_forwarded_proto: Annotated[
-        bool, Describe("", api="Whether the proxy trusts the X-Forwarded-Proto header sent to it.")
+        bool, Describe(api="Whether the proxy trusts the X-Forwarded-Proto header sent to it.")
     ] = False
-    serving: Annotated[bool, Describe("", api="Whether Nginx Proxy Manager has the host switched on.")] = True
+    serving: Annotated[bool, Describe(api="Whether Nginx Proxy Manager has the host switched on.")] = True
 
 
 class ResolvedNPMProxyHostSpec(NPMProxyHostSpec):

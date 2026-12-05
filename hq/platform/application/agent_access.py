@@ -220,7 +220,7 @@ def set_agents_paused(command: AgentAccessCommand, *, principal: Principal) -> A
 class AgentBlockCommand:
     """Whether this one agent is blocked."""
 
-    blocked: Annotated[bool, Describe("Whether the agent is blocked.")]
+    blocked: Annotated[bool, Describe(api="Whether the agent is blocked.")]
 
 
 class AgentBlocked(TypedDict):

@@ -28,13 +28,13 @@ from hq.platform.application.url_query import with_query
 
 # An expense's fields as its command writes them and its row reads them back, each said once.
 _CATEGORY = one_of(EXPENSE_CATEGORY_CHOICES)
-type ExpenseDate = Annotated[Day, Describe("When it was spent.")]
-type ExpenseVendor = Annotated[str, Describe("Who was paid.")]
-type ExpenseItem = Annotated[str, Describe("What was bought.")]
-type ExpenseCategory = Annotated[_CATEGORY, Describe("What type of expense it is.")]
-type BusinessPurpose = Annotated[str, Describe("Why the business needed it.", api="Empty when not recorded.")]
+type ExpenseDate = Annotated[Day, Describe(api="When it was spent.")]
+type ExpenseVendor = Annotated[str, Describe(api="Who was paid.")]
+type ExpenseItem = Annotated[str, Describe(api="What was bought.")]
+type ExpenseCategory = Annotated[_CATEGORY, Describe(api="What type of expense it is.")]
+type BusinessPurpose = Annotated[str, Describe(api="Why the business needed it. Empty when not recorded.")]
 type ExpenseProject = Annotated[
-    str | None, Names("projects"), Describe("The project this was spent on.", api="Its slug; null for none.")
+    str | None, Names("projects"), Describe(api="The project this was spent on. Its slug; null for none.")
 ]
 type ExpenseAsset = Annotated[
     str | None,
@@ -50,14 +50,13 @@ type ExpenseDoc = Annotated[
     str | None,
     Names("documentation", key="doc_id"),
     Describe(
-        "The doc that records this expense.",
-        api="Its vault doc ID; null for none, or for one too sensitive to share.",
+        api="The doc that records this expense. Its vault doc ID; null for none, or for one too sensitive to share."
     ),
 ]
 type PaidFrom = Annotated[
     str,
     Refers(Expense, "paid_from"),
-    Describe("The account that paid.", api="A `type:key` reference; empty when not recorded."),
+    Describe(api="The account that paid. A `type:key` reference; empty when not recorded."),
 ]
 type ExpenseAbout = Annotated[
     str,

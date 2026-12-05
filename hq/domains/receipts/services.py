@@ -57,18 +57,18 @@ _RECEIPT = Held("That receipt was not found.", "That receipt changed after it wa
 type ReceiptExpense = Annotated[
     RecordId | None,
     Names("expenses", key="id"),
-    Describe("The expense this receipt proves.", api="Its id; null for none."),
+    Describe(api="The expense this receipt proves. Its id; null for none."),
 ]
 type ReceiptAsset = Annotated[
-    str | None, Names("assets"), Describe("The asset this receipt is for.", api="Its slug; null for none.")
+    str | None, Names("assets"), Describe(api="The asset this receipt is for. Its slug; null for none.")
 ]
 
 
 @dataclass(frozen=True, slots=True)
 class ReceiptMetadataCommand:
-    vendor: Annotated[str, Describe("Who issued the receipt.")] = ""
-    date: Annotated[Day | None, Describe("The date on the receipt.")] = None
-    amount: Annotated[Decimal, Describe("The amount it shows.")] = Decimal("0.00")
+    vendor: Annotated[str, Describe(api="Who issued the receipt.")] = ""
+    date: Annotated[Day | None, Describe(api="The date on the receipt.")] = None
+    amount: Annotated[Decimal, Describe(api="The amount it shows.")] = Decimal("0.00")
     notes: Notes = ""
     related_expense: Annotated[ReceiptExpense, Field(title="Expense")] = None
     related_asset: Annotated[ReceiptAsset, Field(title="Asset")] = None

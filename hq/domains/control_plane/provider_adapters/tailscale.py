@@ -76,7 +76,7 @@ class TailnetPolicySpec(ProviderModel):
     """
 
     connection_ref: Annotated[
-        BlankOrConnectionRef, Describe("", api="The Tailscale connection the policy is read through.")
+        BlankOrConnectionRef, Describe(api="The Tailscale connection the policy is read through.")
     ] = Field(default="", title="Tailscale")
     document: str = Field(
         default="",

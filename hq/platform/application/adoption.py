@@ -577,7 +577,7 @@ def adopt_service(
 @dataclass(frozen=True, slots=True)
 class AdoptCommand:
     kind: Annotated[str, Field(title="Type"), Describe("The type of record to bring under HQ's management.")]
-    hostname: Annotated[str, Describe("The hostname whose record to adopt.")] = ""
+    hostname: Annotated[str, Describe(api="The hostname whose record to adopt.")] = ""
     key: Annotated[str, Describe("The key the managed record is stored under; blank derives one.")] = ""
     # Set when adopting one specific record rather than everything a hostname
     # answers with. Takes precedence: it identifies exactly one row, where a

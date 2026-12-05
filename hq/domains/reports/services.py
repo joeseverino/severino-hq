@@ -20,7 +20,7 @@ EXPORT = Titled("report.export", "Exported a report")
 YEAR_SUMMARY = "report.year_summary.export"
 
 # What a year summary is exported as, by the file's own extension.
-type ExportFormat = Annotated[Literal["md", "json"], Describe("", api="Markdown (`md`) or JSON (`json`).")]
+type ExportFormat = Annotated[Literal["md", "json"], Describe(api="Markdown (`md`) or JSON (`json`).")]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +30,7 @@ class YearSummaryCommand:
     year: Annotated[
         int,
         Field(ge=MINYEAR, le=MAXYEAR, title="Year"),
-        Describe("", api="The year to summarize.", examples=(2026,)),
+        Describe(api="The year to summarize.", examples=(2026,)),
     ]
     format: Annotated[ExportFormat, Field(title="Format")] = "md"
 

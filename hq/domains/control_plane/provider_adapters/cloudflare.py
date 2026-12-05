@@ -172,7 +172,7 @@ class CloudflareDNSRecordSpec(ProviderModel):
         title="Hostname",
         description="The full name, e.g. app.example.com.",
     )
-    record_type: Annotated[DNSRecordTypeId, Describe("", api="The record's DNS type.")] = Field(title="Record type")
+    record_type: Annotated[DNSRecordTypeId, Describe(api="The record's DNS type.")] = Field(title="Record type")
     content: RequiredText = Field(
         max_length=2048,
         title="Value",

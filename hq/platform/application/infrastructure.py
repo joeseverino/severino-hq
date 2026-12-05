@@ -69,7 +69,7 @@ type ManagedResourceKey = Annotated[str, Describe("The key the record is stored 
 # echoes its spec back to the caller.
 DECLARABLE = tuple(kind for kind, provider in PROVIDERS.items() if not provider.withheld)
 type ManagedResourceKind = Annotated[
-    str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe("What type of record it is.")
+    str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
 
 

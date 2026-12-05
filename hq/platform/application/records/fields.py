@@ -23,11 +23,11 @@ from ..command_fields import Day, Describe
 # says the bounds where it stands rather than by a reference.
 MOST_INTEGER = BigIntegerField.MAX_BIGINT
 RecordId = Annotated[int, Field(ge=1, le=MOST_INTEGER)]
-type Notes = Annotated[str, Describe("Anything else worth keeping.")]
+type Notes = Annotated[str, Describe(api="Anything else worth keeping.")]
 type Slug = Annotated[str, Describe("Its address in HQ; blank derives one from the name.")]
-type TotalCost = Annotated[Decimal, Describe("What it cost in all.")]
-type PublishedAt = Annotated[Day | None, Describe("When it was published.", api="Null when it is not.")]
-type PublishedUrl = Annotated[str, Describe("Where it is published.", api="Empty for none.")]
+type TotalCost = Annotated[Decimal, Describe(api="What it cost in all.")]
+type PublishedAt = Annotated[Day | None, Describe(api="When it was published. Null when it is not.")]
+type PublishedUrl = Annotated[str, Describe(api="Where it is published. Empty for none.")]
 
 
 def one_of(choices: Iterable[Any], *, blank: bool = False) -> Any:

@@ -21,16 +21,16 @@ from hq.platform.application.references import Kind
 lazy from hq.platform.application import zones
 
 # An asset's fields as its command writes them and its row reads them back, each said once.
-type AssetName = Annotated[str, Describe("What the asset is called.")]
+type AssetName = Annotated[str, Describe(api="What the asset is called.")]
 _CATEGORY = one_of(ASSET_CATEGORY_CHOICES)
 _STATUS = one_of(Asset.Status.values)
 _PAYMENT_METHOD = one_of(PAYMENT_METHOD_CHOICES, blank=True)
-type AssetVendor = Annotated[str, Describe("Who it was bought from.", api="Empty when not recorded.")]
-type AssetCategory = Annotated[_CATEGORY, Describe("What type of asset it is.")]
+type AssetVendor = Annotated[str, Describe(api="Who it was bought from. Empty when not recorded.")]
+type AssetCategory = Annotated[_CATEGORY, Describe(api="What type of asset it is.")]
 type AssetStatus = Annotated[_STATUS, Describe("Whether it is in use, or how it left.")]
-type PurchaseDate = Annotated[date | None, Describe("When it was bought.", api="Null when not recorded.")]
+type PurchaseDate = Annotated[date | None, Describe(api="When it was bought. Null when not recorded.")]
 type AssetCost = Annotated[
-    Decimal | None, Describe("What it cost in all.", api="Null when not recorded; zero for a free asset.")
+    Decimal | None, Describe(api="What it cost in all. Null when not recorded; zero for a free asset.")
 ]
 type AssetCostAmount = Annotated[
     str | None,
@@ -48,9 +48,11 @@ type AssetDeductible = Annotated[
         api="Null while its cost is not recorded.",
     ),
 ]
-type SerialNumber = Annotated[str, Describe("The maker's serial number.", api="Empty when not recorded.")]
+type SerialNumber = Annotated[str, Describe(api="The maker's serial number. Empty when not recorded.")]
 type WarrantyDate = Annotated[date | None, Describe("When its warranty ends.", api="Null for none recorded.")]
-type AssetProjects = Annotated[tuple[str, ...], Names("projects"), Describe("The projects this asset serves.")]
+type AssetProjects = Annotated[
+    tuple[str, ...], Names("projects"), Describe(api="The slugs of the projects this asset serves.")
+]
 type AssetInfrastructure = Annotated[
     str,
     Refers(Asset, "infrastructure"),
@@ -61,7 +63,7 @@ type AssetInfrastructure = Annotated[
     ),
 ]
 # How an asset or an expense was paid, from the one set both choose from.
-type PaymentMethod = Annotated[_PAYMENT_METHOD, Describe("How it was paid for.", api="Empty when not recorded.")]
+type PaymentMethod = Annotated[_PAYMENT_METHOD, Describe(api="How it was paid for. Empty when not recorded.")]
 
 
 def managed_domain(asset: Asset) -> EntityLink | None:

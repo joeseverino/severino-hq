@@ -218,7 +218,7 @@ class VisitRefreshCommand:
 
     subject: Annotated[str, Describe("What type of page was opened.")]
     # A hostname is the longest thing a page is named by.
-    name: Annotated[str, Field(max_length=HOSTNAME_LENGTH), Describe("Which one.")]
+    name: Annotated[str, Field(max_length=HOSTNAME_LENGTH), Describe(api="Which one.")]
 
 
 def request_visit_refresh(command: VisitRefreshCommand) -> VisitRefreshed:

@@ -146,18 +146,18 @@ class DocumentationSyncCommand:
 
 # A doc's fields as its command writes them and its row reads them back, each said once.
 type DocId = Annotated[str, Describe("The doc's ID in the vault.")]
-type DocumentationTitle = Annotated[str, Describe("The doc's title.")]
+type DocumentationTitle = Annotated[str, Describe(api="The doc's title.")]
 _DOC_TYPE = one_of(DocumentationRecord.DocType.values)
 _ENVIRONMENT = one_of(DocumentationRecord.Environment.values)
 _STATUS = one_of(DocumentationRecord.Status.values)
 _SENSITIVITY = one_of(DocumentationRecord.Sensitivity.values)
-type DocType = Annotated[_DOC_TYPE, Describe("What type of doc it is.")]
+type DocType = Annotated[_DOC_TYPE, Describe(api="What type of doc it is.")]
 type DocEnvironment = Annotated[_ENVIRONMENT, Describe("Where that system runs.")]
-type DocStatus = Annotated[_STATUS, Describe("Where the doc stands.")]
+type DocStatus = Annotated[_STATUS, Describe(api="Where the doc stands.")]
 type DocSensitivity = Annotated[_SENSITIVITY, Describe("Who may read it; a restricted doc never reaches an agent.")]
-type ObsidianPath = Annotated[str, Describe("Its path in the vault.", api="Empty for none.")]
-type GithubPath = Annotated[str, Describe("Its path in a repository.", api="Empty for none.")]
-type ExternalUrl = Annotated[str, Describe("Where it is published outside HQ.", api="Empty for none.")]
+type ObsidianPath = Annotated[str, Describe(api="The doc's path in the vault; empty for none.")]
+type GithubPath = Annotated[str, Describe(api="The doc's path in its repository; empty for none.")]
+type ExternalUrl = Annotated[str, Describe(api="Where it is published outside HQ. Empty for none.")]
 type LastReviewed = Annotated[Day | None, Describe("When the doc last changed in the vault.", api="Null for unknown.")]
 type DocNotes = Annotated[str, Describe("Index notes only. No runbook text or secrets.")]
 
@@ -303,10 +303,14 @@ class DocumentationCommand:
     last_reviewed: Annotated[LastReviewed, Field(title="Last changed")] = None
     published_at: PublishedAt = None
     notes: DocNotes = ""
-    related_projects: Annotated[tuple[str, ...], Names("projects"), Describe("The projects this doc covers.")] = ()
-    related_assets: Annotated[tuple[str, ...], Names("assets"), Describe("The assets this doc covers.")] = ()
+    related_projects: Annotated[
+        tuple[str, ...], Names("projects"), Describe(api="The slugs of the projects this doc covers.")
+    ] = ()
+    related_assets: Annotated[
+        tuple[str, ...], Names("assets"), Describe(api="The slugs of the assets this doc covers.")
+    ] = ()
     related_expenses: Annotated[
-        tuple[RecordId, ...], Names("expenses", key="id"), Describe("The expenses this doc records.")
+        tuple[RecordId, ...], Names("expenses", key="id"), Describe(api="The ids of the expenses this doc records.")
     ] = ()
 
 

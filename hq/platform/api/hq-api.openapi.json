@@ -6999,7 +6999,7 @@
         "type": "string"
       },
       "AssetProjects": {
-        "description": "The projects this asset serves.",
+        "description": "The slugs of the projects this asset serves.",
         "items": {
           "type": "string"
         },
@@ -11487,7 +11487,7 @@
               },
               "related_assets": {
                 "default": [],
-                "description": "The assets it is about.",
+                "description": "The slugs of the assets it is about.",
                 "items": {
                   "type": "string"
                 },
@@ -11498,7 +11498,7 @@
               },
               "related_documentation": {
                 "default": [],
-                "description": "The docs it draws on.",
+                "description": "The doc ids of the docs it draws on.",
                 "items": {
                   "type": "string"
                 },
@@ -11510,7 +11510,7 @@
               },
               "related_expenses": {
                 "default": [],
-                "description": "The expenses it accounts for.",
+                "description": "The ids of the expenses it accounts for.",
                 "items": {
                   "maximum": 9223372036854775807,
                   "minimum": 1,
@@ -11524,7 +11524,7 @@
               },
               "related_projects": {
                 "default": [],
-                "description": "The projects it is about.",
+                "description": "The slugs of the projects it is about.",
                 "items": {
                   "type": "string"
                 },
@@ -12030,7 +12030,7 @@
                 "pattern": "^$|^(?:[hH][tT][tT][pP]|[hH][tT][tT][pP][sS]|[fF][tT][pP]|[fF][tT][pP][sS])://(?:[^\\t\\n\\x0b\\x0c\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000:@/\\[\\]]+(?::[^\\t\\n\\x0b\\x0c\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000:@/\\[\\]]*)?@)?(?:(?:0|25[0-5]|2[0-4][0-9]|1[0-9]?[0-9]?|[1-9][0-9]?)(?:\\.(?:0|25[0-5]|2[0-4][0-9]|1[0-9]?[0-9]?|[1-9][0-9]?)){3}|\\[(?:(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|(?:(?:[0-9a-fA-F]{1,4}:){0,0}[0-9a-fA-F]{1,4})?::(?:[0-9a-fA-F]{1,4}:){0,5}[0-9a-fA-F]{1,4}|(?:(?:[0-9a-fA-F]{1,4}:){0,1}[0-9a-fA-F]{1,4})?::(?:[0-9a-fA-F]{1,4}:){0,4}[0-9a-fA-F]{1,4}|(?:(?:[0-9a-fA-F]{1,4}:){0,2}[0-9a-fA-F]{1,4})?::(?:[0-9a-fA-F]{1,4}:){0,3}[0-9a-fA-F]{1,4}|(?:(?:[0-9a-fA-F]{1,4}:){0,3}[0-9a-fA-F]{1,4})?::(?:[0-9a-fA-F]{1,4}:){0,2}[0-9a-fA-F]{1,4}|(?:(?:[0-9a-fA-F]{1,4}:){0,4}[0-9a-fA-F]{1,4})?::(?:[0-9a-fA-F]{1,4}:){0,1}[0-9a-fA-F]{1,4}|(?:(?:[0-9a-fA-F]{1,4}:){0,5}[0-9a-fA-F]{1,4})?::(?:[0-9a-fA-F]{1,4}:){0,0}[0-9a-fA-F]{1,4}|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}|(?:(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})?::|::(?:[fF]{4}:)?(?:0|25[0-5]|2[0-4][0-9]|1[0-9]?[0-9]?|[1-9][0-9]?)(?:\\.(?:0|25[0-5]|2[0-4][0-9]|1[0-9]?[0-9]?|[1-9][0-9]?)){3})\\]|[a-zA-Z\\u00a1-\\uffff0-9](?:[a-zA-Z\\u00a1-\\uffff0-9-]{0,61}[a-zA-Z\\u00a1-\\uffff0-9])?(?:\\.[a-zA-Z\\u00a1-\\uffff0-9](?:[a-zA-Z\\u00a1-\\uffff0-9-]{0,61}[a-zA-Z\\u00a1-\\uffff0-9])?)*\\.(?:[a-zA-Z\\u00a1-\\uffff][a-zA-Z\\u00a1-\\uffff-]{0,61}[a-zA-Z\\u00a1-\\uffff]|[Xx][Nn]--[a-zA-Z0-9]{1,59})\\.?|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt])(?::[0-9]{1,5})?(?:[/?#][^\\t\\n\\x0b\\x0c\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*)?$"
               },
               "related_assets": {
-                "description": "The assets it is about.",
+                "description": "The slugs of the assets it is about.",
                 "items": {
                   "type": "string"
                 },
@@ -12040,7 +12040,7 @@
                 }
               },
               "related_documentation": {
-                "description": "The docs it draws on.",
+                "description": "The doc ids of the docs it draws on.",
                 "items": {
                   "type": "string"
                 },
@@ -12051,7 +12051,7 @@
                 }
               },
               "related_expenses": {
-                "description": "The expenses it accounts for.",
+                "description": "The ids of the expenses it accounts for.",
                 "items": {
                   "maximum": 9223372036854775807,
                   "minimum": 1,
@@ -12064,7 +12064,7 @@
                 }
               },
               "related_projects": {
-                "description": "The projects it is about.",
+                "description": "The slugs of the projects it is about.",
                 "items": {
                   "type": "string"
                 },
@@ -13398,7 +13398,7 @@
               },
               "related_assets": {
                 "default": [],
-                "description": "The assets this doc covers.",
+                "description": "The slugs of the assets this doc covers.",
                 "items": {
                   "type": "string"
                 },
@@ -13409,7 +13409,7 @@
               },
               "related_expenses": {
                 "default": [],
-                "description": "The expenses this doc records.",
+                "description": "The ids of the expenses this doc records.",
                 "items": {
                   "maximum": 9223372036854775807,
                   "minimum": 1,
@@ -13423,7 +13423,7 @@
               },
               "related_projects": {
                 "default": [],
-                "description": "The projects this doc covers.",
+                "description": "The slugs of the projects this doc covers.",
                 "items": {
                   "type": "string"
                 },
@@ -14088,7 +14088,7 @@
                 "$ref": "#/components/schemas/PublishedAt"
               },
               "related_assets": {
-                "description": "The assets this doc covers.",
+                "description": "The slugs of the assets this doc covers.",
                 "items": {
                   "type": "string"
                 },
@@ -14098,7 +14098,7 @@
                 }
               },
               "related_expenses": {
-                "description": "The expenses this doc records.",
+                "description": "The ids of the expenses this doc records.",
                 "items": {
                   "maximum": 9223372036854775807,
                   "minimum": 1,
@@ -14111,7 +14111,7 @@
                 }
               },
               "related_projects": {
-                "description": "The projects this doc covers.",
+                "description": "The slugs of the projects this doc covers.",
                 "items": {
                   "type": "string"
                 },
@@ -16609,7 +16609,7 @@
         "type": "object"
       },
       "GithubPath": {
-        "description": "Its path in a repository. Empty for none.",
+        "description": "The doc's path in its repository; empty for none.",
         "type": "string"
       },
       "GithubProfileReadRequest": {
@@ -22399,7 +22399,7 @@
         "type": "object"
       },
       "ObsidianPath": {
-        "description": "Its path in the vault. Empty for none.",
+        "description": "The doc's path in the vault; empty for none.",
         "type": "string"
       },
       "OpenapiSuccess": {

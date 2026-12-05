@@ -95,15 +95,15 @@ class GitHubDeliverySpec(ProviderModel):
         title="Repository",
         description="The repository whose deploy workflow deploys HQ.",
     )
-    workflow: Annotated[str, Describe("", api="The workflow file, in the repository, that deploys HQ.")] = Field(
+    workflow: Annotated[str, Describe(api="The workflow file, in the repository, that deploys HQ.")] = Field(
         default=COMPOSE_WORKFLOW,
         pattern=r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$",
         title="Deploy workflow",
     )
-    branch: Annotated[str, Describe("", api="The branch the workflow deploys from.")] = Field(
+    branch: Annotated[str, Describe(api="The branch the workflow deploys from.")] = Field(
         default=MAIN_BRANCH, pattern=r"^[A-Za-z0-9_./-]+$", title="Branch"
     )
-    production: Annotated[Literal[CURRENT], Describe("", api="What production is held to.")] = Field(  # type: ignore[valid-type]  # the shared constant, which mypy reads as a value
+    production: Annotated[Literal[CURRENT], Describe(api="What production is held to.")] = Field(  # type: ignore[valid-type]  # the shared constant, which mypy reads as a value
         default=CURRENT, title="Production"
     )
 
@@ -146,7 +146,7 @@ DEFINITION = ProviderSpec(
 PULL_REQUEST_KIND = "github.pull_request"
 # A repository a declaration names.
 type Repository = Annotated[
-    str, Describe("", api="The repository, as owner/name."), Field(pattern=REPOSITORY, title="Repository")
+    str, Describe(api="The repository, as owner/name."), Field(pattern=REPOSITORY, title="Repository")
 ]
 # The action that merges one, ``OperationRequest.Action.MERGE``.
 MERGE = "merge"
@@ -160,9 +160,9 @@ class GitHubPullRequestSpec(ProviderModel):
     """One pull request, at the head commit a person approved merging."""
 
     repository: Repository
-    number: Annotated[RecordId, Describe("", api="The pull request's number.")] = Field(title="Number")
-    head_sha: Annotated[str, Describe("", api="The head commit approved; GitHub refuses the merge once it moves.")] = (
-        Field(pattern=COMMIT, title="Head commit")
+    number: Annotated[RecordId, Describe(api="The pull request's number.")] = Field(title="Number")
+    head_sha: Annotated[str, Describe(api="The head commit approved; GitHub refuses the merge once it moves.")] = Field(
+        pattern=COMMIT, title="Head commit"
     )
 
 
@@ -210,15 +210,15 @@ class GitHubDeploymentSpec(ProviderModel):
     run, named by its payload, so asking again reuses it."""
 
     repository: Repository
-    environment: Annotated[str, Describe("", api="The environment, named for the machine the apply runs on.")] = Field(
+    environment: Annotated[str, Describe(api="The environment, named for the machine the apply runs on.")] = Field(
         pattern=r"^[A-Za-z0-9_.-]+$", max_length=255, title="Environment"
     )
-    sha: Annotated[str, Describe("", api="The commit the apply runs.")] = Field(pattern=COMMIT, title="Commit")
-    run: Annotated[str, Describe("", api="The apply's run, by its ID, which its deployment's payload names.")] = Field(
+    sha: Annotated[str, Describe(api="The commit the apply runs.")] = Field(pattern=COMMIT, title="Commit")
+    run: Annotated[str, Describe(api="The apply's run, by its ID, which its deployment's payload names.")] = Field(
         pattern=r"^[0-9a-f-]{36}$", title="Run"
     )
-    state: Annotated[DeploymentState, Describe("", api="The state its newest status is to say.")] = Field(title="State")
-    log_url: Annotated[str, Describe("", api="The run's page, which its status links as the log.")] = Field(
+    state: Annotated[DeploymentState, Describe(api="The state its newest status is to say.")] = Field(title="State")
+    log_url: Annotated[str, Describe(api="The run's page, which its status links as the log.")] = Field(
         pattern=r"^https://", max_length=2000, title="Run page"
     )
 
