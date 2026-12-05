@@ -856,7 +856,8 @@ on each line it wraps to, so a value's first line
 stands on its label's line in every engine; the value keeps a chip's end padding free at its end,
 so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
 popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
-ends with what holds it. A table row's small print keeps one pair to a row too. Where it stands
+ends with what holds it. A table row's small print, and an approval card's facts, which set its width
+with its change, keep one pair to a row too. Where it stands
 decides this, never an option, so the same summary drawn on a page and in a dialog takes each
 one's spacing.
 
@@ -1071,15 +1072,22 @@ extension's page is drawn in it and never writes it.
 
 Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
 of the change carries stands above the change, whose rows stand in the card with no head of their
-own (`{% change_table section=False %}`). Its state is said once, under the change's Status: what
-approving would do while it waits; once approved, how the work its call queued stands (`entry.work`,
-`approval_review.work`), its kind of change once that work is done; else how the request ended
+own (`{% change_table section=False %}`). A change that compares says its state once, under its
+Status: what approving would do while it waits; once approved, how the work its call queued stands
+(`approval_review.work`), its kind of change once that work is done; else how the request ended
 (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
 it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
-waiting elsewhere would end it (`entry.ends`) and the record it applies to; a card whose change has
-no Status says how its work stands as its Run. Its buttons come last: the decisions its reader may
-take (`entry.offer`), or once approved the run's, opening it and cancelling it while nothing has
-taken it (`entry.run`); its page draws the card again as that work moves, until it ends.
+waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
+what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
+run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
+take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
+while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
+ends. The card is as wide as what it holds, up to its frame's width: a few short fields read beside
+their names and their facts beside their labels, never spread across a wide page, and a long title
+or a table of many values wraps inside the frame. Its facts keep one pair to a row, each as wide as
+its label and value, so they set the card's width as the table does. Its title, its change's
+names and its facts start on one line: the card is inset by the row toggle's gutter, where a
+change whose rows open holds its toggles.
 
 ### partials/_ask.html
 
