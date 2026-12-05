@@ -9,7 +9,7 @@ security properties are docs/Plugins.md, Subscribed calendars.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
@@ -369,6 +369,44 @@ def _moment(text: str) -> datetime | None:
     return found if found.tzinfo else timezone.make_aware(found)
 
 
+# ----- A demo's calendar ------------------------------------------------------
+
+
+@transaction.atomic
+def plant_calendar(name: str, events: Iterable[CalendarEvent]) -> str:
+    """A subscribed calendar for an extension's demo, and its events stored as
+    a read stores them, each linked by ``in_feeds``; its key.
+
+    It seals no address, so the controller is told of no feed to fetch. Its
+    record is audited, so a demo writes it inside ``seeded_by_hand``.
+    """
+
+    resource = ManagedResource(key=_free_key(name), kind=SUBSCRIPTION_KIND)
+    _write(resource, name, f"Subscribed to the calendar {name}")
+    records = (
+        FeedEventRecord(
+            subscription=resource.key,
+            uid=event.id,
+            title=event.title,
+            starts=_stamp(event.starts),
+            ends=_stamp(event.ends) if event.ends else "",
+            location=event.detail,
+            url=event.url,
+        )
+        for event in events
+    )
+    _store(resource, records, today=timezone.localdate(), about=_About())
+    return resource.key
+
+
+def _stamp(when: date) -> str:
+    """A day, or a moment in UTC, as the controller writes each."""
+
+    if isinstance(when, datetime):
+        return when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return when.isoformat()
+
+
 # ----- On the calendar --------------------------------------------------------
 
 
@@ -408,12 +446,16 @@ def _event(row: FeedEvent) -> CalendarEvent:
     return CalendarEvent(f"feed:{row.pk}", row.title, row.starts_on, row.ends_on, detail=row.location, url=row.url)
 
 
-def events_about(row: Model, *, today: date | None = None) -> tuple[CalendarEvent, ...]:
-    """The events of subscribed calendars about ``row``, a row of a referable
-    kind that declares ``in_feeds``, from today on, nearest first."""
+def events_about[R: Model](rows: Iterable[R], *, today: date | None = None) -> Mapping[R, tuple[CalendarEvent, ...]]:
+    """The events of subscribed calendars about each of ``rows``, rows of
+    referable kinds that declare ``in_feeds``, from today on and nearest first,
+    by row: every row is a key, read in one query however many there are."""
 
-    rows = FeedEvent.objects.filter(about=str(references.reference_to(row)), last_on__gte=today or timezone.localdate())
-    return tuple(_event(found) for found in rows)
+    named = {str(references.reference_to(row)): row for row in rows}
+    found: dict[R, list[CalendarEvent]] = {row: [] for row in named.values()}
+    for event in FeedEvent.objects.filter(about__in=named, last_on__gte=today or timezone.localdate()):
+        found[named[event.about]].append(_event(event))
+    return {row: tuple(events) for row, events in found.items()}
 
 
 def held_events(resource: ManagedResource, *, today: date, limit: int) -> tuple[FeedEvent, ...]:

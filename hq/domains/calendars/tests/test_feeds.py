@@ -5,6 +5,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.test import TestCase, override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.calendars import feeds
@@ -14,14 +15,17 @@ from hq.domains.control_plane.models import ManagedResource, ReadRequest, Sealed
 from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.projects.models import Project
 from hq.platform.application import references
+from hq.platform.application.calendar import CalendarEvent
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.inventory import record_inventory
 from hq.platform.application.references import Referable, Target, referenced_by_row
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, opened
 from hq.platform.application.tests.writers import keyed
-from hq.platform.core import secrets
+from hq.platform.core import secrets, seeds
+from hq.platform.core.attribution import outside_every_door
 from hq.platform.core.models import AuditLog
+from hq.platform.core.testing import operator
 
 ADDRESS = "webcal://feeds.example.com/user/42.ics?token=example-feed-token"
 SLOT = "calendar:address"
@@ -185,10 +189,24 @@ class AboutTests(TestCase):
             [(group.heading, [item.link.label for item in group.items]) for group in listed],
             [("On the calendar", ["Midterm [EX-101]"])],
         )
-        self.assertEqual([event.title for event in feeds.events_about(self.course)], ["Midterm [EX-101]"])
+        self.assertEqual(
+            [event.title for event in feeds.events_about([self.course])[self.course]], ["Midterm [EX-101]"]
+        )
 
     def test_an_event_the_feed_retitles_follows_its_new_title(self):
         read(an_event(self.key, "exam@example.com", self.soon, title="Midterm [EX-101]"))
         read(an_event(self.key, "exam@example.com", self.soon, title="Midterm, moved"))
 
-        self.assertEqual(feeds.events_about(self.course), ())
+        self.assertEqual(feeds.events_about([self.course]), {self.course: ()})
+
+    def test_a_demos_calendar_links_its_events_and_gives_the_controller_nothing_to_fetch(self):
+        soon = timezone.localdate() + timedelta(days=3)
+        with (
+            seeds._DEMO_OWNER.set(operator()),
+            outside_every_door(),
+            seeds.seeded_by_hand(reverse("calendar:month"), at=timezone.now() - timedelta(days=7)),
+        ):
+            feeds.plant_calendar("Example demo school", (CalendarEvent("quiz@example.com", "Quiz [EX-101]", soon),))
+
+        self.assertEqual([event.title for event in feeds.events_about([self.course])[self.course]], ["Quiz [EX-101]"])
+        self.assertEqual([feed["key"] for feed in feeds.plan()["feeds"]], [self.key])

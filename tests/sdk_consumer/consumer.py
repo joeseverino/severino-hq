@@ -401,9 +401,10 @@ def a_finding_about_a_record(note: Note) -> None:
 
 def a_subscribed_calendars_events(note: Note) -> None:
     # A kind names the row an event is about by its identity, as text, and
-    # reads the row's events back by the row itself.
+    # reads the events of its rows back by the rows themselves, many at once.
     references.Referable(in_feeds=lambda event: event.title.startswith("[EX"))  # type: ignore[arg-type,return-value]
-    calendar.events_about("note:1")  # type: ignore[arg-type]
+    calendar.events_about(["note:1"])  # type: ignore[type-var]
+    calendar.events_about(note)  # type: ignore[arg-type]
     # A source that starts unchecked says so with a flag, never a word.
     calendar.CalendarSource("example.courses", "Courses", lambda first, last: (), shown="no")  # type: ignore[arg-type]
 

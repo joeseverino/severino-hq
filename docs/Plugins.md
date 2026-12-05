@@ -920,6 +920,8 @@ the caller names none, every key of the item where it names none. A list
 answers only its item's keys, and the API document types each item by it. HQ validates names, permissions, a query
 that refuses any field it does not declare, query and handler compatibility, identifier contracts, and duplicate resources and
 search scopes at startup. The API, MCP and global search derive from the spec.
+A row's numeric id, as an `identifier_type` or a command's field, is
+`hq_sdk.capabilities.RecordId`, the bounds the database holds.
 A search projection that belongs to no resource comes from
 `PluginIntegration.search`. A `SearchDefinition` names a record's title
 (`title_field`), what finds it and never shows under it (`identifiers`: a
@@ -1232,6 +1234,9 @@ becomes the rule `links_to_nothing`.
 press, `Finding.about` with `hq_sdk.references.reference_to` for the record a
 finding is about, and `{% open_problems %}` and `{% record_history %}` for a
 record's page.
+`PLUGIN_API_VERSION` 45 makes `hq_sdk.calendar.events_about` read many rows
+at once, answering each with its events, and adds `hq_sdk.calendar.plant_calendar`
+for a demo and `hq_sdk.capabilities.RecordId` for a row's id.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1757,6 +1762,7 @@ source.
 | On the calendar | one source per subscription, `calendar.<key>`, on My Calendar and the agenda (the `calendar` resource's list, which takes `source` to read one, and names each event's `id`) |
 | Its page | `calendar:feed`: when the feed was last read, why the last read failed, the events ahead, and Refresh, Rename and Remove |
 | What an event is about | `FeedEvent.about`, a reference a referable kind's `in_feeds` names, listed on that row's page under "On the calendar" |
+| A demo's calendar | `plant_calendar(name, events)`, a subscription with no address and its events |
 
 **Linking an event to a record.** A referable kind declares `in_feeds`, a
 function from a `hq_sdk.calendar.SubscribedEvent` (the calendar's name and the
@@ -1786,10 +1792,19 @@ row has links nothing, and the next read links it once the row exists. The
 function runs on text a stranger wrote, so it only reads it: it answers an
 identity, and the host checks that against the kind's rows. `{%
 referenced_by course %}` then lists the course's events under "On the
-calendar", each to its day, and `events_about(course)` returns them from
-today on as `CalendarEvent`s, nearest first. An extension that draws those
-events as a source of its own declares it `shown=False`, so they are on the
-month only once the operator checks it.
+calendar", each to its day. `events_about(courses)` reads the events of
+many rows in one query, so a page or finding over every course costs the same
+as one: it answers each row with its events from today on as `CalendarEvent`s,
+nearest first, every row a key. An extension that draws those events as a
+source of its own declares it `shown=False`, so they are on the month only
+once the operator checks it.
+
+**A demo's calendar.** An extension's demo plants a subscribed calendar with
+`plant_calendar(name, events)`, inside `seeded_by_hand` as its other records
+are: a `calendar.subscription` record, and each `CalendarEvent` stored as a
+read stores it (its `id` the UID, its `detail` the location), linked by every
+kind's `in_feeds`. It seals no address, so the controller is told of no feed
+to fetch. Its events are synthetic, from invented codes and titles.
 
 **Parsing** runs on the side that fetches, in the controller, with
 [emersion/go-ical](https://github.com/emersion/go-ical), the parser go-webdav's
