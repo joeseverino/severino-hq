@@ -49,16 +49,15 @@ _RATED = {Tone.SERIOUS: "urgent once", Tone.ATTENTION: "worth attention once", T
 
 
 def finding_why(finding: Finding, rule: FindingRule | None) -> str:
-    """What was read, then the bar it crossed: "56 MB of 29 GB free. Urgent
-    once free space is under 512 MB and 3% of the disk." The one place a
+    """What was read, then the bar it crossed: "56 MB of 29 GB free. Free
+    space is under 512 MB and 3% of the disk." The one place a
     finding's reason is worded: its own ``why`` where its detector words
     one, else from its gist and its rule's ``bars``."""
 
     if rule is None or finding.why:
         return finding.why
     bar = rule.bars.get(finding.severity, "")
-    rating = ended(capfirst(rated(finding.severity, bar))) if bar else ""
-    return " ".join(said for said in (finding.gist, rating) if said)
+    return " ".join(said for said in (finding.gist, ended(capfirst(bar)) if bar else "") if said)
 
 
 def rated(severity: str, bar: str) -> str:

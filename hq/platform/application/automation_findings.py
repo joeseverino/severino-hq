@@ -34,7 +34,9 @@ _ENTRY = (
         label="Add the automation entry",
     ),
 )
-_START = ByHand("Start the worker, which names anything still missing", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL)
+_START = ByHand(
+    "Start the worker, which reports any setup still missing", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL
+)
 
 
 def worker_problems(principal: Principal) -> tuple[dict[str, Any], ...]:

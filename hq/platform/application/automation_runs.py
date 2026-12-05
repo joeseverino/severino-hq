@@ -342,7 +342,7 @@ def adopted_record(manifest: OperationManifest) -> ManagedResource:
 
     resource = ManagedResource.objects.select_for_update().filter(key=resource_key(manifest.id)).first()
     if resource is None or resource.kind != OPERATION_KIND or resource.spec != pinned(manifest):
-        raise PolicyError("The playbook adopted now is not the one approved, so nothing ran.")
+        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
     return resource
 
 
@@ -447,14 +447,14 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     shared = [str(host) for host in details.get("shared") or ()]
     if shared:
         busy = f"{get_text_list(shared, 'and')} {agreed(len(shared), 'is', 'are')} busy with a run of “{title}”"
-        sentence = f"{ended(f'{busy}, {since}')} A machine takes one run at a time, so ask again once that run ends."
+        sentence = f"{ended(f'{busy}, {since}')} Ask again once that run ends."
     else:
         held = f"“{title}” already has a run on {get_text_list(machines, 'and')}, {since}"
-        sentence = f"{ended(held)} A playbook runs once at a time, so ask again once that run ends."
+        sentence = f"{ended(held)} Ask again once that run ends."
     return HeldWords(
         sentence,
         run_url(str(holding["id"])),
-        f"Waits on “{title}”",
+        f"Waiting for “{title}”",
         cancel=holder_cancel(holding, principal),
     )
 
@@ -551,7 +551,7 @@ def _enqueue_run(
         holder = _holding(resource.key, bound["hosts"])
         if holder is not None:
             raise PolicyError(
-                "Another run holds this playbook or one of these machines; details.holding is that run. "
+                "Another run is using this playbook or one of these machines; details.holding is that run. "
                 "Ask again once it ends.",
                 details=_held_by(holder, resource.key, bound["hosts"]),
             )
@@ -615,7 +615,7 @@ def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunA
     asked = preview.input or {}
     manifest = operation_registry().get(str(asked.get("operation", "")))
     if manifest is None or manifest.revision != asked.get("revision"):
-        raise PolicyError("The playbook adopted now is not the one previewed, so nothing ran. Preview it again.")
+        raise PolicyError("The playbook changed after the preview, so nothing ran. Preview it again.")
     may_run(manifest, consent(consented).principal)
     reached(manifest, tuple(asked["hosts"]))
     bound = {
@@ -643,14 +643,14 @@ def apply_action(run: Mapping[str, Any]) -> PageAction | None:
 def _apply_spec() -> CapabilitySpec:
     return CapabilitySpec(
         APPLY,
-        "Apply what a preview showed: run its playbook again, acting, on the same machines with the same inputs.",
+        "Apply a preview: run its playbook again for real, on the same machines with the same inputs.",
         Effect.INFRASTRUCTURE_CHANGE,
         Capability.MANAGE_INFRASTRUCTURE,
         ApplyPreviewCommand,
         waits_for_a_person(every_call)(apply_preview),
         execution_notes=(
             "Refuse a run that is no preview, or one that did not pass.",
-            "Refuse once the playbook adopted is not the one previewed, or you may not run it.",
+            "Refuse once the playbook changed after the preview, or you may not run it.",
             "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
             WAITS_FOR_APPROVAL,
         ),

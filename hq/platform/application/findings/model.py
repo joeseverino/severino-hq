@@ -345,8 +345,8 @@ class FindingRule:
     # page's own place for problems.
     card: str = ""
     # The bar a finding crosses to stand at each severity the rule raises, a
-    # clause after "urgent once": "free space is under 512 MB and 3% of the
-    # disk". Worded from the detector's own constants, so a card's why says
+    # clause that holds once it is crossed: "free space is under 512 MB and 3%
+    # of the disk". Worded from the detector's own constants, so a card's why says
     # what was read and the bar it crossed (``attention.finding_why``).
     bars: dict[str, str] = field(default_factory=dict, hash=False, compare=False)
     # What clears its findings, where a threshold raises them, worded from the

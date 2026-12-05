@@ -55,11 +55,11 @@ STEPS = (
         label="Count the App's keys",
     ),
     ByHand(
-        "Take the fingerprint of the key HQ holds, and compare it with the ones GitHub lists.",
+        "Compute the fingerprint of HQ's key, and compare it with the ones GitHub lists.",
         FINGERPRINT_COMMAND,
         Why.OTHER_MACHINE,
         notes=(
-            "The GitHub App connection in HQ shows the same fingerprint beside the App's name.",
+            "HQ's GitHub App connection page shows this fingerprint beside the App's name.",
             "GitHub lists no key through its API, so only its settings page can say how many there are.",
         ),
     ),
@@ -155,7 +155,7 @@ def _last_delivery(record: Mapping[str, Any]) -> str:
 
     newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
     answer = f"{newest.status_code or ''} {newest.status}".strip()
-    said = f"The last answered {answer}" if answer else "The last got no answer"
+    said = f"The last delivery returned {answer}" if answer else "The last delivery got no response"
     return ended(f"{said} for {newest.event}, {when(newest.delivered_at)}" if newest.event else said)
 
 
@@ -197,7 +197,7 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
             *(
                 (
                     Do(
-                        "Read the failed delivery's answer under Advanced, in Recent Deliveries.",
+                        "Read the failed delivery's response under Advanced, in Recent Deliveries.",
                         label="Read the failed delivery",
                     ),
                 )
@@ -311,7 +311,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Fix what the failed delivery's answer names, and tick each event HQ takes, in the App's settings.",
+                "Fix the error the failed delivery returned, and tick each event HQ takes in the App's settings.",
                 label="Fix the failed delivery",
             ),
             "HQ reads the App's settings and never changes them.",
@@ -330,7 +330,7 @@ RULES: tuple[FindingRule, ...] = (
                 "Choose the repository in the App's installation settings, or install the App on its account.",
                 label="Choose the repository",
             ),
-            "Only the account's owner chooses what an installation covers, on GitHub.",
+            "Only the account's owner can choose which repositories an installation covers.",
         ),
         bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
         clears="an installation of the App covers every repository HQ acts on",

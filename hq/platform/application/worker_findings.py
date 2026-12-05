@@ -66,7 +66,7 @@ def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=_subject(estate, worker),
             part=worker.name,
             part_label=f"Worker {worker.name}",
-            claim="Also answers on workers.dev",
+            claim="Also reachable on workers.dev",
             severity=Tone.ATTENTION,
             gist=ended(f"{worker.domains[0]} also answers at {get_text_list(list(hosted), 'and')}"),
             evidence=(
@@ -88,10 +88,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _on_workers_dev,
         gathered=True,
-        remedy=Yours(
-            Do(CLOSE, label="Turn off workers.dev"), "HQ reads Workers and holds no credential that changes one."
-        ),
-        bars={Tone.ATTENTION: "a Worker with a custom domain also answers at its workers.dev address or Preview URLs"},
-        clears="the Worker answers only at its custom domains",
+        remedy=Yours(Do(CLOSE, label="Turn off workers.dev"), "HQ's Cloudflare access to Workers is read-only."),
+        bars={
+            Tone.ATTENTION: "a Worker with a custom domain is also reachable at its workers.dev address or Preview URLs"
+        },
+        clears="the Worker is reachable only at its custom domains",
     ),
 )

@@ -580,7 +580,7 @@ def _standing(item: Container) -> UpdateState:
     held = app_branch(managed.repository, managed.app)
     opening = open_standing(managed.repository, managed.app)
     if held is not None and held.held:
-        said = ended(f"Asks Renovate to open {held.branch}")
+        said = ended(f"Asks Renovate to open a pull request from {held.branch}")
         pull = opening or Standing(IDLE, dotted(capfirst(held.until), said), word="Held by Renovate")
         words = ended(f"Renovate is holding its branch {held.until}")
         held_by = Approval(said=said)
@@ -754,5 +754,7 @@ def _unmatched(item: Container) -> tuple[str, str] | None:
         if held := next((path for path in repository.compose if _app(path) in apps), ""):
             if files:
                 return name, ended(f"It holds {held}, and {item.machine.name} runs it from {files[0]}")
-            return name, ended(f"HQ has not read the Compose files that run it, so it can't match them to {held}")
+            return name, ended(
+                f"HQ has not read the Compose files this container runs from, so it cannot match them to {held}"
+            )
     return None

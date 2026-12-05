@@ -39,7 +39,7 @@ with the strip, found by its id.
         {% if panel.payload.summary %}<span>{{ panel.payload.summary }}</span>{% endif %}
         {% if panel.observed_at %}{% include "partials/_reading_age.html" with at=panel.observed_at only %}{% endif %}
       {% panel %}
-        {% if panel.payload.refresh_failed and panel.payload.metrics %}<p>The last reading failed ({{ panel.payload.refresh_failed }}). This is the one before it.</p>{% endif %}
+        {% if panel.payload.refresh_failed and panel.payload.metrics %}<p>The last reading failed ({{ panel.payload.refresh_failed }}). These figures are from the one before.</p>{% endif %}
         {% if panel.payload.metrics %}
           {% facts %}
             {% for metric in panel.readings %}{% fact metric.label value=metric.value detail=metric.detail %}{% endfor %}

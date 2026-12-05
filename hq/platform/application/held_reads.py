@@ -139,7 +139,7 @@ def get_held(approval_id: str, *, principal: Principal) -> dict[str, Any]:
     held = approvals.own_held_request(approval_id, principal=principal)
     if held is None:
         # The same answer for another caller's request as for none at all.
-        raise RecordNotFound("No held request of yours has that id.")
+        raise RecordNotFound(approvals.NOT_YOURS)
     now = standing(held)
     return {
         **_item(held),

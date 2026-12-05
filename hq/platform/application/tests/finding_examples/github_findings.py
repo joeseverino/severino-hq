@@ -133,7 +133,7 @@ EXAMPLES = (
                         ),
                         steps=(
                             Do(
-                                "Read the failed delivery's answer under Advanced, in Recent Deliveries.",
+                                "Read the failed delivery's response under Advanced, in Recent Deliveries.",
                                 label="Read the failed delivery",
                             ),
                         ),

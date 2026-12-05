@@ -36,7 +36,7 @@ from .models import LAPSE, LOST_ERROR, Job
 logger = logging.getLogger("severino.jobs")
 
 # What a job whose thread could not start says went wrong.
-NOT_STARTED = "HQ could not start it; its log holds why."
+NOT_STARTED = "HQ could not start the job. HQ's log says why."
 
 
 def unexpected(kind: str, job_id: Any) -> str:

@@ -922,7 +922,7 @@ def opened_problems():
                     rule="example",
                     subject="example-host-01",
                     severity=Tone.ATTENTION,
-                    claim="Waits on a restart",
+                    claim="Needs a restart",
                     subject_link=read_link("subject", HOST, HOST_PAGE),
                     gist="Waiting since Tuesday for openssl and the kernel.",
                     evidence=facts,

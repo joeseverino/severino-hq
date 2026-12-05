@@ -107,7 +107,7 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
             repo,
             WAITING_RULE,
             str(run.get("id")),
-            claim=f"Deploy to {where} waits for your approval",
+            claim=f"Deploy to {where} needs your approval",
             severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
             gist=ended(f"Commit {short_commit(run.get('sha'))} of {repo.short}"),
             evidence=(
@@ -198,7 +198,7 @@ def _alerts_said(repo: Repository) -> tuple[str, str]:
 # What settles the alerts of each part GitHub raises them in.
 _SETTLES = {
     DEPENDABOT: Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade the dependencies"),
-    CODE_SCANNING: Do("Fix the code each code scanning alert names.", label="Fix the code"),
+    CODE_SCANNING: Do("Fix the code each code scanning alert flags.", label="Fix the code"),
     LEAKED_CREDENTIALS: Do("Revoke each leaked credential, then close its alert.", label="Revoke the credentials"),
 }
 
@@ -322,7 +322,8 @@ REPOSITORY_STANDARD = Standard(
     raises=Per.CHECK,
     remedy=Yours(
         Do(
-            "Change the setting the check names in each repository that misses it.", label="Change the setting it names"
+            "In each repository that fails the check, change the setting it names.",
+            label="Change the repository setting",
         ),
         "HQ's GitHub App reads a repository's settings and holds no permission to change them.",
     ),
@@ -359,7 +360,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _each(_failing),
         remedy=Yours(
-            Do("Read the failing run's log on GitHub, then fix what it names.", label="Read the failing run's log"),
+            Do(
+                "Read the failing run's log on GitHub, then fix the error it reports.",
+                label="Read the failing run's log",
+            ),
             "HQ sees that the run failed, not why.",
         ),
         bars={Tone.SERIOUS: "a workflow's latest run on the default branch fails, or a check on its newest commit"},
@@ -389,7 +393,7 @@ RULES: tuple[FindingRule, ...] = (
         _each(_alerts),
         remedy=Yours(
             Do("Upgrade, fix or revoke what each alert names.", label="Act on each alert"),
-            "HQ has no command that upgrades what an alert names.",
+            "HQ has no command that acts on these alerts.",
         ),
         bars={
             Tone.SERIOUS: "a leaked credential or a critical alert is open",

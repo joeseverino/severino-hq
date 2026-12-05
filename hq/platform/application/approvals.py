@@ -293,7 +293,7 @@ _UNAPPLIED = {
     ApprovalRequest.State.STALE: (
         Code.STALE,
         (
-            "What this change acts on changed after you asked, so nothing was written. "
+            "This request's target changed after you asked, so nothing was written. "
             "Ask again if you still need the change."
         ),
     ),
@@ -446,7 +446,9 @@ REQUEST = Titled("approval.request", "Asked for a change an operator approves")
 APPROVE = "approval.approve"
 REJECT = "approval.reject"
 WITHDRAW = "approval.withdraw"
-LAPSE = Titled("approval.lapse", "A held change lapsed")
+LAPSE = Titled("approval.lapse", "Approval request expired")
+# What a caller is told of a request that is not its own, the same as of none at all.
+NOT_YOURS: Final = "You have no request with that id."
 _LAPSED_NOTE = "It expired without an answer."
 # Each decision a person takes on a held request, by its command.
 DECISIONS: Final = (APPROVE, REJECT)
@@ -590,9 +592,7 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str, *, stop
     if decision == APPROVE:
         spec = capabilities.capability_spec(held.capability)
         if spec is None:
-            return _said(
-                ApprovalError("What this request asks for is no longer something HQ can do, so it cannot be applied.")
-            )
+            return _said(ApprovalError("HQ can no longer do what this request asks."))
         # The approver has to be allowed to do the thing themselves. Otherwise
         # this would be a way to run a capability the clicker does not hold.
         need += spec.required_capabilities
@@ -632,16 +632,16 @@ def _deciders(need: list[Capability | str]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class ApproveCommand:
-    """The held request to approve."""
+    """The request to approve."""
 
-    approval_id: Annotated[str, Describe(api="The held request to approve.")]
+    approval_id: Annotated[str, Describe(api="The request to approve.")]
 
 
 @dataclass(frozen=True, slots=True)
 class RejectCommand:
-    """The held request to reject, and a note for the agent that asked."""
+    """The request to reject, and a note for the agent that asked."""
 
-    approval_id: Annotated[str, Describe(api="The held request to reject.")]
+    approval_id: Annotated[str, Describe(api="The request to reject.")]
     note: Annotated[str, Describe("A note for the agent that asked.")] = ""
 
 
@@ -694,7 +694,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
         _settle(
             held,
             ApprovalRequest.State.STALE,
-            "What it would change moved after it was requested.",
+            "Its target changed after it was requested.",
             operation=APPROVE,
             principal=principal,
         )
@@ -760,7 +760,7 @@ def withdraw(command: WithdrawCommand, *, principal: Principal) -> ApprovalWithd
 
     held = own_held_request(command.approval_id, principal=principal)
     if held is None:
-        raise RecordNotFound("No held request of yours has that id.")
+        raise RecordNotFound(NOT_YOURS)
     held = _decidable(str(held.pk), principal)
     with own_operation(held, operation=WITHDRAW, principal=principal), transaction.atomic():
         locked = _lock_pending(held)

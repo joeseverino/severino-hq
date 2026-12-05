@@ -651,7 +651,8 @@ RULES: tuple[FindingRule, ...] = (
         subsumes=("reporting-a-fault",),
         remedy=Yours(
             Do(
-                "Read the job's log on the machine, fix what it names, then start it again.", label="Read the job's log"
+                "Read the job's log on the machine, fix the error it reports, then start it again.",
+                label="Read the job's log",
             ),
             "HQ reads that the job failed, not why.",
         ),
@@ -697,7 +698,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Read the service's log on the machine, fix what it names, then clear its restart count.",
+                "Read the service's log on the machine, fix the error it reports, then clear its restart count.",
                 label="Read the service's log",
             ),
             "HQ reads that the service restarts, not why.",
@@ -715,7 +716,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Check that systemd answers on the controller's machine. If it does and this stays, deploy HQ.",
+                "Check that systemd answers on the controller's machine. If it does and HQ still cannot read its units, deploy HQ.",
                 label="Check that systemd answers",
             ),
             "HQ reads nothing from systemd there to act on.",

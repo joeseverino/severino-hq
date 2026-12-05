@@ -280,7 +280,7 @@ class EveryRuleTests(TestCase):
         causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
         for finding in found:
             self.assertIn(finding.severity, rule.bars)
-            self.assertIn(rule.bars[finding.severity], finding_why(finding, rule))
+            self.assertIn(rule.bars[finding.severity].lower(), finding_why(finding, rule).lower())
             self.assertTrue(finding.steps, "it leaves a step to take")
             self.assertTrue(
                 finding.presses or finding.subject or finding.subject_link or finding.primary,

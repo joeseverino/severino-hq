@@ -66,8 +66,8 @@ def _claim(rows: tuple[RebootState, ...]) -> str:
     if not row.pending:
         return f"Scheduled to {row.action} at {row.scheduled}"
     if row.scheduled:
-        return f"Waits on a restart, scheduled for {row.scheduled}"
-    return "Waits on a restart"
+        return f"Needs a restart, scheduled for {row.scheduled}"
+    return "Needs a restart"
 
 
 def _waiting(rows: tuple[RebootState, ...]) -> str:

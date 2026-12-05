@@ -460,8 +460,8 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Start what it leads to, or point the proxy route at what replaced it.",
-                label="Start what the route leads to",
+                "Start the container the route leads to, or point the route at what replaced it.",
+                label="Start the container",
             ),
             "HQ starts a container only through the connection that watches it, and none watches this one.",
         ),

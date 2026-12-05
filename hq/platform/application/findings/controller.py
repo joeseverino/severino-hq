@@ -155,7 +155,7 @@ def _reader(environment: dict) -> tuple[str, str]:
 
 
 def _restart(machine: str, environment: dict) -> tuple[ByHand, ...]:
-    """Restart what holds Docker's socket on ``machine``, as its declarations
+    """Restart the containers that mount Docker's socket on ``machine``, as its declarations
     name it (``socket_holders``), then what reads Docker through it: each
     holder keeps the socket Docker replaced, and the reader its link to it."""
 
@@ -777,7 +777,10 @@ RULES: tuple[FindingRule, ...] = (
         _report_refused,
         gathered=True,
         remedy=Yours(
-            Do("Deploy HQ so it and the controller match. If it stays, fix what the reason names.", label="Deploy HQ"),
+            Do(
+                "Deploy HQ so it and the controller match. If HQ still refuses the report, fix the reason it gives.",
+                label="Deploy HQ",
+            ),
             "HQ cannot change what the controller sends.",
         ),
         bars={Tone.SERIOUS: "HQ refuses the controller's report, so nothing new is read"},
@@ -803,7 +806,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _work_that_keeps_failing,
         remedy=Yours(
-            Do("Read the controller's log and fix what it names.", label="Read the controller's log"),
+            Do("Read the controller's log and fix the error it reports.", label="Read the controller's log"),
             "HQ cannot read the controller's log.",
         ),
         bars={Tone.ATTENTION: "work through a connection that answers keeps failing"},
@@ -830,8 +833,8 @@ RULES: tuple[FindingRule, ...] = (
         _environment_read_empty,
         remedy=Yours(
             Do(
-                "Restart what holds Docker's socket on the machine, then Portainer or its agent.",
-                label="Restart what holds Docker's socket",
+                "Restart the containers that mount Docker's socket, then Portainer or its agent.",
+                label="Restart the containers that mount the socket",
             ),
             "HQ restarts containers through Portainer, which cannot reach Docker there.",
         ),
@@ -859,8 +862,8 @@ RULES: tuple[FindingRule, ...] = (
         _kind_never_swept,
         remedy=Yours(
             Do(
-                f"Fix the connection that reads them, then press {CONTROLLER_REFRESH.words()}.",
-                label="Fix the connection that reads them",
+                f"Fix the connection that reads this type of record, then press {CONTROLLER_REFRESH.words()}.",
+                label="Fix the connection",
             ),
             "HQ cannot fix a connection that does not answer.",
         ),
@@ -898,7 +901,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot read this setting from the service.",
         ),
         subsumes=("resource-unchecked",),
-        bars={Tone.ATTENTION: "HQ cannot read back a setting it holds"},
+        bars={Tone.ATTENTION: "HQ cannot confirm a setting it applied"},
     ),
     FindingRule(
         "fact-not-saved",
@@ -908,7 +911,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Fix what the write said, then apply HQ's config to write it again.",
+                "Fix the error the write reported, then apply HQ's config again.",
                 label="Fix the write and apply again",
             ),
             "HQ cannot tell what to change from what the write said.",

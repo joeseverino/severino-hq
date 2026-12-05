@@ -154,7 +154,7 @@ RULES: tuple[FindingRule, ...] = (
         _check_failed,
         remedy=Yours(
             Do(
-                "Read the failed check in the Deploy run's log on GitHub, then fix what it names.",
+                "Read the failed check in the Deploy run's log on GitHub, then fix it.",
                 label="Read the Deploy run's log",
             ),
             "HQ reads that a check failed, not which.",
@@ -170,8 +170,8 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _server_errors,
         remedy=Yours(
-            Do("Read each error's traceback in Errors, then fix what raised it.", label="Read each error's traceback"),
-            "HQ keeps what was raised, not why.",
+            Do("Read each error's traceback in Errors, then fix its cause.", label="Read each error's traceback"),
+            "HQ records each error, not its cause.",
         ),
         bars={Tone.ATTENTION: "a page answered with a server error since the release production runs went live"},
         clears="a release goes live and no page has answered with a server error since",
@@ -185,20 +185,20 @@ RULES: tuple[FindingRule, ...] = (
         _pages_heavier,
         remedy=Yours(
             Do(
-                "Open the release's pages, then cut what each heavier page's new queries or bytes draw.",
-                label="Open the release's pages",
+                "Open the release's heavier pages, then cut their new queries or bytes.",
+                label="Open the heavier pages",
             ),
             "HQ measures what a page cost, not which change made it cost more.",
         ),
         bars={
             Tone.ATTENTION: (
-                "a page of the release production runs makes more queries in its rehearsal than in the release "
-                f"before's, or draws more than {release_measures.GROWTH} more bytes, once or per row"
+                "a page in the live release's rehearsal makes more queries than in the release before, "
+                f"or draws over {release_measures.GROWTH} more bytes, once or per row"
             )
         },
         clears=(
-            f"no page of the release production runs makes more queries or draws more than {release_measures.GROWTH} more bytes "
-            "than in the release before's rehearsal, or the release before had no page measured"
+            f"no page in the live release's rehearsal makes more queries or draws over {release_measures.GROWTH} "
+            "more bytes than in the release before, or the release before measured no page"
         ),
         domain="hq.self",
         gathered=True,

@@ -52,7 +52,7 @@ _GLANCE = (
     '{% detail %}{% list kind="dots" %}<li>Example Mostly Cloudy</li><li>71–86°</li>{% endlist %}'
     "<small>Last read an example 3 days ago{% dot %}out of date</small>"
     "{% heading %}<strong>Example weather</strong>"
-    "{% panel %}<p>The last reading failed (ExampleError). This is the one before it.</p>"
+    "{% panel %}<p>The last reading failed (ExampleError). These figures are from the one before.</p>"
     '{% facts layout="band" size="small" items=hours label="Example hours ahead" %}'
     '{% foot %}<span><a href="/example/settings/">Settings</a></span>{% endfact %}'
     "{% endfacts %}</div>"

@@ -126,10 +126,10 @@ COULD_NOT_RUN = FindingRule(
     Tone.ATTENTION,
     _of_checks_that_raised,
     remedy=Yours(
-        Do("Read the check's error in Errors, then fix what raised it.", label="Read the check's error"),
-        "HQ keeps what the check raised, not why.",
+        Do("Read the check's error in Errors, then fix its cause.", label="Read the check's error"),
+        "HQ records the error, not its cause.",
     ),
-    bars={Tone.ATTENTION: "a check raised an error, so what it would find is not known"},
+    bars={Tone.ATTENTION: "a check failed with an error, so what it would find is unknown"},
     clears="the check runs without an error",
     domain="hq.errors",
 )

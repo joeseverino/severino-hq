@@ -113,7 +113,7 @@ def failed(**failures: dict) -> dict[str, Any]:
 
 QUIET = alpha(checks={"state": "success"}, alerts={"code_scanning": {"low": 2}})
 SERIOUS = Tone.SERIOUS
-WAITS = "alpha: Deploy to production waits for your approval"
+WAITS = "alpha: Deploy to production needs your approval"
 
 EXAMPLES = (
     Examples(

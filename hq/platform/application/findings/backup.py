@@ -156,7 +156,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do(
-                "Check the backup unit ran, then that the controller's next pass copies its archive.",
+                "Check the backup unit ran, then that the controller copies its archive off-site on its next pass.",
                 label="Check the backup unit ran",
             ),
             RUNS_DECLARED_UNITS,

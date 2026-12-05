@@ -802,7 +802,7 @@ CONTROLLER_REFRESH = CapabilitySpec(
     request_controller_sweep,
     execution_notes=(
         "Mark HQ as in use, so readings are taken more often.",
-        "Wake the controller. HQ's web process holds no credential for any service.",
+        "Wake the controller. HQ's web process has no credential for any service.",
         "The controller reads what HQ says is due, with its own credentials.",
     ),
     label="Refresh HQ's readings",

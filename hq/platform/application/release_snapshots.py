@@ -60,7 +60,7 @@ lazy from .findings.unit import UnitState
 lazy from .hq_context.release_part import release
 
 # The operation a snapshot's audit row names, written as HQ.
-TAKE = Titled("hq.release.snapshot", "Kept what HQ read of a release")
+TAKE = Titled("hq.release.snapshot", "Saved a release snapshot")
 # The units whose last run a release keeps, each by the word a page names it by.
 TIMED = {CONTROLLER_UNIT: "Controller", GLANCE_UNIT: "Glance", DRIFT_UNIT: "Drift check"}
 # What a snapshot is taken from, which a pass reads once its release settles

@@ -6113,7 +6113,7 @@
         "type": "object"
       },
       "App": {
-        "description": "The app, as its directory of Compose files names it.",
+        "description": "The directory that holds the app's Compose files.",
         "maxLength": 100,
         "pattern": "^[A-Za-z0-9_.-]+$",
         "type": "string"
@@ -17279,7 +17279,7 @@
         "type": "object"
       },
       "Holder": {
-        "description": "The repository that holds it, as owner/name.",
+        "description": "The repository of the app's Compose files, as owner/name.",
         "maxLength": 140,
         "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
         "type": "string"
@@ -36366,7 +36366,7 @@
     },
     "/api/v2/capabilities/app_update.open/": {
       "post": {
-        "description": "Have Renovate open an app's update: a run of its repository that opens the branch Renovate holds it under.",
+        "description": "Have Renovate open a pull request for an app's pending update.",
         "operationId": "appUpdateOpenV2",
         "parameters": [
           {
@@ -36813,7 +36813,7 @@
     },
     "/api/v2/capabilities/automation.run.apply/": {
       "post": {
-        "description": "Apply what a preview showed: run its playbook again, acting, on the same machines with the same inputs.",
+        "description": "Apply a preview: run its playbook again for real, on the same machines with the same inputs.",
         "operationId": "automationRunApplyV2",
         "parameters": [
           {

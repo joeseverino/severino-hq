@@ -103,7 +103,7 @@ def applier() -> OperationManifest:
         if UPDATE in manifest.fixes and REVISION in manifest.input_type.model_fields
     ]
     if not found:
-        raise PolicyError(f"No adopted playbook applies an app update. On {PLAYBOOKS}, adopt the one that does.")
+        raise PolicyError(f"No adopted playbook applies app updates. Adopt one on {PLAYBOOKS}.")
     if len(found) > 1:
         raise PolicyError(
             f"{counted(len(found), 'adopted playbook applies', 'adopted playbooks apply')} an app update. Adopt only one."
@@ -357,12 +357,14 @@ def applied_on(manifest: OperationManifest, items: tuple[Container, ...]) -> tup
 # The repository that holds an app's Compose files, and the app, as an
 # update to apply or to open names them.
 type Holder = Annotated[
-    str, Field(pattern=REPOSITORY, max_length=140), Describe("The repository that holds it, as owner/name.")
+    str,
+    Field(pattern=REPOSITORY, max_length=140),
+    Describe("The repository of the app's Compose files, as owner/name."),
 ]
 type App = Annotated[
     str,
     Field(pattern=r"^[A-Za-z0-9_.-]+$", max_length=100),
-    Describe("The app, as its directory of Compose files names it."),
+    Describe("The directory that holds the app's Compose files."),
 ]
 
 
@@ -451,7 +453,7 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
         raise PolicyError("GitHub reported no commit for the merge, so nothing was applied.")
     manifest = operation_registry().get(str(then.get("operation", "")))
     if manifest is None or manifest.revision != then.get("revision"):
-        raise PolicyError("The playbook adopted now is not the one approved, so nothing ran.")
+        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
     hosts = [str(host) for host in then.get("hosts") or ()]
     reached(manifest, tuple(hosts))
     bound = _run_input(manifest, sha, hosts, SEQUENCE.then(repository=str(then.get("repository", ""))))
@@ -481,7 +483,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                     "playbook with the commit as its revision. Each runs as you, a step of the update."
                 ),
                 "A preview that fails merges nothing, and the update says which step it stopped on.",
-                "When an agent asks, it waits for an operator's approval.",
+                "An agent's call waits for an operator's approval.",
             ),
             label="Approve update",
             verb="Approve",
@@ -500,7 +502,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Refuse while a run of that head waits or works, or once one applied it, until the app is read again.",
                 "Refuse where a container of the app runs on a machine the playbook does not run on.",
                 "Queue one run of the playbook with the head as its revision, as you.",
-                "When an agent asks, it waits for an operator's approval.",
+                "An agent's call waits for an operator's approval.",
             ),
             label="Apply update",
             verb="Apply",
@@ -519,7 +521,7 @@ def _unapprovable(update: AppUpdate) -> tuple[Sentence, str]:
     if not update.whole:
         return worded("HQ could not read every file it changes. Review it on GitHub."), review
     if not update.within_apps:
-        return worded("It changes files outside the apps it names. Review it on GitHub."), review
+        return worded("It changes files outside the apps it updates. Review it on GitHub."), review
     if not update.readable:
         return worded(
             "HQ could not read the images this update moves from its Compose files. Review it on GitHub."
@@ -533,9 +535,9 @@ def _unapprovable(update: AppUpdate) -> tuple[Sentence, str]:
 
 # Why GitHub refused a merge (``github.MergeRefusal``), as the update says it.
 REFUSED = {
-    "head_moved": ("Merge refused", "GitHub's answer: the head moved after the approval"),
-    "not_mergeable": ("Merge refused", "GitHub's answer: it cannot merge it as it stands"),
-    "checks_failing": ("Merge refused", "GitHub's answer: its checks fail"),
+    "head_moved": ("Merge refused", "GitHub says the head moved after the approval"),
+    "not_mergeable": ("Merge refused", "GitHub says it cannot merge it as it stands"),
+    "checks_failing": ("Merge refused", "GitHub says its checks fail"),
     "checks_pending": ("Merge held", "Its checks have not all passed"),
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
 }

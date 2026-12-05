@@ -211,7 +211,7 @@ STANDARD: tuple[_Check, ...] = (
         "Vulnerability alerts are on",
         BOTH,
         _setting("vulnerability_alerts", expected=True),
-        "Renovate opens its security fixes from these alerts; without them a vulnerable dependency stays until you notice it.",
+        "Renovate opens security fixes only from these alerts.",
         Do("Turn on Dependabot alerts in the security settings.", label="Turn on Dependabot alerts"),
         unmet="Vulnerability alerts are off",
         breaks=({"access": {"vulnerability_alerts": False}},),
@@ -507,7 +507,8 @@ def left_out(check: _Check, missing: list[Repository]) -> str:
     if unresolved:
         parts.append(
             ended(
-                f"HQ could not read these tags, so pinning is not required yet. Pin them by hand: {'; '.join(unresolved)}"
+                f"HQ could not resolve these tags to commits, so pinning stays optional until you pin them by hand: "
+                f"{'; '.join(unresolved)}"
             )
         )
     if called:

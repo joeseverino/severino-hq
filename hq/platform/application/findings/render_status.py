@@ -403,7 +403,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                         ),
                     )
                 ),
-                fixes=_run_again(node, unread, "Run it once", ("If this stays, deploy HQ.",)),
+                fixes=_run_again(node, unread, "Run it once", ("If HQ still cannot read it, deploy HQ.",)),
             )
         )
     return tuple(found)
@@ -467,7 +467,8 @@ RULES: tuple[FindingRule, ...] = (
         _unread,
         gathered=True,
         remedy=Yours(
-            Do("Run the refresh job. If this stays, deploy HQ.", label="Run the refresh job"), RUNS_DECLARED_UNITS
+            Do("Run the refresh job. If HQ still cannot read it, deploy HQ.", label="Run the refresh job"),
+            RUNS_DECLARED_UNITS,
         ),
         bars={Tone.ATTENTION: "HQ cannot read when credentials were last refreshed"},
     ),

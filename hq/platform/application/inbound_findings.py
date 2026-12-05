@@ -148,8 +148,8 @@ RULES: tuple[FindingRule, ...] = (
         _refusing,
         gathered=True,
         remedy=Yours(
-            Do("Set the Worker secret the route checks to the one its sender uses.", label="Set the Worker secret"),
-            "HQ holds no credential that sets the Worker's secrets.",
+            Do("Set the Worker's secret for the route to the one its sender uses.", label="Set the Worker secret"),
+            "HQ has no credential that can set Worker secrets.",
         ),
         bars={Tone.ATTENTION: "every request to a route in the last hour was refused for its signature or token"},
         clears="the route accepts a request again",

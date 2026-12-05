@@ -264,8 +264,8 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(("Policy", "Deliver it anyway"),),
                 fixes=(
                     Do(
-                        "Once the reports show every real sender passing, set what happens to failing mail "
-                        "to Send it to spam or Reject it outright.",
+                        "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
+                        "or Reject it outright.",
                         label="Tighten the DMARC policy",
                     ),
                 ),
@@ -328,15 +328,15 @@ RULES: tuple[FindingRule, ...] = (
         _weaker,
         remedy=Outside(
             Do(
-                "Raise the domain's TLS posture at Cloudflare to the strongest one held here.",
-                label="Raise the domain's TLS posture",
+                "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
+                label="Raise the domain's TLS settings",
             ),
             "HQ's Cloudflare credentials read a domain's TLS settings and hold no permission to change them.",
             _tls_settings,
         ),
         card=SECURITY_CARD,
-        bars={Tone.ATTENTION: "another domain here is held to a stronger TLS posture"},
-        clears="no domain here holds a stronger posture",
+        bars={Tone.ATTENTION: "another domain uses stronger TLS settings"},
+        clears="no other domain uses stronger TLS settings",
         gathered=True,
     ),
     FindingRule(

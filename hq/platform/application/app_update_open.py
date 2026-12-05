@@ -60,7 +60,7 @@ def open_update(command: OpenUpdateCommand) -> AskedAnswer | RefusalEnvelope:
     if not kinds & set(opening):
         if kinds & {UpdateKind.OPEN, UpdateKind.MERGED}:
             return Asked(Standing(DONE, OPENED), message=OPENED).answer()
-        raise RecordNotFound("Renovate holds no update of that app.")
+        raise RecordNotFound("Renovate has no pending update for that app.")
     branch = app_branch(command.repository, command.app)
     return request_open(command.repository, branch.branch if branch and branch.held else "", message=ASKED)
 
@@ -106,7 +106,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             OPEN,
-            "Have Renovate open an app's update: a run of its repository that opens the branch Renovate holds it under.",
+            "Have Renovate open a pull request for an app's pending update.",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             OpenUpdateCommand,

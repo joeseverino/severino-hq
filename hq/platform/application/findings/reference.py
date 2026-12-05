@@ -134,7 +134,10 @@ RULES: tuple[FindingRule, ...] = (
         _names_nothing,
         gathered=True,
         remedy=Yours(
-            Do("Name a connection or domain HQ has, or add the one it names.", label="Name a connection HQ has"),
+            Do(
+                "Change the record to name a connection or domain HQ has, or add the missing one.",
+                label="Change the record",
+            ),
             "HQ cannot tell which one was meant.",
         ),
         bars={Tone.ATTENTION: "a record names a connection or domain HQ does not have"},
