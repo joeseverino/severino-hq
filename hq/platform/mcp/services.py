@@ -59,9 +59,9 @@ type PageSize = Annotated[
 @tool("Capability catalog", requires=ANYONE, budget=Budget(15_800))
 def describe_capabilities(name: str | None = None, resource: str | None = None) -> CapabilityIndex | CapabilityDetail:
     """The capabilities `execute_capability` runs. With no argument, an
-    index without schemas. Narrowed by `name` or `resource`, each capability
-    in full with its `input_schema`, whose `#/$defs/<name>` refer to the
-    answer's root `$defs`.
+    index without summaries or schemas. Narrowed by `name` or `resource`,
+    each capability in full with its `input_schema`, whose `#/$defs/<name>`
+    refer to the answer's root `$defs`.
 
     `name` is a capability's name or a prefix of whole dotted segments:
     `infrastructure` returns every `infrastructure.*`. `resource` keeps the

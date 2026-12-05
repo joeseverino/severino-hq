@@ -8742,7 +8742,8 @@
             "$ref": "#/components/schemas/CapabilitySummary/properties/resource"
           },
           "summary": {
-            "$ref": "#/components/schemas/CapabilitySummary/properties/summary"
+            "description": "What the command does beyond what its label says, in a sentence; empty for none.",
+            "type": "string"
           },
           "target": {
             "anyOf": [
@@ -8805,9 +8806,9 @@
         "required": [
           "name",
           "label",
-          "summary",
           "effect",
           "resource",
+          "summary",
           "permitted",
           "verb",
           "variants",
@@ -8859,7 +8860,7 @@
             "$ref": "#/components/schemas/CapabilitySummary/properties/resource"
           },
           "summary": {
-            "$ref": "#/components/schemas/CapabilitySummary/properties/summary"
+            "$ref": "#/components/schemas/CapabilityDescription/properties/summary"
           },
           "target": {
             "$ref": "#/components/schemas/CapabilityDescription/properties/target"
@@ -8886,9 +8887,9 @@
         "required": [
           "name",
           "label",
-          "summary",
           "effect",
           "resource",
+          "summary",
           "permitted",
           "verb",
           "variants",
@@ -8946,7 +8947,7 @@
       },
       "CapabilitySummary": {
         "additionalProperties": false,
-        "description": "One command as an index names it: what it does, without its schema.",
+        "description": "One command as an index names it, without its summary or schema.",
         "properties": {
           "effect": {
             "$ref": "#/components/schemas/Effect"
@@ -8972,16 +8973,11 @@
               }
             ],
             "description": "The list its targets are read from, by the name `describe_resources` gives it; null for none."
-          },
-          "summary": {
-            "description": "What the command does beyond what its label says, in a sentence; empty for none.",
-            "type": "string"
           }
         },
         "required": [
           "name",
           "label",
-          "summary",
           "effect",
           "resource"
         ],

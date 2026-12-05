@@ -94,13 +94,10 @@ def capability_registry() -> tuple[CapabilitySpec, ...]:
 
 
 class CapabilitySummary(TypedDict):
-    """One command as an index names it: what it does, without its schema."""
+    """One command as an index names it, without its summary or schema."""
 
     name: Annotated[str, Describe("The command's dotted name, which you run it by.", examples=("asset.update",))]
     label: Annotated[str, Describe("The command's name, as HQ's pages show it.")]
-    summary: Annotated[
-        str, Describe("What the command does beyond what its label says, in a sentence; empty for none.")
-    ]
     effect: Effect
     resource: Annotated[
         str | None,
@@ -111,6 +108,9 @@ class CapabilitySummary(TypedDict):
 class CapabilityDescription(CapabilitySummary):
     """One registry entry as every adapter describes it."""
 
+    summary: Annotated[
+        str, Describe("What the command does beyond what its label says, in a sentence; empty for none.")
+    ]
     permitted: Permitted
     verb: Annotated[str, Describe("What its button says.")]
     variants: Annotated[
@@ -182,7 +182,6 @@ def _summarized(spec: CapabilitySpec) -> CapabilitySummary:
     return {
         "name": spec.name,
         "label": spec.title,
-        "summary": spec.summary,
         "effect": spec.effect,
         "resource": spec.subject_resource,
     }
@@ -199,6 +198,7 @@ def describe_capabilities(
     described: list[CapabilityDescription] = [
         {
             **_summarized(spec),
+            "summary": spec.summary,
             "verb": spec.words(),
             "variants": dict(spec.variants),
             "required_capabilities": [

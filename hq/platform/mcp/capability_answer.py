@@ -20,7 +20,7 @@ from hq.platform.application.json_schemas import merged_definitions
 from hq.platform.application.security import Principal
 
 # The shape describe_capabilities answers an agent in, apart from the API's: it moves when this shape does.
-AGENT_CAPABILITIES_SCHEMA_VERSION = 4
+AGENT_CAPABILITIES_SCHEMA_VERSION = 5
 AgentCapabilitiesVersion = Annotated[SchemaVersion, Pinned(AGENT_CAPABILITIES_SCHEMA_VERSION)]
 
 
