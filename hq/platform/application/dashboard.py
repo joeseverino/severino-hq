@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 from django.utils import timezone
 
 from hq.domains.contacts import inbox
+from hq.domains.content import dashboard as content_figures
+from hq.domains.expenses import dashboard as expense_figures
+from hq.domains.projects import dashboard as project_figures
 from hq.platform.application.url_query import with_query
 
-from . import sections
 from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
@@ -383,9 +385,9 @@ _SNAPSHOT_READS: tuple[str, ...] = tuple(
 @derivation("dashboard.snapshot", reads=_SNAPSHOT_READS, vary=_snapshot_variant)
 def _operating_snapshot(principal) -> _Snapshot:
     unread_contacts_count, contacts_status = inbox.unread()
-    projects = sections.projects_reading()
-    content = sections.content_reading()
-    expenses = sections.expenses_reading()
+    projects = project_figures.projects_reading()
+    content = content_figures.content_reading()
+    expenses = expense_figures.expenses_reading()
     priority = readable_queue(principal)
 
     return {
@@ -409,9 +411,9 @@ def _operating_snapshot(principal) -> _Snapshot:
         "priority": priority,
         # Items, not the numbers they carry: each item shows its own.
         "priority_count": len(priority),
-        "active_projects": sections.recent_active_projects(),
-        "draft_content": sections.drafts(),
-        "recent_published": sections.recently_published(),
+        "active_projects": project_figures.recent_active_projects(),
+        "draft_content": content_figures.drafts(),
+        "recent_published": content_figures.recently_published(),
         **_activity(principal),
     }
 

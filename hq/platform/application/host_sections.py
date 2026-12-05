@@ -178,7 +178,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.domains.projects.specs:capabilities"),
             resources=_provider("hq.domains.projects.specs:resources"),
-            dashboard=_provider("hq.platform.application.sections:projects"),
+            dashboard=_provider("hq.domains.projects.dashboard:projects"),
             outbound=_provider("hq.domains.projects.services:outbound_work"),
         ),
         apps=("hq.domains.projects",),
@@ -252,7 +252,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         ),
         integration=PluginIntegration(
             resources=_provider("hq.domains.content.specs:resources"),
-            dashboard=_provider("hq.platform.application.sections:content"),
+            dashboard=_provider("hq.domains.content.dashboard:content"),
             findings=_declared("hq.domains.content.findings:RULES"),
         ),
         apps=("hq.domains.content",),
@@ -330,7 +330,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         navigation=(NavigationItem("Expenses", "expenses:list", "expenses", 120, "Business"),),
         integration=PluginIntegration(
             resources=_provider("hq.domains.expenses.specs:resources"),
-            dashboard=_provider("hq.platform.application.sections:expenses"),
+            dashboard=_provider("hq.domains.expenses.dashboard:expenses"),
             findings=_declared("hq.domains.expenses.findings:RULES"),
         ),
         apps=("hq.domains.expenses",),
