@@ -384,7 +384,7 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
     serving = _serving_device_resolution(known, declared, served_at(request), machine=own.machine if own else "")
     observer = tailnet.observer(known)
     on_page = (device, reported_device, forwarder, serving.device, observer)
-    names = {each.name: found for each in on_page if each and (found := _machine_at(each.addresses, declared))}
+    names = {each.key: found for each in on_page if each and (found := _machine_at(each.addresses, declared))}
     return RequestFacts(
         request=request,
         address=address,

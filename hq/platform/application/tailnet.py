@@ -73,6 +73,14 @@ class Device:
     observed_at: datetime | None = None
 
     @property
+    def key(self) -> str:
+        """What tells it apart from every other device: Tailscale's id, else
+        its name where a reading carries no id. A join keys on this, never on
+        a name two devices may share."""
+
+        return self.node_id or self.name
+
+    @property
     def label(self) -> str:
         """The name worth showing a person for this device.
 

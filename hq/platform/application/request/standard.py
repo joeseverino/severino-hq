@@ -94,7 +94,7 @@ class RequestFacts:
     lock: dict[str, Any] = field(default_factory=dict)
     # What HQ was told about its machines.
     declared: tuple = ()
-    # The machine catalog's name for each device here, by its tailnet name.
+    # The machine catalog's name for each device here, by its key (``Device.key``).
     names: Mapping[str, str] = field(default_factory=dict)
     # The proxy's reading for HQ's name, and the host firewall's for its port
     # (``connections.security``); None where nothing asked for them.
@@ -117,7 +117,7 @@ class RequestFacts:
 
         if device is None:
             return ""
-        return self.names.get(device.name) or device.label
+        return self.names.get(device.key) or device.label
 
     @property
     def untrusted_forwarding(self) -> bool:
@@ -262,7 +262,7 @@ def _device(facts: RequestFacts) -> Reading:
         return Reading.unavailable(detail="The last tailnet read has no device at this address.")
     if device is None:
         return Reading.unmet(detail="No device on the tailnet has this address.")
-    named = device.dns_name or device.name
+    named = facts.named(device)
     if not device.authorized:
         return Reading.unmet(named, detail=f"{facts.named(device)} is on the tailnet but has not been approved.")
     expiry = (
@@ -382,9 +382,7 @@ def _forwarder(facts: RequestFacts) -> Reading:
     trusted = f"in {trusted_as_proxy_by(facts.peer)}, a network on HQ's list of trusted proxies"
     if device is None:
         return Reading.met(facts.peer, detail=ended(f"This address is {trusted}"))
-    return Reading.met(
-        device.dns_name or device.name, detail=ended(f"{facts.named(device)} holds this address, {trusted}")
-    )
+    return Reading.met(facts.named(device), detail=ended(f"{facts.named(device)} holds this address, {trusted}"))
 
 
 def _forwarding_spec():
