@@ -207,6 +207,7 @@ and those that hold across parts in [Design](Design.md).
 | `section` | `css` |  |  | The classes of where it stands. |
 | `section` | `edge` |  | `serious`, `attention`, `neutral`, `good` | Its frame's starting edge in a status tone, while it stands out from those beside it. |
 | `section` | `figure` | `False` |  | Drawn as a figure, its head the caption. |
+| `section` | `fits` | `False` |  | As wide as what it holds, up to its frame's, its words starting where its heading's do. |
 | `section` | `fold` | `False` |  | Drawn closed, its heading the toggle. |
 | `section` | `head` |  | `above`, `inside` | Where its head stands; left empty, the stylesheet decides. |
 | `section` | `id` |  |  | Its own `id`, for a link to it or a region refreshed in place. |
@@ -1082,12 +1083,8 @@ what it sends (a run's parameters) has no Status: how its work stands is its Run
 run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
 take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
 while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
-ends. The card is as wide as what it holds, up to its frame's width: a few short fields read beside
-their names and their facts beside their labels, never spread across a wide page, and a long title
-or a table of many values wraps inside the frame. Its facts keep one pair to a row, each as wide as
-its label and value, so they set the card's width as the table does. Its title, its change's
-names and its facts start on one line: the card is inset by the row toggle's gutter, where a
-change whose rows open holds its toggles.
+ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
+table of many values wraps inside the frame.
 
 ### partials/_ask.html
 
@@ -1805,6 +1802,11 @@ tone runs down the starting edge of whichever box frames it, and with no tone it
 `tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
 across them and its body's members in them, so sections one over another (the map's lanes) line
 their members up through one declaration of tracks, the grid's, and none declares its own.
+
+`fits=True` draws a section as wide as what it holds, up to its frame's (`section-fit`): a few
+short fields and facts read beside their names, the room past them left to the page. Its facts keep
+one pair to a row, and its title, a table's first column and its facts start on one line: the frame
+is inset by the row toggle's gutter, where a table whose rows open holds its toggles.
 
 A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
 it, and a template meets that only as it renders. A heading that names a moment gives it as
