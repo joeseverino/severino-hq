@@ -302,11 +302,11 @@ class Measurement:
 
     @property
     def tone(self) -> Tone:
-        """The tone of ``met`` of ``measured``: good only when nothing falls short."""
+        """The tone of ``met`` of ``measured``: good only when nothing falls
+        short, else the tone of its worst shortfall, so a count under its total
+        never reads as one at it."""
 
-        if self.unmet:
-            return Tone.SERIOUS
-        return Tone.NEUTRAL if self.short else Tone.GOOD
+        return Tone.worst(result.tone for result in self.short)
 
     @property
     def count_line(self) -> str:

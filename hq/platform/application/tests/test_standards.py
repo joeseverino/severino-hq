@@ -56,6 +56,22 @@ class MeasureTests(SimpleTestCase):
 
         self.assertEqual((enforced.tone, quiet.tone), ("attention", "neutral"))
 
+    def test_a_count_under_its_total_reads_in_its_worst_shortfalls_tone(self):
+        from dataclasses import replace
+
+        alerts = _check("Alerts on", "Alerts are off", Reading.unmet())
+        port = _check("Port kept", "A host port is open", Reading.unmet())
+        met = _check("Main protected", "Main is unprotected", Reading.met())
+
+        def tone(*standard, **intended):
+            return measure(None, standard, intended).tone
+
+        self.assertEqual(
+            (tone(alerts, met), tone(replace(alerts, serious=True), met), tone(port, met, **{"Port kept": "DNS."})),
+            ("attention", "serious", "neutral"),
+        )
+        self.assertEqual(tone(met), "good")
+
 
 class GapTests(SimpleTestCase):
     def test_a_page_notes_each_gap_no_row_of_the_queue_drawn_beside_it_raises(self):
