@@ -24,7 +24,7 @@ from .security import Principal
 from .tone import Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
-lazy from .asks import DONE, Standing
+lazy from .asks import Standing
 lazy from .automation_runs import cancel_action
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
@@ -93,9 +93,6 @@ class ChangePreview:
     # Whether the change is made, as an audit entry's is, so each row says
     # what it did; one held for approval says what it would do.
     made: bool = False
-    # How the work an approval queued to make it stands, which each row that
-    # moves says in its place; None where no work makes it.
-    work: Standing | None = None
     # The whole change where the rows show part of it (an update's files on
     # GitHub), the section's quiet link; "" for none.
     more_label: str = ""
@@ -455,15 +452,6 @@ def _cancel(operation: OperationRequest, principal: Principal) -> PageAction | N
     return cancel_action(run.id, run.procedure, run.state, run.effect, principal)
 
 
-def _making(standing: Standing | None) -> str:
-    """What heads an approved change: being made while its work runs, made
-    once it ends well or with no work to wait on, else the change alone."""
-
-    if standing is None or standing.state == DONE:
-        return "Changed"
-    return "Changing" if standing.live else "Changes"
-
-
 def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     """What the decision card shows ``principal``: ``tone`` marks one still
     waiting for a decision, ``who`` who asked for it, and ``offer`` the
@@ -471,8 +459,6 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
 
     shown, warnings = marked(preview(held), _warnings(held))
     standing = queued[1] if (queued := work(held)) is not None else None
-    if held.state == ApprovalRequest.State.APPROVED:
-        shown = replace(shown, label=_making(standing), made=standing is None, work=standing)
     asker, settler = who_did_each(asking(ApprovalRequest, (held,)), asking(ApprovalRequest, (held,), changed="state"))
     who = asker.get(str(held.pk), NOBODY)
     # Whoever settled an approval or a rejection decided it; any other end
@@ -582,8 +568,4 @@ def change_words(kind: str, preview: ChangePreview | None) -> str:
 def change_cell(kind: str, preview: ChangePreview | None = None) -> Cell:
     """A row's kind of change as its Status column's state, the missing mark for a row that stays."""
 
-    if kind not in CHANGE_KINDS:
-        return Cell()
-    if preview is not None and preview.work is not None:
-        return Cell.toned(preview.work.label, preview.work.tone)
-    return Cell.toned(change_words(kind, preview), CHANGE_KINDS[kind].tone)
+    return Cell.toned(change_words(kind, preview), CHANGE_KINDS[kind].tone) if kind in CHANGE_KINDS else Cell()

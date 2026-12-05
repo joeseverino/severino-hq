@@ -116,8 +116,8 @@ APPROVAL_CARD = _part(
     its reader may take (`entry.offer`), and a decision withheld from them says why, as what waiting
     elsewhere would end it says what (`entry.ends`). Once approved, the work its call queued
     (`entry.work`, `approval_review.work`) is its first line, the run's state in its tone and what it
-    does now or how it ended, and its button opens the run (`entry.run`); its page draws the card
-    again as that work moves, until it ends.
+    does now or how it ended. Its buttons open the run and cancel it while nothing has taken it (`entry.run`); its page
+    draws the card again as that work moves, until it ends.
     """,
     example=tags.APPROVAL_CARD,
     states=tags.APPROVAL_CARD_STATES,

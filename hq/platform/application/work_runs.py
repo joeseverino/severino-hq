@@ -24,7 +24,7 @@ from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
-from .asks import DONE, FAILED, LIVE, QUEUED, Standing, read_standing
+from .asks import DONE, FAILED, LIVE, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
 from .conditions import PROBLEMS, holding
 from .display_words import Code
@@ -156,10 +156,6 @@ def run_word(label: str) -> JobState | Problem:
 
 PROBLEM_FOUND = Problem.PROBLEM_FOUND
 NOT_STARTED = Problem.NOT_STARTED
-# What a run or scan waiting its turn says it waits on, where it is followed,
-# and what any other operation, which the controller takes, says.
-WORKER_DUE = "HQ's playbook worker has not taken it yet."
-CONTROLLER_DUE = "The controller has not taken it yet."
 # A kind of work whose latest run ended so is one to look at.
 ENDED_BADLY = (JobState.FAILED, JobState.LOST)
 
@@ -761,17 +757,15 @@ def read_run(read: ForcedRead) -> WorkRun:
 
 def standing_of(run: WorkRun) -> Standing:
     """How a job or a run stands, for a control that follows it and every
-    card that names it: waiting its turn, the worker it waits on; under way,
-    the task its worker runs now and how far it has got. A run that will not
+    card that names it: waiting its turn, its word alone, or why it is held;
+    under way, the task its worker runs now and how far it has got. A run that will not
     start while no worker takes it has ended, so no page follows it."""
 
     state = FAILED if run.word == NOT_STARTED else JobState(run.state).stands
     now = get_text_list(
         [dotted(str(event.get("task") or ""), event["message"]) for event in run.evidence.under_way], "and"
     )
-    controllers = run.kind in OperationRequest.Action.values and run.kind not in AUTOMATION_WORK
-    waits = (CONTROLLER_DUE if controllers else WORKER_DUE) if state == QUEUED and run.source == RUN else ""
-    note = run.note or now or waits
+    note = run.note or now
     word = Phrase(run.word.label, run.tone)
     return Standing(state, note, since=run.created_at, percent=run.percent, word=word, url=run.url)
 

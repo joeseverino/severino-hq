@@ -219,7 +219,7 @@ FACTS_STATES = {
             "phrased": Answer.of("3 of 3 running", Phrase("1 vulnerable", Tone.ATTENTION), "All up to date"),
             "waiting": Answer(
                 Phrase("Waiting", Tone.ATTENTION),
-                ("Example playbook worker has not taken it yet.", "asked an example minute ago"),
+                ("asked an example minute ago",),
             ),
             "unchecked": Answer(
                 Phrase("Can't check", Tone.ATTENTION), ("example-builds/example-app publishes no package list",)

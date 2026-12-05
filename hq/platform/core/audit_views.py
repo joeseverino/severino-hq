@@ -5,8 +5,8 @@ from functools import cached_property
 from typing import Any, override
 
 from django.core.exceptions import ValidationError
-from django.urls import reverse_lazy
 from django.shortcuts import redirect
+from django.urls import reverse_lazy
 from django.views.generic import DetailView, TemplateView
 
 from hq.platform.application import approval_review, approvals, history
