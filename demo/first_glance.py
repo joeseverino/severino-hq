@@ -102,7 +102,7 @@ def _approve_laptop(person) -> None:
     """The owner's laptop approved for the assistant that calls from it."""
 
     device = AgentDevice.objects.get(identity__client_id=ASSISTANT, name=LAPTOP_NAME)
-    with doors.page("agent_device"):
+    with doors.page("agent_device_approval"):
         answer = run_capability(
             APPROVE_AGENT_DEVICE,
             {"approved": True},
