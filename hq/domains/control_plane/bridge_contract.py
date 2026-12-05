@@ -17,7 +17,7 @@ lazy from hq.platform.application.run_outcome import StatedBytes
 
 lazy from .bridge_actions import DECLARED, LINES, BridgeBody, Problem
 lazy from .bridge_registry import REFERENCE, connections_document, paths, schemas
-lazy from .connection_shapes import renderer_registry
+lazy from .connection_kinds import renderer_registry
 lazy from .observations.contract import member_names, schema_nodes
 
 INFO = {

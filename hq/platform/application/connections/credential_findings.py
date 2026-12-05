@@ -19,7 +19,7 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
-from ..derivations import reached
+from ..answer_clock import reached
 from ..entity_links import web_url
 from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours

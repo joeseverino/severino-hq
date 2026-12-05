@@ -22,8 +22,8 @@ from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 from hq.platform.application.json_schemas import MESSAGE
 
+from .answer_clock import reached
 from .asks import AskedAnswer, asked_read
-from .derivations import reached
 from .freshness import RETRY_AFTER, freshness
 from .github_public import repository_key
 from .projection import iso, read_once

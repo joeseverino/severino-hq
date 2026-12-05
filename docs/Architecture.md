@@ -472,7 +472,7 @@ creates the cache table. Reading the revisions also reads which triggers exist,
 in one statement. A table without its triggers has no revision, and its
 derivations run on every call.
 
-**The clock.** A threshold is asked of `reached` (and through it
+**The clock.** A threshold is asked of `answer_clock.reached` (and through it
 `expiry.days_until`, `moments.today`), which records the moment the answer
 stops being true. The value is stored with Django's cache `timeout=` ending at
 the earliest such moment, so a certificate crosses its warning threshold on

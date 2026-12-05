@@ -25,9 +25,7 @@ lazy from hq.platform.application.automation_runs import (
     timeout_words,
 )
 lazy from hq.platform.application.command_routes import command_url
-lazy from hq.platform.application.entity_links import page_url
 lazy from hq.platform.application.playbook_reach import reachable
-lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
 
 from ..observations import automation as readings
@@ -117,8 +115,7 @@ def _home(resource: Any) -> str:
     it is drawn; its record's own page once it is dropped."""
 
     operation = _named(resource)
-    page = command_url(capability_name(operation)) if operation else ""
-    return page or page_url(Kind.RESOURCE, resource.key)
+    return command_url(capability_name(operation)) if operation else ""
 
 
 OPERATION = ProviderSpec(

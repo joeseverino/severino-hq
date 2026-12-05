@@ -18,6 +18,7 @@ from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFU
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
     UPLOADED_CERTIFICATE_KIND,
+    certificate_expiry,
 )
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
@@ -27,7 +28,6 @@ from hq.platform.application.routes import reverse
 from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
 from .card_items import Badge, ListRow, RowTitle
 from .entity_links import entity_link
-from .expiry import certificate_expiry
 from .facts import Subject, inventory_about, readings as stored_readings, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .known_hosts import operator, registrable

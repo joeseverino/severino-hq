@@ -22,7 +22,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, operator_label
 
 from .absence import Absent, NotRead
-from .derivations import reached
+from .answer_clock import reached
 from .labels import dotted
 from .moments import Reworded, Span, when
 from .pieces import Partial

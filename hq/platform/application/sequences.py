@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
 lazy from hq.domains.control_plane.models import OperationFlow, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
+from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
 from .conditions import DEGRADED, holding
-from .derivations import reached
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .findings.steps import Do, Remedy

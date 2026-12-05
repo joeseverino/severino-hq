@@ -31,13 +31,13 @@ from .adoption import (
     observes_only,
     require_writable,
 )
+from .answer_clock import reached
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
 from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
-from .derivations import reached
 from .expiry import days_until
 from .infrastructure import (
     ManagedResourceCommand,

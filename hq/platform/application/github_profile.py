@@ -17,10 +17,10 @@ from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND, P
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.models import LinkedAccount
 
+from .answer_clock import reached
 from .asks import AskedAnswer, Standing, asked_read, kind_read_standing
 from .command_fields import Describe
 from .contracts import Effect
-from .derivations import reached
 from .freshness import RETRY_AFTER, freshness
 from .integration_specs import CapabilitySpec
 from .linked_accounts import GITHUB

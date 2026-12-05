@@ -19,7 +19,11 @@ from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationHost, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
+from hq.domains.control_plane.provider_adapters.tls import (
+    CERTIFICATE_KIND,
+    UPLOADED_CERTIFICATE_KIND,
+    certificate_expiry,
+)
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
     PROVIDERS,
@@ -61,7 +65,6 @@ lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .dependency_updates import plan as dependency_updates
-lazy from .expiry import certificate_expiry
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles

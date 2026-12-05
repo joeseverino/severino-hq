@@ -9,8 +9,8 @@ lazy from datetime import timedelta
 
 from hq.platform.application.routes import reverse
 
+from .answer_clock import reached
 from .card_items import Counted
-from .derivations import reached
 lazy from .github_profile import accounts, profile, profiles
 lazy from .moments import moment
 

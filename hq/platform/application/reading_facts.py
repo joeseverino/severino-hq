@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
 
-from hq.domains.control_plane.observations.contract import ObservationRecord, stored_record
+from hq.domains.control_plane.observations import ObservationRecord, stored_record
 
 from .findings.model import Finding, FindingEstate, LookInto
 from .findings.steps import Advice, Remedy, read_again

@@ -18,10 +18,9 @@ from typing import Any
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projections
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.connection_shapes import projections
 lazy from hq.domains.control_plane.credential_spec import Granted, Minter
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 

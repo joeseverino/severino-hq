@@ -19,7 +19,7 @@ from pydantic import Field, IPvAnyAddress, StringConstraints
 from hq.domains.control_plane.dns_lookup import LookupUnavailable, registry, resolve
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, HOSTNAME_PATTERN, normalized_hostname
 from hq.platform.core import outbound_allowed
-lazy from hq.domains.control_plane.observations.contract import stored_record
+lazy from hq.domains.control_plane.observations import stored_record
 lazy from hq.domains.control_plane.observations.public_registry import (
     ADDRESS_KIND,
     REVERSE_DNS_KIND,

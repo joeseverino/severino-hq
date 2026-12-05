@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self, cast
 lazy from django.utils import dateformat, timezone
 
 from .figured import UNITS, Figure
-lazy from .derivations import holding_nothing, reached
+lazy from .answer_clock import holding_nothing, reached
 lazy from .expiry import days_until
 
 if TYPE_CHECKING:

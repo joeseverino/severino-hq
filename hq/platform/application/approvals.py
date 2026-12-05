@@ -25,10 +25,11 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
 lazy from hq.platform.core.models import AuditLog
 
+from .answer_clock import reached
 from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
 from .command_fields import Describe
 from .contracts import Effect
-from .derivations import as_of, reached
+from .derivations import as_of
 from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, serialize_approval
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .references import Kind, Reference

@@ -25,13 +25,10 @@ from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import capfirst, dotted, field_label, plural
-from hq.platform.application.moments import expiry_words, when_day
+from hq.platform.application.moments import expiry_words, moment, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Phrase, words_and_tone
-lazy from hq.platform.application.entity_links import page_url
-lazy from hq.platform.application.moments import moment
-lazy from hq.platform.application.references import Kind
 
 from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
@@ -676,7 +673,8 @@ class ProviderSpec:
     # write. They are shown as observed, and neither a sweep nor a person
     # adopts one.
     adoption_gap: Sentence = worded("")
-    # The page a resource of this kind lives on, when it has one of its own.
+    # The page a resource of this kind lives on, when it has one of its own;
+    # "" leaves it on its record's page.
     home: Callable[[Any], str] | None = None
     # Whether the source HQ derives this kind's records from names this one
     # now: HQ writes such a record from its source, so no person edits or
@@ -994,15 +992,15 @@ def expiry_phrase(stamp: str | datetime) -> str:
 
 
 def named_page(route: str, resource: Any, field: str) -> str:
-    """The page named by one of a resource's own fields, or its generic detail page."""
+    """The page named by one of a resource's own fields, or "" when it names none."""
 
     value = (resource.spec or {}).get(field)
     if value:
         try:
             return reverse(route, args=[value])
-        except NoReverseMatch:  # noqa: S110 - a value no route takes falls back to the detail page
+        except NoReverseMatch:  # noqa: S110 - a value no route takes falls back to the record's page
             pass
-    return page_url(Kind.RESOURCE, resource.key)
+    return ""
 
 
 def key_from(text: Any) -> str:

@@ -2,13 +2,14 @@
 
 import re
 from collections.abc import Callable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import Field, field_validator, model_validator
 
 from hq.platform.application.command_fields import NonEmpty, Reason, RequiredText, checked
 from hq.platform.application.expiry import DEFAULT_RENEWAL_WINDOW_DAYS
+from hq.platform.application.moments import moment
 
 from ..connection_shapes import ACME, ConnectionRef
 from ..names import certificate_covers, normalized_hostname
@@ -26,6 +27,12 @@ from ..provider_spec import (
 
 CERTIFICATE_KIND = "tls.certificate"
 UPLOADED_CERTIFICATE_KIND = "tls.uploaded_certificate"
+
+
+def certificate_expiry(status: Mapping[str, Any] | None) -> datetime | None:
+    """The reported ``not_after``, parsed, or None when absent or unreadable."""
+
+    return moment(str((status or {}).get("not_after") or ""))
 
 
 class TLSConsumerBase(ProviderModel):

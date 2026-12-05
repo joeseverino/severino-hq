@@ -31,9 +31,10 @@ from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
 from .tone import Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
+lazy from .answer_clock import reached
 lazy from .approval_review import ENDS_ON, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
-lazy from .derivations import as_of, reached
+lazy from .derivations import as_of
 lazy from .domains import all_domains
 lazy from .history import asked_by
 lazy from .sequences import ways_of_operation

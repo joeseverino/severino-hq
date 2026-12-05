@@ -1,0 +1,61 @@
+"""The derivation in progress, and the moment its answer stops standing.
+
+Apart from ``derivations``, so a module that reads the clock (``moments``,
+``expiry``) holds the answer in progress without importing the store that
+keeps answers, and everything that store reaches.
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from django.utils import timezone
+
+
+@dataclass
+class Frame:
+    """One derivation in progress: what it may read, and the moment its
+    answer stops standing."""
+
+    tables: frozenset[str]
+    until: datetime | None = None
+    undeclared: set[str] = field(default_factory=set)
+    # Whether what it reads is learned as it reads, not declared ahead.
+    learns: bool = False
+
+    def hold_until(self, moment: datetime) -> None:
+        if self.until is None or moment < self.until:
+            self.until = moment
+
+
+FRAME: ContextVar[Frame | None] = ContextVar("hq_derivation_frame", default=None)
+
+
+def reached(moment: datetime) -> bool:
+    """Whether ``moment`` has come. False now turns true at ``moment``, so the
+    derivation in progress, and each that asks it, is stored until then."""
+
+    if timezone.now() >= moment:
+        return True
+    if (frame := FRAME.get()) is not None:
+        frame.hold_until(moment)
+    return False
+
+
+@contextmanager
+def holding_nothing() -> Iterator[None]:
+    """Read the clock in the block for words that are worded again when read
+    back (``moments.Reworded``), so the derivation in progress is not held by them."""
+
+    with FRAME.set(None):
+        yield
+
+
+def unstored() -> None:
+    """Say the answer in progress, and each that asks it, stands for no time,
+    so none of them is stored."""
+
+    if (frame := FRAME.get()) is not None:
+        frame.hold_until(timezone.now())

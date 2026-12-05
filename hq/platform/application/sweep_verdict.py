@@ -17,12 +17,12 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.bridge_names import ResourceKind
-from hq.domains.control_plane.observations.contract import read_together
+from hq.domains.control_plane.observations import read_together
 from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 
 from . import cadence, readings
-from .derivations import reached
+from .answer_clock import reached
 from .moments import Span
 from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
 from .ui import counted, ended

@@ -20,8 +20,8 @@ from hq.domains.control_plane.models import InboundEvent
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 lazy from hq.domains.control_plane.provider_adapters import INBOUND, OBSERVATIONS
 
+from .answer_clock import reached
 from .asks import DONE, FAILED, QUEUED, Standing
-from .derivations import reached
 from .entity_links import kind_label
 from .inbound_reads import event_title, item_of
 from .moments import moment

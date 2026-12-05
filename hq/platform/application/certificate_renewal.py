@@ -13,13 +13,14 @@ from functools import cached_property
 from django.db.models import OuterRef, Subquery
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, certificate_expiry
 
+from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import SERIOUS_DAYS
-from .derivations import as_of, reached
+from .derivations import as_of
 from .entity_links import record_name
-from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
+from .expiry import days_until, renewal_opens_at, renewal_window
 from .findings.steps import Do, Yours
 from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment, when_day

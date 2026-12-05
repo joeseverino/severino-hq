@@ -17,9 +17,10 @@ from django.utils.text import Truncator
 from hq.platform.application.routes import reverse
 lazy from hq.platform.core.models import ServerError, exception_class
 
+from .answer_clock import unstored
 from .card_items import Counted
 from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, provided_under
-from .derivations import forget, unstored
+from .derivations import forget
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
 from .quoted import Quoted

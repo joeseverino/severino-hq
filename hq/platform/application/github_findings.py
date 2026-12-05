@@ -15,7 +15,7 @@ from typing import Any
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     INSTALLATION_KIND,
