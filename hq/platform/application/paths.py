@@ -561,7 +561,8 @@ def _placeholder(name: str, host: str, *, fronted: bool, edge: str = "") -> Hop:
             detail="A documentation address: the edge answers, nothing behind it does.",
             unread=gap,
         )
-    return Hop("origin", "Parked", host, detail="A documentation address. Nothing answers there.")
+    # That nothing answers there is the service's fault (``services._points_nowhere``), said once.
+    return Hop("origin", "Parked", host)
 
 
 def _alias(name: str, target: str, *, depth: int) -> list[Hop]:
