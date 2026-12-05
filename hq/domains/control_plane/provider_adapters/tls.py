@@ -21,6 +21,7 @@ from ..provider_spec import (
     ProviderModel,
     ProviderResolutionContext,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     applies,
     expiry_phrase,
@@ -375,20 +376,20 @@ def _certificate_hostnames(spec: dict[str, Any]) -> tuple[str, ...]:
     return tuple(spec.get("domains", ()))
 
 
-def _certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     # Compact on purpose. This readout is what a *service* page shows beside a
     # hostname, and there the question is whether this name is covered by
     # something healthy: who issued it and when it runs out. Where it is
     # installed is the certificate's own page's to list; here it made every
     # card beside it as tall as that list.
     return (
-        ("Issuer", "", status.get("issuer", "")),
-        ("Expiry", "", expiry_phrase(status.get("not_after", ""))),
+        ReadoutRow("Issuer", "", status.get("issuer", "")),
+        ReadoutRow("Expiry", "", expiry_phrase(status.get("not_after", ""))),
     )
 
 
-def _uploaded_certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    return (("Expiry", "", expiry_phrase(status.get("not_after", ""))),)
+def _uploaded_certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+    return (ReadoutRow("Expiry", "", expiry_phrase(status.get("not_after", ""))),)
 
 
 def _certificate_seed(context: NameContext) -> dict[str, Any]:

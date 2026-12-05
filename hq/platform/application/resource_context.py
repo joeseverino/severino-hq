@@ -16,6 +16,7 @@ from django.utils.text import Truncator
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.domains.control_plane.provider_spec import ReadoutRow
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
 
 from .asks import APPLIES_SHORTLY
@@ -105,7 +106,7 @@ def record_summary(resource, shown_name: str) -> str:
 
     if not (rows := readout_rows(resource)):
         return ""
-    label, desired, observed = rows[0]
+    label, desired, observed, _ = rows[0]
     # Said with its label, as the record's search line says it: a bare "1" is a count of nothing.
     said = value_summary(desired or observed, shown_name)
     return f"{label}: {said}" if said else ""
@@ -291,7 +292,7 @@ class ResourceContext:
     capabilities: ResourceCapabilities
     provider_machine: dict[str, Any] | None
     service_links: tuple[tuple[str, str], ...]
-    readout_rows: tuple[tuple[str, str, str], ...]
+    readout_rows: tuple[ReadoutRow, ...]
     awaiting_approval: tuple[Any, ...]
     resolved_spec: dict[str, Any] | None
     checked: dict[str, list[str]]
@@ -318,8 +319,8 @@ class ResourceContext:
             "provider_machine": {"name": provider["name"], "url": provider["url"]} if provider else None,
             "services": [{"hostname": hostname, "url": url} for hostname, url in self.service_links],
             "readout": [
-                {"label": label, "desired": desired, "observed": observed}
-                for label, desired, observed in self.readout_rows
+                {"label": row.label, "desired": row.desired, "observed": row.observed}
+                for row in self.readout_rows
             ],
             "awaiting_approval": len(self.awaiting_approval),
             "certificate": (

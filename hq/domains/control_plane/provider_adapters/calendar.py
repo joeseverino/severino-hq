@@ -17,7 +17,7 @@ from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.platform.application.routes import reverse
 
 from ..observations import calendar as readings
-from ..provider_spec import ProviderModel, ProviderSpec, SharedValue, locked
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, locked
 
 SUBSCRIPTION_KIND = "calendar.subscription"
 # Where the feed's address is sealed on its record; the controller's
@@ -51,7 +51,7 @@ SUBSCRIPTION = ProviderSpec(
     hostnames=None,
     name=lambda spec: str(spec.get("name", "")),
     key_hint=lambda spec: f"feed-{spec.get('name', '')}",
-    readout=lambda spec, _status: (("Name", str(spec.get("name", "")), ""),),
+    readout=lambda spec, _status: (ReadoutRow("Name", str(spec.get("name", "")), "", ("name",)),),
     created_from="calendar",
     unobserved_reason="Its events are read from the feed, on its calendar's page.",
     # The calendar's commands write it with its sealed address, so no generic

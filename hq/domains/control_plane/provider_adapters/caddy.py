@@ -11,7 +11,7 @@ from hq.platform.application.describe import Describe
 from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import normalized_hostname
-from ..provider_spec import ProviderModel, ProviderSpec, SharedValue, applies
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 from .contracts import ServedCertificate
 
 CADDY_ROUTE_KIND = "caddy.route"
@@ -166,15 +166,17 @@ DEFINITION = ProviderSpec(
     },
     key_hint=lambda spec: f"{normalized_hostname(str(spec.get('domain', '') or ''))}-caddy",
     readout=lambda spec, _status: (
-        (
+        ReadoutRow(
             "Served by",
             "",
             f"caddy on {spec.get('connection_ref', '') or 'the edge'}",
+            ("connection_ref",),
         ),
-        (
+        ReadoutRow(
             "Hands off to",
             "",
             _hands_off_to(str(spec.get("upstream", "") or "").strip()),
+            ("upstream", "to_requested_host"),
         ),
     ),
     sample_record={

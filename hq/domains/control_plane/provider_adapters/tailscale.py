@@ -25,6 +25,7 @@ from ..provider_spec import (
     InboundSpec,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     SignatureScheme,
     applies,
@@ -110,7 +111,7 @@ def _tailnet_device_key_hint(spec: dict[str, Any]) -> str:
     return f"{name}-{TAILNET_FACET}" if name else ""
 
 
-def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What HQ asked for about this device, beside what the tailnet reports."""
 
     wanted = "Never expires" if spec.get("key_expiry_disabled") else "Expires"
@@ -120,9 +121,9 @@ def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tup
             "Never expires" if status.get("key_expiry_disabled") else expiry_phrase(str(status.get("key_expires", "")))
         )
     return (
-        ("Device", "", str(spec.get("name", ""))),
-        ("Connection", "", str(spec.get("connection_ref", ""))),
-        ("Node key", wanted, observed),
+        ReadoutRow("Device", "", str(spec.get("name", "")), ("name",)),
+        ReadoutRow("Connection", "", str(spec.get("connection_ref", "")), ("connection_ref",)),
+        ReadoutRow("Node key", wanted, observed, ("key_expiry_disabled",)),
     )
 
 
@@ -196,9 +197,7 @@ DEVICE = ProviderSpec(
 )
 
 
-def _policy_readout(
-    spec: Mapping[str, Any] | None, status: Mapping[str, Any] | None
-) -> tuple[tuple[str, str, str], ...]:
+def _policy_readout(spec: Mapping[str, Any] | None, status: Mapping[str, Any] | None) -> tuple[ReadoutRow, ...]:
     """How many grants, groups and tests the policy holds, counted from the
     document itself: what was last read when there is one, else what is asked.
 
@@ -213,12 +212,12 @@ def _policy_readout(
     except ValueError:
         parsed = None
     if not isinstance(parsed, dict):
-        return (("Grants", "", ""), ("Groups", "", ""), ("Tests", "", ""))
+        return (ReadoutRow("Grants", "", ""), ReadoutRow("Groups", "", ""), ReadoutRow("Tests", "", ""))
     grants = [*(parsed.get("grants") or ()), *(parsed.get("acls") or ())]
     return (
-        ("Grants", "", str(len(grants))),
-        ("Groups", "", str(len(parsed.get("groups") or {}))),
-        ("Tests", "", str(len(parsed.get("tests") or ()))),
+        ReadoutRow("Grants", "", str(len(grants))),
+        ReadoutRow("Groups", "", str(len(parsed.get("groups") or {}))),
+        ReadoutRow("Tests", "", str(len(parsed.get("tests") or ()))),
     )
 
 

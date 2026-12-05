@@ -29,7 +29,7 @@ lazy from hq.platform.application.playbook_reach import reachable
 lazy from hq.platform.application.routes import reverse
 
 from ..observations import automation as readings
-from ..provider_spec import ProviderModel, ProviderSpec, locked
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, locked
 
 OPERATION_KIND = "automation.operation"
 SOURCE_KIND = "automation.source"
@@ -81,24 +81,29 @@ class OperationSpec(ProviderModel):
     ] = Field(title="Retry")
 
 
-def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was adopted. A run's own operation says what it found."""
 
     return (
-        ("Reviewed commit", "", str(spec.get("revision", ""))),
-        ("Playbook file", "", str(spec.get("playbook", ""))),
-        ("Effect", "", Effect(spec["effect"]).label if spec.get("effect") in Effect else str(spec.get("effect", ""))),
-        ("Access", "", access_words(str(spec.get("privilege", "")))),
-        ("Record types", "", ", ".join(spec.get("target_kinds", ()))),
-        (
+        ReadoutRow("Reviewed commit", "", str(spec.get("revision", "")), ("revision",)),
+        ReadoutRow("Playbook file", "", str(spec.get("playbook", "")), ("playbook",)),
+        ReadoutRow(
+            "Effect",
+            "",
+            Effect(spec["effect"]).label if spec.get("effect") in Effect else str(spec.get("effect", "")),
+            ("effect",),
+        ),
+        ReadoutRow("Access", "", access_words(str(spec.get("privilege", ""))), ("privilege",)),
+        ReadoutRow("Record types", "", ", ".join(spec.get("target_kinds", ())), ("target_kinds",)),
+        ReadoutRow(
             "Machines",
             "",
             ", ".join(reachable(adopted))
             if (adopted := operation_registry().get(str(spec.get("operation", ""))))
             else "",
         ),
-        ("Timeout", "", timeout_words(spec.get("timeout_seconds"))),
-        ("Retry", "", RETRY_WORDS.get(str(spec.get("retry", "")), str(spec.get("retry", "")))),
+        ReadoutRow("Timeout", "", timeout_words(spec.get("timeout_seconds")), ("timeout_seconds",)),
+        ReadoutRow("Retry", "", RETRY_WORDS.get(str(spec.get("retry", "")), str(spec.get("retry", ""))), ("retry",)),
     )
 
 

@@ -25,6 +25,7 @@ from .provider_spec import (
     ControllerProviderCapability,
     ProviderResolutionContext,
     ProviderSpec,
+    ReadoutRow,
     adapter,
 )
 
@@ -122,7 +123,7 @@ def shown_spec(kind: str, spec: dict[str, Any]) -> dict[str, Any]:
     return {} if spec_withheld(kind) else spec
 
 
-def readout_rows(resource: Any) -> tuple[tuple[str, str, str], ...]:
+def readout_rows(resource: Any) -> tuple[ReadoutRow, ...]:
     """``(label, desired, observed)`` as the resource's provider describes it."""
 
     provider = PROVIDERS.get(resource.kind)

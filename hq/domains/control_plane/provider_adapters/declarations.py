@@ -25,6 +25,7 @@ from ..provider_spec import (
     ConnectionKind,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     expiry_phrase,
     key_from,
     locked,
@@ -315,14 +316,14 @@ def _network_key_hint(spec: dict[str, Any]) -> str:
     return key_from(spec.get("name", ""))
 
 
-def _network_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _network_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared. Nothing sweeps a range, so nothing is observed."""
 
     del status
     return (
-        ("Range", "", str(spec.get("cidr", ""))),
-        ("Gateway", "", str(spec.get("gateway", "")) or NoneHeld("gateway").words),
-        ("Purpose", "", str(spec.get("purpose", ""))),
+        ReadoutRow("Range", "", str(spec.get("cidr", "")), ("cidr",)),
+        ReadoutRow("Gateway", "", str(spec.get("gateway", "")) or NoneHeld("gateway").words, ("gateway",)),
+        ReadoutRow("Purpose", "", str(spec.get("purpose", "")), ("purpose",)),
     )
 
 
@@ -330,7 +331,7 @@ def _authority_key_hint(spec: dict[str, Any]) -> str:
     return key_from(spec.get("name", ""))
 
 
-def _authority_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _authority_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared, and how long it has left.
 
     The expiry is the reason this record exists, so it is phrased as the time
@@ -341,10 +342,10 @@ def _authority_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tu
     del status
     expires = str(spec.get("expires_on", ""))
     return (
-        ("Issues", "", str(spec.get("covers", ""))),
-        ("Expiry", "", expiry_phrase(expires) if expires else "Does not expire"),
-        ("Key location", "", str(spec.get("key_location", ""))),
-        ("Issued with", "", str(spec.get("issued_with", ""))),
+        ReadoutRow("Issues", "", str(spec.get("covers", "")), ("covers",)),
+        ReadoutRow("Expiry", "", expiry_phrase(expires) if expires else "Does not expire", ("expires_on",)),
+        ReadoutRow("Key location", "", str(spec.get("key_location", "")), ("key_location",)),
+        ReadoutRow("Issued with", "", str(spec.get("issued_with", "")), ("issued_with",)),
     )
 
 
@@ -352,12 +353,12 @@ def _machine_key_hint(spec: dict[str, Any]) -> str:
     return str(spec.get("name", ""))
 
 
-def _machine_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _machine_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared. Whether it answers is the machine page's to say."""
 
     return (
-        ("Purpose", "", str(spec.get("role", ""))),
-        ("Addresses", "", ", ".join(spec.get("addresses", ()))),
+        ReadoutRow("Purpose", "", str(spec.get("role", "")), ("role",)),
+        ReadoutRow("Addresses", "", ", ".join(spec.get("addresses", ())), ("addresses",)),
     )
 
 
@@ -376,7 +377,7 @@ def _delivery_target_key_hint(spec: dict[str, Any]) -> str:
     return str(spec.get("connection_ref", ""))
 
 
-def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared about this target. Nothing here is observed.
 
     A target is a statement about how a place takes a certificate, so there is
@@ -385,34 +386,37 @@ def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> t
     """
 
     settings = {
-        "caddy": ("Certificate directory", spec.get("certificate_directory", "")),
+        "caddy": ("Certificate directory", spec.get("certificate_directory", ""), ("certificate_directory",)),
         "npm": (
             "Checks all covered hosts",
             "Yes" if spec.get("discover_covered_hosts") else "No",
+            ("discover_covered_hosts",),
         ),
-        "cpanel": ("Installs", ", ".join(spec.get("install_domains", ()))),
+        "cpanel": ("Installs", ", ".join(spec.get("install_domains", ())), ("install_domains",)),
         "onepassword": (
             "Recorded in",
             " in ".join(part for part in (spec.get("item", ""), spec.get("vault", "")) if part),
+            ("item", "vault"),
         ),
     }.get(str(spec.get("kind", "")))
     # Named first because the list beside this shows only the first row, and
     # the name a certificate goes by at the target is the thing an operator
     # recognizes: the key already says which connection it is.
     rows = [
-        ("Name at target", "", str(spec.get("name", ""))),
-        ("Type", "", str(spec.get("kind", ""))),
-        ("Connection", "", str(spec.get("connection_ref", ""))),
-        (
+        ReadoutRow("Name at target", "", str(spec.get("name", "")), ("name",)),
+        ReadoutRow("Type", "", str(spec.get("kind", "")), ("kind",)),
+        ReadoutRow("Connection", "", str(spec.get("connection_ref", "")), ("connection_ref",)),
+        ReadoutRow(
             "Name used by",
             "",
             str(spec.get("certificate_resource", "")) or NoneHeld("certificate").words,
+            ("certificate_resource",),
         ),
     ]
     if settings and settings[1]:
-        rows.append((settings[0], "", settings[1]))
+        rows.append(ReadoutRow(settings[0], "", settings[1], settings[2]))
     if spec.get("verify_domains"):
-        rows.append(("Verified at", "", ", ".join(spec["verify_domains"])))
+        rows.append(ReadoutRow("Verified at", "", ", ".join(spec["verify_domains"]), ("verify_domains",)))
     return tuple(rows)
 
 

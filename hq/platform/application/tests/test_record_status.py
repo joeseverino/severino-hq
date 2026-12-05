@@ -101,6 +101,15 @@ class RecordPageTests(TestCase):
         self.assertTrue(select(response, "data-record-status", "working"))
         self.assertContains(response, "Matches HQ&#x27;s config.")
 
+    def test_a_setting_its_readout_states_in_other_words_is_said_once(self):
+        spec = {"zone": "example.com", "name": "www.example.com", "record_type": "A", "content": "203.0.113.10"}
+        declare("www-dns", "cloudflare.dns_record", spec)
+
+        response = self.client.get(reverse("control_plane:detail", args=["www-dns"]))
+
+        # The readout says "A 203.0.113.10"; no setting says the address again.
+        self.assertEqual(len([value for value in texts(response, "dd") if "203.0.113.10" in value]), 1)
+
     def test_the_list_names_it_and_gives_one_state(self):
         response = self.client.get(reverse("control_plane:list"))
         page = all_elements(response)

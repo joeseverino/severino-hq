@@ -389,7 +389,7 @@ class Unmanaged:
             rows = provider.readout(self.spec, {})
         except KeyError, TypeError, ValueError:
             return ()
-        return tuple((label, str(desired)) for label, desired, _ in rows if desired)
+        return tuple((row.label, str(row.desired)) for row in rows if row.desired)
 
 
 def unmanaged() -> tuple[Unmanaged, ...]:

@@ -28,6 +28,7 @@ from ..provider_spec import (
     InboundSpec,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     SignatureScheme,
     applies,
@@ -67,10 +68,10 @@ def _plugin_state(item: Mapping[str, Any]) -> str:
     return " ".join(ended(said) for said in (f"Runs {running}, latest approved is {approved}", stage) if said)
 
 
-def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    rows = [("Goal", GOAL, "")]
+def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+    rows = [ReadoutRow("Goal", GOAL, "")]
     rows.extend(
-        (str(item.get("plugin", "")), "", _plugin_state(item))
+        ReadoutRow(str(item.get("plugin", "")), "", _plugin_state(item))
         for item in status.get("extensions") or ()
         if isinstance(item, Mapping)
     )

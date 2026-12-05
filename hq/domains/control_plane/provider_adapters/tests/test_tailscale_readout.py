@@ -8,7 +8,7 @@ from ..tailscale import _policy_readout
 
 
 def counts(spec, status):
-    return {label: value for label, _hint, value in _policy_readout(spec, status)}
+    return {label: value for label, _hint, value, _ in _policy_readout(spec, status)}
 
 
 class PolicyReadoutTests(SimpleTestCase):

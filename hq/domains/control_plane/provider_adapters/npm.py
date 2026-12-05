@@ -21,6 +21,7 @@ from ..provider_spec import (
     ProviderModel,
     ProviderResolutionContext,
     ProviderSpec,
+    ReadoutRow,
     applies,
 )
 from .contracts import IngressPolicy, ServedCertificate
@@ -288,8 +289,13 @@ DEFINITION = ProviderSpec(
         "enabled": True,
     },
     readout=lambda spec, status: (
-        ("Forwards to", _forward(spec), _forward(status) if status else ""),
-        ("TLS", "forced" if spec.get("force_ssl") else "optional", ""),
+        ReadoutRow(
+            "Forwards to",
+            _forward(spec),
+            _forward(status) if status else "",
+            ("forward_scheme", "forward_host", "forward_port"),
+        ),
+        ReadoutRow("TLS", "forced" if spec.get("force_ssl") else "optional", "", ("force_ssl",)),
     ),
 )
 DEFINITIONS = (DEFINITION,)

@@ -9,7 +9,7 @@ from hq.platform.application.describe import Describe
 
 from ..connection_shapes import LOGIN
 from ..observations import adguard as readings
-from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, applies
+from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, applies
 
 
 def _answers(spec: dict[str, Any]) -> tuple[str, ...]:
@@ -27,8 +27,8 @@ def _family(spec: dict[str, Any]) -> str:
     return "AAAA" if ":" in str(spec.get("answer", "")) else "A"
 
 
-def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    return (("Answers with", spec.get("answer", ""), status.get("answer", "")),)
+def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+    return (ReadoutRow("Answers with", spec.get("answer", ""), status.get("answer", ""), ("answer",)),)
 
 
 def _origin(spec: dict[str, Any]) -> str:

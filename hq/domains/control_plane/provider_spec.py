@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cache
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from django.urls import NoReverseMatch
 from pydantic import (
@@ -44,6 +44,17 @@ def adapter(spec_type: Any) -> TypeAdapter[Any]:
     """The validator for one spec type, built once: a type's schema never changes."""
 
     return TypeAdapter(spec_type)
+
+
+class ReadoutRow(NamedTuple):
+    """One line of a provider's readout: what HQ asks beside what was last
+    read, either blank, and the spec fields it says, which a page drawing it
+    leaves out of its settings."""
+
+    label: str
+    desired: str
+    observed: str
+    covers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -758,10 +769,10 @@ class ProviderSpec:
     # HQ can express is a setting adoption captures. Read only through
     # ``record_spec``, which says when it cannot read a record.
     _from_record: Callable[[dict[str, Any]], dict[str, Any]] | None = None
-    # What this resource actually does, as (label, desired, observed) rows.
-    # Desired and observed sit side by side because the interesting case is when they differ, and either
-    # may be blank: a certificate has no authored expiry, only a found one.
-    readout: Callable[[dict[str, Any], dict[str, Any]], tuple[tuple[str, str, str], ...]] | None = None
+    # What this resource actually does, as rows of desired beside observed,
+    # since the interesting case is when they differ, and either may be blank:
+    # a certificate has no authored expiry, only a found one.
+    readout: Callable[[dict[str, Any], dict[str, Any]], tuple[ReadoutRow, ...]] | None = None
     # ----- Identity ----------------------------------------------------------
     # How to tell that a live record and a declaration are the same thing.
     # Unset, it is ``hostnames``, right where a name has one record (an AdGuard

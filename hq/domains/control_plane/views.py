@@ -24,7 +24,7 @@ from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
 from hq.platform.application.inventory import service_hostnames
-from hq.platform.application.labels import field_label, restates
+from hq.platform.application.labels import field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context
 from hq.platform.application.payload_words import value_words
@@ -71,6 +71,7 @@ from .cells import run
 from .models import ApprovalRequest, ManagedResource, OperationRequest
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import CERTIFICATE_KIND
+from .provider_spec import ReadoutRow
 from .providers import PROVIDERS, describe_providers, read_spec, readout_rows, shown_spec
 lazy from .container_views import container_detail
 
@@ -92,39 +93,27 @@ def _json(value: Any) -> str:
 
 
 def _spec_rows(
-    kind: str, key: str, spec: dict[str, Any], rows: Iterable[tuple[str, str, str]], *, beside_readout: bool = False
+    kind: str, key: str, spec: dict[str, Any], readout: Iterable[ReadoutRow] | None = None
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """A spec as an operator reads it before a destructive action, split the way
     the form splits it: fields by their model titles, an unset optional left out
     rather than shown as "None", and fields the provider declares routine folded.
 
-    ``beside_readout`` is the record's own page, where the readout and the page's
-    name stand above this: a value they already show is not repeated. ``rows``
-    is its readout, ``(label, desired, observed)``.
+    ``readout`` is what the record's own page draws above this, under its name:
+    a field a row covers, or the name the page is titled by, is not said again.
     """
 
     provider = PROVIDERS[kind]
     fields = provider.spec_type.model_fields
-    # What the readout above already printed. On anything with a handful of
-    # fields the readout *is* the spec, and the disclosure would repeat it
-    # whole.
-    rows = tuple(rows)
-    shown = [str(label) for label, _, _ in rows]
-    # A value the readout or the page's own name already shows is not said
-    # again under a second label.
-    said: set[str] = set()
-    if beside_readout:
-        said = {str(value) for _, desired, observed in rows for value in (desired, observed) if value}
-        said.update(service_hostnames(kind, spec))
+    covered = {name for row in readout for name in row.covers} if readout is not None else set()
+    titled = set(service_hostnames(kind, spec)) if readout is not None else set()
     primary: list[tuple[str, str]] = []
     advanced: list[tuple[str, str]] = []
     for name, value in shown_spec(kind, spec).items():
         # A reported field's setting is the fixed goal its readout already states.
-        if value is None or name in provider.reported_fields:
+        if value is None or name in provider.reported_fields or name in covered:
             continue
         label = field_label(name, fields[name].title) if name in fields else name
-        if any(restates(label, readout) for readout in shown):
-            continue
         rendered = value_words(value)
         # And not the thing the page is already titled. A machine's name is its
         # identifier here, so the last row left after the readout would be the
@@ -133,20 +122,14 @@ def _spec_rows(
         # Only when they are the same string: a declaration whose name differs
         # from its filing is telling you something, and that is the case worth
         # showing.
-        if rendered == key or (rendered in said and not isinstance(value, bool)):
+        if rendered == key or rendered in titled:
             continue
         row = (label, rendered)
         (advanced if name in provider.advanced_fields else primary).append(row)
     return {"primary": tuple(primary), "advanced": tuple(advanced)}
 
 
-def _readout(record) -> tuple[tuple[str, str, str], ...]:
-    """A record's readout as ``(label, desired, observed)``."""
-
-    return tuple((row["label"], row["desired"], row["observed"]) for row in record["readout"])
-
-
-def _linked_readout(record, relationships) -> tuple[tuple[str, str, str, tuple], ...]:
+def _linked_readout(record, readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
     """The readout, with each value that names a related entity, by its name
     or what addresses it, as its link.
 
@@ -167,7 +150,7 @@ def _linked_readout(record, relationships) -> tuple[tuple[str, str, str, tuple],
     field = PROVIDERS[record["kind"]].spec_type.model_fields.get("connection_ref")
     connection_label = (field.title or "") if field is not None else ""
     rows = []
-    for label, desired, observed in _readout(record):
+    for label, desired, observed, _covers in readout:
         value = str(observed or desired or "")
         if value in related:
             links = (related[value],)
@@ -225,7 +208,7 @@ class ResourceRemoveView(CommandPress):
                 # housekeeping, and removing the last MX record stops the
                 # domain receiving mail.
                 "removal_note": _removal_note(resource),
-                "spec_rows": _spec_rows(resource.kind, resource.key, resource.spec, readout_rows(resource)),
+                "spec_rows": _spec_rows(resource.kind, resource.key, resource.spec),
                 "forget": forget,
                 "holds_records": bool(PROVIDERS[resource.kind].contains),
                 # The reason travels with the press, so it is asked only beside it.
@@ -524,7 +507,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         context["awaiting_approval"] = tuple(asked.get(str(item.pk), NOBODY).words for item in held)
         # Nothing for a container: its panel is the sweep's answer and a
         # container declares identity and nothing else.
-        context["readout_rows"] = () if kind == CONTAINER_KIND else _linked_readout(record, self.relationships)
+        readout = () if kind == CONTAINER_KIND else readout_rows(self.row)
+        context["readout_rows"] = _linked_readout(record, readout, self.relationships)
         # The readout row that says where it sends traffic names the machine
         # there, in place of a line of its own saying the same.
         context["origin_row"] = (
@@ -537,11 +521,13 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         installs = RELATIONS["installs"].phrase
         context["relationships"] = replace(self.relationships.without(installs), readouts=())
         context["readouts"] = self.relationships.readouts
-        context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], _readout(record), beside_readout=True)
+        context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], readout)
         history = operation_history([run for run, _operation in history_runs(self.row)])
         context["history"] = (history,) if history else ()
         context["spec_json"] = _json(record["spec"])
-        context["diagnostic_status"] = _json(record["status"])
+        # The last reading, only where it says something HQ's config does not.
+        reading = _json(record["status"])
+        context["diagnostic_status"] = "" if reading == context["spec_json"] else reading
         checked = {entity_link("connection", ref).url: names for ref, names in (record.get("checked") or {}).items()}
         places = self.relationships.group(installs)
         context["installed"] = DataTable.of(

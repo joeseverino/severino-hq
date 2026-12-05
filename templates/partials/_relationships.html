@@ -11,12 +11,9 @@
   without a heading over nothing.
 {% endcomment %}
 {% partialdef readouts %}
-  {% comment %}Each reading joined to the node, raw: `readouts` is Relationships.readouts.{% endcomment %}
-  {% for label, source, text in readouts %}
-    {% section label fold=True %}
-      {% if source %}{% muted element="p" %}Through {% entity source %}{% endmuted %}{% endif %}
-      <pre tabindex="0">{{ text }}</pre>
-    {% endsection %}
+  {% comment %}Each reading joined to the node, raw: `readouts` is Relationships.readouts. Relationships names what read it.{% endcomment %}
+  {% for label, text in readouts %}
+    {% section label fold=True %}<pre tabindex="0">{{ text }}</pre>{% endsection %}
   {% endfor %}
 {% endpartialdef %}
 {% partialdef rest %}

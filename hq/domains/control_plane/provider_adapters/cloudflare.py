@@ -27,6 +27,7 @@ from ..provider_spec import (
     Observes,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     SignatureScheme,
     applies,
@@ -357,16 +358,16 @@ def _dns_record_value(spec: dict[str, Any]) -> str:
     return " ".join(part for part in parts if part)
 
 
-def _dns_record_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _dns_record_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     # Both sides through the same formatter, so desired and read-back values
     # compare equal.
     observed = _dns_record_value(status) if status.get("content") else ""
-    rows = [("Record", _dns_record_value(spec), observed)]
+    rows = [ReadoutRow("Record", _dns_record_value(spec), observed, ("record_type", "priority", "content"))]
     if spec.get("proxied"):
         # Worth its own row: a proxied record resolves to Cloudflare rather than
         # to the address authored here, so an operator comparing this page
         # against `dig` sees two different answers and needs to know why.
-        rows.append(("Proxied", "Through Cloudflare", ""))
+        rows.append(ReadoutRow("Proxied", "Through Cloudflare", "", ("proxied",)))
     return tuple(rows)
 
 
@@ -519,7 +520,7 @@ def _zone_key_hint(spec: dict[str, Any]) -> str:
     return normalized_hostname(spec.get("zone", ""))
 
 
-def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What HQ holds about this domain that is not said better elsewhere.
 
     Record summaries (MX, SPF, DMARC, CAA) come from
@@ -528,7 +529,7 @@ def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[s
 
     # Blank, so the record's page fills it with the connection named, linked.
     del spec, status
-    return (("Served by", "", ""),)
+    return (ReadoutRow("Served by", "", "", ("connection_ref",)),)
 
 
 def _zone_from_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -684,11 +685,11 @@ class ContactInboxSpec(ProviderModel):
     )
 
 
-def _contact_inbox_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _contact_inbox_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     del status
     return (
-        ("Reviews waiting", str(len(spec.get("reviews") or ())), ""),
-        ("Deletions waiting", str(len(spec.get("deletions") or ())), ""),
+        ReadoutRow("Reviews waiting", str(len(spec.get("reviews") or ())), "", ("reviews",)),
+        ReadoutRow("Deletions waiting", str(len(spec.get("deletions") or ())), "", ("deletions",)),
     )
 
 

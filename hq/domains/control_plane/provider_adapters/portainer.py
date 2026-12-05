@@ -20,6 +20,7 @@ from ..provider_spec import (
     ConnectionKind,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     applies,
     key_from,
     locked,
@@ -102,13 +103,13 @@ class PortainerContainerSpec(ProviderModel):
         return {check: reason.strip() for check, reason in value.items()}
 
 
-def _container_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _container_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     # No "Runs on" row: the card carries the machine as a link, and printing it
     # here as text would say it twice in the same box.
     #
     # No "State" row either: what a container is doing comes from the sweep and
     # is on the card above, with its uptime.
-    return (("Container", spec.get("name", ""), status.get("name", "")),)
+    return (ReadoutRow("Container", spec.get("name", ""), status.get("name", ""), ("name",)),)
 
 
 def _container_from_record(record: dict[str, Any]) -> dict[str, Any]:

@@ -324,13 +324,13 @@ class DnsRecordReadoutTests(TestCase):
             ("another priority", mx, {**mx, "priority": 20}, True),
         ):
             with self.subTest(case):
-                _, desired, observed = _dns_record_readout(spec, status)[0]
+                _, desired, observed, _ = _dns_record_readout(spec, status)[0]
                 self.assertEqual(desired != observed, drifts)
 
     def test_an_unobserved_record_reports_nothing_rather_than_drift(self):
-        _, desired, observed = _dns_record_readout({"record_type": "A", "content": "192.0.2.1", "priority": None}, {})[
-            0
-        ]
+        _, desired, observed, _ = _dns_record_readout(
+            {"record_type": "A", "content": "192.0.2.1", "priority": None}, {}
+        )[0]
         self.assertEqual(observed, "")
         self.assertTrue(desired)
 

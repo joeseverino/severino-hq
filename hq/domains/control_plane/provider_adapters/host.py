@@ -14,7 +14,7 @@ from pydantic import Field
 
 from ..observations import host as readings
 from ..observations.host import SystemdName, UnitName
-from ..provider_spec import ProviderModel, ProviderSpec, applies, key_from, locked
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, applies, key_from, locked
 
 
 class HostUnitSpec(ProviderModel):
@@ -66,7 +66,7 @@ UNIT = ProviderSpec(
     },
     label="HQ unit",
     # Said as a person reads it; the name systemd files it under is the spec's.
-    readout=lambda spec, status: (("Unit", _said(spec), _said(status)),),
+    readout=lambda spec, status: (ReadoutRow("Unit", _said(spec), _said(status), ("unit",)),),
     name=_said,
     _from_record=_unit_from_record,
     # A service of the machine's own, read because systemd restarted it, is
