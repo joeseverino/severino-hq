@@ -6,6 +6,7 @@ from typing import Any, override
 
 from django.core.exceptions import ValidationError
 from django.urls import reverse_lazy
+from django.shortcuts import redirect
 from django.views.generic import DetailView, TemplateView
 
 from hq.platform.application import approval_review, approvals, history
@@ -345,19 +346,20 @@ class AuditLogDetailView(PageMixin, DetailView):
                 # Each playbook it changes, with Adopt and Reject while it waits.
                 scan_rows=playbook_table(adopted_procedures(), scan, web_principal(self.request.user), every=False),
             )
-        context["other_entries"] = self._other_entries(event, with_chain=approval is None)
+        # An approval's card says what its chain and its own rows would: who
+        # asked, who decided and when, and how its work stands.
+        context["other_entries"] = self._other_entries(event) if approval is None else []
         return context
 
-    def _other_entries(self, event: AuditLog, *, with_chain: bool) -> list[history.HistoryGroup]:
+    def _other_entries(self, event: AuditLog) -> list[history.HistoryGroup]:
         """The other entries beside this one, one group each, as lines of the
         history: the chain it is part of, each of its operations a line with
         what it changed beneath it, then everything else to its object, which
-        folds away under the first. An approval's card already says what it
-        covers."""
+        folds away under the first."""
 
         others = AuditLog.objects.exclude(pk=event.pk).select_related("user")
         groups = []
-        if with_chain and event.trace:
+        if event.trace:
             steps = history.chain(event.trace)
             groups.append(history.HistoryGroup(steps, history.ENTRIES))
             others = others.exclude(trace=event.trace)
@@ -372,3 +374,22 @@ class AuditLogDetailView(PageMixin, DetailView):
                     )
                 )
         return groups
+
+
+class ApprovalEntryView(AuditLogDetailView):
+    """A held request's audit entry at the request's own address, the one
+    every link to it and its card's refresh name.
+
+    Read under the audit log's capability, so whether an entry exists is
+    told only to somebody who may read the entry.
+    """
+
+    @override
+    def get(self, request, *args, **kwargs):
+        if approvals.entry_event(kwargs["approval_id"]) is None:
+            return redirect(f"{reverse('core:audit_list')}?awaiting=1")
+        return super().get(request, *args, **kwargs)
+
+    @override
+    def get_object(self, queryset=None):
+        return approvals.entry_event(self.kwargs["approval_id"])

@@ -46,7 +46,7 @@ from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import execute_posted, run_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.approvals import awaiting_ids, entry_event
+lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.hq_context import hq_context
@@ -647,22 +647,6 @@ class SearchView(PageMixin, TemplateView):
             palette_result_limit=self.palette_result_limit,
         )
         return ctx
-
-
-class ApprovalEntryView(View):
-    """A stable link to a held request's audit entry.
-
-    Read under the audit log's capability, so whether an entry exists is
-    told only to somebody who may read the entry.
-    """
-
-    required_capability = Capability.READ_AUDIT_LOG
-
-    def get(self, _request, approval_id):
-        event = entry_event(approval_id)
-        if event is None:
-            return redirect(f"{reverse('core:audit_list')}?awaiting=1")
-        return redirect("core:audit_detail", pk=event.pk)
 
 
 class ConnectionPageView(PageMixin, TemplateView):

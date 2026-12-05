@@ -24,7 +24,8 @@ from .security import Principal
 from .tone import Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
-lazy from .asks import Standing
+lazy from .asks import DONE, Standing
+lazy from .automation_runs import cancel_action
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
@@ -32,6 +33,7 @@ lazy from .held_answer import applying
 lazy from .history import asked_by, asking, who_did_each
 lazy from .integration_specs import TARGET, capability_fields
 lazy from .labels import lower_first
+lazy from .pages import PageAction
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
 lazy from .tables import Cell
@@ -91,6 +93,9 @@ class ChangePreview:
     # Whether the change is made, as an audit entry's is, so each row says
     # what it did; one held for approval says what it would do.
     made: bool = False
+    # How the work an approval queued to make it stands, which each row that
+    # moves says in its place; None where no work makes it.
+    work: Standing | None = None
     # The whole change where the rows show part of it (an update's files on
     # GitHub), the section's quiet link; "" for none.
     more_label: str = ""
@@ -443,12 +448,31 @@ def opens_run(standing: Standing) -> ActionLink | None:
     return read_link("open", "Open run", standing.url) if standing.url else None
 
 
+def _cancel(operation: OperationRequest, principal: Principal) -> PageAction | None:
+    """The press that cancels the run an approval queued, while ``principal`` may and nothing has taken it."""
+
+    run = run_row(operation)
+    return cancel_action(run.id, run.procedure, run.state, run.effect, principal)
+
+
+def _making(standing: Standing | None) -> str:
+    """What heads an approved change: being made while its work runs, made
+    once it ends well or with no work to wait on, else the change alone."""
+
+    if standing is None or standing.state == DONE:
+        return "Changed"
+    return "Changing" if standing.live else "Changes"
+
+
 def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     """What the decision card shows ``principal``: ``tone`` marks one still
     waiting for a decision, ``who`` who asked for it, and ``offer`` the
     decisions it offers them (``approvals.offers``)."""
 
     shown, warnings = marked(preview(held), _warnings(held))
+    standing = queued[1] if (queued := work(held)) is not None else None
+    if held.state == ApprovalRequest.State.APPROVED:
+        shown = replace(shown, label=_making(standing), made=standing is None, work=standing)
     asker, settler = who_did_each(asking(ApprovalRequest, (held,)), asking(ApprovalRequest, (held,), changed="state"))
     who = asker.get(str(held.pk), NOBODY)
     # Whoever settled an approval or a rejection decided it; any other end
@@ -456,8 +480,8 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     decided = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
     sentence = asked(held, shown, who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
-    standing = queued[1] if (queued := work(held)) is not None else None
     opened = opens_run(standing) if standing is not None else None
+    cancel = _cancel(queued[0], principal) if queued is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     return {
@@ -474,8 +498,8 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "resource_url": record.url if record else "",
         "resource_label": _resource_label(held, record, sentence),
         "work": standing,
-        # Once its work has a page, the card's one control opens it.
-        "run": (opened,) if opened else (),
+        # Once approved, its controls open its work and cancel it while nothing has taken it.
+        "run": tuple(action for action in (opened, cancel) if action),
     }
 
 
@@ -558,4 +582,8 @@ def change_words(kind: str, preview: ChangePreview | None) -> str:
 def change_cell(kind: str, preview: ChangePreview | None = None) -> Cell:
     """A row's kind of change as its Status column's state, the missing mark for a row that stays."""
 
-    return Cell.toned(change_words(kind, preview), CHANGE_KINDS[kind].tone) if kind in CHANGE_KINDS else Cell()
+    if kind not in CHANGE_KINDS:
+        return Cell()
+    if preview is not None and preview.work is not None:
+        return Cell.toned(preview.work.label, preview.work.tone)
+    return Cell.toned(change_words(kind, preview), CHANGE_KINDS[kind].tone)

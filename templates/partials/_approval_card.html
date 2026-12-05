@@ -1,6 +1,6 @@
 {% comment %}A held request, from `entry`, an approvals.review() entry (its Part's rules).{% endcomment %}
 {% section entry.asked|stringformat:"s" edge=entry.tone data_approval=entry.held.state more_label=entry.resource_label more_url=entry.resource_url %}
-  {% if entry.work %}<p>{% status entry.work.label %}{% if entry.work.note %}{% dot %}{{ entry.work.note }}{% endif %}</p>{% endif %}
+  {% if entry.work %}<p>{% status entry.work.label %}{% if entry.work.note %}{% dot %}{{ entry.work.note }}{% endif %}{% if entry.work.live and entry.work.since %}{% dot %}{{ entry.work.since|when:"since" }}{% endif %}</p>{% endif %}
   {% if entry.offer.withheld or entry.ends %}
     {% facts %}
       {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld|breakable %}{% endif %}
