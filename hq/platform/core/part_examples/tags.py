@@ -658,8 +658,9 @@ COMMAND_STATES = {
 
 def _check_results() -> dict[str, Any]:
     """A result of each standing, as a check ladder's rungs say them: one met
-    from a value, one not met with the rules it rests on, and one not read
-    with what would read it and the names behind each of its counts."""
+    from a value, one not met with the rules it rests on, one not read
+    with what would read it and the names behind each of its counts, and one
+    not read with only why."""
 
     def result(label: str, reading: Reading) -> CheckResult:
         check = Check("example", label, lambda _subject: reading, "an example stranger reaching HQ", "", unmet=label)
@@ -682,13 +683,14 @@ def _check_results() -> dict[str, Any]:
         "unread": result(
             "Example tokens hold what HQ uses",
             Reading.unavailable(
-                tallied(counts),
+                evidence=tallied(counts),
                 fix="connect example",
                 fix_url="/example/setup/",
                 detail="Example HQ cannot confirm these tokens.",
                 counts=counts,
             ),
         ),
+        "waiting": result("Example lock signs each key", Reading.unavailable("Waiting on the first read of Example lock")),
     }
 
 
@@ -746,10 +748,11 @@ CHECK_LADDER_STATES = {
     ),
     # Checks read down as rows, with no route: each in a frame of its own, one
     # of each standing, the one not read opened to what would read it and the
-    # names behind each of its counts.
+    # names behind each of its counts, and one not read saying why in words.
     "states": Example(
         '{% section "Example checks 2" %}{% check_ladder %}'
         "{% check_rung result=met %}{% check_rung result=unmet %}{% check_rung result=unread open=True %}"
+        "{% check_rung result=waiting %}"
         "{% endcheck_ladder %}{% endsection %}",
         _check_results,
     ),

@@ -58,7 +58,7 @@ def _observed(reading: Reading, kinds: tuple[str, ...]) -> Reading:
 
 
 def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
-    """A check HQ could not judge, and why, as its evidence: no connection
+    """A check HQ could not judge, and why, in words: no connection
     reads it (and which to add), no controller has run, the last read failed,
     no read has arrived yet, or ``held``, what the reading held instead of an
     answer."""
@@ -182,7 +182,9 @@ def _scope(inputs) -> Reading:
     counts = tuple(each for each in (*unread, whole, *passed) if each.names)
     if any(each.names for each in unread):
         return Reading.unavailable(
-            tallied(counts), detail="HQ cannot confirm these credentials are limited to what it needs.", counts=counts
+            evidence=tallied(counts),
+            detail="HQ cannot confirm these credentials are limited to what it needs.",
+            counts=counts,
         )
     if whole.names:
         return Reading.met(

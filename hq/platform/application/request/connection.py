@@ -243,14 +243,21 @@ class Connection:
         return self.reported_device if self.untrusted_forwarding else self.device
 
     @property
+    def device_name(self) -> str:
+        """Your device's one name on the page (``RequestFacts.named``)."""
+
+        return self.facts.named(self.caller_device)
+
+    @property
+    def serves_name(self) -> str:
+        return self.facts.named(self.serves)
+
+    @property
     def peer_label(self) -> str:
         """Your device's name; behind a proxy, that it hides the device; else
         empty, and the address stands alone."""
 
-        peer = self.caller_device
-        if peer:
-            return peer.label
-        return "Behind a proxy" if self.forwarded else ""
+        return self.device_name or ("Behind a proxy" if self.forwarded else "")
 
     @property
     def peer_address(self) -> str:
@@ -295,9 +302,9 @@ class Connection:
     @property
     def measurement_label(self) -> str:
         if self.link_observed_by_hq:
-            return f"HQ's own machine ({self.observer.label})"
+            return f"HQ's own machine ({self.facts.named(self.observer)})"
         if self.observer:
-            return f"Another tailnet machine ({self.observer.label})"
+            return f"Another tailnet machine ({self.facts.named(self.observer)})"
         return "Not measured"
 
     @property
@@ -332,12 +339,12 @@ class Connection:
 
         found = []
         if self.caller_device and self.caller_device.public_key:
-            found.append((self.caller_device.label, self.caller_device.public_key))
+            found.append((self.device_name, self.caller_device.public_key))
         # Path, handshake and byte counters are observer-relative. Pair the
         # caller with the node that actually made that observation, never with
         # a different node merely because it happens to serve HQ.
         if self.observer and self.observer.public_key:
-            found.append((self.observer.label, self.observer.public_key))
+            found.append((self.facts.named(self.observer), self.observer.public_key))
         return tuple(found)
 
     @property
@@ -373,6 +380,11 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
     own = hq_service(request, catalog=machines.machines_once())
     peer_device = reported_device if untrusted_forwarding else device
     name, _port = split_host_port(request.get_host())
+    forwarder = tailnet.device_at(peer, known) if forwarding.forwarded else None
+    serving = _serving_device_resolution(known, declared, served_at(request), machine=own.machine if own else "")
+    observer = tailnet.observer(known)
+    on_page = (device, reported_device, forwarder, serving.device, observer)
+    names = {each.name: found for each in on_page if each and (found := _machine_at(each.addresses, declared))}
     return RequestFacts(
         request=request,
         address=address,
@@ -389,15 +401,16 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
         forwarding=forwarding,
         known=known,
         device=device,
-        forwarder=tailnet.device_at(peer, known) if forwarding.forwarded else None,
+        forwarder=forwarder,
         reported_device=reported_device,
         reported_address=reported_address,
         # (see `_serving_device_resolution` for why the observer flag is not the answer)
-        serving=_serving_device_resolution(known, declared, served_at(request), machine=own.machine if own else ""),
-        observer=tailnet.observer(known),
+        serving=serving,
+        observer=observer,
         presence=tailnet_presence().get(peer_device.name) if peer_device else None,
         lock=tailnet.policy().lock if device is not None else {},
         declared=declared,
+        names=names,
         edge=edge,
         firewall=firewall,
     )
@@ -409,8 +422,8 @@ def connection(request, *, edge=None, firewall=None, principal=None) -> Connecti
 
     facts = request_facts(request, edge=edge, firewall=firewall, principal=principal)
     peer_device = facts.reported_device if facts.untrusted_forwarding else facts.device
-    machine_name = _machine_name(peer_device.addresses if peer_device else (), facts.declared)
-    forwarder_name = _machine_name((facts.peer,), facts.declared) if facts.forwarded else ""
+    machine_name = _machine_at(peer_device.addresses if peer_device else (), facts.declared)
+    forwarder_name = _machine_at((facts.peer,), facts.declared) if facts.forwarded else ""
     serves = facts.serves
     return Connection(
         facts,
@@ -420,7 +433,7 @@ def connection(request, *, edge=None, firewall=None, principal=None) -> Connecti
         forwarder_name=forwarder_name,
         forwarder_url=_machine_url(forwarder_name),
         local_forwarder=facts.forwarded and network_of(facts.peer) == "loopback",
-        serves_url=_machine_url(_machine_name(serves.addresses if serves else (), facts.declared)),
+        serves_url=_machine_url(_machine_at(serves.addresses if serves else (), facts.declared)),
     )
 
 
@@ -472,8 +485,10 @@ def _device_on(machine: str, index, known: dict[str, tailnet.Device]) -> tailnet
     )
 
 
-def _machine_name(addresses, declared) -> str:
-    """The declared machine answering at any of these addresses.
+def _machine_at(addresses, declared) -> str:
+    """The machine answering at any of these addresses: a declared one, else
+    one the catalog knows, so a caller on an undeclared machine (a laptop
+    running HQ) is named as the path's machine hop names it.
 
     By address, because the tailnet's name for a machine is rarely the one HQ
     uses (a laptop is whatever its owner typed into it years ago) and the
@@ -488,7 +503,8 @@ def _machine_name(addresses, declared) -> str:
         name = index.at(address)
         if name:
             return name
-    return ""
+    wanted = set(addresses or ())
+    return next((machine.name for machine in machines.machines_once() if wanted & set(machine.addresses)), "")
 
 
 def _machine_url(name: str) -> str:

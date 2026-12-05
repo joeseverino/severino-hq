@@ -87,7 +87,7 @@ def caller_hop(found: Connection) -> Hop:
     """The device that made the request, as the tailnet reading names it."""
 
     device = found.caller_device
-    name = found.machine_name or _catalogd(device.addresses if device is not None else ())
+    name = found.machine_name
     link = entity_link("machine", name) if name else None
     if device is None:
         return Hop(
@@ -104,20 +104,7 @@ def caller_hop(found: Connection) -> Hop:
         presence.connection_ref if presence is not None else "",
         device.observed_at,
     )
-    # Named as the machine catalog names it, so one computer reads as one name.
-    return Hop("device", "Device", name or device.label, link, detail=_whose(found), source=source)
-
-
-def _catalogd(addresses) -> str:
-    """The machine the catalog knows at these addresses.
-
-    The catalog, not only declarations: the path's machine hop is named from
-    it, so a caller on an undeclared machine (a laptop running HQ) is the same
-    computer in both places.
-    """
-
-    wanted = set(addresses)
-    return next((machine.name for machine in machines.machines_once() if wanted & set(machine.addresses)), "")
+    return Hop("device", "Device", found.device_name, link, detail=_whose(found), source=source)
 
 
 def _proxy_hop(found: Connection) -> Hop | None:
@@ -298,7 +285,7 @@ def _tailnet_device_check(found: Connection) -> HopCheck:
     if device is not None:
         return HopCheck(
             Standing.MET,
-            f"The tailnet lists {device.label} at {found.address}, the address this request came from.",
+            f"The tailnet lists {found.device_name} at {found.address}, the address this request came from.",
         )
     gap = why_unread(TAILNET_KIND)
     if gap:
@@ -524,7 +511,7 @@ def _answered(hop: Hop) -> Reading:
     if here in known:
         return Reading.met(here, detail=ended(f"The container read lists this ID for {hop.name}"))
     listed = ended(f"The container read lists {get_text_list(known, 'and')} for {hop.name}")
-    return Reading.unavailable(here, detail=listed)
+    return Reading.unavailable(evidence=here, detail=listed)
 
 
 ANSWERED = Check(

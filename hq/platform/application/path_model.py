@@ -240,7 +240,8 @@ class Hop:
         any of its checks already shows."""
 
         said = (self.name, self.detail, self.link.label if self.link else "")
-        shown = set(_WORDS.findall(" ".join((*said, *(result.reading.evidence for result in self.checks)))))
+        read = (part for result in self.checks for part in (result.reading.evidence, result.reading.unread))
+        shown = set(_WORDS.findall(" ".join((*said, *read))))
         return tuple(item for item in self.evidence if item.value not in shown)
 
     @property

@@ -659,6 +659,7 @@
               "posture.checks.serious",
               "posture.checks.detail",
               "posture.checks.evidence",
+              "posture.checks.unread",
               "posture.checks.why",
               "posture.checks.fix",
               "posture.checks.read_with",
@@ -1245,6 +1246,7 @@
               "layers.serious",
               "layers.detail",
               "layers.evidence",
+              "layers.unread",
               "layers.why",
               "layers.fix",
               "layers.read_with",
@@ -1820,6 +1822,7 @@
               "routes.hops.layers.serious",
               "routes.hops.layers.detail",
               "routes.hops.layers.evidence",
+              "routes.hops.layers.unread",
               "routes.hops.layers.why",
               "routes.hops.layers.fix",
               "routes.hops.layers.read_with",
@@ -2853,6 +2856,7 @@
               "path.routes.hops.layers.serious",
               "path.routes.hops.layers.detail",
               "path.routes.hops.layers.evidence",
+              "path.routes.hops.layers.unread",
               "path.routes.hops.layers.why",
               "path.routes.hops.layers.fix",
               "path.routes.hops.layers.read_with",
@@ -9175,7 +9179,7 @@
             "type": "string"
           },
           "evidence": {
-            "description": "What it was decided from, or why HQ could not read it; empty for none.",
+            "description": "The values it was decided from; empty for none.",
             "type": "string"
           },
           "fix": {
@@ -9221,6 +9225,10 @@
             "description": "Where it stands: `met`, `unmet`, `unavailable` or `intended`; the last is failed on purpose.",
             "type": "string"
           },
+          "unread": {
+            "description": "Why HQ could not read it, in words; empty for a check it read.",
+            "type": "string"
+          },
           "why": {
             "description": "Why it matters, in a sentence.",
             "type": "string"
@@ -9234,6 +9242,7 @@
           "serious",
           "detail",
           "evidence",
+          "unread",
           "why",
           "fix",
           "read_with",
@@ -9285,6 +9294,9 @@
           },
           "state": {
             "$ref": "#/components/schemas/CheckPart/properties/state"
+          },
+          "unread": {
+            "$ref": "#/components/schemas/CheckPart/properties/unread"
           },
           "why": {
             "$ref": "#/components/schemas/CheckPart/properties/why"

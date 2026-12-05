@@ -310,6 +310,7 @@ def serialize_check(result: CheckResult) -> CheckPart:
         "serious": check.serious,
         "detail": result.reason or reading.detail,
         "evidence": reading.evidence,
+        "unread": reading.unread,
         "why": check.why_said,
         "fix": check.fix.text if check.fix else "",
         "read_with": reading.fix,

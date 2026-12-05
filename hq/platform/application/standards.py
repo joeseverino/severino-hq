@@ -59,7 +59,10 @@ class Reading:
     ``unavailable``, so each carries only what its standing can mean."""
 
     standing: Standing
+    # What it read, as values a reader can check (a host, a key, a count).
     evidence: str = ""
+    # Why an unavailable check could not be read, in words.
+    unread: str = ""
     # Met, with a limit the reader should see: a login whose service offers
     # nothing narrower is the best it can be, not a clean pass.
     limited: bool = False
@@ -110,10 +113,23 @@ class Reading:
 
     @classmethod
     def unavailable(
-        cls, cause: str, *, fix: str = "", fix_url: str = "", detail: str = "", counts: tuple[Counted, ...] = ()
+        cls,
+        unread: str = "",
+        *,
+        evidence: str = "",
+        fix: str = "",
+        fix_url: str = "",
+        detail: str = "",
+        counts: tuple[Counted, ...] = (),
     ) -> Self:
         return cls(
-            standing=Standing.UNAVAILABLE, evidence=cause, fix=fix, fix_url=fix_url, detail=detail, counts=counts
+            standing=Standing.UNAVAILABLE,
+            evidence=evidence,
+            unread=unread,
+            fix=fix,
+            fix_url=fix_url,
+            detail=detail,
+            counts=counts,
         )
 
     @classmethod

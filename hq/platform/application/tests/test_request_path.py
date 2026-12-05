@@ -123,6 +123,18 @@ class RequestPathTests(TestCase):
         self.assertIn("macOS", device.detail)
         self.assertEqual(device.source.kind, "tailscale.device")
 
+    def test_the_callers_device_has_one_name_wherever_the_page_names_it(self):
+        declare("work-laptop", "machine", {"name": "work-laptop", "addresses": [LAPTOP]})
+        found = self.walk(a_request(**NPM_HEADERS))
+        connection = found.connection
+        device = next(result for result in connection.checks.results if result.check.id == "device")
+
+        self.assertEqual(found.hops[0].name, "work-laptop")
+        self.assertEqual(connection.peer_label, "work-laptop")
+        self.assertEqual(connection.peer_keys[0][0], "work-laptop")
+        self.assertIn("work-laptop", device.reading.detail)
+        self.assertNotIn("a-laptop", device.reading.detail)
+
     def test_the_tailnet_leg_is_read_from_the_callers_presence(self):
         network = next(hop for hop in self.walk(a_request(**NPM_HEADERS)).hops if hop.step == "network")
 
@@ -471,4 +483,4 @@ class ContainerHopTests(TestCase):
         found = self.check(here="0123456789ab", listed="")
 
         self.assertEqual(found.standing, Standing.UNAVAILABLE)
-        self.assertIn("container ID", found.evidence)
+        self.assertIn("container ID", found.unread)
