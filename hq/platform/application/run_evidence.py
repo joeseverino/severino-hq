@@ -140,6 +140,15 @@ class RunEvidence:
             for each in self.stated
         )
 
+    @property
+    def names_each_machine(self) -> bool:
+        """Whether each task and reading names its machine: not where the run's
+        one machine is named above them."""
+
+        acted_on = {event["host"] for event in self.events if event.get("host")}
+        acted_on.update(str(each["host"]) for each in self.stated)
+        return not (len(self.hosts) == 1 and acted_on <= set(self.hosts))
+
     def _toned(self, *tones: Tone) -> tuple[tuple[str, Tone], ...]:
         return tuple((said, Tone(tone)) for reading in self.readings for said, tone in reading.told if tone in tones)
 
