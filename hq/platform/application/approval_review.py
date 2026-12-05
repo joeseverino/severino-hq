@@ -23,15 +23,18 @@ from .payload_words import ChangeRow, changed_words, document, field_words, valu
 from .security import Principal
 from .tone import Tone
 lazy from . import capabilities
+lazy from .asks import Standing
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
+lazy from .held_answer import applying
 lazy from .history import asked_by, asking, who_did_each
 lazy from .integration_specs import TARGET, capability_fields
 lazy from .labels import lower_first
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
 lazy from .tables import Cell
+lazy from .work_runs import run_row, standing_of
 
 
 @dataclass(frozen=True, slots=True)
@@ -420,6 +423,17 @@ def _one_move(shown: ChangePreview) -> ChangeRow | None:
     return row
 
 
+def work(held: ApprovalRequest) -> tuple[OperationRequest, Standing] | None:
+    """The work an approved request's call queued and how it stands, which
+    its entry and its card follow until it ends; None for one that queued nothing."""
+
+    queued = applying(held)
+    if queued is None:
+        return None
+    _field, operation = queued
+    return operation, standing_of(run_row(operation))
+
+
 def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     """What the decision card shows ``principal``: ``tone`` marks one still
     waiting for a decision, ``who`` who asked for it, and ``offer`` the
@@ -448,6 +462,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
         "resource_url": record.url if record else "",
         "resource_label": _resource_label(held, record, sentence),
+        "work": queued[1] if (queued := work(held)) is not None else None,
     }
 
 

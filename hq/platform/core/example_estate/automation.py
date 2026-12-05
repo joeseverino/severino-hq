@@ -61,7 +61,7 @@ from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading
 
 from . import doors
-from .agents import CLAIMS, ruled
+from .agents import CLAIMS, assistant_claims, ruled
 from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
 
 # The automation worker, as it names itself when it claims.
@@ -72,6 +72,7 @@ CLAIMS_SCANS = ((SOURCE_KIND, "scan"),)
 _RUNS = uuid5(NAMESPACE_URL, "https://example.com/runs")
 _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
 _FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
+_APPROVED = uuid5(NAMESPACE_URL, "https://example.com/approved")
 
 CACHE_FLUSH = "homelab.cache_flush"
 DISK_REPORT = "homelab.disk_report"
@@ -399,10 +400,7 @@ def _applying(person: Principal, host: str) -> None:
     working and waiting runs there ended, which applied its commit; nothing
     holds the applier after it, so each update it applies is offered its press."""
 
-    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.CLAIMED):
-        _reported(DONE)(held.operation)
-    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.QUEUED):
-        finished(held.operation)
+    _freed(host)
     applier = operation_registry()[APPS_APPLY]
     _asked(
         applier,
@@ -413,6 +411,32 @@ def _applying(person: Principal, host: str) -> None:
         approver=person,
         parameters={"revision": APPLY_REVISION},
     )
+
+
+def _freed(host: str) -> None:
+    """The estate's working and waiting runs on ``host`` ended, so the next one asked there is its worker's next claim."""
+
+    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.CLAIMED):
+        _reported(DONE)(held.operation)
+    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.QUEUED):
+        finished(held.operation)
+
+
+def approved_held(owner, ended: str) -> None:
+    """The package upgrade on the edge machine that ``owner``'s assistant
+    asked for them, held and approved by ``owner`` once the runs there ended,
+    then under way while ``ended`` is "running", else done: an approval whose
+    work its entry follows, by a person approving their own agent's ask."""
+
+    person = web_principal(owner)
+    # A set planted beside another, rolled back, reads the estate's own adoption again.
+    upgrade = operation_registry(catch_up())[PACKAGE_UPGRADE]
+    _freed(EDGE)
+    upgrading = (*UPGRADED.events[:1], ("Upgrade the security packages", "started", ""))
+    carried_out = _working(upgrading) if ended == "running" else _reported(UPGRADED)
+    agent = token_principal(assistant_claims(), MCP_INTERFACE)
+    with numbered(_APPROVED):
+        _asked(upgrade, EDGE, agent, timedelta(minutes=2), carried_out, approver=person)
 
 
 def asks_to_approve(update: dict[str, Any], repository: str) -> None:

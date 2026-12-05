@@ -30,13 +30,11 @@ from .security import cli_principal, internal_principal
 from .tone import Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
-lazy from .approval_review import ENDS_ON, asked, ends, preview
+lazy from .approval_review import ENDS_ON, asked, ends, preview, work
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
 lazy from .asks import FAILED
 lazy from .domains import host_domains
-lazy from .held_answer import applying
 lazy from .history import asked_by
-lazy from .work_runs import run_row, standing_of
 
 # The section that raises a finding about the estate, which its subject gates.
 INFRASTRUCTURE = "hq.infrastructure"
@@ -185,11 +183,10 @@ def _applying() -> tuple[Finding, ...]:
     decided = decided_since(as_of(_APPROVED_SHOWN, ApprovalRequest.objects.all()) - _APPROVED_FOR)
     askers = asked_by(ApprovalRequest, decided)
     for held in decided:
-        queued = applying(held)
+        queued = work(held)
         if queued is None:
             continue
-        _field, operation = queued
-        standing = standing_of(run_row(operation))
+        operation, standing = queued
         if not standing.live and reached(operation.updated_at + OUTCOME_SHOWN):
             continue
         # Work with no page of its own is read on the request that asked for it.

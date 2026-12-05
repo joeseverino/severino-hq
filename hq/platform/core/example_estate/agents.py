@@ -213,7 +213,7 @@ def lately(owner=None):
     if owner is not None:
         # From the owner's laptop, which they have not approved for it yet.
         with _on(first_seen), _first_call(MCP_INTERFACE):
-            _observe_from(token_principal(_assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
+            _observe_from(token_principal(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
         AgentDevice.objects.filter(identity__client_id=ASSISTANT).update(
             first_seen=first_seen, last_seen=now() - timedelta(minutes=12)
         )
@@ -225,9 +225,7 @@ def lately(owner=None):
         _viewer(joined)
         with _on(joined), _first_call(MCP_INTERFACE):
             _observe_from(token_principal(READER_CLAIMS, MCP_INTERFACE), PHONE_NAME)
-            _observe_from(
-                token_principal(_assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME
-            )
+            _observe_from(token_principal(assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME)
         AgentIdentity.objects.filter(person__username=VIEWER_USERNAME).update(first_seen=joined)
         AgentDevice.objects.filter(identity__client_id__in=(READER, VIEWER_ASSISTANT)).update(
             first_seen=joined, last_seen=now() - timedelta(hours=3)
@@ -242,11 +240,11 @@ def lately(owner=None):
     if owner is not None:
         # Stopped at its admission: the tailnet placed it on no device.
         unplaced = agent_access.unplaced(Code.DEVICE_UNKNOWN)
-        stopped = agent_admission.Stopped(token_principal(_assistant_claims(), MCP_INTERFACE), unplaced)
+        stopped = agent_admission.Stopped(token_principal(assistant_claims(), MCP_INTERFACE), unplaced)
         with _on(now() - timedelta(minutes=30)), doors.mcp():
             refused = agent_admission.refused(stopped, source=UNPLACED_AT)
         _expect(refused, refused is not None, "refused")
-        _listen(token_principal(_assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
+        _listen(token_principal(assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
     if owner is not None:
         # Pressed in the browser, whose form sends a retry key.
         with _on(blocked_at), doors.page("agent_block"):
@@ -275,7 +273,7 @@ def lately(owner=None):
     OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
 
 
-def _assistant_claims(person=PERSON, client=ASSISTANT):
+def assistant_claims(person=PERSON, client=ASSISTANT):
     """An assistant's token as ``person`` signed it in: every permission HQ
     offers an agent, as a sign-in asks for them all, but ``NOT_CARRIED``."""
 

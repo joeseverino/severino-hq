@@ -197,6 +197,16 @@ def _held_run_moved(owner) -> None:
     example_estate.automation.moved_since_asked(owner)
 
 
+def _held_run_approved(ended: str) -> Callable[[Any], None]:
+    """The example estate with an agent's held run approved by the owner,
+    its run left as ``ended`` says (``example_estate.automation.approved_held``)."""
+
+    def seed(owner) -> None:
+        example_estate.automation.approved_held(owner, ended)
+
+    return seed
+
+
 def _worker_image_missing(owner) -> None:
     """The example estate once a release stopped short on HQ's machine: the
     playbook worker's image is not there, so its unit failed and it stopped
@@ -483,6 +493,7 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing": _on_estate(_worker_image_missing),
     "fix-from-finding": _on_estate(_fix_from_finding),
     "held-run-moved": _on_estate(_held_run_moved),
+    **{f"held-run-{ended}": _on_estate(_held_run_approved(ended)) for ended in ("running", "done")},
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),

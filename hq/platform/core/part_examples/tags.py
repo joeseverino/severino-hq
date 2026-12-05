@@ -19,7 +19,7 @@ lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
 lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangePreview, compare, grouped
 lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
-lazy from hq.platform.application.asks import Ask
+lazy from hq.platform.application.asks import DONE, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
@@ -118,11 +118,12 @@ def _policy():
     return {"table": capability_policy.table("Example rules", (column,), groups, settable=True)}
 
 
-def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", **decided):
+def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", work=None, **decided):
     """An approval card's entry (approvals.review()) for a request an agent
     asked with its reason, in ``state``, with what its decision said: while
     it waits, the decisions ``offered`` (both, unless named), why any other
-    is ``withheld``, and what waiting elsewhere ``ends`` it."""
+    is ``withheld``, and what waiting elsewhere ``ends`` it; once approved,
+    the ``work`` its call queued."""
 
     held = ApprovalRequest(
         id=UUID("00000000-0000-4000-8000-000000000001"),
@@ -143,6 +144,7 @@ def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", *
             "preview": compare({}, _CHANGED_AFTER, label="Would change"),
             "warnings": ("The check playbook can read changed files every playbook can read.",) if pending else (),
             "ends": ends,
+            "work": work,
             "resource_url": "/example/",
             "resource_label": "Playbooks",
             "resource_open": "Open Playbooks",
@@ -408,6 +410,17 @@ WRITE_GAP_STATES = {
 }
 
 
+def _approved(work):
+    """A request ``example-person`` approved, its run standing as ``work`` says."""
+
+    return _approval(
+        ApprovalRequest.State.APPROVED,
+        Attribution("example-person", "web"),
+        decided_at=DRAWN_AT - timedelta(minutes=3),
+        work=work,
+    )
+
+
 # A held request: one waiting, its reason among its facts and its
 # decision's two buttons, and one decided, with the note its decider wrote.
 APPROVAL_CARD = Example(context=lambda: _approval(ApprovalRequest.State.PENDING))
@@ -423,6 +436,15 @@ APPROVAL_CARD_STATES = {
     "ending": Example(
         '{% include "partials/_approval_card.html" %}',
         lambda: _approval(ApprovalRequest.State.PENDING, ends="Adopting the waiting playbooks"),
+    ),
+    # Approved, and the run its call queued under way, then ended, each linked to the run's page.
+    "applying": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approved(Standing(RUNNING, "Flush the cache on example-host-01", url="/jobs/runs/example/")),
+    ),
+    "applied": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approved(Standing(DONE, "Flushed the cache on example-host-01", url="/jobs/runs/example/")),
     ),
     "decided": Example(
         '{% include "partials/_approval_card.html" %}',
