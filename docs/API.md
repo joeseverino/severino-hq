@@ -583,9 +583,10 @@ Clients that need the underlying machine facts can request one declared
 | `summary.returned` | how many came back |
 | `summary.truncated` | whether the limit held any back |
 
-A severity off the ladder, a limit below one or a `rule` HQ does not declare
-is a 400 `invalid_input`; the last names every rule, which the document lists as
-`rule`'s enum.
+A severity off the ladder, a limit below one or an empty `rule` is a 400
+`invalid_input`. A `rule` no rule of this HQ has is a 404 `not_found`: an
+extension's rules are known only once it is composed, so the document cannot
+list them. The findings page lists each rule by its name.
 
 Remedies remain references to registered capabilities. Read-only "what HQ can
 do now" links come from the subject node's canonical actions, rather than a

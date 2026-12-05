@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypedDict, cast
 
-from pydantic import AfterValidator, ConfigDict, Field, create_model, with_config
+from pydantic import ConfigDict, Field, create_model, with_config
 
 from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, observed
 from hq.platform.application.routes import reverse
@@ -40,7 +40,9 @@ from ..entity_links import node_name
 from ..first_seen import recorded
 from ..integration_validation import required_capability_names
 from ..integrations import held_graph
+from ..non_empty import RequiredText
 from ..projection import MAX_PAGE_SIZE, QUERY, projection_scope
+from ..record_errors import RecordNotFound
 from ..security import Principal
 from ..tone import Tally, Tone
 from ..topology import derive_topology
@@ -575,15 +577,6 @@ def serialize_finding(finding: Finding) -> SerializedFinding:
 _SEVERITY: Any = Literal[tuple(tone.value for tone in Tone)]
 
 
-def _a_rule(name: str) -> str:
-    """``name``, where a rule of the composition has it: a domain's rules are
-    known only once the composition is."""
-
-    if rules.rule_for(name) is None:
-        raise ValueError(f"No finding rule is named {name!r}; the findings page lists each rule by its name.")
-    return name
-
-
 # The API's query and get_findings' arguments are both this model, so the two
 # doors publish one schema and refuse one input in one sentence.
 FindingsQuery = create_model(
@@ -591,7 +584,7 @@ FindingsQuery = create_model(
     __config__=QUERY,
     __doc__="What a read of the open problems is narrowed by.",
     rule=(
-        Annotated[str, AfterValidator(_a_rule)] | None,
+        RequiredText | None,
         Field(None, description="Only this rule's problems, by its name; absent, every rule's."),
     ),
     severity=(
@@ -678,6 +671,8 @@ def narrowed_findings(*, principal: Principal, **narrowing: object) -> NarrowedF
 
     query = FindingsQuery.model_validate(narrowing).model_dump()
     rule: str = query["rule"] or ""
+    if rule and rules.rule_for(rule) is None:
+        raise RecordNotFound("No finding rule has that name; the findings page lists each rule by its name.")
     limit: int | None = query["limit"]
     floor = Tone(query["severity"]).rank if query["severity"] else len(Tone)
     raised = estate_findings(principal=principal, rule=rule)

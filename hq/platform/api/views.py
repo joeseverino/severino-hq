@@ -713,6 +713,8 @@ findings: View = _projection(
     finding.
     """,
     "control_plane:findings",
+    # A rule no rule of the composition has.
+    (Code.INVALID_INPUT, Code.NOT_FOUND),
 )
 
 
