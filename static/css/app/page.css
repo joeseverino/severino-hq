@@ -263,8 +263,10 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .btn.link { min-height: 0; padding: 0; background: none; color: var(--accent-2); font: inherit; }
 .btn.link:hover { color: var(--accent); text-decoration: underline; }
 /* A quiet control among words: a section head's trailing "All →", an inline
-   "Edit". Its words flow with theirs, muted until a pointer is over it. */
-.btn.quiet { display: inline; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; }
+   "Edit". It flows with their words, muted until a pointer is over it, set
+   whole: it takes the next line before it breaks, and breaks inside only
+   where its words are wider than the whole line. */
+.btn.quiet { display: inline-block; max-inline-size: 100%; white-space: normal; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; }
 @media (hover: hover) { .btn.quiet:hover { background: none; color: var(--accent); } }
 /* A button whose post is out (fragment.js) says it was taken at once, and
    until its answer comes: a band travels along its foot in its own color,
