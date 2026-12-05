@@ -366,6 +366,17 @@ def updates_out():
     _registries(UPDATES, between=BETWEEN)
 
 
+def applied_out():
+    """Each app ``updates_out`` put a release out of, beyond the estate's own
+    (``NEWER``), recreated on that release; nothing where none was put out."""
+
+    listed = {record["image"]: record["tags"] for record in amend(IMAGE_KIND)}
+    for name, _port, image in CONTAINERS:
+        ref, tag = _ref(image), UPDATES.get(name)
+        if name not in NEWER and tag in listed.get(ref.name, ()):
+            recreated(name, f"{ref.name}:{tag}")
+
+
 def images_left():
     """Images nothing runs: an earlier pull of a container's image and an
     untagged one, which HQ offers to remove, and each image the release pins,

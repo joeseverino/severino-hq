@@ -47,7 +47,8 @@ controller reports HQ's own pages use. It:
   taking the time its playbook's runs in the estate do (`ENDS_WELL` in
   `hq/platform/core/example_estate/automation.py`);
 - adopts the playbook that applies app updates and has the open app update
-  approved, applied and live as a GitHub deployment;
+  approved, applied and live as a GitHub deployment, and each other app's
+  release the set puts out applied;
 - runs HQ's own jobs under way or waiting to their end;
 - has the controller's next sweep find the machine restarted, room on its
   root, the failing service fixed, the laptop's tailnet key renewed, the

@@ -51,7 +51,16 @@ from hq.platform.application.read_requests import forced_reads
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.security import cli_principal, web_principal
-from hq.platform.core.example_estate import LEFT_ON_PURPOSE, automation, doors, infra, network, update_steps, work
+from hq.platform.core.example_estate import (
+    LEFT_ON_PURPOSE,
+    automation,
+    docker,
+    doors,
+    infra,
+    network,
+    update_steps,
+    work,
+)
 from hq.platform.core.example_estate.agents import ASSISTANT
 from hq.platform.core.example_estate.names import EDGE, LAPTOP_NAME, MACHINE, iso, stamp
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
@@ -138,10 +147,12 @@ def _finish_waiting() -> None:
 
 def _update_applied(owner, person) -> None:
     """The playbook that applies app updates adopted, and the open app update
-    approved and applied by it, its deployment live on GitHub."""
+    approved and applied by it, its deployment live on GitHub, and each other
+    app's release out applied."""
 
     automation.applies_updates(person, (MACHINE,))
     update_steps.approval(owner, update_steps.APPLIED)
+    docker.applied_out()
 
 
 def _run_again_what_did_not_finish(person) -> None:
