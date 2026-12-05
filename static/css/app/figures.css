@@ -348,12 +348,23 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 }
 .facts-band:not(.is-small, .is-large):has(> .fact > :nth-child(4)) > .fact { grid-row: span 4; }
 /* Headline figures (`is-large`) are a few figures read for themselves, so the band holds as many
-   to a row as fit at the least width each takes without breaking what it holds (its automatic
-   minimum, never a floor), the row's cells sharing it evenly, and a cell takes the next row where
-   the row has no room for it: the columns give way before a value or a legend's key breaks. A cell
-   alone on a row narrower than it is held to the row and wraps in it. */
+   to a row as fit at the least width each takes whole (its min-content, never a floor), the row's
+   cells sharing what is left, and a cell takes the next row where the row has no room for it: the
+   columns give way before a label, a value, a legend's entry or a detail's line breaks. A cell
+   alone on a row narrower than it is held to the row and wraps in it. Each cell starts at its
+   least width rather than at none, so a cell is exactly as wide as its widest phrase only in a
+   row full to the pixel. */
 .facts-band.is-large { display: flex; flex-wrap: wrap; align-items: start; }
-.facts-band.is-large > .fact { flex: 1 1 0; min-inline-size: auto; max-inline-size: 100%; }
+.facts-band.is-large > .fact { flex: 1 1 auto; inline-size: min-content; max-inline-size: 100%; }
+/* A phrase there asks its cell for its width on one line (a box's preferred `max-content`, the
+   one size an intrinsic width reads) and is laid out across its whole line (a percentage minimum
+   and maximum, which an intrinsic width leaves out), so it wraps only in a cell narrower than it,
+   at its words, and is never a box sized to its words, which WebKit can break by a fraction of a
+   pixel. A value drawn beside its drawing keeps its own width, giving way to the drawing's line. */
+.facts-band.is-large :is(.fact > dt, .fact-value:not(.fact-figure) > .fact-shown, .fact-detail, .chart-legend > *) {
+  inline-size: max-content; min-inline-size: 100%; max-inline-size: 100%;
+}
+.facts-band.is-large .fact-figure > .fact-shown { inline-size: max-content; }
 /* There a run of dots holds its one line, so its column gives way rather than the run. */
 .facts-band.is-large .figure-dots { flex-wrap: nowrap; }
 /* A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside the title while its facts fit there, on a line of its own under it, from the page's edge, where not. */
