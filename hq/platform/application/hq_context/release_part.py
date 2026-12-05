@@ -74,9 +74,10 @@ class Release:
 
     @property
     def runs_deployed(self) -> bool | None:
-        """Whether this process runs the image production last deployed, by digest."""
+        """Whether this process runs the image of the release production runs, by digest."""
 
-        _, _, deployed = str(self.production.get("image", "")).partition("@")
+        running = (self.repository.running if self.repository is not None else None) or {}
+        _, _, deployed = str(running.get("image", "")).partition("@")
         if not self.digest or not deployed:
             return None
         return self.digest == deployed
@@ -86,7 +87,7 @@ class Release:
         """Where the release stands, in a few words and their tone; empty while HQ cannot tell."""
 
         if self.runs_deployed is False:
-            return Phrase("Not what production last deployed", Tone.SERIOUS)
+            return Phrase("Not the deployed release", Tone.SERIOUS)
         if self.behind:
             return Phrase(f"{self.repository.default_branch or 'Its branch'} is ahead", Tone.ATTENTION)
         if self.behind is False:

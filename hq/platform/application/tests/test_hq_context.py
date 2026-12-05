@@ -239,4 +239,6 @@ class ResourceTests(TestCase):
             container = get_resource("containers", "example-box:app", principal=cli_principal())
 
         self.assertEqual((release["revision"], release["deployed"], container["repository"]["deployed"]), (older,) * 3)
-        self.assertTrue(release["behind"])
+        # It runs the release production runs, so only the branch ahead of it is said.
+        self.assertEqual((release["behind"], release["runs_deployed"]), (True, True))
+        self.assertIn("main", release["standing"])
