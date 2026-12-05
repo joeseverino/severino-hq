@@ -53,4 +53,14 @@ esac
 plan secure /example/state/dev.sqlite3
 [ "$(bridge)" = "$long_lived" ] || fail "a restart on one database moved its bridge from $long_lived to $(bridge)"
 
-echo "dev server: worker beside dev always, beside scratch on --runner, one bridge per database"
+# 4. A scratch start removes its database's directory, so a database
+# anywhere but var/dev/scratch is refused, one that climbs out of it too.
+for outside in "$repo_dir/var/dev/scratch/../../db.sqlite3" "$repo_dir/var/dev/db.sqlite3"; do
+    if env -i PATH="$PATH" TMPDIR="$work/tmp" HQ_DEV_PROFILE=scratch UVICORN_HOST=127.0.0.1 UVICORN_PORT=8000 \
+        SEVERINO_DATABASE_PATH="$outside" DJANGO_DEBUG=1 usage_plan=true \
+        "$shell" "$repo_dir/tools/dev/dev.sh" >"$work/out" 2>&1; then
+        fail "a scratch server accepted the database $outside"
+    fi
+done
+
+echo "dev server: worker beside dev always, beside scratch on --runner, one bridge per database, a scratch database only in var/dev/scratch"
