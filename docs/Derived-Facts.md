@@ -436,7 +436,18 @@ the request (`request.path.joined`): the address it came from, the proxy that
 forwarded it and its headers, the name it asked for, an Access assertion. Each
 hop is proven, contradicted (a finding with its fix) or not shown by the
 request, and carries the request standard's checks decided there (each placed by
-`standards.Check.hop`).
+`standards.Check.hop`). The container step's own check (`request.path.ANSWERED`)
+compares the container Docker started HQ in, read from its mounts, with the IDs
+the container reading lists under that name; its line names how long the
+container is up, the commit it runs and its standing.
+
+A container's commit (`Container.commit`) is the one production's deployment of
+its image's digest records (`Repository.commit_of`), for an image a repository
+HQ reads deploys: an image promoted from its pull request names that head, a
+commit no branch holds. Only an image no deployment records is named by its own
+label or provenance. HQ's release panel reads the same rule, and says what the
+deploy verified before deploying (`Repository.verification_said`) in the words
+the container step says it.
 `request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
 (`hq.request_path`, read by `request`: per source device, how it arrived, last
@@ -778,7 +789,10 @@ unrated one is shown, never raised.
 through Portainer: user, privilege, capabilities, host namespaces, security
 options, devices, mounts, port bindings, limits, restart policy and health
 check. It is built field by field, so the environment, command line and labels
-the inspect document also carries are never stored.
+the inspect document also carries are never stored. HQ's own container on the
+host's network fails "Not on the host network" by design
+(`containers.standard._required`): there each request's socket peer is its
+caller, which the request path judges by.
 
 Beside its limits, a running container's record carries what it used, from one
 one-shot stats sample per sweep (`stream=false&one-shot=true`, the same
