@@ -10,6 +10,7 @@ from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
 from .demo import SET_DEMO, DemoCommand, set_demo, showing_demo
 from .domains import queue_sources
+from .freshness import READ_AGAIN
 from .integration_specs import ON_ITS_PAGE, CapabilitySpec, ListRead, ResourceSpec, typed_keys
 from .plugins import ATTENTION_ORDER
 from .resources import TEXT_FILTER, BoundedQuery, one_of
@@ -149,7 +150,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             glance_refresh.request_dashboard_refresh,
             execution_notes=("Ask only for panels a controller has a way to read.",),
             label="Refresh the dashboard",
-            verb="Refresh",
+            verb=READ_AGAIN,
         ),
         CapabilitySpec(
             glance_refresh.DASHBOARD_REFRESH_STALE,

@@ -28,6 +28,7 @@ lazy from hq.platform.core.outside_requests import connections_of_its_own
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .contracts import DOTTED_NAME, Effect
 from .describe import Describe
+from .freshness import READ_AGAIN
 from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
 from .projection import read_once
@@ -90,9 +91,10 @@ class OutboundWork:
     effect: Effect = Effect.REMOTE_WRITE
     execution_notes: tuple[str, ...] = ()
     # For work about no one record: once this long has passed since it last
-    # succeeded, HQ starts it.
+    # succeeded, HQ starts it. Such work keeps a reading current, so its
+    # button says what every read again says (``freshness.READ_AGAIN``).
     every: timedelta | None = None
-    # What its button says where that is shorter than the label ("Refresh").
+    # What its button says where that is shorter than the label.
     verb: str = ""
     # False for work only a timer or HQ itself asks for: no capability, control
     # or route offers it, so it needs no effect or required capability. The
@@ -120,7 +122,7 @@ class OutboundWork:
     def words(self) -> str:
         """What its button says."""
 
-        return self.verb or self.label
+        return READ_AGAIN if self.every else self.verb or self.label
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,6 +156,8 @@ def validate(work: object) -> OutboundWork:
             raise ImproperlyConfigured(
                 f"Outbound work {work.name!r} is about one record, so nothing can be due on a cadence."
             )
+        if work.verb:
+            raise ImproperlyConfigured(f"Outbound work {work.name!r} is kept current, so its button says {READ_AGAIN}.")
     try:
         inspect.signature(work.run, annotation_format=Format.STRING).bind(
             None, **dict.fromkeys(declared(work.run, RUN_KEYWORDS))
@@ -267,7 +271,7 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
             "Runs in the background, one at a time.",
         ),
         label=work.label,
-        verb=work.verb,
+        verb=work.words,
     )
 
 

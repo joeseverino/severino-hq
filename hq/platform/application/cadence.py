@@ -53,6 +53,7 @@ from .asks import Asked, AskedAnswer, Standing, asked_read
 from .command_fields import Choices, Describe, Names
 from .contracts import Effect
 from .derivations import asked_ahead, reached
+from .freshness import CONTROLLER, READ_AGAIN, Freshness, freshness
 from .integration_specs import CapabilitySpec, requested
 from .moments import Age
 from .projection import read_once
@@ -65,7 +66,6 @@ lazy from . import outbound_work, release_snapshots
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
-lazy from .freshness import CONTROLLER, Freshness, freshness
 lazy from .inbound_events import covers, falls_silent
 lazy from .sweep_verdict import oldest_sweep, sweep_due
 
@@ -805,7 +805,7 @@ CONTROLLER_REFRESH = CapabilitySpec(
         "The controller reads what HQ says is due, with its own credentials.",
     ),
     label="Refresh HQ's readings",
-    verb="Refresh",
+    verb=READ_AGAIN,
     variants=(("all", "Refresh all"),),
 )
 

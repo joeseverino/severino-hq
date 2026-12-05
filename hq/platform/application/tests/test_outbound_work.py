@@ -336,6 +336,7 @@ class DeclarationTests(SimpleTestCase):
             {"every": timedelta(hours=-1)},
             {"every": 3600},
             {"subject_label": "Note", "every": timedelta(days=1)},
+            {"verb": "Check now", "every": timedelta(days=1)},
         ):
             with self.subTest(changed), self.assertRaises(ImproperlyConfigured):
                 validate(self.work(**changed))
@@ -347,6 +348,14 @@ class DeclarationTests(SimpleTestCase):
 
         self.assertIsNone(spec.target_kind)
         self.assertEqual(capability_for(self.work(subject_label="Note")).target_kind, "key")
+
+    def test_work_kept_current_is_pressed_as_the_hosts_read(self):
+        from hq.platform.application.cadence import CONTROLLER_REFRESH
+
+        kept = self.work(every=timedelta(days=1))
+
+        self.assertEqual(capability_for(kept).words(), CONTROLLER_REFRESH.words())
+        self.assertEqual(capability_for(self.work()).words(), "Look up")
 
     def test_an_extension_cannot_declare_work_the_host_declares(self):
         from hq.domains.projects.services import REFRESH

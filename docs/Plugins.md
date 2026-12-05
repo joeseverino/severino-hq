@@ -1381,7 +1381,9 @@ Work that is not about one record can run on a cadence. Declared with
 `every=timedelta(days=1)`, it is done by the host once that long has passed
 since it last succeeded: HQ starts each piece as its cadence comes round, as
 its own job, recorded against HQ's scheduler. A failed attempt is not a
-success, so it is started again an hour after it ended.
+success, so it is started again an hour after it ended. Such work keeps a
+reading current, so its button says Refresh, as every read again does, and it
+declares no `verb`.
 
 Work only HQ starts is declared with `offered=False`: no capability,
 control or route offers it, so its `effect` and `required_capability` go

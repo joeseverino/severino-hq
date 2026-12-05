@@ -31,6 +31,7 @@ from hq.platform.application.answer_fields import (
 )
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.domains import by_repository, records_of
+from hq.platform.application.freshness import READ_AGAIN
 from hq.platform.application.github_public import repository_key
 from hq.platform.application.outbound_work import OutboundWork
 from hq.platform.application.projection import addressable, iso, listing, projection_scope
@@ -352,7 +353,7 @@ def outbound_work() -> tuple[OutboundWork, ...]:
             subject_help="The project to refresh.",
             subject_resource="projects",
             refuse=_known,
-            verb="Refresh",
+            verb=READ_AGAIN,
             execution_notes=(
                 ("Where the GitHub App reads the repository, ask HQ to read that connection now, through Refresh."),
                 (

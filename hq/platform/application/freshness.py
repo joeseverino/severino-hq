@@ -43,6 +43,8 @@ LAST_READ = "Last read"
 OUT_OF_DATE = "Out of date"
 # What every page calls a reading whose last try failed.
 COULD_NOT_READ = "Could not be read"
+# What every control that asks for a reading again now says.
+READ_AGAIN = "Refresh"
 
 
 def last_read(at: datetime | str) -> str:
