@@ -529,7 +529,7 @@ RULES: dict[str, Rule] = {
     ),
     # Modules and templates --------------------------------------------------
     "offer-route": Rule(
-        "Reach a declaration's edit or removal through the command its view runs (pages.command_reach),"
+        "Reach a declaration's edit or removal through the command its view runs (command_routes.command_reach),"
         " never by the route's name",
         (*_HOST_MODULES, "**/*.html"),
         matching(r"""["']control_plane:(?:edit|remove)["']"""),

@@ -154,7 +154,7 @@ class CapabilityFormMixin(_RecordWrite):
 
     @property
     def runs(self) -> tuple[str, ...]:
-        """The command a control for it opens this form to run (``pages.command_route``):
+        """The command a control for it opens this form to run (``command_routes.command_route``):
         a create view's create, an update view's update."""
 
         return (self.creates if isinstance(self, BaseCreateView) else self.updates,)

@@ -17,6 +17,7 @@ from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import capability_spec
 from hq.platform.application.command_forms import command_form_class, own_fields
+from hq.platform.application.command_routes import RouteNamed
 from hq.platform.application.command_targets import (
     capability_target_initial,
     capability_target_options,
@@ -37,7 +38,7 @@ from hq.platform.application.integration_specs import (
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
 from hq.platform.application.labels import field_label
-from hq.platform.application.pages import RouteNamed, page_context
+from hq.platform.application.pages import page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.refusal_status import refusal_of

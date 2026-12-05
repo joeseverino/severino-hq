@@ -7,8 +7,8 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import TestCase
 from django.urls import reverse
 
+from hq.platform.application.command_routes import runs_at
 from hq.platform.application.markup_testing import text
-from hq.platform.application.pages import runs_at
 from hq.platform.core.testing import NOBODY, OPERATOR, READER, SignedInTestCase, connection
 
 from ..command_center import command_center

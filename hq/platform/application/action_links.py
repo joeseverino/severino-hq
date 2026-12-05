@@ -23,7 +23,7 @@ from .url_query import with_query
 from .workflow_contracts import ActionLink
 lazy from . import capabilities, outbound_work
 lazy from .connections.catalog import permissions_missing
-lazy from .pages import command_reach
+lazy from .command_routes import command_reach
 
 
 class ConnectionLinkSpec(Protocol):

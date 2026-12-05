@@ -49,7 +49,7 @@ class PageReadCapabilityTests(TestCase):
         (``authorizes_itself``: sign-in, sign-out) has nobody to run a command
         as, so it is no page this holds."""
 
-        from hq.platform.application.pages import _declared
+        from hq.platform.application.command_routes import _declared
         from tests.fixtures.example_hq_plugin.plugin import plugin as example
 
         example_pages = [

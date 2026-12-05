@@ -10,9 +10,10 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.asks import AskMixin
+from hq.platform.application.command_routes import RouteNamed
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin, RouteNamed
+from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal

@@ -22,8 +22,8 @@ from ..effects import Effect
 from ..json_schemas import Written
 from ..non_empty import RequiredText, holds_something
 lazy from ..capabilities import capability_spec, capability_words
+lazy from ..command_routes import command_reach
 lazy from ..infrastructure import enabled_resources
-lazy from ..pages import command_reach
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyNode
