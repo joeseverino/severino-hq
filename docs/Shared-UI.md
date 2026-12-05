@@ -739,9 +739,9 @@ that is markup. A zero and a linked count stand alike. A `Kpi` or a card that co
 takes a `Counted` as its label, which words it to agree with its figure ("1 Draft", "2 Drafts").
 A fact is drawn as a figure is: its label
 with its mark before it, its value large under it, its detail under that. What a figure counts may
-follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is the value's
-ink, underlined only under the pointer and the focus, its fact tinted, so only a toned fact's value
-is colored. A fact whose one target is its value's link is that link whole, its label and detail
+follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is drawn in the
+link color, in a band and a line alike, underlined only under the pointer and the focus, its fact
+tinted; a toned fact's value takes its tone. A fact whose one target is its value's link is that link whole, its label and detail
 pressed as its value is; one holding another target keeps each its own. A value that sets a link
 among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
 page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)
@@ -1189,8 +1189,8 @@ own box.
 **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
 whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
 lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
-run. The figure or the words beside the run say how many there are, so nothing stands for the
-rest. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
+run. Of a whole longer than the run, or one only some of which have a dot (`whole=`), a mark
+after the dots counts the rest ("+4"), so a reader never counts the dots against the figure. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
 table's cell.
 
 ### partials/_empty_state.html
