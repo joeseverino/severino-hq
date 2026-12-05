@@ -266,7 +266,7 @@ ON_ITS_WAY = Finds(
     remedy=Yours(UNLESS_STALLED, "It finishes on its own."),
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",
-    failed=f"a run failed, or stood past {Span(STALLED_AFTER)}",
+    failed=f"a run failed or took longer than {Span(STALLED_AFTER)}",
     notice=_carried,
 )
 

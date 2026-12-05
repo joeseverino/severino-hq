@@ -180,7 +180,7 @@ def panel_specs(
             DashboardPanelSpec(
                 "weather",
                 configuration.weather_label,
-                "The forecast appears here once it is read.",
+                "No forecast yet.",
                 icon="weather",
                 unlabeled=("Temperature", "Conditions"),
                 alert_metric="Alerts",
@@ -319,10 +319,10 @@ class DashboardSettingsCommand:
         Describe("Where the weather is read for, as latitude, longitude; blank hides it."),
     ] = ""
     weather_label: Annotated[
-        str, Field(title="Name for the weather card"), Describe(api="What the weather panel calls that place.")
+        str, Field(title="Name for the weather card"), Describe(api="The name the weather card shows.")
     ] = ""
     infrastructure_label: Annotated[
-        str, Field(title="Name for the machine card"), Describe(api="What the infrastructure panel is called.")
+        str, Field(title="Name for the machine card"), Describe(api="The name the machine card shows.")
     ] = ""
 
 

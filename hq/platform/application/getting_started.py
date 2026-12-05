@@ -46,7 +46,7 @@ def _steps(principal: Principal) -> tuple[SetupStep, ...]:
         SetupStep(
             "controller",
             "Start the controller",
-            "It reads your machines and services and applies the changes HQ asks for.",
+            "It reads your machines and services and applies the changes you make in HQ.",
             reverse("control_plane:controller"),
             cadence.controller_standing().known,
             icon="activity",

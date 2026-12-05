@@ -172,7 +172,7 @@ class BoundaryTests(SimpleTestCase):
     def test_an_oversized_answer_is_refused(self):
         with (
             reads(lambda request: Response(content=b"x" * (MAX_RESPONSE_BYTES + 1))),
-            self.assertRaisesMessage(RegistryReadError, "more than"),
+            self.assertRaisesMessage(RegistryReadError, "too large"),
         ):
             tags(ImageRef.parse("registry.example/team/app:1"))
 

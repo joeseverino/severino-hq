@@ -266,13 +266,13 @@ def look_up_name(
 _UNROUTED = {
     "tailnet": "This is a tailnet address. Only devices on the tailnet can reach it.",
     "network": "This is a private address. Nothing on the public internet knows it.",
-    "loopback": "This is a loopback address. It names the machine it is used on.",
+    "loopback": "This is a loopback address. It always points to the machine using it.",
 }
 
 
 def _unrouted(address: str) -> str:
     if is_documentation(address):
-        return "This address is reserved for documentation. Nothing on the public internet answers at it."
+        return "This address is reserved for documentation. Nothing on the internet uses it."
     return _UNROUTED.get(network_of(address), "This address is not on the public internet, so nothing there knows it.")
 
 
@@ -422,7 +422,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         # registry the same question twice is the same question twice.
         CapabilitySpec(
             LOOK_UP_NAME,
-            "Ask a public resolver what the internet returns for a hostname.",
+            "Look up a hostname in public DNS.",
             Effect.READ,
             Capability.LOOK_UP_PUBLIC_RECORDS,
             NameCommand,

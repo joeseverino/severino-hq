@@ -124,7 +124,7 @@ is said here, over the ones most recently changed, and nowhere else on the page.
   {% endcomment %}
   {% if links_edit %}{% include "partials/_page_action.html" with action=links_edit extra="quiet" only %}{% endif %}
 {% endsection %}
-{% if links_edit %}{% include "partials/_modal.html" with id="links" title="Dashboard links" lede="Tick the links to show. With none ticked, all of them show." body_template="core/_dashboard_links_form.html" %}{% endif %}
+{% if links_edit %}{% include "partials/_modal.html" with id="links" title="Dashboard links" lede=links_lede body_template="core/_dashboard_links_form.html" %}{% endif %}
 {% endif %}
 {% if page_visit %}{% include "partials/_visit_refresh.html" with visit=page_visit %}{% endif %}
 {% endblock %}

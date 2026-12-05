@@ -79,7 +79,7 @@ def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
         return Reading.unavailable(said.rstrip("."))
     if rows:
         labels = " and ".join(dict.fromkeys(registry_label(row.kind) for row in rows))
-        return Reading.unavailable(held.rstrip(".") or f"The reading of {labels} holds nothing to judge it by")
+        return Reading.unavailable(held.rstrip(".") or f"The reading of {labels} has no data for this check")
     waited = " or ".join(dict.fromkeys(registry_label(kind) for kind in kinds)) or "it"
     return Reading.unavailable(f"Waiting on the first read of {waited}")
 
@@ -358,7 +358,7 @@ POSTURE_STANDARD = Standard(
         Do("Meet the check, or turn Advanced HQ posture off.", label="Meet the check"),
         "HQ does not change these settings.",
     ),
-    bars={Tone.ATTENTION: "a check of the standard HQ holds itself to is not met"},
+    bars={Tone.ATTENTION: "a check of HQ's standard is not met"},
     primary=_connections,
 )
 RULES = (POSTURE_STANDARD.rule(read_through="connections"),)

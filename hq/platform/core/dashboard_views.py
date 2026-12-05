@@ -43,6 +43,8 @@ from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormP
 # with its button; a longer one is a count and a link to its page, beneath
 # the held requests, which are read there at any length.
 NEEDS_YOU_IN_PLACE = 3
+# What the links chooser says above its boxes, in its dialog and on its page.
+LINKS_LEDE = "Check the links to show. With none checked, all of them show."
 
 
 def _links_form(user, data=None):
@@ -81,7 +83,7 @@ class DashboardLinkChoiceView(CapabilityCommandMixin, FormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        title = page_context("Dashboard links", "Tick the links to show. With none ticked, all of them show.")
+        title = page_context("Dashboard links", LINKS_LEDE)
         return {**context, **title, "links_form": context["form"]}
 
 
@@ -117,6 +119,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             "external_links": external_links,
             "links_form": _links_form(self.request.user),
             "links_edit": PageAction.dialog(CHOOSE, "links", variant=DASHBOARD_LINK),
+            "links_lede": LINKS_LEDE,
         }
 
     PARTS: ClassVar[dict[str, Callable[..., Any]]] = {"calendar": _calendar, "links": _links}

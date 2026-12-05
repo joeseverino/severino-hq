@@ -89,7 +89,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             glance.DASHBOARD_SETTINGS,
-            "Set the dashboard's weather location and its panel names.",
+            "Set the dashboard's weather location and panel names.",
             Effect.REMOTE_WRITE,
             Capability.ARRANGE_DASHBOARD,
             glance.DashboardSettingsCommand,

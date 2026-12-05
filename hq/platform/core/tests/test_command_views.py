@@ -282,7 +282,7 @@ class CommandViewTests(SignedInTestCase):
         changed = self.client.post("/commands/project.create/", {**payload, "slug": "changed-request"})
 
         self.assertEqual(first.status_code, 302)
-        self.assertContains(second, "This was already done earlier. Nothing ran again.")
+        self.assertContains(second, "Already done. Nothing ran again.")
         self.assertEqual(Project.objects.filter(slug="safe-retry").count(), 1)
         self.assertEqual(IdempotencyRecord.objects.count(), 1)
         self.assertContains(changed, "already used for a different request", status_code=409)

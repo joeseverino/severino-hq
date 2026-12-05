@@ -284,9 +284,9 @@ Day = Annotated[date, Checked(_iso_day, Reason("iso_day", "must be an ISO 8601 d
 
 # A delete's confirmation: the identifier of what it deletes, sent again, so
 # no caller deletes a record it named only once. ``confirm`` checks it.
-type Confirm = Annotated[str, Describe("The identifier of what it deletes, again, to confirm the delete.")]
+type Confirm = Annotated[str, Describe("The identifier of the record to delete, entered again to confirm.")]
 
-CONFIRM_MISMATCH = "Must match the identifier of what it deletes."
+CONFIRM_MISMATCH = "Must match the identifier of the record to delete."
 
 
 def confirm(given: str, target: str | int) -> None:

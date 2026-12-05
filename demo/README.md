@@ -120,7 +120,7 @@ cannot do four things HQ relies on, and each is handled here, never in HQ:
   the build records for each list, so a filter keyed with that order opens
   the same copy. A search within any other list is not saved: typing in it
   says so and reloads nothing. On a page whose query has no copy, `demo.js`
-  says which kind it was ("Sorting isn't saved in the demo"). Each page
+  says which kind it was ("The demo can't sort"). Each page
   carries the policy HQ sends for its own route, so the API reference loads.
 - **Forms** have nowhere to post. Dismissals are kept in the browser's
   localStorage; a read command's form (a lookup) says the demo can't run it,

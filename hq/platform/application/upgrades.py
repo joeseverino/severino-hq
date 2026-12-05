@@ -106,7 +106,7 @@ class Plan:
         """What would show the new version works: the first over the rest, or nothing, in attention."""
 
         if not self.verified_by:
-            return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only see that it stays running",))
+            return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only check that it keeps running",))
         return Answer(capfirst(self.verified_by[0]), tuple(capfirst(what) for what in self.verified_by[1:]))
 
     @property
@@ -307,9 +307,7 @@ def _unvetted(aim: _Aim) -> tuple[Blocker, ...]:
         return (Blocker("target-unread", "The new version's package list and build record have not been read yet."),)
     found = []
     if not attested.get("provenance"):
-        found.append(
-            Blocker("no-provenance", "The new version has no build provenance, so what it was built from is unknown.")
-        )
+        found.append(Blocker("no-provenance", "The new version has no build provenance."))
     if not attested.get("packages"):
         found.append(
             Blocker(
@@ -359,9 +357,7 @@ def _not_automatic(change: str, verified_by, blockers, unvetted=()) -> tuple[Blo
     if change != PATCH:
         found.append(Blocker("not-a-patch", f"A {change} update waits for you."))
     if not verified_by:
-        found.append(
-            Blocker("unverifiable", "Nothing would show that the new version works, other than that it stays running.")
-        )
+        found.append(Blocker("unverifiable", "No check shows the new version works, only that it keeps running."))
     return tuple(found)
 
 

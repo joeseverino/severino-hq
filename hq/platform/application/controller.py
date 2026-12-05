@@ -453,9 +453,9 @@ def _holds(capabilities: tuple[tuple[str, str], ...]) -> tuple[tuple[Q, str], ..
     return (
         # The pause and a block stop what an agent already asked for, not only
         # what it asks next. Left queued, so lifting the brake resumes it.
-        (agent_access.held_askers(), "Held while its asker is paused or blocked."),
-        (_awaiting_read(), "Waits for a read of its record."),
-        (_awaiting_round(), "Waits for the next round, past a rate limit."),
+        (agent_access.held_askers(), "Waiting: the agent that asked is paused or blocked."),
+        (_awaiting_read(), "Waiting for a fresh read of its record."),
+        (_awaiting_round(), "Rate limited. Waiting to retry."),
         (~_performs(capabilities), "No controller does this work."),
     )
 

@@ -707,4 +707,4 @@ class ReleaseSnapshot(models.Model):
 
     @override
     def __str__(self) -> str:
-        return f"What HQ read of release {short_commit(self.commit)}"
+        return f"Release snapshot {short_commit(self.commit)}"

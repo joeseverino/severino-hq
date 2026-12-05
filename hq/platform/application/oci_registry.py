@@ -240,13 +240,13 @@ def _request(
 
 def _json(body: bytes, limit: int) -> dict[str, Any]:
     if len(body) > limit:
-        raise RegistryReadError("The registry answered with more than HQ reads for this.")
+        raise RegistryReadError("The registry's answer was too large.")
     try:
         found = json.loads(body)
     except ValueError as exc:
-        raise RegistryReadError("The registry answered with something other than JSON.") from exc
+        raise RegistryReadError("The registry's answer was not JSON.") from exc
     if not isinstance(found, dict):
-        raise RegistryReadError("The registry answered with something other than an object.")
+        raise RegistryReadError("The registry's answer was not a JSON object.")
     return found
 
 

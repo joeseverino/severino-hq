@@ -647,7 +647,7 @@ def _record_as_observed(key: str, found: Unmanaged) -> None:
                 "type": READY,
                 "status": True,
                 "reason": "Adopted",
-                "message": "Added to HQ from what was live.",
+                "message": "Adopted from the live record.",
             }
         ],
     )

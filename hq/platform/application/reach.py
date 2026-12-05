@@ -121,17 +121,17 @@ class Reach:
 TAILNET_ONLY = Reach(
     "tailnet",
     f"{NETWORKS['tailnet']} only",
-    "It answers with a tailnet address, so only tailnet devices can connect.",
+    "It resolves to a tailnet address, so only tailnet devices can connect.",
 )
 LOCAL_NETWORK = Reach(
     "network",
     f"{NETWORKS['network']} and {NETWORKS['tailnet'].lower()}",
-    "It answers with a private address, so anything on your home network can reach it, on the tailnet or not.",
+    "It resolves to a private address, so any device on your home network can reach it, on the tailnet or not.",
 )
 PUBLIC = Reach(
     "public",
     NETWORKS["public"],
-    "It answers with a public address.",
+    "It resolves to a public address.",
 )
 UNKNOWN = Reach("unknown", "", "")
 # Widest audience first: the order a ranking compares.

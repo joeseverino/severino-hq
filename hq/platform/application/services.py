@@ -712,7 +712,7 @@ def _points_nowhere(origin: Origin | None, dns: ServiceFacet | None = None) -> s
 
     address = split_endpoint(origin.address)[0] or origin.address
     if is_documentation(address):
-        return f"Resolves to {address}, a documentation address. Nothing answers there."
+        return f"Resolves to {address}, which is reserved for documentation."
     if address in {"0.0.0.0", "::"}:  # noqa: S104 - an address read from a record, never bound
         return f"Resolves to {address}, which is not a reachable address."
     return ""

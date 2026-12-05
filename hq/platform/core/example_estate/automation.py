@@ -108,7 +108,9 @@ PROCEDURES = (
             "timeout_seconds": 300,
             "retry": "observe_first",
             # An author's placeholder, which reads as markup.
-            "recovery": ["The cache refills as it is read; journalctl -u cache@<name>.service says why not."],
+            "recovery": [
+                "The cache refills as it is read. If it stays empty, journalctl -u cache@<name>.service says why."
+            ],
         },
         title="Empty a cache",
         preconditions=["The cache's service is running on the machine."],
@@ -158,7 +160,7 @@ PROCEDURES = (
         },
         title="Upgrade packages",
         preconditions=["The machine's package index is reachable."],
-        verification=["No upgradable package asked for is left."],
+        verification=["Every package asked for is upgraded."],
         argument_spec={
             "short_description": "Upgrade the machine's packages",
             "options": {

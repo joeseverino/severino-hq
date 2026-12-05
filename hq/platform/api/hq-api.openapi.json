@@ -9873,7 +9873,7 @@
         "type": "object"
       },
       "Confirm": {
-        "description": "The identifier of what it deletes, again, to confirm the delete.",
+        "description": "The identifier of the record to delete, entered again to confirm.",
         "type": "string"
       },
       "ConfirmPrune": {
@@ -12630,13 +12630,13 @@
             "description": "A field left out keeps its value.",
             "properties": {
               "infrastructure_label": {
-                "description": "What the infrastructure panel is called.",
+                "description": "The name the machine card shows.",
                 "maxLength": 40,
                 "title": "Name for the machine card",
                 "type": "string"
               },
               "weather_label": {
-                "description": "What the weather panel calls that place.",
+                "description": "The name the weather card shows.",
                 "maxLength": 40,
                 "title": "Name for the weather card",
                 "type": "string"
@@ -17662,7 +17662,7 @@
             "description": "The command: the fields its input schema names.",
             "properties": {
               "assets": {
-                "description": "Assets to import, each laid over the one of its slug.",
+                "description": "Assets to import. A matching slug updates that asset.",
                 "items": {
                   "$ref": "#/components/schemas/ImportedAsset"
                 },
@@ -17674,7 +17674,7 @@
                 "type": "boolean"
               },
               "projects": {
-                "description": "Projects to import, each laid over the one of its slug.",
+                "description": "Projects to import. A matching slug updates that project.",
                 "items": {
                   "$ref": "#/components/schemas/ImportedProject"
                 },
@@ -35915,7 +35915,7 @@
     }
   },
   "info": {
-    "description": "HQ's versioned machine API, over the same capabilities the web UI, CLI and MCP run. Derived from HQ's routes and its capability, resource and domain registries.\n\nWhat `x-hq-effect` says running it does:\n\n- `read`: Reads and answers; changes nothing.\n- `read_request`: Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.\n- `remote_write`: Changes a record, in HQ or through a connection HQ holds.\n- `infrastructure_change`: Changes a live system HQ manages, such as a DNS record, a proxy route or a container.\n- `destructive`: Stops or deletes something; running it again does not bring it back.",
+    "description": "HQ's versioned machine API, over the same capabilities the web UI, CLI and MCP run. Derived from HQ's routes and its capability, resource and domain registries.\n\nWhat `x-hq-effect` says running it does:\n\n- `read`: Changes nothing.\n- `read_request`: Asks for a fresh reading, which the controller takes with its own credentials; changes nothing it reads.\n- `remote_write`: Changes a record in HQ or in a connected service.\n- `infrastructure_change`: Changes a live system HQ manages, such as a DNS record, a proxy route or a container.\n- `destructive`: Stops or deletes something; running it again does not bring it back.",
     "title": "Severino HQ machine API",
     "version": "2"
   },
@@ -38268,7 +38268,7 @@
     },
     "/api/v2/capabilities/dashboard.settings.update/": {
       "post": {
-        "description": "Set the dashboard's weather location and its panel names.",
+        "description": "Set the dashboard's weather location and panel names.",
         "operationId": "dashboardSettingsUpdateV2",
         "parameters": [
           {
@@ -40200,7 +40200,7 @@
     },
     "/api/v2/capabilities/lookup.name.read/": {
       "post": {
-        "description": "Ask a public resolver what the internet returns for a hostname.",
+        "description": "Look up a hostname in public DNS.",
         "operationId": "lookupNameReadV2",
         "parameters": [],
         "requestBody": {

@@ -33,7 +33,7 @@ and the route's container step drops its reading (`HQContext.route`).
     {% fact "How it is run" %}{% list %}<li>{{ posture.passing }}</li>{% for result in posture.unmet %}<li>{% muted %}{{ result.check.unmet }}{% endmuted %}</li>{% endfor %}{% endlist %}{% endfact %}
     {% endwith %}
     {% endwith %}{% else %}
-    {% fact "Container" %}{% include "partials/_empty_state.html" with message="No container HQ reads is known to be HQ's." inline=True %}{% endfact %}
+    {% fact "Container" %}{% include "partials/_empty_state.html" with message="Not found among the containers HQ reads." inline=True %}{% endfact %}
     {% endif %}
   {% endfacts %}
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.where|not_urgent only %}

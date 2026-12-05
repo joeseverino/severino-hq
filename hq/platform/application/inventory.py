@@ -321,7 +321,7 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
         type_label=READING_AUDIT_TYPE,
         message=f"{registry_label(row.kind)} changed: {', '.join(parts)}",
         metadata={"kind": row.kind, "controller_id": controller_id, "new": added, "gone": gone},
-        name=f"{registry_label(row.kind)}, as its provider holds them",
+        name=f"{registry_label(row.kind)} at the provider",
     )
 
 

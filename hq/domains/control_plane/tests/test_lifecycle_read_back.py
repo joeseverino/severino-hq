@@ -111,7 +111,7 @@ class ReadBackTests(Estate):
         standing, _read = self.stands()
 
         self.assertEqual(standing.state, QUEUED)
-        self.assertEqual(standing.note, "Held while its asker is paused or blocked.")
+        self.assertEqual(standing.note, "Waiting: the agent that asked is paused or blocked.")
 
     @staticmethod
     def stands():

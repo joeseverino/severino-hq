@@ -136,7 +136,7 @@ def _device_gap(found: Connection) -> str:
         return f"not read: {label}, because an untrusted proxy forwarded this request"
     if found.channel.id != "tailnet":
         return ""
-    return why_unread(TAILNET_KIND) or (f"not read: {label}, because no device there holds {found.address}")
+    return why_unread(TAILNET_KIND) or (f"not read: {label}, because no device there has {found.address}")
 
 
 # ----- Joining the request to the walked path ----------------------------------
@@ -268,7 +268,7 @@ def _device_check(found: Connection) -> HopCheck:
             )
         return HopCheck(
             Standing.UNAVAILABLE,
-            f"No reading names the device at {ended(found.address)}",
+            f"HQ knows no device at {ended(found.address)}",
         )
     return HopCheck(
         Standing.UNMET,
@@ -299,7 +299,7 @@ def _tailnet_device_check(found: Connection) -> HopCheck:
         )
     return HopCheck(
         Standing.UNMET,
-        f"No tailnet device holds {ended(found.address)}",
+        f"No tailnet device has {ended(found.address)}",
         Do("Refresh the tailnet. A device shared in from another tailnet never appears.", label="Refresh the tailnet"),
     )
 
@@ -355,11 +355,11 @@ def _machine(hop: Hop, context: _Context):
         else ()
     )
     if own and hop.name == own:
-        return evidence, HopCheck(Standing.MET, ended(f"HQ answered this request on {own}"))
+        return evidence, HopCheck(Standing.MET, ended(f"This request reached HQ on {own}"))
     if own and hop.name == context.last_machine:
         return evidence, HopCheck(
             Standing.UNMET,
-            ended(f"HQ's records put it behind {hop.name}, but HQ answered this request on {own}"),
+            ended(f"HQ's records put it behind {hop.name}, but this request reached HQ on {own}"),
             Do(
                 "Correct the proxy host's forward address, or the machine HQ is recorded on.",
                 label="Correct the forward address",
@@ -371,7 +371,7 @@ def _machine(hop: Hop, context: _Context):
         )
     return evidence, HopCheck(
         Standing.UNAVAILABLE,
-        "No known machine holds the address HQ answered on.",
+        "No known machine has the address this request reached.",
     )
 
 
