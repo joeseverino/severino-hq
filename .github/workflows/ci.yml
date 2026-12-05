@@ -440,9 +440,10 @@ jobs:
   # Code scanning, on every pull request and push to main: main's analysis is
   # what a pull request's is compared with. Release does not wait for it.
   # CodeQL's own action uploads what it finds, which the ruleset and the
-  # review comments read; scan:alerts then fails the job on any alert GitHub
-  # holds open on the analyzed ref. `mise run scan` runs the same queries on a
-  # developer's machine.
+  # review comments read; scan:secrets then holds the commits the run brings
+  # to gitleaks, and scan:alerts fails the job on any alert GitHub holds open
+  # on the analyzed ref. `mise run scan` runs the same checks on a developer's
+  # machine, the secret scan over the whole history.
   scan:
     name: Scan
     runs-on: ubuntu-26.04
@@ -455,6 +456,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # scan:secrets reads the commits a push or pull request brings.
+          fetch-depth: 0
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -467,6 +470,8 @@ jobs:
         with:
           category: "/language:python"
       - uses: ./.github/actions/toolchain
+      - name: No secret in the commits this run brings
+        run: mise run scan:secrets
       - name: No open alert
         # On the ref the analysis was uploaded for, GITHUB_REF.
         run: mise run scan:alerts

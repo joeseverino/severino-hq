@@ -112,8 +112,8 @@ scorecard = { version = "5.7.0", lazy = true }
 age = { version = "1.3.2", lazy = true }
 # The image scan, here (image:trivy) and in Compose. Lazy, as age is.
 trivy = { version = "0.76.2", lazy = true }
-# The secret scan over a repository's commits (scan:secrets), which the
-# extensions' plugin checks run from this lock. Lazy, as age is.
+# The secret scan over a repository's commits (scan:secrets), which CI's scan
+# job and the extensions' plugin checks run from this lock. Lazy, as age is.
 gitleaks = { version = "8.30.1", lazy = true }
 # Each image layer's bytes and the bytes a later layer leaves wasted (audit:image).
 # Lazy, as age is.
@@ -436,10 +436,9 @@ sources = [
 outputs = []
 
 [tasks.scan]
-description = "To reproduce an alert CI's scan job raised: CodeQL's security-and-quality queries find no alert, and in CI none is open on GitHub for the analyzed ref; slow"
-# CI's scan job, by name: scan:secrets is the extensions' secret scan
-# (plugin-checks.yml), which this repository's own history is not held to.
-depends = ["scan:codeql", "scan:alerts"]
+description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, CodeQL's security-and-quality queries find no alert, and in CI none is open on GitHub for the analyzed ref; slow"
+# CI's scan job, by name.
+depends = ["scan:*"]
 
 # Whether this checkout can compose its extensions: `mise doctor project` names
 # each gap with its fix. A check that needs the set depends on it, so without
