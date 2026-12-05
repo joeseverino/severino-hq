@@ -189,7 +189,11 @@ def _runs_tile(found: HQContext) -> Kpi | None:
     if found.machine is None:
         return None
     container = found.container
-    running = (container.running.state, container.running.name, container.uptime) if container is not None else ()
+    running: list[str] = []
+    if container is not None:
+        state = container.running.state
+        # A running container's uptime says it runs; any other state leads in its own tone.
+        running = [*([] if state.running else [state]), f"Container {container.running.name}", container.uptime]
     return Kpi("Runs on", Answer.of(found.machine.name, *running), url=found.machine.url, icon="server")
 
 

@@ -143,7 +143,7 @@ def release(container: Any) -> Release:
 
 def release_tile(release: Release) -> Kpi:
     said = (
-        Answer.of(release.short or "Not stamped", release.standing)
+        Answer.of(f"Runs {release.short}", release.standing)
         if release.commit
         else Answer("Not stamped", ("This build does not say which commit it is.",))
     )
