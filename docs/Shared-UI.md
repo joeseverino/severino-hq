@@ -914,7 +914,8 @@ while there is room, a popover once there is none (base.css). A bar with no sear
 after it, keeps its controls in a box of their own, the button beside their last line, so it
 never takes a line alone.
 
-The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none. Then
+The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none or
+where nothing narrows or is held back and every one shows. Then
 comes what the page holds back without being asked (`held=`, each part counted, as the map's main
 lanes hold back its context), and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
 summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
@@ -1782,6 +1783,8 @@ their own padding. Prose, facts and the empty line sit in the frame's padding. W
 draws its empty part as the empty state's line, followed by the link that fills it when
 `remedy_label` and `remedy_url` name one (`{% section "Receipts" remedy_label="Upload one"
 remedy_url=url %}{% empty %}No receipts.{% endsection %}`), and with neither it draws nothing.
+When it counts nothing, what it holds (that line, or its table's) stands alone, with no head to
+count 0 over it, unless a lede or an aside says more there.
 
 Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
 their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
