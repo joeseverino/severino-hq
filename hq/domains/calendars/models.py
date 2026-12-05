@@ -103,7 +103,7 @@ class Entry(TimestampedModel):
             Rule(
                 condition=Q(weekdays="") | Q(repeat="weekly"),
                 name="calendar_entry_weekdays_only_weekly",
-                violation_error_message="Only a weekly entry names its days.",
+                violation_error_message="Choose days only for a weekly entry.",
                 field="weekdays",
             ),
             Rule(

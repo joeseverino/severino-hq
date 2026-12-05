@@ -74,8 +74,8 @@ class RunTask(TypedDict):
     outcome: Annotated[
         str, Describe(ended(f"How it ended, or `{TaskOutcome.STARTED}` while it is under way: {listed(TaskOutcome)}"))
     ]
-    message: Annotated[str, Describe("What the task said in words; empty when it said nothing or data.")]
-    data: Annotated[str, Describe("What the task said as data, as JSON; empty when it said words or nothing.")]
+    message: Annotated[str, Describe("The task's message as text. Empty when it gave none or gave data.")]
+    data: Annotated[str, Describe("The task's output as JSON data. Empty when it gave text or nothing.")]
     warnings: Annotated[
         list[str], Describe("Each warning Ansible gave of the task, each in one line; empty when it gave none.")
     ]
@@ -122,7 +122,7 @@ class _Work(TypedDict):
     tone: Annotated[str, Describe(ended(f"How that state is colored: {listed(Tone)}"))]
     headline: Annotated[str, Describe("What it is doing or how it ended, in a sentence.")]
     hosts: Annotated[list[str], Describe("The machines it acts on, each by its name in HQ.")]
-    by: Annotated[str, Describe("Who asked for it, through which door, and who approved it, as Runs names them.")]
+    by: Annotated[str, Describe("Who asked for it, through which interface, and who approved it, as Runs names them.")]
     approved_by: Annotated[str, Describe("Who approved it; empty for work that needed no approval.")]
     approval_url: Annotated[
         str, Describe("The page of the approval `approved_by` decided; empty where no held request was decided.")
@@ -163,7 +163,7 @@ class _Evidence(TypedDict):
         Describe("The SHA-256 fingerprint of the certificate it checked each name for; empty when it checked none."),
     ]
     affected: Annotated[list[ServedPart], Describe("Each name it found serving another certificate.")]
-    matched: Annotated[int, Describe("How many names it found serving the certificate it checked for.")]
+    matched: Annotated[int, Describe("How many hostnames it found serving the expected certificate.")]
 
 
 class WorkItem(_Work, _Evidence):
@@ -258,7 +258,7 @@ class RunItem(OperationItem):
 
     preview: Annotated[
         list[StatedPreview],
-        Describe("What its playbook wrote of what it changes, by machine; empty when it wrote nothing."),
+        Describe("Ansible's output of what its playbook changes, by machine. Empty when it wrote nothing."),
     ]
 
 

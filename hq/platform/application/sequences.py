@@ -84,14 +84,14 @@ class StepAnswer(PartAnswer):
 class SequenceAnswer(TypedDict):
     """One subject's way through a declared workflow, as its page draws it."""
 
-    key: Annotated[str, Describe("`<workflow>:<subject>`, which a read of one names it by.")]
+    key: Annotated[str, Describe("`<workflow>:<subject>`, the key to read one by.")]
     sequence: Annotated[str, Describe("The workflow's name, such as `app_update` or `deploy`.")]
     about: Annotated[str, Describe("What the subject's way is of, in the words its page leads with.")]
-    said: Annotated[str, Describe("Where it stands and the person's next step, as the line its page leads with.")]
-    at: Annotated[str | None, Describe("The title of the step it stands at; null once every step is done.")]
+    said: Annotated[str, Describe("Its status and the operator's next step, as its page's first line.")]
+    at: Annotated[str | None, Describe("The current step's title. Null once every step is done.")]
     next: Annotated[str | None, Describe("The title of the step that is the person's to take; null for none.")]
-    live: Annotated[bool, Describe("Whether a step of it is under way, so a reader asks again until it ends.")]
-    steps: Annotated[list[StepAnswer], Describe("Each step in order, as its own record says it stands.")]
+    live: Annotated[bool, Describe("Whether a step is under way. Read again until it ends.")]
+    steps: Annotated[list[StepAnswer], Describe("Each step in order, with the state its own record gives.")]
     audit: Annotated[str, Describe("The audit log narrowed to its subject's record; empty where it names none.")]
 
 

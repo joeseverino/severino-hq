@@ -126,7 +126,7 @@ def related_documents(
 
 # What a sync of records from a manifest does with the records HQ holds,
 # said once for each sync that takes it.
-type UpdateExisting = Annotated[bool, Describe(api="Update records HQ already holds.")]
+type UpdateExisting = Annotated[bool, Describe(api="Update existing records.")]
 type PruneOrphans = Annotated[bool, Describe(api="Delete records the manifest no longer lists.")]
 type ConfirmPrune = Annotated[bool, Describe(api="Confirms the delete that prune_orphans asks for.")]
 
@@ -153,7 +153,7 @@ _STATUS = one_of(DocumentationRecord.Status.values)
 _SENSITIVITY = one_of(DocumentationRecord.Sensitivity.values)
 type DocType = Annotated[_DOC_TYPE, Describe(api="What type of doc it is.")]
 type DocEnvironment = Annotated[_ENVIRONMENT, Describe(api="Where that system runs.")]
-type DocStatus = Annotated[_STATUS, Describe(api="Where the doc stands.")]
+type DocStatus = Annotated[_STATUS, Describe(api="Doc status.")]
 type DocSensitivity = Annotated[_SENSITIVITY, Describe("Who may read it; a restricted doc never reaches an agent.")]
 type ObsidianPath = Annotated[str, Describe(api="The doc's path in the vault; empty for none.")]
 type GithubPath = Annotated[str, Describe(api="The doc's path in its repository; empty for none.")]
@@ -188,7 +188,7 @@ _ENTRY_FIELDS: dict[str, tuple[Any, Describe] | TypeAliasType] = {
     "content_type": (str, Describe("For site content, what it is on the site, such as `portfolio_article` or `page`.")),
     "slug": (str, Describe("For site content, the slug of the item it mirrors to.")),
     "published": (bool, Describe("For site content, whether it is live on the site.")),
-    "topic": (str, Describe("For site content, what it is about, in a line.")),
+    "topic": (str, Describe("For site content, its topic in a line.")),
     "tags": (list[str], Describe("The doc's tags.")),
 }
 # A vault doc's id begins with one of the vault's prefixes; a content entry's
@@ -260,7 +260,7 @@ type ManifestEntry = Annotated[
     (
         _entry_shape(
             "ManifestDoc",
-            "A doc of the vault's manifest: its frontmatter, its path, and what it relates to.",
+            "A vault doc with its path, frontmatter, and related records.",
             word="",
             doc_type=ManifestDocType,
             doc_id=ManifestVaultDocId,

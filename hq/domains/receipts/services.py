@@ -348,13 +348,13 @@ class ReceiptRow(TypedDict):
     original_filename: Annotated[str, Describe("The file's name as it was uploaded; empty when it had none.")]
     content_type: Annotated[str, Describe(ended(f"The file's media type: {listed(FILE_TYPE_LABELS)}"))]
     size_bytes: Annotated[int, Describe("How big the file is, in bytes.")]
-    vendor: Annotated[str, Describe("Who was paid, as the receipt names them; empty when not recorded.")]
+    vendor: Annotated[str, Describe("Payee named on the receipt. Empty when not recorded.")]
     date: Annotated[str | None, Describe("The day on the receipt, an ISO 8601 date; null when not recorded.")]
     amount: Annotated[
         str, Describe("The amount on the receipt, a decimal string with two places.", examples=("12.50",))
     ]
     notes: Notes
-    label: Annotated[str, Describe("What the receipt is called wherever it is named: who it is from, else its file.")]
+    label: Annotated[str, Describe("Receipt label: who it is from, else its file name.")]
     related_expense: ReceiptExpense
     expense_item: Annotated[str, Describe("What the expense it proves paid for; empty for none.")]
     related_asset: ReceiptAsset

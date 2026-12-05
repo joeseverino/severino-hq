@@ -41,7 +41,10 @@ class ServerErrorItem(TypedDict):
     method: Annotated[str, Describe("The request's HTTP method.")]
     path: Annotated[str, Describe("The path it asked for, without its query.")]
     by: Annotated[
-        str, Describe("Who asked, through which door, as the audit log names them; empty for nobody signed in.")
+        str,
+        Describe(
+            "Who asked, and through which interface, as the audit log names them. Empty when nobody was signed in."
+        ),
     ]
     exception: Annotated[str, Describe("The exception raised, by its module and class.")]
     message: Annotated[str, Describe("What the exception said; empty when it said nothing.")]

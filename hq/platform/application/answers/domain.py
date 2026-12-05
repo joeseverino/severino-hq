@@ -19,12 +19,12 @@ class Registration(TypedDict):
     """The domain's registration as last read: when it runs out and whether it renews."""
 
     expires: Annotated[str, Describe("When the registration runs out, an ISO 8601 date-time.")]
-    source: Annotated[str, Describe("The reading the date comes from, in words.")]
+    source: Annotated[str, Describe("Where the date was read from.")]
     auto_renew: Annotated[bool, Describe("Whether the registrar renews it on its own.")]
 
 
 class DomainRow(TypedDict):
-    name: Annotated[str, Describe("The domain's name, which a read of one names it by.")]
+    name: Annotated[str, Describe("The domain's name, the key to read one by.")]
     node: Annotated[str, Describe("The domain's id on the map: `zone:` and its name.")]
     url: PageUrl
     declaration: Annotated[str, Describe("The key of HQ's record of the domain's DNS zone; empty when HQ keeps none.")]
@@ -35,22 +35,24 @@ class DomainRow(TypedDict):
 class DnsRecordPart(TypedDict):
     name: Annotated[str, Describe("The name in the zone the record is for.")]
     record_type: Annotated[str, Describe("The record's type, such as `A`, `CNAME` or `TXT`.")]
-    value: Annotated[str, Describe("What the record holds, as the zone lists it.")]
+    value: Annotated[str, Describe("The record's value, as the zone lists it.")]
     proxied: Annotated[bool, Describe("Whether the DNS service proxies traffic for it.")]
     ttl: Annotated[int, Describe("How long a resolver may keep it, in seconds; 1 leaves it to the DNS service.")]
     declaration: Annotated[str, Describe("The key of HQ's record of it; empty for none.")]
-    observed_only: Annotated[bool, Describe("Whether only the live zone holds it, with no record of HQ's.")]
+    observed_only: Annotated[bool, Describe("True when only the live zone holds it, with no HQ record.")]
     manageable: Annotated[bool, Describe("Whether HQ can declare a record of its type; false for one HQ only lists.")]
     secondary: Annotated[
         bool, Describe("Whether it states policy or proves ownership, such as a TXT or CAA record, over routing.")
     ]
     service: Annotated[str, Describe("The hostname of the service it declares; empty for a type that declares none.")]
-    health: Annotated[HealthPart | None, Describe("The health of HQ's record of it; null for none.")]
+    health: Annotated[HealthPart | None, Describe("The health of HQ's record. Null when HQ has none.")]
     edits: Annotated[bool, Describe("Whether HQ's record of it offers an edit.")]
     removes: Annotated[bool, Describe("Whether HQ's record of it offers its removal.")]
     summary: Annotated[
         str,
-        Describe("Its value in a line, where another record shares its name and type; empty where none does."),
+        Describe(
+            "A short value that tells it apart from records of the same name and type. Empty when none share them."
+        ),
     ]
 
 
@@ -89,7 +91,7 @@ class DomainRecord(DomainRow):
     adoption: Annotated[
         str,
         Describe(
-            "The handle `infrastructure.zone.adopt` takes to manage the domain as it was read; empty when HQ "
+            "The handle `infrastructure.zone.adopt` takes to manage the domain as read. Empty when HQ already "
             "manages it or cannot."
         ),
     ]

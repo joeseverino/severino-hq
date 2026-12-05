@@ -92,7 +92,7 @@ NO_DOCS = ListToggle(
 class AssetLinks(TypedDict):
     """The records an asset is linked to."""
 
-    projects: Annotated[list[str], Describe("The slugs of the projects this asset serves, sorted.")]
+    projects: Annotated[list[str], Describe("Slugs of the projects that use this asset, sorted.")]
     content: LinkedContent
     documentation: LinkedDocs
     expense_ids: LinkedExpenses

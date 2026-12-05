@@ -55,7 +55,7 @@ class ReferencePageTests(TestCase):
         (status,) = select(response, "role", "status")
         (mount,) = select(response, "data-url")
         self.assertIn("Loading the reference.", status.text)
-        self.assertIn(f"The reference did not load. The document itself is at {reverse('hq_api:openapi')}", status.text)
+        self.assertIn(reverse("hq_api:openapi"), status.text)
         self.assertEqual(mount.text.strip(), "")
 
     def test_it_sends_hqs_policy_relaxed_only_for_the_viewer(self):

@@ -15,7 +15,7 @@ reading; nothing here calls GitHub.
     {% fact "Checks" icon="check-circle" %}
       {% status repo.checks_said %}
     {% detail %}
-      <small>{% if repo.checks.failing %}{% listed repo.checks.failing kind="words" %}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}Nothing runs on this commit.{% endif %}</small>
+      <small>{% if repo.checks.failing %}{% listed repo.checks.failing kind="words" %}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}No checks on this commit.{% endif %}</small>
     {% endfact %}
     {% fact "Production" icon="deploy" %}
       {% if repo.production %}{% entity repo.production.url|outside label=repo.production_said %}{% else %}None{% endif %}

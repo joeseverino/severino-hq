@@ -231,7 +231,7 @@ class PageTests(TestCase):
     def test_without_a_linked_account_it_says_how_to_link_one(self):
         response = self.client.get(reverse("watching"))
 
-        self.assertContains(response, "Your sign-in names no GitHub account.")
+        self.assertContains(response, "No GitHub account is linked to your sign-in.")
         self.assertNotContains(response, reverse("watching_refresh"))
 
     def test_before_the_first_read_it_offers_one(self):

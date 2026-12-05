@@ -49,7 +49,7 @@ def limit_words(most: int, *, paged: bool) -> str:
     """What a list query's ``limit`` says, its bound from the value it is checked by."""
 
     return (
-        f"How many records a page holds, 1 to {most}; `page` reads the ones after."
+        f"Records per page, 1 to {most}; `page` reads the next ones."
         if paged
         else f"How many records to return, 1 to {most}, first by the list's own ranking."
     )
@@ -63,9 +63,7 @@ type PageLimit = Annotated[int, Field(ge=1, le=MAX_PAGE_SIZE, description=limit_
 # A list its handler derives whole takes the same bound, and without it is answered whole.
 type WholeLimit = Annotated[
     int,
-    Field(
-        ge=1, le=MAX_PAGE_SIZE, description=f"How many records a page holds, 1 to {MAX_PAGE_SIZE}; absent, every one."
-    ),
+    Field(ge=1, le=MAX_PAGE_SIZE, description=f"Records per page, 1 to {MAX_PAGE_SIZE}. Absent, every one."),
 ]
 # A page past any list HQ holds is still one whose first row a database can count to.
 type PageNumber = Annotated[

@@ -3630,7 +3630,7 @@ type PortainerVolumeRecord struct {
 	UsedBy        []PortainerVolumeMountUser `json:"used_by,omitempty"`
 }
 
-// PreviewText What a run's playbook wrote of what it changes on one machine, or would change in check mode, as Ansible printed it. With every other machine's of the run, at most maxLength bytes in UTF-8.
+// PreviewText Ansible's output of what the run's playbook changes on one machine, or would change in check mode. With every other machine's in the run, at most maxLength bytes of UTF-8.
 type PreviewText = string
 
 // PrivilegeProfile A runner transport's privilege profile, as a procedure names its privilege.
@@ -3809,7 +3809,7 @@ type RunPreview = map[string]string
 
 // RunProgress What a claimant says of its work as it renews the lease: a run's tasks so far.
 type RunProgress struct {
-	// Events A run's tasks so far, in the order they started, replacing what HQ held of them; left out, what HQ holds stands. An operation other than a run sends none.
+	// Events A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. An operation other than a run sends none.
 	Events []RunEvent `json:"events,omitempty"`
 }
 

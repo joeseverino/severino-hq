@@ -12,7 +12,7 @@ failed, the events it holds from today on, and when the controller last read it.
   {% if rows %}
     {% include "partials/_record_list.html" with rows=rows label="Ahead" %}
   {% elif standing.reading.observed_at %}
-    {% include "partials/_empty_state.html" with message="No event ahead." only %}
+    {% include "partials/_empty_state.html" with message="No upcoming events." only %}
   {% else %}
     {% include "partials/_empty_state.html" with message="Not read yet." only %}
   {% endif %}

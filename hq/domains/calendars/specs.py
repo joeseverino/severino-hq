@@ -42,7 +42,7 @@ class AgendaQuery(BoundedQuery):
         default=14, ge=1, le=calendar_entries.AGENDA_DAYS, description="How many days the span covers, from start."
     )
     source: str | None = Field(
-        default=None, max_length=200, description="Only what this source holds, by the id each item names; absent, all."
+        default=None, max_length=200, description="Only items from the source with this id; absent, every source."
     )
     limit: AgendaLimit = 200
 
@@ -66,7 +66,7 @@ class AgendaItem(TypedDict):
     ]
     all_day: Annotated[bool, Describe("Whether it takes whole days, with no time of day.")]
     state: Annotated[
-        str | None, Describe(f"For a plan, how it stands: {listed(sorted(EVENT_STATES))}; null for a plain fact.")
+        str | None, Describe(f"A plan's state: {listed(sorted(EVENT_STATES))}; null for an item that is not a plan.")
     ]
     detail: Annotated[str, Describe("More about it in a line, such as where it is and how often; empty for none.")]
     url: Annotated[
@@ -144,7 +144,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             feeds.REFRESH,
-            "Ask the controller to read the subscribed calendars' feeds now.",
+            "Refresh the subscribed calendars' feeds now.",
             Effect.READ_REQUEST,
             (Capability.READ_CALENDAR, Capability.MANAGE_INFRASTRUCTURE),
             feeds.RefreshCommand,

@@ -45,7 +45,7 @@ DELETE = "contact.submission.delete"
 
 # A submission's review fields as its command writes them and its row reads them
 # back, each said once; each label says all a person needs.
-type ReviewStatus = Annotated[ContactStatus, Describe(api="Where its review stands.")]
+type ReviewStatus = Annotated[ContactStatus, Describe(api="Review status.")]
 type Assignee = Annotated[
     str, Field(max_length=ASSIGNEE_LENGTH), Describe(api="Who is handling it. Empty when unassigned.")
 ]

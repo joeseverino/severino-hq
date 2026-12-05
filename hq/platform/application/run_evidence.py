@@ -74,8 +74,8 @@ class RunProgress(TypedDict, total=False):
         list[RunEvent],
         Field(
             max_length=200,
-            description="A run's tasks so far, in the order they started, replacing what HQ held of them; left "
-            "out, what HQ holds stands. An operation other than a run sends none.",
+            description="A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. "
+            "An operation other than a run sends none.",
         ),
     ]
 

@@ -79,7 +79,7 @@ _SUBSCRIPTION = Held("That calendar was not found.", "That calendar changed afte
 # ----- Commands ---------------------------------------------------------------
 
 type CalendarName = Annotated[
-    RequiredText, Field(max_length=NAME_LENGTH, title="Name"), Describe(api="What the calendar is called in HQ.")
+    RequiredText, Field(max_length=NAME_LENGTH, title="Name"), Describe(api="Calendar name in HQ.")
 ]
 
 
@@ -95,7 +95,7 @@ class SubscriptionCommand:
             title="Feed address",
             json_schema_extra={"writeOnly": True},
         ),
-        Describe("The calendar's iCalendar address, https or webcal; it is held sealed and never shown again."),
+        Describe("The iCalendar feed's https or webcal URL. HQ stores it encrypted and never shows it again."),
     ]
 
 
@@ -117,7 +117,7 @@ class SubscriptionSaved(TypedDict):
 
     ok: Literal[True]
     calendar: CalendarKey
-    name: Annotated[str, Describe("What the calendar is called in HQ.")]
+    name: Annotated[str, Describe("Calendar name in HQ.")]
     message: CallMessage
 
 

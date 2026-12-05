@@ -31,16 +31,12 @@ class TallyPart(TypedDict):
 
 
 class CredentialRow(TypedDict):
-    provider: Annotated[
-        str, Describe("The service the credential belongs to, such as `adguard`, which a read of one names it by.")
-    ]
+    provider: Annotated[str, Describe("The credential's service, such as `adguard`, the key to read one by.")]
     label: Annotated[str, Describe("The service's name, as a page heads it.")]
     credential_refusal: Annotated[
         str, Describe("Why the service refused the credential itself; empty when it did not.")
     ]
-    tally: Annotated[
-        list[TallyPart], Describe("How many readings and records it reads in each state, for the states it has.")
-    ]
+    tally: Annotated[list[TallyPart], Describe("The readings and records it reads, counted by access state.")]
 
 
 class SightPart(TypedDict):
@@ -50,7 +46,7 @@ class SightPart(TypedDict):
         str, Describe(ended(f"Whether it is a reading's type or a record's: {listed(('reading', 'resource'))}"))
     ]
     state: Annotated[str, Describe(ended(f"Whether the credential could read it: {listed(SightState)}"))]
-    state_label: Annotated[str, Describe("That, in the words its row shows.")]
+    state_label: Annotated[str, Describe("The state, as its row words it.")]
     records: Annotated[int, Describe("How many records its last read stored.")]
     observed_at: ObservedAt | None
     error: Annotated[str, Describe("Why its last read failed, as the service said; empty when it did not.")]
@@ -61,7 +57,7 @@ class SightPart(TypedDict):
     permissions: Annotated[list[str], Describe("The permissions `requires` names, one each.")]
     parts: Annotated[
         list[Annotated[dict[str, Any], Written(RefusedPart)]],
-        Describe("Its parts that were refused while the rest read."),
+        Describe("The parts refused while the rest read."),
     ]
     remedy: Annotated[str, Describe("What would let HQ read all of it; empty when nothing is missing.")]
 
@@ -133,7 +129,7 @@ class UnreadPart(TypedDict):
     refusal: Annotated[str | None, Describe(f"How the service refused it, {listed(REFUSALS)}; null when it did not.")]
     error: Annotated[str | None, Describe("The service's words for the failure; null for none.")]
     remedy: Annotated[str | None, Describe("What would let HQ read it; null when nothing would.")]
-    requires: Annotated[str | None, Describe("The permissions reading it needs; null for none.")]
+    requires: Annotated[str | None, Describe("The permissions needed to read it. Null for none.")]
 
 
 class SignerPart(TypedDict):
@@ -179,12 +175,10 @@ class Tailnet(TypedDict):
 
 
 class ConnectionStandingRow(TypedDict):
-    id: Annotated[str, Describe("The connection's id across HQ, which a read of one also names it by.")]
+    id: Annotated[str, Describe("The connection's id across HQ, the key to read one by.")]
     connection_ref: Annotated[
         str | None,
-        Describe(
-            "The ref its controller and HQ's audit log name it by, which a read of one also takes. Null for none."
-        ),
+        Describe("The ref the controller and HQ's audit log name it by, also a key to read one by. Null for none."),
     ]
     label: Annotated[str, Describe("The connection's name, as its row heads it.")]
     kind: Annotated[str, Describe("What it connects to, such as the service a controller's connection reads.")]
@@ -192,8 +186,8 @@ class ConnectionStandingRow(TypedDict):
         str,
         Describe("The connection type's name, such as `infrastructure.controllers`; `family_label` says it in words."),
     ]
-    status: Annotated[str, Describe(ended(f"How the connection stands: {listed(Tone)}"))]
-    status_label: Annotated[str, Describe("How the connection stands, in the words its row shows.")]
+    status: Annotated[str, Describe(ended(f"The connection's health: {listed(Tone)}"))]
+    status_label: Annotated[str, Describe("The health, as its row words it.")]
     detail: Annotated[
         str, Describe("A line on what it last reported, such as how much it holds; empty when there is nothing to add.")
     ]
@@ -211,7 +205,7 @@ class AbilityPart(TypedDict):
     effect: Annotated[str, Describe("What using it does, such as `read` or `remote_write`.")]
     required_scopes: Annotated[list[str], Describe("The permissions it needs, as the service names them.")]
     grant: Annotated[str | None, Describe(f"How the service grants it: {listed(GRANT_MODELS)}; null when not said.")]
-    evidence: Annotated[str, Describe(ended(f"How HQ knows whether it holds: {listed(EVIDENCE_LABELS)}"))]
+    evidence: Annotated[str, Describe(ended(f"How HQ knows whether access holds: {listed(EVIDENCE_LABELS)}"))]
     available: Annotated[
         bool | None, Describe("Whether the credential holds every permission it needs; null when not known.")
     ]
@@ -231,12 +225,12 @@ class ReadPart(TypedDict):
     ability: Annotated[AbilityPart | None, Describe("The permissions behind it; null when none are named.")]
     newest: Annotated[
         WrittenLink | None,
-        Describe("Its newest record, for a reading whose records join no subject; null otherwise."),
+        Describe("The newest record, for a reading whose records link to no subject. Null otherwise."),
     ]
     newest_at: Annotated[
         str | None,
         DateTime(),
-        Describe("When what that record tells of happened, an ISO 8601 date-time; null without one."),
+        Describe("When the recorded event happened, an ISO 8601 date-time. Null without one."),
     ]
 
 
@@ -259,7 +253,7 @@ class ReachPart(TypedDict):
     ]
     direct_endpoint: Annotated[str | None, Describe("The endpoint a direct tailnet path uses; null for none.")]
     relay: Annotated[str | None, Describe("The relay a tailnet path goes through; null for none.")]
-    handshake: Annotated[str | None, Describe("When the tailnet peers last shook hands; null when not read.")]
+    handshake: Annotated[str | None, Describe("The tailnet peers' last handshake. Null when not read.")]
     rx_bytes: Annotated[int | None, Describe("The bytes received from it over the tailnet; null when not read.")]
     tx_bytes: Annotated[int | None, Describe("The bytes sent to it over the tailnet; null when not read.")]
 
@@ -293,7 +287,7 @@ class ConnectionStandingRecord(ConnectionStandingRow):
     """One connection whole: what its credential sees and changes, how it is reached, and the fix."""
 
     controller_id: Annotated[str | None, Describe("The controller that reported it; null for one read without one.")]
-    lifecycle: Annotated[str, Describe(ended(f"Where it is in its life: {listed(Lifecycle)}"))]
+    lifecycle: Annotated[str, Describe(ended(f"The credential's lifecycle state: {listed(Lifecycle)}"))]
     endpoint: Annotated[str | None, Describe("The address HQ reaches the service at; null when none is shown.")]
     authority: Annotated[
         str, Describe(ended(f"What HQ knows of the credential's permissions: {listed(AUTHORITY_LABELS)}"))
@@ -312,7 +306,7 @@ class ConnectionStandingRecord(ConnectionStandingRow):
     ]
     actions: Annotated[
         list[WrittenAction],
-        Describe("What the reader may do to the connection, each already checked against the reader's permissions."),
+        Describe("Actions the reader may take on the connection, already checked against their permissions."),
     ]
     dependencies: Annotated[list[WrittenConnectionLink], Describe("What the connection depends on.")]
     targets: Annotated[list[WrittenConnectionLink], Describe("What the connection points at.")]
@@ -326,7 +320,8 @@ class ConnectionStandingRecord(ConnectionStandingRow):
         CredentialRow | None, Describe("What its credential can read; null when nothing reads through it.")
     ]
     would_also_see: Annotated[
-        list[str], Describe("What the credential would also read with more permissions, each naming them.")
+        list[str],
+        Describe("What the credential would also read with more permissions, each with the permissions it needs."),
     ]
     credential_fix: Annotated[
         CredentialFixPart | None, Describe("How to fix its credential; null when it needs no fix.")
@@ -335,7 +330,7 @@ class ConnectionStandingRecord(ConnectionStandingRow):
     read_now: WrittenAction | None
     read_requested_at: Annotated[
         str | None,
-        Describe("When a refresh still waiting to run was asked for, an ISO 8601 date-time; null when none waits."),
+        Describe("When the pending refresh was asked for, an ISO 8601 date-time. Null when none is pending."),
     ]
 
 

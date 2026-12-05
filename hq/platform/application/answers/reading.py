@@ -28,7 +28,7 @@ from ..ui import ended
 
 
 class ReadingRow(TypedDict):
-    kind: Annotated[str, Describe("The reading's type, such as `adguard.client`, which a read of one names it by.")]
+    kind: Annotated[str, Describe("The reading's type, such as `adguard.client`, the key to read one by.")]
     label: Annotated[str, Describe("The reading's name, in words.")]
     provider: Annotated[
         str | None, Describe("The service it is read from, such as `adguard`; null where no one connection reads it.")

@@ -445,7 +445,7 @@ class WatchingRefreshView(AskMixin, View):
 
     @override
     def cannot(self) -> Sentence:
-        return worded("" if self.login else "Your sign-in names no GitHub account.")
+        return worded("" if self.login else "No GitHub account is linked to your sign-in.")
 
     @override
     def payload(self):

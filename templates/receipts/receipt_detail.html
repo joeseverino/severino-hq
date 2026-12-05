@@ -17,9 +17,9 @@ under them.
 {% endfacts %}{% endcard %}
 
 {% if receipt.file == "missing" %}
-{% section "File" data_receipt_file="missing" remedy_label="Replace the file" remedy_url=edit_url %}{% empty %}{{ receipt.original_filename|default:"This receipt's file" }} is no longer in HQ's storage.{% endsection %}
+{% section "File" data_receipt_file="missing" remedy_label="Replace the file" remedy_url=edit_url %}{% empty %}{{ receipt.original_filename|default:"This receipt's file" }} is missing from storage.{% endsection %}
 {% elif receipt.file != "stored" %}
-{% section "File" data_receipt_file="none" remedy_label="Add a file" remedy_url=edit_url %}{% empty %}No file is stored for this receipt.{% endsection %}
+{% section "File" data_receipt_file="none" remedy_label="Add a file" remedy_url=edit_url %}{% empty %}No file.{% endsection %}
 {% endif %}
 
 {% if receipt.notes %}{% section "Notes" %}{% include "partials/_linked_text.html" with parts=receipt.notes|named_links only %}{% endsection %}{% endif %}

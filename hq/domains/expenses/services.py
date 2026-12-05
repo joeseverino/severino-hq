@@ -62,7 +62,7 @@ type ExpenseAbout = Annotated[
     str,
     Refers(Expense, "about"),
     Describe(
-        "What it was for, where none of the related records says it.",
+        "The record it was for, if no related record already says.",
         api="A `type:key` reference; empty for none.",
     ),
 ]
@@ -85,7 +85,7 @@ class CategorySums(CostSums):
 class ListTotals(CostSums):
     """What a list's matching records cost, whole and by category."""
 
-    categories: Annotated[list[CategorySums], Describe("What each category cost, the costliest first.")]
+    categories: Annotated[list[CategorySums], Describe("Spending by category, highest first.")]
 
 
 def list_totals(rows: QuerySet) -> ListTotals:
@@ -195,7 +195,7 @@ class ExpenseRow(TypedDict):
     """One expense; each related record by its slug or id, or null."""
 
     id: Annotated[int, Describe("The expense's id, which its page and the records linked to it name it by.")]
-    label: Annotated[str, Describe("What the expense is called wherever it is named: who was paid, and for what.")]
+    label: Annotated[str, Describe("Expense label, from who was paid and for what.")]
     date: ExpenseDate
     vendor: ExpenseVendor
     item: ExpenseItem

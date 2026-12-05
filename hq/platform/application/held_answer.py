@@ -44,7 +44,8 @@ class HeldRequest(TypedDict):
     content_fingerprint: Annotated[
         str,
         Describe(
-            "A digest of the call and of what it was measured against; an approval holds only while both are unchanged."
+            "A digest of the command and of the state it was checked against. The approval holds only while both "
+            "are unchanged."
         ),
     ]
     review_url: Annotated[str, Describe("The absolute address in HQ's web interface where an operator decides it.")]
@@ -57,7 +58,7 @@ class AwaitingApproval(TypedDict):
     queued: Annotated[Literal[False], Describe("Always false: no work is queued while the call waits.")]
     applied: Annotated[Literal[False], Describe("Always false: nothing changes while the call waits.")]
     message: Annotated[str, Describe("HQ's sentence for the caller: that the change waits, and what to do next.")]
-    repeated: Annotated[bool, Describe("Whether this call asked for a request already held.")]
+    repeated: Annotated[bool, Describe("Whether this call matched a request already held.")]
     approval: HeldRequest
 
 
@@ -72,7 +73,7 @@ class ApprovalApplied(TypedDict):
 
     ok: Literal[True]
     approved: Annotated[str, Describe("The id of the request approved.")]
-    result: Annotated[dict[str, Any], Describe("What the held call answered when it ran, in its own command's shape.")]
+    result: Annotated[dict[str, Any], Describe("The held call's result once it ran, in its command's own schema.")]
     message: CallMessage
 
 

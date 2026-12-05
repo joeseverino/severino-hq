@@ -21,7 +21,7 @@ from hq.platform.application.references import Kind
 lazy from hq.platform.application import zones
 
 # An asset's fields as its command writes them and its row reads them back, each said once.
-type AssetName = Annotated[str, Describe(api="What the asset is called.")]
+type AssetName = Annotated[str, Describe(api="Asset name.")]
 _CATEGORY = one_of(ASSET_CATEGORY_CHOICES)
 _STATUS = one_of(Asset.Status.values)
 _PAYMENT_METHOD = one_of(PAYMENT_METHOD_CHOICES, blank=True)
@@ -29,13 +29,11 @@ type AssetVendor = Annotated[str, Describe(api="Who it was bought from. Empty wh
 type AssetCategory = Annotated[_CATEGORY, Describe(api="What type of asset it is.")]
 type AssetStatus = Annotated[_STATUS, Describe(api="Whether it is in use, or how it left.")]
 type PurchaseDate = Annotated[date | None, Describe(api="When it was bought. Null when not recorded.")]
-type AssetCost = Annotated[
-    Decimal | None, Describe(api="What it cost in all. Null when not recorded; zero for a free asset.")
-]
+type AssetCost = Annotated[Decimal | None, Describe(api="Total cost. Null when not recorded; zero for a free asset.")]
 type AssetCostAmount = Annotated[
     str | None,
     Describe(
-        "What it cost in all, a decimal string with two places.",
+        "Total cost, a decimal string with two places.",
         api="Null when not recorded; zero for a free asset.",
         examples=("12.50",),
     ),
@@ -51,7 +49,7 @@ type AssetDeductible = Annotated[
 type SerialNumber = Annotated[str, Describe(api="The maker's serial number. Empty when not recorded.")]
 type WarrantyDate = Annotated[date | None, Describe(api="When its warranty ends. Null for none recorded.")]
 type AssetProjects = Annotated[
-    tuple[str, ...], Names("projects"), Describe(api="The slugs of the projects this asset serves.")
+    tuple[str, ...], Names("projects"), Describe(api="Slugs of the projects that use this asset.")
 ]
 type AssetInfrastructure = Annotated[
     str,

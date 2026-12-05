@@ -68,7 +68,7 @@ class ReleaseItem(TypedDict):
     run_url: Annotated[str, Describe("The Deploy run that released it, on GitHub.")]
     approved_by: Annotated[str, Describe("The GitHub login that approved its run; empty where none did.")]
     image: Annotated[str, Describe("The digest-pinned image it deployed.")]
-    readings_kept: Annotated[bool, Describe("Whether HQ kept what it read of itself once it went live.")]
+    readings_kept: Annotated[bool, Describe("Whether HQ kept its readings of itself after the release went live.")]
     replaced: Annotated[bool, Describe("Whether a later deploy settled production since it went live.")]
     live_from: Annotated[str | None, DateTime(), Describe("When it went live; null where it never did.")]
     live_until: Annotated[
@@ -417,8 +417,8 @@ def resources() -> tuple[ResourceSpec, ...]:
         ResourceSpec(
             RELEASES,
             "Releases",
-            "HQ's releases to production, newest first: each commit, how it ended, its Deploy run, who approved"
-            " it, and what HQ read of itself once it went live beside the release before it.",
+            "HQ's releases to production, newest first: each commit, its outcome, its Deploy run, who approved"
+            " it, and HQ's readings of itself after it went live beside the release before.",
             Capability.READ,
             listing=ListRead(list_releases, EmptyQuery, ReleaseItem),
             detail=DetailRead(get_release, ReleaseRecord),

@@ -112,8 +112,8 @@ type PreviewText = Annotated[
     str,
     Field(
         max_length=PREVIEW_BYTES,
-        description="What a run's playbook wrote of what it changes on one machine, or would change in check mode, "
-        "as Ansible printed it. With every other machine's of the run, at most maxLength bytes in UTF-8.",
+        description="Ansible's output of what the run's playbook changes on one machine, or would change in check "
+        "mode. With every other machine's in the run, at most maxLength bytes of UTF-8.",
     ),
 ]
 type RunPreview = Annotated[

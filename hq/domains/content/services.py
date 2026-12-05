@@ -27,7 +27,7 @@ type ContentStatus = Annotated[_STATUS, Describe(api="How far along it is.")]
 type ContentTopic = Annotated[
     str,
     Field(json_schema_extra={"format": "textarea"}),
-    Describe(api="What it is about, in a few words. Empty when not recorded."),
+    Describe(api="Topic, in a few words. Empty when not recorded."),
 ]
 
 

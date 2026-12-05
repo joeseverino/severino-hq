@@ -36,7 +36,7 @@ class DateTime:
         return {**handler(schema), "format": "date-time"}
 
 
-type Outcome = Annotated[bool, Describe("Whether HQ did what was asked: true beside `data`, false beside `error`.")]
+type Outcome = Annotated[bool, Describe("True when the answer holds `data`; false when it holds `error`.")]
 # Where nothing has read it yet a use says how, by its own type: ``ObservedAt |
 # None`` for null, ``ObservedAt | NotRead`` for empty.
 type ObservedAt = Annotated[str, DateTime(), Describe("When it was last read from its source, an ISO 8601 date-time.")]
@@ -57,7 +57,7 @@ type RequiredPermissions = Annotated[
 type Permitted = Annotated[
     bool,
     Describe(
-        "Whether the caller holds every permission `required_capabilities` names; absent from a read that names no caller."
+        "Whether the caller holds every capability in `required_capabilities`. Absent when the read names no caller."
     ),
 ]
 type WebRoute = Annotated[
@@ -75,9 +75,7 @@ type PullUrl = Annotated[str, Describe("The pull request on GitHub.")]
 type PullTitle = Annotated[str, Describe("The pull request's title.")]
 type PullDraft = Annotated[bool, Describe("Whether it is a draft.")]
 # What an asset and an expense say of their cost alike.
-type TotalCostAmount = Annotated[
-    str, Describe("What it cost in all, a decimal string with two places.", examples=("12.50",))
-]
+type TotalCostAmount = Annotated[str, Describe("Total cost, a decimal string with two places.", examples=("12.50",))]
 type DeductibleAmount = Annotated[
     str,
     Describe(

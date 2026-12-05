@@ -192,7 +192,7 @@ def repeat_label(entry: Entry) -> str:
 
 
 # An entry's fields as its command writes them and its record reads them back, each said once.
-type CalendarEntryTitle = Annotated[str, Describe(api="What the entry is.")]
+type CalendarEntryTitle = Annotated[str, Describe(api="Entry title.")]
 type CalendarEntryStartsOn = Annotated[date, Describe(api="The day it starts.")]
 type CalendarEntryEndsOn = Annotated[
     date | None, Describe("The day it ends, for one that spans days.", api="Null for one that ends the day it starts.")
@@ -205,7 +205,7 @@ type CalendarEntryRepeat = Annotated[
 type CalendarEntryInterval = Annotated[
     int,
     Field(ge=INTERVAL_MINIMUM, le=INTERVAL_MAXIMUM),
-    Describe("How far apart its times are, in what it repeats by: 2 with weekly is every other week."),
+    Describe("The gap between repeats: 2 with weekly is every other week."),
 ]
 type CalendarEntryWeekdays = Annotated[
     Sequence[Annotated[int, Choices((int(day), month_lengths.day_abbr[day]) for day in month_lengths.Day)]],
@@ -235,7 +235,7 @@ type ClockTime = Annotated[
     Describe("A time of day, as the clock on the wall reads it."),
 ]
 type CalendarEntryAbout = Annotated[
-    str, Refers(Entry, "about"), Describe(api="What it is about. A `type:key` reference; empty for nothing.")
+    str, Refers(Entry, "about"), Describe(api="The record it is about, as a `type:key` reference. Empty for none.")
 ]
 
 

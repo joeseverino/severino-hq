@@ -458,10 +458,10 @@ def requested(words: str, subject: str = "", *, again: bool = False) -> str:
 # as every door that takes it says so.
 RESERVED_QUERY_FIELD = "fields"
 FIELD_MASK = (
-    "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only "
-    "the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. "
-    "Absent, a list keeps the fields its description in `describe_resources` names as "
-    "`operations.list.fields`, and a read of one record keeps the whole record."
+    "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps "
+    "only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list "
+    "keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record "
+    "keeps the whole record."
 )
 # The query field a page past the first is asked by, read by the resource
 # layer around the handler (application.resources) and never passed to it.
