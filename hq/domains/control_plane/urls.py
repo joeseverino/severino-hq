@@ -2,6 +2,7 @@ from django.urls import path
 
 from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import OPEN
+from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 
 from . import (
@@ -48,9 +49,14 @@ urlpatterns = [
     # Before <slug:key>, like the rest: an open page asking for its own readings.
     path("visit/", visit_views.VisitRefreshView.as_view(), name="visit"),
     path(
-        "approvals/<uuid:approval_id>/<str:decision>/",
-        approval_views.ApprovalDecisionView.as_view(),
-        name="approval_decide",
+        "approvals/<uuid:approval_id>/approve/",
+        approval_views.ApprovalDecisionView.as_view(submits=APPROVE_HELD),
+        name="approval_approve",
+    ),
+    path(
+        "approvals/<uuid:approval_id>/reject/",
+        approval_views.ApprovalDecisionView.as_view(submits=REJECT_HELD),
+        name="approval_reject",
     ),
     # Before <slug:key>, which would otherwise swallow "tools" as a resource key.
     path("tools/", tool_views.ToolsView.as_view(), name="tools"),
@@ -59,12 +65,12 @@ urlpatterns = [
     # Before <slug:key>, which would otherwise swallow a machine name.
     path("machines/<str:name>/", machine_views.MachineDetailView.as_view(), name="machine"),
     path(
-        "services/<str:hostname>/pin/",
+        "services/<str:key>/pin/",
         service_views.ServicePinView.as_view(),
         name="service_pin",
     ),
     path(
-        "services/<str:hostname>/move/",
+        "services/<str:key>/move/",
         service_views.ServiceMoveView.as_view(),
         name="service_move",
     ),
@@ -74,18 +80,18 @@ urlpatterns = [
     path("services/<str:hostname>/", service_views.ServiceDetailView.as_view(), name="service"),
     path("adopt/<str:hostname>/", resource_form_views.AdoptView.as_view(), name="adopt"),
     path(
-        "app-updates/<str:owner>/<str:name>/<int:number>/<str:head_sha>/approve/",
-        AppUpdatePressView.as_view(runs=(APPROVE,)),
+        "app-updates/<path:repository>/<int:number>/<str:head_sha>/approve/",
+        AppUpdatePressView.as_view(submits=APPROVE),
         name="app_update_approve",
     ),
     path(
-        "app-updates/<str:owner>/<str:name>/<str:app>/<str:head_sha>/apply/",
-        AppUpdatePressView.as_view(runs=(APPLY,)),
+        "app-updates/<path:repository>/<str:app>/<str:head_sha>/apply/",
+        AppUpdatePressView.as_view(submits=APPLY),
         name="app_update_apply",
     ),
     path(
-        "app-updates/<str:owner>/<str:name>/<str:app>/open/",
-        AppUpdatePressView.as_view(runs=(OPEN,)),
+        "app-updates/<path:repository>/<str:app>/open/",
+        AppUpdatePressView.as_view(submits=OPEN),
         name="app_update_open",
     ),
     # One specific record rather than everything a hostname answers with. A
@@ -99,8 +105,14 @@ urlpatterns = [
     path("containers/", ContainerListView.as_view(), name="containers"),
     # Before <slug:key>, which would otherwise swallow "playbooks" as a resource key.
     path("playbooks/", playbook_views.PlaybooksView.as_view(), name="playbooks"),
-    path("playbooks/proposals/<int:pk>/adopt/", playbook_views.ProposalAdoptView.as_view(), name="playbooks_adopt"),
-    path("playbooks/proposals/<int:pk>/reject/", playbook_views.ProposalRejectView.as_view(), name="playbooks_reject"),
+    path(
+        "playbooks/proposals/<int:proposal>/adopt/", playbook_views.ProposalAdoptView.as_view(), name="playbooks_adopt"
+    ),
+    path(
+        "playbooks/proposals/<int:proposal>/reject/",
+        playbook_views.ProposalRejectView.as_view(),
+        name="playbooks_reject",
+    ),
     path("<slug:key>/", views.InfrastructureDetailView.as_view(), name="detail"),
     path("<slug:key>/edit/", resource_form_views.ResourceFormView.as_view(runs=(UPDATE_CAPABILITY,)), name="edit"),
     path("<slug:key>/remove/", views.ResourceRemoveView.as_view(), name="remove"),

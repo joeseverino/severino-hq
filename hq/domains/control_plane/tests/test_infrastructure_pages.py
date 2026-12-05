@@ -137,7 +137,7 @@ class InfrastructureWebTests(TestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "application/x-pem-file")
+        self.assertEqual(response["Content-Type"], "application/x-pem-file; charset=utf-8")
         self.assertIn("example-wildcard-public.pem", response["Content-Disposition"])
 
 

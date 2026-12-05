@@ -690,14 +690,6 @@ def applied_at(machine: str, app: str) -> str:
     return ""
 
 
-def press_target(repository: str, **of: str) -> dict[str, str]:
-    """The route arguments a press about an app update of ``repository``
-    posts to: its owner and name, then ``of``."""
-
-    owner, _, name = repository.partition("/")
-    return {"owner": owner, "name": name, **of}
-
-
 def approval_of(update: AppUpdate, identity: str = "") -> Approval:
     """How approving ``update`` stands now. The applier is resolved as the
     approval resolves it (``applier``), so no surface offers a press it refuses."""

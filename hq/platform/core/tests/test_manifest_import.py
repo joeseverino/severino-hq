@@ -31,7 +31,7 @@ class ManifestUploadTests(SignedInTestCase):
     def test_a_file_that_is_not_utf8_is_refused_with_a_reason(self):
         response = self.upload(b"\xff\xfe[]")
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
         self.assertIn("not UTF-8", text(response))
 
 

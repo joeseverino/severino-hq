@@ -1,6 +1,7 @@
 """Services: the catalog, one service's page, publishing a new one, and the favorites order."""
 
 from functools import cached_property
+from types import MappingProxyType
 from typing import override
 
 from django.shortcuts import redirect, render
@@ -25,7 +26,7 @@ from hq.platform.application.resource_capabilities import (
     resource_capabilities,
 )
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import (
     missing_facets,
     page_parts,
@@ -37,8 +38,7 @@ from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.visit_refresh import page_visit
-from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CommandPress
 lazy from hq.platform.application.page_relations import for_service
 
 from .forms import ServiceStartForm
@@ -294,27 +294,22 @@ class ServiceStartView(View):
         )
 
 
-class ServicePinView(View):
+class ServicePinView(CommandPress):
     """Keep a service at the top of the list, for this operator only.
 
     A preference, so it never touches a spec: starring a hostname does not
     bump a generation, queue a reconcile, or change anything about the world.
     """
 
-    capability = PIN
+    submits = PIN
+    fixed = MappingProxyType({"kind": SERVICE})
+    success_url_name = "control_plane:services"
 
     # A pin of a service, the mode of the command its route runs: a domain's
     # star is the command's own control.
     @property
     def runs(self) -> tuple[tuple[str, str], ...]:
-        return ((self.capability, SERVICE),)
-
-    def payload(self, name: str) -> dict:
-        return {"kind": SERVICE, "key": name}
-
-    def post(self, request, hostname: str):
-        refused(request, execute_posted(request, self.capability, self.payload(hostname)))
-        return redirect(safe_next(request, fallback=reverse("control_plane:services")))
+        return ((self.submits, SERVICE),)
 
 
 class ServiceMoveView(ServicePinView):
@@ -324,7 +319,4 @@ class ServiceMoveView(ServicePinView):
     and it says out loud which two things swapped, which a drag does not.
     """
 
-    capability = MOVE
-
-    def payload(self, name: str) -> dict:
-        return {"kind": SERVICE, "key": name, "up": self.request.POST.get("direction") == "up"}
+    submits = MOVE

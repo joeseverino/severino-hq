@@ -4,7 +4,6 @@ from datetime import date
 from typing import ClassVar, override
 from uuid import UUID
 
-from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.utils import timezone
@@ -22,11 +21,8 @@ from hq.platform.application.forms import mark
 from hq.platform.application.moments import stamp_day, when, when_day, when_range
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of
-from hq.platform.application.refusal_status import refusal_response
-from hq.platform.application.routes import reverse
-from hq.platform.application.security import Capability, safe_next, web_principal
-from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage
+from hq.platform.application.security import Capability, web_principal
+from hq.platform.core.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage, CommandPress
 
 from .models import Entry
 
@@ -151,19 +147,12 @@ def _rows(day, *, opened: str = "") -> tuple:
     return tuple(found)
 
 
-class CalendarSourceView(View):
+class CalendarSourceView(CommandPress):
     """Check or uncheck one source, then go back to the month it was chosen on."""
 
     required_capability = Capability.READ_CALENDAR
-    runs = (CHOOSE_SOURCE,)
-
-    def post(self, request, source_id):
-        result = execute_posted(
-            request, CHOOSE_SOURCE, {"source": source_id, "shown": request.POST.get("shown") == "1"}
-        )
-        if not result["ok"]:
-            return refusal_response(result)
-        return HttpResponseRedirect(safe_next(request, fallback=reverse("calendar:month"), scope="/calendar/"))
+    submits = CHOOSE_SOURCE
+    success_url_name = "calendar:month"
 
 
 # Events a subscribed calendar's page lists, from today on.

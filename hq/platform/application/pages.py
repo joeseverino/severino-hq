@@ -344,8 +344,8 @@ class RowMark:
 @dataclass(frozen=True, slots=True)
 class RowOrder:
     """The pair that moves a row past its neighbor in an order the reader
-    keeps (``direction`` up or down), each drawn only where the row has a
-    neighbor that way."""
+    keeps (``up``, else down), each drawn only where the row has a neighbor
+    that way."""
 
     url: str
     name: str
@@ -364,10 +364,10 @@ class RowOrder:
     def presses(self) -> tuple[PageAction, ...]:
         """Its presses, up then down, each where the row has a neighbor that way."""
 
-        ways = (("↑", "up", self.up), ("↓", "down", self.down))
+        ways = (("↑", "up", "true", self.up), ("↓", "down", "false", self.down))
         return tuple(
-            _pressed(glyph, self.url, title=f"Move {self.name} {way}", sends={"direction": way})
-            for glyph, way, there in ways
+            _pressed(glyph, self.url, title=f"Move {self.name} {way}", sends={"up": up})
+            for glyph, way, up, there in ways
             if there
         )
 

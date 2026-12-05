@@ -4,11 +4,11 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, ClassVar, override
 
-from django.shortcuts import redirect, render
+from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
 from django.utils import timezone
-from django.views.generic import TemplateView, UpdateView, View
+from django.views.generic import FormView, TemplateView, UpdateView, View
 
 from hq.domains.calendars.services import calendar_choices
 from hq.domains.contacts import inbox
@@ -33,14 +33,11 @@ from hq.platform.application.pages import PageAction, PageMixin, PageVisit, page
 from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
 from hq.platform.application.request.path import request_path
-from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import web_principal
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
-from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.web_refusals import refused
-from hq.platform.core.writes import CommandFormPage
+from hq.platform.core.writes import Answer, CapabilityCommandMixin, CommandFormPage, CommandPress
 
 # A queue of this many or fewer is read on the dashboard itself, each card
 # with its button; a longer one is a count and a link to its page, beneath
@@ -48,7 +45,7 @@ from hq.platform.core.writes import CommandFormPage
 NEEDS_YOU_IN_PLACE = 3
 
 
-def _links_form(user):
+def _links_form(user, data=None):
     """Which outward links the dashboard shows, a box to tick for each, as
     the pin command takes them."""
 
@@ -58,40 +55,34 @@ def _links_form(user):
         fields=("keys",),
         record_choices={"keys": tuple(CommandTargetOption(choice["href"], choice["label"]) for choice in choices)},
     )
-    return form_class(auto_id="links-%s", initial={"keys": [choice["href"] for choice in choices if choice["chosen"]]})
+    chosen = [choice["href"] for choice in choices if choice["chosen"]]
+    return form_class(data, auto_id="links-%s", initial={"keys": chosen})
 
 
-class DashboardLinkChoiceView(View):
+class DashboardLinkChoiceView(CapabilityCommandMixin, FormView):
     """Choose which outward links the dashboard shows, for this operator only.
 
     A preference, so it is stored the same way starring a domain is and reaches
     no spec, no generation and no controller: the world does not change because
-    somebody decided which shortcuts they want.
+    somebody decided which shortcuts they want. A browser and a fetch both
+    follow the answer to the dashboard, and a fetch reads the panel out of it,
+    so what is shown is what was stored.
     """
 
-    runs = (CHOOSE,)
+    template_name = "core/dashboard_links.html"
+    submits = CHOOSE
+    success_url_name = "dashboard"
 
-    def get(self, request):
-        return render(
-            request,
-            "core/dashboard_links.html",
-            {
-                "links_form": _links_form(request.user),
-                **page_context(
-                    "Dashboard links",
-                    "Tick the links to show. With none ticked, all of them show.",
-                ),
-            },
-        )
+    def get_form(self, form_class=None):
+        return _links_form(self.request.user, self.request.POST if self.request.method == "POST" else None)
 
-    def post(self, request):
-        result = execute_posted(request, CHOOSE, {"kind": DASHBOARD_LINK, "keys": request.POST.getlist("keys")})
-        refused(request, result)
-        # One answer for both callers. A browser follows this and lands on the
-        # dashboard; a fetch follows it too and reads the panel out of the page
-        # it gets back, so what is shown is what was stored rather than what the
-        # browser believes was stored.
-        return redirect(safe_next(request, fallback=reverse("dashboard")))
+    def payload(self, form):
+        return {**super().payload(form), "kind": DASHBOARD_LINK}
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        title = page_context("Dashboard links", "Tick the links to show. With none ticked, all of them show.")
+        return {**context, **title, "links_form": context["form"]}
 
 
 class DashboardView(fragments.FragmentMixin, TemplateView):
@@ -273,7 +264,7 @@ class DashboardGlanceView(AskMixin, View):
     http_method_names: ClassVar[list[str]] = ["get", "post"]
     template_name = "core/_dashboard_glance.html"
     capability = DASHBOARD_REFRESH
-    runs = ((DASHBOARD_REFRESH, ASK), (DASHBOARD_REFRESH_STALE, ASK))
+    runs = ((DASHBOARD_REFRESH, ASK),)
     back_to = "dashboard"
 
     def get(self, request):
@@ -287,18 +278,14 @@ class DashboardGlanceView(AskMixin, View):
 
         return render(request, self.template_name, _glance(request))
 
-    @override
-    def post(self, request, *args, **kwargs):
-        """A panel's Refresh, or with ``scope=stale`` the due panels, which the
-        page posts when it opens on one and is answered with the strip."""
 
-        if request.POST.get("scope") != "stale":
-            return super().post(request, *args, **kwargs)
-        result = execute_posted(request, DASHBOARD_REFRESH_STALE, {})
-        if not result["ok"]:
-            return render(request, self.template_name, _glance(request), status=403)
-        # Drawn after the ask, so each panel asked for shows its refresh.
-        return render(request, self.template_name, _glance(request), status=202 if result["requested"] else 200)
+class DashboardGlanceStaleView(CommandPress):
+    """The due panels asked for, which the strip posts when it is drawn holding
+    one, answered with the strip drawn after, unsaid: nobody pressed for it."""
+
+    submits = DASHBOARD_REFRESH_STALE
+    answers = Answer.QUIET
+    success_url_name = "dashboard_glance"
 
 
 class DashboardGlanceSettingsView(PageMixin, CommandFormPage, UpdateView):

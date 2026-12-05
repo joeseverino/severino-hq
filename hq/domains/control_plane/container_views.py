@@ -2,15 +2,10 @@
 
 from typing import Any, override
 
-from django.shortcuts import redirect
-from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application.pages import PageMixin
-from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next
-from hq.platform.application.web_writes import run_posted
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import Answer, CommandPress
 lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
 lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
@@ -174,13 +169,9 @@ class ContainerListView(PageMixin, TemplateView):
         return context
 
 
-class AppUpdatePressView(View):
+class AppUpdatePressView(CommandPress):
     """The one press an app update's state offers (``update_state``), asked
-    through the command its route says the view ``runs``."""
+    through the command its route ``submits``; its card says how it went."""
 
-    runs: tuple[str, ...] = ()
-
-    def post(self, request, owner, name, **route):
-        # Its card says how the press went, so a press that ran says nothing more.
-        refused(request, run_posted(request, self.runs[0], {"repository": f"{owner}/{name}", **route}).answer)
-        return redirect(safe_next(request, fallback=reverse("control_plane:containers")))
+    answers = Answer.QUIET
+    success_url_name = "control_plane:containers"

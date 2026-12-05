@@ -62,7 +62,7 @@ class ManifestImportViewTests(TestCase):
         with patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
             response = self.post([ENTRY])
 
-        self.assertContains(response, Capability.SYNC_DOCUMENTATION.value)
+        self.assertContains(response, Capability.SYNC_DOCUMENTATION.value, status_code=403)
         self.assertFalse(DocumentationRecord.objects.exists())
         self.assertTrue(AuditLog.objects.filter(action=AuditLog.Action.DENIED, metadata__capability=SYNC).exists())
 
@@ -71,21 +71,22 @@ class ManifestImportViewTests(TestCase):
             with self.subTest(data=data):
                 response = self.post(data)
 
-                self.assertContains(response, "manifest")
+                self.assertContains(response, "manifest", status_code=400)
         self.assertFalse(DocumentationRecord.objects.exists())
 
     def test_invalid_entries_are_named_and_nothing_is_imported(self):
         response = self.post([{**ENTRY, "doc_type": "not-a-type"}])
 
-        self.assertContains(response, "Fix these entries first")
+        self.assertContains(response, "doc_type", status_code=400)
         self.assertFalse(DocumentationRecord.objects.exists())
 
     def test_the_safety_limit_keeps_its_own_words(self):
         response = self.post([ENTRY] * (MAX_MANIFEST_ITEMS + 1))
 
         # The page sets the figure apart, so the sentence is read around it.
-        self.assertContains(response, "Manifest exceeds the")
-        self.assertContains(response, "safety limit.")
+        self.assertContains(response, "Manifest exceeds the", status_code=response.status_code)
+        self.assertContains(response, "safety limit.", status_code=response.status_code)
+        self.assertGreaterEqual(response.status_code, 400)
         self.assertFalse(DocumentationRecord.objects.exists())
 
 

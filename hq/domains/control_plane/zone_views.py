@@ -11,12 +11,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import timedelta
 from functools import cached_property
+from types import MappingProxyType
 from typing import override
 
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views import View
-from django.views.generic import TemplateView
+from django.views.generic import FormView, TemplateView
 
 from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, MailSendersForm
 from hq.domains.control_plane.models import ManagedResource
@@ -41,16 +42,14 @@ from hq.platform.application.resource_capabilities import (
     public_dns_enabled,
 )
 from hq.platform.application.resources import every_item
-from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import counted
-from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, find_zone, zone_catalog
 from hq.platform.core.held_values import format_html
 from hq.platform.core.templatetags.value_tags import entity
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 
 def _records_lede(domain) -> str:
@@ -150,88 +149,93 @@ def _spf_value(zone) -> str:
     return ""
 
 
-class ZoneMailView(View):
+class ZoneMailView(CapabilityCommandMixin, FormView):
     """Everything that decides a domain's mail, on one page.
 
     Four records read separately mean nothing and read together are a policy:
     who receives, who may send, what signs, and what happens when a message
-    proves none of it. The page is ordered the way mail actually flows.
+    proves none of it. The page is ordered the way mail actually flows. A post
+    publishes one section's policy, composed from its choices rather than typed
+    as a string.
     """
 
-    runs = ((UPDATE_CAPABILITY, MAIL_POLICY),)
+    template_name = "control_plane/zone_mail.html"
+    submits = UPDATE_CAPABILITY
+    runs = ((UPDATE_CAPABILITY, MAIL_POLICY),)  # type: ignore[assignment]
+    success_url_name = "zones:mail"
 
-    def get(self, request, zone: str):
-        return self._page(request, self._zone(zone))
-
-    @staticmethod
-    def _zone(zone: str):
-        found = find_zone(zone)
+    @cached_property
+    def zone(self):
+        found = find_zone(self.kwargs["zone"])
         if found is None:
             raise Http404("No such domain.")
         return found
 
-    def _page(self, request, found, sent: MailPolicyForm | None = None, status: int = 200):
-        """The page, with the form ``sent`` drawn as it was sent over what was wrong with it."""
+    @cached_property
+    def overview(self):
+        return mail_overview(self.zone)
 
-        overview = mail_overview(found)
-        drawn = {section: _policy(section, found, overview)[0] for section in _SECTIONS}
-        if sent is not None:
-            drawn[sent.SECTION] = sent
-        return render(
-            request,
-            "control_plane/zone_mail.html",
-            {
-                "zone": found,
-                "mail": overview,
-                # Each managed record's Edit, by its declaration, coming back here.
-                "edits": {
-                    record.resource_key: record.edit(request.get_full_path())
-                    for section in overview.sections
-                    for record in section.records
-                    if record.resource_key
-                },
-                # What is wrong with its mail, from the findings about the domain.
-                "problems": problems_of(About(urls=(found.url,), cards=(MAIL_CARD,)), web_principal(request.user)),
-                "senders_form": drawn[MailSendersForm.SECTION],
-                "failures_form": drawn[MailFailuresForm.SECTION],
-                # The form a refusal is answered over.
-                "form": sent,
-                **page_context(
-                    f"Email for {found.zone}",
-                    trail=((found.zone, found.url),),
-                ),
-            },
-            status=status,
-        )
+    @cached_property
+    def section(self) -> str:
+        sent = self.request.POST.get("section")
+        return sent if sent in _SECTIONS else MailFailuresForm.SECTION
 
-    def post(self, request, zone: str):
-        """Publish a policy composed from the choices, not typed as a string."""
+    @cached_property
+    def policies(self) -> dict[str, tuple[MailPolicyForm, ManagedResource | None]]:
+        """Each section's form and the record it rewrites, the one posted drawn as it was sent."""
 
-        found = self._zone(zone)
-        section = request.POST.get("section")
-        form, resource = _policy(
-            section if section in _SECTIONS else MailFailuresForm.SECTION, found, mail_overview(found), request.POST
-        )
-        if not form.is_valid():
-            return self._page(request, found, form, status=400)
-        if resource is None:
+        sent = self.request.POST if self.request.method == "POST" else None
+        return {
+            section: _policy(section, self.zone, self.overview, sent if section == self.section else None)
+            for section in _SECTIONS
+        }
+
+    @override
+    def get_form(self, form_class=None):
+        return self.policies[self.section][0]
+
+    @override
+    def form_valid(self, form):
+        if self.policies[self.section][1] is None:
             form.add_error(None, f"HQ does not manage a {form.record} record for this domain.")
-            return self._page(request, found, form, status=409)
-        result = execute_posted(
-            request,
-            UPDATE_CAPABILITY,
-            {
-                "key": resource.key,
-                "kind": resource.kind,
-                "spec": {**resource.spec, "content": f'"{form.published()}"'},
-                "enabled": resource.enabled,
+            return self.form_invalid(form)
+        return super().form_valid(form)
+
+    @override
+    def target(self):
+        return self.policies[self.section][1].key
+
+    @override
+    def payload(self, form):
+        resource = self.policies[self.section][1]
+        return {
+            "key": resource.key,
+            "kind": resource.kind,
+            "spec": {**resource.spec, "content": f'"{form.published()}"'},
+            "enabled": resource.enabled,
+        }
+
+    @override
+    def get_context_data(self, **kwargs):
+        found, overview = self.zone, self.overview
+        drawn = {section: form for section, (form, _resource) in self.policies.items()}
+        return {
+            **super().get_context_data(**kwargs),
+            "zone": found,
+            "mail": overview,
+            # Each managed record's Edit, by its declaration, coming back here.
+            "edits": {
+                record.resource_key: record.edit(self.request.get_full_path())
+                for section in overview.sections
+                for record in section.records
+                if record.resource_key
             },
-            target=resource.key,
-            expected_updated_at=form.cleaned_data["expected_updated_at"] or None,
-        )
-        if refusal := refused(request, result, form=form):
-            return self._page(request, found, form, status=refusal.status)
-        return redirect("zones:mail", zone=found.zone)
+            # What is wrong with its mail, from the findings about the domain.
+            "problems": problems_of(About(urls=(found.url,), cards=(MAIL_CARD,)), web_principal(self.request.user)),
+            "senders_form": drawn[MailSendersForm.SECTION],
+            "failures_form": drawn[MailFailuresForm.SECTION],
+            **page_context(f"Email for {found.zone}", trail=((found.zone, found.url),)),
+        }
 
 
 _SECTIONS = (MailSendersForm.SECTION, MailFailuresForm.SECTION)
@@ -254,16 +258,12 @@ def _policy(section: str, found, overview, data=None) -> tuple[MailPolicyForm, M
     return form(data, initial=initial, **drawn_from), resource
 
 
-class ZonePinView(View):
+class ZonePinView(CommandPress):
     """Star a domain so it sorts first, for this operator only."""
 
-    runs = (PIN,)
-
-    def post(self, request, zone: str):
-        refused(request, execute_posted(request, PIN, {"kind": DOMAIN, "key": zone}))
-        # Checked, not trusted: a destination arriving in a form post is a
-        # request, and an unchecked one redirects wherever it likes.
-        return redirect(safe_next(request, fallback=reverse("zones:index")))
+    submits = PIN
+    fixed = MappingProxyType({"kind": DOMAIN})
+    success_url_name = "zones:index"
 
 
 def _pin_action(name: str, pinned: bool) -> PageAction | None:
@@ -443,7 +443,7 @@ def _record_actions(record, here: str) -> tuple[PageAction, ...]:
     return tuple(filter(None, offered))
 
 
-class ZoneAdoptView(View):
+class ZoneAdoptView(CommandPress):
     """Take on a domain and everything published in it, exactly as it is.
 
     One action: declaring the domain is the decision. The records another
@@ -452,8 +452,5 @@ class ZoneAdoptView(View):
     and never listed: see ``zones.EPHEMERAL_PREFIXES``.
     """
 
-    runs = (ADOPT_ZONE,)
-
-    def post(self, request, zone):
-        refused(request, execute_posted(request, ADOPT_ZONE, {"zone": zone, "token": request.POST.get("token", "")}))
-        return redirect(page_url(Kind.ZONE, zone))
+    submits = ADOPT_ZONE
+    success_url_name = "zones:detail"

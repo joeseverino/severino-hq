@@ -267,7 +267,7 @@ class AgentDeviceTests(TestCase):
         device = self.device(approved_at=timezone.now(), approved_by=self.person)
         rows = self.page()
 
-        self.client.post(reverse("agent_device"), {"device": device.pk, "blocked": "1", **self.retry_key(rows)})
+        self.client.post(reverse("agent_device_block"), {"__target": device.pk, "blocked": "1", **self.retry_key(rows)})
         self.assertEqual(self.standing(device), "blocked")
         _submit(self.client, self.page(), "id", f"device-{device.pk}")
 
@@ -332,7 +332,9 @@ class AgentDeviceTests(TestCase):
         page = self.page()
 
         response = self.client.post(
-            reverse("agent_device"), {"device": device.pk, "approved": "1", **self.retry_key(page)}
+            reverse("agent_device_approval"),
+            {"__target": device.pk, "approved": "1", **self.retry_key(page)},
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
 
         device.refresh_from_db()

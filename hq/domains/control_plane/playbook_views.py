@@ -5,11 +5,8 @@ the host names no procedure, machine or repository.
 """
 
 from functools import cached_property
-from typing import ClassVar, override
+from typing import override
 
-from django.core.exceptions import PermissionDenied
-from django.shortcuts import redirect
-from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application.automation_adoption import ADOPT, REJECT, scan_result
@@ -23,14 +20,11 @@ from hq.platform.application.automation_sources import (
 )
 from hq.platform.application.automation_workers import profile_workers, workers_table
 from hq.platform.application.pages import PageMixin
-from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import web_principal
 from hq.platform.application.tone import Phrase
-from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CommandPress
 lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application.asks import FAILED
-lazy from hq.platform.application.refusal_status import WANTS_A_GRANT, refusal_of
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
 
@@ -77,39 +71,28 @@ class PlaybooksView(PageMixin, TemplateView):
         return context
 
 
-class ProposalDecisionView(View):
-    """Adopt or reject one scan result, or one playbook's change in it,
-    through its command, so a press is authorized and recorded as the same
-    call through the API. A refusal goes back to the audit entry of the
-    scan's read, which says what is wrong with the commit."""
+class ProposalDecisionView(CommandPress):
+    """Adopt or reject one scan result, or one playbook's change in it (the
+    row sends its ``playbook``), through its command, so a press is
+    authorized and recorded as the same call through the API. A refusal goes
+    back to the audit entry of the scan's read, which says what is wrong with
+    the commit."""
 
-    http_method_names: ClassVar[list[str]] = ["post"]
-    capability: ClassVar[str]
+    success_url_name = "control_plane:playbooks"
 
-    @property
-    def runs(self) -> tuple[str, ...]:
-        return (self.capability,)
-
-    def post(self, request, pk: int):
-        # One playbook's row sends its key, and the page it was pressed on to return to.
-        playbook = str(request.POST.get("playbook", ""))
-        payload = {"proposal": pk, **({"playbook": playbook} if playbook else {})}
-        result = execute_posted(request, self.capability, payload)
-        if not result.get("ok") and (refusal := refusal_of(result)).code in WANTS_A_GRANT:
-            raise PermissionDenied(refusal.said)
-        if refused(request, result) is not None:
-            scan = scan_result(pk)
-            return redirect(entry_url(scan) if scan else reverse("control_plane:playbooks"))
-        return redirect(safe_next(request, fallback=reverse("control_plane:playbooks")))
+    def went_to(self, answer):
+        if answer["ok"] or (scan := scan_result(self.kwargs["proposal"])) is None:
+            return super().went_to(answer)
+        return entry_url(scan)
 
 
 class ProposalAdoptView(ProposalDecisionView):
     """Adopt one scan result's changes, or one playbook's: each becomes what its command is built from."""
 
-    capability = ADOPT
+    submits = ADOPT
 
 
 class ProposalRejectView(ProposalDecisionView):
     """Reject one scan result, or one playbook's change in it, so it waits no more."""
 
-    capability = REJECT
+    submits = REJECT

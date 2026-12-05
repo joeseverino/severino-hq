@@ -34,11 +34,11 @@ def _posts(html: str) -> set[str]:
 
 
 def _adopt(pk: int) -> str:
-    return reverse("control_plane:playbooks_adopt", kwargs={"pk": pk})
+    return reverse("control_plane:playbooks_adopt", kwargs={"proposal": pk})
 
 
 def _reject(pk: int) -> str:
-    return reverse("control_plane:playbooks_reject", kwargs={"pk": pk})
+    return reverse("control_plane:playbooks_reject", kwargs={"proposal": pk})
 
 
 def _scan_page(proposal: SourceProposal) -> str:

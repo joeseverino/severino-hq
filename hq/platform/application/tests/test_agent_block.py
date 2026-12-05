@@ -63,7 +63,11 @@ class BlockControlTests(TestCase):
         self.person = operator(self.client, "op")
 
     def _set(self, state: str, client_id: str = AGENT):
-        return self.client.post(reverse("agent_block"), form_keyed({"client_id": client_id, "blocked": state}))
+        return self.client.post(
+            reverse("agent_block"),
+            form_keyed({"__target": client_id, "blocked": state}),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+        )
 
     def _said(self) -> list[str]:
         return list(

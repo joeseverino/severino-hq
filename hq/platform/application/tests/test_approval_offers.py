@@ -33,7 +33,7 @@ def _decide_urls(held) -> dict[str, str]:
     """Each decision's address, by its path in the decide route."""
 
     return {
-        decision: reverse("control_plane:approval_decide", kwargs={"approval_id": held.pk, "decision": decision})
+        decision: reverse(f"control_plane:approval_{decision}", kwargs={"approval_id": held.pk})
         for decision in ("approve", "reject")
     }
 

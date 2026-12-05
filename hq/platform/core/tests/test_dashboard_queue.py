@@ -160,7 +160,7 @@ class DashboardQueueTests(SignedInTestCase):
         agent = Principal("example-agent", "mcp", frozenset({Capability.READ, Capability.SYNC_DOCUMENTATION}))
         asked = execute_capability("documentation.sync", keyed({"manifest": [runbook("rb-example")]}), principal=agent)
         held = asked["approval"]["id"]
-        approve = reverse("control_plane:approval_decide", kwargs={"approval_id": held, "decision": "approve"})
+        approve = reverse("control_plane:approval_approve", kwargs={"approval_id": held})
 
         def dashboard(findings, reader=None):
             serious = tuple(

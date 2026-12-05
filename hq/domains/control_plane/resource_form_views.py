@@ -7,6 +7,7 @@ from django import forms
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
+from django.views.generic import FormView
 
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
@@ -33,6 +34,7 @@ from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.core import secrets
 from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from .forms import MachineIdentityForm
 from .models import ManagedResource, OperationRequest
@@ -420,7 +422,7 @@ def _derived_key(kind: str, spec: dict) -> str:
     return suggest_key(kind, spec)
 
 
-class AdoptView(View):
+class AdoptView(CommandPress):
     """Bring something the provider already holds under HQ's management.
 
     One click, no form. The spec is read back out of the live record, so the
@@ -429,64 +431,38 @@ class AdoptView(View):
     the operator to confirm every field first.
     """
 
-    runs = (ADOPT_SERVICE,)
+    submits = ADOPT_SERVICE
+    success_url_name = "control_plane:services"
 
-    def post(self, request, hostname):
-        result = execute_posted(request, ADOPT_SERVICE, {"hostname": hostname})
-        if refused(request, result):
-            return redirect("control_plane:services")
-        return redirect(page_url(Kind.SERVICE, result["hostname"]))
+    def went_to(self, answer):
+        return page_url(Kind.SERVICE, answer["hostname"]) if answer["ok"] else super().went_to(answer)
 
 
-class CertificateUploadView(View):
+class CertificateUploadView(CapabilityCommandMixin, FormView):
     """Take a certificate generated elsewhere and hold it for installation."""
 
     template_name = "control_plane/certificate_upload.html"
-    runs = (UPLOAD,)
+    form_class = CertificateUploadForm
+    submits = UPLOAD
+    target_argument = "key"
+    success_url_name = "control_plane:detail"
 
-    @staticmethod
-    def _page(resource) -> dict:
-        return page_context(
-            f"Certificate for {resource.key}",
-            "A certificate and key issued by your offline CA. HQ installs it "
-            "wherever this certificate is used and keeps it for reuse.",
-        )
-
-    def get(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        return render(
-            request,
-            self.template_name,
-            {
-                "resource": resource,
-                "form": CertificateUploadForm(),
-                "store_ready": secrets.sealing_available(),
-                "material": getattr(resource, "material", None),
-                **self._page(resource),
-            },
-        )
-
-    def post(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        form = CertificateUploadForm(request.POST)
-        if form.is_valid():
-            stored = execute_posted(request, UPLOAD, dict(form.cleaned_data), target=resource.key)
-            if not refused(request, stored, form=form):
-                return redirect(page_url(Kind.RESOURCE, resource.key))
-        return render(
-            request,
-            self.template_name,
-            {
-                "resource": resource,
-                "form": form,
-                "store_ready": secrets.sealing_available(),
-                "material": getattr(resource, "material", None),
-                **self._page(resource),
-            },
-        )
+    def get_context_data(self, **kwargs):
+        resource = get_object_or_404(ManagedResource, key=self.kwargs["key"])
+        return {
+            **super().get_context_data(**kwargs),
+            "resource": resource,
+            "store_ready": secrets.sealing_available(),
+            "material": getattr(resource, "material", None),
+            **page_context(
+                f"Certificate for {resource.key}",
+                "A certificate and key issued by your offline CA. HQ installs it "
+                "wherever this certificate is used and keeps it for reuse.",
+            ),
+        }
 
 
-class AdoptRecordView(View):
+class AdoptRecordView(CommandPress):
     """Take on one record a sweep found, identified by what makes it that record.
 
     Separate from adopting a service, which is a hostname, because some records
@@ -494,8 +470,5 @@ class AdoptRecordView(View):
     back out of the sweep, not posted, so the first reconciliation changes nothing.
     """
 
-    runs = (ADOPT,)
-
-    def post(self, request, kind, token):
-        refused(request, execute_posted(request, ADOPT, {"kind": kind, "token": token}))
-        return redirect(safe_next(request, fallback=reverse("control_plane:list")))
+    submits = ADOPT
+    success_url_name = "control_plane:list"

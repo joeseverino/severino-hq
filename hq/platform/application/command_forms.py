@@ -165,7 +165,7 @@ def _field_for_schema(
     if choices:
         return forms.ChoiceField(choices=choices, **options)
     if kind == "boolean":
-        return forms.BooleanField(**{**options, "required": False})
+        return _Switch(**{**options, "required": False})
     if kind == "integer":
         return _drawn_only(
             forms.IntegerField(min_value=effective.get("minimum"), max_value=effective.get("maximum"), **options)
@@ -265,6 +265,29 @@ def own_fields(schema: dict[str, Any]) -> set[str]:
     """The fields a command's schema takes as what it changes."""
 
     return set(schema.get("properties", {})) - _BOOKKEEPING
+
+
+class _Box(forms.CheckboxInput):
+    """A box, handing its field what was sent: Django's box reads any word but
+    ``false`` as ticked, so a press sending ``0`` would set what it clears."""
+
+    def value_from_datadict(self, data: Any, files: Any, name: str) -> Any:
+        return data.get(name)
+
+
+class _Switch(forms.BooleanField):
+    """A boolean as a form sends one: a ticked box, or a press sending its state."""
+
+    widget = _Box
+    TRUE = frozenset({"on", "1", "true"})
+    FALSE = frozenset({"", "0", "false"})
+
+    def to_python(self, value: Any) -> bool:
+        if value is None or isinstance(value, bool):
+            return bool(value)
+        if (word := str(value).lower()) in self.TRUE | self.FALSE:
+            return word in self.TRUE
+        raise forms.ValidationError("Send true or false.", code="invalid")
 
 
 def is_switch(schema: dict[str, Any]) -> bool:
@@ -499,11 +522,14 @@ def command_form_class(
     target_options: tuple[CommandTargetOption, ...] | None = None,
     record_choices: Mapping[str, tuple[CommandTargetOption, ...] | None] | None = None,
     fields: tuple[str, ...] | None = None,
+    confirms: bool = True,
 ) -> type[CapabilityCommandForm]:
     """Build the complete browser form from one canonical capability spec.
 
     ``fields`` names the fields a page's own form draws, as
     ``modelform_factory`` takes them; a field left out is never sent.
+    Without ``confirms`` it asks no confirmation of its effect, for a press
+    whose confirmation is its own (``PageAction.post(confirms=True)``).
     """
 
     schema = command_schema(spec.command_type)
@@ -542,7 +568,7 @@ def command_form_class(
     )
     if fields is None:
         controls = _command_page_controls(spec, controls, target_options)
-    if spec.effect.rank >= Effect.INFRASTRUCTURE_CHANGE.rank:
+    if confirms and spec.effect.rank >= Effect.INFRASTRUCTURE_CHANGE.rank:
         controls[CONFIRMATION] = forms.BooleanField(
             label=(
                 "I understand this changes a live system."

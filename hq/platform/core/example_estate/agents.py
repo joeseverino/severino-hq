@@ -324,7 +324,7 @@ def _decide_device(owner, client_id, capability, field):
     """The owner's press of ``capability`` on the one device ``client_id`` has called from, in the browser."""
 
     device = AgentDevice.objects.get(identity__client_id=client_id)
-    with doors.page("agent_device"):
+    with doors.page("agent_device_approval" if capability == APPROVE_AGENT_DEVICE else "agent_device_block"):
         decided = run_capability(
             capability,
             {field: True},

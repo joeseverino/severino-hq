@@ -376,7 +376,7 @@ class WalkedStatesTests(TestCase):
         page = self.walked(reverse("receipts:match", args=[UNFILED_RECEIPT]))
 
         self.assertEqual(len(page.context["matches"].rows), 1)
-        self.assertIn(str(expense.pk), [field.attrs.get("value") for field in select(page, "name", "expense_id")])
+        self.assertIn(str(expense.pk), [field.attrs.get("value") for field in select(page, "name", "related_expense")])
 
     def test_the_photographed_receipt_s_page_draws_its_picture(self):
         from hq.platform.core.example_estate.records import UNFILED_RECEIPT

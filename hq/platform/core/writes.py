@@ -11,11 +11,14 @@ from collections.abc import Callable, Mapping
 from copy import copy
 from dataclasses import fields
 from enum import Enum
+from functools import cached_property
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect
+from django.urls import NoReverseMatch
 from django.views.generic.detail import SingleObjectMixin
 from django.views.generic.edit import BaseCreateView, FormMixin, FormView, ModelFormMixin
 lazy from django.forms import BaseForm
@@ -84,7 +87,10 @@ class PostedOnce(_FormView):
     def form_invalid(self, form: BaseForm) -> HttpResponse:
         if not getattr(self, "_refusing", False) and (answer := posted_answer(self.request)) is not None:
             return self._replay(answer)
-        return super().form_invalid(form)
+        # A form sent with what it refuses is drawn again as a bad request.
+        response = super().form_invalid(form)
+        response.status_code = 400
+        return response
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         """Where the write's ``answer`` goes, said again: the first post's or a resend's."""
@@ -379,14 +385,20 @@ class CommandFormPage(CommandForm):
         return {**context, **form_close(self.object, adds, reverse(self.listed_route))}
 
 
-def _command_form(request: HttpRequest, name: str, drawn: tuple[str, ...] = ()) -> Any:
+def _command_form(request: HttpRequest, name: str, drawn: tuple[str, ...] = (), *, pressed: bool = False) -> Any:
     """The form the command ``name``'s own fields make, those a person fills,
-    in ``drawn``'s order where given, each saying what the command says of it."""
+    in ``drawn``'s order where given, each saying what the command says of it.
+
+    One ``pressed`` is read from a control and never drawn: it offers no menu
+    of records, since the command itself refuses one that is not there, and
+    the press is its own confirmation."""
 
     spec = command_spec(name)
     drawn = drawn or tuple(
         item.name for item in fields(spec.command_type) if item.name not in for_agents(spec.command_type)
     )
+    if pressed:
+        return command_form_class(spec, fields=drawn, confirms=False)
     offered = record_options(capability_schema(spec), principal=web_principal(request.user))
     return command_form_class(spec, fields=drawn, record_choices=offered)
 
@@ -408,12 +420,17 @@ class CapabilityCommandMixin(PostedOnce):
     For ``FormView``. The form's values are the command's ``payload`` on the
     record ``target`` names; a view that names no form gets its command's. A
     form running several commands names the one a post runs (``capability``)
-    and declares them all as ``runs``. It goes back where it was sent from
-    (``next``), else to ``success_url_name``.
+    and declares them all as ``runs``. ``target_argument`` names the route's
+    argument that is the record it runs on. It goes back where it was sent
+    from (``next``), else to ``success_url_name``, given the route's own
+    arguments where it takes them.
     """
 
+    # The route's arguments, which the view it is mixed into sets as it dispatches.
+    kwargs: dict[str, Any]
     submits = ""
     success_url_name = ""
+    target_argument = ""
 
     @property
     def runs(self) -> tuple[str, ...]:
@@ -427,7 +444,7 @@ class CapabilityCommandMixin(PostedOnce):
     def target(self) -> str | int | None:
         """The record it runs on, or None for a command that takes none."""
 
-        return None
+        return self.kwargs[self.target_argument] if self.target_argument else None
 
     def payload(self, form: BaseForm) -> dict[str, Any]:
         """What the form sends its capability: its values as the command takes them."""
@@ -438,15 +455,30 @@ class CapabilityCommandMixin(PostedOnce):
         return self.form_class or _command_form(self.request, self.submits)
 
     def get_success_url(self) -> str:
-        return safe_next(self.request, fallback=reverse(self.success_url_name))
+        try:
+            back = reverse(self.success_url_name, kwargs=self.kwargs)
+        except NoReverseMatch:
+            back = reverse(self.success_url_name)
+        return safe_next(self.request, fallback=back)
+
+    def went_to(self, answer: dict[str, Any]) -> str:
+        """Where a post its command answered goes, ran or refused:
+        ``get_success_url``, or where the answer says, for a view whose way
+        back depends on it."""
+
+        return self.get_success_url()
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
-        ran = run_posted(self.request, self.capability(form), self.payload(form), target=self.target())
+        # A form drawn holding its record's revision sends it, so an edit
+        # made over another since is refused rather than written over it.
+        expected = form.cleaned_data.get("expected_updated_at") or None
+        name, payload = self.capability(form), self.payload(form)
+        ran = run_posted(self.request, name, payload, target=self.target(), expected_updated_at=expected)
         return self._answered(form, ran.answer)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         said(self.request, answer)
-        return redirect(self.get_success_url())
+        return redirect(self.went_to(answer))
 
 
 class Answer(Enum):
@@ -454,6 +486,9 @@ class Answer(Enum):
 
     # Back where it was pressed, saying what the command said.
     BACK = "back"
+    # Back where it was pressed, saying nothing, since the control it was
+    # pressed on shows where it stands.
+    QUIET = "quiet"
     # To a page's script, nothing, since the script draws the change itself;
     # a plain post goes back.
     IN_PLACE = "in_place"
@@ -468,22 +503,54 @@ class CommandPress(CapabilityCommandMixin, FormView):
     said where it was pressed: to a page's script as its sentence, else on the
     page it goes back to.
 
+    The command's fields are those the control posts, overruled by the
+    values its route fixes (``fixed``) and by each of the route's arguments
+    that names one, so a post cannot change what its address names. A
+    command on a record takes it from ``target_argument``, else from the
+    posted ``__target``. The press is its own confirmation.
+
     ``flips`` makes it a switch that posts no value: it sends the command's
     switch as the opposite of where the command says it stands
-    (``CapabilitySpec.state``), and says nothing, since the switch shows it.
+    (``CapabilitySpec.state``).
     """
 
     http_method_names: ClassVar[list[str]] = ["post"]
     answers = Answer.BACK
     flips = False
+    fixed: Mapping[str, str] = MappingProxyType({})
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         if not cls.success_url_name:
             raise ImproperlyConfigured(f"{cls.__name__} names no page to go back to.")
 
+    @cached_property
+    def _form(self) -> Any:
+        return self.form_class or _command_form(self.request, self.submits, pressed=True)
+
+    def get_form_class(self) -> Any:
+        return self._form
+
+    def get_form_kwargs(self) -> dict[str, Any]:
+        kwargs = super().get_form_kwargs()
+        data = kwargs["data"].copy()
+        # The record it runs on travels beside the fields, never as one of them.
+        data.pop("__target", None)
+        for name, value in {**self.kwargs, **self.fixed}.items():
+            if name in self.fixed or name in self._form.base_fields:
+                data[name] = str(value)
+        kwargs["data"] = data
+        return kwargs
+
+    def target(self) -> str | int | None:
+        if self.target_argument or not command_spec(self.submits).target_kind:
+            return super().target()
+        return self.request.POST.get("__target") or None
+
     def payload(self, form: BaseForm) -> dict[str, Any]:
-        sent = super().payload(form)
+        # Only what was sent: a field the control leaves out is one a
+        # command that keeps what it is not sent keeps.
+        sent = {name: value for name, value in super().payload(form).items() if name in form.data}
         if self.flips:
             spec = command_spec(self.submits)
             switch = switch_field(spec)
@@ -502,22 +569,22 @@ class CommandPress(CapabilityCommandMixin, FormView):
         if scripted(self.request):
             return refusal_response(answer)
         refused(self.request, answer)
-        return redirect(self.get_success_url())
+        return redirect(self.went_to(answer))
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         if self.answers is Answer.FILE:
             return attachment(answer["content"], answer["filename"])
         if self.answers is Answer.IN_PLACE and scripted(self.request):
             return HttpResponse(status=204)
-        if not self.flips:
+        if self.answers is not Answer.QUIET:
             said(self.request, answer)
-        return redirect(self.get_success_url())
+        return redirect(self.went_to(answer))
 
 
 def attachment(body: str, filename: str) -> HttpResponse:
     """``body`` handed over as the file ``filename``, typed by its extension, never kept by a cache."""
 
-    media, _ = mimetypes.guess_type(filename)
+    media = mimetypes.guess_type(filename)[0] or "application/octet-stream"
     response = HttpResponse(body, content_type=f"{media}; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Cache-Control"] = "private, no-store"

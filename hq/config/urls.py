@@ -25,6 +25,7 @@ from hq.platform.core.command_views import CommandView, commands
 from hq.platform.core.csp_views import csp_report
 from hq.platform.core.dashboard_views import (
     DashboardGlanceSettingsView,
+    DashboardGlanceStaleView,
     DashboardGlanceView,
     DashboardLinkChoiceView,
     DashboardView,
@@ -37,10 +38,14 @@ from hq.platform.core.oidc_logout import backchannel_logout
 from hq.platform.core.speculation import rules_document
 from hq.platform.core.static import root_icon
 from hq.platform.core.views import (
+    AddressFragmentLookUpView,
+    AddressLookUpView,
     AgentAccessView,
     AgentBlockView,
-    AgentDeviceView,
+    AgentDeviceApprovalView,
+    AgentDeviceBlockView,
     AgentPolicyView,
+    AgentRemoveView,
     AvatarView,
     ConnectionPageView,
     DemoModeView,
@@ -120,8 +125,10 @@ urlpatterns = [
     path("avatar/<str:digest>/", AvatarView.as_view(), name="avatar"),
     path("agents/", AgentPolicyView.as_view(), name="agent_policy"),
     path("agents/block/", AgentBlockView.as_view(), name="agent_block"),
+    path("agents/remove/", AgentRemoveView.as_view(), name="agent_remove"),
     path("agents/devices/", OwnDeviceView.as_view(), name="own_device"),
-    path("agents/agent-devices/", AgentDeviceView.as_view(), name="agent_device"),
+    path("agents/agent-devices/approval/", AgentDeviceApprovalView.as_view(), name="agent_device_approval"),
+    path("agents/agent-devices/block/", AgentDeviceBlockView.as_view(), name="agent_device_block"),
     path("connection/", ConnectionPageView.as_view(), name="connection"),
     path("hq/", HQView.as_view(), name="hq_self"),
     path("design/", DesignView.as_view(), name="design"),
@@ -130,6 +137,8 @@ urlpatterns = [
         PublicAddressView.as_view(),
         name="tool_public_address",
     ),
+    path("connection/address/look-up/", AddressFragmentLookUpView.as_view(), name="address_look_up"),
+    path("connection/address/look-up/again/", AddressLookUpView.as_view(), name="address_look_up_again"),
     path(
         "dashboard/links/",
         DashboardLinkChoiceView.as_view(),
@@ -140,6 +149,7 @@ urlpatterns = [
         DashboardGlanceView.as_view(),
         name="dashboard_glance",
     ),
+    path("dashboard/glance/stale/", DashboardGlanceStaleView.as_view(), name="dashboard_glance_stale"),
     path(
         "dashboard/glance/settings/",
         DashboardGlanceSettingsView.as_view(),

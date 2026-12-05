@@ -11,7 +11,7 @@ from typing import override
 
 from django.db.models import Count
 from django.http import FileResponse, Http404
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.views.generic import (
     CreateView,
@@ -27,7 +27,6 @@ from hq.domains.receipts.services import (
     UPDATE,
     UPLOAD,
     file_taken,
-    serialize_receipt,
     served_type,
     stored_file,
 )
@@ -40,11 +39,9 @@ from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.url_query import with_query
-from hq.platform.application.web_writes import execute_posted
 from hq.platform.core.held_values import format_html
 from hq.platform.core.templatetags.value_tags import breakable
-from hq.platform.core.web_refusals import refused
-from hq.platform.core.writes import CapabilityFormMixin, CommandFormPage, RecordDeleteMixin
+from hq.platform.core.writes import CapabilityFormMixin, CommandFormPage, CommandPress, RecordDeleteMixin
 
 from .models import Receipt
 from .validation import (
@@ -53,8 +50,6 @@ from .validation import (
 )
 
 RECEIPTS_TRAIL = (("Receipts", reverse_lazy("receipts:list")),)
-# The details a link keeps as they are, read back as the record's update takes them.
-_DETAILS = ("vendor", "date", "amount", "notes", "related_asset")
 
 
 def _paid_for(row) -> tuple[Cell, ...]:
@@ -162,7 +157,6 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
 
     template_name = "receipts/receipt_match.html"
     page_title = "Link receipt"
-    runs = ((UPDATE, "expense"), (UPDATE, "link"))
 
     @cached_property
     def receipt(self):
@@ -222,7 +216,7 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
                     ),
                     actions=(
                         PageAction.post(
-                            UPDATE, receipt.pk, sends={"expense_id": str(expense.pk)}, variant="link", primary=True
+                            UPDATE, receipt.pk, sends={"related_expense": str(expense.pk)}, variant="link", primary=True
                         ),
                     ),
                 )
@@ -231,22 +225,17 @@ class ReceiptMatchView(ReceiptPage, TemplateView):
         )
         return ctx
 
-    def post(self, request, *args, **kwargs):
-        receipt = get_object_or_404(Receipt, pk=self.kwargs["pk"])
-        expense_id = request.POST.get("expense_id")
 
-        if expense_id:
-            expense = get_object_or_404(Expense, pk=expense_id)
-            details = dict(serialize_receipt(receipt))
-            result = execute_posted(
-                request,
-                UPDATE,
-                {field: details[field] for field in _DETAILS} | {"related_expense": expense.id},
-                target=receipt.id,
-            )
-            refused(request, result)
+class ReceiptLinkView(CommandPress):
+    """Link a receipt to the expense it paid for; the update keeps the rest."""
 
-        return redirect(receipt.get_absolute_url())
+    submits = UPDATE
+    runs = ((UPDATE, "link"),)
+    target_argument = "pk"
+    success_url_name = "receipts:detail"
+
+    def went_to(self, answer):
+        return reverse("receipts:detail", kwargs=self.kwargs)
 
 
 # The fields its form page draws beyond the form's own loop.

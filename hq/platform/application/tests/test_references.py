@@ -373,7 +373,7 @@ class PickerTests(TestCase):
             ),
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
         self.assertIn("about", response.context["form"].errors)
 
     def test_a_reference_whose_thing_has_gone_stays_on_the_form(self):

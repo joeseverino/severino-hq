@@ -46,7 +46,7 @@ class ThemeSwitchTests(TestCase):
     def test_an_operator_without_the_grant_is_refused_with_the_reason(self):
         lacking = Principal("op", "web", OPERATOR_CAPABILITIES - {Capability.SET_PREFERENCES})
         with mock.patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            refused = self.choose("dark")
+            refused = self.choose("dark", HTTP_X_REQUESTED_WITH="XMLHttpRequest")
 
         self.assertEqual(refused.status_code, 403)
         self.assertIn(b"set_preferences", refused.content)

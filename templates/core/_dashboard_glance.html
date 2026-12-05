@@ -18,7 +18,7 @@ with the strip, found by its id.
   Only a reading a person asked for is said to be refreshing (glance._panel):
   one the region asked for itself keeps the last reading until it lands.
   {% endcomment %}
-  {% if dashboard_due %}<form method="post" action="{% url 'dashboard_glance' %}" data-fragment-target data-fragment-auto hidden>{% write_token %}<input type="hidden" name="scope" value="stale"></form>{% endif %}
+  {% if dashboard_due %}<form method="post" action="{% url 'dashboard_glance_stale' %}" data-fragment-target data-fragment-auto hidden>{% write_token %}</form>{% endif %}
   {% facts layout="band" label="At a glance" %}
     {% include "core/_dashboard_connection.html" with connection=request_connection only %}
     {% include "core/_dashboard_controller.html" with controller=controller only %}

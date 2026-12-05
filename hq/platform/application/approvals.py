@@ -448,9 +448,8 @@ REJECT = "approval.reject"
 WITHDRAW = "approval.withdraw"
 LAPSE = Titled("approval.lapse", "A held change lapsed")
 _LAPSED_NOTE = "It expired without an answer."
-# Each decision a person takes on a held request, by its command: its path
-# in the decide route.
-DECISIONS: Final = {APPROVE: "approve", REJECT: "reject"}
+# Each decision a person takes on a held request, by its command.
+DECISIONS: Final = (APPROVE, REJECT)
 # Why a request whose subject moved since it was asked is not approved: where
 # its Approve would be, and what its press answers.
 MOVED: Final = "This changed after the agent asked. Ask the agent to request it again."
@@ -555,7 +554,7 @@ def _decision_link(approval_id: Any, decision: str) -> ActionLink:
     return command_action(
         decision,
         decision,
-        target={"approval_id": str(approval_id), "decision": DECISIONS[decision]},
+        target={"approval_id": str(approval_id)},
         recommended=decision == APPROVE,
     )
 

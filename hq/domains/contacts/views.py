@@ -7,14 +7,14 @@ it as waiting until then, and every change is recorded in the audit log.
 
 from dataclasses import replace
 from functools import cached_property
-from typing import Any, override
+from typing import ClassVar, override
 from urllib.parse import quote
 
+from django import forms
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
-from django.views.decorators.http import require_POST
-from django.views.generic import TemplateView
+from django.views.generic import FormView, TemplateView
 
 from hq.domains.contacts.services import DELETE, REVIEW, change_gap, find_submission
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
@@ -27,12 +27,11 @@ from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context, runs_here
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
-from hq.platform.application.security import Capability, safe_next
+from hq.platform.application.security import Capability
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
-from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
 from . import inbox
 from .specs import MARKS
@@ -196,38 +195,32 @@ class ContactListView(RecordListMixin, TemplateView):
         }
 
 
-class ContactDetailView(RecordPageMixin, TemplateView):
+class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
     """One message, and its review, which posts through the review's capability."""
 
     resource = "contact.submissions"
     context_object_name = "submission"
     url_kwarg = "pk"
     required_capability = Capability.MANAGE_CONTACTS
-    runs = (REVIEW,)
     template_name = "contacts/contact_detail.html"
     page_trail = (("Messages", reverse_lazy("contacts:list")),)
-    status = 200
-    form: Any = None
+    submits = REVIEW
+    target_argument = "pk"
+    success_url_name = "contacts:detail"
 
-    @cached_property
-    def review_form(self) -> Any:
+    @override
+    def get_form_class(self):
         return command_form_class(command_spec(REVIEW), fields=inbox.REVIEWED)
+
+    @override
+    def get_initial(self):
+        return {name: self.record.get(name) or "" for name in inbox.REVIEWED}
 
     @override
     def post(self, request, *args, **kwargs):
         if (elsewhere := self.read(request, kwargs)) is not None:
             return elsewhere
-        pk = self.record["id"]
-        self.form = self.review_form(request.POST)
-        if not self.form.is_valid():
-            self.status = 400
-        elif refusal := refused(
-            request, execute_posted(request, REVIEW, self.form.command_payload, target=pk), form=self.form
-        ):
-            self.status = refusal.status
-        else:
-            return redirect(self.record["url"])
-        return self.render_to_response(self.get_context_data(**kwargs))
+        return super().post(request, *args, **kwargs)
 
     @override
     def get_page_title(self):
@@ -248,71 +241,71 @@ class ContactDetailView(RecordPageMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         submission = self.record
-        form = self.form or self.review_form(initial={name: submission.get(name) or "" for name in inbox.REVIEWED})
         return super().get_context_data(
             **kwargs,
             state=submission_state(submission),
             reply_href=self.reply,
-            form=form,
             gap=change_gap(),
             offered=_page_actions(submission),
             notes_kept=runs_here(REVIEW),
         )
 
-    @override
-    def render_to_response(self, context, **response_kwargs):
-        return super().render_to_response(context, status=self.status, **response_kwargs)
+
+class ContactStatusView(CommandPress):
+    """Mark one message read, replied, archived or spam. The review keeps what
+    it is not sent, so the status is all this sends."""
+
+    submits = REVIEW
+    target_argument = "pk"
+    success_url_name = "contacts:list"
+
+    # Each mark's press; the review as a whole is the message page's form.
+    @property
+    def runs(self) -> tuple[tuple[str, str], ...]:
+        return tuple((REVIEW, mark) for mark, _words in MARKS)
 
 
-def _safe_next(request) -> str:
-    """Only follow same-host, same-app redirect targets; else back to the list."""
-    listing = reverse("contacts:list")
-    return safe_next(request, fallback=listing, scope=listing)
+class ContactDeleteView(CommandPress):
+    """Ask first, then delete one message, confirmed by its own number."""
 
+    http_method_names: ClassVar[list[str]] = ["get", "post"]
+    submits = DELETE
+    # The press is the confirmation, so it posts nothing of the command's.
+    form_class = forms.Form
+    target_argument = "pk"
+    success_url_name = "contacts:list"
 
-@require_POST
-def contact_set_status(request, pk: int):
-    # The review keeps what it is not sent, so the status is all this sends.
-    refused(request, execute_posted(request, REVIEW, {"status": request.POST.get("status", "")}, target=pk))
-    return redirect(_safe_next(request))
+    def payload(self, form):
+        return {"confirm": str(self.kwargs["pk"])}
 
+    def went_to(self, answer):
+        return reverse("contacts:list") if answer["ok"] else page_url(Kind.MESSAGE, str(self.kwargs["pk"]))
 
-# Each mark's press; the review as a whole is the message page's form.
-contact_set_status.runs = tuple((REVIEW, mark) for mark, _words in MARKS)  # type: ignore[attr-defined]
-
-
-def contact_delete(request, pk: int):
-    submission = find_submission(pk)
-    if not submission:
-        messages.error(request, GONE)
-        return redirect("contacts:list")
-
-    if request.method == "POST":
-        result = execute_posted(request, DELETE, {"confirm": str(pk)}, target=pk)
-        if refused(request, result):
-            return redirect(page_url(Kind.MESSAGE, str(pk)))
-        return redirect("contacts:list")
-
-    return render(
-        request,
-        "contacts/contact_confirm_delete.html",
-        {
-            "submission": submission,
-            "confirm": {
-                "action": PageAction.post(DELETE, pk, confirms=True),
-                "cancel_url": page_url(Kind.MESSAGE, str(pk)),
-                "gap": change_gap(),
-            },
-            **page_context(
-                f"Delete message #{pk}?",
-                dotted(_sent(submission), f"{submission.get('name', '')} ({submission.get('email', '')})"),
-                trail=(
-                    ("Messages", reverse("contacts:list")),
-                    (f"Message #{pk}", page_url(Kind.MESSAGE, str(pk))),
+    def get(self, request, pk: int):
+        submission = find_submission(pk)
+        if not submission:
+            messages.error(request, GONE)
+            return redirect("contacts:list")
+        return render(
+            request,
+            "contacts/contact_confirm_delete.html",
+            {
+                "submission": submission,
+                "confirm": {
+                    "action": PageAction.post(DELETE, pk, confirms=True),
+                    "cancel_url": page_url(Kind.MESSAGE, str(pk)),
+                    "gap": change_gap(),
+                },
+                **page_context(
+                    f"Delete message #{pk}?",
+                    dotted(_sent(submission), f"{submission.get('name', '')} ({submission.get('email', '')})"),
+                    trail=(
+                        ("Messages", reverse("contacts:list")),
+                        (f"Message #{pk}", page_url(Kind.MESSAGE, str(pk))),
+                    ),
                 ),
-            ),
-        },
-    )
+            },
+        )
 
 
 def _sent(submission) -> str:
@@ -320,6 +313,3 @@ def _sent(submission) -> str:
 
     at = moment(submission.get("created_at"))
     return when(at) if at is not None else ""
-
-
-contact_delete.runs = (DELETE,)  # type: ignore[attr-defined]

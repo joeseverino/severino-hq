@@ -2,16 +2,17 @@ import json
 from collections.abc import Iterable
 from dataclasses import replace
 from functools import cached_property
-from typing import Any, override
+from typing import Any, ClassVar, override
 
-from django.http import HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.core.serializers.json import DjangoJSONEncoder
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, render
 from django.utils.text import Truncator
 from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application import fragments
-from hq.platform.application.asks import asked_answer
+from hq.platform.application.asks import AskMixin
 from hq.platform.application.capabilities import capability_words, command_spec
 from hq.platform.application.certificates import UPLOAD as CERTIFICATE_UPLOAD
 from hq.platform.application.command_forms import command_form_class
@@ -59,10 +60,9 @@ from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
-from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CommandPress, attachment
 lazy from hq.platform.application.derivations import every_revision
 lazy from hq.platform.application.page_relations import for_container
 lazy from hq.platform.application.projection import iso
@@ -73,14 +73,6 @@ from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import CERTIFICATE_KIND
 from .providers import PROVIDERS, describe_providers, read_spec, readout_rows, shown_spec
 lazy from .container_views import container_detail
-
-
-def _web_operation(request, resource, action) -> dict[str, Any]:
-    """Ask for ``action`` on ``resource`` through its capability, as the operator."""
-
-    return execute_posted(
-        request, ACTION_CAPABILITY[action], {"reason": request.POST.get("reason", "").strip()}, target=resource.key
-    )
 
 
 def _removal_reason():
@@ -198,8 +190,8 @@ def _removal_note(resource) -> str:
     return read_spec(resource.kind, resource.spec, note) or ""
 
 
-class ResourceRemoveView(View):
-    """Ask first, then queue removal of the record itself.
+class ResourceRemoveView(CommandPress):
+    """Ask first, then queue removal of the record itself, with why.
 
     Not a row delete. What this describes lives at a provider, so dropping the
     declaration alone would leave the rewrite or proxy host in place with
@@ -208,7 +200,10 @@ class ResourceRemoveView(View):
     """
 
     template_name = "control_plane/resource_confirm_remove.html"
-    runs = (REMOVAL_CAPABILITY,)
+    http_method_names: ClassVar[list[str]] = ["get", "post"]
+    submits = REMOVAL_CAPABILITY
+    target_argument = "key"
+    success_url_name = "control_plane:detail"
 
     def get(self, request, key):
         resource = get_object_or_404(ManagedResource, key=key)
@@ -246,14 +241,12 @@ class ResourceRemoveView(View):
             },
         )
 
-    def post(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        result = _web_operation(request, resource, OperationRequest.Action.DELETE)
-        if refused(request, result):
-            return redirect(page_url(Kind.RESOURCE, key))
-        if "forgotten" in result:
-            return redirect("control_plane:list")
-        return redirect(page_url(Kind.RESOURCE, key))
+    def went_to(self, answer):
+        # Its confirmation is where it was pressed: it goes to the record, or
+        # to the list once the record is forgotten.
+        if answer["ok"] and "forgotten" in answer:
+            return reverse("control_plane:list")
+        return page_url(Kind.RESOURCE, self.kwargs["key"])
 
 
 class InfrastructureListView(RecordListMixin, TemplateView):
@@ -612,8 +605,9 @@ def verb_action(
     )
 
 
-class OperationView(View):
-    """Ask the controller for one action on one resource.
+class OperationView(AskMixin, View):
+    """Ask the controller for one action on one resource, answered as every
+    ask is, back where the verb was pressed (`next`).
 
     The action comes from the URL rather than from the class, so adding a verb
     is a route and a phrase rather than another view that does what this one
@@ -621,10 +615,26 @@ class OperationView(View):
     """
 
     action = OperationRequest.Action.RECONCILE
+    # Which of them a verb answers is its route's (``__init__``).
+    http_method_names: ClassVar[list[str]] = ["get", "post", "options"]
 
     @property
-    def runs(self) -> tuple[str, ...]:
-        return (ACTION_CAPABILITY[self.action],)
+    def capability(self) -> str:  # type: ignore[override]  # AskMixin's is a class attribute; the route's verb names this one
+        return ACTION_CAPABILITY[self.action]
+
+    # Every control for the verb reaches this route, not only its ask's.
+    @property
+    def runs(self) -> tuple[str, ...]:  # type: ignore[override]  # an ask's mode, which no control for the verb names
+        return (self.capability,)
+
+    def back(self) -> str:
+        return page_url(Kind.RESOURCE, self.kwargs["key"])
+
+    def payload(self) -> dict[str, Any]:
+        return {"reason": self.request.POST.get("reason", "").strip()}
+
+    def target(self) -> str:
+        return get_object_or_404(ManagedResource, key=self.kwargs["key"]).key
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -658,13 +668,6 @@ class OperationView(View):
             },
         )
 
-    def post(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        # Answered as every ask is, back where the verb was pressed (`next`).
-        payload = {"reason": request.POST.get("reason", "").strip()}
-        capability = ACTION_CAPABILITY[self.action]
-        return asked_answer(request, capability, payload, resource.key, page_url(Kind.RESOURCE, key))
-
 
 class CertificateDownloadView(View):
     def get(self, _request, key):
@@ -675,9 +678,7 @@ class CertificateDownloadView(View):
         if "PRIVATE KEY-----" in certificate_pem:
             # HQ stored something it should never have: its fault, never the asker's.
             return refusal_response(refuse(Code.OPERATION_FAILED, "The certificate file contains a private key."))
-        response = HttpResponse(certificate_pem, content_type="application/x-pem-file")
-        response["Content-Disposition"] = f'attachment; filename="{resource.key}-public.pem"'
-        return response
+        return attachment(certificate_pem, f"{resource.key}-public.pem")
 
 
 class ResourceReportDownloadView(View):
@@ -697,9 +698,7 @@ class ResourceReportDownloadView(View):
                 for operation in resource.operations.all()[:50]
             ],
         }
-        response = JsonResponse(payload, json_dumps_params={"indent": 2})
-        response["Content-Disposition"] = f'attachment; filename="{resource.key}-status.json"'
-        return response
+        return attachment(json.dumps(payload, cls=DjangoJSONEncoder, indent=2), f"{resource.key}-status.json")
 
 
 class ProviderSchemaView(View):

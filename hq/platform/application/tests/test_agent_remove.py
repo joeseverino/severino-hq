@@ -138,13 +138,13 @@ class RemoveControlTests(TestCase):
         self.person = operator(self.client, "op")
 
     def _post(self, data):
-        return self.client.post(reverse("agent_block"), form_keyed(data))
+        return self.client.post(reverse("agent_remove"), form_keyed(data), HTTP_X_REQUESTED_WITH="XMLHttpRequest")
 
     def test_the_agents_page_offers_removal_and_its_press_removes(self):
         page = self.client.get(reverse("agent_policy"))
-        self.assertContains(page, 'name="removed"')
+        self.assertContains(page, f'action="{reverse("agent_remove")}"')
 
-        response = self._post({"client_id": AGENT, "removed": "1"})
+        response = self._post({"__target": AGENT})
 
         self.assertEqual(response.status_code, 302)
         self.assertFalse(AgentIdentity.objects.filter(client_id=AGENT).exists())
@@ -154,21 +154,20 @@ class RemoveControlTests(TestCase):
 
         page = self.client.get(reverse("agent_policy"))
 
-        self.assertNotContains(page, 'name="removed"')
+        self.assertNotContains(page, f'action="{reverse("agent_remove")}"')
 
     def test_an_operator_without_the_grant_is_refused(self):
         lacking = Principal("op", "web", OPERATOR_CAPABILITIES - {Capability.GOVERN_AGENTS})
         with mock.patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            response = self._post({"client_id": AGENT, "removed": "1"})
+            response = self._post({"__target": AGENT})
 
         self.assertEqual(response.status_code, 403)
         self.assertTrue(AgentIdentity.objects.filter(client_id=AGENT).exists())
 
     def test_an_unrecognized_request_changes_nothing(self):
-        self.assertEqual(self._post({"client_id": AGENT, "removed": "0"}).status_code, 400)
-        self.assertEqual(self._post({"client_id": "", "removed": "1"}).status_code, 400)
-        self.assertEqual(self._post({"client_id": AGENT, "removed": "1", "blocked": "1"}).status_code, 400)
-        self.assertEqual(self._post({"client_id": "example-unseen", "removed": "1"}).status_code, 404)
+        self.assertEqual(self._post({"__target": AGENT, "blocked": "1"}).status_code, 400)
+        self.assertEqual(self._post({"__target": ""}).status_code, 400)
+        self.assertEqual(self._post({"__target": "example-unseen"}).status_code, 404)
         self.assertTrue(AgentIdentity.objects.filter(client_id=AGENT, blocked_at__isnull=True).exists())
 
 

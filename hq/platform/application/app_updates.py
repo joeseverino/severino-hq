@@ -28,7 +28,7 @@ from .projection import projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
-lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, press_target, update_id
+lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, update_id
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
 lazy from .asks import IDLE, Standing
@@ -535,7 +535,9 @@ def _standing(item: Container) -> UpdateState:
             UpdateKind.OPEN,
             _move(item, plan) or (pin.said if pin else ""),
             ended(f"Pull request {update.label} moves it{fixes}"),
-            UpdateAction(APPROVE, press_target(update.repository, number=str(update.number), head_sha=update.head)),
+            UpdateAction(
+                APPROVE, {"repository": update.repository, "number": str(update.number), "head_sha": update.head}
+            ),
             approval_of(update, identity),
             update=update,
             plan=plan,
@@ -566,7 +568,7 @@ def _standing(item: Container) -> UpdateState:
             UpdateKind.MERGED,
             move,
             ended(f"Merged in {managed.repository}, not applied"),
-            UpdateAction(APPLY, press_target(managed.repository, app=managed.app, head_sha=head)),
+            UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}),
             apply_of(managed.repository, head, (item,), identity),
             managed=managed,
             plan=plan_to(item, pinned.reference()) if pinned else None,
@@ -574,7 +576,7 @@ def _standing(item: Container) -> UpdateState:
         )
     plan = plan_to(item)
     latest = _move(item, plan)
-    action = UpdateAction(OPEN, press_target(managed.repository, app=managed.app))
+    action = UpdateAction(OPEN, {"repository": managed.repository, "app": managed.app})
     held = app_branch(managed.repository, managed.app)
     opening = open_standing(managed.repository, managed.app)
     if held is not None and held.held:

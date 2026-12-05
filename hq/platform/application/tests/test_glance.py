@@ -608,10 +608,9 @@ class GlanceEndpointTests(TestCase):
     def test_a_stale_post_requests_the_stale_panels_unsaid(self):
         with doorbells() as rung:
             with self.captureOnCommitCallbacks(execute=True):
-                response = self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+                response = self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
             self.assertIn("glance-doorbell", rung())
-        self.assertEqual(response.status_code, 202)
         self.assertEqual(
             list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True)),
             [f"machine-{self.machine.pk}"],
@@ -631,7 +630,7 @@ class GlanceEndpointTests(TestCase):
                     panel_id=panel, defaults={"requested_at": asked, "completed_at": None}
                 )
 
-                self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+                self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
                 self.assertEqual(DashboardRefreshRequest.objects.get(panel_id=panel).requested_at > asked, asked_again)
 
@@ -650,7 +649,7 @@ class GlanceEndpointTests(TestCase):
         DashboardConfiguration.objects.create(weather_point="41.0000,-87.0000")
         keep_machine(reported_machine("app-server", host=HOST))
 
-        response = self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+        response = self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
         self.assertEqual(list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True)), ["weather"])
         # With no reading to keep, it shows its empty state.
@@ -659,7 +658,6 @@ class GlanceEndpointTests(TestCase):
 
     def test_a_stale_post_with_nothing_stale_requests_nothing(self):
         keep_machine(reported_machine("app-server", host=HOST))
-        response = self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+        self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
-        self.assertEqual(response.status_code, 200)
         self.assertFalse(DashboardRefreshRequest.objects.exists())

@@ -518,9 +518,12 @@ class PageTests(SignedInTestCase):
             form_keyed({"shown": "1", "next": "https://evil.example/"}),
         )
         self.assertRedirects(response, reverse("calendar:month"), fetch_redirect_response=False)
-        self.assertEqual(
-            self.client.post(reverse("calendar:source", args=["no.such"]), form_keyed({"shown": "1"})).status_code, 404
+        unknown = self.client.post(
+            reverse("calendar:source", args=["no.such"]),
+            form_keyed({"shown": "1"}),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
+        self.assertEqual(unknown.status_code, 404)
 
     def test_the_form_writes_through_the_command(self):
         response = self.client.post(
