@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hq_runner.claim import Procedure, Run
+from hq_runner.worker import Ran
 
 if TYPE_CHECKING:
     from hq_runner.connections import Target
@@ -120,8 +121,8 @@ STATED: dict[str, Any] = json.loads(Path(__file__).with_name("recorded_stats_eve
 # machines, app.example.com and db.example.com, whose play stated a result,
 # readings of two kinds and a preview for each, in separate set_stats tasks
 # Ansible merged by machine, and one more task that stated a reading for
-# elsewhere.example.com, outside its inventory, and a stat of no name a
-# report carries (``extra``).
+# elsewhere.example.com, outside its inventory, and stats of names no report
+# carries (``preview``, ``extra``).
 READINGS: dict[str, Any] = json.loads(Path(__file__).with_name("recorded_readings_event.json").read_text("utf-8"))
 # One pass ansible-runner 2.4.3 recorded of a command task polling with
 # ``until:`` that went again, its stdout the line it printed of how far it had
@@ -409,20 +410,22 @@ class Runner:
         *,
         status: str = "successful",
         between: Callable[[], None] | None = None,
+        preview: Mapping[str, bytes | None] | None = None,
     ) -> None:
         self.events = list(events)
         self.status = status
         self.between = between
+        self.preview = dict(preview or {})
         self.runs: list[Run] = []
 
     def __call__(
         self, run: Run, *, on_event: Callable[[Mapping[str, Any]], None], should_stop: Callable[[], bool]
-    ) -> str:
+    ) -> Ran:
         self.runs.append(run)
         for event in self.events:
             on_event(copy.deepcopy(dict(event)))
             if self.between is not None:
                 self.between()
             if should_stop():
-                return "canceled"
-        return self.status
+                return Ran("canceled", self.preview)
+        return Ran(self.status, self.preview)

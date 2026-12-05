@@ -1,5 +1,5 @@
 """How a run ended (the bridge's ``RunOutcome``): the one record a run's result sentence is worded from (``work_runs.run_said``),
-and what its playbook stated beside it (``RunStated``)."""
+what its playbook stated beside it (``RunStated``), and what it wrote of each machine's changes (``RunPreview``)."""
 
 from enum import StrEnum
 from typing import Annotated, TypedDict
@@ -61,7 +61,7 @@ type StatedText = Annotated[
     str,
     Field(
         max_length=500,
-        description="One text a playbook stated: a member's name or value in a record, or a line of a preview.",
+        description="One text a playbook stated: a member's name or value in a record.",
     ),
 ]
 type StatedMachine = Annotated[
@@ -93,13 +93,6 @@ class RunStated(TypedDict, total=False):
             json_schema_extra={"x-go-type": "map[string]map[string][]map[string]any"},
         ),
     ]
-    preview: Annotated[
-        dict[StatedMachine, Annotated[list[StatedText], Field(max_length=200)]],
-        Field(
-            description="Each machine's lines of what a change would do.",
-            json_schema_extra={"x-go-type": "map[string][]string"},
-        ),
-    ]
 
 
 # The most bytes of compact JSON a run's statement may be.
@@ -110,6 +103,25 @@ type StatedBytes = Annotated[
         max_length=STATED_BYTES,
         description="What a run's playbook stated (RunStated) as compact JSON in UTF-8: maxLength is the most bytes "
         "it may be.",
+    ),
+]
+
+# The most bytes, in UTF-8, of every machine's text of one run's preview together.
+PREVIEW_BYTES = 4 << 20
+type PreviewText = Annotated[
+    str,
+    Field(
+        max_length=PREVIEW_BYTES,
+        description="What a run's playbook wrote of what it changes on one machine, or would change in check mode, "
+        "as Ansible printed it. With every other machine's of the run, at most maxLength bytes in UTF-8.",
+    ),
+]
+type RunPreview = Annotated[
+    dict[StatedMachine, PreviewText],
+    Field(
+        description="Each machine's file its playbook wrote in the worker's preview directory, keyed by the machines "
+        "of its run alone, each whole.",
+        json_schema_extra={"x-go-type": "map[string]string"},
     ),
 ]
 

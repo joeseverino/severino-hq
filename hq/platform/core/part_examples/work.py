@@ -127,19 +127,6 @@ def _example_runs():
                     },
                     {"host": "example-01", "kind": "example.reading_with_a_longer_name", "records": [{}, {}]},
                 ),
-                preview=(
-                    {
-                        "host": "example-01",
-                        "lines": [
-                            "TASK [Write the example unit] ***",
-                            "--- before: /etc/systemd/system/example.service",
-                            "+++ after: /etc/systemd/system/example.service",
-                            "-ExecStart=/usr/bin/example --listen 8080",
-                            "+ExecStart=/usr/bin/example --listen 8080 --cache /srv/example-data-with-a-longer-name",
-                            "changed: [example-01]",
-                        ],
-                    },
-                ),
                 events=tuple(
                     _event(f"Example task {number}", outcome)
                     for number, outcome in enumerate(("ok", "changed", "skipped", "unreachable") * 3, start=1)

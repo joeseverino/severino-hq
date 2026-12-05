@@ -1605,9 +1605,6 @@
               "operations.stated.kind",
               "operations.stated.records",
               "operations.check",
-              "operations.preview",
-              "operations.preview.host",
-              "operations.preview.lines",
               "operations.effect",
               "operations.attempts",
               "operations.profile",
@@ -1692,82 +1689,6 @@
         "schema": {
           "type": "string"
         }
-      },
-      "OperationItemFields": {
-        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
-        "explode": false,
-        "in": "query",
-        "name": "fields",
-        "required": false,
-        "schema": {
-          "items": {
-            "enum": [
-              "url",
-              "resource",
-              "title",
-              "state",
-              "state_label",
-              "tone",
-              "headline",
-              "hosts",
-              "by",
-              "approved_by",
-              "approval_url",
-              "correlation",
-              "created_at",
-              "started_at",
-              "finished_at",
-              "duration_seconds",
-              "stated",
-              "stated.host",
-              "stated.kind",
-              "stated.records",
-              "check",
-              "preview",
-              "preview.host",
-              "preview.lines",
-              "effect",
-              "attempts",
-              "profile",
-              "worker",
-              "lease_until",
-              "events",
-              "events.host",
-              "events.task",
-              "events.outcome",
-              "events.message",
-              "events.data",
-              "events.warnings",
-              "events.tone",
-              "expected",
-              "affected",
-              "affected.consumer",
-              "affected.domain",
-              "affected.fingerprint_sha256",
-              "matched",
-              "id",
-              "source",
-              "kind",
-              "playbook",
-              "action",
-              "reason",
-              "requested_actor",
-              "requested_interface",
-              "condition",
-              "condition.type",
-              "condition.status",
-              "condition.reason",
-              "condition.message",
-              "condition.since",
-              "result",
-              "*"
-            ],
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "style": "form"
       },
       "PageLimit": {
         "description": "How many records a page holds, 1 to 100; `page` reads the ones after.",
@@ -2517,6 +2438,82 @@
         },
         "style": "form"
       },
+      "RunItemFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "url",
+              "resource",
+              "title",
+              "state",
+              "state_label",
+              "tone",
+              "headline",
+              "hosts",
+              "by",
+              "approved_by",
+              "approval_url",
+              "correlation",
+              "created_at",
+              "started_at",
+              "finished_at",
+              "duration_seconds",
+              "stated",
+              "stated.host",
+              "stated.kind",
+              "stated.records",
+              "check",
+              "effect",
+              "attempts",
+              "profile",
+              "worker",
+              "lease_until",
+              "events",
+              "events.host",
+              "events.task",
+              "events.outcome",
+              "events.message",
+              "events.data",
+              "events.warnings",
+              "events.tone",
+              "expected",
+              "affected",
+              "affected.consumer",
+              "affected.domain",
+              "affected.fingerprint_sha256",
+              "matched",
+              "id",
+              "source",
+              "kind",
+              "playbook",
+              "action",
+              "reason",
+              "requested_actor",
+              "requested_interface",
+              "condition",
+              "condition.type",
+              "condition.status",
+              "condition.reason",
+              "condition.message",
+              "condition.since",
+              "result",
+              "preview",
+              "preview.host",
+              "preview.lines",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
       "ScanResultFields": {
         "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -3243,9 +3240,6 @@
               "stated.kind",
               "stated.records",
               "check",
-              "preview",
-              "preview.host",
-              "preview.lines",
               "effect",
               "attempts",
               "profile",
@@ -4051,21 +4045,6 @@
           }
         }
       },
-      "OperationItemSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/OperationItemSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "PanelsRefreshRequestedSuccess": {
         "content": {
           "application/json": {
@@ -4419,6 +4398,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RootDataSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "RunItemSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RunItemSuccess"
             }
           }
         },
@@ -22371,9 +22365,6 @@
           "playbook": {
             "$ref": "#/components/schemas/WorkItem/properties/playbook"
           },
-          "preview": {
-            "$ref": "#/components/schemas/_Work/properties/preview"
-          },
           "profile": {
             "$ref": "#/components/schemas/_Evidence/properties/profile"
           },
@@ -22440,7 +22431,6 @@
           "duration_seconds",
           "stated",
           "check",
-          "preview",
           "effect",
           "attempts",
           "profile",
@@ -22542,9 +22532,6 @@
           "playbook": {
             "$ref": "#/components/schemas/WorkItemPartial/properties/playbook"
           },
-          "preview": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/preview"
-          },
           "profile": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
           },
@@ -22591,23 +22578,6 @@
             "$ref": "#/components/schemas/_EvidencePartial/properties/worker"
           }
         },
-        "type": "object"
-      },
-      "OperationItemSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/OperationItemPartial"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
         "type": "object"
       },
       "OperationReason": {
@@ -29427,6 +29397,313 @@
         ],
         "type": "object"
       },
+      "RunItem": {
+        "additionalProperties": false,
+        "description": "One run of a playbook or scan of its source, with what only its own read carries.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/OperationItem/properties/action"
+          },
+          "affected": {
+            "$ref": "#/components/schemas/_Evidence/properties/affected"
+          },
+          "approval_url": {
+            "$ref": "#/components/schemas/_Work/properties/approval_url"
+          },
+          "approved_by": {
+            "$ref": "#/components/schemas/_Work/properties/approved_by"
+          },
+          "attempts": {
+            "$ref": "#/components/schemas/_Evidence/properties/attempts"
+          },
+          "by": {
+            "$ref": "#/components/schemas/_Work/properties/by"
+          },
+          "check": {
+            "$ref": "#/components/schemas/_Work/properties/check"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/OperationItem/properties/condition"
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/_Work/properties/correlation"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/_Work/properties/created_at"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/_Work/properties/duration_seconds"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/_Evidence/properties/effect"
+          },
+          "events": {
+            "$ref": "#/components/schemas/_Evidence/properties/events"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/_Evidence/properties/expected"
+          },
+          "finished_at": {
+            "$ref": "#/components/schemas/_Work/properties/finished_at"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/_Work/properties/headline"
+          },
+          "hosts": {
+            "$ref": "#/components/schemas/_Work/properties/hosts"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkItem/properties/id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkItem/properties/kind"
+          },
+          "lease_until": {
+            "$ref": "#/components/schemas/_Evidence/properties/lease_until"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/_Evidence/properties/matched"
+          },
+          "playbook": {
+            "$ref": "#/components/schemas/WorkItem/properties/playbook"
+          },
+          "preview": {
+            "description": "What its playbook wrote of what it changes, by machine; empty when it wrote nothing.",
+            "items": {
+              "$ref": "#/components/schemas/StatedPreview"
+            },
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_Evidence/properties/profile"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/OperationItem/properties/reason"
+          },
+          "requested_actor": {
+            "$ref": "#/components/schemas/OperationItem/properties/requested_actor"
+          },
+          "requested_interface": {
+            "$ref": "#/components/schemas/OperationItem/properties/requested_interface"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_Work/properties/resource"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OperationItem/properties/result"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkItem/properties/source"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/_Work/properties/started_at"
+          },
+          "state": {
+            "$ref": "#/components/schemas/_Work/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/_Work/properties/state_label"
+          },
+          "stated": {
+            "$ref": "#/components/schemas/_Work/properties/stated"
+          },
+          "title": {
+            "$ref": "#/components/schemas/_Work/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/_Work/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/_Work/properties/url"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/_Evidence/properties/worker"
+          }
+        },
+        "required": [
+          "url",
+          "resource",
+          "title",
+          "state",
+          "state_label",
+          "tone",
+          "headline",
+          "hosts",
+          "by",
+          "approved_by",
+          "approval_url",
+          "correlation",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "duration_seconds",
+          "stated",
+          "check",
+          "effect",
+          "attempts",
+          "profile",
+          "worker",
+          "lease_until",
+          "events",
+          "expected",
+          "affected",
+          "matched",
+          "id",
+          "source",
+          "kind",
+          "playbook",
+          "action",
+          "reason",
+          "requested_actor",
+          "requested_interface",
+          "condition",
+          "result",
+          "preview"
+        ],
+        "type": "object"
+      },
+      "RunItemPartial": {
+        "additionalProperties": false,
+        "description": "One run of a playbook or scan of its source, with what only its own read carries.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/OperationItemPartial/properties/action"
+          },
+          "affected": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/affected"
+          },
+          "approval_url": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/approval_url"
+          },
+          "approved_by": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/approved_by"
+          },
+          "attempts": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/attempts"
+          },
+          "by": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/by"
+          },
+          "check": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/check"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/OperationItemPartial/properties/condition"
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/correlation"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/created_at"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/duration_seconds"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/effect"
+          },
+          "events": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/events"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/expected"
+          },
+          "finished_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/finished_at"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/headline"
+          },
+          "hosts": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/hosts"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/kind"
+          },
+          "lease_until": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/lease_until"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "playbook": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/playbook"
+          },
+          "preview": {
+            "description": "What its playbook wrote of what it changes, by machine; empty when it wrote nothing.",
+            "items": {
+              "$ref": "#/components/schemas/StatedPreviewPartial"
+            },
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/OperationItemPartial/properties/reason"
+          },
+          "requested_actor": {
+            "$ref": "#/components/schemas/OperationItemPartial/properties/requested_actor"
+          },
+          "requested_interface": {
+            "$ref": "#/components/schemas/OperationItemPartial/properties/requested_interface"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/resource"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OperationItemPartial/properties/result"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/source"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/started_at"
+          },
+          "state": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/state_label"
+          },
+          "stated": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/stated"
+          },
+          "title": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/url"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/worker"
+          }
+        },
+        "type": "object"
+      },
+      "RunItemSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunItemPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "RunTask": {
         "additionalProperties": false,
         "description": "One task's outcome on one machine, as the worker reported it.",
@@ -31424,14 +31701,14 @@
       },
       "StatedPreview": {
         "additionalProperties": false,
-        "description": "What a run's playbook said a change would do on one machine.",
+        "description": "What a run's playbook wrote of what it changes on one machine, or would change in check mode.",
         "properties": {
           "host": {
             "description": "The machine.",
             "type": "string"
           },
           "lines": {
-            "description": "What it said, line by line, as Ansible printed it.",
+            "description": "What it wrote, whole, line by line, as Ansible printed it.",
             "items": {
               "type": "string"
             },
@@ -31446,7 +31723,7 @@
       },
       "StatedPreviewPartial": {
         "additionalProperties": false,
-        "description": "What a run's playbook said a change would do on one machine.",
+        "description": "What a run's playbook wrote of what it changes on one machine, or would change in check mode.",
         "properties": {
           "host": {
             "$ref": "#/components/schemas/StatedPreview/properties/host"
@@ -34517,9 +34794,6 @@
             "description": "The id of the playbook a run runs; empty for a job or any other operation.",
             "type": "string"
           },
-          "preview": {
-            "$ref": "#/components/schemas/_Work/properties/preview"
-          },
           "profile": {
             "$ref": "#/components/schemas/_Evidence/properties/profile"
           },
@@ -34574,7 +34848,6 @@
           "duration_seconds",
           "stated",
           "check",
-          "preview",
           "effect",
           "attempts",
           "profile",
@@ -34684,9 +34957,6 @@
           },
           "playbook": {
             "$ref": "#/components/schemas/WorkItem/properties/playbook"
-          },
-          "preview": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/preview"
           },
           "profile": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
@@ -35047,13 +35317,6 @@
             },
             "type": "array"
           },
-          "preview": {
-            "description": "What its playbook said a change would do, by machine; empty when it said nothing.",
-            "items": {
-              "$ref": "#/components/schemas/StatedPreview"
-            },
-            "type": "array"
-          },
           "resource": {
             "description": "The key of the record an operation acts on; empty for a job.",
             "type": "string"
@@ -35115,8 +35378,7 @@
           "finished_at",
           "duration_seconds",
           "stated",
-          "check",
-          "preview"
+          "check"
         ],
         "type": "object"
       },
@@ -35153,13 +35415,6 @@
           },
           "hosts": {
             "$ref": "#/components/schemas/_Work/properties/hosts"
-          },
-          "preview": {
-            "description": "What its playbook said a change would do, by machine; empty when it said nothing.",
-            "items": {
-              "$ref": "#/components/schemas/StatedPreviewPartial"
-            },
-            "type": "array"
           },
           "resource": {
             "$ref": "#/components/schemas/_Work/properties/resource"
@@ -46664,12 +46919,12 @@
             "$ref": "#/components/parameters/IdLookup"
           },
           {
-            "$ref": "#/components/parameters/OperationItemFields"
+            "$ref": "#/components/parameters/RunItemFields"
           }
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/OperationItemSuccess"
+            "$ref": "#/components/responses/RunItemSuccess"
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"

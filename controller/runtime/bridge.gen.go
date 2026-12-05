@@ -2209,6 +2209,9 @@ type ControllerReport struct {
 	// Outcome How a run ended; HQ refuses a run's report without one, and any other operation's with one.
 	Outcome *RunOutcome `json:"outcome,omitempty"`
 
+	// Preview What a run's playbook wrote of what it changes on each machine; an operation other than a run reports none.
+	Preview *RunPreview `json:"preview,omitempty"`
+
 	// Stated What a run's playbook stated beside its result; an operation other than a run reports none.
 	Stated *RunStated `json:"stated,omitempty"`
 
@@ -3577,6 +3580,9 @@ type PortainerVolumeRecord struct {
 	UsedBy        []PortainerVolumeMountUser `json:"used_by,omitempty"`
 }
 
+// PreviewText What a run's playbook wrote of what it changes on one machine, or would change in check mode, as Ansible printed it. With every other machine's of the run, at most maxLength bytes in UTF-8.
+type PreviewText = string
+
 // PrivilegeProfile A runner transport's privilege profile, as a procedure names its privilege.
 type PrivilegeProfile = string
 
@@ -3751,6 +3757,9 @@ type RunOutcome struct {
 // RunOutcomeEnding How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; a machine refused the key of its login, which host and message name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
 type RunOutcomeEnding string
 
+// RunPreview Each machine's file its playbook wrote in the worker's preview directory, keyed by the machines of its run alone, each whole.
+type RunPreview = map[string]string
+
 // RunProgress What a claimant says of its work as it renews the lease: a run's tasks so far.
 type RunProgress struct {
 	// Events A run's tasks so far, in the order they started, replacing what HQ held of them; left out, what HQ holds stands. An operation other than a run sends none.
@@ -3759,9 +3768,6 @@ type RunProgress struct {
 
 // RunStated What a playbook stated with set_stats beside its result, keyed by the machines of its run alone. Its compact JSON is at most StatedBytes' maxLength bytes.
 type RunStated struct {
-	// Preview Each machine's lines of what a change would do.
-	Preview map[string][]string `json:"preview,omitempty"`
-
 	// Readings Each machine's readings by kind, each kind a list of records.
 	Readings map[string]map[string][]map[string]any `json:"readings,omitempty"`
 }
@@ -3838,7 +3844,7 @@ type StatedMachine = string
 // StatedRecord One record of a reading, its shape the kind's.
 type StatedRecord = map[string]any
 
-// StatedText One text a playbook stated: a member's name or value in a record, or a line of a preview.
+// StatedText One text a playbook stated: a member's name or value in a record.
 type StatedText = string
 
 // StatedValue A value in a stated record, at any depth.

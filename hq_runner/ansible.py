@@ -18,6 +18,8 @@ lazy import ansible_runner
 
 from .claim import Refused, Run
 from .connections import Target
+from .preview import PREVIEW_DIR, handed
+from .worker import Ran, Runner
 
 # The ssh options every connection is opened with; the host's known_hosts is
 # the one the renderer wrote.
@@ -266,7 +268,11 @@ def arguments(run: Run, private_data_dir: Path) -> dict[str, Any]:
         # A file (``write_extravars``), never a mapping: ansible-runner puts a
         # mapping on the command line as JSON, where no text can be tagged.
         "extravars": str(private_data_dir / EXTRAVARS),
-        "envvars": environment(private_data_dir, run.procedure.project_dir),
+        # Where the playbook writes what it changes on each machine (``preview``).
+        "envvars": {
+            **environment(private_data_dir, run.procedure.project_dir),
+            PREVIEW_DIR: str(_preview(private_data_dir)),
+        },
         # ansible-runner's own job timeout: past it, the run is killed and
         # ends as ``timeout``.
         "timeout": run.timeout_seconds,
@@ -281,13 +287,18 @@ def arguments(run: Run, private_data_dir: Path) -> dict[str, Any]:
     }
 
 
-def runner(scratch: Path) -> Callable[..., str]:
+def _preview(private_data_dir: Path) -> Path:
+    return private_data_dir / "preview"
+
+
+def runner(scratch: Path) -> Runner:
     """A runner whose private data lives under ``scratch``."""
 
     def run_playbook(
         run: Run, *, on_event: Callable[[Mapping[str, Any]], None], should_stop: Callable[[], bool]
-    ) -> str:
+    ) -> Ran:
         with tempfile.TemporaryDirectory(prefix="run-", dir=scratch) as private:
+            _preview(Path(private)).mkdir(mode=0o700)
 
             def event_handler(event: Mapping[str, Any]) -> bool:
                 on_event(event)
@@ -303,7 +314,7 @@ def runner(scratch: Path) -> Callable[..., str]:
                 cancel_callback=should_stop,
             )
             thread.join()
-            return str(started.status)
+            return Ran(str(started.status), handed(_preview(Path(private))))
 
     return run_playbook
 

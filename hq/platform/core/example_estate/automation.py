@@ -63,6 +63,7 @@ from hq.platform.core.models import UpstreamReading
 from . import doors
 from .agents import CLAIMS, assistant_claims, ruled
 from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
+from .preview import PREVIEW
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -561,6 +562,8 @@ class Ended:
     events: tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...] = ()
     # The readings its playbook stated on its machine, by kind (``RunStated``).
     readings: dict[str, list[dict[str, Any]]] | None = None
+    # What its playbook wrote of what it changes on its machine (``RunPreview``).
+    preview: str = ""
 
 
 def _events(
@@ -582,7 +585,8 @@ DONE = Ended(
         ("Check the cache is empty", "ok", ""),
     ),
 )
-# A preview of it on the server, whose read warned that it could not examine two paths.
+# A preview of it on the server, whose read warned that it could not examine
+# two paths, and which wrote what it would change.
 PREVIEWED = Ended(
     Ending.SUCCEEDED,
     events=(
@@ -598,6 +602,7 @@ PREVIEWED = Ended(
         ("Empty the cache", "changed", ""),
         ("Check the cache is empty", "skipped", ""),
     ),
+    preview=PREVIEW,
 )
 FAILED = Ended(
     Ending.TASK_FAILED,
@@ -919,6 +924,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
                 message=ended.message,
             ),
             stated={"readings": {host: ended.readings}} if ended.readings else MISSING,
+            preview={host: ended.preview} if ended.preview else MISSING,
         )
         with doors.controller("report"):
             report_operation(str(run.pk), report, controller_id=WORKER)

@@ -100,10 +100,10 @@ class StatedReading(TypedDict):
 
 
 class StatedPreview(TypedDict):
-    """What a run's playbook said a change would do on one machine."""
+    """What a run's playbook wrote of what it changes on one machine, or would change in check mode."""
 
     host: Annotated[str, Describe("The machine.")]
-    lines: Annotated[list[str], Describe("What it said, line by line, as Ansible printed it.")]
+    lines: Annotated[list[str], Describe("What it wrote, whole, line by line, as Ansible printed it.")]
 
 
 class _Work(TypedDict):
@@ -138,10 +138,6 @@ class _Work(TypedDict):
         Describe("Each reading its playbook stated, by machine then kind; empty when it stated none."),
     ]
     check: Annotated[bool, Describe("Whether it is a preview: its playbook run in Ansible's check mode.")]
-    preview: Annotated[
-        list[StatedPreview],
-        Describe("What its playbook said a change would do, by machine; empty when it said nothing."),
-    ]
 
 
 class _Evidence(TypedDict):
@@ -203,7 +199,6 @@ def _work(run: WorkRun) -> _Work:
         "duration_seconds": run.duration if run.finished else None,
         "stated": list(run.evidence.stated),
         "check": run.preview,
-        "preview": list(run.evidence.preview),
     }
 
 
@@ -237,7 +232,6 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
         attempts=item["attempts"],
         events=tuple(item["events"]),
         stated=tuple(item["stated"]),
-        preview=tuple(item["preview"]),
         expected=item["expected"],
         consumers=(
             *({**served, "matches_expected": False} for served in item["affected"]),
@@ -260,6 +254,15 @@ class OperationItem(WorkItem):
     ]
 
 
+class RunItem(OperationItem):
+    """One run of a playbook or scan of its source, with what only its own read carries."""
+
+    preview: Annotated[
+        list[StatedPreview],
+        Describe("What its playbook wrote of what it changes, by machine; empty when it wrote nothing."),
+    ]
+
+
 def work_item(run: WorkRun) -> WorkItem:
     """A piece of work as every answer says it (``WorkItem``)."""
 
@@ -275,8 +278,8 @@ def work_item(run: WorkRun) -> WorkItem:
     }
 
 
-def get_run(run_id: str) -> dict[str, Any]:
-    """One run or scan by its operation id."""
+def get_run(run_id: str) -> RunItem:
+    """One run or scan by its operation id, with what its playbook wrote of each machine's changes."""
 
     try:
         found = run_of(str(uuid.UUID(run_id)))
@@ -285,7 +288,11 @@ def get_run(run_id: str) -> dict[str, Any]:
     if found is None:
         raise RecordNotFound("No run of a playbook or scan of its source has that id.")
     run, operation = found
-    return serialize_operation(operation, run)
+    written = operation.hosts.exclude(preview="").order_by("host").values_list("host", "preview")
+    return {
+        **serialize_operation(operation, run),
+        "preview": [{"host": host, "lines": text.splitlines()} for host, text in written],
+    }
 
 
 def list_work(*, query: str | None = None, limit: int = 50) -> dict[str, Any]:
@@ -391,7 +398,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every run of a playbook, and every scan of their source: its machines, who asked and approved it, "
             "its state and each task's outcome.",
             Capability.READ,
-            detail=DetailRead(get_run, OperationItem),
+            detail=DetailRead(get_run, RunItem),
             identifier="id",
             web_route="jobs:list",
         ),

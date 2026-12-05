@@ -16,7 +16,7 @@ from pathlib import Path
 
 from django.test import tag
 
-from hq_runner import bridge, events, worker
+from hq_runner import bridge, events, preview, worker
 
 ROOT = Path(__file__).resolve().parents[2]
 CONNECTIONS = ROOT / "controller" / "api" / "hq-connections.openapi.json"
@@ -53,12 +53,14 @@ class ContractTests(unittest.TestCase):
         stated = self.schemas["RunStated"]["properties"]
         readings = stated["readings"]["additionalProperties"]["additionalProperties"]
         self.assertEqual(events.RECORD_LIMIT, readings["maxItems"])
-        self.assertEqual(events.RECORD_LIMIT, stated["preview"]["additionalProperties"]["maxItems"])
         self.assertEqual(events.TEXT_LIMIT, self.schemas["StatedText"]["maxLength"])
         self.assertEqual(events.HOST_LIMIT, self.schemas["StatedMachine"]["maxLength"])
         self.assertEqual(events.KIND_LIMIT, self.schemas["StatedKind"]["maxLength"])
         self.assertEqual(events.STATED_BYTES, self.schemas["StatedBytes"]["maxLength"])
-        self.assertEqual({events.READINGS_STAT, events.PREVIEW_STAT}, set(stated))
+        self.assertEqual({events.READINGS_STAT}, set(stated))
+
+    def test_what_a_run_hands_over_of_its_changes_is_held_to_run_preview_s_bound(self):
+        self.assertEqual(preview.PREVIEW_BYTES, self.schemas["PreviewText"]["maxLength"])
 
     def test_what_the_worker_reports_of_the_recorded_run_conforms_to_run_stated(self):
         from jsonschema import Draft202012Validator

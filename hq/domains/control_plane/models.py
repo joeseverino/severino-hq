@@ -653,10 +653,16 @@ class OperationHost(models.Model):
     gives it: machines are a projection of many readings rather than rows, so
     there is no row to point at. Written with the run, in its transaction, by
     ``automation_runs.request_run``, its one writer.
+
+    ``preview`` is what the run's playbook wrote of what it changes there, or
+    would change in check mode, as the worker handed it over
+    (``controller._settle_run``): a run's whole output, kept beside its record
+    as AWX keeps a job's stdout, so listing runs never reads it.
     """
 
     operation = models.ForeignKey(OperationRequest, on_delete=models.CASCADE, related_name="hosts")
     host = models.CharField(max_length=253)
+    preview = models.TextField(blank=True)
 
     class Meta:
         constraints = [

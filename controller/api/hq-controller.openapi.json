@@ -2682,6 +2682,11 @@
             "description": "What a run's playbook stated beside its result; an operation other than a run reports none.",
             "x-go-type-skip-optional-pointer": false
           },
+          "preview": {
+            "$ref": "#/components/schemas/RunPreview",
+            "description": "What a run's playbook wrote of what it changes on each machine; an operation other than a run reports none.",
+            "x-go-type-skip-optional-pointer": false
+          },
           "outcome": {
             "$ref": "#/components/schemas/RunOutcome",
             "description": "How a run ended; HQ refuses a run's report without one, and any other operation's with one.",
@@ -7071,6 +7076,11 @@
         "type": "object",
         "description": "One portainer.volume record: Volumes and mounts."
       },
+      "PreviewText": {
+        "description": "What a run's playbook wrote of what it changes on one machine, or would change in check mode, as Ansible printed it. With every other machine's of the run, at most maxLength bytes in UTF-8.",
+        "maxLength": 4194304,
+        "type": "string"
+      },
       "PrivilegeProfile": {
         "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$",
         "type": "string",
@@ -7737,6 +7747,17 @@
         ],
         "type": "object"
       },
+      "RunPreview": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/PreviewText"
+        },
+        "description": "Each machine's file its playbook wrote in the worker's preview directory, keyed by the machines of its run alone, each whole.",
+        "propertyNames": {
+          "$ref": "#/components/schemas/StatedMachine"
+        },
+        "type": "object",
+        "x-go-type": "map[string]string"
+      },
       "RunProgress": {
         "additionalProperties": false,
         "description": "What a claimant says of its work as it renews the lease: a run's tasks so far.",
@@ -7776,21 +7797,6 @@
             },
             "type": "object",
             "x-go-type": "map[string]map[string][]map[string]any"
-          },
-          "preview": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/StatedText"
-              },
-              "maxItems": 200,
-              "type": "array"
-            },
-            "description": "Each machine's lines of what a change would do.",
-            "propertyNames": {
-              "$ref": "#/components/schemas/StatedMachine"
-            },
-            "type": "object",
-            "x-go-type": "map[string][]string"
           }
         },
         "type": "object"
@@ -8037,7 +8043,7 @@
         "x-go-type": "map[string]any"
       },
       "StatedText": {
-        "description": "One text a playbook stated: a member's name or value in a record, or a line of a preview.",
+        "description": "One text a playbook stated: a member's name or value in a record.",
         "maxLength": 500,
         "type": "string"
       },

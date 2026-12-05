@@ -2160,25 +2160,41 @@ hands over as the `artifact_data` of the `playbook_on_stats` event, each machine
 by name when it is keyed by machine. A playbook that sets none is said by
 its verification, which its checks have just held (`hq_runner/events.py`).
 Beside `result`, the same event carries the playbook's `readings`
-(`{machine: {kind: [record]}}`) and `preview` (`{machine: [line]}`), which
-Ansible merges by machine and the report carries as `stated`; any other stat
-is dropped. Their bounds are the bridge contract's `RunStated`, `StatedText`
-and `StatedBytes`, and the worker keeps each part (one machine's records of
-one kind, one machine's preview) whole or leaves it out and says so in its
-message, never cut down into a wrong reading; HQ refuses a report past them
-whole. Its security property: a run
+(`{machine: {kind: [record]}}`), which Ansible merges by machine and the
+report carries as `stated`; any other stat is dropped. Their bounds are the
+bridge contract's `RunStated`, `StatedText` and `StatedBytes`, and the worker
+keeps each part (one machine's records of one kind) whole or leaves it out
+and says so in its message, never cut down into a wrong reading; HQ refuses a
+report past them whole.
+
+What a run changes, or would change in check mode, is too long for a stat, so
+a playbook hands it over as AWX keeps a job's stdout and CI a job's artifact:
+the worker gives every run an empty directory, named in the playbook's
+environment as `HQ_PREVIEW_DIR`, and the playbook writes one file per machine
+there, named as the run's hosts name it, holding what Ansible printed. A
+playbook that runs Ansible on the machine fetches its log there with
+`ansible.builtin.fetch` (`flat: true`, `check_mode: false`, since fetch skips
+in check mode). The worker reads each regular file (never a link) once the run
+ends and reports it as `preview` beside `stated` (`hq_runner/preview.py`):
+every machine's text of one run together is at most `PreviewText`'s
+`maxLength` bytes, each kept whole or left out whole and said. HQ keeps each
+on its machine's row of the run (`OperationHost.preview`), never in the
+result, so a list of runs never reads it; the `runs` read carries it whole,
+line by line, and the run's page draws it under Changes, folded at each
+header Ansible prints (`run_preview.MachinePreview`).
+
+Their security property: a run
 states nothing about a machine it was not asked on. The worker drops what a
-playbook stated about any other machine, and HQ refuses a report that names
-one (`controller._hold_stated`), so a compromised worker can misstate only
-the machines of the runs it claims. Both doors strike secrets, the worker as
-it reports and HQ as it settles, and the run keeps what was stated in its
-result. The `runs` read carries each reading as stated; the run's page says
+playbook stated or wrote about any other machine, and HQ refuses a report
+that names one (`controller._hold_stated`, `_hold_preview`), so a compromised
+worker can misstate only the machines of the runs it claims. Both doors
+strike secrets, the worker as it reports and HQ as it settles; a secret
+Ansible prints is already hidden by `no_log`. The `runs` read carries each reading as stated; the run's page says
 each record in the words its kind declares, a swept reading's
 `ObservationSpec` (`title`, `describe`) or a playbook's own `StatedKind`
 (the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
 and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
-draws each machine's preview under Changes, names and
-counts a kind HQ declares nothing of, and folds the readings as stated under
+names and counts a kind HQ declares nothing of, and folds the readings as stated under
 Raw data (`work_runs.wording`). A
 journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported
