@@ -147,6 +147,13 @@ class Urgency(Toned):
 
         return cls.NOTICE if notice else Tone(tone).urgency
 
+    @property
+    def counted(self) -> tuple[str, str]:
+        """Its words after a count of one and of many, as ``ui.counted`` takes
+        them: "1 needs attention", "3 need attention"."""
+
+        return self.lower(), _MANY[self]
+
 
 class Severity(Toned):
     """How severe an advisory or an alert says it is, in its source's word."""
@@ -192,3 +199,11 @@ class Tally(Counter[str]):
 
 _ORDER = tuple(Tone)
 _URGENCY = {urgency.tone: urgency for urgency in Urgency}
+# Each urgency's words after a count of more than one.
+_MANY = {
+    Urgency.NOTICE: "notices",
+    Urgency.URGENT: "urgent",
+    Urgency.NEEDS_ATTENTION: "need attention",
+    Urgency.NOTE: "notes",
+    Urgency.FINE: "fine",
+}

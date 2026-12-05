@@ -16,8 +16,8 @@ from ..card_items import Answer, Kpi
 from ..integration_specs import ListRead, ResourceSpec
 from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
-from ..tone import Phrase, Tone
-from ..ui import counted
+from ..tone import Phrase, Tally, Tone
+from ..ui import counted, urgencies
 from .release_part import Release, release, release_json, release_tile, repository as repository_of
 from .sight_part import KEYLESS, HqSight, sight, sight_json, sight_tile
 from .work_part import Renderer, Work, WorkUnit, work, work_json
@@ -172,8 +172,7 @@ def counts(problems: Iterable[Mapping[str, Any]]) -> tuple[tuple[Tone, str], ...
     """How many open problems of each tone someone has to act on, worst first,
     each in its words: ``(Tone.SERIOUS, "1 urgent")``."""
 
-    tones = [tone for item in problems if (tone := Tone(item["status"])).acted_on]
-    return tuple((tone, f"{tones.count(tone)} {tone.urgency.lower()}") for tone in Tone if tone in tones)
+    return tuple((Tone(said.tone), said) for said in urgencies(Tally(item["status"] for item in problems).tones))
 
 
 def _worse(tile: Kpi, problems: Iterable[Mapping[str, Any]]) -> Kpi:

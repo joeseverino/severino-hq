@@ -3,7 +3,7 @@
 from datetime import UTC, timedelta
 from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -13,7 +13,7 @@ from hq.platform.core.testing import declare, operator
 
 from ..app_updates import update_said
 from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
-from ..hq_context import hq_context
+from ..hq_context import counts, hq_context
 from ..inventory_testing import store
 
 DIGEST = "sha256:" + "a" * 64
@@ -143,6 +143,13 @@ class ProjectionTests(TestCase):
         said = update_said(found.container)
         self.assertIn("main", found.release.standing)
         self.assertEqual((said.tone, "Main" in said), ("attention", True))
+
+
+class CountTests(SimpleTestCase):
+    def test_each_count_of_problems_agrees_with_its_number(self):
+        problems = [{"status": "serious"}, {"status": "attention"}, {"status": "attention"}]
+
+        self.assertEqual([words for _, words in counts(problems)], ["1 urgent", "2 need attention"])
 
 
 @SITE

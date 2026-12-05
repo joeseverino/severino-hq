@@ -46,6 +46,7 @@ from hq.platform.application.ui import (
     ended as _ended,
     measured as _measured,
     no_value,
+    urgencies,
 )
 from hq.platform.core.held_values import format_html
 from hq.platform.core.part_examples import tags
@@ -67,6 +68,7 @@ register = template.Library()
 register.filter("breakable", breakable, is_safe=True)
 register.filter("button_words", button_words, is_safe=True)
 register.filter("code_spans", code_spans, is_safe=True)
+register.filter("urgencies", urgencies)
 
 # The one form a link to a page outside HQ takes, whichever tag writes it.
 OUTSIDE_LINK = "partials/_outside_link.html"

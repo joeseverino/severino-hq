@@ -30,6 +30,7 @@ from .drawings import LegendKey, SeriesSlot
 from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
+from .tone import Phrase, Tone
 lazy from .absence import DoesNotApply
 
 # What a button may look like beside a plain one. The button's own class is
@@ -81,6 +82,18 @@ def counted(count: int, one: str, many: str | None = None) -> str:
     pluralized by adding a letter.
     """
     return Figure(f"{count:,} {agreed(count, one, many)}", count)
+
+
+def urgencies(tones: Mapping[str, int]) -> tuple[Phrase, ...]:
+    """How many stand at each urgency someone has to act on, worst first, each
+    in its words and its tone: "2 urgent", "3 need attention". ``tones`` is
+    how many stand in each tone (``Tally.tones``)."""
+
+    return tuple(
+        Phrase(counted(count, *Tone(tone).urgency.counted), tone)
+        for tone, count in tones.items()
+        if Tone(tone).acted_on
+    )
 
 
 def agreed(count: int, one: str, many: str | None = None) -> str:
