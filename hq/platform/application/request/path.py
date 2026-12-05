@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from django.utils.text import capfirst
+from django.utils.text import capfirst, get_text_list
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
@@ -23,7 +23,7 @@ from ..entity_links import entity_link
 from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
 from ..paths import hq_path, why_unread
 from ..reach import NETWORKS, network_of
-from ..standards import CheckResult, Standing
+from ..standards import Check, CheckResult, Reading, Standing
 from ..tone import Phrase, Tone
 from ..ui import ended
 from .addresses import Address, addresses_of, addresses_of_hq
@@ -222,6 +222,9 @@ def _joined_hop(hop: Hop, context: _Context, checks: tuple[CheckResult, ...]) ->
     if judge is None:
         return hop
     evidence, check = judge(hop, context)
+    if isinstance(check, CheckResult):
+        # A check of the hop's own, drawn and counted with the standard's there.
+        return replace(hop, evidence=evidence, checks=(check, *hop.checks))
     return replace(_with_leg(hop, context.found), evidence=evidence, check=check)
 
 
@@ -498,30 +501,46 @@ def own_container_id() -> str:
     return found.group(1)[:12] if found else ""
 
 
-def _container(hop: Hop, _context: _Context):
-    """Which container answered, from the one thing a process knows about its
-    own: the container Docker started it in."""
+def _answered(hop: Hop) -> Reading:
+    """Whether HQ answered from the container its path reaches, by the one
+    thing a process knows about its own: the container Docker started it in."""
 
-    known = {
-        running.id
-        # The container's name, not the hop's label ("Container"), which
-        # matches nothing.
-        for machine in machines.machines_once()
-        for running in machine.containers
-        if running.name == hop.name and running.id
-    }
+    known = tuple(
+        dict.fromkeys(
+            running.id
+            # The container's name, not the hop's label ("Container"), which
+            # matches nothing.
+            for machine in machines.machines_once()
+            for running in machine.containers
+            if running.name == hop.name and running.id
+        )
+    )
     if not known:
-        return (), HopCheck(Standing.UNAVAILABLE, "No container ID to compare with.")
+        return Reading.unavailable("No container ID to compare with")
     here = own_container_id()
     if not here:
-        return (), HopCheck(Standing.UNAVAILABLE, "HQ is not running in a container it can name.")
-    evidence = (Evidence("Answered by", here, "Read from HQ's own mounts."),)
-    if here in known:
-        return evidence, HopCheck(Standing.MET, ended(f"HQ answered this request from inside {hop.name}"))
-    return evidence, HopCheck(
-        Standing.UNAVAILABLE,
-        f"The last container read lists another container as {ended(hop.name)}",
-    )
+        return Reading.unavailable("HQ is not running in a container it can name")
+    listed = ended(f"The last container read lists {get_text_list(known, 'and')} as {hop.name}")
+    return (Reading.met if here in known else Reading.unavailable)(here, detail=listed)
+
+
+ANSWERED = Check(
+    "answered",
+    "HQ answered from this container",
+    _answered,
+    "",
+    None,
+    unmet="HQ answered from another container",
+    hop="container",
+    boundary="Workload identity",
+    mechanism="Docker's container ID",
+    # Another ID than the reading's is the reading's age until a current one says so.
+    breaks=(),
+)
+
+
+def _container(hop: Hop, _context: _Context):
+    return (), CheckResult(ANSWERED, ANSWERED.test(hop))
 
 
 def _hq(_hop: Hop, context: _Context):
@@ -622,8 +641,8 @@ class RequestPath:
     def confirmed(self) -> str:
         """How many of its checked steps this request confirms."""
 
-        checked = [hop for hop in self.hops if hop.check is not None]
-        proven = sum(hop.check.state is Standing.MET for hop in checked)
+        checked = [hop for hop in self.hops if hop.check is not None or hop.checks]
+        proven = sum(hop.standing is Standing.MET for hop in checked)
         if checked and proven == len(checked):
             return f"All {len(checked)} steps confirmed by this request"
         return f"{proven} of {len(checked)} steps confirmed by this request"

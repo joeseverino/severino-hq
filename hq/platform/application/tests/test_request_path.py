@@ -432,20 +432,21 @@ class ContainerHopTests(TestCase):
             mock.patch("hq.platform.application.request.path.own_container_id", return_value=here),
         ):
             # Built as paths.py builds it: step, kind label, then the name.
-            return module._container(Hop("container", "Container", "example-hq"), None)
+            return module.ANSWERED.test(Hop("container", "Container", "example-hq"))
 
-    def test_its_own_container_is_proven(self):
-        evidence, check = self.check(here="0123456789ab", listed="0123456789ab")
+    def test_its_own_container_is_proven_by_the_id_it_compared_and_the_reading_it_compared_with(self):
+        found = self.check(here="0123456789ab", listed="0123456789ab")
 
-        self.assertIn("inside example-hq", check.detail)
-
-        self.assertEqual(check.state, Standing.MET)
-        self.assertEqual(evidence[0].value, "0123456789ab")
+        self.assertEqual(found.standing, Standing.MET)
+        self.assertEqual(found.evidence, "0123456789ab")
+        self.assertIn("0123456789ab as example-hq", found.detail)
 
     def test_a_container_the_sweep_has_not_seen_yet_is_unproven_not_wrong(self):
-        _, check = self.check(here="ffffffffffff", listed="0123456789ab")
+        found = self.check(here="ffffffffffff", listed="0123456789ab")
 
-        self.assertEqual(check.state, Standing.UNAVAILABLE)
+        self.assertEqual(found.standing, Standing.UNAVAILABLE)
+        self.assertEqual(found.evidence, "ffffffffffff")
+        self.assertIn("0123456789ab as example-hq", found.detail)
 
     def test_its_own_container_is_read_from_its_mounts_on_any_network(self):
         from ..request import path as module
@@ -458,7 +459,7 @@ class ContainerHopTests(TestCase):
             self.assertEqual(module.own_container_id(), "")
 
     def test_a_sweep_that_read_no_id_says_it_cannot_show(self):
-        _, check = self.check(here="0123456789ab", listed="")
+        found = self.check(here="0123456789ab", listed="")
 
-        self.assertEqual(check.state, Standing.UNAVAILABLE)
-        self.assertIn("container ID", check.detail)
+        self.assertEqual(found.standing, Standing.UNAVAILABLE)
+        self.assertIn("container ID", found.evidence)

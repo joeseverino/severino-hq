@@ -249,11 +249,15 @@ class Hop:
 
     @property
     def standing(self) -> str:
-        """How the stop stands on a route: as its check does, unavailable where
-        HQ could not read it, and "" where no check reads it."""
+        """How the stop stands on a route: as its check does, else as the
+        worst of its checks, unavailable where HQ could not read it, and ""
+        where no check reads it."""
 
         if self.check is not None:
             return self.check.state
+        found = {result.reading.standing for result in self.checks}
+        if found:
+            return next(state for state in (Standing.UNMET, Standing.UNAVAILABLE, Standing.MET) if state in found)
         if self.unread or (self.certificate is not None and self.certificate.unread):
             return Standing.UNAVAILABLE
         return ""
