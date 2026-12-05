@@ -134,8 +134,8 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if sight is not None and sight.credential_refusal:
         refused = f"{sight.label} refused this credential: {sight.credential_refusal}"
         lines.append(Cell.toned(refused, Lifecycle.REVOKED.tone))
-    if row.reads:
-        lines.append(Cell(row.summary, muted=True))
+    if row.unread_said:
+        lines.append(Cell(row.unread_said, muted=True))
     if row.fix and row.fix.expiring and not row.fix.refused:
         lines.append(Cell.toned(row.fix.expiry, "attention"))
     return replace(Cell.of(entity_link("connection", instance.label)), lines=tuple(lines))

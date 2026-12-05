@@ -65,7 +65,6 @@ from .reach import ConnectionReach, connection_reach
 from .security import ConnectionSecurityPosture, connection_security_posture
 from .setup import ProviderSetup, guide_url, setups
 lazy from .. import domains
-lazy from ..ui import counted
 lazy from .answers import (
     AbilityPart,
     ConnectionStandingRecord,
@@ -116,7 +115,8 @@ class ConnectionRow:
     sight: ProviderSight | None
     fix: CredentialFix | None
     last_event: AuditLog | None
-    read_now: ActionLink | None
+    # The controller's read of it, where the reader may ask for one.
+    refresh: ActionLink | None
     read_requested_at: datetime | None
     reach: ConnectionReach | None = None
     # The part of HQ that uses it, as its navigation names that part.
@@ -124,6 +124,12 @@ class ConnectionRow:
     # How many problems are open about each page, asked only when a row's
     # count is read, since it judges every finding.
     problem_counts: Callable[[], Mapping[str, int]] = dict
+
+    @property
+    def read_now(self) -> ActionLink | None:
+        """A read of it now, offered only where HQ reads something through it."""
+
+        return self.refresh if self.reads else None
 
     @property
     def problems(self) -> int:
@@ -163,17 +169,17 @@ class ConnectionRow:
         return tuple(sorted(reads, key=lambda read: read.label))
 
     @property
-    def summary(self) -> str:
-        """``reads`` counted, then each of them a sweep owes that did not read
-        whole: "Reads 3 things", "Reads 8 things, 1 never read"."""
+    def unread_said(self) -> str:
+        """How many of ``reads`` a sweep owes did not read whole, by state
+        ("1 never read"), or "" when every one did. The Reads cell names each
+        read, so the row never counts them again beside it."""
 
         unread = Tally(
             read.sight.state
             for read in self.reads
             if read.sight is not None and read.sight.state != READABLE and not read.sight.asked_only
         )
-        said = (f"{count} {state.label.lower()}" for count, state in unread.drawn(SightState))
-        return ", ".join((f"Reads {counted(len(self.reads), 'thing')}", *said))
+        return ", ".join(f"{count} {state.label.lower()}" for count, state in unread.drawn(SightState))
 
     @property
     def changes(self) -> tuple[ConnectionAbilityState, ...]:
@@ -468,7 +474,7 @@ def _rows(
                     else read_through(connection.instance.kind, connection.instance.label),
                     fix=fix if fix is not None and fix.needed else None,
                     last_event=events.get(ref),
-                    read_now=(read_now_link(principal, connection_refs=(ref,)) if ref in controller_refs else None),
+                    refresh=(read_now_link(principal, connection_refs=(ref,)) if ref in controller_refs else None),
                     read_requested_at=pending.get(ref),
                     reach=reach.get(ref),
                     used_for=used_for.get(group.spec.name, ""),

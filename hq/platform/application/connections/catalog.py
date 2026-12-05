@@ -17,6 +17,7 @@ from ..action_links import (
     recommend_connection_action,
 )
 from ..contracts import SCOPE_NAME, endpoint_has_private_parts
+from ..effects import Effect
 from ..freshness import freshness, last_read
 from ..integrations import held_graph
 from ..labels import dotted
@@ -323,10 +324,16 @@ class ConnectionView:
         """What is true of this connection rather than of its whole family.
 
         Documentation, Manage and Set up belong to the family, once. What stays
-        on the row is the command this connection can run and its links on the map.
+        on the row is the command this connection can run and its links on the
+        map; one that deletes what it holds is its family's Manage page's, never
+        a button beside the routine read.
         """
 
-        return tuple(action for action in self.other_actions if action.name not in FAMILY_ACTIONS)
+        return tuple(
+            action
+            for action in self.other_actions
+            if action.name not in FAMILY_ACTIONS and action.effect is not Effect.DESTRUCTIVE
+        )
 
 
 def _validate_instance(spec: ConnectionSpec, instance: ConnectionInstance) -> ConnectionInstance:
