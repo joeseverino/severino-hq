@@ -149,6 +149,8 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
 /* A part of a whole's figure leads its key in ink; stacked for a narrow column, the keys one under another, so the figures line up. */
 .chart-legend b { color: var(--ink); font-weight: 650; font-feature-settings: "tnum"; }
 .chart-legend.stacked { flex-direction: column; }
+/* A stacked key's name goes under its figure where its column cannot hold both on a line. */
+.chart-legend.stacked > * { flex-wrap: wrap; }
 .chart-legend.stacked b { min-inline-size: 5.5em; }
 /* A mark: a dot for a state or a kind, a key (`swatch-key`, square) for a series
    or a category, one size wherever it stands, colored by its slot or what its
@@ -333,11 +335,14 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* The cells of a row share its lines: each cell's label, value, detail and
    drawing stand on rows of the band's own (subgrid), so a label that wraps
    moves the values of its whole row with it and every value in a row stands
-   level. A shorter label stands at the foot of its line, on its value. */
+   level. A shorter label stands at the foot of its line, on its value. Its
+   one column is its band's track and never its contents' least width, so a
+   drawing sized to its cell (an allocation's bar) is never wider than it. */
 .facts-band:not(.is-small) > .fact {
   display: grid;
   grid-row: span 3;
   grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   & > dt { align-self: end; }
 }

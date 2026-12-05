@@ -185,6 +185,32 @@ FACTS_STATES = {
         },
         premise=(_WHOLE, ".fact"),
     ),
+    # Headline figures, the first a whole drawn as its parts in the tones of
+    # done, under way and not started, its legend under it, beside two more
+    # in a band a phone holds three across.
+    "figure-parts-large": Example(
+        '{% section "Example standing" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
+        lambda: {
+            "items": [
+                Kpi(
+                    "Example credits",
+                    "12 of 30",
+                    url="/example/program/",
+                    drawing=AllocationBar(
+                        "Example credits toward the whole",
+                        (
+                            Share("Completed", 12, Tone.GOOD, detail="12 credits"),
+                            Share("In progress", 6, Tone.ATTENTION, detail="6 credits"),
+                            Share("Left", 12, Tone.NEUTRAL, detail="12 credits"),
+                        ),
+                    ),
+                ),
+                Kpi("Example GPA", "3.50", Phrase("Clears the 3.00 minimum", Tone.GOOD)),
+                Kpi("Example finish", "Spring 2027", "4 more terms"),
+            ]
+        },
+        premise=(_WHOLE, ".fact"),
+    ),
     # Figures in a row of their own, as a report's year draws them: a line
     # that counts records leading to them, a figure that is its page's link,
     # one at zero, and a mark before a label.
