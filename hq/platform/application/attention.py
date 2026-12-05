@@ -36,7 +36,7 @@ lazy from .approvals import Offer, decided_since, offers, pending, reads_every_h
 lazy from .derivations import as_of, reached
 lazy from .domains import all_domains
 lazy from .history import asked_by
-lazy from .sequences import of_operation
+lazy from .sequences import ways_of_operation
 lazy from .work_runs import standing
 
 # The section that raises a finding about the estate, which its subject gates.
@@ -305,7 +305,7 @@ def _asked_change(shown) -> str:
 # An approved change's way through the work its call queued: the person's
 # approval, then that work as every list of work says it stands. Its subjects
 # are the approvals whose work no other workflow takes as a step
-# (``sequences.of_operation``), so an approval is drawn in one place.
+# (``sequences.ways_of_operation``), so an approval is drawn in one place.
 # The longest a run an approval queued is followed from its decision.
 _FOLLOWED_FOR = timedelta(days=1)
 # An approval's way leaves the queue once it was decided that long ago.
@@ -348,7 +348,7 @@ def _subjects() -> dict[str, Approved]:
     for operation in first.values():
         if (done := operation.completed_at) is not None and reached(done + OUTCOME_SHOWN):
             continue
-        if of_operation(operation) is None:
+        if not ways_of_operation(operation):
             found[str(operation.pk)] = Approved(operation.approval, operation)
     return found
 

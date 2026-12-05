@@ -731,12 +731,6 @@ def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
     return tuple(found)
 
 
-def of_operation(operation: OperationRequest) -> Sequence | None:
-    """The first way ``operation`` is a step of (``ways_of_operation``); None for none."""
-
-    return next(iter(ways_of_operation(operation)), None)
-
-
 def declared() -> tuple[SequenceSpec, ...]:
     """Every workflow the host's domains and the installed extensions declare."""
 
