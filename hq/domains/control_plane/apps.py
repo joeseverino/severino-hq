@@ -3,7 +3,11 @@ from typing import TYPE_CHECKING, override
 from django.apps import AppConfig
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from hq.platform.application.run_readings import StatedKind
+
+    from .observations import ObservationSpec
 
 READ_REQUEST = "Read request"
 DASHBOARD = "Dashboard"
@@ -28,10 +32,7 @@ class ControlPlaneConfig(AppConfig):
 
         # The stored readings' model lives in a module only its store imports,
         # so the app registers it here.
-        from . import (
-            observations,
-            provider_inventory,  # noqa: F401
-        )
+        from . import provider_inventory  # noqa: F401
         from .models import (
             AdoptedCatalog,
             ApprovalRequest,
@@ -48,7 +49,7 @@ class ControlPlaneConfig(AppConfig):
         )
 
         # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
-        declare(lambda: observations.OBSERVATIONS)
+        declare(_swept_kinds)
         declare(_stated_kinds)
         register_audit(
             ManagedResource,
@@ -131,6 +132,15 @@ def _resource_connection(resource) -> str:
 
     spec = resource.spec if isinstance(resource.spec, dict) else {}
     return str(spec.get("connection_ref", "") or "")
+
+
+def _swept_kinds() -> Mapping[str, ObservationSpec]:
+    """The swept readings' specs, by kind, reached once a run is worded, so
+    starting the app loads no reading's schema."""
+
+    from .observations import OBSERVATIONS
+
+    return OBSERVATIONS
 
 
 def _stated_kinds() -> dict[str, StatedKind]:
