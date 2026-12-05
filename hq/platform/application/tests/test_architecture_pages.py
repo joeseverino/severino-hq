@@ -68,7 +68,8 @@ class PageReadCapabilityTests(TestCase):
     def test_a_page_that_takes_a_post_names_the_commands_it_runs(self):
         """So every write a page takes runs a declared command, authorized in
         the shared layer. The host's routes, each installed extension's and the
-        example plugin's. A route that answers without a session
+        example plugin's; the plugin check runs it over the extension it
+        installs. A route that answers without a session
         (``authorizes_itself``: sign-in, sign-out) has nobody to run a command
         as, so it is no page this holds."""
 
@@ -91,4 +92,11 @@ class PageReadCapabilityTests(TestCase):
             for each in (*self._pages(), *example_pages)
             if _runs_a_command(each.pattern.callback) and not _on_a_shared_write(each.pattern.callback)
         ]
-        self.assertEqual(by_hand, [], "these run a command by hand; a view runs one through the shared command views")
+        self.assertEqual(
+            by_hand,
+            [],
+            (
+                "these run a command by hand; a view runs one through the shared command views, an extension's"
+                " through hq_sdk.writes (CommandPress, CommandFormPage, CapabilityCommandMixin, CapabilityFormMixin)"
+            ),
+        )

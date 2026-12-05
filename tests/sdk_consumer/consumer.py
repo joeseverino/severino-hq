@@ -333,6 +333,14 @@ class Unnamed(writes.CapabilityCommandMixin):
     submits = 3  # type: ignore[assignment]
 
 
+class WronglyPressed(writes.CommandPress):
+    # A press answers as one of the declared answers, and the values its route fixes are text.
+    submits = "example.things.archive"
+    success_url_name = "example_notes:list"
+    answers = "back"  # type: ignore[assignment]
+    fixed = {"state": 1}  # type: ignore[dict-item]
+
+
 class WronglyOrderedForm(writes.CommandFormPage):
     # A form's order names its fields one by one, and Cancel leads to a route by its name.
     field_order = "title, notes"  # type: ignore[assignment]

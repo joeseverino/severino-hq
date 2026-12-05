@@ -114,7 +114,7 @@ domain; the SDK owns integration mechanics:
 | Kept reads and derivations | `hq_sdk.reads` |
 | References to other records | `hq_sdk.references` |
 | A record's row rules, in its `Meta.constraints` | `hq_sdk.rules` |
-| A record's create and edit page, its form derived from its command | `hq_sdk.writes` |
+| A record's create and edit page, a form's post and a control's press, each running one command | `hq_sdk.writes` |
 | Calendar sources | `hq_sdk.calendar` |
 | A form field that takes files, with the largest it takes | `hq_sdk.forms` |
 | Tables, forms, UI projections, money, global search | the matching `hq_sdk.*` module |
@@ -1237,6 +1237,8 @@ record's page.
 `PLUGIN_API_VERSION` 45 makes `hq_sdk.calendar.events_about` read many rows
 at once, answering each with its events, and adds `hq_sdk.calendar.plant_calendar`
 for a demo and `hq_sdk.capabilities.RecordId` for a row's id.
+`PLUGIN_API_VERSION` 46 adds `hq_sdk.writes.CommandPress` and its `Answer`,
+and the plugin check refuses a view that takes a POST outside `hq_sdk.writes`.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1277,8 +1279,13 @@ A form that posts carries `{% write_token %}` where Django's own form carries
 `{% csrf_token %}`: the CSRF field and a retry key drawn for that drawing of
 the form. A view runs its write one way, through `hq_sdk.writes`: a page that
 posts its form is `CapabilityCommandMixin` with Django's `FormView`, naming
-the command it `submits`, and a record's create or edit page is
-`CapabilityFormMixin` or `CommandFormPage`. Each acts as the signed-in person
+the command it `submits`, a record's create or edit page is
+`CapabilityFormMixin` or `CommandFormPage`, and a control's press on a route
+with no page of its own is `CommandPress`, which takes a POST alone, names
+the page it goes back to (`success_url_name`) and answers as its `answers`
+(`hq_sdk.writes.Answer`) says. The plugin check refuses any other routed view
+that takes a POST, naming each by its route and class
+(`test_architecture_pages`, as it holds the host's). Each acts as the signed-in person
 under that key, so the form sent twice acts once; HQ refuses a change from the
 browser that posts no key. What a write that ran says is its answer's
 `message`, which the handler words once and every door carries: the view puts
