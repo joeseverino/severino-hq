@@ -36545,7 +36545,7 @@
         ],
         "summary": "Cancel run",
         "tags": [
-          "hq.jobs"
+          "hq.procedures"
         ],
         "x-hq-capability": "automation.run.cancel",
         "x-hq-effect": "remote_write"
