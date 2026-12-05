@@ -535,7 +535,7 @@ READING_AGE_STATES = {
         '{% fact "Example unread" %}{% include "partials/_reading_age.html" with unread=unread only %}{% endfact %}'
         "{% endfacts %}{% endsection %}",
         lambda: {
-            "unread": Unreadable("the registry refused an anonymous read (HTTP 401); the image may be private"),
+            "unread": Unreadable("ghcr.io/example/app is private, so HQ needs a login to ghcr.io to read it"),
             "never": Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"),
             "heartbeat": Freshness(
                 CURRENT,

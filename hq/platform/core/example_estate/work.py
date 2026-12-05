@@ -44,6 +44,7 @@ from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
 from hq.platform.application.images import ImageRef
+from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
 from hq.platform.application.release_snapshots import KeptRelease
@@ -789,6 +790,17 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
             *(live if release.read_live else ()),
         ),
     )
+
+
+def hq_private() -> None:
+    """HQ's image private, as a composition carrying private packages is: its
+    registry refuses an anonymous read, and refuses the GitHub App's token
+    too, so no signature on it is read."""
+
+    image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
+    refused = str(RegistryPrivate.of(image))
+    amend(IMAGE_KIND, change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]}, image=image.name)
+    amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
 
 
 def deploying_next() -> None:

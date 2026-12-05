@@ -88,11 +88,11 @@ def sentence(text: str) -> str:
     "Changed outside HQ" as it is. The rest of the words keep their own case,
     so a name or an acronym inside it survives; an acronym first ("iOS",
     "HQ") is left alone, as ``lower_first`` leaves it, and so is a first word
-    holding a digit, a version or a name ("v1.2.3", "k3s"), which reads as
-    written."""
+    holding a digit or a separator, a version, a host or a path ("v1.2.3",
+    "k3s", "ghcr.io/example/app"), which reads as written."""
 
-    first = text.split(maxsplit=1)[0] if text.strip() else ""
-    if text[1:2].isupper() or any(character.isdigit() for character in first):
+    first = (text.split(maxsplit=1)[0] if text.strip() else "").rstrip(".,:;")
+    if text[1:2].isupper() or any(character.isdigit() or character in "./:@" for character in first):
         return text
     return capfirst(text)
 

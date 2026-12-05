@@ -42,6 +42,11 @@ class RegistryPrivate(RegistryReadError):
     about the image, not an outage, so it is kept as the image's reading
     rather than retried as a failure."""
 
+    @classmethod
+    def of(cls, image: ImageRef) -> RegistryPrivate:
+        # What holds and what would let HQ read it: the refusal's status adds nothing a reader acts on.
+        return cls(f"{image.name} is private, so HQ needs a login to {image.registry} to read it")
+
 
 # Named here so a test can stand in for resolution at the one place it is asked.
 _public_host = public_host
@@ -254,10 +259,7 @@ def _anonymous_token(challenge: str, image: ImageRef) -> str:
     url = with_query(realm, {key: value for key, value in query.items() if value})
     response, raw = _request(url, "")
     if not response.is_success:
-        raise RegistryPrivate(
-            f"{image.name}: the registry refused an anonymous read (HTTP {response.status_code}); "
-            "the image may be private."
-        )
+        raise RegistryPrivate.of(image)
     body = _json(raw, MAX_RESPONSE_BYTES)
     token = str(body.get("token") or body.get("access_token") or "")
     if not token:

@@ -102,7 +102,7 @@ class RegistryTests(SimpleTestCase):
     def test_a_private_image_says_so(self):
         with (
             reads(FakeRegistry(refuse_token=True)),
-            self.assertRaisesMessage(RegistryReadError, "may be private"),
+            self.assertRaisesMessage(RegistryReadError, "is private"),
         ):
             tags(self.image)
 
