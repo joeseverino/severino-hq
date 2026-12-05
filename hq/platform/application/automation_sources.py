@@ -50,7 +50,7 @@ from .derivations import derivation
 from .derived_inputs import QUEUE_READS
 from .findings.steps import Do, Yours
 from .host_recap import RECAP, RECAP_KIND
-from .labels import dotted
+from .labels import dotted, short_commit
 from .security import Capability, Principal, internal_principal
 from .sequences import PERSON, Example, Finds, Flow, Read, SequenceSpec, StepSpec
 from .titled import Titled
@@ -103,8 +103,6 @@ SOURCE_KEY = "automation-source"
 # As the bridge contract's ``ScannedProcedure`` bounds a procedure's problems.
 PROBLEM_LIMIT = 500
 MOST_PROBLEMS = 20
-# The characters of a commit's id a page names it by: enough to tell two apart.
-SHORT_REVISION = 12
 
 
 def _pattern(value: str) -> str:
@@ -321,7 +319,7 @@ class Reviewed:
 
     @property
     def revision(self) -> str:
-        return self.proposal.revision[:SHORT_REVISION]
+        return short_commit(self.proposal.revision)
 
     @property
     def adopted(self) -> bool:
@@ -353,7 +351,7 @@ class SourceStanding:
 
     @property
     def revision(self) -> str:
-        return self.catalog.revision[:SHORT_REVISION] if self.catalog else ""
+        return short_commit(self.catalog.revision) if self.catalog else ""
 
     @property
     def pending(self) -> Reviewed | None:
@@ -467,7 +465,7 @@ def adopted_revision() -> str:
     """The commit of the newest adoption, by the characters a page names it by; empty before any."""
 
     catalog = automation_adoption.adopted()
-    return catalog.revision[:SHORT_REVISION] if catalog else ""
+    return short_commit(catalog.revision) if catalog else ""
 
 
 def entry_url(proposal: SourceProposal) -> str:
