@@ -44,12 +44,9 @@ class Release:
 
     @property
     def commit(self) -> str:
-        """The release's commit: the one production's deployment records, which
-        every page about production names, unless this process is shown to
-        run another image; then the one its image names, which for a release
-        promoted from its pull request is that head."""
+        """The release's commit, as ``Repository.commit_of`` names it."""
 
-        return self.deployed if self.deployed and self.runs_deployed is not False else self.revision
+        return self.repository.commit_of(self.digest, self.revision) if self.repository is not None else self.revision
 
     @property
     def short(self) -> str:

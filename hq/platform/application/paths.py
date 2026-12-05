@@ -30,7 +30,8 @@ from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_lab
 from .projection import read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
 lazy from . import machines, services
-lazy from .containers.running import container_watchers, standing_of, started_at, up_for
+lazy from .containers.running import container_on, container_watchers
+lazy from .containers.state import ContainerState
 lazy from .expiry import days_until
 lazy from .hq_self import hq_service, scoped_served_at, scoped_served_port
 lazy from .inventory import record_identity
@@ -610,37 +611,23 @@ def _machine_source(name: str) -> HopSource | None:
 
 
 def _container_reading(name: str, host: str) -> tuple[HopSource | None, tuple[tuple[str, str], ...]]:
-    """The container reading that reports ``name`` on ``host``, and what it says
-    is running: Docker's status, and the commit the image was built from."""
+    """The container reading that lists ``name`` on ``host``, and what it says
+    is running as ``(text, url)``: how long it has been up, the commit it runs
+    (linked where its source is known), and whether that is current and safe."""
 
-    for snapshot in snapshots_of(CONTAINER_KIND):
-        for record in snapshot.records or ():
-            if record.get("name") == name and record.get("host") == host:
-                source = HopSource(CONTAINER_KIND, str(record.get("connection_ref", "") or ""), snapshot.observed_at)
-                return source, _running_facts(record)
-    return None, ()
-
-
-def _running_facts(record: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
-    """``(text, url)``: how long it has been up, the commit its image was built
-    from (linked where the image names its repository), and whether what it
-    runs is current and safe."""
-
-    host, name = str(record.get("host", "") or ""), str(record.get("name", "") or "")
-    uptime = up_for(
-        str(record.get("status", "") or ""), started_at(host, name), running=record.get("state") == "running"
-    )
-    revision = str(record.get("revision", "") or "")
-    repository = str(record.get("source", "") or "").rstrip("/")
-    facts = [(uptime, "")] if uptime else []
-    if revision:
-        facts.append((revision[:7], web_url(f"{repository}/commit/{revision}")))
-    image = str(record.get("image", "") or "")
-    if image:
+    machine = next((item for item in machines.machines_once() if item.name == host), None)
+    running = next((item for item in machine.containers if item.name == name), None) if machine else None
+    if running is None or running.state is ContainerState.UNLISTED:
+        return None, ()
+    found = container_on(machine, running)
+    facts = [(found.uptime, "")] if found.uptime else []
+    if found.commit:
+        facts.append((found.commit[:7], found.commit_url))
+    if running.image:
         # The standing says what the signature said and more: verified before
         # deploying, a newer release out, or an advisory against this version.
-        facts.append((standing_of(image, host, name).summary, ""))
-    return tuple(facts)
+        facts.append((found.standing.summary, ""))
+    return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), tuple(facts)
 
 
 def _whereabouts(build):

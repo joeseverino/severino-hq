@@ -17,7 +17,7 @@ from hq.platform.application.sweep_verdict import sweep_due
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
 from hq.platform.core.example_estate.docker import UP_FOR
-from hq.platform.core.example_estate.names import HQ_REVISION, stamp
+from hq.platform.core.example_estate.names import HQ_PULL_HEAD, stamp
 from hq.platform.core.example_estate.sweep import store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
@@ -82,7 +82,7 @@ class SettleTests(TestCase):
         self.assertNotIn(CONTROLLER_UNIT, [each.subject for each in runs])
 
     def test_a_release_keeps_its_rehearsal_at_once_and_production_once_its_container_has_run_an_hour(self):
-        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
 
         self.up(timezone.now() - timedelta(minutes=59), timezone.now())
         self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL,))
@@ -91,7 +91,7 @@ class SettleTests(TestCase):
         self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
 
     def test_a_pass_comes_due_as_the_container_settles_and_keeps_the_release(self):
-        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
         started = timezone.now() - SETTLE + timedelta(minutes=1)
         self.up(started, timezone.now())
         # Everything a sweep reads was read just now, so no sweep is due.
@@ -140,7 +140,7 @@ class SettleTests(TestCase):
         store(REHEARSAL_KIND, rehearsal("0" * 40), age=UP_FOR)
         self.assertIsNone(self.settle())
 
-        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
 
         self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
 
@@ -150,10 +150,3 @@ class SettleTests(TestCase):
 
         self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
         self.assertTrue(taken.pages_unread)
-
-    @override_settings(SEVERINO_HQ_REVISION="1" * 40)
-    def test_a_release_promoted_from_its_pull_request_keeps_the_rehearsal_of_its_image(self):
-        # A promoted image is stamped with its pull request's head, not the commit deployed.
-        store(REHEARSAL_KIND, rehearsal("1" * 40))
-
-        self.assertEqual(len(self.settle().pages(Testbed.REHEARSAL)), 1)

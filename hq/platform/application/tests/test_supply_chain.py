@@ -95,9 +95,10 @@ class SourceTests(TestCase):
             "registry.digest", [attested("docker.io/example/web@sha256:web", source="git@github.com:example/web.git")]
         )
 
-        standing = item("web").standing
+        found = item("web")
+        standing = found.standing
         self.assertEqual((standing.upstream, standing.source_from), ("example/web", PROVENANCE))
-        self.assertEqual(standing.commit_url, "https://github.com/example/web/commit/abc1234")
+        self.assertEqual(found.commit_url, "https://github.com/example/web/commit/abc1234")
         self.assertEqual(standing.built_on, ("alpine:3.23",))
 
     def test_what_only_its_publisher_can_attach_is_a_fact_and_never_a_failed_check(self):

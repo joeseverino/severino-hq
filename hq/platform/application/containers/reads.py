@@ -61,10 +61,11 @@ def _repository(repo: Any) -> RepositoryPart | None:
     }
 
 
-def _supply_chain(standing: Any) -> dict[str, Any]:
+def _supply_chain(item: Any) -> dict[str, Any]:
     """What its publisher attached to the digest that runs, and what OSV knows
     against those packages, fixed versions included."""
 
+    standing = item.standing
     provenance = standing.provenance or {}
     return {
         "source": standing.upstream,
@@ -74,7 +75,7 @@ def _supply_chain(standing: Any) -> dict[str, Any]:
             | {
                 "built_at": iso(standing.built_at),
                 "built_on": list(standing.built_on),
-                "commit_url": standing.commit_url,
+                "commit_url": item.commit_url,
             }
             if provenance
             else None
@@ -166,7 +167,7 @@ def serialize_container(item: Any) -> ContainerRecord:
         "runtime": dict(item.runtime) if item.runtime is not None else None,
         "usage": _usage(item.usage),
         "posture": serialize_measurement(item.posture),
-        "supply_chain": _supply_chain(standing) | {"standard": serialize_measurement(item.supply_chain)},
+        "supply_chain": _supply_chain(item) | {"standard": serialize_measurement(item.supply_chain)},
     }
 
 

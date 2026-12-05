@@ -131,6 +131,9 @@ def digest(*parts):
 HQ_REVISION = hexed("hq", "revision", length=40)
 HQ_DIGEST = digest("ghcr.io/example/hq", "2.4.0")
 HQ_SOURCE = "https://github.com/example/hq"
+# The commit HQ's image names: built on its pull request and promoted at merge,
+# it names that head, which production's deployment never records.
+HQ_PULL_HEAD = hexed("hq", "pull head", length=40)
 
 # Hostname, container, port, image: what the proxy routes and where it lands.
 SERVICES = (

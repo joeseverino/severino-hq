@@ -44,7 +44,7 @@ from .words import UP_TO_DATE, ImageStandingWords
 lazy from .. import domains, machines
 lazy from ..app_updates import builds
 lazy from ..attestations import github_source, module_repository
-lazy from ..entity_links import EntityLink, container_link, entity_link
+lazy from ..entity_links import EntityLink, container_link, entity_link, web_url
 lazy from ..facts import inventory_records
 lazy from ..freshness import Freshness, freshness
 lazy from ..github_estate import build_of, repositories
@@ -133,6 +133,10 @@ class Running:
     # The systemd unit its label names, which runs it: its stop, start and
     # restart go through that unit, never Docker.
     unit: str = ""
+    # The commit and repository its image's labels name (``Container.commit``
+    # says which commit a page names).
+    revision: str = ""
+    source: str = ""
 
     @classmethod
     def of(
@@ -160,6 +164,8 @@ class Running:
             hidden=(watchers or {}).get((host, name), ("", False))[1],
             id=str(record.get("id", "")),
             unit=str(record.get("unit", "")),
+            revision=str(record.get("revision", "") or ""),
+            source=str(record.get("source", "") or "").rstrip("/"),
         )
 
     @classmethod
@@ -338,13 +344,6 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         return len((self.attested or {}).get("packages") or ())
 
     @property
-    def commit_url(self) -> str:
-        """The commit its provenance names, on its source, when both are known."""
-
-        revision = str((self.provenance or {}).get("revision", "") or "")
-        return f"{self.source}/commit/{revision}" if self.source and re.fullmatch(r"[0-9a-f]{7,40}", revision) else ""
-
-    @property
     def built_on(self) -> tuple[str, ...]:
         """The images its provenance says it was built on, as ``name:tag``."""
 
@@ -464,6 +463,25 @@ class Container:
     @property
     def uptime(self) -> str:
         return up_for(self.running.status, (self.runtime or {}).get("started_at"), running=self.running.state.running)
+
+    @property
+    def commit(self) -> str:
+        """The commit it runs: the release ``Repository.commit_of`` names for a
+        repository HQ reads, else the one its image's label or provenance names."""
+
+        standing = self.standing
+        built = self.running.revision or str((standing.provenance or {}).get("revision", "") or "")
+        repository = standing.repository
+        return repository.commit_of(standing.digest, built) if repository is not None else built
+
+    @property
+    def commit_url(self) -> str:
+        """That commit on its source, when both are known."""
+
+        standing = self.standing
+        source = standing.source or self.running.source or (standing.repository.url if standing.repository else "")
+        commit = self.commit
+        return web_url(f"{source}/commit/{commit}") if source and re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
 
     @property
     def address(self) -> str:

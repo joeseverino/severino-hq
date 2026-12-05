@@ -510,6 +510,21 @@ class Repository:
     def production(self) -> Mapping[str, Any] | None:
         return next(iter(self.releases), None)
 
+    def commit_of(self, digest: str, built: str) -> str:
+        """The commit an image of this repository is released as: the one the
+        production deployment of ``digest`` records, which every page about a
+        release names. ``built``, the commit the image names, only where no
+        deployment records it, since an image promoted from its pull request
+        names that head, a commit no branch holds."""
+
+        pinned = {str(item.get("image", "")).partition("@")[2]: str(item.get("sha", "")) for item in self.releases}
+        pinned.pop("", None)
+        if digest in pinned:
+            return pinned[digest]
+        deployed = str((self.production or {}).get("sha", ""))
+        # Production's last deploy, unless this image is shown to be another.
+        return deployed if deployed and not (digest and pinned) else built
+
     @property
     def production_said(self) -> Phrase:
         """How production's last deploy ended, in a few words and their tone: "" where there is none."""

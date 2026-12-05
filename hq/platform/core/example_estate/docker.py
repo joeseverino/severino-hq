@@ -22,6 +22,8 @@ from hq.platform.application.references import Kind
 from .names import (
     BUILT,
     CONTAINERS,
+    HQ_PULL_HEAD,
+    HQ_SOURCE,
     LAN,
     MACHINE,
     NEWER,
@@ -139,6 +141,7 @@ def _running(name, port, image):
         "ports": [] if name == HOST_NETWORK else [port],
         "network_mode": "host" if name == HOST_NETWORK else "bridge",
         "portainer_managed": False,
+        **({"revision": HQ_PULL_HEAD, "source": HQ_SOURCE} if name == "hq" else {}),
     }
 
 
