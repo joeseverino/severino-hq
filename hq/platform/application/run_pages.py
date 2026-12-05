@@ -9,10 +9,10 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.jobs.models import JobState
 
-from .action_links import command_url
 from .automation_findings import worker_problems
 from .automation_runs import operation_registry
 from .capabilities import capability_spec
+from .command_routes import command_url
 from .doors import NOBODY
 from .history import ENTRIES, HistoryGroup, asked_by, chain_made, chain_url
 from .moments import moment

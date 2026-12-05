@@ -42,8 +42,8 @@ class AuditDetailPageTests(SignedInTestCase):
         """A refusal's code reads as the words it declares, and a command by its
         title opening its page, never as the codes the row stores."""
 
-        from hq.platform.application.action_links import command_url
         from hq.platform.application.capabilities import capability_title
+        from hq.platform.application.command_routes import command_url
         from hq.platform.application.refusal_codes import Code
 
         command = "app_update.open"

@@ -11,8 +11,8 @@ from hq.domains.projects.models import Project
 from hq.domains.projects.services import DEPENDENCY_UPDATES, get_project
 from hq.domains.projects.views import run_now_ask
 from hq.platform.application import cadence
-from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import execute_capability
+from hq.platform.application.command_routes import command_url
 from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.domains import records_of

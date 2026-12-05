@@ -16,7 +16,6 @@ from hq.platform.application.command_fields import NonEmpty, RequiredText
 from hq.platform.application.contracts import Effect
 from hq.platform.application.describe import Describe
 from hq.platform.application.ui import ended
-lazy from hq.platform.application.action_links import command_url
 lazy from hq.platform.application.automation_runs import (
     RETRY_WORDS,
     access_words,
@@ -25,6 +24,7 @@ lazy from hq.platform.application.automation_runs import (
     resource_key,
     timeout_words,
 )
+lazy from hq.platform.application.command_routes import command_url
 lazy from hq.platform.application.entity_links import page_url
 lazy from hq.platform.application.playbook_reach import reachable
 lazy from hq.platform.application.references import Kind

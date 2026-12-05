@@ -1333,7 +1333,7 @@ stands on, never inside its words, and a Cmd- or Ctrl-click on the urgency opens
 ### partials/_page_action.html (host only)
 
 A page's action is `{% include "partials/_page_action.html" with action=... %}`, and a run of an
-item's actions (`ActionLink`s, or their serialized dicts) is `partials/_action_links.html` with
+item's actions (`ActionLink`s) is `partials/_action_links.html` with
 `actions=`, which leaves out a way that leads only to the view it is drawn on (`remedies`), so a box
 around them asks it first and is drawn only around a control. `extra` adds looks: a head draws a
 control twice, beside its title and in its menu, and both are the same control. `heard` marks the

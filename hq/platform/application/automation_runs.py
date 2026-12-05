@@ -47,12 +47,12 @@ from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, PolicyDenied, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
-lazy from .action_links import command_url
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
+lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
 lazy from .finding_flow import FINDING_RUN
 lazy from .findings.runs import finding_run

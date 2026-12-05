@@ -23,9 +23,9 @@ lazy from hq.platform.core.models import AgentDevice
 from .command_fields import Describe
 from .labels import capfirst, human_label
 from .references import Kind
-lazy from .action_links import command_url
 lazy from .agent_devices import device_anchor
 lazy from .capabilities import capability_title
+lazy from .command_routes import command_url
 lazy from .connections.reachable import connection_names
 lazy from .infrastructure import enabled_resources
 lazy from .outbound_work import job_names, reader_of

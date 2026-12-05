@@ -27,7 +27,7 @@ from .findings.steps import Do, Remedy
 from .labels import dotted, lower_first
 from .tone import Phrase, Tone
 from .ui import ended
-lazy from .action_links import command_url
+lazy from .command_routes import command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens

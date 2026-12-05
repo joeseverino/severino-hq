@@ -8,7 +8,7 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, T
 from hq.domains.control_plane.providers import PROVIDERS
 
 from . import trusted_networks
-from .action_links import command_url
+from .command_routes import command_url
 from .findings.model import (
     Finding,
     FindingEstate,

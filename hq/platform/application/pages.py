@@ -11,12 +11,15 @@ from collections.abc import Callable, Iterable, Mapping
 from copy import copy
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, Unpack, cast, override
 from urllib.parse import unquote, urlsplit
 from weakref import WeakKeyDictionary
 
+from django.contrib.auth.base_user import AbstractBaseUser
+from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
-from django.http import Http404
+from django.http import Http404, HttpRequest
+from django.http.response import HttpResponseBase
 from django.shortcuts import redirect
 from django.urls import Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
 from django.utils.functional import Promise
@@ -29,9 +32,8 @@ from .fragments import FragmentMixin
 from .tone import Tone, Toned
 from .ui import PageNavigation, button_classes
 from .url_query import with_query
-lazy from .action_links import command_url
 lazy from .capabilities import command_spec
-lazy from .command_routes import command_reach, runs_at
+lazy from .command_routes import command_reach, command_url, runs_at
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
 lazy from .freshness import never_read
@@ -43,9 +45,19 @@ lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
 lazy from .resources import every_item, get_resource, resource_registry
 lazy from .routes import reverse, routed
-lazy from .security import AuthorizationError, Capability, web_principal
+lazy from .security import AuthorizationError, Capability, Principal, web_principal
+lazy from .workflow_contracts import ActionLink
+
+if TYPE_CHECKING:
+    from django.views.generic.base import ContextMixin
+    from django.views.generic.edit import FormMixin
+
+    from .integration_specs import CapabilitySpec
+    from .tables import Filling
 
 PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
+# Who a page is asked about: the person a request's session signed in.
+type User = AbstractBaseUser | AnonymousUser
 
 # One step of a trail, (label, url); the url may be lazy, since a trail is
 # declared on a class before the URLconf loads.
@@ -69,9 +81,29 @@ class PageDialog:
     body_template: str
     lede: str = ""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not PAGE_DIALOG_ID.match(self.id):
             raise ValueError(f"A dialog id is lowercase words joined by hyphens, not {self.id!r}.")
+
+
+class _Given(TypedDict, total=False):
+    """What a command's control takes from its caller beside the command's own fields."""
+
+    primary: bool
+    modal: PageDialog | str
+    sends: Mapping[str, str]
+    confirms: bool
+
+
+class _Fields(_Given, total=False):
+    """What a ``PageAction``'s constructors may set, by field."""
+
+    label: str
+    url: str
+    title: str
+    disabled: bool
+    method: str
+    danger: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,8 +175,8 @@ class PageAction:
         ``target``, built as ``command`` builds its control; ``confirms`` makes
         it the press on its view's confirmation."""
 
-        sent = {"sends": dict(sends or {}), "confirms": confirms}
-        offered = cls._offered(name, target, variant, query, refused, primary=primary, posts=True, **sent)
+        sent: _Given = {"sends": dict(sends or {}), "confirms": confirms, "primary": primary}
+        offered = cls._offered(name, target, variant, query, refused, posts=True, **sent)
         return offered and _followed(name, target, offered)
 
     @classmethod
@@ -176,7 +208,7 @@ class PageAction:
         refused: str,
         *,
         posts: bool | None = None,
-        **built: Any,
+        **built: Unpack[_Given],
     ) -> PageAction | None:
         if not runs_here(name):
             return None
@@ -199,37 +231,36 @@ class PageAction:
         )
 
     @classmethod
-    def of(cls, link: Any) -> PageAction:
+    def of(cls, link: ActionLink | PageAction) -> PageAction:
         """An ``ActionLink`` as a page control, drawn unusable, saying why,
         while its command would be refused; a press that asks the controller
         for an operation says how it stands (``asks.operation_ask``)."""
 
         if isinstance(link, PageAction):
             return link
-        values = dataclasses.asdict(link) if dataclasses.is_dataclass(link) else dict(link)
-        method = values.get("method", "GET").lower()
-        refusal = values.get("refusal", "")
         built = cls._built(
-            label=values["label"],
-            url=values["url"],
-            primary=values.get("recommended", False),
-            title=refusal or values.get("reason", ""),
-            disabled=bool(refusal),
-            method=method,
-            danger=values.get("effect") == Effect.DESTRUCTIVE,
+            label=link.label,
+            url=link.url,
+            primary=link.recommended,
+            title=link.refusal or link.reason,
+            disabled=bool(link.refusal),
+            method=link.method.lower(),
+            danger=link.effect is Effect.DESTRUCTIVE,
         )
-        return _followed(values.get("capability", ""), values.get("target", ""), built)
+        return _followed(link.capability, link.target, built)
 
     @classmethod
-    def _built(cls, **values: Any) -> PageAction:
+    def _built(cls, **values: Unpack[_Fields]) -> PageAction:
         """One with the fields only its constructors set, past the link's rule."""
 
-        if unknown := values.keys() - {each.name for each in dataclasses.fields(cls)}:
+        named: Mapping[str, object] = values
+        if unknown := named.keys() - {each.name for each in dataclasses.fields(cls)}:
             raise TypeError(f"PageAction has no field {', '.join(sorted(unknown))}")
         action = object.__new__(cls)
         for each in dataclasses.fields(cls):
-            if each.name in values:
-                given = values[each.name]
+            given: object
+            if each.name in named:
+                given = named[each.name]
             elif each.default_factory is not dataclasses.MISSING:
                 given = each.default_factory()
             else:
@@ -405,7 +436,7 @@ class Page:
         object.__setattr__(self, "trail", tuple(crumb for crumb in self.trail if offered_now(crumb[1])))
 
     @property
-    def remedy(self) -> Any:
+    def remedy(self) -> Filling:
         """What would fill the page while nothing has been read: the connection
         that reads what it shows, else its own lead action. Asked only by an
         empty state, so a full page never looks."""
@@ -455,6 +486,12 @@ def page_context(
     }
 
 
+class _Answers(Protocol):
+    """The view a record page mixes into, which draws its page by GET."""
+
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase: ...
+
+
 class PageMixin(FragmentMixin):
     """Declare a page's head on the view; ``page.html`` renders it.
 
@@ -501,7 +538,7 @@ class PageMixin(FragmentMixin):
         # A list page has no record of its own.
         record = getattr(self, "object", None)
         words = None if record is None else self.trail_label(record)
-        if words is None:
+        if record is None or words is None:
             return self.page_trail
         return (*self.page_trail, (words, record.get_absolute_url()))
 
@@ -515,13 +552,13 @@ class PageMixin(FragmentMixin):
         and link its trail by the values it refused.
         """
 
-        kwargs = super().get_form_kwargs()
+        kwargs = cast("FormMixin[Any]", super()).get_form_kwargs()
         if kwargs.get("instance") is not None:
             kwargs["instance"] = copy(kwargs["instance"])
         return kwargs
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = super().get_context_data(**kwargs)
+        context = cast("ContextMixin", super()).get_context_data(**kwargs)
         context.update(
             page_context(
                 self.get_page_title(),
@@ -552,6 +589,7 @@ class RecordListMixin(PageMixin):
     fields: tuple[str, ...] = ()
     records: list[dict[str, Any]]
 
+    @override
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         _names_its_read(cls)
@@ -562,13 +600,14 @@ class RecordListMixin(PageMixin):
 
         return {}
 
-    def get(self, request: Any, *args: Any, **kwargs: Any) -> Any:
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         principal = web_principal(request.user)
         self.records = every_item(
             self.resource, principal=principal, fields=list(self.fields) or None, query=self.list_query()
         )
-        return super().get(request, *args, **kwargs)
+        return cast("_Answers", super()).get(request, *args, **kwargs)
 
+    @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         context[self.context_object_name] = self.records
@@ -593,6 +632,7 @@ class RecordPageMixin(PageMixin):
     model: Any = None
     stored_related: tuple[str, ...] = ()
 
+    @override
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         _names_its_read(cls)
@@ -601,12 +641,12 @@ class RecordPageMixin(PageMixin):
     def identifier(self) -> str:
         return str(resource_registry()[self.resource].identifier)
 
-    def get(self, request: Any, *args: Any, **kwargs: Any) -> Any:
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if (elsewhere := self.read(request, kwargs)) is not None:
             return elsewhere
-        return super().get(request, *args, **kwargs)
+        return cast("_Answers", super()).get(request, *args, **kwargs)
 
-    def read(self, request: Any, kwargs: dict[str, Any]) -> Any:
+    def read(self, request: HttpRequest, kwargs: Mapping[str, Any]) -> HttpResponseBase | None:
         """Read ``record``, the one the route names, or answer with where its
         page is when that is not here. A page that posts reads it first too."""
 
@@ -634,9 +674,11 @@ class RecordPageMixin(PageMixin):
         identifier = self.identifier
         return self.model.objects.prefetch_related(*self.stored_related).get(**{identifier: self.record[identifier]})
 
+    @override
     def get_page_title(self) -> str:
         return str(self.record[self.identifier])
 
+    @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         context[self.context_object_name] = self.record
@@ -709,13 +751,13 @@ def authorizes_itself(view: Callable[..., Any]) -> bool:
     return not getattr(view, "login_required", True)
 
 
-def principal_opens(principal: Any, view: Callable[..., Any]) -> bool:
+def principal_opens(principal: Principal, view: Callable[..., Any]) -> bool:
     """Whether ``principal`` may open the page ``view`` draws: the one place the page rule is written."""
 
     return principal.permits(*page_capabilities(view))
 
 
-def page_refusal(user: Any, view: Callable[..., Any]) -> Refusal | None:
+def page_refusal(user: User, view: Callable[..., Any]) -> Refusal | None:
     """Why the signed-in ``user`` may not open the page ``view`` draws, recorded, or None when they may.
 
     Asked before the view runs, so a refused page has read nothing.
@@ -729,7 +771,7 @@ def page_refusal(user: Any, view: Callable[..., Any]) -> Refusal | None:
     return refusal_of(refused, name=capability, principal=principal)
 
 
-def offered(user: Any | None, url: str | Promise) -> bool:
+def offered(user: User | None, url: str | Promise) -> bool:
     """Whether HQ offers ``user`` a link to ``url``: a page of its own only while they may open it.
 
     ``user`` is the signed-in person, or None for nobody. Every link HQ offers by route (a nav item, a head action, a crumb) asks
@@ -749,9 +791,9 @@ class Offering:
     crumb it draws.
     """
 
-    def __init__(self, user: Any | None) -> None:
+    def __init__(self, user: User | None) -> None:
         self.user = user
-        self._principal: Any = None
+        self._principal: Principal | None = None
         self._routes: dict[str, Callable[..., Any] | None] | None = None
 
     def __call__(self, url: str | Promise) -> bool:
@@ -773,13 +815,13 @@ class Offering:
         principal = self._reader()
         return principal is not None and principal_opens(principal, view)
 
-    def runs(self, spec: Any) -> bool:
+    def runs(self, spec: CapabilitySpec) -> bool:
         """Whether they may run the command ``spec`` declares."""
 
         principal = self._reader()
         return principal is not None and spec.permitted_to(principal)
 
-    def _reader(self) -> Any:
+    def _reader(self) -> Principal | None:
         if self.user is None:
             return None
         if self._principal is None:
@@ -838,10 +880,10 @@ def runs_here(name: str) -> bool:
 
 # One Offering for each request, so its reader's principal is built once for
 # the nav, the head and every remedy the page draws, however many links each asks of.
-_OFFERINGS: WeakKeyDictionary[Any, Offering] = WeakKeyDictionary()
+_OFFERINGS: WeakKeyDictionary[HttpRequest, Offering] = WeakKeyDictionary()
 
 
-def offering_for(request: Any) -> Offering:
+def offering_for(request: HttpRequest) -> Offering:
     """The links HQ offers the person ``request`` is for, built again if a sign-in changed who that is."""
 
     user = signed_in(request)

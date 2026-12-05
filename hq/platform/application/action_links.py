@@ -11,10 +11,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import MISSING, dataclass, fields
 from typing import Any, Protocol
 
-from django.urls import NoReverseMatch
-
-from hq.platform.application.routes import reverse
-
 from .contracts import Effect, route_url
 from .references import Kind
 from .security import Principal
@@ -22,8 +18,8 @@ from .ui import ended
 from .url_query import with_query
 from .workflow_contracts import ActionLink
 lazy from . import capabilities, outbound_work
-lazy from .connections.catalog import permissions_missing
 lazy from .command_routes import command_reach
+lazy from .connections.catalog import permissions_missing
 
 
 class ConnectionLinkSpec(Protocol):
@@ -92,30 +88,19 @@ def _built(**values: Any) -> ActionLink:
     return link
 
 
-# The route of every command's own page, by its name.
-COMMAND_ROUTE = "command"
+def revived(values: Mapping[str, Any]) -> ActionLink:
+    """A link read back from the form it is serialized in (an item's emitted
+    actions), each field it leaves out at its default."""
+
+    if unknown := values.keys() - {each.name for each in fields(ActionLink)}:
+        raise TypeError(f"An action link has no {', '.join(sorted(unknown))}.")
+    return _built(**{**values, "effect": Effect(values["effect"])})
 
 
-def command_url(name: str, target: str = "", *, kinds: Iterable[str] = (), **query: str | tuple[str, ...]) -> str:
-    """The one way to link to a command's form: its page, its target, encoded.
+def with_lead(link: ActionLink, *, leads: bool) -> ActionLink:
+    """``link``, the press to make first only where it ``leads``."""
 
-    So a target is encoded as the form reads it back, and an unmounted command
-    yields "" rather than a dead link.
-    """
-
-    try:
-        url = reverse(COMMAND_ROUTE, kwargs={"name": name})
-    except NoReverseMatch:
-        return ""
-    params = [("target", target)] if target else []
-    params += [("kind", kind) for kind in kinds]
-    params += [
-        (key, each)
-        for key, value in query.items()
-        for each in (value if isinstance(value, tuple) else (value,))
-        if each
-    ]
-    return with_query(url, params)
+    return _built(**{**{each.name: getattr(link, each.name) for each in fields(ActionLink)}, "recommended": leads})
 
 
 def command_action(

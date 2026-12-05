@@ -19,7 +19,8 @@ from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Fact, Finding, FindingRule, matter_key
 from .steps import Do, Plays, Press, Step
-lazy from ..action_links import command_action, command_url
+lazy from ..action_links import command_action
+lazy from ..command_routes import command_url
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"

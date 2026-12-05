@@ -12,8 +12,8 @@ from hq.domains.control_plane.models import DashboardConfiguration, DashboardMac
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
-from hq.platform.application.action_links import command_url
 from hq.platform.application.cadence_testing import controller_arrived
+from hq.platform.application.command_routes import command_url
 from hq.platform.application.markup_testing import followed, hrefs, select
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only

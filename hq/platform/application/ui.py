@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Mapping, Sized
+from collections.abc import Callable, Mapping, Sized
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -429,11 +429,11 @@ class Chart:
         )
 
     @property
-    def axis_x(self) -> tuple:
+    def axis_x(self) -> tuple[PlacedLabel, ...]:
         return tuple(PlacedLabel(item.x / self.width * 100, item.label) for item in self.categories)
 
     @property
-    def axis_y(self) -> tuple:
+    def axis_y(self) -> tuple[PlacedLabel, ...]:
         return tuple(PlacedLabel(item.y / self.height * 100, item.label) for item in self.ticks)
 
     @property
@@ -718,7 +718,7 @@ def _dated_rows(series: tuple[DatedSeries, ...], plot: DatePlot) -> tuple[ChartR
     )
 
 
-def _trend_path(points, place_x, place_y) -> str:
+def _trend_path(points: DatedPoints, place_x: Callable[[date], float], place_y: Callable[[float], float]) -> str:
     """A least-squares line across the plot, or nothing when it cannot be fit."""
     if len(points) < 3:
         return ""

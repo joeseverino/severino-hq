@@ -1,7 +1,7 @@
 """Which route runs which command: the one whose view declares it ``runs``
 the command, where every control for that command is addressed."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -11,8 +11,33 @@ from django.core.exceptions import ImproperlyConfigured
 from django.urls import NoReverseMatch, Resolver404, get_resolver, resolve
 from django.utils.functional import Promise
 
-lazy from .action_links import command_url
+from .url_query import with_query
 lazy from .routes import reverse, routed
+
+# The route of every command's own page, by its name.
+COMMAND_ROUTE = "command"
+
+
+def command_url(name: str, target: str = "", *, kinds: Iterable[str] = (), **query: str | tuple[str, ...]) -> str:
+    """The one way to link to a command's form: its page, its target, encoded.
+
+    So a target is encoded as the form reads it back, and an unmounted command
+    yields "" rather than a dead link.
+    """
+
+    try:
+        url = reverse(COMMAND_ROUTE, kwargs={"name": name})
+    except NoReverseMatch:
+        return ""
+    params = [("target", target)] if target else []
+    params += [("kind", kind) for kind in kinds]
+    params += [
+        (key, each)
+        for key, value in query.items()
+        for each in (value if isinstance(value, tuple) else (value,))
+        if each
+    ]
+    return with_query(url, params)
 
 
 @dataclass(frozen=True, slots=True)

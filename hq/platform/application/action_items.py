@@ -28,6 +28,7 @@ lazy from . import dashboard
 lazy from .decisions import decision
 lazy from .domains import attention_urls
 lazy from .findings.model import Finding
+lazy from .workflow_contracts import ActionLink
 
 # How long a set-aside mark outlives its item before it is deleted. A mark
 # never hides an item raised again after it (``with_aside_state``).
@@ -223,15 +224,13 @@ def _entry(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _offered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _offered(items: list[dict[str, Any]]) -> list[ActionLink]:
     """What a family's row offers: the recommended action every item shares,
     which acts on them all, or nothing beside the fold that opens them."""
 
     decided = [decision(item)["actions"] for item in items]
-    common = set.intersection(*({(action["method"], action["url"]) for action in actions} for actions in decided))
-    return [action for action in decided[0] if action["recommended"] and (action["method"], action["url"]) in common][
-        :1
-    ]
+    common = set.intersection(*({(action.method, action.url) for action in actions} for actions in decided))
+    return [action for action in decided[0] if action.recommended and (action.method, action.url) in common][:1]
 
 
 def family_id(item: dict[str, Any]) -> str:

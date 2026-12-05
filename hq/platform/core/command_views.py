@@ -14,10 +14,9 @@ from django.template.response import TemplateResponse
 from django.views import View
 
 from hq.platform.application.absence import DoesNotApply
-from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import capability_spec
 from hq.platform.application.command_forms import command_form_class, own_fields
-from hq.platform.application.command_routes import RouteNamed
+from hq.platform.application.command_routes import RouteNamed, command_url
 from hq.platform.application.command_targets import (
     capability_target_initial,
     capability_target_options,

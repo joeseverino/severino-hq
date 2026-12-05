@@ -56,7 +56,7 @@ from .sequences import PERSON, Example, Finds, Flow, Read, SequenceSpec, StepSpe
 from .titled import Titled
 from .ui import ended
 lazy from . import approvals, asks, automation_adoption, pages
-lazy from .action_links import capability_action_link, command_url
+lazy from .action_links import capability_action_link
 lazy from .approval_review import asked, change_cell, grouped, marked
 lazy from .automation_runs import (
     CHECK,
@@ -70,6 +70,7 @@ lazy from .automation_runs import (
 )
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
+lazy from .command_routes import command_url
 lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced

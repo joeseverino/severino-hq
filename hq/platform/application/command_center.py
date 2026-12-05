@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.url_query import with_query
 
-from .action_links import command_url
 from .capabilities import CapabilitySpec, capability_registry
+from .command_routes import command_url
 from .command_targets import starting_page
 from .connections.catalog import connection_catalog
 from .connections.reachable import ConnectionAbility, ConnectionSpec

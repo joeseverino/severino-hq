@@ -30,8 +30,8 @@ from .tables import Cell, DataTable, Row, TableColumn
 from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines, worker_sections
-lazy from .action_links import command_url
 lazy from .automation_runs import PREVIEW
+lazy from .command_routes import command_url
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
