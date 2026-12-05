@@ -355,12 +355,15 @@ NEGLECTED = (
         False,
     ),
     ("dmarc", f"_dmarc.{ZONE}", "TXT", "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.com", None, False),
+    # A name left pointing at a documentation address, where nothing answers: parked.
+    ("parked", f"old.{ZONE}", "A", "192.0.2.80", None, False),
 )
 NEIGHBOR = "example.net"
 
 
 def neglected():
-    """The domain as ``NEGLECTED`` leaves it, beside a neighbor held to a stronger posture."""
+    """The domain as ``NEGLECTED`` leaves it, beside a neighbor held to a
+    stronger posture; returns the records it declared, for a sweep to read."""
 
     # Each record of the zone, one of the same key as it was left instead,
     # declared as it was left, so HQ's record and the zone agree.
@@ -368,7 +371,9 @@ def neglected():
     ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key in dropped]).delete()
     for key, *fields in NEGLECTED:
         spec = record_spec("cloudflare.dns_record", _record(*fields))
-        ManagedResource.objects.filter(key=f"{ZONE_KEY}-{key}").update(spec=spec)
+        ManagedResource.objects.update_or_create(
+            key=f"{ZONE_KEY}-{key}", defaults={"kind": "cloudflare.dns_record", "spec": spec}
+        )
     kept = {key: fields for key, *fields in (*PUBLIC_RECORDS, *NEGLECTED) if key not in dropped}
     store("cloudflare.dns_record", *(_record(*fields) for fields in kept.values()))
     store(
@@ -385,6 +390,7 @@ def neglected():
         },
         {"zone": NEIGHBOR, "connection_ref": DNS, "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
     )
+    return ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key, *_ in NEGLECTED])
 
 
 def adguard():

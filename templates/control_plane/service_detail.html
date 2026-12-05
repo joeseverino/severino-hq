@@ -49,7 +49,7 @@ none open about it.
 {% aside %}{% muted %}{% if routes|length == 1 %}via {{ routes.0.via_phrase }}{% dot %}{% endif %}{% status record.exposure.label tone=record.exposure.tone data_exposure=record.exposure.level %}{% if record.exposure.path_gates %}{% dot %}login only at {% listed record.exposure.path_gates kind="words" code=True %}{% endif %}{% endmuted %}{% if topology_url %} {% button "View on map" topology_url look="ghost compact" %}{% endif %}
 {% endsection %}
 
-{% if missing_facets or record.origin.parked or record.origin and not record.origin.external and not record.origin.known %}
+{% if missing_facets %}
 {% section not_set_up.head id="parts" %}
 {% comment %}
 The headline is the value, not the word "Declared". Each line comes from the
@@ -59,7 +59,7 @@ readings add (one per reading kind, named unless the headline already is it)
 close every one.
 {% endcomment %}
 {% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}{{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" %}{% endif %}</small>{% endfor %}{% endpartialdef %}
-{% if missing_facets %}{% card element="div" %}{% facts layout="band" label="Missing parts" %}
+{% card element="div" %}{% facts layout="band" label="Missing parts" %}
   {% for facet in missing_facets %}
     {% if facet.readings %}
       {% comment %}Observed through a reading joined to the name. Not a declaration. Its lines follow.{% endcomment %}
@@ -138,22 +138,7 @@ close every one.
       {% endfact %}
     {% endif %}
   {% endfor %}
-{% endfacts %}{% endcard %}{% endif %}
-
-{% comment %}
-What serves the name is in Relationships. Two things are said here because no
-card can say them: the name points at a documentation address where nothing
-answers, or at an address no known machine holds.
-{% endcomment %}
-{% if record.origin.parked and not record.provider_answers %}
-  {% muted element="p" %}Parked. The name resolves to <code>{{ record.origin.address }},</code> where nothing answers.{% endmuted %}
-{% elif record.origin and not record.origin.external and not record.origin.known %}
-  {% muted element="p" %}
-    {% if record.origin.routed %}The proxy forwards to{% else %}The name resolves to{% endif %}
-    <code>{{ record.origin.address }},</code> which <strong>matches no known machine</strong>.
-    If it belongs to one, add it to that machine's addresses.
-  {% endmuted %}
-{% endif %}
+{% endfacts %}{% endcard %}
 {% endsection %}
 {% endif %}
 

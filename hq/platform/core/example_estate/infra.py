@@ -129,14 +129,14 @@ def declare():
             spec={"connection_ref": ref, "name": CERTIFICATE, "certificate_resource": CERTIFICATE, **place},
         )
     network.declare_zone()
-    _observe(ManagedResource.objects.all())
+    observe(ManagedResource.objects.all())
 
 
 def _route(hostname, port):
     return {"domain_names": [hostname], "forward_scheme": "http", "forward_host": LAN, "forward_port": port}
 
 
-def _observe(declared):
+def observe(declared):
     """One sweep read each of ``declared`` just now, and found it as declared.
 
     The certificate also carries what its last issue reported."""
@@ -345,7 +345,7 @@ def edge():
         kind="portainer.container",
         spec={"connection_ref": PORTAINER, "host": EDGE, "name": EDGE_CONTAINER},
     )
-    _observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
+    observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
     store(
         "caddy.route",
         *(

@@ -249,7 +249,7 @@ def _neglected_domain(owner) -> None:
     """The example estate with its domain left to drift, so each finding
     about a domain is drawn on its page and its Email page."""
 
-    example_estate.network.neglected()
+    example_estate.infra.observe(example_estate.network.neglected())
 
 
 def _posture_short(owner) -> None:
