@@ -66,8 +66,8 @@ lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
+lazy from .run_evidence import RUN_EVENTS, RunEvent, run_said
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
-lazy from .work_runs import RUN_EVENTS, RunEvent, run_said
 
 
 @pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))

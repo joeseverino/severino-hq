@@ -6,7 +6,7 @@ the recap), each part named and toned by what its lines say happened."""
 import re
 from dataclasses import dataclass
 
-from .work_runs import TaskOutcome
+from .run_evidence import TaskOutcome
 
 # A header line: what it begins, and its name in the brackets.
 _HEADER = re.compile(r"^(?P<kind>PLAY|TASK|RUNNING HANDLER) \[(?P<name>.*)\]|^(?P<recap>PLAY RECAP)\b")

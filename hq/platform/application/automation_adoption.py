@@ -63,8 +63,8 @@ lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .labels import dotted, lower_first
 lazy from .payload_words import field_words
 lazy from .playbook_reach import reachable
+lazy from .run_evidence import wording
 lazy from .ui import ended
-lazy from .work_runs import wording
 
 ADOPT = "automation.source.adopt"
 # Adopt's words for every change that waits while some of them HQ can't adopt.

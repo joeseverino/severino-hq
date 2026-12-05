@@ -46,6 +46,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
+from hq.platform.application.run_evidence import RunEvent, TaskOutcome
 from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import (
     MCP_INTERFACE,
@@ -55,7 +56,6 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.tokens import token_principal
-from hq.platform.application.work_runs import RunEvent, TaskOutcome
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading

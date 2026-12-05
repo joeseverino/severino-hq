@@ -1,4 +1,4 @@
-"""How a run ended (the bridge's ``RunOutcome``): the one record a run's result sentence is worded from (``work_runs.run_said``),
+"""How a run ended (the bridge's ``RunOutcome``): the one record a run's result sentence is worded from (``run_evidence.run_said``),
 what its playbook stated beside it (``RunStated``), and what it wrote of each machine's changes (``RunPreview``)."""
 
 from enum import StrEnum

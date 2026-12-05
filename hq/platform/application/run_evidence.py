@@ -1,0 +1,309 @@
+"""What a run shows for itself: its tasks' outcomes as its worker reports
+them, the readings its playbook stated, and how it ended in a sentence.
+Every list of work (``work_runs``) and each run's page read a run through
+these."""
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Any, TypedDict
+
+from django.utils.text import get_text_list
+from pydantic import Field, with_config
+
+from hq.domains.jobs.models import JobState
+lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
+
+from .display_words import Code
+from .quoted import Quoted
+from .run_outcome import LEFT_OUT, OUTCOME, Ending
+from .run_readings import Reading, StatedKind, worded
+from .tone import Tally, Tone, Toned
+from .ui import agreed, counted
+lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
+lazy from .host_recap import RECAP, RECAP_KIND
+lazy from .labels import dotted, lower_first
+
+
+class TaskOutcome(Toned):
+    """What a run's task did on one host (the bridge's ``RunEvent``), in the
+    tone a run's state takes for the same news: started while it is under way."""
+
+    STARTED = "started", JobState.RUNNING.tone
+    OK = "ok", Tone.GOOD
+    CHANGED = "changed", Tone.GOOD
+    SKIPPED = "skipped", Tone.NEUTRAL
+    FAILED = "failed", Tone.SERIOUS
+    UNREACHABLE = "unreachable", Tone.SERIOUS
+    # The machine answered and refused the login's key.
+    REFUSED = "refused", Tone.SERIOUS
+
+
+@with_config(extra="forbid")
+class RunEvent(TypedDict):
+    """One task on one machine: started while it is under way, else how it ended."""
+
+    host: Annotated[str, Field(max_length=253)]
+    task: Annotated[str, Field(max_length=200)]
+    outcome: Annotated[
+        TaskOutcome,
+        Field(
+            description="How the task ended on its machine, or started while it is under way: refused where the "
+            "machine answered and refused the login's key, unreachable where it could not be reached at all."
+        ),
+    ]
+    message: Annotated[str, Field(max_length=500)]
+    warnings: Annotated[
+        list[Annotated[str, Field(max_length=500)]],
+        Field(
+            max_length=10,
+            description="Each warning Ansible gave of the task, each in one line; empty when it gave none.",
+        ),
+    ]
+    data: Annotated[
+        str,
+        Field(
+            max_length=500,
+            description="The task's message as JSON when it said data rather than words, with message empty; "
+            "empty when it said words or nothing.",
+        ),
+    ]
+
+
+@with_config(extra="forbid")
+class RunProgress(TypedDict, total=False):
+    """What a claimant says of its work as it renews the lease: a run's tasks so far."""
+
+    events: Annotated[
+        list[RunEvent],
+        Field(
+            max_length=200,
+            description="A run's tasks so far, in the order they started, replacing what HQ held of them; left "
+            "out, what HQ holds stands. An operation other than a run sends none.",
+        ),
+    ]
+
+
+# Where a run's result holds its tasks so far, each a ``RunEvent``: written
+# by its worker's renewals alone (``controller.renew_operation``) and read by
+# ``run_events`` alone.
+RUN_EVENTS = "events"
+# What a run says whose worker stopped reporting before it ended, so what it
+# changed is unknown: while its lease has run out, and once HQ ends it
+# (``Ending.UNKNOWN``).
+STOPPED_REPORTING = "Stopped reporting"
+
+
+def _stated_kinds() -> dict[str, StatedKind]:
+    """The readings only a playbook states, by kind."""
+
+    return {PULLED: PULLED_KIND, RECEIPT: RECEIPT_KIND, RECAP: RECAP_KIND}
+
+
+def wording(kind: str) -> ObservationSpec | StatedKind | None:
+    """What HQ declares a reading of ``kind`` means: the swept reading's
+    spec, or a playbook's own (``_stated_kinds``)."""
+
+    return OBSERVATIONS.get(kind) or _stated_kinds().get(kind)
+
+
+@dataclass(frozen=True, slots=True)
+class RunEvidence:
+    """What a piece of work shows for itself (``partials/_run_evidence.html``):
+    its machines, its asker's correlation id, the worker holding it and until
+    when while it is claimed, how many tries it took, its tasks' outcomes
+    (each a ``RunEvent`` with its ``tone``), each reading its playbook
+    stated, what each name served of the certificate it checked, and the
+    result of an operation with no page of its own.
+
+    ``stated`` is each reading its playbook stated, a ``{host, kind,
+    records}`` per machine and kind."""
+
+    hosts: tuple[str, ...] = ()
+    # The profile whose logins it plays as, for work a profile's worker
+    # claims (a run, a scan, a try of the logins); empty for any other.
+    profile: str = ""
+    correlation: str = ""
+    worker: str = ""
+    lease_until: datetime | None = None
+    attempts: int = 0
+    events: tuple[dict[str, Any], ...] = ()
+    stated: tuple[dict[str, Any], ...] = ()
+    # The certificate's fingerprint, and each name's answer (``matches_expected``).
+    expected: str = ""
+    consumers: tuple[dict[str, Any], ...] = ()
+    raw: str = ""
+
+    def __post_init__(self) -> None:
+        # Every way a run's evidence is built reads its tasks through one parser.
+        object.__setattr__(self, "events", tuple(run_event(event) for event in self.events))
+
+    @property
+    def under_way(self) -> tuple[dict[str, Any], ...]:
+        """The tasks started and not yet ended while a worker holds the run."""
+
+        return (
+            tuple(event for event in self.events if event.get("outcome") == TaskOutcome.STARTED) if self.worker else ()
+        )
+
+    @property
+    def readings(self) -> tuple[Reading, ...]:
+        """Each reading in the words its kind declares (``wording``); one of a
+        kind HQ declares none for is named and counted, its records left to
+        ``raw_readings``."""
+
+        return tuple(
+            worded(str(each["kind"]), str(each["host"]), each["records"], wording(str(each["kind"])))
+            for each in self.stated
+        )
+
+    def _toned(self, *tones: Tone) -> tuple[tuple[str, Tone], ...]:
+        return tuple((said, Tone(tone)) for reading in self.readings for said, tone in reading.told if tone in tones)
+
+    @property
+    def amiss(self) -> tuple[tuple[str, Tone], ...]:
+        """Each clause its readings' kinds word in a tone to act on, with that tone."""
+
+        return self._toned(Tone.ATTENTION, Tone.SERIOUS)
+
+    @property
+    def warned(self) -> tuple[tuple[str, Tone], ...]:
+        """Each task's warnings, listed in a line, in the tone to act on."""
+
+        # The task and what Ansible warned of it are the playbook's own words.
+        return tuple(
+            (Quoted(dotted(str(event.get("task") or ""), get_text_list(event["warnings"], "and"))), Tone.ATTENTION)
+            for event in self.events
+            if event.get("warnings")
+        )
+
+    @property
+    def told(self) -> str:
+        """What its readings say it did, in a sentence: each clause to act
+        on, else each its kind says in a good tone; "" where none says either.
+        What each record is (a revision, a digest) is the run's detail. A
+        task's warnings stand beside the task, never in what the run did."""
+
+        said = [line for line, _tone in self.amiss or self._toned(Tone.GOOD)]
+        return "; ".join(said[:1] + [lower_first(line) for line in said[1:]])
+
+    @property
+    def tallied(self) -> str:
+        """How many of its tasks ended and what they did, in words ("8 tasks;
+        2 changed something", "3 tasks; none changed anything and 1 failed");
+        "" with none ended. Each task's outcome is the run's detail."""
+
+        tally = Tally(str(event.get("outcome") or "") for event in self.events)
+        ended = sum(tally[each] for each in TaskOutcome if each != TaskOutcome.STARTED)
+        if not ended:
+            return ""
+        changed = tally[TaskOutcome.CHANGED]
+        did = (
+            f"{agreed(ended, 'it', str(changed))} changed something"
+            if changed
+            else agreed(ended, "it changed nothing", "none changed anything")
+        )
+        amiss = (f"{count} {outcome}" for count, outcome in tally.drawn(TaskOutcome) if outcome.tone == Tone.SERIOUS)
+        return f"{counted(ended, 'task')}; {get_text_list([did, *amiss], 'and')}"
+
+    @property
+    def raw_readings(self) -> str:
+        return json.dumps(list(self.stated), indent=2, sort_keys=True) if self.stated else ""
+
+    @property
+    def affected(self) -> tuple[dict[str, Any], ...]:
+        return tuple(item for item in self.consumers if item.get("matches_expected") is False)
+
+    @property
+    def matched(self) -> int:
+        return sum(1 for item in self.consumers if item.get("matches_expected") is True)
+
+    def __bool__(self) -> bool:
+        return bool(
+            self.hosts
+            or self.correlation
+            or self.worker
+            or self.attempts > 1
+            or self.events
+            or self.stated
+            or self.affected
+            or self.matched
+            or self.raw
+        )
+
+
+def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> str:
+    """What an ended run did, in a sentence, from how it ended (``ended_as``),
+    then what its report left out: one that ran to the end says what its
+    readings say, else the result its playbook stated, else how its tasks
+    ended; one that failed names the task and machine; one cancelled says
+    why HQ called it off and how far its tasks got. "" for one HQ holds no
+    ending of."""
+
+    found = result.get(OUTCOME)
+    if not found:
+        return ""
+    if evidence is None:
+        evidence = RunEvidence(events=run_events(dict(result)), stated=stated(dict(result)))
+    message = Quoted(found["message"])
+    task, host = found["task"], found["host"]
+    match Ending(found["ending"]):
+        case Ending.SUCCEEDED:
+            said = evidence.told or message or (f"Ran {evidence.tallied}" if evidence.tallied else "")
+        case Ending.TASK_FAILED:
+            said = f"{task} failed on {host}"
+        case Ending.UNREACHABLE:
+            said = f"{host} could not be reached"
+        case Ending.KEY_REFUSED:
+            said = f"{host} refused the key for {found['message']}"
+        case Ending.ERRORED | Ending.REFUSED:
+            said = message
+        case Ending.TIMED_OUT:
+            said = "Ran past its timeout"
+        case Ending.CANCELLED:
+            # Why HQ called it off, where it did (``infrastructure.CALLED_OFF``).
+            tallied = evidence.tallied
+            said = dotted(found["message"], f"Cancelled after {tallied}" if tallied else "")
+        case Ending.PAUSED:
+            said = "Stopped while its asker is paused or blocked"
+        case Ending.LEASE_LOST:
+            said = dotted("Stopped when its lease could not be renewed", message)
+        case Ending.UNKNOWN:
+            said = STOPPED_REPORTING
+    return dotted(said, result.get(LEFT_OUT) or "")
+
+
+def run_events(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """A run's tasks so far from its result, in the order they started."""
+
+    return tuple(result.get(RUN_EVENTS) or ())
+
+
+def run_event(reported: Mapping[str, Any]) -> dict[str, Any]:
+    """One task as a page draws it: its outcome as HQ declares it
+    (``TaskOutcome``), or as the bridge named it where HQ does not, what it
+    said as the playbook's own words, and what it said as data as code."""
+
+    outcome = reported.get("outcome") or ""
+    outcome = next((each for each in TaskOutcome if each == outcome), outcome)
+    return {
+        **reported,
+        "message": Quoted(reported.get("message") or ""),
+        "data": Code(reported.get("data") or ""),
+        "warnings": list(reported.get("warnings") or ()),
+        "outcome": outcome,
+        "tone": outcome.tone if isinstance(outcome, TaskOutcome) else "",
+    }
+
+
+def stated(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """Each reading a run's playbook stated, as ``RunEvidence``'s ``stated``:
+    by machine then kind, each A to Z, with its records."""
+
+    readings = (result.get("stated") or {}).get("readings") or {}
+    return tuple(
+        {"host": host, "kind": kind, "records": list(records)}
+        for host, kinds in sorted(readings.items())
+        for kind, records in sorted(kinds.items())
+    )

@@ -35,8 +35,9 @@ lazy from .moments import when
 lazy from .payload_words import ChangeRow, field_words, value_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
+lazy from .run_evidence import wording
 lazy from .service_context import Cell, ServiceSection, machines_cell, recent_work
-lazy from .work_runs import recent_runs, wording
+lazy from .work_runs import recent_runs
 
 
 def _rule_fact(label: str, rules: tuple[str, ...]) -> tuple[CommandFact, ...]:
@@ -160,7 +161,7 @@ def run_said(manifest: OperationManifest, held: ApprovalRequest) -> str:
 
 
 def reading_words(kind: str) -> str:
-    """A kind of reading as every page names it: the label HQ declares for it (``work_runs.wording``), else its kind."""
+    """A kind of reading as every page names it: the label HQ declares for it (``run_evidence.wording``), else its kind."""
 
     declared = wording(kind)
     return declared.label if declared is not None else kind

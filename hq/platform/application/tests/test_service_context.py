@@ -469,7 +469,7 @@ class SectionPartTests(SimpleTestCase):
         )
 
     def test_what_a_row_holds_below_it_is_in_its_open_line(self):
-        from ..work_runs import RunEvidence
+        from ..run_evidence import RunEvidence
 
         evidence = RunEvidence(
             correlation="example-investigation-7",

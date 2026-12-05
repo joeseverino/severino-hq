@@ -52,7 +52,7 @@ lazy from .work_runs import WorkRun
 if TYPE_CHECKING:
     from .history import HistoryLine
     from .pages import PageAction
-    from .work_runs import RunEvidence
+    from .run_evidence import RunEvidence
 
 
 # The columns from which a section's table takes the whole row of a flow

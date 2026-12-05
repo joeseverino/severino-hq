@@ -332,9 +332,9 @@ class OperationStandingTests(TestCase):
 
         from hq.domains.jobs.models import JobState
         from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING
+        from hq.platform.application.run_evidence import STOPPED_REPORTING
         from hq.platform.application.work_runs import (
             NOT_STARTED,
-            STOPPED_REPORTING,
             run_rows,
             seen_as_runs,
             standing_of,

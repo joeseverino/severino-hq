@@ -65,7 +65,7 @@ def worded(
     kind: str, host: str, records: Sequence[Mapping[str, Any]], declared: Declared | StatedKind | None
 ) -> Reading:
     """One reading a run stated, in the words ``declared`` for its kind
-    (``work_runs.wording``)."""
+    (``run_evidence.wording``)."""
 
     if declared is None:
         return Reading(kind, "", host, (), len(records))

@@ -5,8 +5,8 @@ lazy from datetime import UTC, datetime
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
+lazy from hq.platform.application.run_evidence import RunEvidence
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
-lazy from hq.platform.application.work_runs import RunEvidence
 
 
 def _event(

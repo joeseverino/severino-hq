@@ -1174,7 +1174,7 @@ its manifest's `retry` is `safe`. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
-(`work_runs.STOPPED_REPORTING`), before HQ ends it and after. A run's report
+(`run_evidence.STOPPED_REPORTING`), before HQ ends it and after. A run's report
 writes nothing to its playbook's record: a `status` is refused, and it
 carries no tasks, which its renewals already said. Each changed or failed
 task is an audit row under the run's own id that leads back to the ask, and
@@ -1570,7 +1570,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `recovery` | How to recover from a partial run | A cancel or a failure cannot undo what was applied. |
 | `retry` | `never`, `observe_first` or `safe` | After an uncertain failure, whether the run may repeat, or must be observed first. |
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
-| `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`work_runs.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. |
+| `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. |
 | `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the manifest names.
@@ -2195,7 +2195,7 @@ each record in the words its kind declares, a swept reading's
 (the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
 and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
 names and counts a kind HQ declares nothing of, and folds the readings as stated under
-Raw data (`work_runs.wording`). A
+Raw data (`run_evidence.wording`). A
 journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported
 as unknown and never run again. `mise run smoke:runner` runs a real playbook

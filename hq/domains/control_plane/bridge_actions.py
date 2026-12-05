@@ -56,11 +56,11 @@ from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER,
 from hq.platform.application.outbound_work import JobOutcome, run_for_host
 from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
+from hq.platform.application.run_evidence import RunProgress
 from hq.platform.application.sealing import Sealed, sealer
 from hq.platform.application.security import Principal, internal_principal
 from hq.platform.application.sweep import Inventory, record_sweep
 from hq.platform.application.sweep_verdict import SweepVerdict, begin
-from hq.platform.application.work_runs import RunProgress
 
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
