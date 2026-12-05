@@ -26,6 +26,16 @@ class PayloadTypeTests(SimpleTestCase):
                 validate_command(spec, {**sent, "number": number})
 
 
+class KeptDeclarationTests(SimpleTestCase):
+    def test_a_targeted_kept_write_without_the_resource_listing_its_targets_does_not_declare(self):
+        from dataclasses import replace
+
+        from ..capabilities import command_spec
+
+        with self.assertRaisesMessage(TypeError, "declare subject_resource"):
+            replace(command_spec("project.update"), subject_resource=None)
+
+
 class CapabilityTests(TestCase):
     def test_a_validator_that_refuses_in_words_of_its_own_does_not_load(self):
         from typing import Annotated

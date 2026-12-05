@@ -900,7 +900,9 @@ handler keeps the key itself.
 A command that changes the record it targets, with the command a create also
 takes, keeps every field it is not sent. Its handler takes `sent` and is
 declared `@keeps(Kept(read))`, where `read` answers the stored record by its
-target as a caller sends it (`as_sent(record, Command, {})`); HQ lays what was
+target as a caller sends it (`as_sent(record, Command, {})`), and its spec
+names the `subject_resource` that lists those targets, without which the
+spec does not construct; HQ lays what was
 sent over that before it builds the command. The handler sets only
 `written(command, sent)` on the record, locked, so a field changed since the
 caller's read and not sent stands. Its input schema says a field left out

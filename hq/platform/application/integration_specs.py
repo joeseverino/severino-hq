@@ -369,6 +369,13 @@ class CapabilitySpec(Requires):
                 f"Capability {self.name!r} command {command.__name__} declares {IDEMPOTENCY_FIELD}; "
                 "the capability runner keeps the retry key, so leave it out."
             )
+        # A kept write lays what it is sent over its target as stored, and the
+        # resource is where HQ finds and lists the targets it writes to.
+        if self.target_kind and not self.subject_resource and isinstance(getattr(self.handler, _KEPT, None), Kept):
+            raise TypeError(
+                f"Capability {self.name!r} keeps what it is not sent of its target, so it names the resource "
+                "that lists its targets: declare subject_resource."
+            )
         takes = declared(self.handler, RUNNER_KEYWORDS)
         object.__setattr__(self, "takes", takes - {"principal"} if CONSENT_KEYWORD in takes else takes)
 
