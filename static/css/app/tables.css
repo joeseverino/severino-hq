@@ -19,9 +19,9 @@
 /* The region is the container a table's columns are counted against: a table beside a chart is as narrow as one on a phone. min-width: 0, or a grid or flex ancestor sizes to the table. */
 .table-scroll { container: table-region / inline-size; --controls: none; margin-bottom: var(--space-8); min-width: 0; max-width: 100%; }
 .table-scroll .data-table { margin-bottom: 0; }
-/* What holds for every row (`DataTable.note`), once beneath them, its words set in from the box's edge as a cell's are. */
-.table-scroll > :is(.table-note, .table-shared) { margin: 0; padding: var(--space-4) var(--space-6); color: var(--muted); font-size: var(--text-xs); }
-@container table-region (width < 36rem) { .table-scroll > :is(.table-note, .table-shared) { padding-inline: var(--space-4); } }
+/* What holds for every row (`DataTable.note`), once beneath them, its words set in from the box's edge as the first column's are. */
+.table-scroll > :is(.table-note, .table-shared) { margin: 0; padding: var(--space-4) var(--space-6) var(--space-4) var(--row-gutter); color: var(--muted); font-size: var(--text-xs); }
+@container table-region (width < 36rem) { .table-scroll > :is(.table-note, .table-shared) { padding-inline-end: var(--space-4); } }
 /* A trailing margin inside a padded box is a band of empty card. */
 .table-scroll:last-child { margin-bottom: 0; }
 /* A chart's table is read whole in the chart's order, so it scrolls in its region rather than let a column go; its block axis is stated or it computes to `auto`. */
@@ -377,7 +377,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr:has(> [data-field]) {
     & > * { border-bottom-width: 0; }
     & > :not([data-field]) { grid-row: 1; }
-    & > [data-field] { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-start: 0; padding-inline-start: var(--row-inset, var(--cell-pad)); }
+    & > [data-field] { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-start: 0; padding-inline-start: var(--row-gutter); }
     & > td[data-field] > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
     & > [data-field]::before { content: attr(data-label) / ""; color: var(--muted); }
     & > [data-field]:not(:has(~ [data-field])) { border-bottom-width: 1px; }
@@ -402,7 +402,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
       --control-rise: 0px; grid-template-rows: repeat(4, auto);
       & > * { grid-row: 1 / -2; border-bottom-width: 0; }
       & > .select-column { grid-row: 1 / -1; border-bottom-width: 1px; }
-      & > [data-kind="control"]:not(.select-column, [data-field]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-inset, var(--cell-pad)); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; gap: var(--space-3) var(--space-4); & > :nth-child(n + 2), & > :nth-child(n + 2) > .btn { margin-inline-start: 0; } }
+      & > [data-kind="control"]:not(.select-column, [data-field]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; gap: var(--space-3) var(--space-4); & > :nth-child(n + 2), & > :nth-child(n + 2) > .btn { margin-inline-start: 0; } }
       /* Where a row's fields stand apart (above), they stand between its words and its controls. */
       @container table-region (width < 36rem) {
         &:has(> [data-field]) {
@@ -425,9 +425,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 .data-table [data-kind] :is(.row-more, .line-rest) { display: none; }
 /* The gutter the toggle stands in is kept in every row and the heading of a table where any row can open, so names share one edge. */
 .data-table > tbody > tr > .row-gutter { position: relative; --row-first-line: calc(var(--row-content-start, var(--row-pad)) + 0.5lh); }
-/* A table says a row of it can open (`data-rows-can-open`, table_layout), since a row's open line is drawn only as it opens unless it holds a block the server moved there. */
-.data-table:is([data-rows-can-open], :has(> tbody > tr.row-detail, .row-fold, .cell-clamp)) { --row-inset: var(--row-gutter); }
-.data-table > * > tr > .row-gutter { padding-inline-start: var(--row-inset, var(--cell-pad)); }
+/* Every table's first column, past the tick-boxes, starts past the gutter whether or not a row of it can open, so tables in one region share one left edge. */
+.data-table > * > tr > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { padding-inline-start: var(--row-gutter); }
 /* The toggle is centered on its cell's first line, whose middle (`--row-first-line`) is reckoned where the cell sets its words: registered, it computes there, so every length in it (a control's rise, a line) is the cell's, never the toggle's own smaller line. */
 @property --row-first-line { syntax: "<length>"; inherits: true; initial-value: 0px; }
 .data-table .row-gutter > [data-row-toggle] { position: absolute; inset-inline-start: var(--row-edge); inset-block-start: var(--row-first-line); translate: 0 -50%; }
@@ -439,7 +438,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* An open row's line is drawn only where it holds something at this width: a block moved there whole, an entry shown at every width, or a column that has left (above), so a row opened narrow and widened draws no empty line. */
 .data-table > tbody > tr.is-expanded + tr.row-detail:has(> td > :not(.row-columns), > td > .row-columns > :not([data-drop]:not([data-holds]))) { display: grid; }
 /* It starts where its row's words do, past the tick-boxes' column and the toggle, so nothing it holds sits left of them. As every span does, it asks its columns for no width past its own pad, which the cells it spans already hold, so opening a row moves no column. */
-.data-table .row-detail > td { --cell: open; padding-block: 0 var(--row-pad); padding-inline-start: calc(var(--row-lead) + var(--row-inset, var(--cell-pad))); }
+.data-table .row-detail > td { --cell: open; padding-block: 0 var(--row-pad); padding-inline-start: calc(var(--row-lead) + var(--row-gutter)); }
 .row-detail > td > * { margin-block: 0 var(--row-pad); }
 .row-detail > td > :last-child { margin-block-end: 0; }
 .row-detail .row-below + :is(.row-below, .row-columns) { margin-top: var(--space-5); }

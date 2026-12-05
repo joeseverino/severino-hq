@@ -1477,9 +1477,9 @@ it whole; a table with no headings keeps it in its first column. It shows only w
 narrow box, or a fold. A wide box clamps nothing, so a row owes no toggle there for a long
 value.
 
-The toggle stands in a gutter that every row of the table keeps while any row opens, so names
-share one edge whether or not a given row opens. The gutter follows from the server's markup and
-the box's width alone.
+The toggle stands in a gutter every table keeps before its first column, whether or not a row of
+it opens, so the names of every table in a region share one edge. The gutter follows from the
+server's markup and the box's width alone.
 
 ### partials/_share_list.html
 

@@ -292,10 +292,6 @@
 .section-fit {
   inline-size: fit-content; max-inline-size: 100%;
   --section-side: var(--row-gutter);
-  & > .section-body .data-table {
-    --row-inset: var(--section-side);
-    & > * > tr > :first-child { padding-inline-start: var(--row-inset); }
-  }
 }
 /* An edged section (`edge=`) wears its tone down its frame's starting edge,
    drawn by whichever box frames it: the section framed whole,
