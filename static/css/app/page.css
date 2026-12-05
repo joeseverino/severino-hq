@@ -99,8 +99,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    for all of them, drawn here, so no list writes its own commas or gaps. A
    run inside a line of text (a summary, a statement) is a span of spans, the
    same run in phrasing content where a list is not allowed. */
-/* A run of links wraps onto lines a target tall (`--target-min`), so a link is never pressed for the one above it; in a table the row keeps its height, and a cell spaces its own links (figures.css). */
-.dot-list:has(a):not(td *, th *) { line-height: var(--target-min); }
+/* A run of links (a button drawn as one among them) wraps onto lines a target tall (`--target-min`), so a link is never pressed for the one above it; in a table the row keeps its height, and a cell spaces its own links (figures.css). */
+.dot-list:has(a, .btn.link):not(td *, th *) { line-height: var(--target-min); }
 /* The dot stands in the gap before its part, so where the run wraps, the dot
    that would open a line lies outside the run and is clipped: a line never
    starts with a separator. */
@@ -260,8 +260,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    form's. */
 .btn.compact { min-height: var(--control-compact); padding: var(--space-2) var(--space-4); font-size: var(--text-xs); }
 /* A control among words, drawn as a link: the words alone, in their type. */
-.btn.link { min-height: 0; padding: 0; background: none; color: var(--accent); font: inherit; }
-.btn.link:hover { text-decoration: underline; }
+.btn.link { min-height: 0; padding: 0; background: none; color: var(--accent-2); font: inherit; }
+.btn.link:hover { color: var(--accent); text-decoration: underline; }
 /* A quiet control among words: a section head's trailing "All →", an inline
    "Edit". Its words flow with theirs, muted until a pointer is over it. */
 .btn.quiet { display: inline; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; white-space: normal; }
