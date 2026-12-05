@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 from hq.domains.control_plane.observations.contract import ObservationRecord, stored_record
 
 from .findings.model import Finding, FindingEstate, LookInto
-from .findings.steps import Advice, read_again
+from .findings.steps import Advice, Remedy, read_again
 from .freshness import LAST_READ, freshness
 from .moments import when
 from .references import Kind
@@ -199,6 +199,8 @@ class OnEachMachine[R: ReadingRow]:
     evidence: Callable[[R], Iterable[tuple[str, str]]]
     fixes: Callable[[TopologyNode, R], Iterable[Advice]] = field(default=lambda _node, _row: ())
     look_into: Callable[[R], LookInto] | None = None
+    # How its finding is settled where its rows say otherwise than its rule's remedy; None for the rule's.
+    remedy: Callable[[tuple[R, ...]], Remedy | None] = field(default=lambda _rows: None)
 
     def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
         found = []
@@ -220,6 +222,7 @@ class OnEachMachine[R: ReadingRow]:
                     observed_at=reading.taken,
                     reads=self.row.KIND,
                     look_into=self.look_into(picked[0]) if self.look_into and len(picked) == 1 else LookInto(),
+                    remedy=self.remedy(picked),
                 )
             )
         return tuple(found)

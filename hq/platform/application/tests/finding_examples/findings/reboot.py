@@ -58,22 +58,12 @@ EXAMPLES = (
             # A scheduled restart says when, and shows it rather than scheduling another.
             Example(
                 readings={KIND: (reading(scheduled_action="reboot", scheduled_at=ago(hours=-5)),)},
-                raises=(
-                    Raised(
-                        on("example-controller", f"Waits on a restart, scheduled for {AT_ELEVEN}"),
-                        presses=("Schedule the restart",),
-                    ),
-                ),
+                raises=(on("example-controller", f"Waits on a restart, scheduled for {AT_ELEVEN}"),),
             ),
             # A restart scheduled with nothing waiting is said too.
             Example(
                 readings={KIND: (reading(pending=False, scheduled_action="reboot", scheduled_at=ago(hours=-5)),)},
-                raises=(
-                    Raised(
-                        on("example-controller", f"Scheduled to restart at {AT_ELEVEN}"),
-                        presses=("Schedule the restart",),
-                    ),
-                ),
+                raises=(on("example-controller", f"Scheduled to restart at {AT_ELEVEN}"),),
             ),
             # An edge that waits is its own machine's, with its steps run there.
             Example(

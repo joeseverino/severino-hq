@@ -17,7 +17,7 @@ from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule
-from .steps import ByHand, Do, Plays, Why
+from .steps import ByHand, Do, Plays, Why, Yours
 
 # What logind's scheduled action does, as a sentence says it.
 _ACTIONS = {"reboot": "restart", "poweroff": "power off", "halt": "halt"}
@@ -106,6 +106,13 @@ def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
     )
 
 
+# A scheduled restart happens on its own, so nothing offers to schedule another.
+_SCHEDULED = Yours(
+    Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel the restart"),
+    "It restarts on its own at the time scheduled.",
+)
+
+
 # A machine that waits on a restart, or has one scheduled, when it was read.
 _waiting = OnEachMachine(
     rule="reboot-pending",
@@ -116,6 +123,7 @@ _waiting = OnEachMachine(
     gist=_waiting,
     evidence=_evidence,
     fixes=_steps,
+    remedy=lambda rows: _SCHEDULED if rows[0].scheduled else None,
 )
 # The same, of each edge.
 _edge_waiting = replace(_waiting, row=EdgeRebootState)
