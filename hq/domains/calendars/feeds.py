@@ -29,7 +29,8 @@ from hq.domains.control_plane.provider_adapters.calendar import (
     ADDRESS_SLOT,
     NAME_LENGTH,
     SUBSCRIPTION_KIND,
-    subscriptions,
+    CalendarFeed,
+    CalendarFeedsPlan,
 )
 from hq.domains.control_plane.provider_spec import key_from
 from hq.domains.control_plane.reading_parts import refused_parts
@@ -39,19 +40,21 @@ from hq.platform.application.asks import AskedAnswer, asked_read
 from hq.platform.application.calendar import CalendarEvent, CalendarSource, SubscribedEvent
 from hq.platform.application.command_fields import Describe, RequiredText
 from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
+from hq.platform.application.derivations import reached
 from hq.platform.application.entity_links import https_url, web_url
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.record_errors import InputError, PolicyError
 from hq.platform.application.records.saves import Held, held
 from hq.platform.application.routes import reverse
-from hq.platform.application.sealed_secrets import set_secret
+from hq.platform.application.sealed_secrets import sealed_slots, set_secret
 from hq.platform.application.security import Principal
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core import secrets
 from hq.platform.core.audit import say_on_save
 lazy from hq.platform.application.cadence import ask
 lazy from hq.platform.application.facts import loaded, stored_snapshot
-lazy from hq.platform.application.freshness import freshness
+lazy from hq.platform.application.freshness import RETRY_AFTER, freshness
+lazy from hq.platform.application.read_requests import asked_at
 
 ADD = "calendar.subscription.create"
 RENAME = "calendar.subscription.update"
@@ -207,6 +210,37 @@ def refresh_subscription(command: RefreshCommand, *, principal: Principal, curre
 
 def _held(key: str, expected_updated_at: str | None) -> ManagedResource:
     return held(ManagedResource, _SUBSCRIPTION, {"key": key, "kind": SUBSCRIPTION_KIND}, expected_updated_at)
+
+
+# ----- The controller's plan --------------------------------------------------
+
+
+def subscriptions() -> tuple[ManagedResource, ...]:
+    return tuple(ManagedResource.objects.filter(kind=SUBSCRIPTION_KIND).order_by("key"))
+
+
+def plan() -> CalendarFeedsPlan:
+    """Each subscription with its sealed address, and whether the feeds are due.
+
+    Due when somebody asked, when a subscription is newer than the last read,
+    or when the reading is older than its clock allows and the last attempt
+    is a retry window old. Otherwise the controller carries the kind.
+    """
+
+    feeds: list[CalendarFeed] = []
+    newest: datetime | None = None
+    for resource in subscriptions():
+        sealed = sealed_slots(resource.key).get(ADDRESS_SLOT)
+        if sealed:
+            feeds.append({"key": resource.key, "address": sealed})
+            newest = max(newest or resource.created_at, resource.created_at)
+    if not feeds:
+        return {"feeds": [], "due": False}
+    snapshot = stored_snapshot(FEED_KIND)
+    if snapshot is None or asked_at(FEED_KIND) is not None or (newest and newest > snapshot.read_at):
+        return {"feeds": feeds, "due": True}
+    behind = freshness(FEED_KIND, snapshot.observed_at).due
+    return {"feeds": feeds, "due": behind and reached(snapshot.read_at + RETRY_AFTER)}
 
 
 # ----- Storing what was read --------------------------------------------------

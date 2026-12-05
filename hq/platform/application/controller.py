@@ -36,7 +36,6 @@ from hq.platform.core.attribution import own_operation
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
 lazy from hq.domains.control_plane.bridge_contract import declared_names
-lazy from hq.domains.control_plane.provider_adapters.calendar import plan as calendar_feeds
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
@@ -60,6 +59,7 @@ from .run_outcome import (
     RunStated,
     ended_as,
 )
+lazy from . import host_sections
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
@@ -964,5 +964,9 @@ def controller_registry() -> dict[str, Any]:
         "github_profiles": github_profiles(),
         "github_repositories": github_repositories(),
         "dependency_updates": dependency_updates(),
-        "calendar_feeds": calendar_feeds(),
+        **{
+            key: host_sections.load(answer)()
+            for descriptor in host_sections.HOST_DOMAINS
+            for key, answer in descriptor.registry
+        },
     }

@@ -10,6 +10,7 @@ from typing import Annotated, Literal, TypedDict
 from django.db import transaction
 
 from hq.domains.calendars.models import Entry
+from hq.platform.core.audit import name_of
 
 from .answer_fields import CallMessage
 from .command_fields import Confirm, Describe, confirm
@@ -55,7 +56,7 @@ def delete_record(
     confirm(command.confirm, target)
     with transaction.atomic():
         obj = held(model, _RECORD, lookup, expected_updated_at)
-        label = str(obj)
+        label = name_of(obj)
         cleanup = after_commit(obj) if after_commit else None
         obj.delete()
         if cleanup:

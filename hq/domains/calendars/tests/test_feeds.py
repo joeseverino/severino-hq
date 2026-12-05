@@ -12,7 +12,6 @@ from hq.domains.calendars.models import FeedEvent
 from hq.domains.calendars.services import list_agenda
 from hq.domains.control_plane.models import ManagedResource, ReadRequest, SealedSecret
 from hq.domains.control_plane.observations.calendar import FEED_KIND
-from hq.domains.control_plane.provider_adapters.calendar import plan
 from hq.domains.projects.models import Project
 from hq.platform.application import references
 from hq.platform.application.capabilities import execute_capability
@@ -65,7 +64,7 @@ class SubscribeTests(TestCase):
         )
         self.assertNotIn("example-feed-token", written)
         # The controller is handed it sealed, and asked to read now.
-        self.assertEqual(plan(), {"feeds": [{"key": key, "address": sealed.sealed}], "due": True})
+        self.assertEqual(feeds.plan(), {"feeds": [{"key": key, "address": sealed.sealed}], "due": True})
         self.assertTrue(ReadRequest.objects.filter(kind=FEED_KIND).exists())
 
     def test_an_address_that_is_not_an_https_feed_is_refused(self):
@@ -89,7 +88,8 @@ class SubscribeTests(TestCase):
 
         result = execute_capability(feeds.REMOVE, keyed({"confirm": key}), principal=cli_principal(), target=key)
 
-        self.assertTrue(result["ok"], result)
+        # The person is told which calendar went by its name, never its key.
+        self.assertEqual(result["deleted"]["label"], "Example school", result)
         self.assertFalse(SealedSecret.objects.exists())
         self.assertFalse(FeedEvent.objects.exists())
 

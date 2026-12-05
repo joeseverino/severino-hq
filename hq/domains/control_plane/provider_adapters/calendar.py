@@ -7,20 +7,13 @@ own commands write the record, so no generic writer does
 (docs/Plugins.md, Subscribed calendars).
 """
 
-from datetime import datetime
 from typing import Annotated, Any, TypedDict
 
 from pydantic import Field
 
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.json_schemas import MESSAGE
-lazy from hq.domains.control_plane.models import ManagedResource
-lazy from hq.platform.application.derivations import reached
-lazy from hq.platform.application.facts import stored_snapshot
-lazy from hq.platform.application.freshness import RETRY_AFTER, freshness
-lazy from hq.platform.application.read_requests import asked_at
 lazy from hq.platform.application.routes import reverse
-lazy from hq.platform.application.sealed_secrets import sealed_slots
 
 from ..observations import calendar as readings
 from ..provider_spec import ProviderModel, ProviderSpec, SharedValue, locked
@@ -74,10 +67,6 @@ SHARED = (
 )
 
 
-def subscriptions() -> tuple[ManagedResource, ...]:
-    return tuple(ManagedResource.objects.filter(kind=SUBSCRIPTION_KIND).order_by("key"))
-
-
 # ----- The controller's plan --------------------------------------------------
 
 
@@ -97,27 +86,3 @@ class CalendarFeedsPlan(TypedDict):
 
     feeds: list[CalendarFeed]
     due: bool
-
-
-def plan() -> CalendarFeedsPlan:
-    """Each subscription with its sealed address, and whether the feeds are due.
-
-    Due when somebody asked, when a subscription is newer than the last read,
-    or when the reading is older than its clock allows and the last attempt
-    is a retry window old. Otherwise the controller carries the kind.
-    """
-
-    feeds: list[CalendarFeed] = []
-    newest: datetime | None = None
-    for resource in subscriptions():
-        sealed = sealed_slots(resource.key).get(ADDRESS_SLOT)
-        if sealed:
-            feeds.append({"key": resource.key, "address": sealed})
-            newest = max(newest or resource.created_at, resource.created_at)
-    if not feeds:
-        return {"feeds": [], "due": False}
-    snapshot = stored_snapshot(readings.FEED_KIND)
-    if snapshot is None or asked_at(readings.FEED_KIND) is not None or (newest and newest > snapshot.read_at):
-        return {"feeds": feeds, "due": True}
-    behind = freshness(readings.FEED_KIND, snapshot.observed_at).due
-    return {"feeds": feeds, "due": behind and reached(snapshot.read_at + RETRY_AFTER)}

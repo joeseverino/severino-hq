@@ -459,6 +459,22 @@ def subject_of(obj: Model | None) -> str | None:
     return (about.identity if about.kind == Kind.RESOURCE else str(about)) if about.identity else None
 
 
+def name_of(obj: Model) -> str:
+    """What a person calls ``obj``: its model's registered ``named`` (a record
+    stored by its key named by what it stands for), else its own ``str``."""
+
+    named = _NAMES.get(type(obj))
+    try:
+        if named is not None and (name := named(obj)):
+            return name
+    except Exception:  # attribution never blocks the event
+        logger.exception("Could not name an audited %s", type(obj))
+    try:
+        return str(obj)
+    except Exception:  # noqa: BLE001 - an object's own __str__ may raise
+        return ""
+
+
 def subject_reference(stored: str) -> Reference:
     """The thing a row's stored ``subject`` names, as ``subject_of`` stored it."""
 
@@ -543,20 +559,8 @@ def record_event(
     object_type = type_label or (obj.__class__.__name__ if obj is not None else "")
     object_id = str(obj.pk) if obj is not None else ""
     # What a person called it then, kept with the row as its one record, so no
-    # reader names it again from records that have moved since: a record
-    # stored by its key by the name it stands for (``named``, ``name``).
-    if not name and (named := _NAMES.get(type(obj))) is not None:
-        try:
-            name = named(obj)
-        except Exception:  # attribution never blocks the event
-            logger.exception("Could not name an audited %s", type(obj))
-    object_repr = name
-    if obj is not None and not object_repr:
-        try:
-            object_repr = str(obj)
-        except Exception:  # noqa: BLE001 - an object's own __str__ may raise
-            object_repr = ""
-    object_repr = object_repr[:200]
+    # reader names it again from records that have moved since.
+    object_repr = (name or (name_of(obj) if obj is not None else ""))[:200]
 
     stamp = _stamp_context.get()
     stamps = (stamp(obj, action, object_type) if stamp is not None else None) or {}

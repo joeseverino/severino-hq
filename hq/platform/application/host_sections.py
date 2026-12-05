@@ -61,6 +61,9 @@ class DomainDescriptor:
     # What it derives from a sweep just stored, as a ``module:attribute``
     # taking the reading kinds the sweep held and the principal it ran as.
     swept: str = ""
+    # What it hands a controller in the registry's answer, each a key of
+    # ``ControllerRegistry`` and the ``module:attribute`` that answers it.
+    registry: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         # The band below the floor is the extensions', which this repository
@@ -166,6 +169,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         apps=("hq.domains.calendars",),
         mounts=(Mount("calendar/", "hq.domains.calendars.urls"),),
         swept="hq.domains.calendars.feeds:swept",
+        registry=(("calendar_feeds", "hq.domains.calendars.feeds:plan"),),
     ),
     DomainDescriptor(
         id="hq.projects",
