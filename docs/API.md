@@ -894,8 +894,9 @@ from each kind's query model (`list_filters` in
 `hq/platform/application/resources.py`), so an extension's kind is described as
 it declares itself. With no `name`, `describe_resources` lists every kind with
 the `filters` its list narrows by, leaving out `limit` and `page`, which page
-it. With one, as `/api/v2/resources/?name=` does, it answers that kind with its
-list's `query_schema`, the filters alone, and `all_fields`, every top-level
+it, and whether the caller is `permitted` without the permissions it names. With
+one, as `/api/v2/resources/?name=` does, it answers that kind with its
+`required_capabilities`, its list's `query_schema`, the filters alone, and `all_fields`, every top-level
 field its items and its one record hold, the names a field mask takes, read
 from the paths the mask is checked against. Beside it is `paging`, the schema of
 the `limit` and `page` the list takes. Those are `list_resource`'s own

@@ -278,13 +278,13 @@ class ResourceDescription(TypedDict):
     name: Annotated[str, Describe("The resource's name, which `list_resource` and `get_resource` take.")]
     label: Annotated[str, Describe("The name a page gives the resource.")]
     summary: Annotated[str, Describe("What the resource holds, in a sentence.")]
-    required_capabilities: RequiredPermissions
+    required_capabilities: NotRequired[RequiredPermissions]
     operations: ResourceOperations
     permitted: NotRequired[Permitted]
 
 
 # The shape describe_resources answers in; it moves when that shape does.
-RESOURCES_SCHEMA_VERSION = 5
+RESOURCES_SCHEMA_VERSION = 6
 
 
 class ResourceCatalog(TypedDict):
@@ -296,8 +296,8 @@ class ResourceCatalog(TypedDict):
 
 def describe_resources(*, principal: Principal | None = None, name: str | None = None) -> ResourceCatalog:
     """Every resource HQ serves and its operations, each list by the fields it
-    narrows by; or, given ``name``, that one resource with its list's whole
-    query schema. Given ``principal``, each entry says whether it is
+    narrows by; or, given ``name``, that one resource with the permissions it
+    requires and its list's whole query schema. Given ``principal``, each entry says whether it is
     ``permitted``, by the rule its read refuses by."""
 
     if name is not None:
@@ -342,13 +342,14 @@ def _described(spec: ResourceSpec, principal: Principal | None, *, whole: bool) 
         "name": spec.name,
         "label": spec.label,
         "summary": spec.summary,
-        "required_capabilities": list(required_capability_names(spec)),
         "operations": {
             "list": _listing(spec, whole=whole),
             "get": _getting(spec, whole=whole),
             "search": ({"scope": spec.search.scope} if spec.search else None),
         },
     }
+    if whole:
+        entry["required_capabilities"] = list(required_capability_names(spec))
     if principal is not None:
         entry["permitted"] = readable(spec, principal)
     return entry

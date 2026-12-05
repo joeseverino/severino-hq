@@ -1,10 +1,11 @@
 """MCP's catalogs say, for the caller, whether each entry is permitted, as the API's do; the capability
-index states only a refusal."""
+index states only a refusal, and it and the resource index name no permission."""
 
 from asgiref.sync import async_to_sync
 from django.test import TestCase
 
 from hq.platform.application.capabilities import describe_capabilities
+from hq.platform.application.resources import describe_resources
 from hq.platform.application.security import Capability, Principal
 from hq.platform.core.testing import MCP_READER
 
@@ -31,10 +32,12 @@ class CatalogsSayPermittedTests(TestCase):
         ):
             with self.subTest(tool):
                 entries = call(tool)[key]
-                # The capability index names no permission; the catalog it indexes does.
-                described = (
-                    describe_capabilities(principal=MCP_READER)["capabilities"] if key == "capabilities" else entries
-                )
+                # The capability and resource indexes name no permission; their full entries do.
+                described = entries
+                if key == "capabilities":
+                    described = describe_capabilities(principal=MCP_READER)["capabilities"]
+                elif key == "resources":
+                    described = [describe_resources(name=entry["name"])["resources"][0] for entry in entries]
                 required = {entry["name"]: set(entry["required_capabilities"]) for entry in described}
 
                 self.assertTrue(entries)

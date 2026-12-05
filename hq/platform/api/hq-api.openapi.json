@@ -29202,7 +29202,7 @@
           },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion",
-            "const": 5
+            "const": 6
           }
         },
         "required": [
@@ -29312,7 +29312,6 @@
           "name",
           "label",
           "summary",
-          "required_capabilities",
           "operations"
         ],
         "type": "object"
