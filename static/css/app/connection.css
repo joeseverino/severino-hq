@@ -206,6 +206,8 @@ details[open] > summary .ladder-more::after { transform: rotate(90deg); }
   margin: 0 var(--space-6) var(--space-4) calc(var(--space-6) + 17px + var(--space-5));
 }
 .ladder-body > p { margin: 0; font-size: var(--text-xs); color: var(--ink-2); }
+/* Where it was read and the page it opens, a line of small print. */
+.ladder-body > .dot-list { font-size: var(--text-xs); }
 /* A list of the values a check rests on (a policy's rules) reads as its
    evidence does, in the rung's own gap. */
 .ladder-body > .stack-list { margin: 0; }

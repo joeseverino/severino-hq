@@ -18,7 +18,7 @@ from django.utils.text import capfirst
 
 from hq.domains.control_plane.names import is_hostname
 from hq.platform.application.labels import dotted
-from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
+from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, trusted_as_proxy_by
 lazy from hq.domains.control_plane.providers import PROVIDERS, operator_label
 
 from .. import tailnet
@@ -379,11 +379,11 @@ def _forwarder(facts: RequestFacts) -> Reading:
     device = facts.forwarder
     if not facts.forwarding.trusted:
         return Reading.unmet(facts.peer, detail=UNTRUSTED_FORWARDER)
+    trusted = f"in {trusted_as_proxy_by(facts.peer)}, a network on HQ's list of trusted proxies"
     if device is None:
-        return Reading.met(facts.peer, detail="A trusted proxy.")
+        return Reading.met(facts.peer, detail=ended(f"This address is {trusted}"))
     return Reading.met(
-        device.dns_name or device.name,
-        detail=f"{facts.named(device)} holds this address, which is on HQ's list of trusted proxies.",
+        device.dns_name or device.name, detail=ended(f"{facts.named(device)} holds this address, {trusted}")
     )
 
 
@@ -443,7 +443,7 @@ def _observer(facts: RequestFacts) -> Reading:
         )
     if serving.device and observer.name == serving.device.name:
         return Reading.met(
-            dotted(facts.named(observer), serving.basis),
+            facts.named(observer),
             detail="The machine that measured this link is the machine HQ runs on.",
         )
     return Reading.unmet(

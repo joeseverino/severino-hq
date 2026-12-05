@@ -63,10 +63,10 @@ class Evidence:
 
     @property
     def role_said(self) -> Phrase:
-        """The role in words: the address HQ judges by stands out, one it
-        ignores reads as a warning."""
+        """What HQ made of a forwarded address, in words: the address it
+        judges by stands out, one it ignores reads as a warning."""
 
-        return Phrase(capfirst(self.role), _ROLE_TONES.get(self.role, Tone.NEUTRAL))
+        return Phrase(self.detail if self.role else "", _ROLE_TONES.get(self.role, Tone.NEUTRAL))
 
 
 @dataclass(frozen=True, slots=True)

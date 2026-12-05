@@ -690,7 +690,9 @@ def _check_results() -> dict[str, Any]:
                 counts=counts,
             ),
         ),
-        "waiting": result("Example lock signs each key", Reading.unavailable("Waiting on the first read of Example lock")),
+        "waiting": result(
+            "Example lock signs each key", Reading.unavailable("Waiting on the first read of Example lock")
+        ),
     }
 
 
@@ -708,8 +710,9 @@ CHECK_LADDER_STATES = {
         '{% check_rung state="met" kind="Device" open=True data_example="device" %}example-laptop{% detail %}Example OS'
         '{% more %}2 checks{% body %}{% facts %}{% fact "Address" value="192.0.2.10" %}{% endfacts %}'
         "{% check_ladder %}{% check_rung result=met %}{% check_rung result=unmet open=True %}{% endcheck_ladder %}"
-        '<p>Read from example readings, just now{% dot %}<a href="/example/machines/example-laptop/">'
-        "Open machine example-laptop</a></p>{% endcheck_rung %}"
+        '{% list kind="dots" muted=True %}<li>Read from example readings, just now</li>'
+        '<li><a href="/example/machines/example-laptop/">Open machine example-laptop</a></li>'
+        "{% endlist %}{% endcheck_rung %}"
         '{% check_rung kind="Tailnet" %}example-tailnet.example.com{% more %}Details'
         "{% body %}<p>Example HQ could not read the tailnet.</p>{% endcheck_rung %}"
         '{% check_rung state="unmet" kind="HQ" open=True %}hq.example.com{% more %}Details'
@@ -731,10 +734,10 @@ CHECK_LADDER_STATES = {
         "{% more %}Details{% body %}<p>An example proxy no check reads.</p>{% endcheck_rung %}"
         '{% check_rung icon="container" kind="Container" %}example-app{% detail %}Up 3 days{% more %}Details'
         "{% body %}<p>An example container no check reads.</p>{% endcheck_rung %}"
-        '{% check_rung kind="Served" %}example.example.com{% more %}Details'
+        '{% check_rung kind="Served" %}{{ served|breakable }}{% more %}Details'
         "{% body %}<p>The example controller has not read it.</p>{% endcheck_rung %}"
         "{% endcheck_ladder %}{% endsection %}",
-        {"proxy": "example-docker-proxy-01", "address": "192.0.2.214"},
+        {"proxy": "example-docker-proxy-01", "address": "192.0.2.214", "served": "example.example.com"},
     ),
     # A stop no check reads, opened: its mark untoned, the route drawn down.
     "route-unchecked": Example(
@@ -742,8 +745,9 @@ CHECK_LADDER_STATES = {
         '{% check_rung state="met" kind="Device" %}example-laptop{% more %}Details'
         "{% body %}<p>Read from example readings, just now</p>{% endcheck_rung %}"
         '{% check_rung icon="server" kind="Machine" open=True %}example-host-01{% more %}Details'
-        '{% body %}<p>Read from example readings, just now{% dot %}<a href="/example/machines/example-host-01/">'
-        "Open machine example-host-01</a></p>{% endcheck_rung %}"
+        '{% body %}{% list kind="dots" muted=True %}<li>Read from example readings, just now</li>'
+        '<li><a href="/example/machines/example-host-01/">Open machine example-host-01</a></li>'
+        "{% endlist %}{% endcheck_rung %}"
         "{% endcheck_ladder %}{% endsection %}",
     ),
     # Checks read down as rows, with no route: each in a frame of its own, one
