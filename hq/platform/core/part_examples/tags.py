@@ -905,6 +905,7 @@ ROW_GROUP = Example(
                     (tables.Row((Cell("example-host-01"),)), tables.Row((Cell("example-host-02"),))),
                     counted=True,
                 ),
+                tables.Group("Example other group", (tables.Row((Cell("example-host-03"),)),), counted=True),
             ),
         )
     },

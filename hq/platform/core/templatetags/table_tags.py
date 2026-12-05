@@ -196,7 +196,8 @@ ROW_GROUP = Part(
     rules="""
     Rows that belong to sections share one table as a `tbody` per group, headed by
     its `Group`'s label and count, which spans every column the headings declare. They are never
-    two tables kept aligned by hand.
+    two tables kept aligned by hand. A table's only group is headed only where its heading says more
+    than its rows (`Group.says_more`): uncounted, or with a link, a weight or a fold.
 
     Rows that belong under one row name it (`data-folded`) and show while it is open
     (`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show.

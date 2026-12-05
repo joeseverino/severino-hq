@@ -533,6 +533,14 @@ class Group:
 
         return len(self.things) if self.counted else None
 
+    @property
+    def says_more(self) -> bool:
+        """Whether its heading says more than its rows do, alone in its table:
+        a name that is not only their count, where they are dealt with, a
+        weight, or the fold it opens."""
+
+        return not self.counted or bool(self.href or self.attention or self.folds)
+
 
 # What would fill an empty table: the connection that reads it, or its page's own lead action.
 type Filling = Remedy | PageAction | None
@@ -654,9 +662,15 @@ class DataTable:
 
     @property
     def bodies(self) -> tuple[Group, ...]:
-        """Its groups, or its rows as one group with no heading."""
+        """Its groups, or its rows as one group with no heading. A lone group's
+        heading stands only where it says more than its rows."""
 
-        return self.groups or (Group("", self.rows),)
+        match self.groups:
+            case ():
+                return (Group("", self.rows),)
+            case (group,) if not group.says_more:
+                return (replace(group, label=""),)
+        return self.groups
 
     def _share(self) -> None:
         """Say once above the rows each state every row of two or more says
