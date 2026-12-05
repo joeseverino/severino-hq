@@ -260,6 +260,14 @@ def _events_unread(owner) -> None:
     example_estate.events.unread()
 
 
+def _connection_aged(owner) -> None:
+    """The example estate with a connection nobody read for weeks, its token
+    run out, so the connections page draws a row out of date and an expiry
+    past."""
+
+    example_estate.infra.connection_aged()
+
+
 def _certificate(days: int) -> Callable[[Any], None]:
     """The example estate with its certificate ``days`` from expiring."""
 
@@ -506,6 +514,7 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
     "readings-aged": _on_estate(_readings_aged),
+    "connection-aged": _on_estate(_connection_aged),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),

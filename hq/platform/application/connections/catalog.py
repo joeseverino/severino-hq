@@ -19,6 +19,7 @@ from ..action_links import (
 from ..contracts import SCOPE_NAME, endpoint_has_private_parts
 from ..freshness import freshness, last_read
 from ..integrations import held_graph
+from ..labels import dotted
 from ..moments import when
 from ..projection import read_once
 from ..security import Principal
@@ -38,7 +39,7 @@ from .lifecycle import WORKING, Lifecycle, connection_standings, probed, standin
 lazy from ..entity_links import entity_link, link_url
 lazy from ..routes import reverse
 lazy from ..url_query import with_query
-lazy from .credential_sight import Sight, Standing, read_through, sight_by_connection, unread
+lazy from .credential_sight import Sight, Standing, read_through, sight_by_connection, stale_readings, unread
 
 # The family the controller observes on HQ's behalf. It leads every inventory
 # because it is the one the page is about; the gateways beside it are the
@@ -225,7 +226,7 @@ class ConnectionView:
         if self.lifecycle in (Lifecycle.REVOKED, Lifecycle.UNAUTHORIZED):
             return ""
         if self.lifecycle == Lifecycle.STALE:
-            return last_read(observed)
+            return self.out_of_date
         if self.lifecycle == Lifecycle.READ_FAILED:
             return "; ".join(seen.failure for seen in self.unread)
         if self.lifecycle == Lifecycle.UNREACHABLE:
@@ -233,6 +234,21 @@ class ConnectionView:
         if self.keyless_use:
             return ""
         return AUTHORITY_LABELS[self.authority]
+
+    @property
+    def out_of_date(self) -> str:
+        """When what holds it out of date was last read: the connection
+        itself where its own last read is past its tolerance, else the
+        oldest reading through it that is, named. The row's one freshness."""
+
+        observed = self.instance.observed_at
+        if observed is not None and freshness(self.instance.kind, observed).stale:
+            return last_read(observed)
+        aged = stale_readings(sight_by_connection()[0].get(self.instance.connection_ref))
+        oldest = min(((seen.observed_at, seen.label) for seen in aged if seen.observed_at), default=None)
+        if oldest is None:
+            return last_read(observed) if observed else ""
+        return dotted(oldest[1], last_read(oldest[0]))
 
     @property
     def unread(self) -> tuple[Sight, ...]:

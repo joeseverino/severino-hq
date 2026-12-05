@@ -135,8 +135,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
         refused = f"{sight.label} refused this credential: {sight.credential_refusal}"
         lines.append(Cell.toned(refused, Lifecycle.REVOKED.tone))
     if row.reads:
-        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight and sight.age and sight.age.said else ()
-        lines.append(Cell(row.summary, muted=True, parts=age))
+        lines.append(Cell(row.summary, muted=True))
     if row.fix and row.fix.expiring and not row.fix.refused:
         lines.append(Cell.toned(row.fix.expiry, "attention"))
     return replace(Cell.of(entity_link("connection", instance.label)), lines=tuple(lines))

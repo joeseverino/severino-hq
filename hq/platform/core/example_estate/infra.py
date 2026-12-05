@@ -13,6 +13,7 @@ from hq.domains.control_plane.models import (
     DashboardRefreshRequest,
     ManagedResource,
     OperationRequest,
+    ProviderConnection,
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
@@ -29,6 +30,7 @@ from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import report_connections
 lazy from hq.platform.application.capabilities import run_capability
+lazy from hq.platform.application.connections.credential_sight import sight_by_connection
 lazy from hq.platform.application.controller import (
     ControllerReport,
     claim_next_operation,
@@ -163,6 +165,19 @@ def certificate_expires_in(days: int) -> None:
     issued = {"not_after": expires.isoformat(), "not_before": (expires - timedelta(days=90)).isoformat()}
     certificate = ManagedResource.objects.filter(key=CERTIFICATE)
     certificate.update(status={**certificate.get().status, **issued})
+
+
+def connection_aged() -> None:
+    """The Cloudflare API connection as an estate nobody read for weeks
+    finds it: its last report two months old, each reading through it a day
+    older still, and its token run out a week after that report."""
+
+    reported = now() - timedelta(days=60)
+    kinds = [seen.kind for seen in sight_by_connection()[0][CLOUDFLARE].sights]
+    ProviderInventory.objects.filter(kind__in=kinds).update(observed_at=reported - timedelta(days=1))
+    ProviderConnection.objects.filter(connection_ref=CLOUDFLARE).update(
+        observed_at=reported, reported_at=reported, expires_at=reported + timedelta(days=7)
+    )
 
 
 def certificate_renewal(ended: str) -> None:

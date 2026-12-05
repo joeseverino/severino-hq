@@ -219,18 +219,6 @@ class ProviderSight:
         return tuple((count, state.label) for count, state in self.states.drawn(SightState))
 
     @property
-    def age(self) -> Freshness | None:
-        """How old what it reads is, said once: an out-of-date reading's age,
-        else the oldest's; None when nothing was read."""
-
-        read = (found for found in map(Standing.of, self.sights) if found.read and found.age.observed_at)
-        return min(
-            (found.age for found in read),
-            key=lambda age: (not age.stale, age.observed_at),
-            default=None,
-        )
-
-    @property
     def answered_at(self) -> datetime | None:
         """When a read of its own kinds, never a part of another's, last answered through it."""
 
