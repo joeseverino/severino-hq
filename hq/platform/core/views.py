@@ -621,7 +621,6 @@ class ConnectionPageView(PageMixin, TemplateView):
 
     template_name = "core/connection.html"
     page_title = "Your connection"
-    page_lede = "How this browser reaches HQ, and each check on the way."
 
     @override
     def get_context_data(self, **kwargs):
