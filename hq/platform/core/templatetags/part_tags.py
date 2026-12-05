@@ -62,6 +62,8 @@ def _section() -> Part:
         draws its empty part as the empty state's line, followed by the link that fills it when
         `remedy_label` and `remedy_url` name one (`{% section "Receipts" remedy_label="Upload one"
         remedy_url=url %}{% empty %}No receipts.{% endsection %}`), and with neither it draws nothing.
+        When it counts nothing, what it holds (that line, or its table's) stands alone, with no head to
+        count 0 over it, unless a lede or an aside says more there.
 
         Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
         their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
