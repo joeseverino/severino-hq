@@ -7857,10 +7857,6 @@
             "description": "The asker's own id for finding it later; empty for none.",
             "type": "string"
           },
-          "approved_by": {
-            "description": "The person who approved a held run; absent for one nobody held.",
-            "type": "string"
-          },
           "check": {
             "description": "Whether the run is a preview, run in Ansible's check mode; absent for a run that acts.",
             "type": "boolean"

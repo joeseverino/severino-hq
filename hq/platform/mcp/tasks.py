@@ -23,7 +23,6 @@ from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.jobs.models import JobState
 from hq.platform.application import approval_review, approvals
 from hq.platform.application.capabilities import run_capability
-from hq.platform.application.held_answer import applying
 from hq.platform.application.held_reads import ran, standing
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
@@ -124,10 +123,10 @@ def cancel(task_id: str, principal: Principal) -> dict[str, Any]:
         if approvals.outcome(held) is None:
             _as_asker(approvals.WITHDRAW, "approval_id", held, principal, lambda: approvals.outcome(held) is None)
             return {}
-        queued = applying(held)
+        queued = held.queued
         if queued is None:
             return {}
-        record = queued[1]
+        record = queued
     operation = record
     if operation.action == OperationRequest.Action.RUN and operation.state == OperationRequest.State.QUEUED:
         _as_asker(
@@ -220,7 +219,7 @@ def _run(operation: OperationRequest) -> tuple[dict[str, Any], dict[str, Any] | 
     (run,) = run_rows((operation,))
     now = standing_of(run)
     asked = operation_asked(operation, queued=True, run=run)
-    answer = ran(asked, _QUEUED, operation, run, failed=f"{ended(now.said)} `details` holds the work as it ended.")
+    answer = ran(asked, operation, run, failed=f"{ended(now.said)} `details` holds the work as it ended.")
     return {
         "taskId": str(operation.pk),
         "status": _status(run.word == JobState.CANCELLED, answer),

@@ -569,6 +569,11 @@ class OperationRequest(TimestampedModel):
     )
     action = models.CharField(max_length=20, choices=Action.choices)
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
+    # The held change whose approval queued it (``Principal.approval``), so an
+    # approval knows its work by key; null for work nobody held.
+    approval = models.ForeignKey(
+        "ApprovalRequest", on_delete=models.SET_NULL, null=True, blank=True, related_name="operations"
+    )
     requested_actor = models.CharField(max_length=160)
     requested_interface = models.CharField(max_length=32)
     # The tailnet device the asker called from (``Principal.device``), so a
@@ -836,6 +841,12 @@ class ApprovalRequest(TimestampedModel):
     # What the replayed call answered, so the queue can say what approving it
     # actually did without the reader having to go and find the operation.
     result = models.JSONField(default=dict, blank=True)
+
+    @property
+    def queued(self) -> OperationRequest | None:
+        """The work its approved call queued first; None where it queued none."""
+
+        return self.operations.select_related("resource").order_by("created_at").first()
 
     class Meta:
         ordering = ("-created_at",)

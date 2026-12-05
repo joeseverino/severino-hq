@@ -28,7 +28,6 @@ lazy from .asks import DONE, Standing
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
-lazy from .held_answer import applying
 lazy from .history import asked_by, asking, who_did_each
 lazy from .integration_specs import TARGET, capability_fields
 lazy from .labels import lower_first
@@ -435,11 +434,8 @@ def work(held: ApprovalRequest) -> tuple[OperationRequest, Standing] | None:
     """The work an approved request's call queued and how it stands, which
     its entry and its card follow until it ends; None for one that queued nothing."""
 
-    queued = applying(held)
-    if queued is None:
-        return None
-    _field, operation = queued
-    return operation, run_standing(operation)
+    operation = held.queued
+    return None if operation is None else (operation, run_standing(operation))
 
 
 def opens_run(standing: Standing) -> ActionLink | None:

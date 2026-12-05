@@ -66,13 +66,13 @@ class ApprovedChangeAppliesTests(TestCase):
 
     def test_an_approved_change_is_applied_live_without_a_second_request(self):
         wanted = policy_document("group:elsewhere")
-        self.approved(wanted)
+        held = self.approved(wanted)
 
         operation = OperationRequest.objects.get()
         self.assertEqual(operation.action, OperationRequest.Action.RECONCILE)
-        # The apply is the approved call's own: who asked, and who agreed.
+        # The apply is the approved call's own: who asked, and the approval it is keyed to.
         self.assertEqual(operation.requested_interface, "mcp")
-        self.assertEqual(operation.input["approved_by"], "operator")
+        self.assertEqual(operation.approval, held)
         # Nobody is asked a second time.
         self.assertEqual(ApprovalRequest.objects.count(), 1)
         # Held for a read made after the approval, which the controller's pass makes.

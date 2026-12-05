@@ -1932,13 +1932,13 @@ Its security properties:
   on a run put back after a lapsed lease, and Apply never carries it.
 - No new merge rights. The merge goes through the same controller action,
   token and `Consent.require` as before; the consent is the press's, held as
-  the preview's requester and `approved_by`.
+  the preview's requester and the approval it is keyed to.
 - The follow-ups were fixed at approval. The merge's pull request and head,
   and the apply's playbook, revision, machines and targets, are the
   preview's `input`. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
 - Each runs as the approver and never exceeds them. Each step is asked as
-  the requester of the one before, with its `approved_by`
+  the requester of the one before, keyed to its approval
   (`attribution.own_operation` rebinds an operation only to its own
   requester). Their authority to run the playbook was checked at the press.
   The pause and an agent's block still stop it at the claim.

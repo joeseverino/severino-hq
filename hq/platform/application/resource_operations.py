@@ -56,7 +56,7 @@ lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
 lazy from .entity_links import record_name
-lazy from .history import Acts, asking, who_did_each
+lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .integration_specs import requested
 lazy from .machines import container_context
 lazy from .moments import when_day
@@ -361,7 +361,8 @@ def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str
         "requested_device": principal.device,
         "requested_person_key": principal.person_key,
         "reason": reason,
-        "input": {**asked, **({"approved_by": principal.approved_by} if principal.approved_by else {})},
+        "approval_id": principal.approval or None,
+        "input": asked,
     }
 
 
@@ -426,13 +427,16 @@ def _prepared(
 
 
 def acting_for(asked: OperationRequest) -> Principal:
-    """Who the step ``asked`` carries acts as: its requester, and its approver."""
+    """Who the step ``asked`` carries acts as: its requester, and its
+    approval and approver, as the audit row that queued it says them."""
 
+    who = asked_by(OperationRequest, (asked,)).get(str(asked.pk))
     return Principal(
         asked.requested_actor,
         asked.requested_interface,
         frozenset(),
-        approved_by=str((asked.input or {}).get("approved_by") or ""),
+        approved_by=who.approved_by if who else "",
+        approval=str(asked.approval_id or ""),
         person_key=asked.requested_person_key,
         device=asked.requested_device,
     )

@@ -76,7 +76,7 @@ def operation_context(
     # placed, and the consent the outer one carried.
     same_caller = outer is not None and outer.actor == actor
     device = device or (outer.device if same_caller else "")
-    if not approved_by and same_caller:
+    if not approval and same_caller:
         approved_by, approval = outer.approved_by, outer.approval
     person = person or (outer.person if same_caller else None)
     with bound_operation.OPERATION.set(
@@ -88,7 +88,7 @@ def operation_context(
             device=device,
             cause=cause,
             approved_by=approved_by,
-            approval=approval if approved_by else "",
+            approval=approval,
             person=person,
             trace=trace,
         )

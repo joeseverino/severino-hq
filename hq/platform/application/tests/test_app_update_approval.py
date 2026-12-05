@@ -317,13 +317,20 @@ class ApproveUpdateTests(TestCase):
 
         from ..security import web_principal
 
+        from ..history import asked_by
+
         self.press(principal=AGENT)
         approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
-        approve(ApproveCommand(str(ApprovalRequest.objects.get().pk)), principal=web_principal(approver))
+        held = ApprovalRequest.objects.get()
+        approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
 
-        self.assertEqual(self.preview().input["approved_by"], APPROVER)
         self.worked()
-        self.assertEqual(self.merge().input["approved_by"], APPROVER)
+        steps = (self.preview(), self.merge())
+        who = asked_by(OperationRequest, steps)
+        for step in steps:
+            with self.subTest(step=step.action):
+                self.assertEqual(step.approval, held)
+                self.assertEqual(who[str(step.pk)].approved_by, APPROVER)
 
     def test_a_head_that_moves_while_it_waits_stales_the_approval(self):
         from django.contrib.auth import get_user_model

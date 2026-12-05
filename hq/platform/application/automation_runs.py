@@ -876,7 +876,5 @@ class RunInput(TypedDict):
     """The machines it runs on, as HQ resolved them."""
     correlation: str
     """The asker's own id for finding it later; empty for none."""
-    approved_by: NotRequired[str]
-    """The person who approved a held run; absent for one nobody held."""
     check: NotRequired[bool]
     """Whether the run is a preview, run in Ansible's check mode; absent for a run that acts."""
