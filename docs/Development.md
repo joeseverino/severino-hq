@@ -456,8 +456,9 @@ The tests it selects are:
   definition (Django, a registry or a string reaches it), a module was
   deleted, a migration changed its app's models, or a task definition
   changed. These walk the imports a module runs as it loads (at its top
-  level or in a class body, never in a function, a `lazy` import or one
-  under `TYPE_CHECKING`), as grimp, import-linter's graph, reads them, all
+  level or in a class body, never in a function or under `TYPE_CHECKING`,
+  and a `lazy` one only when a statement reads its name as the module
+  loads), as grimp, import-linter's graph, reads them, all
   the way. They also walk any import, those in functions and lazy ones too,
   directly or through one module between, since further out those close a
   cycle through the shared layers that reaches most of the suite. A test
@@ -493,9 +494,19 @@ The tests it selects are:
   whole path, and a test alone by a directory of two parts or more above it.
   A test that reads a workflow through a helper naming the workflows'
   directory is one;
-A test tagged `tree` finds its files by walking this checkout, or loads what a
-fresh process starts with (the startup budgets), so whatever the change, it
-reads the whole tree: fast's runs leave it out (`--exclude-tag tree`), and
+- every test tagged `startup`, which measures what a fresh process loads as
+  HQ starts (the module budgets in `test_startup.py`) and so imports nothing
+  it measures, when the change touched a module starting HQ loads
+  (`starting` in `tools/gate/selection.py`): the settings (the module that
+  sets `ROOT_URLCONF`) and each module they name by a dotted string, the
+  module that calls `get_asgi_application`, each app's config module and
+  models, every import an app config's `ready()` makes, and all those import
+  as they load, all the way. A URL module loads on a first request, so it is
+  left out. The imports are read as written, a `lazy` one counted when a
+  statement reads its name as the module loads, so the set holds what the
+  lazy start loads;
+A test tagged `tree` finds its files by walking this checkout, so whatever
+the change, it reads the whole tree: fast's runs leave it out (`--exclude-tag tree`), and
 CI's `lint:source` runs it. So does the composed suite with the extensions,
 which a pull request's Composition job runs.
 

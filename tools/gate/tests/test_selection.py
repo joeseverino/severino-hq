@@ -3,6 +3,7 @@ carries, and every check that reads a changed file."""
 
 import ast
 import json
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -82,6 +83,63 @@ class LoadedImportTests(SimpleTestCase):
             with self.subTest(module=module):
                 expected = graph.find_downstream_modules(module) & tests
                 self.assertLessEqual(expected, selection.importing({module}, {}, files))
+
+
+# A tree of its own that Django starts: settings naming a middleware and the URLconf, an app whose ready()
+# imports its signals, a web entry that reads one lazy import as it loads and another only in a function, and a
+# test that measures the start in a process of its own, importing nothing of it.
+STARTED = {
+    "example/__init__.py": "",
+    "example/settings.py": 'ROOT_URLCONF = "example.urls"\nMIDDLEWARE = ["example.middleware.Gate"]\n',
+    "example/middleware.py": "class Gate:\n    pass\n",
+    "example/urls.py": "from example import views\n\nurlpatterns = [views.page]\n",
+    "example/views.py": "def page(request):\n    return None\n",
+    "example/apps.py": (
+        "from django.apps import AppConfig\n\n\nclass ExampleConfig(AppConfig):\n"
+        '    name = "example"\n\n    def ready(self):\n        from example import signals  # noqa: F401\n'
+    ),
+    "example/signals.py": "RECEIVERS = []\n",
+    "example/models.py": "",
+    "example/asgi.py": (
+        "lazy from django.core.asgi import get_asgi_application\n\nlazy from example import compression\nlazy from example import console\n\n"
+        "application = compression.Compressed(get_asgi_application())\n\n\ndef debug():\n    return console.open()\n"
+    ),
+    "example/compression.py": "class Compressed:\n    pass\n",
+    "example/console.py": "def open():\n    return None\n",
+    "example/tests/__init__.py": "",
+    "example/tests/test_startup.py": (
+        'from django.test import SimpleTestCase, tag\n\n\n@tag("startup")\nclass StartupTests(SimpleTestCase):\n    pass\n'
+    ),
+}
+
+
+class StartupSelectionTests(SimpleTestCase):
+    def test_a_change_to_what_starting_loads_selects_the_tests_that_measure_a_start(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(chain, "ROOT", Path(folder)):
+            root = Path(folder)
+            for path, text in STARTED.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text)
+            files = [Path(path) for path in STARTED]
+            with (
+                patch.object(sys, "path", [folder, *sys.path]),
+                patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
+                patch.object(selection, "at_base", return_value={}),
+            ):
+                for changed, measured in (
+                    ("example/apps.py", True),
+                    ("example/signals.py", True),
+                    ("example/models.py", True),
+                    ("example/settings.py", True),
+                    ("example/middleware.py", True),
+                    ("example/compression.py", True),
+                    ("example/views.py", False),
+                    ("example/urls.py", False),
+                    ("example/console.py", False),
+                ):
+                    with self.subTest(changed):
+                        labels, _ = selection.selection([changed], [], files, "base")
+                        self.assertEqual("example.tests.test_startup" in labels, measured)
 
 
 # A tree of its own: a constant two definitions read, one of them through a page a test drives, the other
