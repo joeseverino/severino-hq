@@ -96,7 +96,7 @@ where it is saved and how it relates follow, short cards sharing rows.
   {% endcomment %}
   {% comment %}A running container says all of this in its Upgrade and Runtime sections.{% endcomment %}
   {% if not container.item and not resource.certificate %}
-  {% section label %}
+  {% partialdef says %}
     {% include "control_plane/_record_says.html" %}
     {% comment %}
     The names this serves, and the way through to them: the hostname, and the
@@ -176,7 +176,9 @@ where it is saved and how it relates follow, short cards sharing rows.
         {% endfacts %}
       {% endsection %}
     {% endif %}
-  {% endsection %}
+  {% endpartialdef %}
+  {% comment %}Its kind heads it, unless the page is titled by its kind.{% endcomment %}
+  {% if label %}{% section label %}{% partial says %}{% endsection %}{% else %}{% card %}{% partial says %}{% endcard %}{% endif %}
   {% endif %}
 
 {% layout %}

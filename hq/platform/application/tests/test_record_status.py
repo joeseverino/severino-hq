@@ -99,7 +99,6 @@ class RecordPageTests(TestCase):
         # Its two settings are its name and its readout, so nothing is left to repeat.
         self.assertNotContains(response, "Other settings")
         self.assertTrue(select(response, "data-record-status", "working"))
-        self.assertContains(response, "Matches HQ&#x27;s config.")
 
     def test_a_setting_its_readout_states_in_other_words_is_said_once(self):
         spec = {"zone": "example.com", "name": "www.example.com", "record_type": "A", "content": "203.0.113.10"}
@@ -123,7 +122,8 @@ class RecordPageTests(TestCase):
 
     def test_what_each_state_means_is_said_beside_it_in_its_tone(self):
         """The sentence is the state's own, so it stands under the title
-        with the state and reads as good, waiting or wrong as the state does."""
+        with the state and reads as waiting or wrong as the state does. A
+        working record's state stands alone."""
 
         now = timezone.now()
         drift = [{"type": "Drifted", "status": True, "reason": "Drifted", "message": "Points at 192.0.2.99."}]
@@ -131,7 +131,6 @@ class RecordPageTests(TestCase):
         # Its kind was last read two days ago, longer than a reading stays current.
         kind_read("adguard.rewrite", now - timedelta(days=2))
         for state, fields in {
-            "working": {"conditions": READY, "last_observed_at": now},
             "stale": {"conditions": READY, "last_observed_at": now - timedelta(days=2)},
             "drifted": {"conditions": drift, "last_observed_at": now},
             "degraded": {"conditions": fault, "last_observed_at": now},

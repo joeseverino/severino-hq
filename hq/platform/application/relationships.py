@@ -8,7 +8,8 @@ relationship: an edge is either in the graph or not on the page.
 """
 
 import json
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 from typing import Any
 
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -59,18 +60,17 @@ class Relationships:
         found = self.group(RELATIONS["reaches"].inverse)
         return frozenset(item.entity.url for item in found.items if item.entity.url) if found else frozenset()
 
-    def without(self, *phrases: str) -> Relationships:
-        """The same answer less the groups a page already renders elsewhere."""
+    def without(self, *phrases: str, said: Collection[str] = ()) -> Relationships:
+        """The same answer less the groups a page already renders elsewhere,
+        and the ends named by what the page already says (``said``, its own
+        name), which a row would only repeat."""
 
-        return Relationships(
-            node_id=self.node_id,
-            groups=tuple(group for group in self.groups if group.phrase not in phrases),
-            focus_url=self.focus_url,
-            readouts=self.readouts,
-            unreadable=self.unreadable,
-            known=self.known,
-            of=self.of,
+        groups = (
+            replace(group, items=tuple(item for item in group.items if item.entity.label not in said))
+            for group in self.groups
+            if group.phrase not in phrases
         )
+        return replace(self, groups=tuple(group for group in groups if group.items))
 
 
 def _rows(edge: TopologyEdge, node_id: str, nodes: dict[str, Any]):

@@ -69,6 +69,7 @@ lazy from hq.platform.application.projection import iso
 
 from .cells import run
 from .models import ApprovalRequest, ManagedResource, OperationRequest
+from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import CERTIFICATE_KIND
 from .provider_spec import ReadoutRow
@@ -127,6 +128,16 @@ def _spec_rows(
         row = (label, rendered)
         (advanced if name in provider.advanced_fields else primary).append(row)
     return {"primary": tuple(primary), "advanced": tuple(advanced)}
+
+
+def _titled(row: ReadoutRow, title: str) -> bool:
+    """Whether the page's title already says all a readout row does: its one
+    value is the title, or where the title's name leads ("app at 192.0.2.10")."""
+
+    value = row.observed or row.desired
+    if not value or (row.observed and row.desired and row.observed != row.desired):
+        return False
+    return title == value or title.endswith(f"{LEADS_TO}{value}")
 
 
 def _linked_readout(record, readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
@@ -217,10 +228,7 @@ class ResourceRemoveView(CommandPress):
                     "action": removal,
                     "cancel_url": resource.get_absolute_url(),
                 },
-                **page_context(
-                    f"{capabilities.removal_words}: {named}?",
-                    kind_label(resource.kind),
-                ),
+                **page_context(f"{capabilities.removal_words}: {named}?"),
             },
         )
 
@@ -479,8 +487,9 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # A running container is summarized by what it runs, in its own band.
         if not (self.container and self.container["standing"]):
             context["page_aside"] = "control_plane/_record_status.html"
-        # What this resource does, said by its own provider.
-        context["label"] = kind_label(kind)
+        # What this resource does, said by its own provider, under its kind
+        # unless that is the page's title.
+        context["label"] = "" if kind_label(kind) == self.get_page_title() else kind_label(kind)
         # Relationships names the service it is for; the head says it only when
         # that section does not.
         relations = {group.phrase for group in self.relationships.groups}
@@ -502,7 +511,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # Nothing for a container: its panel is the sweep's answer and a
         # container declares identity and nothing else.
         readout = () if kind == CONTAINER_KIND else readout_rows(self.row)
-        context["readout_rows"] = _linked_readout(record, readout, self.relationships)
+        title = self.get_page_title()
+        context["readout_rows"] = _linked_readout(
+            record, tuple(row for row in readout if not _titled(row, title)), self.relationships
+        )
         # The readout row that says where it sends traffic names the machine
         # there, in place of a line of its own saying the same.
         context["origin_row"] = (
@@ -513,7 +525,9 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # The readings joined to it are raw data beside its own, in one fold.
         # Where a certificate is installed is its own panel, with the names checked there.
         installs = RELATIONS["installs"].phrase
-        context["relationships"] = replace(self.relationships.without(installs), readouts=())
+        # The service it belongs to is its trail's, and its title's name.
+        own = (self.home.label,) if self.home and self.home.kind == "service" else ()
+        context["relationships"] = replace(self.relationships.without(installs, said=own), readouts=())
         context["readouts"] = self.relationships.readouts
         context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], readout)
         history = operation_history([run for run, _operation in history_runs(self.row)])
@@ -644,7 +658,7 @@ class OperationView(AskMixin, View):
                     ),
                     "cancel_url": safe_next(request, fallback=resource.get_absolute_url()),
                 },
-                **page_context(f"{label}?", kind_label(resource.kind)),
+                **page_context(f"{label}?"),
             },
         )
 

@@ -135,8 +135,8 @@ slotted(
         a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
         tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
         its tone, as a headline or a line of text says a state. The sentence that says what a state means
-        takes the same tone beside it. A record's title line is "Working · Matches HQ's config.", both
-        green, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
+        takes the same tone beside it. A drifted record's title line is its state and what changed, both
+        in its tone, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
         wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
         leads those words in their tone. So a table cell says its state by its mark as well as its
         color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the

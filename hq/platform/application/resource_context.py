@@ -209,13 +209,7 @@ def record_status(resource, *, health: dict[str, str] | None = None) -> RecordSt
     if state in (ResourceState.UNSEEN, ResourceState.STALE):
         return RecordStatus(RecordState(state), health["label"], health["message"], None, read_at)
     if state is ResourceState.HEALTHY:
-        return RecordStatus(
-            RecordState.WORKING,
-            health["label"],
-            "Matches HQ's config." if applies else "",
-            None,
-            read_at,
-        )
+        return RecordStatus(RecordState.WORKING, health["label"], "", None, read_at)
     if not applies:
         return RecordStatus(
             RecordState.RECORDED, "Recorded only", "HQ only records this. Nothing is applied.", None, read_at
@@ -319,8 +313,7 @@ class ResourceContext:
             "provider_machine": {"name": provider["name"], "url": provider["url"]} if provider else None,
             "services": [{"hostname": hostname, "url": url} for hostname, url in self.service_links],
             "readout": [
-                {"label": row.label, "desired": row.desired, "observed": row.observed}
-                for row in self.readout_rows
+                {"label": row.label, "desired": row.desired, "observed": row.observed} for row in self.readout_rows
             ],
             "awaiting_approval": len(self.awaiting_approval),
             "certificate": (
