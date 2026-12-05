@@ -148,6 +148,10 @@ before it serves (`hq/config/dev_asgi.py`, the application factory Uvicorn
 loads), as the container migrates at boot. A landing that adds a migration
 needs no restart.
 
+No server runs the controller, `dev` included: the readings a page shows are
+those its database already holds, and a reading HQ asks for stays asked
+until a controller answers it.
+
 Only `dev` reads `dev.local.toml`, and a new worktree does not copy it, so the
 others never take its bind or database. Each checkout has its own scratch
 database, so servers in different worktrees run side by side; a second server

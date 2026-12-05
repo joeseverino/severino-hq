@@ -100,6 +100,7 @@ if [ "${usage_plan:-false}" = true ]; then
     # Before any secret is read or any file touched, so the plan holds neither.
     env | grep -E '^(DJANGO_|SEVERINO_|UVICORN_|HQ_DEV_|PYTHONPATH=)' | grep -Ev '^[A-Z_]*(SECRET_KEY|_SECRET)=' | sort
     echo "serve: $host:$port, $serving"
+    echo "controller: none (docs/Development.md, Development servers)"
     if [ "$runner" = true ]; then
         echo "automation: the bridge at $bridge/automation.sock, the worker from var/runner/venv on each doorbell, scanning tools/dev/scratch_playbooks"
     fi
