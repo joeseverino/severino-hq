@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Any, override
 from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404
 from django.shortcuts import redirect
-from django.views.generic.edit import BaseCreateView
+from django.views.generic.detail import SingleObjectMixin
+from django.views.generic.edit import BaseCreateView, FormMixin, ModelFormMixin
 lazy from django.forms import BaseForm
 lazy from django.http import HttpResponse
 
@@ -38,18 +39,30 @@ lazy from hq.platform.application.references import ReferenceField
 lazy from hq.platform.application.security import web_principal
 
 if TYPE_CHECKING:
-    from django.db.models import Model
     from django.http import HttpRequest
     from django.utils.functional import Promise
 
+    # Django's own views take no type parameters at runtime.
+    _FormView = FormMixin[BaseForm]
+    _ModelFormView = ModelFormMixin[Any, Any]
+    _ModelView = SingleObjectMixin[Any]
+else:
+    _FormView = FormMixin
+    _ModelFormView = ModelFormMixin
+    _ModelView = SingleObjectMixin
 
-class PostedOnce:
+
+class PostedOnce(_FormView):
     """A form view whose write acts once per drawing of its form.
 
     A resend the form still takes runs again under its key, which answers it
     as the first post was answered, or refuses it as a different request. One
     the first post made impossible (a slug now taken, a record now gone) is
     answered from that first answer instead of refused.
+
+    Each write mixin takes the Django mixin whose hooks it overrides as a
+    base, so the method order puts it ahead of that mixin in any view it is
+    composed into, however its other bases order ``ContextMixin``.
     """
 
     # The form view it is mixed into sets it as it dispatches.
@@ -87,7 +100,7 @@ class PostedOnce:
         return self._replay(answer) if answer["ok"] else self._refuse(form, answer)
 
 
-class _RecordWrite(PostedOnce):
+class _RecordWrite(PostedOnce, _ModelView):
     """What a record's write declares: how an answer names it.
 
     ``result_key`` is where the answer nests the record, ``identity_attr`` the
@@ -100,14 +113,8 @@ class _RecordWrite(PostedOnce):
     result_key: str
     identity_attr: str
     identity_result_key = ""
-    # The model view it is mixed into supplies these.
-    model: type[Model]
+    # The model view it is mixed into sets it as it dispatches.
     object: Any
-
-    if TYPE_CHECKING:
-
-        def get_object(self, queryset: Any = None) -> Any:
-            """The record the view is on, as its model view finds it."""
 
     @property
     def record_model(self) -> Any:
@@ -132,7 +139,7 @@ class _RecordWrite(PostedOnce):
         return redirect(self.object.get_absolute_url())
 
 
-class CapabilityFormMixin(_RecordWrite):
+class CapabilityFormMixin(_RecordWrite, _ModelFormView):
     """Create or update a record from its command's form through its capabilities.
 
     For ``CreateView`` and ``UpdateView``: ``creates`` and ``updates`` name
