@@ -28,7 +28,7 @@ from hq.platform.application.capabilities import command_spec
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_center import command_center
 from hq.platform.application.command_forms import command_form_class
-from hq.platform.application.demo import DEMO_SESSION_KEY, SET_DEMO
+from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import capfirst
@@ -44,7 +44,7 @@ from hq.platform.application.search import global_search
 from hq.platform.application.security import agent_grantable, safe_next, web_principal
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
-from hq.platform.application.web_writes import execute_posted, run_posted
+from hq.platform.application.web_writes import execute_posted
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.connections import tables as connection_tables
@@ -58,6 +58,7 @@ lazy from hq.platform.mcp import listing
 from . import agent_tables, design_gallery
 from .models import AuditLog
 from .write_bounds import Bound, RowCap, writes
+from .writes import CommandPress
 lazy from .network import client_ip
 lazy from .oidc import SSO_FAILURE_SESSION_KEY, sso_only
 lazy from .throttle import lockout
@@ -137,25 +138,17 @@ class ThrottledLoginView(LoginView):
         return self.render_to_response(self.get_context_data(form=form), status=429)
 
 
-class DemoModeView(View):
-    """Turn substituted values on or off for this browser.
+class DemoModeView(CommandPress):
+    """Turn substituted values on or off for this browser, from the menu's switch.
 
     POST because it changes what every number on every page means, and a thing
     that can be flipped by following a link can be flipped by an image tag on
-    another page. The menu's switch posts no state, so the view sends the
-    opposite of the one this browser holds.
+    another page.
     """
 
-    runs = (SET_DEMO,)
-
-    def post(self, request):
-        result = run_posted(request, SET_DEMO, {"showing": not request.session.get(DEMO_SESSION_KEY)}).answer
-        if not result["ok"]:
-            return refusal_response(result)
-        # No message. The switch shows its own state and the header carries a
-        # mark while it is on: a paragraph on every flip is a third telling
-        # of something already said twice.
-        return redirect(safe_next(request, fallback=reverse("dashboard")))
+    submits = SET_DEMO
+    flips = True
+    success_url_name = "dashboard"
 
 
 class AgentAccessView(View):

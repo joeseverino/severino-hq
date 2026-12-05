@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from django.db.models import Count
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import HttpResponseBadRequest
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
@@ -20,13 +20,12 @@ from hq.platform.application.entity_links import entity_link
 from hq.platform.application.money import money
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import years_of
-from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, TableColumn
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
-from hq.platform.application.web_writes import execute_posted
+from hq.platform.core.writes import Answer, CommandPress, attachment
 
 from . import exports as exporters
 
@@ -99,7 +98,7 @@ class ReportsView(PageMixin, TemplateView):
             # Each press posts the year shown, as the file its words name.
             summary_exports=[
                 offer
-                for form in SUMMARY_TYPES
+                for form in SUMMARY_FORMATS
                 if (offer := PageAction.post(YEAR_SUMMARY, sends={"year": str(year), "format": form}, variant=form))
             ],
             available_years=sorted(
@@ -149,9 +148,6 @@ class ReportsView(PageMixin, TemplateView):
         return ctx
 
 
-CSV = "text/csv; charset=utf-8"
-
-
 @dataclass(frozen=True, slots=True)
 class Export:
     """One downloadable report, declared rather than written out.
@@ -165,7 +161,6 @@ class Export:
     name: str
     path: str
     build: Callable[..., str]
-    content_type: str
     stem: str
     extension: str
     # Whether a year narrows it; without one asked, it covers all time.
@@ -177,17 +172,14 @@ class Export:
 
 
 EXPORTS = (
-    Export("expenses_csv", "export/expenses.csv", exporters.expenses_csv, CSV, "expenses", "csv", yearly=True),
-    Export("assets_csv", "export/assets.csv", exporters.assets_csv, CSV, "assets", "csv", yearly=True),
-    Export("content_csv", "export/content.csv", exporters.content_csv, CSV, "content", "csv"),
-    Export("projects_csv", "export/projects.csv", exporters.projects_csv, CSV, "projects", "csv"),
-    Export("documentation_csv", "export/documentation.csv", exporters.documentation_csv, CSV, "documentation", "csv"),
+    Export("expenses_csv", "export/expenses.csv", exporters.expenses_csv, "expenses", "csv", yearly=True),
+    Export("assets_csv", "export/assets.csv", exporters.assets_csv, "assets", "csv", yearly=True),
+    Export("content_csv", "export/content.csv", exporters.content_csv, "content", "csv"),
+    Export("projects_csv", "export/projects.csv", exporters.projects_csv, "projects", "csv"),
+    Export("documentation_csv", "export/documentation.csv", exporters.documentation_csv, "documentation", "csv"),
 )
-# A year summary is the capability every door runs, by the format its file is.
-SUMMARY_TYPES: dict[ExportFormat, str] = {
-    "json": "application/json; charset=utf-8",
-    "md": "text/markdown; charset=utf-8",
-}
+# The files a year summary is offered as.
+SUMMARY_FORMATS: tuple[ExportFormat, ...] = ("json", "md")
 
 
 YEAR_REFUSAL = "year must be a four-digit year."
@@ -205,13 +197,6 @@ def _asked_year(request) -> int | None:
         # is not the one asked for, and nothing says so.
         raise BadYear
     return int(raw) if raw else None
-
-
-def _attachment(body: str, filename: str, content_type: str) -> HttpResponse:
-    response = HttpResponse(body, content_type=content_type)
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
-    response["Cache-Control"] = "private, no-store"
-    return response
 
 
 class ExportView(View):
@@ -232,20 +217,15 @@ class ExportView(View):
         body = spec.build(year) if spec.yearly else spec.build()
         filename = spec.filename(year)
         exported(filename, body, principal=web_principal(request.user))
-        return _attachment(body, filename, spec.content_type)
+        return attachment(body, filename)
 
 
-class YearSummaryView(View):
+class YearSummaryView(CommandPress):
     """A year's summary as a file, run as the capability every door runs.
 
     Posted, since each export is recorded: a GET is prefetched on press.
     """
 
-    runs = (YEAR_SUMMARY,)
-
-    def post(self, request):
-        payload = {field: request.POST[field] for field in ("year", "format") if field in request.POST}
-        answer = execute_posted(request, YEAR_SUMMARY, payload)
-        if not answer.get("ok"):
-            return refusal_response(answer)
-        return _attachment(answer["content"], answer["filename"], SUMMARY_TYPES[answer["format"]])
+    submits = YEAR_SUMMARY
+    answers = Answer.FILE
+    success_url_name = "reports:dashboard"

@@ -15,6 +15,7 @@ from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase
 
 
@@ -94,6 +95,12 @@ class ExportSmokeTests(SignedInTestCase):
         self.assertIn("# Severino HQ year summary", body)
         self.assertIn("Cloudflare", body)
         self.assertIn("Test runbook", body)
+
+    def test_a_year_summary_of_no_year_is_refused_and_exports_nothing(self):
+        r = self.client.post(reverse("reports:year_summary"), form_keyed({"year": "soon", "format": "md"}), follow=True)
+        self.assertRedirects(r, reverse("reports:dashboard"))
+        self.assertIn("year", " ".join(str(message) for message in r.context["messages"]).lower())
+        self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.EXPORTED).exists())
 
 
 class ManifestImportTests(TestCase):

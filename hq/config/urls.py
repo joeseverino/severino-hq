@@ -12,6 +12,7 @@ from mozilla_django_oidc.views import OIDCLogoutView
 lazy from debug_toolbar.toolbar import debug_toolbar_urls
 
 from hq.domains.projects.views import PostureView, WatchingRefreshView, WatchingView
+from hq.platform.application.action_items import RESTORE, SET_ASIDE
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
 from hq.platform.application.plugins import installed_plugins
@@ -105,12 +106,12 @@ urlpatterns = [
     path("action-items/count/", ActionItemCountView.as_view(), name="action_item_count"),
     path(
         "action-items/set-aside/",
-        ActionItemAsideView.as_view(aside=True),
+        ActionItemAsideView.as_view(submits=SET_ASIDE),
         name="action_items_set_aside",
     ),
     path(
         "action-items/bring-back/",
-        ActionItemAsideView.as_view(aside=False),
+        ActionItemAsideView.as_view(submits=RESTORE),
         name="action_items_bring_back",
     ),
     path("demo/", DemoModeView.as_view(), name="demo_mode"),

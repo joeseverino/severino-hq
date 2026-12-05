@@ -46,7 +46,7 @@ lazy from .refusal_codes import Code
 lazy from .refusal_status import refusal_of, refusal_response, refuse
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
-lazy from .web_writes import execute_posted, run_posted
+lazy from .web_writes import execute_posted, run_posted, scripted
 lazy from .work_runs import asked_operation
 
 IDLE = "idle"
@@ -364,7 +364,7 @@ class AskMixin:
 
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         if said := self.cannot():
-            if _scripted(request):
+            if scripted(request):
                 return refusal_response(refuse(Code.FORBIDDEN, said))
             messages.error(request, said)
             return redirect(safe_next(request, fallback=self.back()))
@@ -389,7 +389,7 @@ def asked_answer(
     # answer's sentence is said only to a plain post, and work that failed
     # as it was asked, which nothing stores, is said as a refusal.
     call = (request, capability, payload)
-    if _scripted(request):
+    if scripted(request):
         answer = run_posted(*call, target=target).answer
         if not answer.get("ok"):
             return refusal_response(answer)
@@ -403,10 +403,6 @@ def asked_answer(
     if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
         (messages.error if failed else messages.success)(request, note)
     return redirect(safe_next(request, fallback=back))
-
-
-def _scripted(request: HttpRequest) -> bool:
-    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
 
 
 # ----- Reads the controller takes ---------------------------------------------
