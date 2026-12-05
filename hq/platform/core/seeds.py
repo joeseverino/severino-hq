@@ -387,14 +387,15 @@ def _told_again(owner) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
-def _approved(ended: str) -> Callable[[Any], None]:
+def _approved(ended: str, *, paired: bool = False) -> Callable[[Any], None]:
     """The example estate with the playbook that applies app updates
     adopted, and its app update approved and ended as ``ended`` says, so its
-    container's Upgrade card draws that standing."""
+    container's Upgrade card draws that standing; given ``paired``, its pull
+    request moves a second app too."""
 
     def seed(owner) -> None:
         example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
-        update_steps.approval(owner, ended)
+        update_steps.approval(owner, ended, paired=paired)
 
     return seed
 
@@ -568,6 +569,8 @@ SEEDS: dict[str, Seed] = {
             "applying-beside-stale",
         )
     },
+    # One pull request moving two apps, applying: its run a step of each app's update.
+    "update-applying-paired": _on_estate(_approved("applying", paired=True)),
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": _on_estate(_unlisted),
     # The open app update on a machine that refuses the login its playbook runs as.

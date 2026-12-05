@@ -558,7 +558,7 @@ class FindingInvestigationTests(TestCase):
         # The run is a step of the way of the finding it was started from, which its page draws.
         self.assertEqual(list(queued.flows.values_list("key", flat=True)), parse_qs(urlsplit(url).query)["finding"])
         page = self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk}))
-        self.assertIsNotNone(page.context["sequence"])
+        self.assertTrue(page.context["sequences"])
 
     def test_a_finding_the_reader_cannot_see_supplies_no_inputs(self):
         from urllib.parse import parse_qs, urlsplit

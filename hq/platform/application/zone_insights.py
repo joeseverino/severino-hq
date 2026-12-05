@@ -171,7 +171,7 @@ def _due(resource) -> str:
     if resource.kind != CERTIFICATE_KIND:
         return ""
     subject = RENEWALS.now().get(resource.key)
-    at = RENEWALS.of(subject).at if subject is not None else None
+    at = RENEWALS.of(subject, resource.key).at if subject is not None else None
     return at.said if at is not None and at.title == RENEWAL.title and at.until is None else ""
 
 

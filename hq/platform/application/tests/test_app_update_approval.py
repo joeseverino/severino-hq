@@ -188,7 +188,8 @@ class ApproveUpdateTests(TestCase):
 
         operator(self.client)
         page = self.client.get(run_url(str(preview.pk)))
-        self.assertEqual(page.context["sequence"].at.title, "Preview")
+        (way,) = page.context["sequences"]
+        self.assertEqual(way.at.title, "Preview")
 
     def test_a_preview_that_fails_merges_nothing_and_the_update_says_where_it_stopped(self):
         from ..app_update_approval import approval_of

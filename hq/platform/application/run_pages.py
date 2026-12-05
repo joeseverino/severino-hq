@@ -22,7 +22,7 @@ from .routes import reverse
 from .run_preview import MachinePreview
 from .run_reads import evidence_of
 from .security import web_principal
-from .sequences import of_operation
+from .sequences import ways_of_operation
 from .work_runs import NOT_STARTED
 
 
@@ -49,8 +49,8 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
         "preview": tuple(MachinePreview(each["host"], tuple(each["lines"])) for each in record["preview"]),
         "reading": _declared_reading(record),
         "duration": _duration(record),
-        # The workflow it is a step of, while it still is one.
-        "sequence": of_operation(OperationRequest(pk=operation)),
+        # Each workflow it is a step of, while it still is one.
+        "sequences": ways_of_operation(OperationRequest(pk=operation)),
     }
 
 

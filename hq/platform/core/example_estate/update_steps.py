@@ -3,6 +3,7 @@ approval queued, refused, applying or applied on its host, and the Create PR of 
 app Renovate holds, from its press to the pull request its run opened."""
 
 from datetime import timedelta
+from uuid import NAMESPACE_URL, uuid5
 
 from django.utils import timezone
 
@@ -18,6 +19,7 @@ from hq.domains.control_plane.provider_adapters import INBOUND, github as delive
 from hq.platform.core.audit import stamped
 
 from . import docker, doors
+from .automation import numbered
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import amend, store
 from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
@@ -29,6 +31,8 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # or applied by a run that left its container on the release before, read
 # from GitHub since; and still applying, its merge read beside an older pull
 # request of the same app that Renovate has yet to rebase.
+# The namespace of each approval's operations' ids, the same on every build.
+_STEPS = uuid5(NAMESPACE_URL, "https://example.com/update-steps")
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 BESIDE_STALE = "applying-beside-stale"
@@ -148,9 +152,26 @@ def _stopped() -> None:
     amend(CONTAINER_KIND, change={"state": "exited", "status": "Exited (1) 4 minutes ago"}, name=UPDATED_APP)
 
 
-def approval(owner, ended: str) -> None:
+def _paired(update: dict) -> dict:
+    """``update``'s pull request moving the app Renovate holds too, as one
+    pull request may move two apps, so each step is a step of both."""
+
+    other = app_update(APPS, HELD_APP)
+    moved = {"files": [*update["files"], *other["files"]], "apps": [*update["apps"], *other["apps"]]}
+    amend(PULL_REQUEST_KIND, change={**moved, "changed_files": len(moved["files"])}, number=update["number"])
+    return {**update, **moved}
+
+
+def approval(owner, ended: str, *, paired: bool = False) -> None:
     """The open app update approved and ended as ``ended`` says, each step
-    queued as its approval queues it and ended as its worker leaves it."""
+    queued as its approval queues it and ended as its worker leaves it;
+    given ``paired``, its pull request moves a second app (``_paired``)."""
+
+    with numbered(_STEPS):
+        _approval(owner, ended, paired=paired)
+
+
+def _approval(owner, ended: str, *, paired: bool) -> None:
 
     from hq.domains.control_plane.models import OperationRequest
     from hq.platform.application.app_update_approval import APPLY, applier, updates_of
@@ -163,6 +184,8 @@ def approval(owner, ended: str) -> None:
     from hq.platform.application.security import web_principal
 
     update = app_update(APPS)
+    if paired:
+        update = _paired(update)
     repository = f"example/{APPS}"
     # The playbook the real approval previews and applies with.
     manifest = applier()
@@ -214,7 +237,7 @@ def approval(owner, ended: str) -> None:
     carried = dict(applies)
     merging = {
         "head_sha": update["head"],
-        "apps": [UPDATED_APP],
+        "apps": [app["app"] for app in update["apps"]],
         THEN: UPDATE.then(**carried, repository=repository, targets=targets),
     }
     previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: UPDATE.then(**merging)}

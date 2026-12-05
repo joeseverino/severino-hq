@@ -349,10 +349,8 @@ def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
     )
 
 
-# The parts of a record's page drawn alone while they move: a container's
-# Upgrade card, and the way of a record a workflow is the subject of.
+# The part of a record's page drawn alone while it moves: a container's Upgrade card.
 UPGRADE = "upgrade"
-SEQUENCE = "sequence"
 
 
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
@@ -362,7 +360,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get(self, request, *args, **kwargs):
-        if fragments.requested(request) not in (UPGRADE, SEQUENCE):
+        if fragments.requested(request) != UPGRADE:
             return super().get(request, *args, **kwargs)
 
         def drawn():

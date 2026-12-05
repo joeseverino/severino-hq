@@ -195,8 +195,10 @@ than styling a page.
 - Keep interactions immediate, keyboard accessible, responsive, and stable
   under partial replacement. Preserve focus and browser history intentionally.
 - A part of a page that is fetched, refreshed or polled is a `data-fragment`
-  region answered from a `{% partialdef %}`. No script parses a response or
-  keeps a timer of its own.
+  region, found by its id in what its address answers: the page, cut to the
+  `{% partialdef %}` the region names where its view has one. A region with
+  no id is that answer whole. No script parses a response or keeps a timer of
+  its own.
 - A GET has no effect: pages are prefetched on press, and a speculative request
   is refused wherever HQ records or reaches out
   (`hq/platform/core/speculation.py`).

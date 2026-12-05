@@ -318,7 +318,7 @@ def failed_on(estate: FindingEstate, head: str, runs: tuple[str, ...]) -> tuple[
     records = estate.by_key()
     causes = []
     for key, deploy in DEPLOYS.now().items():
-        lines = DEPLOYS.raised(deploy)
+        lines = DEPLOYS.raised(key, deploy)
         if lines is None or not lines.failed or not isinstance(lines.finds, Finds) or key not in records:
             continue
         said = (*deploy.behind, deploy.release or {})

@@ -347,7 +347,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         # A fault its way explains reads as the step it stands at while that is under way.
         way = record_way(resource.kind)
         subject = way.explaining(resource) if way is not None else None
-        going = way.of(subject) if way is not None and subject is not None else None
+        going = way.of(subject, resource.key) if way is not None and subject is not None else None
         if going is not None and going.under_way and going.at is not None:
             reason = faults[0].get("reason", "")
             return _health(ResourceState.UNDER_WAY, capfirst(going.at.said), reason, ended(going.at.detail))

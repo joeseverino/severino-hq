@@ -10,6 +10,7 @@ it is what its reader finds in a record HQ already keeps. A domain declares
 its workflows as it declares its commands, through its integration's
 ``sequences``."""
 
+import hashlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -171,12 +172,20 @@ class Step:
 
 @dataclass(frozen=True, slots=True)
 class Sequence:
-    """One subject's way through a workflow: what it is of, each step in
-    order, and the read set a page asks again on while a step is under way."""
+    """One subject's way through a workflow: its key (``<workflow>:<subject>``),
+    what it is of, each step in order, and the read set a page asks again on
+    while a step is under way."""
 
+    key: str
     about: str
     steps: tuple[Step, ...]
     follows: str = ""
+
+    @property
+    def anchor(self) -> str:
+        """Its region's id on any page that draws it, so two ways on one page are each found alone."""
+
+        return f"sequence-{hashlib.sha256(self.key.encode()).hexdigest()[:12]}"
 
     @property
     def at(self) -> Step | None:
@@ -496,14 +505,16 @@ class SequenceSpec[Subject]:
         if self.record and not self.finds and (bare := [step.title for step in self.steps if not step.finds]):
             raise ValueError(f"The steps {bare} of {self.name} say nothing should they fail: declare its finds.")
 
-    def of(self, subject: Subject) -> Sequence:
-        """The way of ``subject``, its steps' readers sharing every read (``projection_scope``)."""
+    def of(self, subject: Subject, key: str = "") -> Sequence:
+        """The way of ``subject``, whose key is ``key``, its steps' readers
+        sharing every read (``projection_scope``). A page draws only a way
+        read with its key, which its region's id comes from (``Sequence.anchor``)."""
 
         with projection_scope():
             press = self.press(subject)
             steps = tuple(step for step in (step.of(subject, press) for step in self.steps) if step is not None)
         live = any(step.live for step in steps)
-        return Sequence(self.about(subject), steps, self.follows if live else "")
+        return Sequence(f"{self.name}:{key}", self.about(subject), steps, self.follows if live else "")
 
     def now(self) -> Mapping[str, Subject]:
         """Each subject by its key, read once for every reader in a projection scope."""
@@ -519,7 +530,7 @@ class SequenceSpec[Subject]:
     def read(self, key: str) -> Sequence:
         """The way of the subject ``key`` names."""
 
-        return self.of(self.now()[key])
+        return self.of(self.now()[key], key)
 
     def answer(self, key: str) -> SequenceAnswer:
         """The way of the subject ``key`` names, as the API, MCP and its page say it."""
@@ -528,7 +539,7 @@ class SequenceSpec[Subject]:
         at, yours = sequence.at, sequence.next
         audit = with_query(reverse("core:audit_list"), {"about": key}) if self.record else ""
         return {
-            "key": f"{self.name}:{key}",
+            "key": sequence.key,
             "sequence": self.name,
             "about": sequence.about,
             "said": sequence.said,
@@ -596,7 +607,7 @@ class SequenceSpec[Subject]:
         the node the map draws it on, while it stands at a step that raises
         it; a step that is the person's offers its press."""
 
-        lines = self.raised(subject)
+        lines = self.raised(key, subject)
         if lines is None or lines.finds is not finds:
             return None
         at = lines.step
@@ -642,11 +653,11 @@ class SequenceSpec[Subject]:
         finds = declared.finds or (self.finds if step.standing.state == FAILED else None)
         return Lines(sequence, step, declared.stalls_after, finds)
 
-    def raised(self, subject: Subject) -> Lines | None:
+    def raised(self, key: str, subject: Subject) -> Lines | None:
         """What the way of ``subject`` says while it stands at a step whose
         finding it raises itself (``Finds``); None while it raises none."""
 
-        lines = self.lines(self.of(subject))
+        lines = self.lines(self.of(subject, key))
         if lines is None or lines.sequence.at is None or not isinstance(finds := lines.finds, Finds):
             return None
         return None if lines.step.until is not None and not finds.waiting else lines
@@ -687,7 +698,7 @@ def of_record(kind: str, key: str) -> Sequence | None:
     """The way of the record ``key`` names, where a workflow's subjects are records of ``kind``."""
 
     spec = record_way(kind)
-    way = spec.of(subject) if spec is not None and (subject := spec.now().get(key)) is not None else None
+    way = spec.of(subject, key) if spec is not None and (subject := spec.now().get(key)) is not None else None
     # A record whose way passes through no step has none.
     return way if way is not None and way.steps else None
 
@@ -697,22 +708,33 @@ def spoken_for(resource: ManagedResource) -> bool:
     explains every one, and stands at a step whose finding it raises."""
 
     spec = record_way(resource.kind)
-    return spec is not None and (subject := spec.explaining(resource)) is not None and spec.raised(subject) is not None
+    return (
+        spec is not None
+        and (subject := spec.explaining(resource)) is not None
+        and spec.raised(resource.key, subject) is not None
+    )
 
 
-def of_operation(operation: OperationRequest) -> Sequence | None:
-    """The way of the subject whose workflow ``operation`` was filed in, while
-    one of its steps is that operation; None for any other."""
+def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
+    """The way of each subject whose workflow ``operation`` was filed in,
+    while one of its steps is that operation: a run that applies two updates
+    is a step of each."""
 
     url = run_url(str(operation.pk))
-    for name, key in operation.flows.values_list("sequence", "key"):
+    found: list[Sequence] = []
+    for name, filed in operation.flows.values_list("sequence", "key"):
         spec = named(name)
         if spec is None or spec.filed_as is None:
             continue
-        for way in (spec.of(subject) for subject in spec.now().values() if spec.filed_as(subject) == key):
-            if any(step.standing.url == url for step in way.steps):
-                return way
-    return None
+        ways = (spec.of(subject, key) for key, subject in spec.now().items() if spec.filed_as(subject) == filed)
+        found.extend(way for way in ways if any(step.standing.url == url for step in way.steps))
+    return tuple(found)
+
+
+def of_operation(operation: OperationRequest) -> Sequence | None:
+    """The first way ``operation`` is a step of (``ways_of_operation``); None for none."""
+
+    return next(iter(ways_of_operation(operation)), None)
 
 
 def declared() -> tuple[SequenceSpec, ...]:

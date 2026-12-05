@@ -10,8 +10,9 @@
 //   data-fragment-name        the part the server is asked for by name, sent
 //                             as `X-Fragment`. A view that knows the name
 //                             renders that part alone; one that does not
-//                             answers the whole page and the region is found
-//                             in it by its id.
+//                             answers the whole page. Either way the region
+//                             is found in the answer by its id, and one with
+//                             no id is the answer whole.
 //   data-fragment-load        a placeholder: fetched once the page is up, or
 //                             when the disclosure or dialog around it opens
 //   data-fragment-live="<set>" asked again when a change to the read set it

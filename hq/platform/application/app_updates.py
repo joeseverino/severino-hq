@@ -10,7 +10,7 @@ and their image, and the move is judged by the one judge every upgrade uses
 """
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
@@ -453,6 +453,8 @@ class UpdateState:
     # Where its step is taken while it offers no press: the plan of a move
     # a person makes, the deploy of an image its repository deploys.
     step: ActionLink | None = None
+    # The container it is of, by its address, which its way is keyed by.
+    address: str = ""
 
     @property
     def yours(self) -> UpdateAction | None:
@@ -502,7 +504,7 @@ class UpdateState:
     def flow(self) -> Sequence:
         """Its way to running, step by step (``app_update_flow.UPDATE``), read once."""
 
-        return UPDATE.of(self)
+        return UPDATE.of(self, self.address)
 
     @cached_property
     def lines(self) -> Lines | None:
@@ -519,6 +521,10 @@ def update_state(item: Container) -> UpdateState:
     request, its repository's default branch, Renovate's last run and the
     playbook that applies it, so no page and no finding decide it twice."""
 
+    return replace(_standing(item), address=item.address)
+
+
+def _standing(item: Container) -> UpdateState:
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
         plan = plan_to(item, pin.after.reference(pin.digest) if pin else "")

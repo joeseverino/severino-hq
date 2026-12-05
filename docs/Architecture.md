@@ -411,9 +411,10 @@ Those are changes to the page, not to a derivation.
 
 ### A part of a page
 
-A page that changes one region does not fetch itself. The region asks for its
-part by name (`X-Fragment`), the view renders that `{% partialdef %}`, and a
-part whose inputs are known by revision answers "unchanged" with 304
+A region is found by its id in what its address answers. It asks for its part
+by name (`X-Fragment`), so a view that has that `{% partialdef %}` renders it
+alone instead of the page, and a part whose inputs are known by revision
+answers "unchanged" with 304
 (`hq.platform.application.fragments`; the contract is in
 [Design](Design.md), "A read is a fragment"). `bench_pages` measures each part
 and validator a page names beside the page, so a new part is measured without
@@ -1829,8 +1830,8 @@ merged it, and an unrelated commit leaves it alone, so the card finds each
 step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
-targets the apply is filed under. A run's own page draws the workflow it is a
-step of (`sequences.of_operation`). Each
+targets the apply is filed under. A run's own page draws each workflow it is
+a step of (`sequences.ways_of_operation`), one per update an apply moves. Each
 step's result says what it queued, or why nothing was. A preview that fails
 queues nothing, so nothing merges. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,

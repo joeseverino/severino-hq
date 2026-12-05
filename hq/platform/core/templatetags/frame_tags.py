@@ -119,8 +119,9 @@ slotted(
         A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
         which encloses nothing: one list read down at every width, each step numbered, its title linked to
         the page that holds it, its state's word and its sentence. While a step of it is under way it is
-        drawn again alone as its read set (`Sequence.follows`) commits, on every page that draws it, so no
-        page says when it is live. A step made of parts (a check, an app)
+        drawn again as its read set (`Sequence.follows`) commits, found by the id its key gives it
+        (`Sequence.anchor`), on every page that draws it, so no page says when it is live and two ways on
+        one page are each drawn again alone. A step made of parts (a check, an app)
         is one line, its word and how many stand where, folding its parts (`{% section line=True %}`): each
         on a line of its own, its mark and state in its tone, its name linked, then the step's own title
         linked to the page that holds it, where one does, since the line is the fold's toggle and holds no

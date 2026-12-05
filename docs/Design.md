@@ -514,7 +514,11 @@ template, so the page and the part are one definition. Any `PageMixin` view
 answers a request that names a part with the part alone
 (`hq.platform.application.fragments`). A view that does not know the name
 answers the page and the region is found in it by its id, so a region never
-depends on its server having been taught about it. A view may compose only
+depends on its server having been taught about it. A region a shared part
+draws on many pages (a work-queue row, a list's results, a workflow's steps)
+names no part, and its id comes from what it draws (`Sequence.anchor`), so
+two on one page are each found alone. A region with no id is found as the
+answer whole, so its address answers it alone. A view may compose only
 what the part shows (the dashboard does for its calendar and links). A part
 whose inputs are known by revision answers an unchanged question with 304.
 

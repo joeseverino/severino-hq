@@ -358,6 +358,8 @@ UPDATE = SequenceSpec(
         # Its machine refused the login the preview plays as, so it is refused before it is asked.
         "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE),
         "applying": Example("update-applying", _UPDATED, APPLY, RUNNING),
+        # One pull request moves two apps, so the one apply is a step of each.
+        "applying-paired": Example("update-applying-paired", _HELD, APPLY, RUNNING),
         # An older pull request of the same app, from the pin the merge moved off, moves nothing.
         "applying-beside-stale": Example("update-applying-beside-stale", _UPDATED, APPLY, RUNNING),
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED, APPLY),
