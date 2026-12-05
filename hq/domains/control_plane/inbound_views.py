@@ -15,15 +15,14 @@ from hq.platform.application.pages import PageAction
 from hq.platform.application.problems import About, problems_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
-from hq.platform.application.tables import DataTable
 
-from .inbound_tables import EVENT_COLUMNS, grouped, taken_table
+from .inbound_tables import EVENT_COLUMNS, taken_table
 
 
 class InboundEventListView(ListPageMixin, TemplateView):
-    """The ``inbound_events`` list read, newest first under the channel each
-    came by, with each channel's standing in the head. Read-only: an event is
-    written only as it arrives (``application.inbound``)."""
+    """The ``inbound_events`` list read, in the order its sort chose, with
+    each channel's standing in the head. Read-only: an event is written only
+    as it arrives (``application.inbound``)."""
 
     required_capability = Capability.READ
     resource = INBOUND_EVENTS
@@ -40,10 +39,6 @@ class InboundEventListView(ListPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         return (PageAction("Controller", reverse("control_plane:controller")),)
-
-    @override
-    def drawn(self, label, table, rows) -> DataTable:
-        return grouped(super().drawn(label, table, rows), rows)
 
     @override
     def get_context_data(self, **kwargs):
