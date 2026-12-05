@@ -258,14 +258,17 @@ const hqFragment = (() => {
     else region.prepend(drawn);
   };
   // Why a press was refused, said among the page's messages, where the server
-  // says how every post went, in place of any refusal said before it.
+  // says how every post went, in place of any refusal said before it. A
+  // region the answer replaced whole is found again by its id, which a press's
+  // region always has.
   const sayOn = (region, lines) => {
     document.querySelectorAll(".messages > li:has(> [role=alert])").forEach((line) => {
       const list = line.parentElement;
       line.remove();
       if (!list.children.length) list.remove();
     });
-    lines.forEach((line) => say(region, line));
+    const shown = region.isConnected ? region : document.getElementById(region.id);
+    lines.forEach((line) => say(shown, line));
   };
 
   // A refusal told to the control pressed, which takes it to say itself.

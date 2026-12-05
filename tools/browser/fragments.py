@@ -591,20 +591,19 @@ class FragmentBrowserTests(BrowserGate):
         self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
         self.assertEqual(self.page.evaluate(_SAID), [_REFUSED])
 
-    def test_a_press_refused_on_a_card_says_why_on_that_card_and_keeps_what_was_opened(self):
+    def test_a_press_refused_on_a_card_says_why_among_the_messages_and_keeps_what_was_opened(self):
         self.page.goto(f"{ORIGIN}/probe-rows/", wait_until="load")
         # The reader opened the card's fold (tables.js) before pressing.
         self.page.evaluate(
             "() => { window.kept = true; document.getElementById('probe-card').toggleAttribute('data-open', true); }"
         )
         self.page.get_by_role("button", name="Held").click()
-        self.page.wait_for_function("() => document.querySelector('#probe-card [role=alert]')")
+        self.page.wait_for_function(f"() => ({_SAID})().length > 0")
 
         self.assertTrue(self.page.evaluate("() => window.kept === true"))
-        said = "() => [...document.querySelectorAll('#probe-card [role=alert]')].map((line) => line.textContent.trim())"
-        self.assertEqual(self.page.evaluate(said), [_HELD])
-        # Said once, on the card, and not at the top of the page.
-        self.assertEqual(self.page.evaluate(_SAID), [])
+        # Said once, among the page's messages, and never inside the card.
+        self.assertEqual(self.page.evaluate(_SAID), [_HELD])
+        self.assertFalse(self.page.evaluate("() => document.querySelector('#probe-card [role=alert]') !== null"))
         self.assertTrue(self.page.evaluate("() => document.getElementById('probe-card').hasAttribute('data-open')"))
 
     def test_a_press_refused_with_a_sentence_says_that_sentence(self):
