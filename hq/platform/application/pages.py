@@ -8,7 +8,6 @@ runs (docs/Security.md#what-a-page-reads-under).
 import dataclasses
 import re
 from collections.abc import Callable, Iterable, Mapping
-from copy import copy
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict, Unpack, cast, override
@@ -24,6 +23,7 @@ from django.shortcuts import redirect
 from django.urls import Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
 from django.utils.functional import Promise
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.generic.base import ContextMixin
 lazy from django.views import View
 
 from .absence import Absent
@@ -49,9 +49,6 @@ lazy from .security import AuthorizationError, Capability, Principal, web_princi
 lazy from .workflow_contracts import ActionLink
 
 if TYPE_CHECKING:
-    from django.views.generic.base import ContextMixin
-    from django.views.generic.edit import FormMixin
-
     from .integration_specs import CapabilitySpec
     from .tables import Filling
 
@@ -489,10 +486,11 @@ def page_context(
 class _Answers(Protocol):
     """The view a record page mixes into, which draws its page by GET."""
 
-    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase: ...
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        """The page, drawn."""
 
 
-class PageMixin(FragmentMixin):
+class PageMixin(FragmentMixin, ContextMixin):
     """Declare a page's head on the view; ``page.html`` renders it.
 
     A page answers one named part of itself to a request that asks for it
@@ -527,7 +525,7 @@ class PageMixin(FragmentMixin):
         """The record's crumb after ``page_trail``'s; None, the default, leaves it off.
 
         ``record`` is ``self.object``, the record as stored: an edit page's
-        form changes a copy (``get_form_kwargs``).
+        form changes a copy (``CapabilityFormMixin.get_form_kwargs``).
         """
 
         return None
@@ -542,23 +540,9 @@ class PageMixin(FragmentMixin):
             return self.page_trail
         return (*self.page_trail, (words, record.get_absolute_url()))
 
-    def get_form_kwargs(self) -> dict[str, Any]:
-        """An edit page's form changes a copy of its record, so the head reads
-        the record as stored.
-
-        A ``ModelForm`` writes what it cleaned onto its instance before it knows
-        the whole form is valid (``BaseModelForm._post_clean``), and an edit
-        view's instance is ``self.object``: a refused edit would title the page
-        and link its trail by the values it refused.
-        """
-
-        kwargs = cast("FormMixin[Any]", super()).get_form_kwargs()
-        if kwargs.get("instance") is not None:
-            kwargs["instance"] = copy(kwargs["instance"])
-        return kwargs
-
+    @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
-        context = cast("ContextMixin", super()).get_context_data(**kwargs)
+        context = super().get_context_data(**kwargs)
         context.update(
             page_context(
                 self.get_page_title(),

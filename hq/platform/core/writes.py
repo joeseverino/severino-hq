@@ -7,6 +7,7 @@ post's answer (``web_writes.posted_answer``).
 """
 
 from collections.abc import Callable, Mapping
+from copy import copy
 from dataclasses import fields
 from typing import TYPE_CHECKING, Any, override
 
@@ -158,6 +159,22 @@ class CapabilityFormMixin(_RecordWrite):
         a create view's create, an update view's update."""
 
         return (self.creates if isinstance(self, BaseCreateView) else self.updates,)
+
+    def get_form_kwargs(self) -> dict[str, Any]:
+        """The form changes a copy of its record, so the page reads the record
+        as stored.
+
+        A ``ModelForm`` writes what it cleaned onto its instance before it knows
+        the whole form is valid (``BaseModelForm._post_clean``), and an edit
+        view's instance is ``self.object``: a refused edit would title the page
+        and link its trail by the values it refused. The write goes through the
+        capability, never ``form.save()``, so the copy is never what is saved.
+        """
+
+        kwargs = super().get_form_kwargs()
+        if kwargs.get("instance") is not None:
+            kwargs["instance"] = copy(kwargs["instance"])
+        return kwargs
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
         name = self.capability(form)
