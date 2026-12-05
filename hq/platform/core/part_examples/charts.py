@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.cadence_chart import Cadence, CadenceMatrix, CadenceRow, CadenceWeek
+lazy from hq.platform.application.tone import Tone
 lazy from hq.platform.application.ui import (
     ActivityCalendar,
     CalendarDay,
@@ -135,6 +136,24 @@ CHART_STATES = {
                 unit="MB",
                 marks=((RELEASED[-1], "fffffff"), (RELEASED[-1], "40 pages")),
                 steps={at: f"{index:x}" * 7 for index, at in enumerate(RELEASED, 10)},
+            )
+        },
+    ),
+    # Series that are states, each in the tone its words take: done, under
+    # way and not started.
+    "toned": Example(
+        '{% include "partials/_chart.html" %}',
+        lambda: {
+            "chart": stacked_bar_chart(
+                "Example credits by term",
+                "Example credits each term holds, by how they stand.",
+                ("Fall", "Spring", "Summer", "Fall"),
+                (
+                    ChartSeries("Completed", (6, 6, 0, 0), Tone.GOOD),
+                    ChartSeries("In progress", (0, 0, 3, 0), Tone.ATTENTION),
+                    ChartSeries("Not started", (0, 0, 3, 6), Tone.NEUTRAL),
+                ),
+                unit="credits",
             )
         },
     ),

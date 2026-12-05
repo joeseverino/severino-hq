@@ -26,7 +26,7 @@ from .chart_numbers import (
     round_axis,
 )
 from .display_words import display, refused
-from .drawings import LegendKey, SeriesSlot
+from .drawings import LegendKey, SeriesColor, SeriesSlot
 from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
@@ -266,7 +266,7 @@ SCREEN_PLOT_PX = 254.0 * PLOT_WIDTH / STANDARD_SVG
 class ChartSeries:
     label: str
     values: tuple[float, ...]
-    slot: SeriesSlot
+    slot: SeriesColor
 
 
 @display
@@ -277,7 +277,7 @@ class ChartBar:
     height: float
     value: float
     label: str
-    slot: SeriesSlot
+    slot: SeriesColor
     # Rendered by the host's own tooltip rather than an SVG <title>. The native
     # one waits a second or two before appearing, which is long enough that
     # reading a chart stops feeling like reading and starts feeling like
@@ -468,7 +468,7 @@ class LineSeries:
     """One line, already projected into the plot's coordinates."""
 
     label: str
-    slot: SeriesSlot
+    slot: SeriesColor
     path: str
     points: tuple[LinePoint, ...]
     # A fitted line through the same points, drawn dashed. Optional because a
@@ -537,7 +537,7 @@ MARK_CHAR = 2.2
 
 
 type DatedPoints = tuple[tuple[date, float], ...]
-type DatedSeries = tuple[str, DatedPoints, SeriesSlot]
+type DatedSeries = tuple[str, DatedPoints, SeriesColor]
 
 
 def line_chart(
@@ -597,14 +597,14 @@ def line_chart(
     )
 
 
-def _check_line_slots(slots: list[SeriesSlot]) -> None:
+def _check_line_slots(slots: list[SeriesColor]) -> None:
     """Refuse two lines drawn in one color."""
     if len(set(slots)) != len(slots):
         # The slot is the color. Two series sharing one draws a legend with
         # the same swatch twice and two indistinguishable lines under it,
         # a chart that looks finished and cannot be read. Caught here because
         # it is invisible in the data and only shows up on the rendered page.
-        raise ValueError(f"Chart series must not share a color slot: {sorted(slots)}.")
+        raise ValueError(f"Chart series must not share a color slot: {sorted(map(str, slots))}.")
 
 
 @dataclass(frozen=True)

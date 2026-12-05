@@ -16,8 +16,9 @@ class Tone(StrEnum):
     """How a thing stands, most severe first.
 
     Every surface that shows state draws from it, so a state looks the same
-    everywhere. A tone is never a series color and is always drawn with its
-    words, so state is never carried by color alone. Unread is neutral.
+    everywhere. It is always drawn with its words, so state is never carried
+    by color alone: a chart's series that is a state takes its tone
+    (``drawings.SeriesColor``) beside its name in the legend. Unread is neutral.
     """
 
     SERIOUS = "serious"

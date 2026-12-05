@@ -339,7 +339,8 @@ chip and the arrow out as one row, since a line may break after any box.
 
 **A dot is a swatch.** A dot for a state or a kind, and a key for a series
 or a category (`swatch-key`, square), is the `swatch` class, colored by its
-`series-N` slot or what its part sets, one size wherever it stands: a legend's
+`series-N` slot, a state's `series-<tone>`, or what its part sets, one size
+wherever it stands: a legend's
 key is the mark it keys, and no part writes a dot's size or shape of its own.
 A mark drawn as generated content joins the swatch's rule in figures.css. A
 smaller one in a dense calendar day, or the dots figure's larger one, sets
@@ -420,8 +421,9 @@ and the system's paint one page, and the survey, which paints each palette
 the same way, reads both.
 
 A state's color is its tone's. A part drawn in one carries the tone's class
-(`tone-good`, through `tone_class` or `{% status %}`) and reads a role the
-tone map in tokens.css sets for it: `--tone-mark` for a mark or words that
+(`tone-good`, through `tone_class` or `{% status %}`; a series that is a
+state, `series-good`, through its slot) and reads a role the tone map in
+tokens.css sets for it: `--tone-mark` for a mark or words that
 stand alone, `--tone-ink` for words on a fill, `--tone-bg`, `--tone-tint` and
 `--tone-wash` for fills, `--tone-line` for an edge. No other rule reads a
 tone's palette (`--ok`, `--tone-caution-ink`), so a state looks one way

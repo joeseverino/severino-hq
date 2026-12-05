@@ -181,6 +181,9 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
 .series-8 { --slot: var(--series-8); }
 .series-9 { --slot: var(--series-9); }
 .series-10 { --slot: var(--series-10); }
+/* A series that is a state takes the color its tone draws a mark in (tokens.css), as its words do; one not started is the quiet state, drawn muted, so it never outweighs the work done. */
+:is(.series-good, .series-attention, .series-serious) { --slot: var(--tone-mark); }
+.series-neutral { --slot: var(--muted-2); }
 .bar-chart rect, .allocation rect { fill: var(--slot); }
 /* A 2px surface gap between stacked segments, so adjacent fills read as separate marks; also carries the CVD relief for close hues. */
 .bar-chart rect { stroke: var(--surface); stroke-width: 2; paint-order: stroke; transition: opacity .08s ease; }

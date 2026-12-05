@@ -257,7 +257,8 @@
      surface: do not hand-tune a slot without re-validating the whole set.
      Slots 3-5 sit under 3:1 contrast on white, so any chart using them must
      also carry visible labels or its data table (both provided by the
-     chart primitive). Status colors above are reserved and never used as a slot.
+     chart primitive). A status color is a series' only where the series is a
+     state (`.series-<tone>`, figures.css), its words in the legend.
      The dark halves keep each hue and its order and lift it until every slot
      clears 7:1 on the dark card. */
   --series-1: light-dark(#0e88a8, #3fb8d8);
@@ -381,7 +382,7 @@
    `--tone-wash` for a banner, `--tone-tint` under a strong mark, `--tone-ink`
    for words on a fill, `--tone-mark` for a mark or words that stand alone.
    A notice keeps the four levels Django's messages carry. */
-.tone-good, .notice-success {
+.tone-good, .series-good, .notice-success {
   --tone-bg: var(--tone-positive-bg);
   --tone-wash: var(--tone-positive-wash);
   --tone-tint: var(--tone-positive-tint);
@@ -389,7 +390,7 @@
   --tone-line: var(--tone-positive-line);
   --tone-mark: var(--ok);
 }
-.tone-attention, .notice-warning {
+.tone-attention, .series-attention, .notice-warning {
   --tone-bg: var(--tone-caution-bg);
   --tone-wash: var(--tone-caution-wash);
   --tone-tint: var(--tone-caution-tint);
@@ -397,7 +398,7 @@
   --tone-line: var(--tone-caution-line);
   --tone-mark: var(--warn);
 }
-.tone-serious {
+.tone-serious, .series-serious {
   --tone-bg: var(--tone-severe-bg);
   --tone-tint: var(--tone-critical-tint);
   --tone-ink: var(--tone-severe-ink);

@@ -16,6 +16,10 @@ lazy from .ui import measured
 # A color of the series palette, which charts, allocations and their legends share.
 type SeriesSlot = Literal[1, 2, 3, 4, 5]
 SERIES_SLOTS: tuple[SeriesSlot, ...] = get_args(SeriesSlot.__value__)
+# A series' color: a slot of the palette, or where each series is a state (done,
+# under way, not started) the tone that state's words are drawn in, so a chart
+# of states and the words beside it share their colors (``.series-<tone>``).
+type SeriesColor = SeriesSlot | Tone
 
 
 @display(kw_only=True)
@@ -182,7 +186,7 @@ class Share:
 
     label: str
     value: float
-    slot: SeriesSlot
+    slot: SeriesColor
     url: str = ""
     detail: str = ""
     tone: Tone | Literal[""] = ""
