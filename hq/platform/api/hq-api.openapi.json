@@ -12458,24 +12458,21 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "Where the weather is read for, and what the glance strip calls its panels.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "infrastructure_label": {
-                "default": "",
                 "description": "What the infrastructure panel is called.",
                 "maxLength": 40,
                 "title": "Name for the machine card",
                 "type": "string"
               },
               "weather_label": {
-                "default": "",
                 "description": "What the weather panel calls that place.",
                 "maxLength": 40,
                 "title": "Name for the weather card",
                 "type": "string"
               },
               "weather_point": {
-                "default": "",
                 "description": "Where the weather is read for, as latitude, longitude; blank hides it.",
                 "maxLength": 64,
                 "pattern": "^\\s*(?:[+-]?(?:90(?:\\.0+)?|[1-8]?[0-9](?:\\.[0-9]+)?)\\s*,\\s*[+-]?(?:180(?:\\.0+)?|(?:1[0-7][0-9]|[1-9]?[0-9])(?:\\.[0-9]+)?)\\s*)?$",
