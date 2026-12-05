@@ -448,7 +448,7 @@ def _attributed(
 
     part = read.source == "part"
     if row is not None:
-        parts = _parts_for(row, provider, connection_ref, own=not part)
+        parts = _parts_for(row, provider, connection_ref, own=not part, name=read.part)
     standing = {"permissions": read.permissions, "credential_valid": credential_valid}
     if row is None or not row.connected or not row.reachable:
         return None if part else sight(read.kind, read.label, read.source, row, **standing)
@@ -463,14 +463,17 @@ def _attributed(
     )
 
 
-def _parts_for(row: ProviderInventory, provider: str, connection_ref: str, *, own: bool) -> tuple[RefusedPart, ...]:
+def _parts_for(
+    row: ProviderInventory, provider: str, connection_ref: str, *, own: bool, name: str = ""
+) -> tuple[RefusedPart, ...]:
     """The row's refused parts this provider's credential read: its own kind's
-    parts no other provider reads, or the parts it reads of another's."""
+    parts no other provider reads, or the one part ``name`` it reads of another's."""
 
     return tuple(
         refused
         for refused in refused_parts(row)
         if (refused.part.provider in ("", provider) if own else refused.part.provider == provider)
+        and (not name or refused.part.name == name)
         and not (connection_ref and refused.connection_ref not in ("", connection_ref))
     )
 
