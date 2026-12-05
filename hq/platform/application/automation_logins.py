@@ -221,9 +221,9 @@ def refused_details(rows: tuple[LoginRow, ...]) -> list[dict[str, str]]:
     return [{"machine": row.machine, "login": row.login, "said": row.said} for row in rows]
 
 
-def _explanation(rows: tuple[LoginRow, ...]) -> str:
+def _blocked(rows: tuple[LoginRow, ...]) -> str:
     titles = sorted({title for row in rows for title in row.blocks})
-    return ended(f"{get_text_list(titles, 'and')} cannot run here until its key is authorized")
+    return ended(f"Blocks {get_text_list(titles, 'and')}")
 
 
 def _evidence(row: LoginRow) -> tuple[tuple[str, str], ...]:
@@ -252,7 +252,7 @@ _refused = OnEachMachine(
     picked=lambda row: row.refused,
     severity=lambda _rows: Tone.SERIOUS,
     claim=_refuses,
-    explanation=_explanation,
+    gist=_blocked,
     evidence=_evidence,
     fixes=_fixes,
 )

@@ -35,7 +35,7 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
                 **held.placed,
                 claim=f"Refuses uploads over {limit} MB",
                 severity=Tone.SERIOUS,
-                explanation="A larger upload fails before it reaches HQ.",
+                gist=f"HQ takes up to {needed} MB.",
                 evidence=(("Proxy lets through", f"{limit} MB"), ("HQ takes", f"{needed} MB")),
                 fixes=(Does(ALLOW_UPLOADS, resource.key),),
             )

@@ -83,7 +83,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("example.com", "CAA records refuse letsencrypt.org"),
-                        explanation="The next renewal of example-wildcard will be refused, and the certificate lapses.",
+                        gist="Permits digicert.com.",
                         steps=(
                             Do(
                                 "Add this CAA record to example.com.",

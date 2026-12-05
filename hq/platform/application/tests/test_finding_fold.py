@@ -33,7 +33,7 @@ def finding(rule: str, severity: Tone = Tone.SERIOUS, **fields) -> Finding:
         subject="machine:example-host",
         claim=f"Example {rule}",
         severity=severity,
-        explanation="Example reason.",
+        gist="Example reason.",
         **fields,
     )
 
@@ -83,7 +83,7 @@ class OneCauseTests(SimpleTestCase):
             subject=subject,
             claim="Example update available",
             severity=Tone.ATTENTION,
-            explanation=f"Example reason of {subject}.",
+            gist=f"Example reason of {subject}.",
             remedy=settled(),
             **fields,
         )
@@ -130,7 +130,7 @@ class OneStepForAllTests(TestCase):
             subject=Kind.MACHINE.of(machine),
             claim="Example update available",
             severity=Tone.ATTENTION,
-            explanation="Example reason.",
+            gist="Example reason.",
             steps=steps,
             **fields,
         )

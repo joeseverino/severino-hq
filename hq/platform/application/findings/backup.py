@@ -18,7 +18,7 @@ from ..freshness import missed
 from ..moments import Span, when
 from ..projection import read_once
 from ..tone import Tone
-from ..ui import counted
+from ..ui import counted, ended
 from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, LookInto
 from .steps import ByHand, Do, Why, Yours, on_unit
 lazy from ..connections.rows import connection_rows
@@ -113,7 +113,7 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                 part_label="" if node else copy.connection_ref,
                 claim="Off-site backup is late" if copy.uploaded_at else "No off-site backup yet",
                 severity=Tone.ATTENTION,
-                explanation="Losing HQ's machine would lose the backups no off-site copy holds.",
+                gist=ended(f"Newest copy {when(copy.uploaded_at)}; allowed {_ALLOWED}") if copy.uploaded_at else "",
                 evidence=(
                     ("Newest copy", when(copy.uploaded_at) if copy.uploaded_at else "none"),
                     ("Allowed age", _ALLOWED),

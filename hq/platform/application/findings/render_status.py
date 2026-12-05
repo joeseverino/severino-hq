@@ -244,11 +244,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim=f"Could not refresh its credentials: {reasons}",
                 severity=Tone.SERIOUS if stale else Tone.ATTENTION,
-                explanation=(
-                    f"Changes in 1Password since {when(failed[0].confirmed_at)} have not reached it."
-                    if last_good is not None
-                    else "Changes in 1Password have not reached it."
-                ),
+                gist=f"Last refreshed {when(failed[0].confirmed_at)}." if last_good is not None else "",
                 evidence=tuple(
                     item
                     for rendering in failed
@@ -316,7 +312,6 @@ def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim=_stale_claim(stale),
                 severity=Tone.SERIOUS,
-                explanation="Its refresh job is not running.",
                 evidence=(
                     *(item for rendering in stale for item in _stale_evidence(rendering)),
                     ("Due", f"Every {Span(RENDER_EVERY)}, in full every {Span(FULL_READ_EVERY)}"),
@@ -351,7 +346,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim="1Password Connect has stopped syncing",
                 severity=Tone.ATTENTION,
-                explanation=ended(f"Changes in 1Password are not reaching {node.label}"),
+                gist=ended(f"Connect last read {when(stalled[0].sync_read_at)}"),
                 evidence=tuple(
                     item
                     for rendering in stalled
@@ -396,7 +391,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim=CANNOT_TELL,
                 severity=Tone.ATTENTION,
-                explanation="Its refresh job has not reported.",
+                gist=ended(UNREAD_REASONS.get(unread[0].reason, "Could not be read")),
                 evidence=tuple(
                     item
                     for rendering in unread

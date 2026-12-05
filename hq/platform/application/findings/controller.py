@@ -95,6 +95,11 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
                 **held.placed,
                 claim="Missing from HQ's last read",
                 severity=Tone.SERIOUS,
+                gist=ended(
+                    f"Last seen {_when('', node.observed_at)[1]}; others read {when(newest)}"
+                    if others
+                    else f"Last seen {_when('', node.observed_at)[1]}; last read {when(newest)}"
+                ),
                 evidence=(
                     _when("Last seen", node.observed_at),
                     _when("Others read" if others else LAST_READ, newest),
@@ -207,13 +212,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     else "Portainer lists no containers"
                 ),
                 severity=Tone.SERIOUS,
-                # Its step names what holds the socket, where HQ can name it.
-                explanation=" ".join(
-                    (
-                        "What holds Portainer's Docker socket keeps one that no longer answers.",
-                        *(() if restart else ("Restart what gives Portainer its Docker socket.",)),
-                    )
-                ),
+                gist=ended(f"Listed {counted(len(containers), 'container')} until {when(emptied.listed_at)}"),
                 evidence=(
                     ("Environment", name or machine),
                     *((("Status", str(environment["status"])),) if environment.get("status") else ()),
@@ -335,6 +334,11 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
         subject=controller,
         claim="The controller stopped reading",
         severity=Tone.SERIOUS,
+        gist=ended(
+            f"{get_text_list(sorted(_many(kind) for kind in kinds), 'and')} last read {when(last)}"
+            if last
+            else f"{get_text_list(sorted(_many(kind) for kind in kinds), 'and')} never read"
+        ),
         evidence=(
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
             *((_when(LAST_READ, last),) if last else ()),
@@ -476,7 +480,7 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
 
     faults = [
         (held, claim, explanation)
-        for held, claim, explanation in _faults(estate, ("Reports an error", ended(Applied.BEHIND)))
+        for held, claim, explanation in _faults(estate, ("Reports an error", ""))
         if held.record.applied is not Applied.CHECKED or _reports_itself(held.record)
     ]
     reports = {Kind.RESOURCE.identity_in(held.record.id) for held, *_ in faults if _reports_itself(held.record)}
@@ -487,7 +491,7 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim=claim,
             severity=Tone.SERIOUS,
-            explanation=explanation,
+            gist=explanation,
             evidence=_fault_evidence(node),
             fixes=_fault_remedies(node),
             remedy=_fixed_where_reported(node),
@@ -513,7 +517,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim=claim,
             severity=Tone.SERIOUS,
-            explanation=explanation,
+            gist=explanation,
             evidence=_fault_evidence(node),
             # Applying again is the one thing already known not to work. Where
             # the live record was changed, the choice is which side to keep.
@@ -526,9 +530,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
                 else ()
             ),
         )
-        for held, claim, explanation in _faults(
-            estate, ("Still differs after HQ applied it", "Applying again will not help.")
-        )
+        for held, claim, explanation in _faults(estate, ("Still differs after HQ applied it", ""))
         if (node := held.record).applied is Applied.CHECKED and not _reports_itself(node)
     )
 
@@ -548,7 +550,7 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim="Never found",
             severity=Tone.ATTENTION,
-            explanation="Check its name on the service.",
+            gist=ended(f"Others of its kind read {when(estate.latest_by_kind[node.kind_key])}"),
             evidence=(_when("Last seen", None), _when("Others read", estate.latest_by_kind[node.kind_key])),
             fixes=reconcile_remedy(node),
         )
@@ -576,10 +578,10 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim="Could not be checked",
             severity=Tone.ATTENTION,
-            evidence=(
-                _when(LAST_READ, node.observed_at or None),
-                *((("State", "none reported"),) if node.status_label != OUT_OF_DATE else ()),
-            ),
+            gist=ended(f"Last read {when(node.observed_at)}" if node.observed_at else "Never read")
+            if node.status_label == OUT_OF_DATE
+            else "Its reading reports no state of its own.",
+            evidence=(_when(LAST_READ, node.observed_at or None),),
             fixes=reconcile_remedy(node),
         )
         for held in estate.records()
@@ -602,7 +604,7 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim=f"HQ could not confirm {counted(len(node.unconfirmed_fields), 'setting')}",
             severity=Tone.ATTENTION,
-            explanation="Apply HQ's config to read them back.",
+            gist=ended(f"Could not check {_settings(node)}"),
             evidence=(
                 ("Could not check", _settings(node)),
                 _when(LAST_READ, node.observed_at),
@@ -627,7 +629,7 @@ def _not_saved(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim=f"Not saved to {fact['target']}",
             severity=Tone.SERIOUS,
-            explanation=ended(str(fact["detail"])),
+            gist=ended(str(fact["detail"])),
             evidence=(("Item", str(fact["target"])),),
             fixes=reconcile_remedy(held.record),
         )
@@ -672,7 +674,7 @@ def _work_that_keeps_failing(estate: FindingEstate) -> tuple[Finding, ...]:
 def _keeps_failing(node: TopologyNode, unfinished: tuple[str, ...], machine: str) -> Said:
     return {
         "claim": "Work through it keeps failing",
-        "explanation": "The controller retries it every few minutes, and each try has failed.",
+        "gist": ended(get_text_list(list(unfinished), "and")),
         "look_into": _controller(machine),
     }
 
@@ -702,7 +704,7 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim="The controller reports no connections",
                 severity=Tone.SERIOUS,
-                explanation="Check that this machine's vault still holds their items.",
+                gist=ended(f"None since {since}"),
                 evidence=(
                     *(("Last reported", node_link(each)) for each in sorted(connections, key=lambda each: each.label)),
                     ("None since", since),
@@ -742,7 +744,7 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
             part=refusal.action,
             claim=f"HQ refuses the controller's {refusal.action} report",
             severity=Tone.SERIOUS,
-            explanation="Deploy HQ so it and the controller match.",
+            gist=ended(refusal.detail),
             evidence=(
                 ("Report", refusal.action),
                 ("Reason", refusal.detail),

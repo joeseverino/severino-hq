@@ -3040,7 +3040,7 @@
               "findings.affected_scopes",
               "findings.title",
               "findings.severity",
-              "findings.explanation",
+              "findings.gist",
               "findings.evidence",
               "findings.evidence.label",
               "findings.evidence.value",
@@ -15952,9 +15952,8 @@
             },
             "type": "array"
           },
-          "explanation": {
-            "description": "Why it matters and what it rests on, in sentences.",
-            "minLength": 1,
+          "gist": {
+            "description": "What was read of this one, in a short sentence under its title. Empty where the title says it all.",
             "type": "string"
           },
           "id": {
@@ -16018,7 +16017,7 @@
           "affected_scopes",
           "title",
           "severity",
-          "explanation",
+          "gist",
           "evidence",
           "no_help_reason",
           "since"
@@ -16039,8 +16038,8 @@
             },
             "type": "array"
           },
-          "explanation": {
-            "$ref": "#/components/schemas/FindingFacts/properties/explanation"
+          "gist": {
+            "$ref": "#/components/schemas/FindingFacts/properties/gist"
           },
           "id": {
             "$ref": "#/components/schemas/FindingFacts/properties/id"
@@ -30316,8 +30315,8 @@
           "evidence": {
             "$ref": "#/components/schemas/FindingFacts/properties/evidence"
           },
-          "explanation": {
-            "$ref": "#/components/schemas/FindingFacts/properties/explanation"
+          "gist": {
+            "$ref": "#/components/schemas/FindingFacts/properties/gist"
           },
           "id": {
             "$ref": "#/components/schemas/FindingFacts/properties/id"
@@ -30369,7 +30368,7 @@
           "affected_scopes",
           "title",
           "severity",
-          "explanation",
+          "gist",
           "evidence",
           "no_help_reason",
           "since",
@@ -30389,8 +30388,8 @@
           "evidence": {
             "$ref": "#/components/schemas/FindingFactsPartial/properties/evidence"
           },
-          "explanation": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/explanation"
+          "gist": {
+            "$ref": "#/components/schemas/FindingFactsPartial/properties/gist"
           },
           "id": {
             "$ref": "#/components/schemas/FindingFactsPartial/properties/id"

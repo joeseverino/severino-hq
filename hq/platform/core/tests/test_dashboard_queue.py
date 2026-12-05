@@ -26,7 +26,7 @@ class DashboardQueueTests(SignedInTestCase):
                 subject="one",
                 severity="attention",
                 claim="Check the reading",
-                explanation="Supporting facts.",
+                gist="Supporting facts.",
                 primary=opens("Reconcile the bill", ""),
                 steps=(Press(read_link("remedy", "Inspect evidence", "/example/evidence/", recommended=True)),),
                 read_now=ControllerSweepCommand(kinds=("github.repository",)),
@@ -36,7 +36,7 @@ class DashboardQueueTests(SignedInTestCase):
                 subject="",
                 severity="serious",
                 claim="A service needs you",
-                explanation="Inspect the dependency.",
+                gist="Inspect the dependency.",
                 primary=opens("", "/infrastructure/services/"),
             ),
             Finding(
@@ -44,7 +44,7 @@ class DashboardQueueTests(SignedInTestCase):
                 subject="",
                 severity="neutral",
                 claim="An interesting observation",
-                explanation="No decision needed.",
+                gist="No decision needed.",
             ),
         )
         entries = gather_attention((("example.utility", "Example", lambda: insights, ()),))
@@ -103,7 +103,7 @@ class DashboardQueueTests(SignedInTestCase):
             subject="",
             severity="serious",
             claim="A run is failing",
-            explanation="Two checks fail.",
+            gist="Two checks fail.",
             steps=(ByHand("See the failing runs", "example-tool runs --failing", Why.NOT_GRANTED),),
             observed_at=timezone.now() - timedelta(days=30),
             reads="github.repository",
@@ -169,7 +169,7 @@ class DashboardQueueTests(SignedInTestCase):
                     subject=str(n),
                     severity="serious",
                     claim=f"Example finding {n}",
-                    explanation="Inspect it.",
+                    gist="Inspect it.",
                     steps=(Do("Look into it.", label="Look into it"),),
                 )
                 for n in range(findings)

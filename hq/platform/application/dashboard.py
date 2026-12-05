@@ -16,7 +16,7 @@ from hq.domains.contacts import inbox
 from hq.platform.application.url_query import with_query
 
 from . import sections
-from .attention import APPROVALS, devices_awaiting, finding_line, finding_why, raising_section, readable_by
+from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
 from .domains import (
@@ -141,7 +141,7 @@ class QueueItem(TypedDict):
     label: str
     # Its line on its subject's own page, which names the subject already (``Finding.claim``).
     claim: str
-    # What HQ read of this one, under its title (``attention.finding_line``).
+    # What HQ read of this one, under its title (``Finding.gist``).
     detail: str
     count: int
     status: str
@@ -163,7 +163,7 @@ class QueueItem(TypedDict):
     # Its claim and detail are that work's own words (``Finding.says_its_work``).
     says_its_work: bool
     family: str
-    # Why it matters and the bar it crossed, behind its row (``attention.finding_why``).
+    # What was read and the bar it crossed (``attention.finding_why``).
     why: str
     # What clears it, or "".
     clears: str
@@ -230,7 +230,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "source": source,
         "label": finding.said,
         "claim": finding.said_here,
-        "detail": finding_line(finding),
+        "detail": finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
         "action": lead.label if lead else "",

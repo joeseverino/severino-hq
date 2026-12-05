@@ -157,7 +157,7 @@ class RequestPathTests(TestCase):
 
         self.assertEqual(len(found.finding_rows), len(found.findings))
         (row,) = rows
-        self.assertIn(ingress.check.detail, row["detail"])
+        self.assertEqual(row["detail"], ingress.check.detail)
         self.assertIn(ingress.check.step.text, str(row["steps"]))
 
     def test_a_tailnet_address_no_device_holds_is_a_finding(self):

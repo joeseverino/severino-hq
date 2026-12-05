@@ -83,12 +83,6 @@ def _machine_text(text: str, *, label: bool = False) -> str:
     return "a field's name" if label and _KEY.fullmatch(text) else ""
 
 
-def written_by_machine(text: str) -> bool:
-    """Whether plain words cannot hold ``text``, a digest or a key a machine wrote."""
-
-    return bool(_machine_text(str(text)))
-
-
 def in_words(text: str, where: str, *, label: bool = False) -> None:
     """Refuse ``text``, held at ``where``, when a machine wrote in it (``refused``)."""
 

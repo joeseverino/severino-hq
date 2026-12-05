@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from django.utils.text import get_text_list
+from django.utils.text import capfirst, get_text_list
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.contract import stored_record
@@ -36,6 +36,7 @@ from .facts import records_for_connection
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
+from .labels import lower_first
 from .moments import moment, when, when_at
 from .plugins import installed_plugins
 from .tone import Tone
@@ -121,7 +122,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                     part=account,
                     claim=f"Something besides HQ spent {spent} GitHub requests{on}",
                     severity=Tone.ATTENTION,
-                    explanation="Check whether its key or a token leaked.",
+                    gist=f"{capfirst(between)}; usually at most {OTHERS_SPENT_ATTENTION:,} an hour.",
                     evidence=(
                         ("Requests", spent),
                         ("When", between),
@@ -147,6 +148,15 @@ def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
     if not record.get("deliveries") and not subscribed & set(TAKEN):
         return ()
     return tuple(event for event in TAKEN if event not in subscribed)
+
+
+def _last_delivery(record: Mapping[str, Any]) -> str:
+    """How the newest failed delivery was answered, for what event, and when."""
+
+    newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
+    answer = f"{newest.status_code or ''} {newest.status}".strip()
+    said = f"The last answered {answer}" if answer else "The last got no answer"
+    return ended(f"{said} for {newest.event}, {when(newest.delivered_at)}" if newest.event else said)
 
 
 def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
@@ -175,7 +185,7 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
         part=str(record.get("app", "")),
         claim=claim,
         severity=Tone.ATTENTION,
-        explanation="Changes on GitHub show only once HQ next reads them.",
+        gist=_last_delivery(record) if failing else "",
         evidence=tuple(facts),
         primary=opens("Open the App's settings", settings) if settings else None,
         fixes=(
@@ -271,7 +281,7 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
                     part=key,
                     claim=f"Cannot reach {name}",
                     severity=Tone.ATTENTION,
-                    explanation="GitHub refuses each read and token for it.",
+                    gist=ended(f"Named by {lower_first(by)}"),
                     evidence=(("Repository", name), ("Named by", by)),
                     primary=primary,
                     fixes=(Do(ended(f"Choose {name} {where}"), label="Choose the repository"),),

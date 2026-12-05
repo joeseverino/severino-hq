@@ -32,7 +32,7 @@ def _connections(estate: FindingEstate):
     return (node for node in estate.nodes() if node.kind == "connection")
 
 
-def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str, explanation: str) -> tuple[Finding, ...]:
+def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str) -> tuple[Finding, ...]:
     """A finding per connection that reports one AdGuard setting off, named for the setting."""
 
     return tuple(
@@ -41,7 +41,6 @@ def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str, exp
             subject=node.id,
             claim=f"{setting} is off",
             severity=Tone.ATTENTION,
-            explanation=explanation,
             evidence=((setting, "Off"),),
         )
         for node in _connections(estate)
@@ -50,17 +49,11 @@ def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str, exp
 
 
 def protection_off(estate: FindingEstate) -> tuple[Finding, ...]:
-    return _switched_off(
-        estate,
-        PROTECTION_OFF,
-        "dns-protection-off",
-        "Protection",
-        "Blocklists, safe browsing and client rules are skipped.",
-    )
+    return _switched_off(estate, PROTECTION_OFF, "dns-protection-off", "Protection")
 
 
 def filtering_off(estate: FindingEstate) -> tuple[Finding, ...]:
-    return _switched_off(estate, FILTERING_OFF, "dns-filtering-off", "Filtering", "No blocklist applies to any lookup.")
+    return _switched_off(estate, FILTERING_OFF, "dns-filtering-off", "Filtering")
 
 
 def plain_upstream(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -78,7 +71,6 @@ def plain_upstream(estate: FindingEstate) -> tuple[Finding, ...]:
                     "unencrypted"
                 ),
                 severity=Tone.NEUTRAL,
-                explanation="Your provider can see every name looked up.",
                 evidence=tuple(("Unencrypted server", host) for host in hosts),
             )
         )
@@ -100,7 +92,7 @@ def unused_names(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="No device looked it up",
             part_label=name,
             severity=Tone.NEUTRAL,
-            explanation="AdGuard still has a record for it.",
+            gist=f"Not looked up in {Span(timedelta(hours=UNUSED_AFTER_HOURS))} or more.",
             evidence=(
                 ("Name", entity_link("service", name)),
                 ("Read from", node_link(node)),

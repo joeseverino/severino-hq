@@ -7,12 +7,15 @@ everything on the machine, so this says both before either surprises anyone
 
 from dataclasses import dataclass, replace
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, REBOOT_KIND
 
 from ..moments import moment, since_when, when_at
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
+from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule
 from .steps import ByHand, Do, Plays, Why
 
@@ -67,13 +70,18 @@ def _claim(rows: tuple[RebootState, ...]) -> str:
     return "Waits on a restart"
 
 
-def _explanation(rows: tuple[RebootState, ...]) -> str:
+def _waiting(rows: tuple[RebootState, ...]) -> str:
+    """Since when it has waited, and what updated, where the reading says."""
+
     (row, *_) = rows
-    return (
-        "Everything on it stops until it is back."
-        if row.scheduled
-        else "What was updated runs its old version until it restarts."
+    since = moment(row.since)
+    waited = f"Waiting {since_when(since)}" if row.pending and since else ""
+    packages = (
+        f"for {get_text_list(list(row.packages[:3]) + ([counted(len(row.packages) - 3, 'more', 'more')] if len(row.packages) > 3 else []), 'and')}"
+        if row.packages
+        else ""
     )
+    return ended(" ".join(part for part in (waited, packages) if part)) if waited or packages else ""
 
 
 def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
@@ -105,7 +113,7 @@ _waiting = OnEachMachine(
     picked=lambda row: row.pending or bool(row.scheduled),
     severity=lambda _rows: Tone.ATTENTION,
     claim=_claim,
-    explanation=_explanation,
+    gist=_waiting,
     evidence=_evidence,
     fixes=_steps,
 )

@@ -29,7 +29,7 @@ from ..findings.model import Finding, FindingEstate, FindingRule, Notice, opens
 from ..findings.steps import Do, Remedy, Yours
 from ..references import naming_nothing
 from ..tone import Tone
-from ..ui import counted
+from ..ui import counted, ended
 
 # How many of a backlog's things a finding says by name before it counts the rest.
 MOST_NAMED = 3
@@ -59,8 +59,6 @@ class _Backlog:
     query: Mapping[str, str]
     count: Callable[[], int] | None = None
     named: Callable[[], tuple[EntityLink, ...]] | None = None
-    # Why the backlog matters, said where none of its records are named.
-    why: str = ""
     # Work in hand rather than a problem to fix: the occurrence its notice
     # tells of, read when it is raised.
     occurrence: Callable[[], date | str] | None = None
@@ -81,8 +79,8 @@ class _Backlog:
                 subject="",
                 claim=counted(count, self.one, self.many),
                 severity=Tone.ATTENTION,
-                explanation=self.why,
-                evidence=((self.counts, names),) if names else (),
+                gist=ended(names) if names else "",
+                evidence=((self.counts, f"{count:,}"),),
                 primary=opens(self.opens_as, with_query(reverse(self.route), self.query)),
                 offers=tuple(opens(link.label, link.url) for link in first if link.url),
                 count=count,
@@ -156,7 +154,6 @@ def _links_to_nothing(rule: str, model: type) -> FindingRule:
                 part=found.key,
                 claim=found.title,
                 severity=Tone.ATTENTION,
-                explanation="What it links to is no longer in HQ.",
                 primary=opens("Open record", found.url),
             )
             for found in naming_nothing(model)
@@ -185,7 +182,6 @@ RULES: tuple[FindingRule, ...] = (
         _Backlog(
             one="draft is not published",
             many="drafts are not published",
-            why="Nobody can read a draft until it is published.",
             counts="Drafts",
             opens_as="Open drafts",
             route="content:list",
@@ -207,7 +203,6 @@ RULES: tuple[FindingRule, ...] = (
         _Backlog(
             one="published piece has no doc linked",
             many="published pieces have no doc linked",
-            why="A reader has nowhere to go from it for the detail.",
             counts="Published with no doc",
             opens_as="Link a doc",
             route="content:list",
@@ -234,7 +229,6 @@ RULES: tuple[FindingRule, ...] = (
         _Backlog(
             one="unread message from the contact form",
             many="unread messages from the contact form",
-            why="A message from the contact form has no reply yet.",
             counts="Unread",
             opens_as="Read messages",
             route="contacts:list",
@@ -254,7 +248,6 @@ RULES: tuple[FindingRule, ...] = (
         _Backlog(
             one="expense has no receipt",
             many="expenses have no receipt",
-            why="A deduction needs its receipt.",
             counts="With no receipt",
             opens_as="Attach receipts",
             route="expenses:list",
@@ -275,7 +268,6 @@ RULES: tuple[FindingRule, ...] = (
         _Backlog(
             one="receipt is not attached to an expense or asset",
             many="receipts are not attached to an expense or asset",
-            why="A receipt proves nothing until it is attached.",
             counts="Attached to nothing",
             opens_as="Attach receipts",
             route="receipts:list",

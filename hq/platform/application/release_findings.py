@@ -23,7 +23,7 @@ from .moments import moment, when
 from .routes import reverse
 from .tone import Tone
 from .ui import counted, ended
-lazy from . import deploy_outcomes, releases
+lazy from . import releases
 
 CHECK_FAILED = "release-check-failed"
 SERVER_ERRORS = "release-server-errors"
@@ -46,11 +46,17 @@ def _subject(release: Mapping[str, Any]) -> ActionLink:
     return read_link("subject", f"Release {_short(release)}", _page(release))
 
 
+def _failed_checks(release: Mapping[str, Any]) -> str:
+    """The checks its deploy ran that did not pass, by name, where the deploy recorded them."""
+
+    failed = [str(step.get("name")) for step in release.get("verified") or () if step.get("conclusion") != "success"]
+    return ended(f"Failed: {get_text_list(failed, 'and')}") if failed else ""
+
+
 def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None or not release.get("check_failed"):
         return ()
-    declared = deploy_outcomes.outcome(release) or {}
     return (
         Finding(
             rule=CHECK_FAILED,
@@ -59,7 +65,7 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="Went live with a check failed",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            explanation=ended(declared.get("description") or "A check its deploy ran failed"),
+            gist=_failed_checks(release),
             evidence=(("Went live", when(release.get("ended_at"))),),
             since=moment(release.get("ended_at")),
         ),
@@ -90,7 +96,13 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
             claim=f"{counted(total, 'server error', 'server errors')} since it went live",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            explanation=ended(f"{counted(len(pages), 'page')} answered with an unhandled error since it went live"),
+            gist=ended(
+                get_text_list(
+                    [f"{counted(page['errors'], 'error')} on {page['path'] or 'HQ'}" for page in named]
+                    + ([counted(others, "other page")] if others else []),
+                    "and",
+                )
+            ),
             evidence=(
                 *((page["path"] or "HQ", counted(page["errors"], "error")) for page in named),
                 *((("Other pages", counted(others, "page")),) if others else ()),
@@ -126,7 +138,9 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
             claim=f"{counted(len(heavier), 'page')} heavier than the release before",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            explanation=ended("Its rehearsal on production's copy drew them with more queries or bytes"),
+            gist=ended(f"{named[0][0]}: {named[0][1]}")
+            if len(heavier) == 1
+            else ended(get_text_list([page for page, _grew in named], "and")),
             evidence=(*named, *((("Other pages", counted(others, "page")),) if others else ())),
             since=moment(release.get("ended_at")),
             count=len(heavier),

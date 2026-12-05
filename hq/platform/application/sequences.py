@@ -605,7 +605,7 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
-            explanation=lines.explanation or ended(capfirst(finds.failed if lines.failed else finds.under_way)),
+            gist=lines.explanation,
             evidence=lines.facts,
             primary=self.leads(key, lines.sequence),
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),

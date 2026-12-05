@@ -180,14 +180,12 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: str) -> C
 
 
 def _below(item: Mapping[str, Any], refused: str) -> tuple[Below, ...]:
-    """What was read, why it matters, what to do and why it cannot be done
-    here (unless its row says it), and the pages that help."""
+    """What was read, what to do and why it cannot be done here (unless its
+    row says it), and the pages that help."""
 
     lines = []
     if item["facts"]:
         lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
-    if item.get("why"):
-        lines.append(Cell(item["why"], muted=True))
     if item["advice"]:
         lines.append(Cell(item["advice"]))
     if item["steps"]:

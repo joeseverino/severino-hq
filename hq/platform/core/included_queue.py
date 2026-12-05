@@ -25,9 +25,9 @@ WORK_QUEUE = _part(
 
     - its first line (`row-line`): the title and, only when it is urgent, the word "Urgent" after it
       in its tone (the words are `decisions.URGENCY`; a row that needs attention carries no mark, its
-      word kept for a screen reader), then what HQ read of this one (`row-gist`), quiet: its first facts as their labels and values
-      (`attention.finding_line`), never a sentence about why the rule matters, and nothing where it
-      read none. The title states what is
+      word kept for a screen reader), then what HQ read of this one (`row-gist`, `Finding.gist`), quiet: a short sentence of the
+      one or two facts that answer its title (a version, a count, an error, when), never why its
+      rule matters, and nothing where the title says it all. The title states what is
       wrong and links to the thing it is about, whose name leads it, but on that thing's own page,
       which names it already (`Finding.claim`). It is what a reader presses, so it leads; a domain's
       heading, a family's name and their counts read below it. What was read wraps whole, on the
@@ -57,7 +57,6 @@ WORK_QUEUE = _part(
 
     - what was read that shows it (`Insight(facts=...)`), each label once with its values beside it,
       a record linked to its page;
-    - why it matters and the bar it crossed (`attention.finding_why`), quiet;
     - what to do, where a command or an instruction is a step, one standing alone and several
       numbered. A command is `{% command text=... %}`;
     - the reason it cannot be done from here, as a sentence and never as a step;

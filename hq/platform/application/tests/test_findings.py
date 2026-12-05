@@ -71,7 +71,7 @@ class FindingsTests(SentinelMixin, TestCase):
 
         (found,) = [f for f in self.raised() if f.rule == "skipped-by-a-sweep"]
 
-        said = " ".join((found.explanation, *(label for label, _value in found.evidence)))
+        said = " ".join((found.gist, *(label for label, _value in found.evidence)))
         self.assertNotIn("other", said.lower())
 
     # ----- the blind spot the sibling test has -----------------------------

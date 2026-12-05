@@ -63,11 +63,6 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
     playbooks = opens("Open playbooks", reverse("control_plane:playbooks"))
     read = worker.profile == READ_PROFILE
     named = "Playbooks" if read else f"The {worker.profile} playbook worker"
-    explanation = (
-        "Playbook scans and runs are refused."
-        if read
-        else f"Playbook runs as the {worker.profile} profile are refused."
-    )
     if worker.standing.seen_at is None:
         return Finding(
             rule=RULE,
@@ -76,7 +71,6 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
             read_capabilities=WORKER_READ,
             claim="Playbooks are not set up" if read else f"{named} has never reported",
             severity=Tone.ATTENTION,
-            explanation=explanation,
             evidence=(("Last seen", "never"),),
             fixes=(*_ENTRY, _START) if read else (_START,),
             primary=playbooks,
@@ -89,7 +83,6 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
         unit=AUTOMATION_UNIT,
         part=worker.profile,
         claim=f"{named} stopped reporting",
-        explanation=explanation,
         severity=Tone.SERIOUS,
         primary=playbooks,
     )

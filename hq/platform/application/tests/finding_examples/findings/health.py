@@ -43,7 +43,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on(EDGE, "Package source example-agent.sources disabled"),
-                        explanation="Its packages no longer update.",
+                        gist="",
                         evidence=(("Source", "example-agent.sources.disabled"),),
                         steps=(
                             ByHand(

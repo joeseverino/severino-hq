@@ -15,7 +15,7 @@ from .findings.steps import Do, Yours
 from .moments import Span, moment, when
 from .references import Kind
 from .tone import Tone
-from .ui import counted
+from .ui import counted, ended
 lazy from .estate import estate_reading
 lazy from .service_list import served_on
 
@@ -48,7 +48,9 @@ def _offline(_estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.MACHINE.of(machine.name),
                 claim="Offline",
                 severity=Tone.SERIOUS if serves or machine.roles or machine.runs_hq else Tone.ATTENTION,
-                explanation=f"It serves {counted(len(serves), 'name')}." if serves else "Nothing on it can be reached.",
+                gist=ended(
+                    f"Last seen {when(seen)}" + (f"; it serves {counted(len(serves), 'name')}" if serves else "")
+                ),
                 evidence=(("Last seen by Tailscale", when(seen)), *((("Role", what),) if what else ())),
                 primary=opens("Open machine", machine.url),
             )

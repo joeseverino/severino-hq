@@ -10,10 +10,12 @@ from datetime import timedelta
 from functools import cmp_to_key
 from typing import Any
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.consoles import tailscale_machine
 
 from .expiry import days_until
-from .findings.model import TAILNET_CARD, Fact, Finding, FindingEstate, FindingRule
+from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
 from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
 from .images import compare, version
 from .moments import Span, moment, when_day
@@ -148,11 +150,7 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=node.id,
             severity=Tone.SERIOUS if days <= KEY_EXPIRY_SERIOUS_DAYS.value else Tone.ATTENTION,
             claim=f"Leaves the tailnet in {Span(timedelta(days=days))}" if days > 0 else "Has left the tailnet",
-            explanation=(
-                "Once its key runs out, nothing on the tailnet reaches it until it signs in again."
-                if days > 0
-                else "Its key ran out, so nothing on the tailnet reaches it until it signs in again."
-            ),
+            gist=ended(f"{'Key expires' if days > 0 else 'Key expired'} {when_day(expires)}"),
             evidence=(("Key expires" if days > 0 else "Key expired", when_day(expires)),),
             fixes=(
                 Do(
@@ -190,7 +188,6 @@ def _sign_key(name: str) -> tuple[ByHand, ...]:
     )
 
 
-NOT_SIGNED = "Other machines ignore it until its key is signed."
 SIGN_IT = Do("On a machine that can sign, run tailscale lock sign with the machine's key.", label="Sign its key")
 ONLY_SIGNERS = "Only a machine holding a tailnet lock key can sign."
 
@@ -204,7 +201,7 @@ def _locked_out(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=node.id,
             severity=Tone.SERIOUS,
             claim="Locked out of the tailnet",
-            explanation=NOT_SIGNED,
+            gist="Its own status reads healthy.",
             evidence=(("Device status", "healthy"),),
             fixes=_sign_key(node.label),
         )
@@ -223,7 +220,6 @@ def _unauthorized(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 severity=Tone.SERIOUS,
                 claim="Waiting for tailnet approval",
-                explanation="It cannot reach anything yet.",
                 fixes=(
                     Do(
                         "Approve it in the Tailscale admin console, under Machines.",
@@ -249,7 +245,7 @@ def _lock_unsigned(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 severity=Tone.SERIOUS,
                 claim="Not signed for tailnet lock",
-                explanation=NOT_SIGNED,
+                gist=ended(f"Tailscale says: {row.lock_error}"),
                 evidence=(("Tailscale says", row.lock_error),),
                 fixes=_sign_key(node.label),
             )
@@ -269,7 +265,6 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=node.id,
             severity=Tone.SERIOUS,
             claim="Can sign devices onto the tailnet",
-            explanation="Whoever takes it over can add devices.",
             fixes=tuple(
                 ByHand("On another signing device, remove its key", f"tailscale lock remove {key}", Why.OTHER_MACHINE)
                 for key in keys
@@ -279,13 +274,12 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _versions(row: TailnetDevice) -> tuple[Fact, ...]:
-    """The version a device runs, and the newest where it is ahead."""
-
+def _update_said(row: TailnetDevice) -> str:
     if not row.running:
-        return (("Runs", "not reported"),)
-    newer = row.newest and compare(version(row.newest), version(row.running)) > 0
-    return (("Runs", row.running), *((("Newest", row.newest),) if newer else ()))
+        return "Current version not reported."
+    if row.newest and compare(version(row.newest), version(row.running)) > 0:
+        return ended(f"Runs {row.running}; {row.newest} is out")
+    return ended(f"Runs {row.running}")
 
 
 def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -299,7 +293,7 @@ def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 severity=Tone.ATTENTION,
                 claim="Tailscale update available",
-                evidence=_versions(row),
+                gist=_update_said(row),
                 fixes=(ByHand(f"On {node.label}, as an administrator", "tailscale update", Why.OTHER_MACHINE),),
             )
             if row.update
@@ -320,7 +314,7 @@ def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=node.id,
             severity=Tone.ATTENTION,
             claim=f"Offers {counted(len(unapproved), 'unapproved route', 'unapproved routes')}",
-            explanation="Approve or stop offering each.",
+            gist=ended(get_text_list(list(unapproved), "and")),
             evidence=(
                 ("Not approved", ", ".join(unapproved)),
                 *((("Exit node", "not usable until its route is approved"),) if row.exit_unapproved else ()),

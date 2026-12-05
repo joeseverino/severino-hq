@@ -36,7 +36,7 @@ RAISED = tuple(
         subject=str(n),
         severity="serious",
         claim=f"Example {n} needs you",
-        explanation="Body.",
+        gist="Body.",
         steps=(Do("Look at it.", label="Look at it"),),
     )
     for n in range(ACTION_ITEMS_PAGE + 2)

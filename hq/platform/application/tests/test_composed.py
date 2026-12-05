@@ -39,7 +39,7 @@ ITEM = Finding(
     subject="",
     severity="serious",
     claim="Something is wrong",
-    explanation="Body.",
+    gist="Body.",
     steps=(Do("Look into it.", label="Look into it"),),
 )
 CARDS = (

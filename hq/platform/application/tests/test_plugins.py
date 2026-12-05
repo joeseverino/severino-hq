@@ -514,7 +514,7 @@ class AttentionContractTests(TestCase):
                         subject="A watch",
                         severity="attention",
                         claim="A watch",
-                        explanation="Example.",
+                        gist="Example.",
                         steps=(Do("Look into it.", label="Look into it"),),
                     )
                 ],
@@ -524,7 +524,7 @@ class AttentionContractTests(TestCase):
                         subject="B urgent",
                         severity="serious",
                         claim="B urgent",
-                        explanation="Example.",
+                        gist="Example.",
                         steps=(Do("Look into it.", label="Look into it"),),
                     )
                 ],
@@ -541,16 +541,14 @@ class AttentionContractTests(TestCase):
             (manifest,),
             {
                 "example.demo": [
-                    Finding(rule="example", subject="Fine", severity="good", claim="Fine", explanation="Example."),
-                    Finding(
-                        rule="example", subject="Context", severity="neutral", claim="Context", explanation="Example."
-                    ),
+                    Finding(rule="example", subject="Fine", severity="good", claim="Fine", gist="Example."),
+                    Finding(rule="example", subject="Context", severity="neutral", claim="Context", gist="Example."),
                     Finding(
                         rule="example",
                         subject="Broken",
                         severity="serious",
                         claim="Broken",
-                        explanation="Example.",
+                        gist="Example.",
                         steps=(Do("Look into it.", label="Look into it"),),
                     ),
                 ]
@@ -570,7 +568,7 @@ class AttentionContractTests(TestCase):
                         subject="T",
                         severity="serious",
                         claim="T",
-                        explanation="Example.",
+                        gist="Example.",
                         steps=(Do("Look into it.", label="Look into it"),),
                     )
                 ]
@@ -637,7 +635,7 @@ class ComposedPluginTestKitTests(TestCase):
             subject="",
             severity="serious",
             claim="Something is wrong",
-            explanation="Body.",
+            gist="Body.",
             steps=(Do("Look into it.", label="Look into it"),),
         )
         self.case(siblings=(sibling(attention=(item,)),))
@@ -665,7 +663,7 @@ class ComposedPluginTestKitTests(TestCase):
             subject="",
             severity="serious",
             claim="Still wrong",
-            explanation="Body.",
+            gist="Body.",
             steps=(Do("Look into it.", label="Look into it"),),
         )
         self.case(
@@ -713,7 +711,7 @@ class AttentionOrderTests(SimpleTestCase):
             subject=title,
             severity=status,
             claim=title,
-            explanation="Example.",
+            gist="Example.",
             since=since,
             notice=notice,
             steps=tuple(Press(action) for action in actions) or (Do("Fix it.", label="Fix it"),),

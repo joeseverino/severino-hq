@@ -8,6 +8,8 @@ reads it) is that thing's own rule's.
 
 from typing import TYPE_CHECKING
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.consoles import cloudflare_zone
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
@@ -80,7 +82,11 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"{counted(len(stale), 'left-over ACME challenge', 'left-over ACME challenges')}",
                 severity=Tone.ATTENTION,
-                explanation="A challenge record serves nothing once its certificate is issued.",
+                gist=ended(
+                    get_text_list(
+                        [*stale[:2], *([counted(len(stale) - 2, "more", "more")] if len(stale) > 2 else [])], "and"
+                    )
+                ),
                 evidence=tuple(("Record", Code(name)) for name in stale),
                 fixes=(Do("Delete each record named here at the DNS provider.", label="Delete the records"),),
             )
@@ -110,7 +116,7 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"CAA records refuse {MANAGED_ISSUER}",
                 severity=Tone.ATTENTION,
-                explanation=f"The next renewal of {renewed[0].key} will be refused, and the certificate lapses.",
+                gist=ended(f"Permits {get_text_list(sorted(permitted), 'and')}"),
                 evidence=(
                     ("Permits", ", ".join(sorted(permitted))),
                     *(("Renewed by HQ", entity_link("resource", resource.key)) for resource in renewed),
@@ -188,6 +194,7 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.ZONE.of(name),
                 claim=f"Accepts weaker TLS than {best}",
                 severity=Tone.ATTENTION,
+                gist=ended(f"{_said(mine)} here; {best} has {_said(target)}") if _said(mine) else "",
                 evidence=(
                     ("Posture", _said(mine) or never_read(ZONE_KIND).words),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
@@ -225,7 +232,6 @@ def _spf_over(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"SPF needs {counted(spf.lookups, 'DNS lookup', 'DNS lookups')}",
                 severity=Tone.ATTENTION,
-                explanation=f"Receivers stop after {SPF_LOOKUP_LIMIT}, and the policy silently stops applying.",
                 evidence=(("Lookups", f"{spf.lookups} of {SPF_LOOKUP_LIMIT}"),),
                 fixes=(
                     Do(
@@ -253,7 +259,6 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.ZONE.of(zone.zone),
                 claim="DMARC delivers mail that fails it",
                 severity=Tone.ATTENTION,
-                explanation="Mail forged in its name reaches inboxes; the policy only reports it.",
                 evidence=(("Policy", "Deliver it anyway"),),
                 fixes=(
                     Do(

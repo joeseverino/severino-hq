@@ -15,7 +15,7 @@ from ..moments import moment
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
-from ..ui import agreed, counted
+from ..ui import counted, ended
 from .model import FindingRule
 from .steps import ByHand, Do, Plays, Why, Yours
 
@@ -75,9 +75,8 @@ _sources_disabled = OnEachMachine(
         if len(rows[0].sources_disabled) == 1
         else f"{counted(len(rows[0].sources_disabled), 'package source', 'package sources')} disabled"
     ),
-    explanation=lambda rows: agreed(
-        len(rows[0].sources_disabled), "Its packages no longer update.", "Their packages no longer update."
-    ),
+    # A title for several counts them, so its gist names them.
+    gist=lambda rows: ended(", ".join(rows[0].sources_disabled)) if len(rows[0].sources_disabled) > 1 else "",
     evidence=lambda row: tuple(("Source", name) for name in row.sources_disabled),
     fixes=_read_source,
 )
@@ -88,7 +87,7 @@ _security_waiting = OnEachMachine(
     picked=lambda row: row.security_waited,
     severity=lambda _rows: Tone.ATTENTION,
     claim=lambda rows: f"{counted(rows[0].security_upgrades, 'security upgrade', 'security upgrades')} waiting",
-    explanation=lambda rows: agreed(rows[0].security_upgrades, "It fixes a known flaw.", "Each fixes a known flaw."),
+    gist=lambda rows: ended(f"{counted(rows[0].upgrades_waiting, 'upgrade waits', 'upgrades wait')} in all"),
     evidence=lambda row: (("All upgrades waiting", f"{row.upgrades_waiting:,}"),),
     fixes=lambda node, _row: ByHand.on(node.label, "Install the waiting upgrades", "apt-get upgrade", Why.NOT_GRANTED),
 )

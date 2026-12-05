@@ -611,7 +611,7 @@ class RequestPath:
                     part=hop.step,
                     severity=Tone.ATTENTION,
                     claim=hop.label,
-                    evidence=(("Seen", hop.check.detail),) if hop.check.detail else (),
+                    gist=hop.check.detail,
                     fixes=(hop.check.step,) if hop.check.step else (),
                 )
                 for hop in self.findings

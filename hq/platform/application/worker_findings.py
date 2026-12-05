@@ -67,10 +67,7 @@ def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
             part_label=f"Worker {worker.name}",
             claim="Also answers on workers.dev",
             severity=Tone.ATTENTION,
-            explanation=(
-                f"What {worker.domains[0]} serves also answers at {get_text_list(list(hosted), 'and')},"
-                " past the zone's rules, under the account's workers.dev subdomain."
-            ),
+            gist=f"{worker.domains[0]} also answers at {get_text_list(list(hosted), 'and')}.",
             evidence=(
                 ("Custom domains", get_text_list(list(worker.domains), "and")),
                 ("workers.dev", get_text_list(list(hosted), "and")),

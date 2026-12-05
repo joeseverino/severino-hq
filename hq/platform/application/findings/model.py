@@ -116,11 +116,12 @@ class Finding:
     # it is about leads it (``said``), from the one place that names it.
     claim: str
     severity: Tone
-    # Why it matters, where its title and evidence leave that unsaid: said
-    # behind its row (``attention.finding_why``), never as its line.
-    explanation: str = ""
-    # What HQ read of this one (a value, an error, a count, when): its row's
-    # line leads with the first of it (``attention.finding_line``).
+    # What HQ read of this one, in a short sentence that answers its title:
+    # its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4
+    # is out."). Its row's line under the title on every page. Never why its
+    # rule matters (its rule's ``bars`` say that), a restatement of its claim
+    # or how HQ works; empty where the title says it all.
+    gist: str = ""
     evidence: tuple[Fact, ...] = ()
     # What to do about it, in order, as its detector says: a command HQ runs
     # (``Does``), one a person runs by hand and why (``ByHand``), or what to
@@ -202,7 +203,7 @@ class Finding:
     # its page: its row says it and asks again until that work ends, so it
     # says where it stands without a refresh.
     under_way: Standing | None = field(default=None, kw_only=True)
-    # Its claim and explanation are that work's own words (a way's step,
+    # Its claim and gist are that work's own words (a way's step,
     # ``sequences.Lines``), so its row says nothing of the work but its page.
     says_its_work: bool = field(default=False, kw_only=True)
     # The findings it follows from, each by its key (``matter_key``), as the
@@ -232,7 +233,7 @@ class Finding:
         # A card says it as written, so what it says is words, and each
         # reading's label is drawn once with its values beside it.
         in_words(self.claim, "Finding.claim")
-        in_words(self.explanation, "Finding.explanation")
+        in_words(self.gist, "Finding.gist")
         for label, value in self.evidence:
             in_words(label, "Finding.evidence", label=True)
             in_words(value if isinstance(value, str) else value.label, "Finding.evidence")
@@ -471,7 +472,7 @@ class Said(TypedDict):
     """What a connection-fact finding says of one connection; the rest is its rule's."""
 
     claim: str
-    explanation: NotRequired[str]
+    gist: NotRequired[str]
     fixes: NotRequired[tuple[Advice, ...]]
     look_into: NotRequired[LookInto]
 
@@ -488,7 +489,7 @@ def per_connection(
     """A finding of ``rule`` for each connection that carries values under ``key``, in order.
 
     Each value is a line of evidence, labeled ``shown_as``, and ``says`` words
-    the claim, the explanation and anything offered.
+    the claim, the gist and anything offered.
     """
 
     found = (

@@ -60,14 +60,14 @@ class IdentityTests(TestCase):
                 "subject": "a",
                 "severity": "attention",
                 "claim": "t",
-                "explanation": "Example.",
+                "gist": "Example.",
                 **fields,
             }
         )
 
     def test_an_item_is_what_it_is_about_not_what_it_says(self):
-        first = self.finding(claim="Expires in 5 days", explanation="x")
-        later = self.finding(claim="Expires in 4 days", explanation="y")
+        first = self.finding(claim="Expires in 5 days", gist="x")
+        later = self.finding(claim="Expires in 4 days", gist="y")
 
         self.assertEqual(item_key("infra", finding_key(first)), item_key("infra", finding_key(later)))
         self.assertEqual(item_revision(first), item_revision(later))

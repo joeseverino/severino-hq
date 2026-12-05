@@ -362,7 +362,7 @@ def a_demo() -> None:
 
 
 def a_finding_on_the_queue() -> None:
-    plugin.Finding(rule="example", subject="", severity="urgent", claim="Example", explanation="")  # type: ignore[arg-type]
+    plugin.Finding(rule="example", subject="", severity="urgent", claim="Example", gist="")  # type: ignore[arg-type]
     plugin.Finding(rule="example", subject="", severity=ui.Tone.SERIOUS, claim="Example")  # type: ignore[call-arg]
 
 

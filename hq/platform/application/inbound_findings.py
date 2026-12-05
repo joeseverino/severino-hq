@@ -14,6 +14,7 @@ from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import stopped_reporting
 from .moments import when
 from .tone import Tone
+from .ui import counted, ended
 lazy from .inbound_events import channel_standing, events_worker
 lazy from .routes import reverse
 
@@ -36,7 +37,6 @@ def _silent(estate: FindingEstate) -> tuple[Finding, ...]:
             unit=unit,
             part=str(source),
             claim=f"The {standing.named} stopped reporting",
-            explanation="Changes outside HQ show only once HQ next reads them.",
             severity=Tone.ATTENTION,
             primary=opens("Open events", reverse("control_plane:events")),
         )
@@ -57,7 +57,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
             part="" if subject else worker.connection_ref,
             claim="The events Worker is behind HQ's routes",
             severity=Tone.ATTENTION,
-            explanation="Events for a route HQ added or changed since its deploy are refused or verified the old way.",
+            gist=ended(f"Deployed {when(worker.deployed_at)}") if worker.deployed_at else "",
             evidence=(
                 ("Deployed", when(worker.deployed_at) if worker.deployed_at else "unknown"),
                 *(
@@ -89,7 +89,7 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
             part=route.path,
             claim=f"The events Worker refuses {route.named}'s {route.proof}",
             severity=Tone.ATTENTION,
-            explanation=f"Every request to {route.path} in the last hour was refused: {route.secret} does not match.",
+            gist=f"Refused {counted(route.unsigned_last_hour, 'request')} to {route.path} in the last hour: {route.secret} does not match.",
             evidence=(
                 ("Refused, last hour", str(route.unsigned_last_hour)),
                 ("Accepted, last hour", str(route.accepted_last_hour)),

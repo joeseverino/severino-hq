@@ -487,7 +487,6 @@ def source_attention(
                 subject_link=read_link("subject", label, ""),
                 severity=Tone.ATTENTION,
                 claim=said(error),
-                explanation="Could not be read.",
                 primary=page[0] if page else None,
                 remedy=finding_steps.Outside(
                     finding_steps.Do("Read its traceback.", label=page[0].label),

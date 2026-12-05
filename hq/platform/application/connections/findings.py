@@ -14,7 +14,7 @@ from ..findings.model import (
 from ..findings.steps import Do, Yours
 from ..moments import when
 from ..tone import Tone
-from ..ui import agreed
+from ..ui import agreed, ended
 from . import credential_findings
 from .credential_findings import mint_steps
 from .lifecycle import STATE_FACT, UNREADABLE, Lifecycle
@@ -53,7 +53,11 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                     else "Not answering"
                 ),
                 severity=Tone.ATTENTION,
-                explanation="HQ cannot read through it.",
+                gist=ended(error)
+                if error
+                else ended(f"Last checked {when(node.observed_at)}")
+                if node.observed_at
+                else "",
                 evidence=(
                     *((("Error", error),) if error else ()),
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
@@ -101,7 +105,7 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
                 if len(names) == 1
                 else f"Could not check it in {len(names)} places",
                 severity=Tone.SERIOUS,
-                explanation=agreed(
+                gist=agreed(
                     len(names),
                     *(
                         ("The tailnet policy blocks it.", "The tailnet policy blocks them.")

@@ -23,6 +23,7 @@ from .moments import when
 from .references import Kind
 from .tone import Tone
 from .topology_model import TopologyNode, derived_id
+from .ui import ended
 lazy from .connections.credential_sight import standing
 lazy from .facts import snapshots_of
 lazy from .refused_reports import READINGS_ACTION, open_refusals
@@ -194,7 +195,7 @@ class OnEachMachine[R: ReadingRow]:
     picked: Callable[[R], bool]
     severity: Callable[[tuple[R, ...]], str]
     claim: Callable[[tuple[R, ...]], str]
-    explanation: Callable[[tuple[R, ...]], str]
+    gist: Callable[[tuple[R, ...]], str]
     evidence: Callable[[R], Iterable[tuple[str, str]]]
     fixes: Callable[[TopologyNode, R], Iterable[Advice]] = field(default=lambda _node, _row: ())
     look_into: Callable[[R], LookInto] | None = None
@@ -213,7 +214,7 @@ class OnEachMachine[R: ReadingRow]:
                     scope=self.row.KIND,
                     claim=self.claim(picked),
                     severity=self.severity(picked),
-                    explanation=self.explanation(picked),
+                    gist=self.gist(picked),
                     evidence=tuple(item for row in picked for item in self.evidence(row)),
                     fixes=tuple(step for row in picked for step in self.fixes(node, row)),
                     observed_at=reading.taken,
@@ -234,8 +235,11 @@ class Unjudged:
     refusal: RefusedReport | None
 
     @property
-    def explanation(self) -> str:
-        return "HQ refuses the reports it arrives in." if self.refusal else "The last reading is too old to judge."
+    def gist(self) -> str:
+        """When it was last read, and what refused it since, where something did."""
+
+        read = f"Last read {when(self.taken)}"
+        return ended(f"{read}; HQ refuses its reports: {self.refusal.detail}" if self.refusal else read)
 
     @property
     def evidence(self) -> tuple[tuple[str, str], ...]:
@@ -254,7 +258,7 @@ class Unjudged:
             scope=scope,
             claim=claim,
             severity=Tone.ATTENTION,
-            explanation=self.explanation,
+            gist=self.gist,
             evidence=self.evidence,
             fixes=() if self.refusal else (read_again(),),
         )

@@ -40,7 +40,6 @@ from ..entity_links import node_name
 from ..first_seen import recorded
 from ..integration_validation import required_capability_names
 from ..integrations import held_graph
-from ..non_empty import RequiredText
 from ..projection import MAX_PAGE_SIZE, QUERY, projection_scope
 from ..security import Principal
 from ..tone import Tally, Tone
@@ -530,7 +529,10 @@ class FindingFacts(TypedDict):
     affected_scopes: Annotated[list[str], Describe("Other record types or reading types it bears on.")]
     title: Annotated[str, Describe("The problem, in a line.")]
     severity: Annotated[str, Describe(f"How serious it is: {listed(Tone)}, most severe first.")]
-    explanation: Annotated[RequiredText, Describe("Why it matters and what it rests on, in sentences.")]
+    gist: Annotated[
+        str,
+        Describe("What was read of this one, in a short sentence under its title. Empty where the title says it all."),
+    ]
     evidence: Annotated[list[FindingEvidence], Describe("What it rests on, a labeled line each.")]
     no_help_reason: WrittenReason
     since: Annotated[

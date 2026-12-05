@@ -247,7 +247,6 @@ def stopped_reporting(
     rule: str,
     unit: str,
     claim: str,
-    explanation: str,
     severity: Tone,
     primary: ActionLink,
     part: str = "",
@@ -270,7 +269,7 @@ def stopped_reporting(
         read_capabilities=WORKER_READ,
         claim=claim,
         severity=severity,
-        explanation=explanation,
+        gist=ended(f"Last seen {when(seen_at)}"),
         evidence=(("Last seen", when(seen_at)),),
         fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start the worker"),
         primary=primary,
@@ -295,7 +294,7 @@ def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
 
     last = max(failed, key=lambda unit: moment(unit.ended_at) or datetime.min.replace(tzinfo=UTC))
     if len(failed) == 1:
-        return ended(f"It has not run since it failed {_failed_when(machine, last)}")
+        return ended(f"Ended {_ended(last)}, {_failed_when(machine, last)}")
     return ended(f"None has run since the last of them failed {_failed_when(machine, last)}")
 
 
@@ -327,9 +326,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION if all(unit.unit in scheduled for unit in failed) else Tone.SERIOUS,
                 # What HQ's own program said as the run failed, where one unit
                 # failed and said it; each one's, beside it, where several did.
-                explanation=(
-                    _why(failed[0]) if len(failed) == 1 and failed[0].status else _not_run_since(node.label, failed)
-                ),
+                gist=(_why(failed[0]) if len(failed) == 1 and failed[0].status else _not_run_since(node.label, failed)),
                 evidence=tuple(
                     item
                     for unit in failed
@@ -375,10 +372,7 @@ _failed_by_name = OnEachMachine(
         if len(rows[0].failed) == 1
         else f"{counted(len(rows[0].failed), 'unit')} failed"
     ),
-    explanation=lambda rows: ended(
-        f"{agreed(len(rows[0].failed), 'It was', 'They were')} still failed when the host health run read "
-        f"{agreed(len(rows[0].failed), 'it', 'them')} {when(rows[0].read_at)}"
-    ),
+    gist=lambda rows: ended(f"Failed when read {when(rows[0].read_at)}"),
     evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
     fixes=lambda node, row: tuple(
         step
@@ -494,7 +488,7 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
                 if len(absent) == 1
                 else f"{counted(len(absent), 'HQ unit', 'HQ units')} are not set up",
                 severity=Tone.SERIOUS,
-                explanation=sentence,
+                gist=sentence,
                 evidence=tuple(item for unit in absent for item in (("Job", unit.unit.said), ("State", unit.absent))),
                 fixes=steps,
             )
@@ -552,7 +546,7 @@ def _stalled_finding(
         else f"{counted(len(timers), 'timer')} are not starting their jobs",
         severity=Tone.SERIOUS,
         # Why one is stalled, said as its reason; each one's, beside it, where several are.
-        explanation=ended(stalled[0][1]) if len(stalled) == 1 else "None of their jobs is running on schedule.",
+        gist=ended(stalled[0][1]) if len(stalled) == 1 else "",
         evidence=tuple(
             item
             for timer, why in stalled
@@ -583,12 +577,12 @@ _restarting = OnEachMachine(
         if len(looping) == 1
         else f"{counted(len(looping), 'service keeps', 'services keep')} restarting"
     ),
-    explanation=lambda looping: (
+    gist=lambda looping: (
         _why(looping[0])
         if len(looping) == 1 and looping[0].status
-        else agreed(
-            len(looping), "It stops again each time systemd starts it.", "Each stops again when systemd starts it."
-        )
+        else ended(f"Restarted {counted(int(looping[0].restarts), 'time')} since it last started")
+        if len(looping) == 1
+        else ""
     ),
     evidence=lambda unit: (
         ("Service", unit.unit.said),
@@ -628,7 +622,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=UNIT_KIND,
                 claim=CANNOT_CHECK,
                 severity=Tone.ATTENTION,
-                explanation=ended(
+                gist=ended(
                     capfirst(
                         get_text_list(
                             [UNREAD_REASONS.get(reason, "they could not be read") for reason in reasons], "and"

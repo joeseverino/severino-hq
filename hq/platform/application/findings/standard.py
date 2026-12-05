@@ -119,9 +119,9 @@ def worded(
     remedy: Yours | None = None,
 ) -> Finding:
     """What is wrong as the claim, led by the subject's name for a finding
-    about one; what reaches it, else why its checks matter, as the
-    explanation; where it fails and what was read as the evidence; and each
-    fix as a step, with why it matters, unless its help names its own."""
+    about one; what reaches it as its gist; where it fails and what was read
+    as the evidence; and each fix as a step, with why it matters, unless its
+    help names its own."""
 
     helped = said or [Help()] * len(checks)
     clauses = [check.unmet for check in checks]
@@ -130,9 +130,6 @@ def worded(
     severity, reached = Tone.SERIOUS if any(check.serious for check in checks) else Tone.ATTENTION, ""
     if about and about.reach:
         severity, reached = about.reach(severity)
-    # Why each check matters, where nothing reaches it; a check that says no why leaves its failing.
-    whys = " ".join(dict.fromkeys(check.why_said for check in checks if check.why_said))
-    explanation = reached or whys or "It does not meet its standard."
     return Finding(
         rule=rule,
         subject=about.node if about else "",
@@ -140,7 +137,7 @@ def worded(
         part_label=about.name if about else "",
         claim=", ".join((clauses[0], *map(lower_first, clauses[1:]))),
         severity=severity,
-        explanation=explanation,
+        gist=reached,
         evidence=(
             *((("Not met in", ", ".join(named)),) if named and not about else ()),
             *dict.fromkeys(
@@ -155,7 +152,7 @@ def worded(
                 for check, help in zip(checks, helped, strict=True)
                 for step in (
                     tuple(fix for fix in help.fixes if not isinstance(fix, Does))
-                    or ((replace(check.fix, notes=why(check, explanation)),) if check.fix else ())
+                    or ((replace(check.fix, notes=why(check, reached)),) if check.fix else ())
                 )
             ),
         ),

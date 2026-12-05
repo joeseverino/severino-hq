@@ -9,6 +9,8 @@ it and never runs it.
 from typing import TYPE_CHECKING, Any
 lazy from urllib.parse import urlsplit
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.provider_adapters.contracts import (
     ADDRESS_FAILURE,
     NETWORK_FAILURE,
@@ -21,7 +23,7 @@ from ..derivations import reached
 from ..entity_links import web_url
 from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours
-from ..moments import moment
+from ..moments import moment, when_day
 from ..tone import Tone
 from ..ui import counted, ended
 from ..workflow_contracts import ActionLink
@@ -161,7 +163,7 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim=f"Its token is missing {counted(len(missing), 'permission')}",
                 severity=Tone.ATTENTION,
-                explanation=f"It works, but {_service(node)} refuses it some reads.",
+                gist=ended(f"Missing {get_text_list(list(missing), 'and')}"),
                 evidence=(
                     *(("Missing", name) for name in missing),
                     *(("Cannot read", label) for label in unseen),
@@ -191,11 +193,7 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim=f"Its token {expiry_words(when)}",
                 severity=Tone.SERIOUS if expired else Tone.ATTENTION,
-                explanation=(
-                    f"HQ cannot read {node.label} until it is replaced."
-                    if expired
-                    else ended(f"After that, HQ cannot read {node.label}")
-                ),
+                gist=ended(f"{'Expired' if expired else 'Expires'} {when_day(when)}"),
                 evidence=(("Expires", expiry_phrase(stamp)),),
                 fixes=mint_steps(node),
             )

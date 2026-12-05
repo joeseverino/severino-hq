@@ -742,9 +742,6 @@ class Dangling:
 
 
 # What to do about a row whose reference names nothing.
-UNLINK = "Choose something else for it, or clear the link."
-
-
 def naming_nothing(
     *models_: type[models.Model],
     principal: Principal | None = None,
@@ -832,7 +829,6 @@ def _dangling_item(found: Dangling) -> Finding:
         part=found.key,
         severity=Tone.ATTENTION,
         claim=found.title,
-        explanation=UNLINK,
         why="HQ's records hold a link to something it no longer has, so the record points nowhere.",
         primary=opens("Open record", found.url),
         family="Links to nothing",

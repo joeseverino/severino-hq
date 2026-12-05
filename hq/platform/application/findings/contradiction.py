@@ -22,7 +22,7 @@ from ..exposure import FRONT_DOOR_PORTS, front_door_names, listening_ports, publ
 from ..references import Kind
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..tone import Tone
-from ..ui import agreed, counted
+from ..ui import agreed, counted, ended
 from .model import (
     CANNOT_EDIT_COMPOSE,
     Finding,
@@ -115,7 +115,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                     **_about(estate, name, last.name),
                     claim="Leads nowhere",
                     severity=Tone.ATTENTION,
-                    explanation=f"Nothing on {last.name} serves it.",
+                    gist=f"Nothing on {last.name} serves it.",
                     evidence=(
                         ("Name", entity_link("service", name)),
                         ("Path", route.line),
@@ -189,12 +189,10 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                 proxies = _declared(name, (kind for kind, provider in PROVIDERS.items() if provider.facet == "proxy"))
                 if container:
                     claim = f"Leads to {container} on {machine}, which is {_said(state)}"
-                    said = f"Requests fail until {container} runs again."
                     shown = ("Container", _said(state))
                     steps: tuple[Advice, ...] = _start(machine, container)
                 else:
                     claim = f"Forwards to an unpublished port on {machine}"
-                    said = "Requests fail unless something outside Docker answers there."
                     shown, steps = ("Forwards to", state), ()
                 found.append(
                     Finding(
@@ -202,7 +200,6 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                         **_about(estate, name, machine),
                         claim=claim,
                         severity=Tone.SERIOUS if container else Tone.ATTENTION,
-                        explanation=said,
                         evidence=(("Name", entity_link("service", name)), ("Path", route.line), shown),
                         fixes=(*(_update(key, intent="Change where it points") for key in proxies), *steps),
                     )
@@ -235,7 +232,7 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
                         claim="Has an access rule but no DNS record",
                         part_label=name,
                         severity=Tone.NEUTRAL,
-                        explanation="Published again, it would get this rule unreviewed.",
+                        gist=f"Named by {spec.label} {title}.",
                         evidence=(("Access rule", f"{spec.label} {title}"), ("Name", entity_link("service", name))),
                         fixes=(
                             Do(
@@ -291,7 +288,6 @@ def _split_horizon_finding(
         **_about(estate, name, min(public)),
         claim=f"Goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home",
         severity=Tone.ATTENTION,
-        explanation="Unless meant, one record is out of date.",
         evidence=tuple(("Path", route.line) for route in routes),
         fixes=(
             *(_update(key, intent="Change the internal record") for key in _declared(name, _dns_kinds(public=False))),
@@ -331,7 +327,7 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=f"Open to the internet on {agreed(len(open_ports), 'port')} "
                 f"{', '.join(str(port) for port in open_ports)}",
                 severity=Tone.SERIOUS,
-                explanation="No proxy is in front of it.",
+                gist=ended(f"Published as {item.running.published}"),
                 evidence=(
                     ("Container", item.link),
                     ("Published", item.running.published),
@@ -375,7 +371,6 @@ def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
                 **held.placed,
                 claim=f"{names} serves another certificate",
                 severity=Tone.SERIOUS,
-                explanation="Visitors will not get HQ's renewals.",
                 evidence=tuple(
                     (
                         str(item.get("consumer") or item.get("domain") or ""),
@@ -416,16 +411,14 @@ def wiring_incomplete(hostname: str, faults: tuple[str, ...], *, url: str = "") 
     """What is not set up right for ``hostname``, as its finding says it
     wherever it is drawn: the queue, and the service's own page."""
 
-    claim, explanation = _fault_said(faults)
-    # A fault said in one sentence leaves what it means for the name to say.
-    explanation = explanation or "It is not served as HQ declares it."
+    claim, rest = _fault_said(faults)
     return Finding(
         rule="service-wiring-incomplete",
         subject=_subject(hostname),
         severity=Tone.ATTENTION,
         claim=claim,
         part_label=hostname,
-        explanation=explanation,
+        gist=rest,
         evidence=tuple(("Also", fault) for fault in faults[1:]),
         primary=opens("Open service", url) if url else None,
     )

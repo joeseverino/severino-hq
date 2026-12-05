@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, replace
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
 from hq.domains.control_plane.providers import PROVIDERS
 
@@ -17,7 +19,7 @@ from .findings.model import (
 from .findings.steps import Do, Does, Yours
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants
 from .tone import Tone
-from .ui import agreed, counted, counted_forms
+from .ui import agreed, counted, counted_forms, ended
 
 
 def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -29,7 +31,6 @@ def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]
             subject=node.id,
             claim="New devices join the tailnet without approval",
             severity=Tone.ATTENTION,
-            explanation="Any valid auth key adds a device.",
         )
         for node in estate.nodes()
         if node.kind == "connection" and any(key == "devices-join-unapproved" for key, _ in node.facts)
@@ -42,7 +43,6 @@ class _GrantedToNobody:
 
     ``{names}`` in a template is the names the connection reported, joined. A
     title for several is their count, said with ``counted_as``, then ``many``.
-    ``because`` explains one name, then several.
     """
 
     rule: str
@@ -52,7 +52,6 @@ class _GrantedToNobody:
     one: str
     counted_as: tuple[str, str]
     many: str
-    because: tuple[str, str]
     # Its step, ``{names}`` in its text the names.
     step: Do
 
@@ -75,12 +74,12 @@ class _GrantedToNobody:
         joined = ", ".join(names)
         return {
             "claim": self.one.format(names=joined) if one else f"{counted(len(names), *self.counted_as)} {self.many}",
-            "explanation": self.because[0 if one else 1].format(names=joined),
+            # A title for several counts them, so its gist names them.
+            "gist": "" if one else ended(joined),
             "fixes": (*remedies, replace(self.step, text=self.step.text.format(names=joined))),
         }
 
 
-_EMPTY_GROUP = "Anyone added later gets this access."
 _EMPTY_GROUP_GRANTED = _GrantedToNobody(
     rule="empty-group-granted",
     shown_as="Empty group",
@@ -88,7 +87,6 @@ _EMPTY_GROUP_GRANTED = _GrantedToNobody(
     one="{names} has no members but is still granted access",
     counted_as=("group has", "groups have"),
     many="no members but are still granted access",
-    because=(_EMPTY_GROUP, _EMPTY_GROUP),
     step=Do(
         "Remove {names} from the policy's groups and from every rule that names them, or add their members.",
         label="Remove the group, or add members",
@@ -101,7 +99,6 @@ _TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
     one="{names} is granted access but no device has it",
     counted_as=("tag is", "tags are"),
     many="granted access but no device has them",
-    because=("Any device tagged later gets this access.", "Any device tagged later gets that access."),
     step=Do(
         "Remove {names} from the rules that name them, or tag the devices they were meant for.",
         label="Remove the tag, or tag its devices",
@@ -155,7 +152,6 @@ def _tailnet_dns_off_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
                 f"Tailnet DNS points at {', '.join(resolvers)}, which "
                 f"{agreed(len(resolvers), 'is not a tailnet address', 'are not tailnet addresses')}"
             ),
-            "explanation": "The DNS server sees every device as one.",
         },
     )
 
@@ -185,7 +181,17 @@ def _loopback_finding(node, grants: tuple[LoopbackGrant, ...], remedies: tuple[D
         subject=node.id,
         severity=Tone.NEUTRAL,
         claim=_loopback_title(grants),
-        explanation=agreed(sum(len(item.ports) for item in grants), "It reaches nothing.", "They reach nothing."),
+        gist=ended(
+            get_text_list(
+                [
+                    f"{held.machine} {port.entry}, {held.held}"
+                    for item in grants
+                    for port in item.ports
+                    for held in port.held
+                ],
+                "and",
+            )
+        ),
         evidence=tuple(
             evidence
             for item in grants

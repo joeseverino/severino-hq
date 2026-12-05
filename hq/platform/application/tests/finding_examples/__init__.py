@@ -74,14 +74,14 @@ type Line = str | tuple[str, str]
 class Raised:
     """What one finding says that tells it apart: its line, its severity
     (its rule's, unless given) and the commands HQ offers to run, and, where
-    an example is about them, its reason, its evidence, what a person does about it and
+    an example is about them, its gist, its reason, its evidence, what a person does about it and
     the label and address of what its card leads with, and what follows from it."""
 
     line: Line
     _: KW_ONLY
     severity: Tone | None = None
-    # Why it matters, where an example is about where its reason comes from.
-    explanation: str | None = None
+    # What HQ read of this one, as its row says it under the title.
+    gist: str | None = None
     presses: tuple[str, ...] = ()
     evidence: tuple[tuple[str, str], ...] | None = None
     steps: tuple[ByHand | Do, ...] | None = None

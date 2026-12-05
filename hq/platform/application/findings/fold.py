@@ -17,7 +17,7 @@ from django.utils.text import capfirst
 from ..entity_links import NODE_KINDS, EntityLink
 from ..references import Reference
 from ..topology_model import TopologyNode
-from ..ui import counted
+from ..ui import counted, ended
 from .model import Fact, Finding, FindingRule, matter_key
 from .steps import Do, Plays, Press, Step
 lazy from ..action_links import command_action, command_url
@@ -116,16 +116,25 @@ def _with(cause: Finding, consequences: Iterable[Finding]) -> Finding:
 def said_beneath(consequence: Finding, cause: Finding) -> tuple[Fact, ...]:
     """A consequence as its cause's evidence says it: what it is, linked to
     the page that offers its own remedy, and why. One of the things a cause
-    is said of (``one_per_cause``) is named under its kind, its own page
-    saying what was read of it."""
+    is said of (``one_per_cause``) is named under its kind, with what was
+    read of it where that is its own."""
 
     page = consequence.primary or consequence.subject_link
     url = page.url if page else ""
     if (kind := _kind(consequence)) and (consequence.rule, consequence.claim) == (cause.rule, cause.claim):
-        name = consequence.subject_link.label if consequence.subject_link else consequence.subject
-        return ((capfirst(NODE_KINDS[kind].noun), EntityLink(name, url)),)
-    why = ((WHY, consequence.explanation),) if consequence.explanation else ()
-    return ((CAUSES, EntityLink(consequence.said, url)), *why)
+        own = consequence.gist and consequence.gist != cause.gist
+        return (
+            (
+                capfirst(NODE_KINDS[kind].noun),
+                EntityLink(f"{_name(consequence)}: {consequence.gist}" if own else _name(consequence), url),
+            ),
+        )
+    read = ((WHY, consequence.gist),) if consequence.gist else ()
+    return ((CAUSES, EntityLink(consequence.said, url)), *read)
+
+
+def _name(finding: Finding) -> str:
+    return finding.subject_link.label if finding.subject_link else finding.subject
 
 
 def one_per_cause(findings: Iterable[Finding]) -> tuple[Finding, ...]:
@@ -165,7 +174,7 @@ def _one(members: list[Finding]) -> Finding:
     if len(members) == 1:
         return first
     named = NODE_KINDS[_kind(first)]
-    reasons = {member.explanation for member in members}
+    gists = {member.gist for member in members}
     seen = [member.observed_at for member in members if member.observed_at is not None]
     since = [member.since for member in members if member.since is not None]
     cause = Finding(
@@ -177,7 +186,12 @@ def _one(members: list[Finding]) -> Finding:
         part_label=counted(len(members), named.noun, named.plural),
         claim=first.claim,
         severity=first.severity,
-        explanation=first.explanation if len(reasons) == 1 else "",
+        # What was read of each: the one gist they share, else the first's and how many more.
+        gist=first.gist
+        if len(gists) == 1
+        else ended(f"{_name(first)}: {first.gist.removesuffix('.')}, and {len(members) - 1} more")
+        if first.gist
+        else "",
         count=len(members),
         remedy=first.remedy,
         # The page they all lead with, where it is one.

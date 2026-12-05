@@ -167,7 +167,6 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                     subject=node.id,
                     claim=f"Unrecognized container {name}",
                     severity=Tone.SERIOUS,
-                    explanation="No compose project started it.",
                     fixes=(
                         Does("infrastructure.resource.create", name, intent="Adopt it", url=adopt_url, method="POST"),
                         *ByHand.on(
@@ -229,7 +228,7 @@ def images_unused(estate: FindingEstate) -> tuple[Finding, ...]:
                     subject=node.id,
                     claim=counted(len(spare), "unused image", "unused images"),
                     severity=Tone.NEUTRAL,
-                    explanation=ended(f"They take {size}"),
+                    gist=ended(f"They take {size}"),
                     evidence=tuple(("Image", Code(image_title(record))) for record in spare),
                     fixes=ByHand.on(
                         host,
@@ -253,7 +252,6 @@ def images_behind(estate: FindingEstate) -> tuple[Finding, ...]:
             claim=f"Runs an older {reference}",
             part_label=container,
             severity=Tone.ATTENTION,
-            explanation="Recreate it to run what was pulled.",
             part=container,
             evidence=(
                 ("Container", container_link(node.label, container)),
@@ -277,7 +275,6 @@ def images_untagged(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="Runs an untagged image",
             part_label=container,
             severity=Tone.ATTENTION,
-            explanation="Its version cannot be told or reproduced.",
             part=container,
             evidence=(
                 ("Container", container_link(node.label, container)),

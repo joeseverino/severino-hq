@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from django.utils.text import capfirst
+from django.utils.text import capfirst, get_text_list
 
 from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -26,6 +26,7 @@ from .moments import expiry_words, moment
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
+from .ui import ended
 lazy from .certificate_renewal import RENEW
 lazy from .infrastructure import enabled_resources
 lazy from .projection import read_once
@@ -245,7 +246,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         # One that serves no name breaks nothing when it lapses: it is left
         # over, and the advice is to remove it, not renew it.
         severity=Tone.SERIOUS if names and days <= SERIOUS_DAYS.value else Tone.ATTENTION,
-        explanation=_SERVING_EXPLANATION if names else _UNUSED_EXPLANATION,
+        gist=ended(f"Serves {get_text_list(list(certificate.names), 'and')}") if names else "It serves no name.",
         evidence=(
             ("Certificate", title),
             ("Held in", node_link(node)),
@@ -272,10 +273,6 @@ def _issued_here() -> dict[frozenset[str], str]:
         for resource in enabled_resources()
         if resource.kind == CERTIFICATE_KIND
     }
-
-
-_SERVING_EXPLANATION = "Every name it serves breaks when it expires."
-_UNUSED_EXPLANATION = "It serves no name, so delete it."
 
 
 RULES: tuple[FindingRule, ...] = (

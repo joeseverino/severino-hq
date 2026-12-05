@@ -19,13 +19,11 @@ from hq.platform.application.routes import reverse
 from hq.platform.core.lapses import Lapse
 
 from .derivations import as_of, reached
-from .display_words import written_by_machine
 from .findings.derived import estate_findings
-from .findings.model import Fact, Finding, FindingRule, opens, written_fact
+from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
 from .labels import lower_first
-from .moments import Reworded
 from .projection import read_once
 from .references import Kind
 from .security import cli_principal, internal_principal
@@ -44,53 +42,18 @@ INFRASTRUCTURE = "hq.infrastructure"
 APPROVALS = "hq.approvals"
 # How a finding's severity reads before the bar its rule declares for it.
 _RATED = {Tone.SERIOUS: "urgent once", Tone.ATTENTION: "worth attention once", Tone.NEUTRAL: "a note when"}
-# The labels a row's line says, and the values of each, before it counts
-# the rest; the open row's facts hold them all.
-_LINE_LABELS = 2
-_LINE_VALUES = 3
-
-
-def finding_line(finding: Finding) -> str:
-    """The line under a finding's title: what HQ read of this one, its
-    evidence by label, "Not read: Containers, DNS records; Last read: 3 days
-    ago". The one place a row's line is worded, so it says only what was
-    read and never what its title names, and a finding with nothing more
-    draws its title alone."""
-
-    # Reworded, so an age among the evidence never holds what quotes it.
-    return Reworded(_line, finding.evidence, finding.said)
-
-
-def _line(evidence: tuple[Fact, ...], said: str) -> str:
-    # A fact naming what the title already names (its machine, its
-    # container) says nothing the row does not, and what a machine wrote (a
-    # digest) is read exactly in the open row, drawn as code.
-    title = said.casefold()
-    by_label: dict[str, list[str]] = {}
-    for label, value in evidence:
-        if not written_by_machine(str(value)) and str(value).casefold() not in title:
-            by_label.setdefault(label, []).append(str(value))
-    said = [_values(label, values) for label, values in list(by_label.items())[:_LINE_LABELS]]
-    more = len(by_label) - len(said)
-    return "; ".join(said) + (f", and {more} more" if more > 0 else "")
-
-
-def _values(label: str, values: list[str]) -> str:
-    shown = values[:_LINE_VALUES]
-    more = len(values) - len(shown)
-    return f"{label}: {', '.join(shown)}" + (f", and {more} more" if more > 0 else "")
 
 
 def finding_why(finding: Finding, rule: FindingRule | None) -> str:
-    """Why a finding matters, then the bar it crossed: "Writes fail once it
-    fills. Urgent once free space is under 512 MB and 3% of the disk." Said
-    behind its row, whose line says what was read (``finding_line``)."""
+    """What was read, then the bar it crossed: "56 MB of 29 GB free. Urgent
+    once free space is under 512 MB and 3% of the disk." The one place a
+    finding's reason is worded, from its gist and its rule's ``bars``."""
 
     if rule is None:
-        return finding.why or finding.explanation
+        return finding.why
     bar = rule.bars.get(finding.severity, "")
     rating = ended(capfirst(rated(finding.severity, bar))) if bar else ""
-    return " ".join(said for said in (finding.explanation, rating) if said)
+    return " ".join(said for said in (finding.gist, rating) if said)
 
 
 def rated(severity: str, bar: str) -> str:
@@ -257,7 +220,8 @@ def _pending() -> tuple[Finding, ...]:
                 claim=str(sentence),
                 why="An agent asked for this change. " + HELD,
                 # A claim that says the whole change leaves nothing more to say of it.
-                evidence=(*(() if sentence.whole else _asked_change(shown)), *(((ENDS_ON, ending),) if ending else ())),
+                gist="" if sentence.whole else _asked_change(shown),
+                evidence=((ENDS_ON, ending),) if ending else (),
                 primary=opens("", _approval_entry(held)),
                 since=held.created_at,
                 held=True,
@@ -332,7 +296,7 @@ def _offering[Item: Mapping[str, Any]](item: Item, offer: Offer) -> Item:
     return cast(Item, {**item, "actions": [*item.get("actions", ()), *map(asdict, offer.actions)], "facts": facts})
 
 
-def _asked_change(shown) -> tuple[Fact, ...]:
+def _asked_change(shown) -> str:
     """What an asked-for change would do, as far as its first three fields."""
 
     moves = [
@@ -345,4 +309,4 @@ def _asked_change(shown) -> tuple[Fact, ...]:
     ]
     more = len(shown.changes) - len(moves)
     rest = f", and {counted(more, 'more field', 'more fields')}" if more > 0 else ""
-    return ((shown.label, f"{', '.join(moves)}{rest}"),) if moves else ()
+    return ended(f"{shown.label}: {', '.join(moves)}{rest}") if moves else ""

@@ -47,7 +47,6 @@ def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=node.id,
             claim="No visitor counts",
             severity=Tone.ATTENTION,
-            explanation="Other names on its connection have them.",
             evidence=(
                 (
                     "Read through",
@@ -85,7 +84,6 @@ def _open_ports(node: TopologyNode, ports: tuple[str, ...]) -> Said:
     one = len(ports) == 1
     return {
         "claim": f"Open to the internet on {'port' if one else 'ports'} {', '.join(ports)}",
-        "explanation": "A test from outside got an answer.",
     }
 
 
@@ -100,7 +98,7 @@ def _perimeter_unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim="Not tested for open ports",
                 severity=Tone.ATTENTION,
-                explanation=ended(capfirst(" and ".join(_UNCHECKED.get(reason, reason) for reason in reasons))),
+                gist=ended(capfirst(" and ".join(_UNCHECKED.get(reason, reason) for reason in reasons))),
                 evidence=tuple(("Not tested", _UNCHECKED.get(reason, reason)) for reason in reasons),
             )
         )
@@ -131,7 +129,7 @@ def _firewall_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim="Its firewall is not running",
                 severity=Tone.SERIOUS,
-                explanation="Its firewall rules are not being applied.",
+                gist=ended(capfirst(_FIREWALL_STATES.get(state, state))),
                 evidence=(("Firewall", _FIREWALL_STATES.get(state, state)),),
             )
         )

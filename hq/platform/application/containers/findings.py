@@ -126,10 +126,10 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     lines = state.lines
     under_way = state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
-    explanation = _way_said(state) if asked and not under_way else state.words
+    said = _way_said(state) if asked and not under_way else state.words
     # What the claim and its line say is not said again among its facts; a
     # link opens a page, which no words say.
-    words = f"{claim} {explanation}".casefold()
+    words = f"{claim} {said}".casefold()
     upgrade["evidence"] = tuple(
         fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in words
     )
@@ -141,7 +141,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         rule=UPDATE,
         severity=severity,
         claim=claim,
-        explanation=explanation,
+        gist=said,
         under_way=under_way,
         look_into=LookInto(revision=merged),
         **upgrade,
@@ -303,7 +303,7 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
         rule=ADVISORY,
         severity=Tone.ATTENTION,
         claim=f"{standing.label} has {standing.summary}{_held_back(standing)}",
-        explanation=reached,
+        gist=reached,
         **upgrade,
     )
 
@@ -331,7 +331,6 @@ def _unpinned_finding(running: list[Container], subject: str) -> Finding:
         rule=UNPINNED,
         severity=Tone.ATTENTION,
         claim=f"{running[0].running.image} runs by tag alone",
-        explanation="A tag can later name a different build.",
         evidence=tuple(("Pin it as", Code(pin)) for pin in pins),
         fixes=_compose_steps(running, _pin),
         primary=_containers(),

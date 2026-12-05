@@ -157,7 +157,7 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
                 part=declared.name,
                 claim=f"{declared.title} not checked",
                 severity=COULD_NOT_RUN.severity,
-                explanation="What it would find is not known.",
+                gist=f"It raised {type(error).__name__}.",
                 evidence=(("Error", type(error).__name__),),
                 primary=opens("Open errors", reverse("errors:list")),
             ),
