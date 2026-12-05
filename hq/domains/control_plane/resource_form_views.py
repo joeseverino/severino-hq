@@ -14,7 +14,7 @@ from hq.platform.application.card_items import Badge, ListRow, RowTitle
 from hq.platform.application.certificates import UPLOAD
 from hq.platform.application.entity_links import kind_label, page_url, record_name
 from hq.platform.application.infrastructure import resolved_spec, suggest_key
-from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first, restates
+from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
 from hq.platform.application.pages import page_context
 from hq.platform.application.provider_forms import (
@@ -38,7 +38,6 @@ from .providers import (
     controller_action_policy,
     describe_providers,
     read_spec,
-    readout_rows,
     spec_withheld,
 )
 
@@ -171,12 +170,7 @@ class ResourceFormView(CapabilityCommandMixin, FormView):
             "kind": kind,
             "resource": resource,
             "label": kind_label(kind),
-            "summary": PROVIDERS[kind].summary,
             "spec": form,
-            # What this resource already is, when editing one: a certificate's
-            # edit page would otherwise say nothing about the names it covers
-            # or where it is installed, which is what a person comes to check.
-            "facts": _form_facts(resource, form) if resource and not form.is_bound else (),
             "options_wrong": form.is_bound and bool(form.errors),
             **_form_page(self.request, kind, resource),
         }
@@ -188,10 +182,7 @@ def _form_page(request, kind: str, resource) -> dict:
 
     verb = SAVE_CHANGES if resource else adding(lower_first(kind_label(kind)))
     return {
-        **page_context(
-            f"Edit {record_name(resource.kind, resource.spec, resource.key)}" if resource else verb,
-            PROVIDERS[kind].summary,
-        ),
+        **page_context(f"Edit {record_name(resource.kind, resource.spec, resource.key)}" if resource else verb),
         "form_verb": verb,
         "cancel_url": _cancel_url(request, kind, resource),
         "apply_note": _apply_note(kind),
@@ -211,18 +202,6 @@ def _apply_note(kind: str) -> str:
     if applies:
         return APPLIES_SHORTLY
     return explanation
-
-
-def _form_facts(resource, form) -> tuple[tuple[str, str, str], ...]:
-    """What this resource is that the form below does not already ask.
-
-    A certificate's edit page asks which target it installs on, not the names it
-    covers or what is served with it, which is what a person comes to check. A row
-    stays only when no form field has its label.
-    """
-
-    asked = [str(field.label) for field in form]
-    return tuple(row for row in readout_rows(resource) if not any(restates(str(row[0]), label) for label in asked))
 
 
 def _after_save(request, kind: str, resource, saved: str) -> str:
