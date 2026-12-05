@@ -4,6 +4,7 @@ The hops a request takes, the routes that carry it, the certificates it meets,
 and where each fact came from.
 """
 
+import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Annotated
 
@@ -20,22 +21,13 @@ from .findings.steps import Do
 from .json_schemas import ObservedMoment
 from .labels import dotted, lower_first
 from .standards import Standing
-from .tone import Tone
-lazy from .connections import tables as connection_tables
+from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when
+lazy from .ui import ended
 
 if TYPE_CHECKING:
     from .standards import CheckResult
-    from .tables import DataTable
-
-
-# A hop's check in the words the hop shows.
-_CHECK_LABELS = {
-    Standing.MET: "Confirmed by this request",
-    Standing.UNMET: "This request disagrees",
-    Standing.UNAVAILABLE: "Not confirmed",
-}
 
 
 # Whether the request agrees with what the readings say about one hop. A
@@ -46,11 +38,6 @@ class HopCheck:
     detail: Annotated[str, Describe("What the request showed beside what was read.")]
     step: Annotated[Do | None, Describe("What you do to settle a disagreement; null for none.")] = None
 
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def label(self) -> Annotated[str, Describe("That, in the words the hop shows.")]:
-        return _CHECK_LABELS[self.state]
-
     @property
     def contradicted(self) -> bool:
         """The request disagrees with the readings here, so the hop is shown opened."""
@@ -58,7 +45,7 @@ class HopCheck:
         return self.state is Standing.UNMET
 
 
-# A forwarded hop's role as the tone its pill takes.
+# A forwarded hop's role as the tone its words take.
 _ROLE_TONES = {JUDGED: Tone.GOOD, IGNORED: Tone.SERIOUS}
 
 
@@ -75,10 +62,11 @@ class Evidence:
     ] = ""
 
     @property
-    def tone(self) -> Tone:
-        """The address HQ judges by stands out, one it ignores reads as a warning."""
+    def role_said(self) -> Phrase:
+        """The role in words: the address HQ judges by stands out, one it
+        ignores reads as a warning."""
 
-        return _ROLE_TONES.get(self.role, Tone.NEUTRAL)
+        return Phrase(capfirst(self.role), _ROLE_TONES.get(self.role, Tone.NEUTRAL))
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +197,9 @@ _HOP_ICONS = {
     "observed": "eye",
 }
 
+# The values a line shows, apart from the marks that join them ("a · b", "name=value").
+_WORDS = re.compile(r"[^\s·=,↔]+")
+
 
 @dataclass(frozen=True, slots=True)
 class Hop:
@@ -240,10 +231,32 @@ class Hop:
         return _HOP_ICONS.get(self.step, "")
 
     @property
-    def evidence_table(self) -> DataTable:
-        """What the request carried here, as the hop's table."""
+    def facts(self) -> tuple[Evidence, ...]:
+        """What the request carried here that neither the stop's line nor
+        any of its checks already shows."""
 
-        return connection_tables.evidence(self)
+        said = (self.name, self.detail, self.link.label if self.link else "")
+        shown = set(_WORDS.findall(" ".join((*said, *(result.reading.evidence for result in self.checks)))))
+        return tuple(item for item in self.evidence if item.value not in shown)
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """Why the stop stands as it does, where its tick does not say it:
+        what disagrees or could not be confirmed, and what HQ could not read."""
+
+        found = [self.check.detail] if self.check is not None and self.check.state != Standing.MET else []
+        if self.unread:
+            found.append(ended(capfirst(self.unread)))
+        return tuple(dict.fromkeys(found))
+
+    @property
+    def opens(self) -> EntityLink | None:
+        """The link to the stop's page, worded as what it opens, since the
+        stop's line already names it."""
+
+        if self.link is None or not self.link.url:
+            return None
+        return replace(self.link, label=f"Open {lower_first(self.label)} {self.link.label}")
 
     @property
     def standing(self) -> str:

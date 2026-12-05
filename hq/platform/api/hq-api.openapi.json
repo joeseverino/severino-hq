@@ -1232,7 +1232,6 @@
               "check.step.value",
               "check.step.kind",
               "check.step.label",
-              "check.label",
               "evidence",
               "evidence.label",
               "evidence.value",
@@ -1808,7 +1807,6 @@
               "routes.hops.check.step.value",
               "routes.hops.check.step.kind",
               "routes.hops.check.step.label",
-              "routes.hops.check.label",
               "routes.hops.evidence",
               "routes.hops.evidence.label",
               "routes.hops.evidence.value",
@@ -2842,7 +2840,6 @@
               "path.routes.hops.check.step.value",
               "path.routes.hops.check.step.kind",
               "path.routes.hops.check.step.label",
-              "path.routes.hops.check.label",
               "path.routes.hops.evidence",
               "path.routes.hops.evidence.label",
               "path.routes.hops.evidence.value",
@@ -17014,11 +17011,6 @@
             "description": "What the request showed beside what was read.",
             "type": "string"
           },
-          "label": {
-            "description": "That, in the words the hop shows.",
-            "readOnly": true,
-            "type": "string"
-          },
           "state": {
             "$ref": "#/components/schemas/Standing"
           },
@@ -17039,8 +17031,7 @@
         "required": [
           "state",
           "detail",
-          "step",
-          "label"
+          "step"
         ],
         "type": "object"
       },
@@ -17049,9 +17040,6 @@
         "properties": {
           "detail": {
             "$ref": "#/components/schemas/HopCheck/properties/detail"
-          },
-          "label": {
-            "$ref": "#/components/schemas/HopCheck/properties/label"
           },
           "state": {
             "$ref": "#/components/schemas/Standing"

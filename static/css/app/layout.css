@@ -504,6 +504,9 @@
 .facts-group > .facts-list { margin: var(--space-2) 0 0; }
 /* In a table's row, facts are the row's small print. */
 td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }
+/* In an opened check rung, facts read at the size of the checks beside them,
+   apart from them by the rung's own gap. */
+.ladder-body > .facts-list { margin: 0; font-size: var(--text-xs); }
 /* Opened to read more or set above what a form changes, its pairs sit closer,
    and it ends where what holds it ends. Where only, so a table's row in any
    of them keeps its own small print. */

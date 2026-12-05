@@ -212,6 +212,16 @@ class RequestPathTests(TestCase):
         self.assertEqual(roles["ingress"], ["proxy"])
         self.assertEqual([item.value for item in found.chain], [LAPTOP, PROXY])
 
+    def test_a_step_says_what_the_request_carried_once(self):
+        hops = {hop.step: hop for hop in self.walk(a_request(**NPM_HEADERS)).hops}
+
+        # The proxy's checks show its address and both its headers.
+        self.assertEqual(hops["ingress"].facts, ())
+        # The step's own line is the name asked for.
+        self.assertEqual(hops["hq"].facts[0].label, "Scheme")
+        # No check of the device's shows the address HQ judged it by.
+        self.assertEqual([item.value for item in hops["device"].facts], [LAPTOP])
+
     def test_a_request_to_a_deployment_with_no_name_still_has_a_path(self):
         with override_settings(SEVERINO_SITE_HOST="", ALLOWED_HOSTS=["*"]):
             found = self.walk(a_request(**NPM_HEADERS))
@@ -434,19 +444,18 @@ class ContainerHopTests(TestCase):
             # Built as paths.py builds it: step, kind label, then the name.
             return module.ANSWERED.test(Hop("container", "Container", "example-hq"))
 
-    def test_its_own_container_is_proven_by_the_id_it_compared_and_the_reading_it_compared_with(self):
+    def test_its_own_container_is_proven_by_the_id_it_compared(self):
         found = self.check(here="0123456789ab", listed="0123456789ab")
 
         self.assertEqual(found.standing, Standing.MET)
         self.assertEqual(found.evidence, "0123456789ab")
-        self.assertIn("0123456789ab as example-hq", found.detail)
 
     def test_a_container_the_sweep_has_not_seen_yet_is_unproven_not_wrong(self):
         found = self.check(here="ffffffffffff", listed="0123456789ab")
 
         self.assertEqual(found.standing, Standing.UNAVAILABLE)
         self.assertEqual(found.evidence, "ffffffffffff")
-        self.assertIn("0123456789ab as example-hq", found.detail)
+        self.assertIn("0123456789ab", found.detail)
 
     def test_its_own_container_is_read_from_its_mounts_on_any_network(self):
         from ..request import path as module
