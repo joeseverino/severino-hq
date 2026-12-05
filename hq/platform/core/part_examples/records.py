@@ -210,6 +210,12 @@ PROBLEMS = Example(
 )
 
 
+# Drawn for no page, so nothing is found open and it draws what it was given otherwise.
+OPEN_PROBLEMS = Example(
+    "{% open_problems otherwise=problems %}", lambda: {"problems": _problems("Out of disk", status="serious")}
+)
+
+
 PROBLEMS_STATES = {
     # Several of one family: one row saying what kind and how many, opening to them.
     "family": Example(

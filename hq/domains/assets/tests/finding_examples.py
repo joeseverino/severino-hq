@@ -2,7 +2,7 @@ from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
-from hq.platform.application.tests.finding_examples import Examples, holding
+from hq.platform.application.tests.finding_examples import Examples, Raised, holding
 
 from ..models import Asset
 
@@ -11,6 +11,12 @@ PRICED = {"purchase_date": date(2026, 3, 1), "total_cost": Decimal("120.00")}
 
 def asset(name: str, **fields) -> Callable[[], object]:
     return lambda: Asset.objects.create(item_name=name, **fields)
+
+
+def gone(name: str) -> tuple[str, str]:
+    """A server's line where it links to ``name``: led by the asset's name away from its page."""
+
+    return f"A server: Links to {name}, which HQ does not have", f"Links to {name}, which HQ does not have"
 
 
 EXAMPLES = (
@@ -27,16 +33,17 @@ EXAMPLES = (
         fires=(
             holding(
                 asset("A server", infrastructure="machine:gone"),
-                raises=("A server links to machine:gone, which HQ does not have",),
+                # Its title opens the asset's page, which draws it.
+                raises=(Raised(gone("machine:gone"), opens="/assets/a-server/"),),
             ),
             # Said by the name it was given, or by the text it holds where that is no reference.
             holding(
                 asset("A server", infrastructure="machine:lab-9", infrastructure_name="lab-9"),
-                raises=("A server links to lab-9, which HQ does not have",),
+                raises=(gone("lab-9"),),
             ),
             holding(
                 asset("A server", infrastructure="the old rack"),
-                raises=("A server links to the old rack, which HQ does not have",),
+                raises=(gone("the old rack"),),
             ),
         ),
         quiet=(holding(asset("A server")),),

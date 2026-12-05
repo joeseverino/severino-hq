@@ -35,6 +35,7 @@ lazy from .problems import About, problems_about
 lazy from .public_registry import public_endpoints
 lazy from .reach import network_of
 lazy from .read_requests import connection_providers
+lazy from .records.timeline import record_timeline
 lazy from .routes import reverse
 lazy from .service_list import listed_services, served_on
 lazy from .tailnet import TAILNET_KIND
@@ -162,7 +163,7 @@ def _activity(machine, *, principal: Principal | None) -> ServiceSection | None:
     "what changed".
     """
 
-    return recent_changes(list(machine.resources), limit=8, principal=principal)
+    return recent_changes(record_timeline(*machine.resources), limit=8, principal=principal)
 
 
 def _runs(machine, *, principal: Principal | None) -> ServiceSection | None:

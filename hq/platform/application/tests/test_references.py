@@ -22,9 +22,14 @@ from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 
 from .. import references
+from ..findings import derived, rules
+from ..findings.model import Finding, FindingEstate, FindingRule
+from ..findings.steps import Do, Yours
 from ..plugin_testing import form_keyed
 from ..references import Referable, Reference, ReferenceField, Target
 from ..security import Principal, cli_principal, internal_principal
+from ..tone import Tone
+from ..topology_model import Topology
 
 
 def one(items):
@@ -273,6 +278,39 @@ class GuardedKindTests(TestCase):
         self.assertEqual(references.naming_nothing(Expense, principal=self.stranger), ())
         self.assertEqual(len(references.naming_nothing(Expense, principal=self.reader)), 1)
 
+    def test_a_finding_about_a_record_is_told_only_to_who_may_see_it(self):
+        about = Reference("example.account", "an-account")
+        rule = FindingRule(
+            "example-about-a-record",
+            "Example accounts",
+            Tone.ATTENTION,
+            lambda _estate: (
+                Finding(
+                    rule="example-about-a-record", subject="", claim="Closed", severity=Tone.ATTENTION, about=about
+                ),
+            ),
+            remedy=Yours(Do("Reopen it.", label="Reopen"), "Only you know."),
+            bars={Tone.ATTENTION: "an account is closed"},
+        )
+
+        def told(principal: Principal) -> tuple[Finding, ...]:
+            empty = Topology(nodes=(), edges=())
+            return rules.ran(rule, FindingEstate(empty, {}, {}, frozenset(), frozenset(), {}, {}, principal=principal))
+
+        self.assertEqual(told(self.stranger), ())
+        (found,) = told(self.reader)
+        self.assertEqual(
+            (found.said, found.subject_link.url if found.subject_link else ""),
+            ("An Example Account: Closed", "/projects/an-account/"),
+        )
+        self.assertIn("example.read", derived.read_gate(found, None) or ())
+
+    def test_a_finding_is_about_a_record_only_of_a_kind_that_can_be_named(self):
+        with self.assertRaises(ValueError):
+            Finding(
+                rule="example", subject="", claim="Closed", severity=Tone.ATTENTION, about=Reference("machine", "lab-1")
+            )
+
     def test_a_role_takes_no_other_kind(self):
         self.assertTrue(self.field.accepts("example.account"))
         self.assertFalse(self.field.accepts("machine"))
@@ -498,6 +536,14 @@ class PageTests(TestCase):
             item_name="A server", slug="a-server", infrastructure="machine:lab-1", infrastructure_name="lab-1"
         )
 
+    def test_a_records_page_draws_what_changed_on_it_and_what_is_open_about_it(self):
+        shelf = Asset.objects.create(item_name="A shelf", slug="a-shelf", infrastructure="machine:gone")
+
+        response = self.client.get(shelf.get_absolute_url())
+
+        self.assertIn("Recent changes", " ".join(texts(response, "h2")))
+        self.assertIn("Links to machine:gone, which HQ does not have", text(response))
+
     def test_an_asset_page_links_what_it_is_and_lists_what_names_it(self):
         entry = Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="asset:a-server")
 
@@ -555,9 +601,10 @@ class PageTests(TestCase):
         Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="asset:a-server")
         expense = an_expense(about="machine:lab-1", about_name="lab-1", related_asset=self.asset)
         # One statement for what names the record, the topology's two reads
-        # from its store where the record names a machine, and the record's
-        # own read of what it links to, as its API answer holds it.
-        for url, budget in ((self.asset.get_absolute_url(), 18), (expense.get_absolute_url(), 10)):
+        # from its store where the record names a machine, the record's own
+        # read of what it links to, as its API answer holds it, and one for
+        # an asset's history.
+        for url, budget in ((self.asset.get_absolute_url(), 19), (expense.get_absolute_url(), 10)):
             self.client.get(url)
             with self.subTest(url=url), CaptureQueriesContext(connection) as queries:
                 self.client.get(url)

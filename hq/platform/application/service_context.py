@@ -49,6 +49,10 @@ lazy from .service_facets import CERTIFICATE_FACET
 lazy from .work_runs import WorkRun, listed_with_actions
 
 if TYPE_CHECKING:
+    from django.db.models import QuerySet
+
+    from hq.platform.core.models import AuditLog
+
     from .history import HistoryLine
     from .pages import PageAction
     from .run_evidence import RunEvidence
@@ -183,16 +187,18 @@ def _activity(service, _project) -> ServiceSection | None:
     "what changed".
     """
 
-    return recent_changes([claim.resource_key for claim in service.claims], limit=6)
+    return recent_changes(record_timeline(*(claim.resource_key for claim in service.claims)), limit=6)
 
 
-def recent_changes(keys: list[str], *, limit: int, principal: Principal | None = None) -> ServiceSection | None:
-    """The latest audit entries on the records ``keys`` name, as a section
-    drawn as the audit log draws its rows; None when there are none. The
-    machine page asks the same of its declarations. Who did each is shown
-    only to a ``principal`` who may read the audit log."""
+def recent_changes(of: QuerySet[AuditLog], *, limit: int, principal: Principal | None = None) -> ServiceSection | None:
+    """The latest audit entries ``of`` a record's story (``records.timeline``),
+    as a section drawn as the audit log draws its rows; None when there are
+    none. Every page that shows what changed on its thing asks it: a
+    service's, a machine's of its declarations, and a record's
+    (``{% record_history %}``). Who did each is shown only to a
+    ``principal`` who may read the audit log."""
 
-    lines = history.recent(limit=limit, of=record_timeline(*keys))
+    lines = history.recent(limit=limit, of=of)
     if not lines:
         return None
     return ServiceSection(

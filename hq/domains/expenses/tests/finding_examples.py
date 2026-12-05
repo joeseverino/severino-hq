@@ -21,7 +21,12 @@ EXAMPLES = (
         fires=(
             holding(
                 lambda: an_expense(about="asset:gone"),
-                raises=("Example Registrar\xa0· Renewal links to asset:gone, which HQ does not have",),
+                raises=(
+                    (
+                        "Example Registrar\xa0· Renewal: Links to asset:gone, which HQ does not have",
+                        "Links to asset:gone, which HQ does not have",
+                    ),
+                ),
             ),
         ),
         quiet=(

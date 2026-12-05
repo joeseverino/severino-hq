@@ -15,6 +15,7 @@ from hq.platform.application.doors import NOBODY, Attribution
 from hq.platform.core.part_examples import DRAWN_AT, table
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.models import ApprovalRequest
+lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
 lazy from hq.platform.application.approval_review import (
@@ -1171,6 +1172,13 @@ REFERENCE = Example(
 REFERENCED_BY = Example(
     '{% referenced_by "machine" machine.name %}',
     context=lambda: {"machine": {"name": "example-host-01"}, "request": _signed_in_request()},
+)
+
+
+# A record with no event yet draws nothing; a row with events draws them as Recent changes.
+RECORD_HISTORY = Example(
+    "{% record_history project %}",
+    context=lambda: {"project": Project(slug="example-project", name="Example project")},
 )
 
 

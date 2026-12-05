@@ -32,6 +32,7 @@ from .. import (
     worker_findings,
 )
 from ..absence import NotRead
+from ..action_links import read_link
 from ..connections import credential_findings, findings as connection_findings
 from ..containers import findings as container_findings
 from ..display_words import refused
@@ -65,11 +66,14 @@ lazy from ..domains import all_domains
 lazy from ..estate import estate_reading
 lazy from ..moments import when
 lazy from ..plugins import composition
+lazy from ..references import resolve_many
 lazy from ..routes import reverse
+lazy from ..security import cli_principal
 lazy from ..ui import counted, ended
 
 if TYPE_CHECKING:
     from ..plugins import Composition
+    from ..security import Principal
 
 # Every module that raises findings declares its rules beside its detectors.
 # This is the closed set, in the order pages list the rules.
@@ -198,7 +202,7 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
         if len(found) != len(answered):
             stray = next(item for item in answered if not isinstance(item, Finding))
             raise TypeError(f"The finding rule {declared.name} answered {stray!r}, which is not a Finding.")
-        return found
+        return _placed(found, estate.principal or cli_principal())
     except Exception as error:  # noqa: BLE001 - one check that raises never takes every other's findings with it
         refused(f"The finding rule {declared.name} raised.", f"The finding rule {declared.name} could not run.", error)
         return (
@@ -213,6 +217,25 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
                 primary=opens("Open errors", reverse("errors:list")),
             ),
         )
+
+
+def _placed(found: tuple[Finding, ...], principal: Principal) -> tuple[Finding, ...]:
+    """``found``, each finding about a record linked to that record's page as
+    ``principal`` is shown it, and one about a record of a kind not named to
+    them left out, so a finding never tells of a record its reader may not see."""
+
+    if not any(finding.about is not None for finding in found):
+        return found
+    links = iter(resolve_many([(str(f.about), "") for f in found if f.about is not None], principal=principal))
+    placed = []
+    for finding in found:
+        link = next(links) if finding.about is not None else None
+        if finding.about is not None and link is None:
+            continue
+        if link is not None and link.url and finding.subject_link is None:
+            finding = replace(finding, subject_link=read_link("subject", link.label, link.url))
+        placed.append(finding)
+    return tuple(placed)
 
 
 @dataclass(frozen=True, slots=True)

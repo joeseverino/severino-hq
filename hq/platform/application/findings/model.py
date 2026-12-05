@@ -9,13 +9,14 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict
 
+from .. import references
 from ..action_links import ActionLink, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
 from ..entity_links import EntityLink, link_url
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
-from ..references import Kind
+from ..references import Kind, Reference
 from ..tone import Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from .steps import Advice, Do, Does, Plays, Press, Remedy, Runs, Step
@@ -216,10 +217,18 @@ class Finding:
     # (a standard's check); derivation sets its rule's, and ``Runs`` for one
     # whose fixes name a command HQ runs.
     remedy: Remedy | None = field(default=None, kw_only=True)
+    # The record it is about where that is no estate node: a row of a model
+    # that declares ``referable``. As its rule runs, its subject link
+    # becomes that record's link, so its record's page draws it, and it is
+    # told only to a reader the record is named to (``rules.ran``,
+    # ``derived.read_gate``).
+    about: Reference | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         as_members(self)
         holds_something(self)
+        if self.about is not None and self.about.kind not in references.targets():
+            raise ValueError(f"A finding is about a referable record; no model answers to {self.about.kind!r}.")
         if self.fixes and not self.steps:
             # Before derivation, or where none comes (a page's own check), a
             # reader is shown what needs no one's authority: each command HQ

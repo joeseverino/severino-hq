@@ -20,7 +20,7 @@ What is wrong with this name, as the queue says it. Its setup's finding
 carries the faults, so they are drawn as that finding when the queue has
 none open about it.
 {% endcomment %}
-{% problems_about as problems %}{% if problems or not record.faults %}{% include "partials/_problems.html" %}{% else %}{% include "partials/_problems.html" with problems=fault_rows %}{% endif %}
+{% open_problems otherwise=fault_rows %}
 </div>
 
 {% section "Path" id="path" %}

@@ -66,7 +66,7 @@ from .model import (
     written_fact,
 )
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
-lazy from .. import automation_runs, cadence, capabilities, resource_capabilities
+lazy from .. import automation_runs, cadence, capabilities, references, resource_capabilities
 lazy from ..domains import composition, resources_of
 lazy from ..records.saves import row
 lazy from ..resource_operations import ASKED_ACTION
@@ -365,20 +365,22 @@ def read_gate(finding: Finding, subject: TopologyNode | None) -> tuple[str, ...]
     """What a reader must hold to be told ``finding``; None when it cannot be derived.
 
     The union of its subject node's gate, each scope's, its rule's section's
-    and ``read_through``'s, and what its detector carried for the evidence it
-    names. A subject that names no node, a scope no resource reads, or a claim
-    about nothing that carries no gate leaves it underivable.
+    and ``read_through``'s, what the record it is ``about`` is named under,
+    and what its detector carried for the evidence it names. A subject that
+    names no node, a scope no resource reads, or a claim about nothing that
+    carries no gate leaves it underivable.
     """
 
     scopes = finding_scopes(finding)
     declared = rules.rule_for(finding.rule)
     section, through = (declared.domain, declared.read_through) if declared is not None else ("", "")
     if (finding.subject and subject is None) or not (
-        subject or scopes or finding.read_capabilities or section or through
+        subject or scopes or finding.read_capabilities or section or through or finding.about
     ):
         return None
     read = (*resources_of(section), *([through] if through else []))
-    gates = [finding.read_capabilities, *(_resource_gate(name) for name in read)]
+    named = references.targets()[finding.about.kind].declared.requires if finding.about else ""
+    gates = [finding.read_capabilities, (named,) if named else (), *(_resource_gate(name) for name in read)]
     if subject is not None:
         gates += [_resource_gate(NODE_READ), subject.read_capabilities]
     for scope in scopes:

@@ -30,7 +30,8 @@ WHY = "Why"
 def finding_key(finding: Finding) -> str:
     """What a finding is about, as its item in the queue is keyed."""
 
-    return matter_key(finding.rule, finding.subject or finding.scope, finding.part)
+    about = finding.subject or finding.scope or (str(finding.about) if finding.about else "")
+    return matter_key(finding.rule, about, finding.part)
 
 
 def finding_scopes(finding: Finding) -> tuple[str, ...]:

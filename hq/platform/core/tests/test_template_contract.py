@@ -35,7 +35,7 @@ OUTSIDE = {
     ),
     "templates/example/_own.html": "{% load example_tags %}{{ value|doubled }}{% lorem 1 w %}",
     "templates/example/tags.html": (
-        "{% load nav_tags %}\n{% problems_about %}\n{{ value|readable }}\n{{ count|counted }}\n"
+        "{% load nav_tags %}\n{% change_table %}\n{{ value|readable }}\n{{ count|counted }}\n"
         '{% data_table rows color="red" %}\n{% present first second %}x{% endpresent %}'
     ),
     "templates/example/markup.html": (
@@ -81,7 +81,7 @@ class TemplateValidationTests(SimpleTestCase):
             "includes.html:2": "compact",
             "includes.html:3": "field",
             "tags.html:1": "nav_tags",
-            "tags.html:2": "problems_about",
+            "tags.html:2": "change_table",
             "tags.html:3": "readable",
             "tags.html:4": "counted",
             "tags.html:5": "color",

@@ -719,13 +719,20 @@ def referenced_by(kind: str, identity: str, *, principal: Principal) -> tuple[Me
     return tuple(Mentions(heading, tuple(items)) for heading, items in groups.items())
 
 
-def referenced_by_row(row: models.Model, *, principal: Principal) -> tuple[Mentions, ...]:
-    """``referenced_by`` for a row of a model that declares ``referable``."""
+def reference_to(row: models.Model) -> Reference:
+    """The reference that names ``row``, a row of a model that declares ``referable``."""
 
     for target in targets().values():
         if isinstance(row, target.model):
-            return referenced_by(target.kind, str(getattr(row, target.declared.key)), principal=principal)
+            return Reference(target.kind, str(getattr(row, target.declared.key)))
     raise LookupError(f"{type(row).__name__} does not declare that it can be referred to.")
+
+
+def referenced_by_row(row: models.Model, *, principal: Principal) -> tuple[Mentions, ...]:
+    """``referenced_by`` for a row of a model that declares ``referable``."""
+
+    named = reference_to(row)
+    return referenced_by(named.kind, named.identity, principal=principal)
 
 
 # ----- A reference that names nothing ---------------------------------------------
@@ -739,6 +746,9 @@ class Dangling:
     url: str
     # What it is about, for as long as it is the same matter: the row and its column.
     key: str
+    # The row, where its model declares ``referable``: its title then names
+    # only what it links to, since the row's own name leads it.
+    about: Reference | None = None
 
 
 # What to do about a row whose reference names nothing.
@@ -767,7 +777,7 @@ def naming_nothing(
     parts = [
         (
             field.model,
-            _unique(("pk", field.attname, field.name_attname, *field.shows)),
+            _unique(("pk", field.attname, field.name_attname, *field.shows, *_keys_of(field.model))),
             Q(**{f"{field.attname}__in": values}),
         )
         for field, values in gone
@@ -792,6 +802,7 @@ def links_to_nothing(
                 claim=found.title,
                 severity=Tone.ATTENTION,
                 primary=opens("Open record", found.url),
+                about=found.about,
             )
             for found in naming_nothing(*models_, principal=estate.principal, source=source)
         )
@@ -831,11 +842,19 @@ def _names_nothing(reference: Reference | None, named: Mapping[Reference, Entity
 
 def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models.Model], str]) -> Dangling:
     name = getattr(row, field.name_attname) or getattr(row, field.attname)
+    about = reference_to(row) if _keys_of(field.model) else None
     return Dangling(
-        title=f"{source(row)} links to {name}, which HQ does not have",
+        title=f"{'Links' if about else f'{source(row)} links'} to {name}, which HQ does not have",
         url=entity_links.page_of(row),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",
+        about=about,
     )
+
+
+def _keys_of(model: type[models.Model]) -> tuple[str, ...]:
+    """The field a referable model's rows are named by, or nothing for a model that is not."""
+
+    return tuple(target.declared.key for target in targets().values() if target.model is model)
 
 
 def _held(fields: Sequence[ReferenceField]) -> list[set[str]]:

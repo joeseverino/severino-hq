@@ -64,8 +64,10 @@ and those that hold across parts in [Design](Design.md).
 | `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
 | `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. A title the page composes is its `{% title %}` part, after the body. | `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` |
+| `{% open_problems %}` | nothing | The open problems about the thing a page shows, found by the page's own address. | `{% open_problems otherwise=problems %}` |
 | `{% outside_link %}` | nothing | A link to a page outside HQ around markup of the page's own (a chip, an icon, a card); a name is `{% entity url\|outside label=name %}`. | `{% outside_link url="https://example.com/docs/" %}<span class="tag">Docs</span>{% endoutside_link %}` |
 | `{% present %}` | nothing | What it encloses, drawn only when the value is there, else the mark for a missing value. | `{% present repo.release %}<code>{{ repo.release }}</code>{% endpresent %}` |
+| `{% record_history %}` | nothing | A record's latest changes, from the audit log, on the record's own page. | `{% record_history project %}` |
 | `{% reference %}` | nothing | The link for the reference a record holds, for `{% entity %}`, or none the viewer may not see. | `{% reference expense "paid_from" as account %}{% entity account %}` |
 | `{% referenced_by %}` | nothing | Everything that names a thing, for that thing's page, a card per kind of reference. | `{% referenced_by "machine" machine.name %}` |
 | `{% row_editor %}` | nothing | The way into a row's editor, and the editor itself under the row where the page's address opens it. | `{% row_editor form row.pk label="Edit" action=row.edit_url verb="Save" %}` |
@@ -183,6 +185,7 @@ and those that hold across parts in [Design](Design.md).
 | `notice` | `title` |  |  | Its first line, in bold. |
 | `notice` | `tone` |  | `info`, `success`, `warning`, `error` | Its tone, none for a neutral notice; an error is an alert. |
 | `notice` | `data_*` | | | Each a `data-` attribute. |
+| `open_problems` | `otherwise` |  |  | The queue's rows it draws where nothing is open about the page. |
 | `outside_link` | `css` |  |  | The classes of where it stands. |
 | `outside_link` | `entity` |  |  | The kind of thing it names, as `data-entity`. |
 | `outside_link` | `label` |  |  | The name a reader hears, for a link whose markup says none. |
@@ -192,6 +195,7 @@ and those that hold across parts in [Design](Design.md).
 | `outside_link` | `tone` |  |  | A status tone its words are drawn in. |
 | `outside_link` | `url` |  |  | Where it leads; anything but a web address draws what it holds, unlinked. |
 | `present` | `value`, first and unnamed | required |  | The value whose markup it holds. |
+| `record_history` | `row`, first and unnamed | required |  | The record, a row of a model its `register_audit` audits. |
 | `reference` | `row`, first and unnamed | required |  | The record that holds the reference. |
 | `reference` | `field`, second and unnamed | required |  | The field it is held in. |
 | `referenced_by` | `thing`, first and unnamed | required |  | A record, or the kind of thing it is. |
@@ -1067,6 +1071,13 @@ The line a row opens to that a script adds is `{% open_line %}value{% endopen_li
 the region draws, so it is the same part: a frame the script clones for a row that comes to hold
 something beneath it once drawn (ask.js), setting the label and width.
 
+### open_problems
+
+A thing's page, a host record's or an extension's, draws what is open about it with
+`{% open_problems %}`: each queue item whose subject is the page's own address, read for its
+viewer, as `partials/_problems.html` draws them. A finding about a record (`Finding.about`)
+has that record's page as its subject, so the record's page draws it.
+
 ### page_main (host only)
 
 base.html draws every page's content in it, and the component catalog draws each of its entries
@@ -1709,6 +1720,15 @@ healthy estate.
 Every page that would offer a change its connection cannot make offers this instead: what the change
 needs, linked to the setup step that gives it, with the whole reason as its title (`data-write-gap`).
 A row draws it through `Row(gap=)` and a form through its `gap`.
+
+### record_history
+
+A record's page, a host record's or an extension's, says what last changed on it with
+`{% record_history row %}`: the newest audit events about the row, its own and each whose
+subject names it, as the band of Recent changes a service's and a machine's page draw
+(`service_context.recent_changes`), each line drawn by `{% history_table %}`. Who did each is
+left out for a reader who may not read the audit log. Nothing is drawn for a record with no
+event.
 
 ### row_editor
 

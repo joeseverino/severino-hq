@@ -5,11 +5,14 @@ log is append-only, so a row from before ``subject`` existed is found by its
 object type and id.
 """
 
-from django.db.models import Q, QuerySet
+from contextlib import suppress
+
+from django.db.models import Model, Q, QuerySet
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.platform.core.audit import audit_events, audited_labels
 from hq.platform.core.models import AuditLog
+lazy from hq.platform.application.references import reference_to
 
 
 def record_timeline(*keys: str) -> QuerySet[AuditLog]:
@@ -30,4 +33,22 @@ def record_timeline(*keys: str) -> QuerySet[AuditLog]:
         # under the record's own id.
         | Q(operation_id__in=[*approvals, *operations])
     )
+    return audit_events().filter(about).order_by("created_at", "pk")
+
+
+def row_timeline(row: Model) -> QuerySet[AuditLog]:
+    """Every audit row about ``row``, a record its model's ``register_audit``
+    audits: its own, and each whose subject names it where its model declares
+    ``referable``, in the order they were written."""
+
+    label = audited_labels().get(type(row))
+    if label is None:
+        raise LookupError(f"{type(row).__name__} is not audited, so it has no history (register_audit).")
+    if row.pk is None:
+        # Not saved yet, so nothing has happened to it.
+        return audit_events().none()
+    about = Q(object_type=label, object_id=str(row.pk))
+    # A row of a model that declares ``referable`` is named by others' rows too.
+    with suppress(LookupError):
+        about |= Q(subject=str(reference_to(row)))
     return audit_events().filter(about).order_by("created_at", "pk")

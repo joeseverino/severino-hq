@@ -57,7 +57,7 @@ from hq.platform.application.ui import (
     urgencies,
 )
 from hq.platform.core.held_values import format_html
-from hq.platform.core.part_examples import tags
+from hq.platform.core.part_examples import records, tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
@@ -747,15 +747,18 @@ def named_links(text):
     return _named_links(text)
 
 
-@answers(register, takes_context=True)
-def problems_about(context, url=""):
-    """The open problems about the thing at ``url``, by default the page this
-    is drawn on, for ``partials/_problems.html``. One read of a stored
-    answer, made only by a page that asks."""
+def open_problems(
+    context,
+    *,
+    otherwise: Annotated[Any, Describe("The queue's rows it draws where nothing is open about the page.")] = (),
+):
+    """The open problems about the thing this page shows, found by the page's
+    own address, as ``partials/_problems.html`` draws them. One read of a
+    stored answer, made only by a page that asks."""
+
     request = context.get("request")
-    if request is None:
-        return ()
-    return _problems_about(url or request.path, _viewer(context))
+    found = _problems_about(request.path, _viewer(context)) if request is not None else ()
+    return {"problems": found or tuple(otherwise or ())}
 
 
 @register.filter
@@ -863,6 +866,23 @@ slotted(
         function=reference,
         public=True,
         example=tags.REFERENCE,
+    ),
+)
+slotted(
+    library=register,
+    part=Part(
+        name="open_problems",
+        about="The open problems about the thing a page shows, found by the page's own address.",
+        rules="""
+        A thing's page, a host record's or an extension's, draws what is open about it with
+        `{% open_problems %}`: each queue item whose subject is the page's own address, read for its
+        viewer, as `partials/_problems.html` draws them. A finding about a record (`Finding.about`)
+        has that record's page as its subject, so the record's page draws it.
+        """,
+        partial="partials/_open_problems.html",
+        function=open_problems,
+        public=True,
+        example=records.OPEN_PROBLEMS,
     ),
 )
 slotted(

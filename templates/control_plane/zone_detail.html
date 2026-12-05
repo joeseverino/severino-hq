@@ -16,7 +16,7 @@ four domains behind a click and then need a second one to go anywhere.
   {% endswitch %}
 {% endif %}
 
-{% problems_about as problems %}{% include "partials/_problems.html" %}
+{% open_problems %}
 
 {% if not public_dns_enabled %}
   {% notice tone="info" title="Read-only records" %}

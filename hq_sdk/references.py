@@ -14,6 +14,7 @@ from hq.platform.application.references import (
     as_stored,
     links_to_nothing,
     reference_of,
+    reference_to,
     referenced_by_row,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "as_stored",
     "links_to_nothing",
     "reference_of",
+    "reference_to",
     "referenced_by_row",
 ]

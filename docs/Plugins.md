@@ -113,6 +113,8 @@ domain; the SDK owns integration mechanics:
 | Work that reaches a network or a provider | `hq_sdk.outbound` |
 | Kept reads and derivations | `hq_sdk.reads` |
 | References to other records | `hq_sdk.references` |
+| A record's row rules, in its `Meta.constraints` | `hq_sdk.rules` |
+| A record's create and edit page, its form derived from its command | `hq_sdk.writes` |
 | Calendar sources | `hq_sdk.calendar` |
 | A form field that takes files, with the largest it takes | `hq_sdk.forms` |
 | Tables, forms, UI projections, money, global search | the matching `hq_sdk.*` module |
@@ -660,11 +662,20 @@ each with its `name`, `title`, `severity`, `detect`, its `remedy` and the
 `bars` its severities cross. HQ raises each rule under the extension, so its
 findings reach the findings page, `get_findings`, `/api/v2/findings/`, the
 queue and every page that counts findings, each with its rule's name, and are
-told only to a reader of what the extension declares. A finding names its row
-in `part` and leaves `subject` empty; `subject` is an estate node.
+told only to a reader of what the extension declares. A finding about one of
+its records names it in `about`, the row's reference
+(`hq_sdk.references.reference_to(row)`, for a model that declares
+`referable`), and leaves `subject` empty; `subject` is an estate node. HQ
+links the finding's title to the record's page, which draws it with
+`{% open_problems %}`, and leads its line elsewhere with the record's name.
+It tells the finding only to a reader the record is named to: one without the
+`requires` of its `Referable` is told nothing of it, and the queue holds it to
+that capability too. `part` tells apart several findings of one rule about one
+record.
 
 ```python
 from hq_sdk.findings import Do, Finding, FindingRule, Runs, Yours, opens
+from hq_sdk.references import reference_to
 
 
 def _overdue(_estate):
@@ -672,8 +683,7 @@ def _overdue(_estate):
         Finding(
             rule="notes-overdue",
             subject="",
-            part=f"note:{note.pk}",
-            part_label=note.title,
+            about=reference_to(note),
             claim="Overdue",
             severity=Tone.ATTENTION,
             primary=opens("Open note", note.get_absolute_url()),
@@ -696,7 +706,11 @@ RULES = (
 ```
 
 A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
-command, in the words its declaration gives. A rule emits `serious` or
+command, in the words its declaration gives. A finding that runs a command on
+its own record carries it in `fixes` as `Does(<capability>, target=<identity>)`,
+pressed for a reader who may run it, in the command's words or its `intent`,
+and the rule's remedy for it becomes that command; `Does` refuses a command HQ
+does not have and one that is destructive. A rule emits `serious` or
 `attention` only for a decision that needs the operator, and `neutral` or
 `good` for observations. A finding whose only remedy does not exist yet (an
 advisory no release fixes) sets `awaiting_fix=True`, read from the source's
@@ -711,9 +725,9 @@ the entries `plugin_attention_items` gathers as the queue, its own alone as
 A test reads what its rules raise, as every door reads it, with
 `hq_sdk.testing.raised_by(plugin.id)`.
 
-A finding's rule and `part` are what the queue knows it by: its row and its
-dismissal. Two findings of one rule under one part are one item: HQ keeps the
-more urgent. A rule whose detector raises, or answers anything but findings,
+A finding's rule, what it is `about` and its `part` are what the queue knows
+it by: its row and its dismissal. Two findings of one rule about one record
+under one part are one item: HQ keeps the more urgent. A rule whose detector raises, or answers anything but findings,
 costs only its own findings: in their place one finding of
 `check-could-not-run` names the rule and opens Errors, where HQ keeps the
 traceback.
@@ -1208,6 +1222,12 @@ renames `Finding`'s `explanation` to `gist`, what was read of this one
 `findings`, the domain's `FindingRule`s, and moves `Finding`, `Notice` and
 `opens` from `hq_sdk.plugin` to `hq_sdk.findings`. `hq_sdk.references.dangling`
 becomes the rule `links_to_nothing`.
+`PLUGIN_API_VERSION` 43 gives a record's pieces the host's own:
+`hq_sdk.writes.CommandFormPage` for its create and edit page,
+`hq_sdk.rules` for its row rules, `hq_sdk.findings.Does` for a finding's
+press, `Finding.about` with `hq_sdk.references.reference_to` for the record a
+finding is about, and `{% open_problems %}` and `{% record_history %}` for a
+record's page.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1269,6 +1289,25 @@ other exception's text stays in the log, and the person reads that the
 capability could not be executed.
 A test that posts a form without opening its page first sends
 `hq_sdk.testing.form_keyed(data)`.
+
+A record's create and edit page is `hq_sdk.writes.CommandFormPage`, as the
+host's own are, over a `CreateView` and an `UpdateView`. Its form is derived
+from the command its create sends (`creates`), so each field says what that
+command says of it at every door, and an edit opens on what the update
+(`updates`) keeps of the record. It names no `form_class`: the class refuses
+one as it is made. The view names `result_key` and `identity_attr`, how the
+answer nests the record and the field its commands target it by,
+`listed_route`, where Cancel leads from a new one, and `field_order` where
+the command's order is not a person's. It closes with the create's words, or
+Save changes, on `form_page.html`.
+
+A rule one row must keep on its own is a `hq_sdk.rules.Rule` in the model's
+`Meta.constraints`, never a refusal written in its service: the database
+refuses a row that breaks it, whoever wrote the row, and `full_clean` and the
+command that writes its field say its `violation_error_message` beside that
+field. `has_text(field, name, message)` holds a text to a character besides
+spaces, and `one_of(field, choices, name)` a column to the values its
+`models.Choices` declares. A migration names a rule by `hq_sdk.rules.Rule`.
 
 | A form field may set | To |
 | --- | --- |
@@ -1625,9 +1664,18 @@ class Note(models.Model):
   save through `full_clean` stores the name and
   refuses a new reference that names nothing. A sync that copies records in
   stores what `as_stored(text)` answers, which keeps one that names nothing.
+- **Naming a row in Python.** `reference_to(row)` is the reference to a row
+  of a model that declares `referable`, what a finding is `about`.
 - **Reporting one that names nothing.** Declare
   `links_to_nothing("notes-link-to-nothing", Note)` among the domain's finding
-  rules: one finding per row, told to its reader.
+  rules: one finding per row, told to its reader, and about the row where its
+  model declares `referable`, so the row's page draws it.
+
+A record's page draws what HQ derives about the record with three public
+parts, as the host's record pages do: `{% open_problems %}` for what is open
+about it (found by the page's own address), `{% referenced_by row %}` for
+what names it, and `{% record_history row %}` for its latest changes, read
+from the audit log for a model `hq_sdk.audit.register_audit` audits.
 
 ## Calendar sources
 

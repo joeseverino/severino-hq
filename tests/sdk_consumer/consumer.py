@@ -32,6 +32,7 @@ from hq_sdk import (
     reads,
     references,
     resources,
+    rules,
     tables,
     testing,
     ui,
@@ -331,6 +332,19 @@ class Unnamed(writes.CapabilityCommandMixin):
     submits = 3  # type: ignore[assignment]
 
 
+class WronglyOrderedForm(writes.CommandFormPage):
+    # A form's order names its fields one by one, and Cancel leads to a route by its name.
+    field_order = "title, notes"  # type: ignore[assignment]
+    listed_route = None  # type: ignore[assignment]
+
+
+def a_row_rule() -> None:
+    # A rule says what it requires, and its field and the choices it holds to are named, never listed.
+    rules.has_text("title", "example_title_has_text")  # type: ignore[call-arg]
+    rules.one_of("tone", ("plain", "loud"), "example_tone_one_of")  # type: ignore[arg-type]
+    rules.Rule(field=("title",), condition=models.Q(), name="example", violation_error_message="Ends.")  # type: ignore[arg-type]
+
+
 def a_manifest() -> None:
     item = plugin.NavigationItem("Notes", "example_notes:list", "example_notes", 40, "Example")
     group = plugin.NavigationGroup("Example", "Notes kept to show how a group is declared.")
@@ -376,6 +390,18 @@ def a_finding_rule() -> None:
     remedy = findings.Yours(findings.Do("Example.", label="Example"), "Example.")
     plugin.PluginIntegration(findings=(findings.FindingRule("example", "Example", "attention", detect, remedy=remedy),))  # type: ignore[arg-type]
     findings.FindingRule("example", "Example", "attention", unasked, remedy=remedy)  # type: ignore[arg-type]
+
+
+def a_finding_about_a_record(note: Note) -> None:
+    # What a finding is about is the record's reference, built from the row, never its address typed out.
+    findings.Finding(rule="example", subject="", claim="Overdue", severity=ui.Tone.ATTENTION, about="note:1")  # type: ignore[arg-type]
+    references.reference_to("example.note:1")  # type: ignore[arg-type]
+
+
+def a_finding_press() -> None:
+    # A press names a command HQ has and the record it runs on by its identity; no command line is handed out.
+    findings.Does("example.grade.record", target=3)  # type: ignore[arg-type]
+    findings.Does("example.grade.record", by_hand="example-cli grade")  # type: ignore[arg-type]
 
 
 def a_section(hosts: int) -> None:
