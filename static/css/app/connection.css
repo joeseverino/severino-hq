@@ -106,8 +106,10 @@ textarea.code {
   width: 3px; background: var(--accent-2); border-radius: var(--radius-sm);
   height: calc(var(--at) * 1%); min-height: 2px;
 }
-/* A bar the server drew for a sample not yet taken holds its room. */
-.conn-samples i:not([style*="--at"]) { visibility: hidden; }
+/* A bar the server drew for a sample not yet taken holds its room, and so
+   does the first sample alone: one bar is no shape to compare against. */
+.conn-samples i:not([style*="--at"]),
+.conn-samples:not(:has(> i:nth-child(2)[style*="--at"])) > i { visibility: hidden; }
 
 /* The two ends and the link between them. Its frame is the box its narrow
    layout asks of, so it stacks wherever it is drawn. */

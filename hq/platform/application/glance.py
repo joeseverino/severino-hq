@@ -103,15 +103,17 @@ def connection_specs():
 class DashboardPanelSpec:
     """What a glance panel is and how its readings are shown.
 
-    ``short_labels`` names a reading in the compact head. ``alert_metric`` is
-    the reading drawn as the panel's alert chip.
+    ``short_labels`` names a reading in the compact head, where every reading
+    is led by its name but those ``unlabeled`` names, whose words say what
+    they are ("Partly cloudy"). ``alert_metric`` is the reading drawn as the
+    panel's alert chip.
     """
 
     id: str
     label: str
     empty: str
     icon: str
-    head_labels: bool = True
+    unlabeled: tuple[str, ...] = ()
     alert_metric: str = ""
     short_labels: tuple[tuple[str, str], ...] = ()
     # The reading the head leads with, then the ones in the line under it, by
@@ -178,7 +180,7 @@ def panel_specs(
                 configuration.weather_label,
                 "The forecast appears here once it is read.",
                 icon="weather",
-                head_labels=False,
+                unlabeled=("Temperature", "Conditions"),
                 alert_metric="Alerts",
                 lead=("Temperature",),
                 caption=("Conditions", "Rain", "Range"),
@@ -371,7 +373,6 @@ def _panel(
         "icon": condition_icon(next((str(r["value"]) for r in shown if r["label"] == spec.icon_from), ""), spec.icon)
         if spec.icon_from
         else spec.icon,
-        "head_labels": spec.head_labels,
         "link": {"label": spec.link[0], "url": spec.link[1]} if spec.link else None,
         "payload": payload,
         "observed_at": observed_at,
@@ -668,7 +669,7 @@ def _glance_reading(metric: dict[str, str], spec: DashboardPanelSpec) -> dict[st
         "short_label": short_label,
         # What pointing at the reading says: its name, and its detail when it has one.
         "tip": dotted(label, metric.get("detail")),
-        # The words drawn after its value, for a panel that names its readings.
-        "unit": short_label if spec.head_labels else "",
+        # The name drawn before its value, but where its words already say what it is.
+        "unit": "" if label in spec.unlabeled else short_label,
         "alert": bool(spec.alert_metric) and label == spec.alert_metric,
     }

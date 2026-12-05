@@ -190,8 +190,8 @@ DOTS = Part(
     **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
     whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
     lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
-    run. The figure or the words beside the run say how many there are, so nothing stands for the
-    rest. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
+    run. Of a whole longer than the run, or one only some of which have a dot (`whole=`), a mark
+    after the dots counts the rest ("+4"), so a reader never counts the dots against the figure. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
     table's cell.
     """,
     example=records.DOTS,

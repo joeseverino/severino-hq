@@ -480,8 +480,7 @@ class GlanceRenderingTests(TestCase):
         machine = panels[f"machine-{self.machine.pk}"]
 
         # "Clear" is the Weather Service's word for a clear night.
-        self.assertEqual((weather["icon"], weather["head_labels"]), ("moon", False))
-        self.assertEqual((machine["icon"], machine["head_labels"]), ("server", True))
+        self.assertEqual((weather["icon"], machine["icon"]), ("moon", "server"))
         self.assertEqual(machine["label"], "Example lab")
         # An hour with no temperature says none, rather than a mark for it.
         self.assertEqual(
@@ -513,9 +512,11 @@ class GlanceRenderingTests(TestCase):
 
         self.assertEqual((weather["lead"]["value"], weather["alert"]), ("83°F", "Heat Advisory"))
         self.assertEqual(weather["alert"].tone, "serious")
-        # The hour rain comes is the reading's instant on HQ's clock.
+        # The hour rain comes is the reading's instant on HQ's clock, and each
+        # reading is led by its name but the conditions, whose words say it.
         self.assertLessEqual(
-            {"Mostly Cloudy", "4:00\xa0PM\xa0· 60%", "71.5–86°"}, {m["value"] for m in weather["caption"]}
+            {("", "Mostly Cloudy"), ("Rain", "4:00\xa0PM\xa0· 60%"), ("Range", "71.5–86°")},
+            {(m["unit"], m["value"]) for m in weather["caption"]},
         )
         self.assertIn("Example Town, EX", text(html))
         # Each hour by its time, and a chance of rain said only when there is one.

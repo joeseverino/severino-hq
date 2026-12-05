@@ -354,7 +354,8 @@ def overview(*, principal: Principal):
                     url=entity_link("service", service.hostname).url,
                 )
                 for service in checked
-            )
+            ),
+            whole=len(estate.services),
         ),
     }
     # One word each, so a label and its mark fit a narrow column; the note

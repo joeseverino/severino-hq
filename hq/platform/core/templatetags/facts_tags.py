@@ -290,9 +290,9 @@ FACT = FactTakes(
     takes a `Counted` as its label, which words it to agree with its figure ("1 Draft", "2 Drafts").
     A fact is drawn as a figure is: its label
     with its mark before it, its value large under it, its detail under that. What a figure counts may
-    follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is the value's
-    ink, underlined only under the pointer and the focus, its fact tinted, so only a toned fact's value
-    is colored. A fact whose one target is its value's link is that link whole, its label and detail
+    follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is drawn in the
+    link color, in a band and a line alike, underlined only under the pointer and the focus, its fact
+    tinted; a toned fact's value takes its tone. A fact whose one target is its value's link is that link whole, its label and detail
     pressed as its value is; one holding another target keeps each its own. A value that sets a link
     among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
     page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)
