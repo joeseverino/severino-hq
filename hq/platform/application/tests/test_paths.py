@@ -667,3 +667,21 @@ class RoutedNamesTests(TestCase):
         ProviderInventory.objects.filter(kind="caddy.route").delete()
         with projection_scope():
             self.assertFalse(reads_every_route())
+
+
+class RouteLadderTests(TestCase):
+    def test_a_stop_leaves_out_an_address_a_stop_before_it_says(self):
+        from ..entity_links import entity_link
+        from ..labels import dotted
+        from ..path_model import Hop, Route
+
+        route = Route(
+            "Internal DNS record",
+            (
+                Hop("dns", "Internal DNS", "192.0.2.1"),
+                Hop("network", "Tailnet", "Direct", detail=dotted("192.0.2.1", "handshake 1 minute ago")),
+                Hop("machine", "Machine", "example-01", entity_link("machine", "example-01"), detail="192.0.2.1"),
+            ),
+        )
+
+        self.assertEqual([line for _hop, line in route.ladder], ["", "handshake 1 minute ago", ""])

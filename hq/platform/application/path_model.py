@@ -18,7 +18,7 @@ from .describe import Describe
 from .entity_links import EntityLink, entity_link, kind_label
 from .findings.steps import Do
 from .json_schemas import ObservedMoment
-from .labels import capfirst, dotted, lower_first
+from .labels import DOT, capfirst, dotted, lower_first
 from .standards import Standing
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
@@ -353,6 +353,27 @@ class Route:
         """The hops the one-line route shows: the steps without the forwarding."""
 
         return tuple(hop for hop in self.step_hops if hop.step not in _DETAIL_ONLY)
+
+    @property
+    def ladder(self) -> tuple[tuple[Hop, str], ...]:
+        """Each stop the route draws, with the line under its name: its
+        detail less any part a stop before it already says (the address a
+        DNS answer named, said again by the network and the machine), else
+        its name where its link is labeled otherwise."""
+
+        said: set[str] = set()
+        drawn: list[tuple[Hop, str]] = []
+        for hop in self.line_hops:
+            label = hop.link.label if hop.link is not None else ""
+            heading = label if hop.link is not None and hop.link.url else hop.name or hop.detail
+            line = ""
+            if hop.name and hop.detail and hop.detail not in (hop.name, label):
+                line = dotted(*(part for part in hop.detail.split(DOT) if part.strip() not in said))
+            elif hop.link is not None and hop.link.url and hop.name and hop.name not in (label, hop.link.identity):
+                line = hop.name
+            said.update(part.strip() for part in (heading, *hop.detail.split(DOT)) if part.strip())
+            drawn.append((hop, line))
+        return tuple(drawn)
 
     @property
     def line(self) -> str:
