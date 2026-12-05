@@ -28,6 +28,7 @@ from hq_sdk.testing import plain
 
 from ..asks import REFRESHING
 from ..capabilities import execute_capability
+from ..command_routes import command_url
 from ..freshness import cadence
 from ..glance import (
     DASHBOARD_MACHINE,
@@ -331,13 +332,12 @@ class DashboardGlanceTests(TestCase):
         self.assertEqual(plan["panels"], [])
         self.assertEqual(plan["targets"]["infrastructure"], [])
 
-    def test_the_machine_form_chooses_it_audited_under_the_operator(self):
+    def test_the_machine_command_chooses_it_audited_under_the_operator(self):
         operator(self.client)
         other = declare("other-machine", "machine", {"name": "other-machine"})
 
         response = self.client.post(
-            reverse("control_plane:edit", kwargs={"key": other.key}),
-            form_keyed({"name": "other-machine", "enabled": "on", "selected": "on"}),
+            command_url(DASHBOARD_MACHINE, other.key), form_keyed({"__target": other.key, "selected": "on"})
         )
 
         self.assertEqual(response.status_code, 302)

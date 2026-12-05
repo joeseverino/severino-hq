@@ -483,7 +483,6 @@ UPLOADED_CERTIFICATE = ProviderSpec(
     seed=_uploaded_certificate_seed,
     connection_providers=("ssh",),
     choices="hq.platform.application.provider_choices:uploaded_certificate_choices",
-    material_form="hq.platform.application.provider_forms:CertificateUploadForm",
     material_capability="certificate.upload",
     facet="certificate",
     name=_certificate_name,

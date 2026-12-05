@@ -58,6 +58,9 @@ class ProviderSpecForm(forms.Form):
     # The fields whose options come from live readings: each holds its value as an option.
     live_names: ClassVar[tuple[str, ...]] = ()
 
+    # The spec's own fields; an edit's form adds what HQ calls the record beside them.
+    spec_names: ClassVar[tuple[str, ...]] = ()
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         for name in self.live_names:
@@ -85,7 +88,7 @@ class ProviderSpecForm(forms.Form):
     def primary(self):
         """The question being asked, plus any knob somebody has answered."""
 
-        return [field for field in self if not self._is_routine(field)]
+        return [field for field in self._spec if not self._is_routine(field)]
 
     @property
     def advanced(self):
@@ -97,7 +100,17 @@ class ProviderSpecForm(forms.Form):
         has been set comes out from behind the disclosure.
         """
 
-        return [field for field in self if self._is_routine(field)]
+        return [field for field in self._spec if self._is_routine(field)]
+
+    @property
+    def identity(self):
+        """What HQ calls the record and whether it reconciles, on an edit's form."""
+
+        return [field for field in self if field.name not in self.spec_names]
+
+    @property
+    def _spec(self):
+        return [field for field in self if field.name in self.spec_names]
 
     # The form decides what the inputs look like, never what is valid: a
     # second implementation of the model's rules would drift from it the day
@@ -111,7 +124,7 @@ class ProviderSpecForm(forms.Form):
         # None, so the model applies its own default. Sending None asks pydantic
         # to accept a value the annotation forbids, and restating the default
         # here would put it in two places that could disagree.
-        payload = {name: cleaned[name] for name in self.fields if cleaned.get(name) is not None}
+        payload = {name: cleaned[name] for name in self.spec_names if cleaned.get(name) is not None}
         try:
             self.spec = validate_spec(self.provider_kind, payload)
         except (KeyError, TypeError, ValueError) as exc:
@@ -199,6 +212,7 @@ def spec_form_class(
             "advanced_names": provider.advanced_fields,
             "provider_fields": dict(provider.spec_type.model_fields),
             "live_names": tuple(live),
+            "spec_names": tuple(fields),
             **fields,
         },
     )

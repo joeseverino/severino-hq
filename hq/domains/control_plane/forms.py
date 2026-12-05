@@ -7,9 +7,7 @@ from typing import ClassVar
 from django import forms
 
 from hq.platform.application.asks import APPLIES_SHORTLY
-from hq.platform.application.command_forms import command_fields
 from hq.platform.application.forms import ChoiceCards, ListField, ReadAt, SuffixedInput
-from hq.platform.application.glance import DashboardMachineCommand
 from hq.platform.application.mail_policy import (
     DMARC_TAGS,
     SPF_DEFAULTS,
@@ -21,7 +19,6 @@ from hq.platform.application.mail_policy import (
     compose_spf,
     parse_spf,
 )
-from hq.platform.application.provider_forms import ResourceIdentityForm
 from hq.platform.application.ui import counted
 from hq.platform.core.held_values import format_html
 from hq.platform.core.templatetags.value_tags import breakable
@@ -147,9 +144,3 @@ class MailFailuresForm(MailPolicyForm):
         return compose_dmarc(
             {**self.record_tags, **{key: "" if value is None else str(value) for key, value in given.items()}}
         )
-
-
-# A machine's identity, and whether the dashboard header shows it.
-MachineIdentityForm = type(
-    "MachineIdentityForm", (ResourceIdentityForm,), command_fields(DashboardMachineCommand, "selected")
-)

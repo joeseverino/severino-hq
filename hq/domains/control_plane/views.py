@@ -475,7 +475,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             actions.append(PageAction(gap.needs, gap.setup_url, title=gap.reason))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
-        if provider.material_form:
+        if provider.material_capability:
             replaces = "replace" if record["status"].get("certificate_available") else ""
             actions.append(PageAction.command(CERTIFICATE_UPLOAD, key, variant=replaces, primary=True))
         if capabilities.offered.removes:

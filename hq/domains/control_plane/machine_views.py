@@ -9,6 +9,7 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
 from hq.platform.application.labels import lower_first
 from hq.platform.application.machine_context import (
@@ -414,6 +415,11 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         if record["declaration"]:
             # The machine's declaration is edited from its own page.
             actions: list[PageAction | None] = [*declaration_actions(self.declarations.get(record["declaration"]))]
+            # Whether the dashboard's header shows its telemetry, said by where it stands.
+            shown = dashboard_machine_selected(record["declaration"])
+            actions.append(
+                PageAction.command(DASHBOARD_MACHINE, record["declaration"], variant="off" if shown else "on")
+            )
         else:
             # Seeded with the name and addresses HQ knows, and back here after
             # saving. A machine the tailnet device declaration already names

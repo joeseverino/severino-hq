@@ -605,11 +605,8 @@ class ProviderSpec:
     seed: Callable[[NameContext], dict[str, Any]] | None = None
     # Some resources are not complete without material the operator has to
     # supply: an uploaded certificate is only a name and a list of targets
-    # until the certificate itself arrives. Declared as a form and the
-    # capability that takes it, so the same page collects both: asked for
-    # separately, creating one would leave an empty declaration and a second
-    # page to go and find.
-    material_form: str = ""
+    # until the certificate itself arrives. The capability that takes it, whose
+    # page a create goes straight on to, so making one is one path.
     material_capability: str = ""
     # Fields that are routine tuning rather than part of the question being
     # asked. Split on required-ness instead, a spec whose validity comes from a
