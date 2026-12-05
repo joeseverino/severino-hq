@@ -29,8 +29,7 @@ from hq.platform.application.security import Principal
 from hq.platform.application.ui import ended
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.resource_operations import operation_asked
-lazy from hq.platform.application.run_cancel import CANCEL
-lazy from hq.platform.application.work_runs import run_rows, standing as run_standing, standing_of
+lazy from hq.platform.application.work_runs import CANCEL, run_rows, standing as run_standing, standing_of
 
 IDENTIFIER = "io.modelcontextprotocol/tasks"
 # A person answers in minutes or hours, so a poll sooner than this only reads

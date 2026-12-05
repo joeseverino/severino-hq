@@ -50,7 +50,7 @@ class RunPageTests(TestCase):
 
     def test_work_the_controller_takes_has_the_run_page_and_its_cancel_while_it_waits(self):
         from hq.domains.control_plane.models import ManagedResource
-        from hq.platform.application.run_cancel import CANCEL
+        from hq.platform.application.work_runs import CANCEL
 
         record = ManagedResource.objects.exclude(operations__state__in=("queued", "claimed")).first()
         waiting = OperationRequest.objects.create(

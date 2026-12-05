@@ -1730,7 +1730,7 @@ a playbook's page show a run as Runs does. A run's own page draws the same piece
 `layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Runs
 (`service_context.recent_work`). A section's rows end with what may be done to each record
 through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
-button (`run_cancel.cancel_action`); a section none of whose rows has one draws no column
+button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
 for them.
 
 ### section

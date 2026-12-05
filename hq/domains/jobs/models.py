@@ -15,7 +15,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from hq.platform.application.tone import Tone, TonedChoices
+from hq.platform.application.tone import UNDER_WAY, Tone, TonedChoices
 from hq.platform.core.attribution import queued_chain
 from hq.platform.core.lapses import Lapse
 from hq.platform.core.rules import Rule, one_of
@@ -35,7 +35,7 @@ class JobState(TonedChoices):
     same for a job and an automation run."""
 
     QUEUED = "queued", Tone.NEUTRAL, "Waiting"
-    RUNNING = "running", Tone.GOOD, "Running"
+    RUNNING = "running", UNDER_WAY, "Running"
     SUCCEEDED = "succeeded", Tone.GOOD, "Done"
     FAILED = "failed", Tone.SERIOUS, "Failed"
     # Distinct from FAILED: a vanished process is a restart to retry,

@@ -76,3 +76,22 @@ def worded(
     worded = tuple((each.title, each.said, each.tone) for each in stated)
     told = tuple((each.clause, each.tone) for each in stated if each.clause)
     return Reading(kind, declared.label, host, worded, len(records), told)
+
+
+# Where the kinds a run's readings may be are declared: the swept readings'
+# specs, then those only a playbook states. Their owners sit above every list
+# of work, so each is declared as the app starts (``declare``), read when
+# first asked.
+_DECLARED: list[Callable[[], Mapping[str, Declared | StatedKind]]] = []
+
+
+def declare(kinds: Callable[[], Mapping[str, Declared | StatedKind]]) -> None:
+    """Add the kinds ``kinds`` returns to those a reading is worded by, after any declared before."""
+
+    _DECLARED.append(kinds)
+
+
+def wording(kind: str) -> Declared | StatedKind | None:
+    """What HQ declares a reading of ``kind`` means, from the first declaration that has it."""
+
+    return next((found for kinds in _DECLARED if (found := kinds().get(kind)) is not None), None)

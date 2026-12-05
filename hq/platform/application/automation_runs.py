@@ -45,7 +45,7 @@ from .process_caches import kept
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, PolicyDenied, Principal
-lazy from . import automation_adoption, pages, run_cancel
+lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .action_links import command_url
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
@@ -74,7 +74,7 @@ lazy from .resource_operations import (
 lazy from .run_reads import RUNS
 lazy from .sequences import Flow
 lazy from .ui import agreed, ended
-lazy from .work_runs import WorkRun, run_rows, run_url, seen_as_runs
+lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url, seen_as_runs
 
 if TYPE_CHECKING:
     from .pages import PageAction
@@ -457,7 +457,7 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
         sentence,
         run_url(str(holding["id"])),
         f"Waits on “{title}”",
-        cancel=run_cancel.holder_cancel(holding, principal),
+        cancel=holder_cancel(holding, principal),
     )
 
 
@@ -849,12 +849,11 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
 
 
 def capability_specs(generation: str | None = None) -> tuple[CapabilitySpec, ...]:
-    """Cancelling a run, applying a preview, and the command each procedure of the adopted catalog is run through."""
+    """Applying a preview, and the command each procedure of the adopted catalog is run through."""
 
     digest = automation_adoption.generation() if generation is None else generation
     titles = automation_adoption.playbook_titles(digest)
     return (
-        run_cancel.cancel_spec(),
         _apply_spec(),
         *(_capability(manifest, titles) for manifest in operation_registry(digest).values()),
     )

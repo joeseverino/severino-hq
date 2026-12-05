@@ -7,7 +7,7 @@ much work has run.
 
 import json
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
@@ -30,10 +30,12 @@ from .projection import Combined, read_once
 from .quoted import Quoted
 from .run_evidence import STOPPED_REPORTING, RunEvidence, TaskOutcome, run_events, run_said, stated
 from .run_outcome import OUTCOME, Ending
+from .security import Capability, Principal
 from .tone import Phrase, Tone, Toned
-lazy from . import automation_adoption
-lazy from .automation_runs import run_profile
+lazy from . import approvals, automation_adoption, pages
+lazy from .automation_runs import run_authority, run_profile
 lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
+lazy from .capabilities import capability_spec
 lazy from .controller import held
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
@@ -41,12 +43,13 @@ lazy from .labels import dotted
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
-lazy from .resource_operations import FOLLOWED
+lazy from .resource_operations import ACTION_CAPABILITY, FOLLOWED
 
 if TYPE_CHECKING:
     from django_stubs_ext import WithAnnotations
 
     from .entity_links import EntityLink
+    from .pages import PageAction
     from .read_requests import ForcedRead
 
     class _Seen(TypedDict):
@@ -120,7 +123,7 @@ class WorkRun:
     # A run's effect as its playbook's record pins it, which asking for one,
     # and cancelling one, takes the authority of; empty for a job.
     effect: str = ""
-    # What its reader may do to it where it is listed (``run_cancel.listed_with_actions``).
+    # What its reader may do to it where it is listed (``listed_with_actions``).
     actions: tuple[Any, ...] = ()
     # The key of the record an operation is queued against; empty for a job.
     resource: str = ""
@@ -719,3 +722,82 @@ def recent_runs(operation_id: str, limit: int = RECENT) -> list[WorkRun]:
     """The latest runs of the procedure ``operation_id``, newest first."""
 
     return hydrated(work().kept(Q(kind=capability_name(operation_id))).order_by(*NEWEST)[:limit])
+
+
+# The command that cancels a run nothing has claimed (``run_cancel``).
+CANCEL = "automation.run.cancel"
+
+
+def _authority(kind: str, playbook: str, effect: str) -> tuple[Capability | str, ...]:
+    """What asking for a run takes, and so what cancelling it does: a
+    playbook's run its effect's, any other the command that asks for its
+    action (``kind``), and work no command asks for, as a scan, what a run
+    that changes something takes."""
+
+    spec = None if playbook else capability_spec(ACTION_CAPABILITY.get(kind, ""))
+    if spec is None:
+        return (run_authority(effect),)
+    required = spec.required_capability
+    return required if isinstance(required, tuple) else (required,)
+
+
+def _named(operation: OperationRequest) -> tuple[str, str, str]:
+    """An operation as a row of Runs names it for cancelling: its action, its playbook and its effect."""
+
+    playbook = (
+        str((operation.input or {}).get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
+    )
+    effect = str((operation.resource.spec or {}).get("effect", "")) if operation.resource else ""
+    return operation.action, playbook, effect
+
+
+def cancel_authority(operation: OperationRequest) -> tuple[Capability | str, ...]:
+    """What cancelling ``operation`` takes: what asking for it does."""
+
+    return _authority(*_named(operation))
+
+
+def cancel_action(
+    operation_id: str, kind: str, playbook: str, state: str, effect: str, principal: Principal
+) -> PageAction | None:
+    """The button that cancels the run ``operation_id`` names, of action
+    ``kind`` (its playbook ``playbook`` and effect ``effect`` for a playbook's
+    run), posting its id: one nothing has claimed, for a person who may ask
+    for it themselves; None otherwise."""
+
+    if not (
+        state == OperationRequest.State.QUEUED
+        and approvals.reads_every_hold(principal)
+        and principal.permits(Capability.READ, *_authority(kind, playbook, effect))
+    ):
+        return None
+    return pages.PageAction.post(CANCEL, sends={"operation_id": operation_id})
+
+
+def operation_cancel(operation: OperationRequest, principal: Principal | None) -> PageAction | None:
+    """``cancel_action`` of an operation already read, for a ``principal`` who may."""
+
+    return (
+        None if principal is None else cancel_action(str(operation.pk), *_named(operation), operation.state, principal)
+    )
+
+
+def holder_cancel(holding: dict[str, Any], principal: Principal | None) -> PageAction | None:
+    """The button that cancels the run in the way, read as it stands now, for a ``principal`` who may."""
+
+    if principal is None:
+        return None
+    holder = OperationRequest.objects.select_related("resource").filter(pk=holding.get("id")).first()
+    return None if holder is None else operation_cancel(holder, principal)
+
+
+def listed_with_actions(runs: Iterable[WorkRun], principal: Principal) -> list[WorkRun]:
+    """``runs`` each with what ``principal`` may do to it where it is listed."""
+
+    return [
+        replace(run, actions=(action,))
+        if run.source == RUN
+        and (action := cancel_action(run.id, run.kind, run.procedure, run.state, run.effect, principal))
+        else run
+        for run in runs
+    ]

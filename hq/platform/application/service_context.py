@@ -45,10 +45,9 @@ lazy from .path_model import Route
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline
 lazy from .request.path import request_path
-lazy from .run_cancel import listed_with_actions
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
-lazy from .work_runs import WorkRun
+lazy from .work_runs import WorkRun, listed_with_actions
 
 if TYPE_CHECKING:
     from .history import HistoryLine

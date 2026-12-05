@@ -124,9 +124,8 @@ class HeadApplyTests(TestCase):
         from hq.domains.control_plane.models import ApprovalRequest
         from hq.platform.core.models import AgentIdentity
 
-        from ..attention import APPROVED
         from ..approvals import ApproveCommand, approve
-        from ..attention import waiting_for_approval
+        from ..attention import APPROVED, waiting_for_approval
         from ..security import web_principal
         from .test_app_update_approval import AGENT
 

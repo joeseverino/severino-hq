@@ -638,6 +638,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # Beside the machines they run on: the work a playbook is, before it runs.
         navigation=(NavigationItem("Playbooks", "control_plane:playbooks", "control_plane", 132, "Infrastructure"),),
         integration=PluginIntegration(
+            capabilities=_provider("hq.platform.application.run_cancel:capability_specs"),
             resources=_provider("hq.platform.application.playbook_reads:resources"),
             sequences=_provider("hq.platform.application.automation_sources:sequences"),
         ),

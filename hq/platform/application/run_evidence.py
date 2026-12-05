@@ -12,17 +12,12 @@ from typing import Annotated, Any, TypedDict
 from django.utils.text import get_text_list
 from pydantic import Field, with_config
 
-from hq.domains.jobs.models import JobState
-lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
-
 from .display_words import Code
 from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
-from .run_readings import Reading, StatedKind, worded
-from .tone import Tally, Tone, Toned
+from .run_readings import Reading, worded, wording
+from .tone import UNDER_WAY, Tally, Tone, Toned
 from .ui import agreed, counted
-lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
-lazy from .host_recap import RECAP, RECAP_KIND
 lazy from .labels import dotted, lower_first
 
 
@@ -30,7 +25,7 @@ class TaskOutcome(Toned):
     """What a run's task did on one host (the bridge's ``RunEvent``), in the
     tone a run's state takes for the same news: started while it is under way."""
 
-    STARTED = "started", JobState.RUNNING.tone
+    STARTED = "started", UNDER_WAY
     OK = "ok", Tone.GOOD
     CHANGED = "changed", Tone.GOOD
     SKIPPED = "skipped", Tone.NEUTRAL
@@ -93,19 +88,6 @@ RUN_EVENTS = "events"
 # changed is unknown: while its lease has run out, and once HQ ends it
 # (``Ending.UNKNOWN``).
 STOPPED_REPORTING = "Stopped reporting"
-
-
-def _stated_kinds() -> dict[str, StatedKind]:
-    """The readings only a playbook states, by kind."""
-
-    return {PULLED: PULLED_KIND, RECEIPT: RECEIPT_KIND, RECAP: RECAP_KIND}
-
-
-def wording(kind: str) -> ObservationSpec | StatedKind | None:
-    """What HQ declares a reading of ``kind`` means: the swept reading's
-    spec, or a playbook's own (``_stated_kinds``)."""
-
-    return OBSERVATIONS.get(kind) or _stated_kinds().get(kind)
 
 
 @dataclass(frozen=True, slots=True)

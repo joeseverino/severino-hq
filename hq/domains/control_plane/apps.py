@@ -1,6 +1,9 @@
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from django.apps import AppConfig
+
+if TYPE_CHECKING:
+    from hq.platform.application.run_readings import StatedKind
 
 READ_REQUEST = "Read request"
 DASHBOARD = "Dashboard"
@@ -20,11 +23,15 @@ class ControlPlaneConfig(AppConfig):
         )
         from hq.platform.application.entity_links import record_name
         from hq.platform.application.references import Kind, Reference
+        from hq.platform.application.run_readings import declare
         from hq.platform.core.audit import register_audit
 
         # The stored readings' model lives in a module only its store imports,
         # so the app registers it here.
-        from . import provider_inventory  # noqa: F401
+        from . import (
+            observations,
+            provider_inventory,  # noqa: F401
+        )
         from .models import (
             AdoptedCatalog,
             ApprovalRequest,
@@ -40,6 +47,9 @@ class ControlPlaneConfig(AppConfig):
             SourceProposal,
         )
 
+        # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
+        declare(lambda: observations.OBSERVATIONS)
+        declare(_stated_kinds)
         register_audit(
             ManagedResource,
             "Managed resource",
@@ -121,3 +131,15 @@ def _resource_connection(resource) -> str:
 
     spec = resource.spec if isinstance(resource.spec, dict) else {}
     return str(spec.get("connection_ref", "") or "")
+
+
+def _stated_kinds() -> dict[str, StatedKind]:
+    """The readings only a playbook states, by kind."""
+
+    from hq.platform.application import app_update_approval, host_recap
+
+    return {
+        app_update_approval.PULLED: app_update_approval.PULLED_KIND,
+        app_update_approval.RECEIPT: app_update_approval.RECEIPT_KIND,
+        host_recap.RECAP: host_recap.RECAP_KIND,
+    }

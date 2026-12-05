@@ -197,6 +197,9 @@ class Tally(Counter[str]):
         return tuple((self[state], state) for state in states if self[state])
 
 
+# The tone work under way is said in: a run while it runs, and each of its tasks while it does.
+UNDER_WAY = Tone.GOOD
+
 _ORDER = tuple(Tone)
 _URGENCY = {urgency.tone: urgency for urgency in Urgency}
 # Each urgency's words after a count of more than one.

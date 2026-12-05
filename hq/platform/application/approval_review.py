@@ -34,9 +34,8 @@ lazy from .labels import lower_first
 lazy from .pages import PageAction
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
-lazy from .run_cancel import operation_cancel
 lazy from .tables import Cell
-lazy from .work_runs import standing as run_standing
+lazy from .work_runs import operation_cancel, standing as run_standing
 
 
 @dataclass(frozen=True, slots=True)
