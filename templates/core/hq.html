@@ -34,9 +34,6 @@ uptime and how the request came.
     {% endwith %}{% else %}
     {% fact "Container" %}{% include "partials/_empty_state.html" with message="No container HQ reads is known to be HQ's." inline=True %}{% endfact %}
     {% endif %}
-    {% if work.services %}
-    {% fact "Kept running by" %}{% list %}{% for job in work.services %}<li>{% include "core/hq.html#unit" with title=job.title unit=job.name only %}{% if job.last_run %} {% muted %}{{ job.last_run|when:"since" }}{% endmuted %}{% endif %}</li>{% endfor %}{% endlist %}{% endfact %}
-    {% endif %}
   {% endfacts %}
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.where|not_urgent only %}
 {% endsection %}
@@ -107,7 +104,3 @@ in the flow.
 {% endlayout %}
 {% endwith %}
 {% endblock %}
-{% comment %}
-A systemd unit as a person reads it: its unit file's title, with its name
-beneath, its escapes decoded; the name alone when it has no title.
-{% endcomment %}{% partialdef unit %}{% if title %}{% list %}<li>{{ title }}</li><li><code>{{ unit }}</code></li>{% endlist %}{% else %}<code>{{ unit }}</code>{% endif %}{% endpartialdef %}

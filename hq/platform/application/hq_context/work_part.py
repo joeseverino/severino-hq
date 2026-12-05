@@ -101,13 +101,6 @@ class Work:
         return freshness(UNIT_KIND, self.read_at)
 
     @property
-    def services(self) -> tuple[WorkUnit, ...]:
-        """What keeps running rather than running on a schedule: the unit that
-        serves HQ is one of these."""
-
-        return tuple(job for job in self.jobs if job.next_run is None and job.result == "Running")
-
-    @property
     def jobs_table(self) -> DataTable:
         return DataTable.of("Units", _JOB_COLUMNS, self.jobs)
 

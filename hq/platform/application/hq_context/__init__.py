@@ -214,7 +214,6 @@ def _where_json(found: HQContext) -> dict[str, Any]:
         "health": runtime.get("health") or (check.said if (check := container.running.check) else ""),
         "restarts": runtime.get("restart_count"),
         "posture": {"met": posture.met, "measured": posture.measured},
-        "services": [job.unit for job in found.work.services],
     }
 
 
