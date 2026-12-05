@@ -107,13 +107,15 @@ def _named(row) -> Cell:
 
 
 def _updates(row) -> tuple[Cell, ...]:
-    """Whether its dependencies are kept up to date, the updates open, and its open alerts."""
+    """Whether its dependencies are kept up to date with the updates open, in one line, and its open alerts."""
 
     repository, found = row["repository"], []
     if row["repository_url"]:
-        found.append(Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True))
+        kept = Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True)
         if pulls := len(repository.update_pulls) if repository else 0:
-            found.append(Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates"))))
+            opened = Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates")))
+            kept = replace(kept, parts=(replace(opened, dot=True),))
+        found.append(kept)
     if repository and repository.open_alerts:
         found.append(Cell.toned(counted(repository.open_alerts, "open alert", "open alerts"), "attention"))
     return tuple(found)
@@ -492,9 +494,9 @@ def _access(subject) -> Cell:
 
 
 def _met(posture) -> Cell:
-    """How many checks a repository meets of those read, over the ones it falls short of."""
+    """How many checks a repository meets of those read, over what each it falls short of finds."""
 
-    short = tuple(Cell(result.check.label, muted=True) for result in posture.short)
+    short = tuple(Cell(result.check.unmet, muted=True) for result in posture.short)
     return replace(Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=short, sort=str(posture.met))
 
 
