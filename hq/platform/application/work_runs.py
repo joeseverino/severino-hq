@@ -194,16 +194,30 @@ def run_seen_state(now: datetime) -> Case:
     ended it yet, as a job nothing has heard from has, and once HQ ends it
     (``Ending.UNKNOWN``)."""
 
+    state, ending = _UNHEARD
     return Case(
         When(
-            OPERATION_LAPSE.q(now)
-            | Q(state=OperationState.CANCELLED, **{f"result__{OUTCOME}__ending": Ending.UNKNOWN}),
-            then=Value(JobState.LOST),
+            OPERATION_LAPSE.q(now) | Q(state=state, **{f"result__{OUTCOME}__ending": ending}), then=Value(JobState.LOST)
         ),
         When(state=OperationState.CLAIMED, then=Value(JobState.RUNNING)),
         default=F("state"),
         output_field=CharField(),
     )
+
+
+# The state and ending of a run HQ ended once its worker stopped reporting.
+_UNHEARD = (OperationState.CANCELLED, Ending.UNKNOWN)
+
+
+def seen_state(operation: OperationRequest, now: datetime) -> JobState:
+    """``run_seen_state`` of one operation already read, from the same lapse
+    and ending, so a row is built from what its caller holds."""
+
+    state, ending = _UNHEARD
+    outcome = (operation.result or {}).get(OUTCOME) or {}
+    if OPERATION_LAPSE.holds(operation, now) or (operation.state == state and outcome.get("ending") == ending):
+        return JobState.LOST
+    return JobState.RUNNING if operation.state == OperationState.CLAIMED else JobState(operation.state)
 
 
 # What each side of the union selects, in its order.
@@ -373,7 +387,7 @@ def _kinds() -> list[WorkKind]:
 
 def seen_as_runs(operations: QuerySet, now: datetime | None = None) -> QuerySet:
     """``operations`` with the state each is seen in (``run_seen_state``) and
-    what each is called, as ``run_rows`` reads them."""
+    what each is called, for a list that filters or orders by them."""
 
     return operations.annotate(seen=run_seen_state(now or timezone.now()), title=_run_title())
 
@@ -400,28 +414,32 @@ def _held(operation: OperationRequest, seen: JobState) -> str:
     )
 
 
-def run_rows(operations: Iterable[SeenRun]) -> list[WorkRun]:
-    """Operations read through ``seen_as_runs`` as the row every list of work
-    draws, who asked for each read in one query."""
+def run_rows(operations: Iterable[OperationRequest]) -> list[WorkRun]:
+    """Operations as the row every list of work draws, built from what the
+    caller read, who asked for each read in one query."""
 
     found = list(operations)
-    return _seen_rows(found, asked_by(OperationRequest, found))
+    return _built(found, asked_by(OperationRequest, found))
 
 
-def standings(operations: Iterable[SeenRun], now: datetime | None = None) -> list[Standing]:
-    """How each operation read through ``seen_as_runs`` stands, as
-    ``standing_of`` says it, reading no audit row: a derivation that shows
-    only how a run stands is then not derived again by every audited write."""
+def standings(operations: Iterable[OperationRequest], now: datetime | None = None) -> list[Standing]:
+    """How each operation stands, as ``standing_of`` says it, reading no
+    audit row: a derivation that shows only how a run stands is then not
+    derived again by every audited write."""
 
-    return [standing_of(run) for run in _seen_rows(list(operations), {}, now)]
+    return [standing_of(run) for run in _built(list(operations), {}, now)]
 
 
-def _seen_rows(found: list[SeenRun], who: Mapping[str, Attribution], now: datetime | None = None) -> list[WorkRun]:
+def standing(operation: OperationRequest) -> Standing:
+    """How one operation stands (``standings``): the one reading of whether
+    a run passed, failed or is under way, for every reader of one."""
+
+    return standings((operation,))[0]
+
+
+def _built(found: list[OperationRequest], who: Mapping[str, Attribution], now: datetime | None = None) -> list[WorkRun]:
     now = now or timezone.now()
-    return [
-        _run_row(operation, JobState(operation.seen), operation.title, now, who.get(str(operation.pk), NOBODY))
-        for operation in found
-    ]
+    return [_run_row(operation, now, who.get(str(operation.pk), NOBODY)) for operation in found]
 
 
 def controllers_waiting() -> list[WorkRun]:
@@ -446,12 +464,6 @@ def run_url(operation_id: str) -> str:
     """The page of the run or scan ``operation_id``."""
 
     return entity_link(Kind.RUN, operation_id).url
-
-
-def run_row(operation: OperationRequest) -> WorkRun:
-    """One operation, read again, as the row every list of work draws."""
-
-    return run_rows(seen_as_runs(OperationRequest.objects.filter(pk=operation.pk).select_related("resource")))[0]
 
 
 def run_hosts() -> list[str]:
@@ -495,8 +507,8 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
     return [
         job_run(jobs[pk], title, who[source].get(str(pk), NOBODY))
         if source == JOB
-        else _run_row(runs[pk], JobState(seen), title, now, who[source].get(str(pk), NOBODY))
-        for source, pk, seen, _created, title, _lead in page
+        else _run_row(runs[pk], now, who[source].get(str(pk), NOBODY))
+        for source, pk, _seen, _created, title, _lead in page
     ]
 
 
@@ -581,12 +593,10 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
 
     now = timezone.now()
     found = OperationRequest.objects.filter(created_at__gte=now - read_request_lifetime(), action__in=FOLLOWED)
-    seen = found.select_related("resource").annotate(seen=run_seen_state(now)).order_by("created_at")
-    newest = {(operation.resource.key, operation.action): operation for operation in seen}
-    return {
-        key: (_run_row(operation, JobState(operation.seen), "", now, NOBODY), operation)
-        for key, operation in newest.items()
+    newest = {
+        (each.resource.key, each.action): each for each in found.select_related("resource").order_by("created_at")
     }
+    return {key: (_run_row(operation, now, NOBODY), operation) for key, operation in newest.items()}
 
 
 def asked_operation(key: str, action: str) -> Followed:
@@ -604,17 +614,12 @@ def asked_operation(key: str, action: str) -> Followed:
     return Followed(standing, settling=True) if read.live else Followed(Standing())
 
 
-def _run_row(
-    operation: OperationRequest,
-    seen: JobState,
-    title: str,
-    now: datetime,
-    by: Attribution,
-) -> WorkRun:
+def _run_row(operation: OperationRequest, now: datetime, by: Attribution) -> WorkRun:
     """One operation as the row every list of work draws; one that waits
     while no worker will take it (``_untaken``) says it has not started, and
     why, and one no claim is offered yet (``_held``) says why."""
 
+    seen = seen_state(operation, now)
     untaken = _untaken(operation, seen)
     asked = operation.input or {}
     result = operation.result or {}
@@ -647,7 +652,7 @@ def _run_row(
         source=RUN,
         id=str(operation.pk),
         # As the author wrote it (``quoted.Quoted``), which SQL's copy is not.
-        title=str(operation) if operation.action == OperationRequest.Action.RUN else title,
+        title=str(operation) if operation.action == OperationRequest.Action.RUN else operation.get_action_display(),
         kind=_kind_of(operation.action, procedure),
         procedure=procedure,
         state=seen.value,

@@ -76,8 +76,9 @@ lazy from .projection import read_once
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
+lazy from .run_evidence import stated
 lazy from .tables import Cell, DataTable, Row, TableColumn
-lazy from .work_runs import run_row, run_url, seen_as_runs, standing_of, standings
+lazy from .work_runs import run_url, seen_as_runs, standings
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import (
@@ -86,7 +87,6 @@ if TYPE_CHECKING:
     )
 
     from .approval_review import ChangePreview
-    from .asks import Standing
     from .automation_adoption import PlaybookChange
     from .pages import PageAction
     from .work_runs import SeenRun
@@ -655,10 +655,18 @@ class HeadWay:
         )
         return preview, apply
 
+    @cached_property
+    def stands(self) -> tuple[Standing | None, Standing | None]:
+        """How its preview and its apply stand, read once for every step."""
+
+        preview, apply = self.asked
+        found = standings(each for each in (preview, apply) if each is not None)
+        return (found.pop(0) if preview is not None else None), (found.pop(0) if apply is not None else None)
+
     @property
     def passed(self) -> bool:
-        preview = self.asked[0]
-        return preview is not None and preview.state == OperationRequest.State.SUCCEEDED
+        preview = self.stands[0]
+        return preview is not None and preview.state == DONE
 
     @cached_property
     def changes(self) -> str:
@@ -667,9 +675,13 @@ class HeadWay:
         preview = self.asked[0]
         if preview is None:
             return ""
-        stated = run_row(preview).evidence.stated
         return dotted(
-            *(RECAP_KIND.says(record).clause for each in stated if each["kind"] == RECAP for record in each["records"])
+            *(
+                RECAP_KIND.says(record).clause
+                for each in stated(preview.result or {})
+                if each["kind"] == RECAP
+                for record in each["records"]
+            )
         )
 
 
@@ -679,7 +691,7 @@ def _preview(way: HeadWay) -> Read | None:
     preview = way.asked[0]
     if preview is None:
         return Read(Standing(IDLE))
-    standing = standing_of(run_row(preview))
+    standing = way.stands[0] or Standing(IDLE)
     if not way.passed:
         return Read(standing)
     return Read(replace(standing, note=way.changes, word="Passed" if way.changes else "In sync"))
@@ -696,15 +708,15 @@ def _approve(way: HeadWay) -> Read | None:
     if apply is not None:
         return Read(Standing(DONE, word="Approved"))
     # Its preview's page shows what would change, beside the press that applies it.
-    return Read(Standing(IDLE, way.changes, word="Yours now", url=run_row(preview).url), yours=True)
+    return Read(Standing(IDLE, way.changes, word="Yours now", url=run_url(str(preview.pk))), yours=True)
 
 
 def _apply(way: HeadWay) -> Read | None:
     if not way.head:
         return None
-    apply = way.asked[1]
+    apply = way.stands[1]
     if apply is not None:
-        return Read(standing_of(run_row(apply)))
+        return Read(apply)
     return Read(Standing(DONE, word="Nothing to apply") if way.passed and not way.changes else Standing(IDLE))
 
 

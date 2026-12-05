@@ -697,13 +697,13 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("Rolled back", standing.words)
 
     def test_a_preview_says_the_machines_last_pull_as_attempted_and_an_unchanged_app_as_left_alone(self):
-        from ..work_runs import run_row
+        from ..work_runs import run_rows
 
         self.press()
         # The machine's last pull was of another commit, which did not release every app.
         preview = self.worked(stated=receipt(HEAD, last="7" * 40, ok=False))
 
-        (pull,) = run_row(preview).evidence.readings
+        (pull,) = run_rows((preview,))[0].evidence.readings
         ((_title, said, tone),) = pull.records
         self.assertIn("7" * 12, said)
         self.assertNotIn("Applied", said)
@@ -718,7 +718,7 @@ class ApproveUpdateTests(TestCase):
             {"project": "web", "service": "proxy", "result": "ok", "changed": False},
         ]
         applied = self.worked(stated=receipt(apps=apps))
-        words = {reading.kind: reading.records for reading in run_row(applied).evidence.readings}
+        words = {reading.kind: reading.records for reading in run_rows((applied,))[0].evidence.readings}
         self.assertEqual(
             [said for _title, said, _tone in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
         )
@@ -728,11 +728,12 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(words["apps.receipt"][0][1:], ("Applied", "good"))
 
     def test_an_applied_runs_result_says_what_it_released_and_leaves_the_revision_to_its_detail(self):
-        from ..work_runs import run_row
+        from ..work_runs import run_rows
 
         self.merged()
         released = {"project": "web", "image": "example/web:1.2", "result": "ok", "health": "healthy", "changed": True}
-        result = run_row(self.worked(stated=receipt(apps=[released]))).note
+        (run,) = run_rows((self.worked(stated=receipt(apps=[released])),))
+        result = run.note
         self.assertTrue(result.startswith("Released web 1.2"), result)
         self.assertIn("healthy", result)
         self.assertNotIn(MERGED[:12], result)

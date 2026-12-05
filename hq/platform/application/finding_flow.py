@@ -19,7 +19,7 @@ from .readings import stored
 from .sequences import Example, Read, SequenceSpec, StepSpec
 lazy from .findings.derived import rule_of
 lazy from .findings.rules import rule_for
-lazy from .work_runs import run_row, standing_of
+lazy from .work_runs import standing
 
 
 @dataclass(frozen=True)
@@ -39,14 +39,14 @@ class FindingRun:
 
 
 def _run(way: FindingRun) -> Read | None:
-    return Read(standing_of(run_row(way.run))) if way.run is not None else None
+    return Read(standing(way.run)) if way.run is not None else None
 
 
 def _settled(way: FindingRun) -> Read | None:
     if way.run is None or not way.fixes:
         return None
     ended = way.run.completed_at
-    if way.run.state != OperationRequest.State.SUCCEEDED or ended is None:
+    if standing(way.run).state != DONE or ended is None:
         return Read(Standing(IDLE))
     look = stored(FIRST_SEEN)
     if look is None or look.observed_at < ended:

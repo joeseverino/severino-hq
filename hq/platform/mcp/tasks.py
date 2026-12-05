@@ -19,7 +19,8 @@ from mcp.shared.exceptions import MCPError
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import Field
 
-from hq.domains.control_plane.models import UNENDED, ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.jobs.models import JobState
 from hq.platform.application import approval_review, approvals
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.held_answer import applying
@@ -30,7 +31,7 @@ from hq.platform.application.ui import ended
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.resource_operations import operation_asked
 lazy from hq.platform.application.run_cancel import CANCEL
-lazy from hq.platform.application.work_runs import run_row, standing_of
+lazy from hq.platform.application.work_runs import run_rows, standing as run_standing, standing_of
 
 IDENTIFIER = "io.modelcontextprotocol/tasks"
 # A person answers in minutes or hours, so a poll sooner than this only reads
@@ -85,7 +86,7 @@ def created(answer: dict[str, Any], principal: Principal) -> dict[str, Any] | No
         record: Record | None = approvals.own_held_request(str(answer["approval"]["id"]), principal=principal)
     else:
         record = _own_operation(_queued(answer) or "", principal)
-        if record is not None and record.state not in UNENDED:
+        if record is not None and not run_standing(record).live:
             record = None
     if record is None:
         return None
@@ -197,7 +198,7 @@ def _held(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any] | None]
     settled = approvals.outcome(held)
     now = standing(held)
     cancelled = held.state == ApprovalRequest.State.WITHDRAWN or (
-        now.operation is not None and now.operation.state == OperationRequest.State.CANCELLED
+        now.run is not None and now.run.word == JobState.CANCELLED
     )
     return {
         "taskId": approval["id"],
@@ -216,13 +217,13 @@ def _held(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any] | None]
 def _run(operation: OperationRequest) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The task of work a call queued, said as Runs says it, until it ends."""
 
-    run = run_row(operation)
+    (run,) = run_rows((operation,))
     now = standing_of(run)
     asked = operation_asked(operation, queued=True, run=run)
-    answer = ran(asked, _QUEUED, operation, failed=f"{ended(now.said)} `details` holds the work as it ended.")
+    answer = ran(asked, _QUEUED, operation, run, failed=f"{ended(now.said)} `details` holds the work as it ended.")
     return {
         "taskId": str(operation.pk),
-        "status": _status(operation.state == OperationRequest.State.CANCELLED, answer),
+        "status": _status(run.word == JobState.CANCELLED, answer),
         "createdAt": iso(operation.created_at),
         "lastUpdatedAt": iso(operation.updated_at),
         # HQ keeps every operation as long as the record it acts on.

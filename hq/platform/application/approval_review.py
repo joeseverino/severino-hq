@@ -37,7 +37,7 @@ lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
 lazy from .run_cancel import cancel_action
 lazy from .tables import Cell
-lazy from .work_runs import run_row, standing_of
+lazy from .work_runs import run_rows, standing as run_standing
 lazy from .workflow_contracts import ActionLink
 
 
@@ -439,7 +439,7 @@ def work(held: ApprovalRequest) -> tuple[OperationRequest, Standing] | None:
     if queued is None:
         return None
     _field, operation = queued
-    return operation, standing_of(run_row(operation))
+    return operation, run_standing(operation)
 
 
 def opens_run(standing: Standing) -> ActionLink | None:
@@ -465,7 +465,7 @@ def following(shown: ChangePreview, standing: Standing | None, cancel: PageActio
 def _cancel(operation: OperationRequest, principal: Principal) -> PageAction | None:
     """The press that cancels the run an approval queued, while ``principal`` may and nothing has taken it."""
 
-    run = run_row(operation)
+    (run,) = run_rows((operation,))
     return cancel_action(run.id, run.procedure, run.state, run.effect, principal)
 
 

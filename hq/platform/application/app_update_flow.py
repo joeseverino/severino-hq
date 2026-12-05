@@ -36,7 +36,7 @@ lazy from .app_update_approval import RECEIPT, REFUSED, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
-lazy from .work_runs import run_rows, seen_as_runs, standing_of
+lazy from .work_runs import run_rows, standing_of
 
 if TYPE_CHECKING:
     from .work_runs import WorkRun
@@ -118,7 +118,7 @@ def _read(
 ) -> _Asked:
     found = [each.pk for each in (preview, merge, apply) if each is not None]
     operations = OperationRequest.objects.filter(pk__in=found).select_related("resource")
-    rows = run_rows(seen_as_runs(operations)) if found else []
+    rows = run_rows(operations) if found else []
     return _Asked(preview, merge, apply, {row.id: row for row in rows})
 
 
@@ -190,9 +190,10 @@ def _preview(state: UpdateState) -> Read:
     if (preview := asked.preview) is None:
         return WAITING
     run = asked.run(preview)
-    if preview.state == OperationRequest.State.SUCCEEDED:
+    standing = standing_of(run)
+    if standing.state == DONE:
         return Read(Standing(DONE, _receipts(run), word="Passed", url=run.url))
-    return Read(_ran(run, ended="" if preview.state in UNENDED else "Failed"))
+    return Read(_ran(run, ended="" if standing.live else "Failed"))
 
 
 def _receipts(run: WorkRun) -> str:
@@ -214,12 +215,13 @@ def _merge(state: UpdateState) -> Read:
         refused = refusal(asked.preview)
         return Read(refused) if refused is not None else WAITING
     merge = asked.merge
-    if merge.state in UNENDED:
+    stands = standing_of(asked.run(merge))
+    if stands.live:
         standing = _ran(asked.run(merge))
         return Read(
             Standing(standing.state, dotted(standing.note, waits_on(merge)), standing.since, word=standing.label)
         )
-    if merge.state == OperationRequest.State.SUCCEEDED:
+    if stands.state == DONE:
         return Read(Standing(DONE, word="Done", url=state.update.url if state.update else ""))
     result = merge.result or {}
     word, why = REFUSED.get(str((result.get("status") or {}).get("refused") or "")) or (
@@ -245,9 +247,10 @@ def _apply(state: UpdateState) -> Read:
     run = asked.run(apply)
     # Each machine's deployment on GitHub, as GitHub says it stands.
     parts = deployed(apply)
-    if apply.state in UNENDED:
+    stands = standing_of(run)
+    if stands.live:
         return Read(_ran(run), parts)
-    if apply.state != OperationRequest.State.SUCCEEDED:
+    if stands.state != DONE:
         return Read(_ran(run, ended="Failed"), parts, yours=True)
     # Applied only where every machine's pull released every app.
     if not pull_applied(run.evidence.stated):

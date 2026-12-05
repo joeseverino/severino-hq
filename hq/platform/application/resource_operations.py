@@ -63,7 +63,7 @@ lazy from .moments import when_day
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequences import Flow, follow_on
-lazy from .work_runs import WorkRun, run_row, run_rows, seen_as_runs, shown_result, standing_of
+lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, standing_of
 
 
 @stored_in(OperationRequest)
@@ -116,7 +116,7 @@ def operation_asked(
     says it (``work_runs.standing_of``) unless the caller words it, read from
     ``run`` where the caller read it."""
 
-    run = run or run_row(operation)
+    run = run or run_rows((operation,))[0]
     asked = Asked(standing or standing_of(run), message).answer()
     return {**asked, "queued": queued, "operation": serialize_operation(operation, run)}
 
@@ -150,7 +150,7 @@ def serialize_operation(operation: OperationRequest, run: WorkRun | None = None)
     """``operation`` as every answer says it: its row of work (``work_runs.run_rows``),
     which ``run`` is where a caller read it, and what only an operation has."""
 
-    run = run or run_row(operation)
+    run = run or run_rows((operation,))[0]
     result = operation.result or {}
     return {
         **work_item(run),
