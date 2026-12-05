@@ -27,7 +27,7 @@ from hq.domains.control_plane.observations.host import (
     UNIT_KIND,
     HostRehearsalRecord,
 )
-from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.github import granting
@@ -792,15 +792,27 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
     )
 
 
-def hq_private() -> None:
-    """HQ's image private, as a composition carrying private packages is: its
-    registry refuses an anonymous read, and refuses the GitHub App's token
-    too, so no signature on it is read."""
+def hq_as_run() -> None:
+    """HQ as production runs it: on the host's network, its image private as a
+    composition carrying private packages is (its registry refuses an
+    anonymous read and the GitHub App's token alike, so no signature on it is
+    read), and its running deploy one that ran no check before deploying."""
 
     image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
     refused = str(RegistryPrivate.of(image))
-    amend(IMAGE_KIND, change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]}, image=image.name)
-    amend(REPOSITORY_KIND, change={"images": []}, repository="example/hq")
+    amend(
+        IMAGE_KIND,
+        change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
+        image=image.name,
+    )
+
+    def unverified(record):
+        running, *before = record["deployments"]
+        return {**record, "images": [], "deployments": [{**running, "verified": []}, *before]}
+
+    amend(REPOSITORY_KIND, change=unverified, repository="example/hq")
+    amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
+    amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
 
 
 def deploying_next() -> None:

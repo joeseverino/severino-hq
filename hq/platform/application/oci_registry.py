@@ -44,8 +44,8 @@ class RegistryPrivate(RegistryReadError):
 
     @classmethod
     def of(cls, image: ImageRef) -> RegistryPrivate:
-        # What holds and what would let HQ read it: the refusal's status adds nothing a reader acts on.
-        return cls(f"{image.name} is private, so HQ needs a login to {image.registry} to read it")
+        # The fact alone: the refusal's status adds nothing a reader acts on.
+        return cls(f"{image.name} is private")
 
 
 # Named here so a test can stand in for resolution at the one place it is asked.

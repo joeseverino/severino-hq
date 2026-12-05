@@ -28,10 +28,6 @@ class Release:
     image: str = ""
     digest: str = ""
     built: datetime | None = None
-    # Whether the GitHub App reads a signature on the digest that runs; None
-    # where nothing was read about the digest, and ``signed_unread`` says why.
-    signed: bool | None = None
-    signed_unread: Absent | None = None
     vulnerabilities: str = ""
     vulnerabilities_note: str = ""
     # Why nothing is known against the image, where nothing was read: "none
@@ -47,6 +43,15 @@ class Release:
         """The release's commit, as ``Repository.commit_of`` names it."""
 
         return self.repository.commit_of(self.digest, self.revision) if self.repository is not None else self.revision
+
+    @property
+    def verification(self) -> Phrase:
+        """What production's deploy verified before deploying, in the words its
+        container says it (``Repository.verification_said``)."""
+
+        if self.repository is None or not self.repository.production:
+            return Phrase("No deploy recorded")
+        return self.repository.verification_said or Phrase("No verification recorded")
 
     @property
     def short(self) -> str:
@@ -121,7 +126,6 @@ def _vulnerabilities_read(standing: Any) -> bool:
 
 def release(container: Any) -> Release:
     standing = container.standing if container is not None else None
-    build = standing.build if standing is not None else None
     read = _vulnerabilities_read(standing)
     return Release(
         revision=settings.SEVERINO_HQ_REVISION,
@@ -129,8 +133,6 @@ def release(container: Any) -> Release:
         image=container.running.image if container is not None else "",
         digest=standing.digest if standing is not None else "",
         built=standing.built if standing is not None else None,
-        signed=bool(build.get("signed")) if build is not None else None,
-        signed_unread=None if build is not None else _unread(standing),
         vulnerabilities=standing.vulnerabilities if read else "",
         vulnerabilities_note=standing.vulnerabilities_note if read else "",
         vulnerabilities_unread=None if read else _unread(standing),
@@ -165,8 +167,7 @@ def release_json(release: Release) -> dict[str, Any]:
         "image": release.image,
         "digest": release.digest,
         "built": iso(release.built),
-        "signed": release.signed,
-        "signed_unread": str(release.signed_unread or "") or None,
+        "verification": release.verification,
         "vulnerabilities": release.vulnerabilities,
         "vulnerabilities_unread": str(release.vulnerabilities_unread or "") or None,
         "repository": repository.name if repository is not None else None,

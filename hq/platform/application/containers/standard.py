@@ -16,6 +16,7 @@ lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from ..findings.steps import Do
 from ..standards import Check, Measurement, Reading, measure
 lazy from ..exposure import listening_ports
+lazy from ..hq_self import own_container
 lazy from ..infrastructure import enabled_resources
 lazy from ..projection import read_once
 lazy from ..ui import ended
@@ -318,13 +319,17 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     """The checks its job requires it to fail, each with why.
 
     The host network, for a port a role of its machine is reached on, since
-    there it answers at the machine's own address and sees each client's. And
-    root, for a port under 1024 it binds there under no-new-privileges, held
-    with no capability but the one that binds it (``ROOT_POSTURE``).
+    there it answers at the machine's own address and sees each client's, and
+    for HQ's own, whose request path judges each caller by its socket peer.
+    And root, for a port under 1024 it binds there under no-new-privileges,
+    held with no capability but the one that binds it (``ROOT_POSTURE``).
     """
 
     required = {}
-    answered = set(listening_ports(container)) if container.running.network_mode == "host" else set()
+    on_host = container.running.network_mode == "host"
+    if on_host and _is_hq(container):
+        required["own-network"] = "HQ answers on the host's network, so each request's socket peer is its caller."
+    answered = set(listening_ports(container)) if on_host else set()
     for role in container.machine.roles:
         if owned := [str(port) for port in role.ports if port in answered]:
             required["own-network"] = ended(f"{role.detail.removesuffix('.')} on port {get_text_list(owned, 'and')}")
@@ -336,6 +341,11 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
             "root does, and holds no capability but NET_BIND_SERVICE"
         )
     return required
+
+
+def _is_hq(container: Any) -> bool:
+    own = own_container()
+    return own is not None and (own.machine.name, own.running.name) == (container.machine.name, container.running.name)
 
 
 # The strongest posture a service that must run as root still works under:

@@ -435,7 +435,7 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         if state == BEHIND:
             return f"{self.latest} available"
         if state == CURRENT and self.repository is not None:
-            return "Verified before deploying" if self.repository.production_verified else "Deployed"
+            return self.repository.verification_said or "Deployed"
         if state == CURRENT and self.built_here:
             return BUILT_HERE
         if state == CURRENT:

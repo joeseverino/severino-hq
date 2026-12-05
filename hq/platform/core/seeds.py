@@ -132,11 +132,11 @@ def _reading(owner) -> None:
     apps.get_model("control_plane", "ProviderConnection").objects.update(manages=False)
 
 
-def _hq_private(owner) -> None:
-    """The example estate with HQ's image private, so its release says so
-    and what would let HQ check its signature."""
+def _hq_as_run(owner) -> None:
+    """The example estate with HQ as production runs it (``work.hq_as_run``),
+    so its release and how it is run say what that leaves HQ to read."""
 
-    example_estate.work.hq_private()
+    example_estate.work.hq_as_run()
 
 
 def _images_left(owner) -> None:
@@ -488,7 +488,7 @@ SEEDS: dict[str, Seed] = {
     "read-empty": _on_estate(_read_empty),
     "advised": _on_estate(_advised),
     "images-left": _on_estate(_images_left),
-    "hq-private": _on_estate(_hq_private),
+    "hq-as-run": _on_estate(_hq_as_run),
     "rescanned": _on_estate(_rescanned),
     "unadoptable": _on_estate(_unadoptable),
     "partly-adoptable": _on_estate(_partly_adoptable),

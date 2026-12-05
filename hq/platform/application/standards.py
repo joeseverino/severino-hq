@@ -312,9 +312,10 @@ class Measurement:
 
     @property
     def passing(self) -> Phrase:
-        """How many checks pass, in ``tone``."""
+        """How many checks pass, those failed by design among them and named, in ``tone``."""
 
-        return Phrase(f"{self.met} of {counted(self.measured, 'check passes', 'checks pass')}", self.tone)
+        said = f"{self.met + len(self.intended)} of {counted(self.measured, 'check passes', 'checks pass')}"
+        return Phrase(f"{said}, {len(self.intended)} by design" if self.intended else said, self.tone)
 
     @property
     def summary(self) -> str:

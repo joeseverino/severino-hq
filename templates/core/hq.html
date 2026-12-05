@@ -29,7 +29,7 @@ uptime and how the request came.
     {% fact "Container" %}<a href="{{ container.url }}">{{ container.running.name }}</a>{% endfact %}
     {% fact "Health" %}{{ runtime.health|default:container.running.check.said|default:container.running.status|capfirst }}{% if runtime %}{% dot %}{{ runtime.restart_count|default:0|counted:"restart" }}{% endif %}{% endfact %}
     {% with posture=container.posture %}
-    {% fact "How it is run" %}{% list %}<li>{{ posture.met }} of {{ posture.measured|counted:"check met,checks met" }}</li>{% for result in posture.unmet %}<li>{% muted %}{{ result.check.unmet }}{% endmuted %}</li>{% endfor %}{% endlist %}{% endfact %}
+    {% fact "How it is run" %}{% list %}<li>{{ posture.passing }}</li>{% for result in posture.unmet %}<li>{% muted %}{{ result.check.unmet }}{% endmuted %}</li>{% endfor %}{% endlist %}{% endfact %}
     {% endwith %}
     {% endwith %}{% else %}
     {% fact "Container" %}{% include "partials/_empty_state.html" with message="No container HQ reads is known to be HQ's." inline=True %}{% endfact %}
@@ -63,7 +63,7 @@ uptime and how the request came.
         <code title="{{ release.image }}">{{ container.standing.image.short }}</code>{% if release.digest %} {% muted tip=release.digest %}pinned by digest{% endmuted %}{% endif %}
     {% detail %}{% if release.built %}Built {{ release.built|when }}{% endif %}
     {% endfact %}
-    {% fact "Signature" %}{% if release.signed %}Signed{% elif release.signed is False %}<strong>Not signed</strong>{% else %}{% muted %}{% include "partials/_reading_age.html" with unread=release.signed_unread only %}{% endmuted %}{% endif %}{% endfact %}
+    {% fact "Verification" %}{% status release.verification tip=release.repository.verification_tip %}{% endfact %}
     {% fact "Vulnerabilities" %}{% if release.vulnerabilities_unread %}{% muted %}{% include "partials/_reading_age.html" with unread=release.vulnerabilities_unread only %}{% endmuted %}{% else %}{{ release.vulnerabilities|capfirst }}{% endif %}{% if release.repository %}{% with repository=release.repository %}{% if repository.url|web_url %}{% dot %}{% if repository.open_alerts %}{% entity repository.alerts_url|outside label=repository.open_alerts|counted:"open alert,open alerts" %}{% else %}{% entity repository.alerts_url|outside label="no open alerts" %}{% endif %}{% endif %}{% endwith %}{% endif %}{% detail %}{% if release.vulnerabilities_note and not release.vulnerabilities_unread %}<small>{{ release.vulnerabilities_note }}</small>{% endif %}{% endfact %}
     {% endif %}
     {% fact "Extensions" %}{% if release.extensions %}{% list kind="dots" %}{% for name, version in release.extensions %}<li>{{ name }} {% muted %}{{ version }}{% endmuted %}</li>{% endfor %}{% endlist %}{% else %}{% include "partials/_empty_state.html" with message="None composed into this build" inline=True %}{% endif %}{% endfact %}

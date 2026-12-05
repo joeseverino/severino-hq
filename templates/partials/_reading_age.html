@@ -3,7 +3,7 @@ A reading's age, in the one wording every page uses.
 
   {% include "partials/_reading_age.html" with reading=repo.reading only %}
   {% include "partials/_reading_age.html" with at=standing.read_at only %}
-  {% include "partials/_reading_age.html" with unread=release.signed_unread only %}
+  {% include "partials/_reading_age.html" with unread=release.vulnerabilities_unread only %}
 
 `reading` is an `application.freshness.Freshness`, which says nothing while
 it is current unless its kind is a heartbeat, with `tried` the moment a try

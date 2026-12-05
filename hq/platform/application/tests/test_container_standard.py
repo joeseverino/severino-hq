@@ -37,6 +37,16 @@ class StandardTests(TestCase):
         self.assertEqual(held.state_of("not-root"), INTENDED)
         self.assertEqual(wider.state_of("not-root"), Standing.UNMET)
 
+    def test_hqs_own_container_is_on_the_host_network_by_design_and_another_is_not(self):
+        from unittest import mock
+
+        web = on_the_host_network()
+        with mock.patch("hq.platform.application.containers.standard.own_container", return_value=web):
+            own = web.posture
+
+        self.assertEqual(own.state_of("own-network"), INTENDED)
+        self.assertEqual(on_the_host_network().posture.state_of("own-network"), Standing.UNMET)
+
 
 class ResourceTests(TestCase):
     def principal(self):
