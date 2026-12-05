@@ -25,11 +25,12 @@ from .chart_numbers import (
     fitted_range,
     round_axis,
 )
-from .display_words import display, refused
+from .display_words import Code, display, refused
 from .drawings import LegendKey, SeriesColor, SeriesSlot
 from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
+from .quoted import Quoted
 from .tone import Phrase, Tone
 lazy from .absence import DoesNotApply
 
@@ -178,9 +179,12 @@ def ended(text: str) -> str:
 
     For sentences that end on a value HQ did not write, which may carry its
     own period ("Example, Inc."). ``tests/test_sentence_ends.py`` holds every
-    page sentence that closes on a value to it.
+    page sentence that closes on a value to it. A ``Code`` or ``Quoted`` value
+    alone is a value, never a sentence, so it is left as written.
     """
 
+    if isinstance(text, Code | Quoted):
+        return text
     stripped = str(text or "").rstrip()
     if not stripped or stripped[-1] in ".!?":
         return stripped

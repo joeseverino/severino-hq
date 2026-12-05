@@ -21,6 +21,7 @@ from django.views.generic import TemplateView
 from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, MailSendersForm
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.card_items import Answer
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.findings.zone import MAIL_CARD
 from hq.platform.application.inventory import inventory_state
@@ -412,7 +413,7 @@ def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cel
     return (
         replace(name, lines=(Cell(summary, muted=True, role="data", shows="narrow"),) if summary else ()),
         Cell(record["record_type"], readout=True),
-        Cell(record["value"], readout=True, parts=proxied),
+        Cell(Code(record["value"]), readout=True, parts=proxied),
         *((Cell(Span(timedelta(seconds=record["ttl"])) if record["ttl"] != 1 else ""),) if ttl_set else ()),
         *((_record_state(record),) if managed else ()),
     )

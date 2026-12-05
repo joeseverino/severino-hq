@@ -12,6 +12,7 @@ from django.utils import timezone
 from pydantic import BaseModel
 
 from hq.domains.jobs.models import JobState
+from hq.platform.application.labels import short_commit
 from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Tone, Toned, TonedChoices
 from hq.platform.application.url_query import with_query
@@ -746,7 +747,7 @@ class SourceProposal(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        return f"{self.branch} at {self.revision[:12]}"
+        return f"{self.branch} at {short_commit(self.revision)}"
 
 
 class AdoptedCatalog(TimestampedModel):
@@ -774,7 +775,7 @@ class AdoptedCatalog(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        return f"{self.branch} at {self.revision[:12]}"
+        return f"{self.branch} at {short_commit(self.revision)}"
 
 
 class ApprovalState(models.TextChoices):
