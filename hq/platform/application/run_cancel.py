@@ -32,8 +32,7 @@ class CancelRunCommand:
     operation_id: Annotated[
         str,
         Describe(
-            "The run to cancel.",
-            api="Its `operation.id`, from the answer that queued it, or its held request's `operation` once approved.",
+            api="The run to cancel. Its `operation.id`, from the answer that queued it, or its held request's `operation` once approved.",
         ),
     ]
 

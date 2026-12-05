@@ -69,7 +69,7 @@ lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, stand
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
-    reason: Annotated[str, Field(title="Why"), Describe("Why it is done, kept with the operation it queues.")] = ""
+    reason: Annotated[str, Field(title="Why"), Describe(api="Why it is done, kept with the operation it queues.")] = ""
 
 
 # The reconcile a save queues, which every answer built on a save carries.

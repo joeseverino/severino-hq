@@ -607,7 +607,12 @@ def _command_page_controls(
     on, when it acts on one, and where to go once it ran."""
 
     if spec.target_kind:
-        options = {"label": spec.target_label or "Which one", "help_text": spec.target_help}
+        # A list of the records it may act on says what to choose; only a typed
+        # target needs its words to say what to type.
+        options = {
+            "label": spec.target_label or "Which one",
+            "help_text": spec.target_help if target_options is None else "",
+        }
         if target_options is None:
             target_field = forms.IntegerField if spec.target_kind == "integer" else forms.CharField
             target: forms.Field = target_field(**options)

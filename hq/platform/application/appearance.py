@@ -41,7 +41,7 @@ def theme_for(user) -> str:
 class ThemeCommand:
     """The theme to draw your pages in."""
 
-    theme: Annotated[str, Choices(Theme.choices), Describe("The theme to draw your pages in.")]
+    theme: Annotated[str, Choices(Theme.choices), Describe(api="The theme to draw your pages in.")]
 
 
 class ThemeSet(TypedDict):

@@ -301,9 +301,8 @@ class CloudflareZoneSpec(ProviderModel):
         title="Domain",
         description="The domain itself, e.g. example.com.",
     )
-    connection_ref: ConnectionRef = Field(
+    connection_ref: Annotated[ConnectionRef, Describe(api="The connection that holds this zone.")] = Field(
         title="Served by",
-        description="The connection that holds this zone.",
     )
 
 

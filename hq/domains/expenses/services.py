@@ -39,12 +39,12 @@ type ExpenseProject = Annotated[
 type ExpenseAsset = Annotated[
     str | None,
     Names("assets"),
-    Describe("The asset this bought or kept running.", api="Its slug; null for none."),
+    Describe(api="The asset this bought or kept running. Its slug; null for none."),
 ]
 type ExpenseContent = Annotated[
     str | None,
     Names("content", key="slug"),
-    Describe("The writeup or page this paid for.", api="Its slug; null for none."),
+    Describe(api="The writeup or page this paid for. Its slug; null for none."),
 ]
 type ExpenseDoc = Annotated[
     str | None,

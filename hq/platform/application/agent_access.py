@@ -189,7 +189,7 @@ def agents_paused() -> bool:
 class AgentAccessCommand:
     """Whether every agent is paused."""
 
-    paused: Annotated[bool, Describe("Whether every agent is paused.")]
+    paused: Annotated[bool, Describe(api="Whether every agent is paused.")]
 
 
 class AgentsPaused(TypedDict):

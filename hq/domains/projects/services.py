@@ -65,13 +65,11 @@ _CATEGORY = one_of(PROJECT_CATEGORY_CHOICES)
 _STATUS = one_of(Project.Status.values)
 type ProjectCategory = Annotated[_CATEGORY, Describe(api="What type of project it is.")]
 type ProjectStatus = Annotated[_STATUS, Describe(api="Where it stands.")]
-type ProjectDescription = Annotated[
-    str, Describe("What it is, in a sentence or two.", api="Empty when none was written.")
-]
+type ProjectDescription = Annotated[str, Describe(api="What it is, in a sentence or two. Empty when none was written.")]
 type TechnologiesUsed = Annotated[str, Describe(api="What it is built with.")]
 type RepositoryUrl = Annotated[str, Describe(api="Where its code lives. Empty for none.")]
 type DeploymentNotes = Annotated[str, Describe(api="How it is deployed.")]
-type SecurityNotes = Annotated[str, Describe("What protects it, and what to watch.")]
+type SecurityNotes = Annotated[str, Describe(api="What protects it, and what to watch.")]
 type DependencyUpdates = Annotated[
     bool, Describe("Whether HQ's dependency update run covers its repository, opening pull requests there.")
 ]

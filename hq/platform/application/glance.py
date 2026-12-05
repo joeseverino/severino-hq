@@ -239,7 +239,7 @@ class DashboardMachineCommand:
     """Whether the machine's telemetry is shown on the dashboard."""
 
     selected: Annotated[
-        bool, Field(title="Show on dashboard"), Describe("Whether the dashboard shows this machine's telemetry.")
+        bool, Field(title="Show on dashboard"), Describe(api="Whether the dashboard shows this machine's telemetry.")
     ]
 
 

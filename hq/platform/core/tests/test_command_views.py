@@ -181,7 +181,8 @@ class CommandViewTests(SignedInTestCase):
 
         (label,) = select(response, "for", "id___target")
         self.assertEqual(label.words.removesuffix(" *"), "Certificate")
-        self.assertIn("The certificate to renew.", text(response))
+        # A list of the records says what to choose, so the target draws no help.
+        self.assertNotIn("The certificate to renew.", text(response))
         self.assertIn("example-certificate", options(response))
         self.assertNotIn("example-zone", options(response))
         (key,) = [

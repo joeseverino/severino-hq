@@ -216,7 +216,7 @@ FOLLOWS = "estate"
 class VisitRefreshCommand:
     """The page that was opened: what it is about, and which one."""
 
-    subject: Annotated[str, Describe("What type of page was opened.")]
+    subject: Annotated[str, Describe(api="What type of page was opened.")]
     # A hostname is the longest thing a page is named by.
     name: Annotated[str, Field(max_length=HOSTNAME_LENGTH), Describe(api="Which one.")]
 

@@ -6,6 +6,7 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from hq.platform.application.command_fields import RequiredText
+from hq.platform.application.describe import Describe
 
 from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
@@ -96,16 +97,16 @@ def _resolve(authored: dict[str, Any], context: Any) -> dict[str, Any]:
 class CaddyRouteSpec(ProviderModel):
     """One name Caddy serves, and where it hands each request off to."""
 
-    connection_ref: BlankOrConnectionRef = Field(
+    connection_ref: Annotated[
+        BlankOrConnectionRef, Describe(api="The connection to the host that serves this route.")
+    ] = Field(
         default="",
         title="Caddy",
-        description=("The connection to the host that serves this route."),
     )
-    domain: RequiredText = Field(
+    domain: Annotated[RequiredText, Describe(api="The name this route answers for.")] = Field(
         max_length=253,
         pattern=DOMAIN,
         title="Hostname",
-        description="The name this route answers for.",
     )
     upstream: str = Field(
         default="",

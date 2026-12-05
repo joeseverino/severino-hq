@@ -517,7 +517,7 @@ def find_unmanaged(kind: str, hostname: str = "", *, token: str = "") -> Unmanag
 
 @dataclass(frozen=True, slots=True)
 class AdoptServiceCommand:
-    hostname: Annotated[str, Names("services"), Describe("The hostname whose live records to manage in HQ.")]
+    hostname: Annotated[str, Names("services"), Describe(api="The hostname whose live records to manage in HQ.")]
 
 
 class ServiceAdopted(TypedDict):
@@ -576,7 +576,7 @@ def adopt_service(
 @stored_in(ManagedResource)
 @dataclass(frozen=True, slots=True)
 class AdoptCommand:
-    kind: Annotated[str, Field(title="Type"), Describe("The type of record to bring under HQ's management.")]
+    kind: Annotated[str, Field(title="Type"), Describe(api="The type of record to bring under HQ's management.")]
     hostname: Annotated[str, Describe(api="The hostname whose record to adopt.")] = ""
     key: Annotated[str, Describe("The key the managed record is stored under; blank derives one.")] = ""
     # Set when adopting one specific record rather than everything a hostname

@@ -634,14 +634,14 @@ def _deciders(need: list[Capability | str]) -> str:
 class ApproveCommand:
     """The held request to approve."""
 
-    approval_id: Annotated[str, Describe("The held request to approve.")]
+    approval_id: Annotated[str, Describe(api="The held request to approve.")]
 
 
 @dataclass(frozen=True, slots=True)
 class RejectCommand:
     """The held request to reject, and a note for the agent that asked."""
 
-    approval_id: Annotated[str, Describe("The held request to reject.")]
+    approval_id: Annotated[str, Describe(api="The held request to reject.")]
     note: Annotated[str, Describe("A note for the agent that asked.")] = ""
 
 
@@ -745,7 +745,7 @@ class WithdrawCommand:
     """The held request to take back, which you asked for."""
 
     approval_id: Annotated[
-        str, Describe("The held request to withdraw.", api="The `approval.id` its held answer carried.")
+        str, Describe(api="The held request to withdraw. The `approval.id` its held answer carried.")
     ]
 
 

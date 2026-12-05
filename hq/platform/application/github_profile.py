@@ -41,7 +41,7 @@ READ_NOW = "github.profile.read"
 
 @dataclass(frozen=True, slots=True)
 class ProfileReadCommand:
-    login: Annotated[str, Describe("The GitHub login whose profile to read.")]
+    login: Annotated[str, Describe(api="The GitHub login whose profile to read.")]
 
 
 def _snapshot() -> ProviderInventory | None:

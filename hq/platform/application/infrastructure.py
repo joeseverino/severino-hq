@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from pydantic_core import CoreSchema
 
 # Each field a managed record is created and updated by, said once for both.
-type ManagedResourceKey = Annotated[str, Describe("The key the record is stored under.")]
+type ManagedResourceKey = Annotated[str, Describe(api="The key the record is stored under.")]
 # The kinds a declaration may be written as here: every registered one but a
 # withheld kind, which only the domain that owns it writes, since this writer
 # echoes its spec back to the caller.

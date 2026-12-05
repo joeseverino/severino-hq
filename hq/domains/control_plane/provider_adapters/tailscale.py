@@ -47,10 +47,11 @@ class TailnetDeviceSpec(ProviderModel):
     # daemon gave for free, which names no credential, and the reconciler
     # resolves the single Tailscale connection when this is blank. Required, it
     # made every device fail adoption on a field the record could never carry.
-    connection_ref: BlankOrConnectionRef = Field(
-        default="",
-        title="Tailscale",
-        description="The connection HQ uses to change this device.",
+    connection_ref: Annotated[BlankOrConnectionRef, Describe(api="The connection HQ uses to change this device.")] = (
+        Field(
+            default="",
+            title="Tailscale",
+        )
     )
     # Named as the tailnet names it, often not what HQ calls the machine: the
     # two join on the address they share, and HQ's name here would leave the
@@ -78,12 +79,11 @@ class TailnetPolicySpec(ProviderModel):
     connection_ref: Annotated[
         BlankOrConnectionRef, Describe(api="The Tailscale connection the policy is read through.")
     ] = Field(default="", title="Tailscale")
-    document: str = Field(
+    document: Annotated[str, Describe(api="The tailnet's access policy.")] = Field(
         default="",
         title="Policy",
         # What saving does is the provider's declared change effect, which the
         # form states under the field; saying it here too would print it twice.
-        description="The tailnet's access policy.",
         # Tailscale writes its policy file as JSON with comments.
         json_schema_extra={"contentMediaType": "application/hujson"},
     )

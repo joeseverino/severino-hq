@@ -31,7 +31,6 @@ class ServiceStartForm(forms.Form):
 
     hostname = forms.CharField(
         label="Hostname",
-        help_text="The name people will use.",
         widget=forms.TextInput(attrs={"spellcheck": "false", "autofocus": True, "placeholder": "app.example.com"}),
     )
 

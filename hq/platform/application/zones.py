@@ -565,7 +565,7 @@ ADOPT_ZONE = "infrastructure.zone.adopt"
 
 @dataclass(frozen=True, slots=True)
 class AdoptZoneCommand:
-    zone: Annotated[str, Describe("The domain to take on.")]
+    zone: Annotated[str, Describe(api="The domain to take on.")]
     # The token HQ gave the live domain when it read it, which says which is meant.
     token: Annotated[str, Describe("The token HQ gave the live domain when it read it.")]
 

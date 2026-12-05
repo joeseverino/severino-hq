@@ -10,6 +10,7 @@ from pydantic import Field, field_validator
 
 from hq.platform.application.command_fields import RequiredText, checked
 from hq.platform.application.containers.standard import CHECK_IDS
+from hq.platform.application.describe import Describe
 from hq.platform.application.github_public import GitHubRepositoryURL
 from hq.platform.application.records.fields import one_of
 
@@ -40,14 +41,12 @@ class PortainerContainerSpec(ProviderModel):
     watch and to cycle", and reconciliation is locked with nothing to converge.
     """
 
-    connection_ref: ConnectionRef = Field(
+    connection_ref: Annotated[ConnectionRef, Describe(api="The Portainer that manages this machine.")] = Field(
         title="Portainer",
-        description="The Portainer that manages this machine.",
     )
-    host: RequiredText = Field(
+    host: Annotated[RequiredText, Describe(api="The machine the container runs on.")] = Field(
         max_length=160,
         title="Runs on",
-        description="The machine the container runs on.",
     )
     name: RequiredText = Field(
         max_length=200,
@@ -72,10 +71,11 @@ class PortainerContainerSpec(ProviderModel):
             "on the host network. HQ shows the reason instead of a problem."
         ),
     )
-    hidden: bool = Field(
-        default=False,
-        title="Collapse on machine page",
-        description=("Collapse it on the machine's page. HQ still watches and controls it."),
+    hidden: Annotated[bool, Describe("HQ still watches and controls it.", api="Collapse it on the machine's page.")] = (
+        Field(
+            default=False,
+            title="Collapse on machine page",
+        )
     )
     serves_ports: list[Annotated[int, Field(ge=1, le=65535)]] = Field(
         default_factory=list,

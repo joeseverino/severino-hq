@@ -27,7 +27,7 @@ _STATUS = one_of(Asset.Status.values)
 _PAYMENT_METHOD = one_of(PAYMENT_METHOD_CHOICES, blank=True)
 type AssetVendor = Annotated[str, Describe(api="Who it was bought from. Empty when not recorded.")]
 type AssetCategory = Annotated[_CATEGORY, Describe(api="What type of asset it is.")]
-type AssetStatus = Annotated[_STATUS, Describe("Whether it is in use, or how it left.")]
+type AssetStatus = Annotated[_STATUS, Describe(api="Whether it is in use, or how it left.")]
 type PurchaseDate = Annotated[date | None, Describe(api="When it was bought. Null when not recorded.")]
 type AssetCost = Annotated[
     Decimal | None, Describe(api="What it cost in all. Null when not recorded; zero for a free asset.")
@@ -49,7 +49,7 @@ type AssetDeductible = Annotated[
     ),
 ]
 type SerialNumber = Annotated[str, Describe(api="The maker's serial number. Empty when not recorded.")]
-type WarrantyDate = Annotated[date | None, Describe("When its warranty ends.", api="Null for none recorded.")]
+type WarrantyDate = Annotated[date | None, Describe(api="When its warranty ends. Null for none recorded.")]
 type AssetProjects = Annotated[
     tuple[str, ...], Names("projects"), Describe(api="The slugs of the projects this asset serves.")
 ]
@@ -57,8 +57,7 @@ type AssetInfrastructure = Annotated[
     str,
     Refers(Asset, "infrastructure"),
     Describe(
-        "The machine, domain or certificate this asset is.",
-        api="A `type:key` reference; empty for none.",
+        api="The machine, domain or certificate this asset is. A `type:key` reference; empty for none.",
         examples=("machine:lab-1",),
     ),
 ]

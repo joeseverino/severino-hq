@@ -96,7 +96,7 @@ class ControllerSweepCommand:
         Field(title="Types of reading"),
         Describe("The types of reading to read now, from every connection."),
     ] = ()
-    every_connection: Annotated[bool, Describe("Read every connection now.")] = False
+    every_connection: Annotated[bool, Describe(api="Read every connection now.")] = False
 
     @classmethod
     def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, Any]:

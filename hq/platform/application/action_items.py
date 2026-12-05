@@ -59,17 +59,17 @@ class SetAsideCommand:
     # Rows as each was drawn, key to revision (``row_value``): set aside at that revision.
     rows: Annotated[
         dict[RowKey, RowRevision],
-        Describe("Items as the queue drew them, each as it stood then."),
+        Describe(api="Items as the queue drew them, each as it stood then."),
     ] = field(default_factory=dict)
     # Items by key, set aside at the revision the queue holds now.
-    keys: Annotated[list[str], Describe("Items to set aside as the queue holds them now.")] = field(
+    keys: Annotated[list[str], Describe(api="Items to set aside as the queue holds them now.")] = field(
         default_factory=list
     )
 
 
 @dataclass(frozen=True, slots=True)
 class RestoreCommand:
-    keys: Annotated[list[str], Describe("The set-aside items to bring back into the queue.")]
+    keys: Annotated[list[str], Describe(api="The set-aside items to bring back into the queue.")]
 
 
 def item_key(source_id: str, key: str) -> str:

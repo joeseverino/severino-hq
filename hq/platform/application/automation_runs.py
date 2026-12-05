@@ -591,7 +591,7 @@ class ApplyPreviewCommand:
     """The preview to apply, by its run's id."""
 
     operation_id: Annotated[
-        str, Describe("The preview to apply.", api="Its `operation.id`; only one that passed is applied.")
+        str, Describe(api="The preview to apply. Its `operation.id`; only one that passed is applied.")
     ]
 
 

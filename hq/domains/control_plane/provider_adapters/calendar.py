@@ -12,6 +12,7 @@ from typing import Annotated, Any, TypedDict
 from pydantic import Field
 
 from hq.platform.application.command_fields import RequiredText
+from hq.platform.application.describe import Describe
 from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.platform.application.routes import reverse
 
@@ -30,7 +31,9 @@ OBSERVATIONS = readings.OBSERVATIONS
 class SubscriptionSpec(ProviderModel):
     """What HQ shows of a subscribed calendar. Its address is sealed, never here."""
 
-    name: RequiredText = Field(max_length=NAME_LENGTH, title="Name", description="What the calendar is called in HQ.")
+    name: Annotated[RequiredText, Describe(api="What the calendar is called in HQ.")] = Field(
+        max_length=NAME_LENGTH, title="Name"
+    )
 
 
 def _home(resource: Any) -> str:

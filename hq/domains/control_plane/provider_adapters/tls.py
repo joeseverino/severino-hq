@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import Field, field_validator, model_validator
 
 from hq.platform.application.command_fields import NonEmpty, Reason, RequiredText, checked
+from hq.platform.application.describe import Describe
 from hq.platform.application.expiry import DEFAULT_RENEWAL_WINDOW_DAYS
 from hq.platform.application.moments import moment
 
@@ -113,19 +114,24 @@ class TLSCertificateSpec(ProviderModel):
             "HQ can edit, for the Let's Encrypt DNS challenge."
         ),
     )
-    install_on: Annotated[list[ConnectionRef], NonEmpty()] = Field(
+    install_on: Annotated[
+        list[ConnectionRef],
+        NonEmpty(),
+        Describe(api="Where the certificate is deployed. Delivery settings are on each target."),
+    ] = Field(
         title="Install it on",
-        description=("Where the certificate is deployed. Delivery settings are on each target."),
     )
 
-    renewal_window_days: int = Field(
+    renewal_window_days: Annotated[
+        int,
+        Describe(
+            api="Days before expiry that renewal starts. HQ also renews at once if a site serves the wrong certificate."
+        ),
+    ] = Field(
         default=DEFAULT_RENEWAL_WINDOW_DAYS,
         ge=1,
         le=60,
         title="Renew this many days early",
-        description=(
-            "Days before expiry that renewal starts. HQ also renews at once if a site serves the wrong certificate."
-        ),
     )
 
 
@@ -190,9 +196,10 @@ class UploadedCertificateSpec(ProviderModel):
         title="Name",
         description="The certificate's name where it is installed.",
     )
-    install_on: Annotated[list[ConnectionRef], NonEmpty()] = Field(
+    install_on: Annotated[
+        list[ConnectionRef], NonEmpty(), Describe(api="Where to deploy it. You can add more later.")
+    ] = Field(
         title="Install it on",
-        description="Where to deploy it. You can add more later.",
     )
     domains: list[str] = Field(
         default_factory=list,

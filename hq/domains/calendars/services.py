@@ -317,7 +317,7 @@ class SourceChoiceCommand:
     """One calendar source, and whether the month shows it."""
 
     source: Annotated[str, Describe(api="The calendar source.")]
-    shown: Annotated[bool, Describe("Whether the month shows it.")]
+    shown: Annotated[bool, Describe(api="Whether the month shows it.")]
 
 
 class SourcesChosen(TypedDict):

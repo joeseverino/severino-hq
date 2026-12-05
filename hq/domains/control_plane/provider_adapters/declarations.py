@@ -13,6 +13,7 @@ from pydantic_core import CoreSchema
 
 from hq.platform.application.absence import NoneHeld
 from hq.platform.application.command_fields import Names, Reason, RequiredText, checked
+from hq.platform.application.describe import Describe
 from hq.platform.application.stored_columns import IPV4, IPV6
 from hq.platform.application.ui import ended
 lazy from hq.platform.application.entity_links import entity_link, record_name
@@ -50,10 +51,9 @@ class NetworkSpec(ProviderModel):
     by different people, and only the ranges say which is which.
     """
 
-    name: RequiredText = Field(
+    name: Annotated[RequiredText, Describe(api="A short name for this range.")] = Field(
         max_length=120,
         title="Name",
-        description="A short name for this range.",
     )
     cidr: RequiredText = Field(
         max_length=64,
@@ -61,11 +61,10 @@ class NetworkSpec(ProviderModel):
         title="Range",
         description="The range in CIDR form, e.g. 198.51.100.0/24.",
     )
-    gateway: str = Field(
+    gateway: Annotated[str, Describe(api="The range's router, if it has one.")] = Field(
         default="",
         max_length=64,
         title="Gateway",
-        description="The range's router, if it has one.",
     )
     purpose: str = Field(
         default="",
@@ -179,9 +178,8 @@ class TLSDeliveryTargetSpec(ProviderModel):
         title="Type",
         description="Sets how the certificate is delivered and verified.",
     )
-    connection_ref: ConnectionRef = Field(
+    connection_ref: Annotated[ConnectionRef, Describe(api="The connection HQ uses to reach this target.")] = Field(
         title="Connection",
-        description="The connection HQ uses to reach this target.",
     )
     name: RequiredText = Field(
         max_length=160,
@@ -208,10 +206,11 @@ class TLSDeliveryTargetSpec(ProviderModel):
         title="Certificate directory",
         description=("Caddy only. The directory the certificate and key are written to."),
     )
-    discover_covered_hosts: bool = Field(
+    discover_covered_hosts: Annotated[
+        bool, Describe("Nginx Proxy Manager only.", api="Also check every proxy host this certificate covers.")
+    ] = Field(
         default=False,
         title="Check every proxy host it covers",
-        description=("Nginx Proxy Manager only. Also check every proxy host this certificate covers."),
     )
     install_domains: list[str] = Field(
         default_factory=list,

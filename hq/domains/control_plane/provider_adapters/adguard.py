@@ -1,10 +1,11 @@
 """AdGuard: the internal DNS rewrites HQ declares. The controller reads and writes them."""
 
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import Field
 
 from hq.platform.application.command_fields import RequiredText
+from hq.platform.application.describe import Describe
 
 from ..connection_shapes import LOGIN
 from ..observations import adguard as readings
@@ -46,10 +47,9 @@ def _seed(context: Any) -> dict[str, Any]:
 class AdGuardRewriteSpec(ProviderModel):
     """A name AdGuard answers on your network with an address of HQ's choosing."""
 
-    domain: RequiredText = Field(
+    domain: Annotated[RequiredText, Describe(api="The name that should resolve on your network.")] = Field(
         max_length=253,
         title="Hostname",
-        description="The name that should resolve on your network.",
     )
     answer: RequiredText = Field(
         max_length=253,

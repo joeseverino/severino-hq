@@ -21987,7 +21987,7 @@
           },
           "certificate_resource": {
             "default": "",
-            "description": "Secures these names. Required when Force HTTPS is on.",
+            "description": "Required when Force HTTPS is on. Secures these names.",
             "title": "Certificate",
             "type": "string"
           },
@@ -24406,7 +24406,7 @@
           },
           "hidden": {
             "default": false,
-            "description": "Collapse it on the machine's page. HQ still watches and controls it.",
+            "description": "HQ still watches and controls it. Collapse it on the machine's page.",
             "title": "Collapse on machine page",
             "type": "boolean"
           },

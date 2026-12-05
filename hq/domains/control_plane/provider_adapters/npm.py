@@ -103,9 +103,10 @@ class NPMProxyHostSpec(ProviderModel):
         title="Hostnames",
         description="One per line.",
     )
-    forward_scheme: Literal["http", "https"] = Field(
-        title="Reach it over",
-        description="How the proxy connects to your service.",
+    forward_scheme: Annotated[Literal["http", "https"], Describe(api="How the proxy connects to your service.")] = (
+        Field(
+            title="Reach it over",
+        )
     )
     forward_host: RequiredText = Field(
         max_length=255,
@@ -115,10 +116,11 @@ class NPMProxyHostSpec(ProviderModel):
     forward_port: Annotated[int, Describe(api="The port the service listens on at that address.")] = Field(
         ge=1, le=65535, title="Port"
     )
-    certificate_resource: str = Field(
-        default="",
-        title="Certificate",
-        description="Secures these names. Required when Force HTTPS is on.",
+    certificate_resource: Annotated[str, Describe("Required when Force HTTPS is on.", api="Secures these names.")] = (
+        Field(
+            default="",
+            title="Certificate",
+        )
     )
     force_ssl: bool = Field(
         default=True,
