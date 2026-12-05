@@ -315,8 +315,10 @@
   padding: var(--section-inset, var(--section-start) var(--section-side) var(--section-end));
 }
 /* A heading inside a frame heads part of the section above it, so it reads
-   quieter than that section's, never as its sibling. */
-.section .section > .section-head :is(h3, h4, h5, h6) { color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+   quieter than that section's, never as its sibling: a subheading as tall as
+   its words, close over what it heads. */
+.section .section > .section-head { margin-block-end: var(--space-3); }
+.section .section > .section-head :is(h3, h4, h5, h6) { min-block-size: 0; color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
 .section-body > .section:not(:last-child) > .section-body { --section-end: 0; }
 /* Each part that reaches the sides. Its rows, where they draw no edge of
    their own at the frame's side, keep the frame's inset as their padding

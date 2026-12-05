@@ -51,7 +51,9 @@ def _section() -> Part:
         means, where the numbers come from), quieter than the body. The heading's line is one control
         tall, so a control beside it adds no height and heads in one row are one height. The aside is one
         box at the row's end, so its parts (a count, a dot, a link) wrap as one line of text, and it keeps
-        to one line while the row has room for it. The box draws that line in the count's quiet voice,
+        to one line while the row has room for it. A long heading shares its row with the aside while it
+        keeps 20rem there, its words wrapping beside it, so the aside takes a line of its own only when the
+        two cannot share one. The box draws that line in the count's quiet voice,
         a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
         with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
         table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
@@ -74,7 +76,8 @@ def _section() -> Part:
         chart, a calendar) whose title, line under it and legend are a section's head like any other. A
         section inside a section heads itself a level down inside the outer frame, and so does one inside
         any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
-        head draws no rule and its body adds no frame or inset of its own. A part that draws its own title
+        head draws no rule and its body adds no frame or inset of its own, and its heading is a quiet
+        subheading as tall as its words, close over what it heads. A part that draws its own title
         (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
         inside heads itself a level under that title. A dialog is the frame of everything its body
         holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap

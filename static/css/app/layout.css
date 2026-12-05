@@ -116,8 +116,11 @@
    same reason; the section's own foot stays the foot's distance. */
 .section-body > .form + :not(.section-foot) { margin-block-start: var(--stack-gap); }
 /* A heading takes the row's width its words need, before what sits beside
-   it does, and no more. */
-.section-head :is(h2, h3, h4, h5, h6) { margin: 0; flex: 0 1 auto; }
+   it does, and no more. A long one shares its row with what sits beside it
+   while it keeps 20rem there, its words wrapping in what is left, so the
+   aside takes a line of its own only when the two cannot share one. */
+.section-head :is(h2, h3, h4, h5, h6) { margin: 0; }
+.section-head > :is(h2, h3, h4, h5, h6) { flex: 999 1 20rem; max-inline-size: max-content; }
 /* A heading with a line under it holds what sits beside it to its first line. */
 .section-head:has(> hgroup) { align-items: flex-start; }
 /* The heading's words size its group; the line under it takes no room of
