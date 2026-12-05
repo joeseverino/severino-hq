@@ -11,12 +11,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
 from ..entity_links import entity_link

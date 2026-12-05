@@ -9,11 +9,11 @@ head commit a person approved (controller/providers/github_merge.go).
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal, get_args
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 from pydantic import Field
 
 from hq.platform.application.describe import Describe
-from hq.platform.application.labels import short_commit
+from hq.platform.application.labels import capfirst, short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 

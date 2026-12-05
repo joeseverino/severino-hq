@@ -9,9 +9,9 @@ the readings observing it say, and whether a DNS record names it.
 from dataclasses import dataclass
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import capfirst, dotted
 
 from .freshness import OUT_OF_DATE
 from .projection import read_once

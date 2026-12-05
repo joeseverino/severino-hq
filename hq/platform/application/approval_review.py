@@ -9,8 +9,6 @@ from dataclasses import dataclass, replace
 from difflib import unified_diff
 from typing import Any, NamedTuple
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS
@@ -30,7 +28,7 @@ lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
 lazy from .history import asked_by, asking, who_did_each
 lazy from .integration_specs import TARGET, capability_fields
-lazy from .labels import lower_first
+lazy from .labels import capfirst, lower_first
 lazy from .pages import PageAction
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY

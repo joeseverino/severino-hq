@@ -9,7 +9,6 @@ from django.conf import settings
 from django.contrib.auth.views import LoginView
 from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import redirect, render
-from django.utils.text import capfirst
 from django.views.generic import TemplateView, View
 
 from hq.domains.contacts import inbox
@@ -32,6 +31,7 @@ from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.demo import DEMO_SESSION_KEY, SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.labels import capfirst
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
 from hq.platform.application.own_devices import SET_OWN_DEVICE, devices_of

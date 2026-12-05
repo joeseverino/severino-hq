@@ -11,8 +11,6 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.platform.application.routes import reverse
@@ -34,7 +32,7 @@ from ..findings.model import (
 from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
-from ..labels import short_commit
+from ..labels import capfirst, short_commit
 from ..projection import read_once
 from ..references import Kind
 from ..standards import Check

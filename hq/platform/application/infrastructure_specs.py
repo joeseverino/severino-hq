@@ -3,7 +3,7 @@
 from functools import cache, partial
 from typing import Any, override
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -27,7 +27,7 @@ from .command_fields import named_records
 from .contracts import Effect
 from .entity_links import page_url, record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
-from .labels import adding, lower_first, one
+from .labels import adding, capfirst, lower_first, one
 from .policy_fixes import allow_reach, remove_empty_groups, remove_loopback_ports
 from .records.commands import EDIT
 from .references import Reference

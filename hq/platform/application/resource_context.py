@@ -31,6 +31,7 @@ from .infrastructure import (
     resource_health,
     serialize_resource,
 )
+from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .resource_capabilities import ResourceCapabilities, kind_converges, resource_capabilities
 from .resource_operations import resource_history
@@ -172,10 +173,11 @@ def _fault_status(resource, health: dict[str, str]) -> RecordStatus | None:
             read_at,
         )
     if state in (ResourceState.UNDER_WAY, ResourceState.DEGRADED):
+        # What its reader reported, in its own words.
         return RecordStatus(
             RecordState(state),
             health["label"],
-            health["message"],
+            Quoted(health["message"]),
             held_since(resource.conditions, DEGRADED),
             read_at,
         )

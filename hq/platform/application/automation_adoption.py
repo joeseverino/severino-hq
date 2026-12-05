@@ -20,7 +20,6 @@ from typing import Annotated, Any, Final, Literal, TypedDict
 from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.utils import timezone
-from django.utils.text import capfirst
 from pydantic import (
     Field,
     Strict,
@@ -60,7 +59,7 @@ lazy from .automation_runs import (
 )
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
-lazy from .labels import dotted, lower_first, short_commit
+lazy from .labels import capfirst, dotted, lower_first, short_commit
 lazy from .payload_words import field_words
 lazy from .playbook_reach import reachable
 lazy from .run_evidence import wording

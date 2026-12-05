@@ -14,10 +14,10 @@ from typing import Any, Final
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from django.utils.text import capfirst
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.contrib.auth.models import AnonymousUser
 
+from hq.platform.application.labels import capfirst
 from hq.platform.application.moments import Span
 from hq.platform.application.projection import iso
 from hq.platform.application.record_errors import RecordConflict

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -21,7 +21,7 @@ from .expiry import days_until
 from .facts import Joined, inventory_records
 from .findings.model import Finding, FindingEstate, FindingRule
 from .findings.steps import Do, Does, Yours
-from .labels import lower_first
+from .labels import capfirst, lower_first
 from .moments import expiry_words, moment
 from .thresholds import Threshold
 from .tone import Tone

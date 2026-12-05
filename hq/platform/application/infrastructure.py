@@ -8,7 +8,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
-lazy from django.utils.text import capfirst, slugify
+lazy from django.utils.text import slugify
 
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
@@ -35,6 +35,7 @@ from .adoption import Live, live_read, require_writable
 from .command_fields import Checked, Choices, Describe, stored_in
 from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import Kept, command_adapter, keeps
+from .labels import capfirst
 from .projection import read_once
 from .record_errors import PolicyError
 from .records.saves import Held, as_sent, found, held, row, written

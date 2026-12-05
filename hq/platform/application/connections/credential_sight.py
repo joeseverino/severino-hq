@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -22,7 +22,7 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
-from ..labels import lower_first
+from ..labels import capfirst, lower_first
 from ..moments import since_when
 from ..projection import projection_scope, read_once
 from ..tone import Tally, Tone, TonedChoices

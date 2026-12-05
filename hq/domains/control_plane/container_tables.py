@@ -6,13 +6,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list, slugify
+from django.utils.text import get_text_list, slugify
 
 from hq.platform.application.app_updates import update_said
 from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
 from hq.platform.application.figured import Figure
+from hq.platform.application.labels import capfirst
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
 from hq.platform.application.tone import Severity, Tone

@@ -22,7 +22,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.db.models.signals import post_delete, post_init, post_save
 from django.dispatch import receiver
-from django.utils.text import Truncator, capfirst
+from django.utils.text import Truncator
 lazy from django.apps import apps
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.db.models import Max, Model, Q, QuerySet
@@ -31,7 +31,7 @@ lazy from django.utils import timezone
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.doors import Attribution
-lazy from hq.platform.application.labels import plural
+lazy from hq.platform.application.labels import capfirst, plural
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.request.identity import signed_in
 

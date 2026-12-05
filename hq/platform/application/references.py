@@ -21,7 +21,6 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Value
 from django.db.models.functions import Cast
-from django.utils.text import capfirst
 
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
@@ -32,7 +31,7 @@ lazy from .card_items import ListRow
 lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
 lazy from .findings.model import Finding, opens
-lazy from .labels import plural
+lazy from .labels import capfirst, plural
 lazy from .projection import read_once
 lazy from .security import Principal, cli_principal
 lazy from .topology import derive_topology

@@ -11,7 +11,7 @@ from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.core.held_values import format_html
 
-from .labels import sentence
+from .labels import capfirst
 from .line_breaks import breakable, led
 from .page_parts import html_attributes
 from .tone import Phrase, Tone, Toned, tone_of
@@ -110,14 +110,14 @@ def status_pill(
         raise TypeError(f"status_pill() takes no {stray}=: its tone is its words', a Phrase or a Toned member")
     lead = "" if chip or not parts else parts[0]
     tone: str | Toned = lead if isinstance(lead, Toned) else lead.tone if isinstance(lead, Phrase) else ""
+    words = [part.label if isinstance(part, Toned) else part for part in parts if part not in (None, "")]
+    if words and not chip:
+        words[0] = capfirst(words[0])
     if isinstance(lead, Phrase) and not tone and not (href or dot or icon or tip or title or css or data):
         # Words that carry no tone are words.
-        return breakable(sentence(" ".join(str(part) for part in parts if part not in (None, ""))))
+        return breakable(" ".join(map(str, words)))
     refuse_mixed(tone=tone, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
     pill = pilled(parts, pill=pill, chip=chip, dot=dot, icon=icon)
-    words = [str(part.label if isinstance(part, Toned) else part) for part in parts if part not in (None, "")]
-    if words and not chip:
-        words[0] = sentence(words[0])
     label = mark_safe(" ".join(str(breakable(word)) for word in words))  # noqa: S308 - each word is escaped by breakable
     if not shown:
         label = format_html('<span class="visually-hidden">{}</span>', label)

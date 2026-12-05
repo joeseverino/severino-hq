@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar
 
-from .labels import dotted, sentence
+from .labels import capfirst, dotted
 from .tone import Tone
 lazy from .ui import counted
 
@@ -102,7 +102,7 @@ class Unreadable(Absent):
 
     @property
     def head(self) -> str:
-        return sentence(self.why)
+        return capfirst(self.why)
 
 
 @dataclass(frozen=True, slots=True)

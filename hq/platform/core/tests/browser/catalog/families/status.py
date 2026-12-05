@@ -1,5 +1,7 @@
 """The catalog's statuses: a status in each form it takes."""
 
+from hq.platform.application.display_words import Code
+from hq.platform.application.tone import Phrase
 from hq.platform.core.template_parts import Example
 
 ENTRIES = {
@@ -24,9 +26,10 @@ ENTRIES = {
     "status/icon": Example(
         '{% section "Example standings" %}'
         '<p>{% status "1 serious" tone="serious" icon="shield" tip="An example advisory" %}</p>'
-        '<p>{% status "v2.10.0-example-build-with-a-long-name" tone="attention" icon="deploy" %}</p>'
+        '<p>{% status version icon="deploy" %}</p>'
         '<p>{% status "Up to date" tone="good" icon="check-circle" ink="context" %}</p>'
-        "{% endsection %}"
+        "{% endsection %}",
+        context=lambda: {"version": Phrase(Code("v2.10.0-example-build-with-a-long-name"), "attention")},
     ),
     # A mark alone after the name it stands for, its words said aloud, as a
     # hop's certificate is: confirmed, then only declared.

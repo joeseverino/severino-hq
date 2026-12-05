@@ -11,7 +11,6 @@ from datetime import datetime
 from functools import cached_property
 
 from django.db.models import OuterRef, Subquery
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
@@ -22,7 +21,7 @@ from .derivations import as_of, reached
 from .entity_links import record_name
 from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
 from .findings.steps import Do, Yours
-from .labels import dotted, lower_first
+from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .projection import read_once
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec

@@ -12,7 +12,6 @@ from datetime import timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
@@ -24,7 +23,7 @@ from .findings.derived import estate_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
-from .labels import dotted, lower_first
+from .labels import capfirst, dotted, lower_first
 from .projection import read_once
 from .references import Kind
 from .security import cli_principal, internal_principal

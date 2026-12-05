@@ -13,7 +13,6 @@ from functools import partial
 from typing import Any, Final
 
 from django.conf import settings
-from django.utils.text import capfirst
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
@@ -27,6 +26,7 @@ from hq.domains.control_plane.provider_adapters.github import (
 lazy from hq.platform.core.audit import made_under
 
 from .asks import DONE, FAILED, RUNNING, Standing
+from .labels import capfirst
 from .record_errors import PolicyError
 from .sequences import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION

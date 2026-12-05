@@ -12,12 +12,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
 from ..action_links import ActionLink
 from ..freshness import behind
+from ..labels import capfirst
 from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged

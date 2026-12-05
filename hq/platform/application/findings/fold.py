@@ -12,9 +12,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
 
-from django.utils.text import capfirst
-
 from ..entity_links import NODE_KINDS, EntityLink
+from ..labels import capfirst
 from ..references import Reference
 from ..topology_model import TopologyNode
 from ..ui import counted, ended

@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from .card_items import Answer
 from .containers.image_findings import SERIOUS, ranked
@@ -19,6 +19,7 @@ from .containers.words import named
 from .describe import Describe
 from .display_words import Code
 from .images import affected, version
+from .labels import capfirst
 from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from . import exposure

@@ -4,12 +4,12 @@ import json
 from collections.abc import Mapping
 from typing import Annotated, Any
 
-from django.utils.text import capfirst
 from pydantic import Field
 
 from hq.config.networks import TAILNET_RANGES
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
+from hq.platform.application.labels import capfirst
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import ended
 

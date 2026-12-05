@@ -8,11 +8,10 @@ from typing import NamedTuple
 from django import template
 from django.template.base import token_kwargs
 from django.utils.safestring import mark_safe
-from django.utils.text import capfirst
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.labels import DOT
+from hq.platform.application.labels import DOT, capfirst
 from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone

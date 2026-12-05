@@ -17,6 +17,8 @@ from django.utils.text import get_text_list
 from pydantic import Field, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
+from hq.platform.application.display_words import Code
+from hq.platform.application.reasons import Checked
 lazy from hq.platform.application import dependency_updates
 lazy from hq.platform.application.moments import moment, since_when, when
 lazy from hq.platform.application.ui import counted
@@ -114,7 +116,8 @@ class Collaborator(ObservationRecord):
 
 
 class DeployKey(ObservationRecord):
-    title: str = ""
+    # Its owner's name for it ("example-pull on example-host"), said as written.
+    title: Annotated[str, Checked(Code)] = ""
     read_only: bool = False
     last_used: Stamp = None
     created_at: Stamp = None

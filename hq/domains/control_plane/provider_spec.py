@@ -12,7 +12,6 @@ from functools import cache
 from typing import Annotated, Any, Literal, get_args
 
 from django.urls import NoReverseMatch
-from django.utils.text import capfirst
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -25,7 +24,7 @@ from pydantic import (
 from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.labels import dotted, field_label, plural
+from hq.platform.application.labels import capfirst, dotted, field_label, plural
 from hq.platform.application.moments import expiry_words, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse

@@ -13,11 +13,10 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from django.utils.text import capfirst
 lazy from django import urls
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import capfirst, dotted
 from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.network import split_host_port

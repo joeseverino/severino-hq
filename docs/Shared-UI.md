@@ -1836,7 +1836,7 @@ only from `every=`.
 ### status
 
 **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
-from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
+from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
 Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
 `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
 `TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
@@ -1857,7 +1857,7 @@ wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
 leads those words in their tone. So a table cell says its state by its mark as well as its
 color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
 mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
-to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
+to a screen reader, as a certificate's check after the name it serves is. A first part that is `Code` (a key, a hostname, a version) or `Quoted` is said as written. A cell
 that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
 wraps between its words and never inside one. *Catalog:*
 `status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and

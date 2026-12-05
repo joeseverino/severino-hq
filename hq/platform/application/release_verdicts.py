@@ -6,10 +6,10 @@ and whether anything is worse: the one verdict the releases' pages, the
 from dataclasses import dataclass
 from typing import Annotated, Any, TypedDict
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from .describe import Describe
-from .labels import short_commit
+from .labels import capfirst, short_commit
 from .release_measures import Testbed
 from .release_pages import Moved, page_moves
 from .release_snapshots import KeptRelease

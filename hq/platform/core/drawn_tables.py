@@ -403,7 +403,10 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         names=int(cell.name),
         record=cell.name and bool(cell.url or cell.link),
         chip=any(
-            part.readout and not part.link and len(str(part.text)) > SHORT and reads_as_code(str(part.text))
+            part.readout
+            and not part.link
+            and len(str(part.text)) > SHORT
+            and reads_as_code(part.text if isinstance(part.text, str) else str(part.text))
             for part in (cell, *cell.parts, *cell.lines)
         ),
         row_header=cell.header,

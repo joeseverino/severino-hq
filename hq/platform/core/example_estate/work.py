@@ -231,7 +231,8 @@ def repositories():
                 **access,
                 "deploy_keys": [
                     {
-                        "title": "deploy",
+                        # Named by its owner as a key often is, after what it pulls and where.
+                        "title": f"{name}-pull on {MACHINE}",
                         "read_only": True,
                         "last_used": back(share(timedelta(days=6), name), name).isoformat(),
                     }

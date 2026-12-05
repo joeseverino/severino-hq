@@ -15,8 +15,6 @@ from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
 
 from .card_items import Answer
@@ -39,7 +37,7 @@ lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
 lazy from .findings.model import Fact, opens
 lazy from .findings.steps import Does
-lazy from .labels import dotted, lower_first, short_commit
+lazy from .labels import capfirst, dotted, lower_first, short_commit
 lazy from .pages import PageAction, command_reach
 lazy from .sequences import Lines, Sequence
 

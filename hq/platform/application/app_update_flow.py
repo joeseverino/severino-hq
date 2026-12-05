@@ -11,8 +11,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
@@ -24,7 +22,7 @@ from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers.running import Container, containers
 from .github_estate import check_state, check_step
-from .labels import dotted, lower_first
+from .labels import capfirst, dotted, lower_first
 from .moments import when
 from .projection import read_once
 from .quoted import Quoted

@@ -9,12 +9,13 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from ..absence import NotRead
 from ..card_items import Answer
 from ..entity_links import EntityLink, declared_link
 from ..images import version
+from ..labels import capfirst
 from ..tone import Phrase
 from ..ui import agreed, counted, ended
 lazy from ..upgrades import weigh

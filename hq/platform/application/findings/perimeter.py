@@ -1,7 +1,6 @@
 """Findings about a machine's edge: ports open to the internet, a perimeter nobody checked, a firewall that is not running, and reach nobody measured."""
 
-from django.utils.text import capfirst
-
+from ..labels import capfirst
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import ended

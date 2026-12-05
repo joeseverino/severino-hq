@@ -8,7 +8,6 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Annotated
 
-from django.utils.text import capfirst
 from pydantic import Field, computed_field
 
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -19,7 +18,7 @@ from .describe import Describe
 from .entity_links import EntityLink, entity_link, kind_label
 from .findings.steps import Do
 from .json_schemas import ObservedMoment
-from .labels import dotted, lower_first
+from .labels import capfirst, dotted, lower_first
 from .standards import Standing
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness

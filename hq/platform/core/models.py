@@ -13,11 +13,11 @@ from django.db.models.functions import Coalesce, Length
 from django.db.models.lookups import Exact
 from django.utils import timezone
 lazy from django.apps import apps
-lazy from django.utils.text import Truncator, capfirst, slugify
+lazy from django.utils.text import Truncator, slugify
 
 from hq.platform.application.role_choices import Role
 from hq.platform.application.tone import Tone, TonedChoices
-lazy from hq.platform.application.labels import dotted, short_commit
+lazy from hq.platform.application.labels import capfirst, dotted, short_commit
 lazy from hq.platform.application.routes import reverse
 
 from .rules import Rule, one_of, singleton

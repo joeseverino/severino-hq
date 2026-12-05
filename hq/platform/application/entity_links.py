@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
-lazy from django.utils.text import capfirst, slugify
+lazy from django.utils.text import slugify
 
 from hq.domains.control_plane.names import LEADS_TO, names_a_host, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -21,7 +21,7 @@ lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.platform.core.models import AgentDevice
 
 from .command_fields import Describe
-from .labels import human_label
+from .labels import capfirst, human_label
 from .references import Kind
 lazy from .action_links import command_url
 lazy from .agent_devices import device_anchor

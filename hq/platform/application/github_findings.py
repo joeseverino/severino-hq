@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.contract import stored_record
@@ -36,7 +36,7 @@ from .facts import records_for_connection
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
-from .labels import lower_first
+from .labels import capfirst, lower_first
 from .moments import moment, when, when_at
 from .plugins import installed_plugins
 from .tone import Tone

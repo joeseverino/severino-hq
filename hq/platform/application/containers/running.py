@@ -29,7 +29,7 @@ from hq.domains.control_plane.observations.public_registry import (
     VULNERABILITY_KIND,
 )
 
-from ..display_words import as_members
+from ..display_words import Code, as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
 from ..moments import Age, moment, when
@@ -431,7 +431,7 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
     @property
     def latest(self) -> str:
-        return self.newer[0] if self.newer else ""
+        return Code(self.newer[0]) if self.newer else ""
 
     @property
     def label(self) -> str:

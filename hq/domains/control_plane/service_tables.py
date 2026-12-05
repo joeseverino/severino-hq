@@ -5,11 +5,10 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
 from hq.platform.application.freshness import never_read, reading_age
+from hq.platform.application.labels import capfirst
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn

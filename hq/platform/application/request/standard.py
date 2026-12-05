@@ -14,10 +14,9 @@ from typing import Any
 from django.conf import settings
 from django.utils import timezone
 from django.utils.csp import CSP
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.names import is_hostname
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, trusted_as_proxy_by
 lazy from hq.domains.control_plane.providers import PROVIDERS, operator_label
 

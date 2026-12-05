@@ -15,7 +15,7 @@ from hq.platform.application.exposure import OPEN
 from hq.platform.application.exposure_fixes import gate_links
 from hq.platform.application.hq_self import LABEL as HQ_LABEL, hq_service
 from hq.platform.application.inventory import inventory_state
-from hq.platform.application.labels import sentence
+from hq.platform.application.labels import capfirst
 from hq.platform.application.machines import machines_once
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, RowMark, RowOrder, page_context
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
@@ -98,7 +98,7 @@ class ServiceListView(PageMixin, TemplateView):
         rest = [item for item in found if not item.pinned]
         groups = tuple(
             (label, _arranged(items, reorderable))
-            for label, items, reorderable in ((sentence(FAVORITES), pinned, True), ("Other services", rest, False))
+            for label, items, reorderable in ((capfirst(FAVORITES), pinned, True), ("Other services", rest, False))
             if items
         )
         # Where a service runs is one column, not two. The runtime facet named

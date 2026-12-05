@@ -159,7 +159,7 @@ def pages(**frame: object) -> dict[str, str]:
     test also carries (the gate's nonce), which the Worker's own have none of."""
 
     site = settings.SEVERINO_SITE_NAME
-    lede = f"The Cloudflare Worker that receives {site}'s webhooks, so {site} itself is never exposed to the internet"
+    lede = f"The Cloudflare Worker that receives {site}'s webhooks, so {site} itself is never exposed to the internet."
     head = Page(title="Inbound events", lede=lede)
     links = (("Demo", source.DEMO), ("Repository", source.REPOSITORY))
     root = {"page": head, "links": links}

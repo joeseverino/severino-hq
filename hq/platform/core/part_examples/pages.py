@@ -535,7 +535,7 @@ READING_AGE_STATES = {
         '{% fact "Example unread" %}{% include "partials/_reading_age.html" with unread=unread only %}{% endfact %}'
         "{% endfacts %}{% endsection %}",
         lambda: {
-            "unread": Unreadable("ghcr.io/example/app is private"),
+            "unread": Unreadable("The registry keeps ghcr.io/example/app private"),
             "never": Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"),
             "heartbeat": Freshness(
                 CURRENT,

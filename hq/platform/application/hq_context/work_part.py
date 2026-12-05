@@ -6,7 +6,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils import timezone
-from django.utils.text import capfirst
 lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND, SystemdName
@@ -15,6 +14,7 @@ lazy from hq.domains.jobs.models import Job as JobRow
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
 from ..drawings import Dot, Dots
 from ..findings.backup import OffSiteCopy, off_site_copies
+from ..labels import capfirst
 from ..moments import Span, moment, when_at
 from ..pieces import Partial
 from ..projection import iso, read_once

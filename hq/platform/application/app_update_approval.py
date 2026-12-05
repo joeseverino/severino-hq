@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
 from django.db import transaction
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -62,7 +62,7 @@ lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
-lazy from .labels import dotted, short_commit
+lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
 lazy from .playbook_reach import logins_refused, reached

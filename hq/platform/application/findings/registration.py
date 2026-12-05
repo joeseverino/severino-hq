@@ -2,10 +2,9 @@
 
 from datetime import UTC
 
-from django.utils.text import capfirst
-
 from ..absence import UNREPORTED
 from ..expiry import days_until
+from ..labels import capfirst
 from ..moments import expiry_words, when_day
 from ..references import Kind
 from ..thresholds import Threshold

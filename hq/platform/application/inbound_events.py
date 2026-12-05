@@ -13,7 +13,6 @@ from functools import reduce
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from django.db.models import Q
-from django.utils.text import capfirst
 from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
@@ -27,6 +26,7 @@ lazy from hq.domains.control_plane.provider_spec import InboundSpec
 from . import readings, workers
 from .card_items import Answer, Kpi
 from .entity_links import provider_label
+from .labels import capfirst
 from .projection import read_once
 from .record_errors import worded
 from .tone import Phrase, Tone

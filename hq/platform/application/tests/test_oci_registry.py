@@ -102,7 +102,7 @@ class RegistryTests(SimpleTestCase):
     def test_a_private_image_says_so(self):
         with (
             reads(FakeRegistry(refuse_token=True)),
-            self.assertRaisesMessage(RegistryReadError, "is private"),
+            self.assertRaisesMessage(RegistryReadError, "private"),
         ):
             tags(self.image)
 
@@ -126,7 +126,7 @@ class BoundaryTests(SimpleTestCase):
         with (
             resolving({"registry.example": PUBLIC, "internal.example": "10.0.0.7"}),
             answering(challenge_to_internal),
-            self.assertRaisesMessage(RegistryReadError, "internal.example is not a public address"),
+            self.assertRaisesMessage(RegistryReadError, "internal.example, which is not a public address"),
         ):
             tags(ImageRef.parse("registry.example/team/app:1"))
 

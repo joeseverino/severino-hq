@@ -16,7 +16,6 @@ from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 from django.utils import timezone
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import (
@@ -35,7 +34,7 @@ from hq.domains.control_plane.observations.github import (
     RepositoryRecord,
     WorkflowRunRecord,
 )
-from hq.platform.application.labels import dotted, short_commit
+from hq.platform.application.labels import capfirst, dotted, short_commit
 
 from . import asks, deploy_outcomes
 from .action_links import read_link

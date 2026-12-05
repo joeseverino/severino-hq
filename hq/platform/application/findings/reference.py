@@ -10,13 +10,12 @@ controller reports its connections, or a reachable read listed the domains.
 from collections.abc import Iterable
 from typing import Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.models import REFERENCE_COLUMNS
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, read_record
 
 from ..entity_links import entity_link
+from ..labels import capfirst
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted, ended

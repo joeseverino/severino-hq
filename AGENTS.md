@@ -221,8 +221,11 @@ than styling a page.
   whole (`from . import idempotency`), so it re-exports none of its names.
 - Python says a thing the one way HQ already has for it, never by hand:
   - a text cut to a length with an ellipsis is `Truncator(text).chars(n)`;
-  - a raised first letter is `capfirst(text)`, a lowered one
-    `labels.lower_first(text)`, which leaves an acronym whole;
+  - a raised first letter is `labels.capfirst(text)` (`|capfirst` in a
+    template), a lowered one `labels.lower_first(text)`; both leave a
+    `Code` or `Quoted` value and an acronym as written, so a value that
+    may open a sentence (a key, a hostname, someone's words) is handed
+    typed;
   - a list in words is `get_text_list(items, "and")`;
   - a count's words are `ui.counted(n, one, many)` or `ui.agreed`, which
     agree the verb too, never a plural chosen by `n != 1`;

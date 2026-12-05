@@ -6,8 +6,7 @@ alike (``release_measures``)."""
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from django.utils.text import capfirst
-
+from .labels import capfirst
 from .moments import moment
 from .release_measures import MEASURES, PAGES, Measure, Testbed
 from .release_snapshots import TIMED

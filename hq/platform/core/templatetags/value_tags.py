@@ -16,6 +16,7 @@ lazy from django.conf import settings
 
 from hq.platform.application.absence import Absent, DoesNotApply
 from hq.platform.application.describe import Describe
+from hq.platform.application.display_words import Code
 from hq.platform.application.doors import interface_label as _interface_label
 from hq.platform.application.entity_links import (
     EntityLink,
@@ -26,7 +27,13 @@ from hq.platform.application.entity_links import (
     record_link,
     web_url as _web_url,
 )
-from hq.platform.application.labels import DOT_MARKUP, dotted_html, human_bytes, short_commit as _short_commit
+from hq.platform.application.labels import (
+    DOT_MARKUP,
+    capfirst as _capfirst,
+    dotted_html,
+    human_bytes,
+    short_commit as _short_commit,
+)
 from hq.platform.application.line_breaks import breakable, button_words, code_spans, held
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
@@ -38,6 +45,7 @@ from hq.platform.application.moments import (
 )
 from hq.platform.application.money import money as _money
 from hq.platform.application.printable import admitted
+from hq.platform.application.quoted import Quoted
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import (
     agreed as _agreed,
@@ -176,6 +184,15 @@ def bytes_(value):
     same count differently."""
 
     return held(human_bytes(value))
+
+
+@register.filter(is_safe=True)
+def capfirst(value):
+    """``{{ line|capfirst }}``: ``labels.capfirst`` in place of Django's filter
+    of the name, so a template raises a first letter the one way, leaving a
+    ``Code`` or ``Quoted`` value and an acronym as written."""
+
+    return _capfirst(value)
 
 
 @register.filter
@@ -683,8 +700,11 @@ _IDENTIFIER = re.compile(r"[-_./:@=#]")
 
 
 def reads_as_code(text: str) -> bool:
-    """Whether a readout shows ``text`` as an identifier in code."""
+    """Whether a readout shows ``text`` as an identifier in code: a ``Code``
+    value always, a ``Quoted`` one never, by its kind."""
 
+    if isinstance(text, Code | Quoted):
+        return isinstance(text, Code)
     return " " not in text.strip() and bool(_IDENTIFIER.search(text))
 
 
@@ -697,7 +717,8 @@ def readout(value):
     copy, and put a gray chip around each number in a list of three numbers.
     """
 
-    text = str(admitted(value))
+    shown = admitted(value)
+    text = shown if isinstance(shown, str) else str(shown)
     if reads_as_code(text):
         return format_html("<code>{}</code>", breakable(text))
     # A phrase can still name something ("restart example-web"): its names
