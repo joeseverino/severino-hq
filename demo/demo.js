@@ -95,6 +95,7 @@
     });
     return new Response(page, { headers: { "Content-Type": "text/html" } });
   };
+  const regionPosts = (url) => [...document.querySelectorAll("form[data-fragment-target]")].some((form) => form.action === url.href);
   window.fetch = async (input, init = {}) => {
     // A request is asked by a string, a URL (the command center's) or a Request.
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
@@ -124,7 +125,9 @@
       if (word) unsearched = demo.nearest(asked, found) === found.nothing ? { asked, nothing: found.nothing } : null;
       if (near) return plainFetch(near);
       // The page itself: the file it was served from, with the headers HQ sent.
-      if (demo.key(url, found) === demo.key(shownAt, found)) {
+      // A region's own post (the dashboard asking for its due readings) is
+      // answered with it too, its regions drawn as they stand.
+      if (demo.key(url, found) === demo.key(shownAt, found) || (method !== "GET" && regionPosts(url))) {
         return new Response(await (await plainFetch(demo.served)).text(), { headers: await sent() });
       }
       // Another address with a query: its saved copy, a whole page the
