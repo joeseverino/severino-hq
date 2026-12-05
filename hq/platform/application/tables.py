@@ -346,7 +346,7 @@ class Cell:
         """A segment for each of ``marks`` in its tone, named and tipped by
         ``label``, as every meter draws them (``partials/_meter.html``)."""
 
-        return cls(piece=Piece(Partial.METER, {"marks": tuple(marks), "label": label}, words=""))
+        return cls(piece=Piece(Partial.METER, {"marks": tuple(marks), "label": label}, words=label))
 
     @property
     def says_nothing(self) -> bool:

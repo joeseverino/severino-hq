@@ -839,6 +839,29 @@ def _hosts(note: str = "", *, away: str = "example-host-two", packed: bool = Fal
 DATA_TABLE = Example("{% data_table table %}", context=lambda: {"table": _hosts()})
 
 
+def _requirements() -> DataTable:
+    """Requirements each filled by courses, drawn as a meter a segment each in
+    its state's tone, its words its label."""
+
+    def meter(*tones: Tone) -> Cell:
+        done = sum(tone is Tone.GOOD for tone in tones)
+        marks = tuple({"tone": tone, "group": tone} for tone in tones)
+        return Cell.meter(marks, f"{done} of {len(tones)} example courses completed")
+
+    return DataTable.of(
+        "Example requirements",
+        (
+            TableColumn("Requirement", cell=lambda row: Cell(row[0], name=True)),
+            TableColumn("Courses", kind="status", cell=lambda row: meter(*row[1])),
+        ),
+        (
+            ("Example core", (Tone.GOOD, Tone.GOOD, Tone.ATTENTION)),
+            ("Example electives", (Tone.GOOD, Tone.NEUTRAL, Tone.NEUTRAL, Tone.NEUTRAL)),
+        ),
+        keeps_order=True,
+    )
+
+
 TABLE_HEADING = Example(
     "{% data_table table %}",
     context=lambda: {
@@ -1068,6 +1091,8 @@ DATA_TABLE_STATES = {
     "shared": Example("{% data_table table %}", context=lambda: {"table": _hosts(away="")}),
     # Each column as wide as its values, the room past them at the row's end.
     "packed": Example("{% data_table table %}", context=lambda: {"table": _hosts(packed=True)}),
+    # A column of meters, each saying its label, so the column stands.
+    "meter": Example("{% data_table table %}", context=lambda: {"table": _requirements()}),
 }
 
 
