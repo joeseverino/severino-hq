@@ -369,12 +369,12 @@ def _certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple
     # card beside it as tall as that list.
     return (
         ("Issuer", "", status.get("issuer", "")),
-        ("Expires", "", expiry_phrase(status.get("not_after", ""))),
+        ("Expiry", "", expiry_phrase(status.get("not_after", ""))),
     )
 
 
 def _uploaded_certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    return (("Expires", "", expiry_phrase(status.get("not_after", ""))),)
+    return (("Expiry", "", expiry_phrase(status.get("not_after", ""))),)
 
 
 def _certificate_seed(context: NameContext) -> dict[str, Any]:

@@ -343,7 +343,7 @@ def _authority_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tu
     expires = str(spec.get("expires_on", ""))
     return (
         ("Issues", "", str(spec.get("covers", ""))),
-        ("Expires", "", expiry_phrase(expires) if expires else "does not expire"),
+        ("Expiry", "", expiry_phrase(expires) if expires else "Does not expire"),
         ("Key location", "", str(spec.get("key_location", ""))),
         ("Issued with", "", str(spec.get("issued_with", ""))),
     )

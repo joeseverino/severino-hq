@@ -58,7 +58,7 @@ template learning anything about it. Each branch is one fact; the lines its
 readings add (one per reading kind, named unless the headline already is it)
 close every one.
 {% endcomment %}
-{% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.present or facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}expires {{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" %}{% endif %}</small>{% endfor %}{% endpartialdef %}
+{% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.present or facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}{{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" %}{% endif %}</small>{% endfor %}{% endpartialdef %}
 {% if missing_facets %}{% card element="div" %}{% facts layout="band" label="Missing parts" %}
   {% for facet in missing_facets %}
     {% comment %}

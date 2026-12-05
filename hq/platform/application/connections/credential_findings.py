@@ -194,7 +194,7 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=f"Its token {expiry_words(when)}",
                 severity=Tone.SERIOUS if expired else Tone.ATTENTION,
                 gist=ended(f"{'Expired' if expired else 'Expires'} {when_day(when)}"),
-                evidence=(("Expires", expiry_phrase(stamp)),),
+                evidence=(("Expiry", expiry_phrase(stamp)),),
                 fixes=mint_steps(node),
             )
         )

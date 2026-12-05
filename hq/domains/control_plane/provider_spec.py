@@ -12,6 +12,7 @@ from functools import cache
 from typing import Annotated, Any, Literal, get_args
 
 from django.urls import NoReverseMatch
+from django.utils.text import capfirst
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -25,12 +26,11 @@ from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import dotted, field_label, plural
-from hq.platform.application.moments import expiry_words, span, when_day
+from hq.platform.application.moments import expiry_words, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Phrase, words_and_tone
 lazy from hq.platform.application.entity_links import page_url
-lazy from hq.platform.application.expiry import days_until
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.references import Kind
 
@@ -983,16 +983,15 @@ class ProviderResolutionContext:
 
 
 def expiry_phrase(stamp: str | datetime) -> str:
-    """An expiry a person can act on: the date, and the days it leaves."""
+    """An expiry a person can act on, whole with its verb and tense, then its
+    date: "Expires in 46 days · Sep 28", "Expired 4 days ago · Sep 28". A
+    label beside it names the field ("Expiry"), never the verb again, and a
+    sentence that goes on from it lowers its first letter (``lower_first``)."""
 
     expires = stamp if isinstance(stamp, datetime) else moment(stamp)
     if expires is None:
         return str(stamp or "")
-
-    days = days_until(expires)
-    if days < 0:
-        return dotted(when_day(expires), expiry_words(expires))
-    return dotted(when_day(expires), span(days))
+    return capfirst(dotted(expiry_words(expires), when_day(expires)))
 
 
 def named_page(route: str, resource: Any, field: str) -> str:

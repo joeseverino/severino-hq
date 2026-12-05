@@ -160,7 +160,7 @@ class Joined:
 
     @property
     def expiry(self) -> str:
-        """The expiry as a person reads it: the date and the days left."""
+        """The expiry as a person reads it (``expiry_phrase``)."""
 
         return expiry_phrase(self.expires) if self.expires else ""
 

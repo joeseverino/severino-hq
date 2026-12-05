@@ -371,7 +371,7 @@ def span(count, unit: Literal["seconds", "minutes", "hours", "days", "weeks"] = 
 
 @register.filter
 def expiry(value):
-    """``{{ not_after|expiry }}``: "22 Dec 2026 · 87 days", the one phrasing HQ uses for an end date."""
+    """``{{ not_after|expiry }}``: "Expires in 87 days · Dec 22", the one phrasing HQ uses for an end date."""
 
     return held(expiry_phrase(str(value or "")))
 

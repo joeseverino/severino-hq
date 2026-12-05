@@ -180,7 +180,7 @@ class Certificate:
             return capfirst(self.unread)
         detail = dotted(self.name, self.issuer)
         text = f"{self.role} certificate {detail}".strip()
-        return f"{text}, expires {self.expiry}" if self.expiry else text
+        return f"{text}, {lower_first(self.expiry)}" if self.expiry else text
 
 
 # What each kind of hop looks like: a symbol of static/img/icons.svg.

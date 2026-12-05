@@ -250,7 +250,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
         evidence=(
             ("Certificate", title),
             ("Held in", node_link(node)),
-            ("Expires", expiry_phrase(stamp)),
+            ("Expiry", expiry_phrase(stamp)),
             *((("Issued by", issuer),) if issuer else ()),
             *((("Serves", ", ".join(certificate.names)),) if names else ()),
         ),

@@ -157,7 +157,7 @@ def certificates(zone) -> ZoneInsight | None:
     return ZoneInsight(
         label="Certificates",
         value=f"{link.label}{extra}",
-        detail=ended(f"Expires {expires}") if expires else "",
+        detail=ended(expires) if expires else "",
         url=link.url,
         note=_edge_certificates(edge).detail if edge else "",
     )
@@ -237,7 +237,7 @@ def _edge_certificates(edge) -> ZoneInsight:
     uploaded = sum(item.issuer == UPLOADED for item in edge)
     detail = []
     if earliest:
-        detail.append(f"Earliest expires {expiry_phrase(earliest)}.")
+        detail.append(ended(f"Earliest {lower_first(expiry_phrase(earliest))}"))
     if issuers:
         detail.append(ended(f"Issued by {', '.join(issuers)}"))
     if uploaded:
