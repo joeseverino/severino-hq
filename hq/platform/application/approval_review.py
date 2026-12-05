@@ -501,12 +501,12 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
 
 
 # The fact a held request's card says what waiting elsewhere would end it under.
-ENDS_ON = "Ends on"
+ENDS_ON = "Ends if"
 
 
 def ends(held: ApprovalRequest) -> str:
     """What waiting elsewhere would end ``held`` once done, as its handler
-    says it (``measured_by``'s ``ends``): "Adopting the waiting playbooks",
+    says it (``measured_by``'s ``ends``): "The waiting playbook changes are adopted",
     or "" when nothing waits."""
 
     spec = capabilities.capability_spec(held.capability)

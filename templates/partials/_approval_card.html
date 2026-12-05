@@ -4,7 +4,7 @@
   {% if entry.offer.withheld or entry.ends %}
     {% facts %}
       {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld|breakable %}{% endif %}
-      {% if entry.ends %}{% fact "Ends on" value=entry.ends %}{% endif %}
+      {% if entry.ends %}{% fact "Ends if" value=entry.ends %}{% endif %}
     {% endfacts %}
   {% endif %}
 

@@ -436,7 +436,7 @@ APPROVAL_CARD_STATES = {
     # Adopting the playbooks that wait would move what it is measured against.
     "ending": Example(
         '{% include "partials/_approval_card.html" %}',
-        lambda: _approval(ApprovalRequest.State.PENDING, ends="Adopting the waiting playbooks"),
+        lambda: _approval(ApprovalRequest.State.PENDING, ends="The waiting playbook changes are adopted"),
     ),
     # Approved, and the run its call queued under way, then ended well or failed, each opening the run's page.
     "applying": Example(

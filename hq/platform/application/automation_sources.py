@@ -398,7 +398,7 @@ def reviewed(proposal: SourceProposal) -> Reviewed:
 
 
 # What ends a held run of a playbook the scan that waits changes (``waiting_changes``).
-ADOPTING = "adopting the waiting playbooks"
+ADOPTING = "the waiting playbook changes are adopted"
 
 
 def _moved_by(changes: tuple[PlaybookChange, ...]) -> frozenset[str]:

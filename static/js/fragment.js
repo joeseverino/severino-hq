@@ -257,22 +257,15 @@ const hqFragment = (() => {
     if (list) list.append(drawn.firstElementChild);
     else region.prepend(drawn);
   };
-  // Why a press was refused, said on the card it was made on (the row or
-  // section holding it, found again by its id once the answer replaced it),
-  // beside the button pressed, where the reader is looking: the page's own
-  // line for it, at the top of what may be a long page, is let go.
-  const sayOn = (card, region, lines) => {
-    const holder = card?.id && document.getElementById(card.id);
-    const button = holder?.querySelector(`button[formaction="${CSS.escape(card.posts || "")}"]`);
-    const rowEnd = holder instanceof HTMLTableRowElement ? holder.cells[holder.cells.length - 1] : null;
-    const spot = button?.parentElement || rowEnd || holder || region;
+  // Why a press was refused, said among the page's messages, where the server
+  // says how every post went, in place of any refusal said before it.
+  const sayOn = (region, lines) => {
     document.querySelectorAll(".messages > li:has(> [role=alert])").forEach((line) => {
       const list = line.parentElement;
-      if (spot.contains(line)) return;
       line.remove();
       if (!list.children.length) list.remove();
     });
-    lines.forEach((line) => say(spot, line));
+    lines.forEach((line) => say(region, line));
   };
 
   // A refusal told to the control pressed, which takes it to say itself.
@@ -858,7 +851,6 @@ const hqFragment = (() => {
     // Asked before the swap: afterwards the region is another element.
     const box = form.closest("dialog");
     const done = box && !box.contains(region) ? box : null;
-    const card = pressed && { id: pressed.closest("[id]")?.id, posts: pressed.getAttribute("formaction") };
     let declined = [];
     try {
       await swap(region, {
@@ -878,7 +870,7 @@ const hqFragment = (() => {
           declined = pressed ? refusals(page) : [];
         },
       });
-      if (declined.length) sayOn(card, region, declined);
+      if (declined.length) sayOn(region, declined);
       if (status) status.textContent = "";
       // A form that saved from inside a dialog has nothing more to say there.
       done?.close();
@@ -898,7 +890,7 @@ const hqFragment = (() => {
       // A press's region is the page's content, which keeps what it shows:
       // each line is said where the server says how a post went, among the
       // page's messages.
-      else if (pressed) sayOn(card, region, said);
+      else if (pressed) sayOn(region, said);
       else explain(region, said.join(" "));
     } finally {
       form.removeAttribute("aria-busy");

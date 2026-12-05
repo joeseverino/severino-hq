@@ -23,7 +23,7 @@ from .findings.derived import estate_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
-from .labels import lower_first
+from .labels import dotted, lower_first
 from .projection import read_once
 from .references import Kind
 from .security import cli_principal, internal_principal
@@ -159,8 +159,8 @@ def waiting_for_approval() -> tuple[Finding, ...]:
 
 # How long an approved request's card stays as its work's outcome once that ends.
 OUTCOME_SHOWN = timedelta(minutes=15)
-# What an approved request's card says of itself, its work's standing beside it.
-APPROVED = "Approved."
+# What an approved request's row says of itself, its work's standing beside it.
+APPROVED = "Approved"
 
 
 def _applying() -> tuple[Finding, ...]:
@@ -187,11 +187,15 @@ def _applying() -> tuple[Finding, ...]:
                 subject=str(held.id),
                 severity=Tone.SERIOUS if standing.state == FAILED else Tone.ATTENTION,
                 claim=str(asked(held, who=askers.get(str(held.pk)))),
-                why="An operator approved this change. " + APPROVED,
+                why="An operator approved this change.",
+                # One line: approved, and how its work stands ("Approved · Waiting").
+                gist=dotted(APPROVED, standing.label, standing.note),
                 primary=page,
                 since=held.decided_at,
-                # Its title and its button open the run, so its standing links nothing.
+                # Its title and its button open the run, so its standing links nothing,
+                # and its gist says it, so its row follows it and says it once.
                 under_way=replace(standing, url=""),
+                says_its_work=True,
                 held=True,
             )
         )
