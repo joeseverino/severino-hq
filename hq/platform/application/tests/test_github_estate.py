@@ -151,7 +151,7 @@ class LeakedCredentialItemTests(TestCase):
 
         (item,) = raised_items()
 
-        self.assertEqual(item.evidence, (("Open", "2"),))
+        self.assertEqual(item.evidence, (("Dependabot alerts", "1 high"), ("Leaked credential alerts", "1 leaked")))
         self.assertEqual(
             {link.url for link in item.pages}, {f"{ALPHA}/security/dependabot", f"{ALPHA}/security/secret-scanning"}
         )

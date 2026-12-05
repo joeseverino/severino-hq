@@ -132,7 +132,7 @@ def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
         FAILING,
         claim=f"Failing on {repo.default_branch}",
         severity=Tone.SERIOUS,
-        gist=". ".join((_named("Failing job", "Failing jobs", failing) or "A check failed.", *said)),
+        gist=". ".join(part for part in (_named("Failing job", "Failing jobs", failing), *said) if part),
         evidence=(("Failing", ", ".join(failing) or "1 check"),),
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
