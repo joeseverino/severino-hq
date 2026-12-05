@@ -130,13 +130,15 @@ def _no_powerful_capability(runtime: Mapping[str, Any]) -> bool:
 
 
 def _health_checked(container: Any) -> Reading:
-    """Its own health check, or a name it serves that HQ requests: either
-    says whether it works. An image with no shell cannot run the first."""
+    """Its own health check, a name it serves that HQ requests, or a
+    connection HQ calls that answers for it: each says whether it works. An
+    image with no shell cannot run the first."""
 
     runtime = _runtime(container)
     if runtime is None:
         return Reading.unavailable(RUNTIME_UNREAD)
-    return Reading.judged(bool(runtime.get("healthcheck")) or bool(container.running.check) or bool(container.serves))
+    checked = runtime.get("healthcheck") or container.running.check
+    return Reading.judged(bool(checked or container.serves or container.calls))
 
 
 def _bound_to_an_address(runtime: Mapping[str, Any]) -> bool:
@@ -298,8 +300,9 @@ STANDARD: tuple[Check, ...] = (
         Do("Add a health check to the compose file, or serve it under a name HQ checks.", label="Add a health check"),
         unmet="No health check",
         breaks=({"healthcheck": False},),
-        # An image with no shell cannot run a check; a name HQ requests still says.
-        keeps=({"healthcheck": False, "serves": ["admin.example.com"]},),
+        # An image with no shell cannot run a check; a name HQ requests, or a
+        # connection HQ calls, still says.
+        keeps=({"healthcheck": False, "serves": ["admin.example.com"]}, {"healthcheck": False, "calls": ["example"]}),
     ),
 )
 

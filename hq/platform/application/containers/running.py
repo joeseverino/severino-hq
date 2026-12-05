@@ -68,6 +68,8 @@ LABEL = "label"
 PROVENANCE = "provenance"
 SBOM = "sbom"
 REGISTRY = "registry"
+# The packages that put a shell in an image, by the name a package URL gives them.
+SHELLS = frozenset({"ash", "bash", "busybox", "busybox-binsh", "dash", "mksh", "toybox", "zsh"})
 # What an image built on the machine that runs it reads as, wherever its standing is said.
 BUILT_HERE = "Built on its host"
 _KNOWN_BY = {
@@ -355,6 +357,18 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         return tuple(dict.fromkeys(found))
 
     @property
+    def shell_free(self) -> bool:
+        """Whether its image holds no shell, so nothing can run a command
+        inside it: its provenance names a distroless base, or its package list
+        was read and names no shell."""
+
+        if any("distroless" in base for base in self.built_on):
+            return True
+        packages = (self.attested or {}).get("packages") or ()
+        named = {str(purl).partition("?")[0].partition("@")[0].rpartition("/")[2] for purl in packages}
+        return bool(packages) and not named & SHELLS
+
+    @property
     def state(self) -> str:
         if self.actionable:
             return VULNERABLE
@@ -453,12 +467,33 @@ class Container:
     # The names it serves where its maker states them (``example``); None
     # reads them from where every name runs, only when asked.
     named: tuple[str, ...] | None = None
+    # The connections HQ calls that answer for it, where its maker states
+    # them (``example``); None reads them, only when asked.
+    called: tuple[str, ...] | None = None
 
     @property
     def serves(self) -> tuple[str, ...]:
         if self.named is not None:
             return self.named
         return served_by().get((self.machine.name, self.running.name), Serving()).names
+
+    @property
+    def calls(self) -> tuple[str, ...]:
+        """The connections HQ calls whose answer says whether it works: one
+        whose address is it, and for an image with no shell, which Docker
+        cannot check from inside, one into any container of its compose
+        project, whose answer stands for the project's."""
+
+        if self.called is not None:
+            return self.called
+        machine, inside = self.machine.name, machines.connections_inside()
+        project = self.running.stack if self.standing.shell_free else ""
+        keys = [key for key, stack in stacks().items() if key[0] == machine and stack == project] if project else []
+        return tuple(
+            dict.fromkeys(
+                row.connection_ref for key in (*keys, (machine, self.running.name)) for row in inside.get(key, ())
+            )
+        )
 
     @property
     def uptime(self) -> str:
@@ -897,14 +932,18 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
 
     record = dict(runtime or {})
     serves = tuple(record.pop("serves", ()))
+    calls = tuple(record.pop("calls", ()))
     return Container(
-        running=Row(name="web", check=None, watcher="", network_mode=record.get("network_mode", ""), ports=()),
+        running=Row(
+            name="web", stack="", check=None, watcher="", network_mode=record.get("network_mode", ""), ports=()
+        ),
         machine=Row(name="example-box", roles=()),
         standing=ImageStanding(
             **{"image": ImageRef("ghcr.io", "example/web", "1.0"), "tag": "1.0", "pinned": True, **standing}
         ),
         runtime=record or None,
         named=serves,
+        called=calls,
     )
 
 

@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 DEFAULT_MEMORY = "512m"
 MEBIBYTE = 1024 * 1024
 # Health endpoints images document, by the image as people write it:
-# (container port, path).
+# (container port, path). Asked by a client in the image, so only of an image with a shell.
 KNOWN_HEALTH = {
     "grafana/grafana": ("3000", "/api/health"),
     "prom/prometheus": ("9090", "/-/healthy"),
@@ -74,6 +74,8 @@ class Unwritten:
 
     check: str
     reason: str
+    # The step in its place, where the check's own would ask what cannot be done.
+    text: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +114,7 @@ class Hardening:
                 )
         for gap in self.unwritten:
             if gap.check == check.id:
-                return replace(fix, notes=(gap.reason,))
+                return replace(fix, text=gap.text or fix.text, notes=(gap.reason,))
         return None
 
     def covers(self, check_id: str) -> bool:
@@ -292,6 +294,13 @@ def _memory(_container, runtime, unmet):
 
 def _health(container, runtime, unmet):
     if "health-checked" not in unmet:
+        return
+    if container.standing.shell_free:
+        yield Unwritten(
+            "health-checked",
+            "Its image has no shell, so Docker cannot check it from inside.",
+            "Serve it under a name HQ checks, or reach it through a connection HQ calls.",
+        )
         return
     known = KNOWN_HEALTH.get(container.standing.image.short)
     if known:

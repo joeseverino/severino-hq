@@ -68,3 +68,40 @@ class HardeningTests(TestCase):
         (gap,) = found.unwritten
         self.assertEqual(gap.check, "health-checked")
         self.assertTrue(gap.reason)
+
+
+class NoShellTests(TestCase):
+    """An image with no shell cannot run a check Docker asks of it, so HQ
+    offers none, and reads its health from a connection into its project."""
+
+    def test_no_command_is_offered_and_a_connection_into_its_project_checks_it(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from ..containers.running import EXAMPLES, example
+
+        served = {"port_bindings": [{"container_port": "8080/tcp", "host_ip": "127.0.0.1", "host_port": "8080"}]}
+        distroless = {"provenance": {"materials": ["pkg:docker/example/base-distroless@latest"]}}
+        unchecked = {**EXAMPLES.kept, **served, "healthcheck": False}
+        shelled, bare = example(unchecked), example(unchecked, attested=distroless)
+
+        self.assertTrue(shelled.hardening.covers("health-checked"))
+        self.assertFalse(bare.hardening.covers("health-checked"))
+        self.assertTrue(bare.hardening.step(CHECKS["health-checked"]).notes)
+
+        sync = replace(bare, called=None, running=SimpleNamespace(**{**vars(bare.running), "stack": "example"}))
+        with (
+            mock.patch(
+                "hq.platform.application.containers.running.stacks",
+                return_value={
+                    ("example-box", "web"): "example",
+                    ("example-box", "api"): "example",
+                },
+            ),
+            mock.patch(
+                "hq.platform.application.machines.connections_inside",
+                return_value={("example-box", "api"): (SimpleNamespace(connection_ref="example-api"),)},
+            ),
+        ):
+            self.assertEqual(sync.posture.state_of("health-checked"), "met")

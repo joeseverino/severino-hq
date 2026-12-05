@@ -53,7 +53,14 @@ KEPT = {
     "network_mode": "bridge",
 }
 # The packages each image's SBOM lists: a few, named the way OSV reads them.
-PACKAGES = ("pkg:apk/alpine/musl@1.2.5-r1", "pkg:apk/alpine/openssl@3.3.2-r1", "pkg:apk/alpine/zlib@1.3.1-r1")
+PACKAGES = (
+    "pkg:apk/alpine/busybox@1.36.1-r29",
+    "pkg:apk/alpine/musl@1.2.5-r1",
+    "pkg:apk/alpine/openssl@3.3.2-r1",
+    "pkg:apk/alpine/zlib@1.3.1-r1",
+)
+# The image built on a distroless base, with no shell to run a check in (``shell_free``).
+SHELL_FREE = SOCKET_PROXY
 # The one container its compose file starts by tag alone, so the machine holds
 # the digest it could be pinned to and HQ names that pin.
 BY_TAG = "nginx-proxy-manager"
@@ -360,6 +367,22 @@ def images_left():
             for ref in pins
         ),
     )
+
+
+def shell_free():
+    """``SHELL_FREE``'s image built on a distroless base, as its provenance
+    says, and run with no health check, which Docker could not run in it."""
+
+    _name, _port, image = next(each for each in CONTAINERS if each[0] == SHELL_FREE)
+    pinned = f"{_ref(image).name}@{running_digest(image)}"
+
+    def distroless(record):
+        provenance = {**record["provenance"], "materials": ["pkg:docker/gcr.io/distroless/static@nonroot"]}
+        return {**record, "packages": PACKAGES[1:], "provenance": provenance}
+
+    amend(DIGEST_KIND, change=distroless, digest=pinned)
+    amend(portainer.RUNTIME_KIND, change={"healthcheck": False, "health": ""}, container=SHELL_FREE)
+    amend(CONTAINER_KIND, change={"status": "Up 12 days"}, name=SHELL_FREE)
 
 
 def advised():

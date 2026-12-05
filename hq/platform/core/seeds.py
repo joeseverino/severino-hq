@@ -147,6 +147,13 @@ def _images_left(owner) -> None:
     example_estate.docker.images_left()
 
 
+def _shell_free(owner) -> None:
+    """The example estate with a container whose image holds no shell and
+    runs no health check, so what HQ says Docker cannot check is drawn."""
+
+    example_estate.docker.shell_free()
+
+
 def _advised(owner) -> None:
     """The example estate with advisories against what runs and newer
     releases, so each upgrade a card can offer, or say is not worth making,
@@ -495,6 +502,7 @@ SEEDS: dict[str, Seed] = {
     "reading": _on_estate(_reading),
     "read-empty": _on_estate(_read_empty),
     "advised": _on_estate(_advised),
+    "shell-free": _on_estate(_shell_free),
     "images-left": _on_estate(_images_left),
     "hq-as-run": _on_estate(_hq_as_run),
     "rescanned": _on_estate(_rescanned),
