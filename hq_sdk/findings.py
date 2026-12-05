@@ -8,10 +8,11 @@ Findings.
 """
 
 from hq.platform.application.findings.model import Finding, FindingEstate, FindingRule, Notice, opens
-from hq.platform.application.findings.steps import Do, Runs, Yours
+from hq.platform.application.findings.steps import Do, Does, Runs, Yours
 
 __all__ = [
     "Do",
+    "Does",
     "Finding",
     "FindingEstate",
     "FindingRule",
