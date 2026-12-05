@@ -311,6 +311,25 @@ class CommandViewTests(SignedInTestCase):
         self.assertIsNone(result_title(hidden))
         self.assertEqual(result_title(shown), "Result")
 
+    def test_a_change_opened_for_one_record_goes_back_saying_what_it_did(self):
+        """Where it was pressed (``next``), else the record's own page, never the form again."""
+
+        project = Project.objects.create(name="Example", slug="example-back")
+        for sent, lands in (({}, project.get_absolute_url()), ({"next": reverse("search")}, reverse("search"))):
+            with self.subTest(lands=lands):
+                opened = command_url("project.update", project.slug, **sent)
+                page = self.client.get(opened)
+                held = {name: value for name, value in page.context["form"].initial.items() if value is not None}
+
+                response = self.client.post(
+                    opened,
+                    {**held, "name": f"Example {lands}", RETRY_KEY_FIELD: drawn_key(page, "data-command-form")},
+                    follow=True,
+                )
+
+                self.assertRedirects(response, lands)
+                self.assertEqual([each.level_tag for each in response.context["messages"]], ["success"])
+
 
 class CommandResultProjectionTests(SignedInTestCase):
     """A result is shown as what it says before it is shown as JSON."""

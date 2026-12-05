@@ -23,6 +23,7 @@ from hq.platform.application.command_targets import (
     page_named,
     record_options,
     starting_page,
+    target_page,
     with_requested_target,
 )
 from hq.platform.application.contracts import route_url
@@ -46,7 +47,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import Cell, ServiceSection
 from hq.platform.application.tables import TableColumn
-from hq.platform.application.web_writes import run_posted
+from hq.platform.application.web_writes import run_posted, said
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.findings.runs import finding_run, run_again
 
@@ -278,15 +279,7 @@ class CommandView(View):
         schema = capability_schema(self.spec)
         facts, table = _result_projection(result["payload"], *_answer_said(self.spec)) if result else ((), None)
         resource_url = route_url(resource.web_route) if resource else ""
-        # The trail names where the form lives: the records it writes, the
-        # page it declares as its home, the page of the domain that declares
-        # it, or Search for a command that has none of them.
-        if resource_url:
-            trail = ((resource.label, resource_url),)
-        elif home := self.spec.home or _declaring_page(self.spec.name):
-            trail = (page_named(home),)
-        else:
-            trail = (("Search", reverse("search")),)
+        trail = self._trail()
         return {
             # The summary under the title, as search shows it beside the command.
             **page_context(self.spec.title, self.spec.summary, trail=trail),
@@ -315,6 +308,18 @@ class CommandView(View):
             # What the command says of itself beside its form, if it says anything.
             "about": self.spec.about(web_principal(self.request.user)) if self.spec.about is not None else None,
         }
+
+    def _trail(self):
+        """Where the form lives: the records it writes, the page it declares
+        as its home, the page of the domain that declares it, or Search for a
+        command that has none of them."""
+
+        resource = held_graph().resources.get(self.spec.subject_resource)
+        if resource and (url := route_url(resource.web_route)):
+            return ((resource.label, url),)
+        if home := self.spec.home or _declaring_page(self.spec.name):
+            return (page_named(home),)
+        return (("Search", reverse("search")),)
 
     def _saves_blanks(self, schema: dict) -> bool:
         """Whether a field left blank here overwrites what the record holds.
@@ -447,9 +452,18 @@ class CommandView(View):
         if refusal := refused(request, result, form=form):
             return TemplateResponse(request, self.template_name, self._context(form), status=refusal.status)
 
+        target = "" if target is None else str(target)
+        # A change made to one record goes back where it was pressed, else to
+        # that record's page, saying what it did there; a read, or a run on
+        # no record, answers here.
+        back = self.spec.effect.changes and target
         if _only_queues(result):
             # The work stands in its own row, so the page says only that it was asked for, as the button said it.
             messages.success(request, requested(form.verb, again=replayed))
+        elif back:
+            said(request, result)
+        if back:
+            return redirect(safe_next(request) or target_page(self.spec, target) or self._trail()[-1][1])
         token = secrets.token_urlsafe(18)
         request.session["command_center_result"] = {
             "token": token,
@@ -459,4 +473,4 @@ class CommandView(View):
             # Only a read's: a change asked again would be made again.
             "asked": {} if self.spec.effect.changes else _asked(form, request.POST),
         }
-        return redirect(command_url(self.spec.name, result=token, next=safe_next(request)))
+        return redirect(command_url(self.spec.name, target, result=token, next=safe_next(request)))
