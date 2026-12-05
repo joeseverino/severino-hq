@@ -327,10 +327,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _each(_waiting),
         remedy=Yours(
-            Do(
-                "Approve or reject the run on GitHub, as one of its required reviewers.",
-                label="Approve or reject the run",
-            ),
+            Do("Approve or reject the run on GitHub.", label="Approve or reject the run"),
             "Only a required reviewer can approve a deployment.",
         ),
         bars={
