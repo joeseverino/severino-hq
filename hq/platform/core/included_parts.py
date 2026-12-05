@@ -810,6 +810,7 @@ PARTS = (
         *("timeline-*", "timeline-copy", "timeline-item", "timeline-list"),
         public=True,
         example=records.TIMELINE,
+        states=records.TIMELINE_STATES,
     ),
     _part("tip", "The tip a chart's point shows when pointed at.", "chart-tip"),
     _part(

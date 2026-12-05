@@ -712,6 +712,25 @@ TIMELINE = Example(
 )
 
 
+# Terms ahead, counted as terms: one under way, the rest not started.
+TIMELINE_STATES = {
+    "counted-as": Example(
+        '{% include "partials/_timeline.html" %}',
+        lambda: {
+            "timeline": Timeline(
+                "Example terms ahead",
+                "",
+                (
+                    TimelineItem(date(2026, 1, 12), "Example spring term", detail="2 courses", status=Tone.ATTENTION),
+                    TimelineItem(date(2026, 5, 18), "Example summer term", detail="1 course"),
+                    TimelineItem(date(2026, 8, 24), "Example fall term", detail="2 courses"),
+                ),
+                noun="term",
+            )
+        },
+    ),
+}
+
 # What a record is related to: a group whose ends each say who read them
 # and when, one a single source read, and one of names alone.
 RELATIONSHIPS = Example(

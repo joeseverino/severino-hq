@@ -16,7 +16,7 @@ from .drawings import AllocationBar, Dots, Trend
 from .non_empty import RequiredText, holds_something
 from .tone import Tone, words_and_tone
 lazy from .labels import dotted, restates
-lazy from .ui import agreed, counted_forms, ended
+lazy from .ui import agreed, counted, counted_forms, ended
 
 
 @display
@@ -334,13 +334,23 @@ class TimelineItem:
 
 @display
 class Timeline:
-    """A chronological, dependency-free planning surface."""
+    """A chronological, dependency-free planning surface, its items counted
+    as ``noun`` (``nouns`` for many where a rule cannot spell it)."""
 
     title: str
     description: str
     items: tuple[TimelineItem, ...]
+    noun: str = "event"
+    nouns: str = ""
 
     def __post_init__(self) -> None:
         ordered = tuple(sorted(self.items, key=lambda item: (item.when, item.title)))
         if ordered != self.items:
             raise ValueError("Timeline items must be sorted chronologically.")
+        object.__setattr__(self, "nouns", counted_forms(self.noun, self.nouns or None)[1])
+
+    @property
+    def counted(self) -> str:
+        """How many items it holds, in its noun: "4 terms"."""
+
+        return counted(len(self.items), self.noun, self.nouns)
