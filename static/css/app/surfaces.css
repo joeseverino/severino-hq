@@ -284,13 +284,12 @@
   --section-head-rule: var(--surface-inset);
   --section-inset: var(--surface-inset);
 }
-/* An approval card is as wide as what it holds, up to its frame's: a few
-   short fields and facts read beside their names, the room past them left to
-   the page rather than spread inside the card. Its title, its change's names
-   and its facts start on one line: the frame is inset by the row toggle's
-   gutter, and the change's first column starts there, its toggle standing in
-   that inset where a row can open. */
-.approval-card {
+/* A section that fits what it holds (`fits=True`) is as wide as it, up to
+   its frame's: the room past a few short fields is left to the page. Its
+   title, a table's first column and its facts start on one line: the frame is
+   inset by the row toggle's gutter, a toggle standing in that inset where a
+   row can open. */
+.section-fit {
   inline-size: fit-content; max-inline-size: 100%;
   --section-side: var(--row-gutter);
   & > .section-body .data-table {

@@ -98,6 +98,9 @@ class SectionPart:
     tracks: bool = field(
         default=False, doc="Its body's members laid in the tracks of the grid it stands in, under its head."
     )
+    fits: bool = field(
+        default=False, doc="As wide as what it holds, up to its frame's, its words starting where its heading's do."
+    )
 
     def __post_init__(self) -> None:
         if self.counts is not None and (isinstance(self.counts, str) or not isinstance(self.counts, Sized)):
@@ -197,6 +200,7 @@ class SectionPart:
                         "section-fold" if self.fold and not self.line else "",
                         f"section-edge tone-{self.edge}" if self.edge else "",
                         "section-tracks" if self.tracks else "",
+                        "section-fit" if self.fits else "",
                         self.css,
                     ),
                 )

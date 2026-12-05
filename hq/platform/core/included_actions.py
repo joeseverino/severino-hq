@@ -109,7 +109,6 @@ WRITE_GAP = _part(
 APPROVAL_CARD = _part(
     "approval_card",
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
-    "approval-card",
     rules="""
     Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
     of the change carries stands above the change, whose rows stand in the card with no head of their
@@ -123,12 +122,8 @@ APPROVAL_CARD = _part(
     run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
     take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
     while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
-    ends. The card is as wide as what it holds, up to its frame's width: a few short fields read beside
-    their names and their facts beside their labels, never spread across a wide page, and a long title
-    or a table of many values wraps inside the frame. Its facts keep one pair to a row, each as wide as
-    its label and value, so they set the card's width as the table does. Its title, its change's
-    names and its facts start on one line: the card is inset by the row toggle's gutter, where a
-    change whose rows open holds its toggles.
+    ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
+    table of many values wraps inside the frame.
     """,
     example=tags.APPROVAL_CARD,
     states=tags.APPROVAL_CARD_STATES,

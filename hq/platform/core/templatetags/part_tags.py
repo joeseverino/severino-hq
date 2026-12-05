@@ -111,6 +111,11 @@ def _section() -> Part:
         across them and its body's members in them, so sections one over another (the map's lanes) line
         their members up through one declaration of tracks, the grid's, and none declares its own.
 
+        `fits=True` draws a section as wide as what it holds, up to its frame's (`section-fit`): a few
+        short fields and facts read beside their names, the room past them left to the page. Its facts keep
+        one pair to a row, and its title, a table's first column and its facts start on one line: the frame
+        is inset by the row toggle's gutter, where a table whose rows open holds its toggles.
+
         A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
         it, and a template meets that only as it renders. A heading that names a moment gives it as
         `moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
@@ -120,7 +125,7 @@ def _section() -> Part:
         `{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
         content and never the spacing, the frame or the count's look.
         """,
-        classes=("section-aside", "section-body", "section-head", "section-lede"),
+        classes=("section-aside", "section-body", "section-fit", "section-head", "section-lede"),
         pieces=("partials/_section_head.html",),
         partial=SECTION_PARTIAL,
         about="A titled part of a page in its frame, its head on the page and its body in the frame.",

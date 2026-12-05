@@ -477,12 +477,12 @@
    width, so no query or script measures it; narrower than two it is one pair
    to a row. Pairs stand apart by more than the gap that holds a label to its
    value. Opened to read more (a disclosure, a popover, a dialog), set above
-   what a form changes, a table row's small print, or in an approval card,
-   which is as wide as what it holds, a list is a few short pairs under what
+   what a form changes, a table row's small print, or in a section that fits
+   what it holds, a list is a few short pairs under what
    it serves and keeps one pair to a row. A folded section
    on the page is a part of the page, so its list is the page's; one folded
    inside a frame (a resource's other settings) is opened to read more. */
-.facts-list:not(:where(tbody, details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) *):not(.approval-card *) {
+.facts-list:not(:where(tbody, details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) *):not(.section-fit *) {
   /* Contained, the list asks its frame for no width of its own, so it grows
      into its row as every member of a flow does. */
   container-type: inline-size; column-gap: var(--space-16);
