@@ -16,7 +16,7 @@
     --surface-inset: initial;
   }
 
-  /* Every band (facts and insights alike) lays out as whole even rows by how many cells it has, read off the band itself, so no page says how many it holds and none is left with three over one; cells are counted, not children. A count's columns are the divisors it fills rows with (five, a prime, three over two before one, so a band in a dialog's width keeps more than one to a row), and N stand in a row once the band holds N floors and the gaps between them: each track below is the width of N in a row, `(x - 100%) * 999` a step, hugely positive below x and negative above it, so clamp() lands on one end or the other. Headline figures led by the first (`is-lead`) of four are the lead on a row of its own over three at any width, each sized to its column (below). Small figures read across (`is-small`) lay out their own way. */
+  /* Every band (facts and insights alike) lays out as whole even rows by how many cells it has, read off the band itself, so no page says how many it holds and none is left with three over one; cells are counted, not children. A count's columns are the divisors it fills rows with (five, a prime, three over two before one, so a band in a dialog's width keeps more than one to a row), and N stand in a row once the band holds N floors and the gaps between them: each track below is the width of N in a row, `(x - 100%) * 999` a step, hugely positive below x and negative above it, so clamp() lands on one end or the other. Headline figures (`is-large`, `is-lead`) and small figures read across (`is-small`) lay out their own way (below). */
   --tracks-2-1: clamp(calc((100% - 1 * var(--band-gutter)) / 2 - .1px), (2 * var(--band-floor) + 1 * var(--band-gutter) - 100%) * 999, 100%);
   --tracks-3-1: clamp(calc((100% - 2 * var(--band-gutter)) / 3 - .1px), (3 * var(--band-floor) + 2 * var(--band-gutter) - 100%) * 999, 100%);
   --tracks-4-2-1: clamp(clamp(calc((100% - 3 * var(--band-gutter)) / 4 - .1px), (4 * var(--band-floor) + 3 * var(--band-gutter) - 100%) * 999, calc((100% - 1 * var(--band-gutter)) / 2 - .1px)), (2 * var(--band-floor) + 1 * var(--band-gutter) - 100%) * 999, 100%);
@@ -27,8 +27,7 @@
   &:not(.is-small):has(> :nth-child(1 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: 100%; }
   &:not(.is-small):has(> :nth-child(2 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(auto-fit, minmax(var(--tracks-2-1), 1fr)); }
   &:not(.is-small):has(> :nth-child(3 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(auto-fit, minmax(var(--tracks-3-1), 1fr)); }
-  &.is-lead:has(> :nth-child(4 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  &:not(.is-small, .is-lead):has(> :nth-child(4 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(auto-fit, minmax(var(--tracks-4-2-1), 1fr)); }
+  &:not(.is-small):has(> :nth-child(4 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(auto-fit, minmax(var(--tracks-4-2-1), 1fr)); }
   &:not(.is-small):has(> :nth-child(5 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(auto-fit, minmax(var(--tracks-5-3-1), 1fr)); }
   &:not(.is-small):has(> :nth-child(6 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(auto-fit, minmax(var(--tracks-6-3-2-1), 1fr)); }
   &:not(.is-small):has(> :nth-child(7 of :not(dialog))) {
@@ -338,7 +337,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
    level. A shorter label stands at the foot of its line, on its value. Its
    one column is its band's track and never its contents' least width, so a
    drawing sized to its cell (an allocation's bar) is never wider than it. */
-.facts-band:not(.is-small, .is-large) > .fact {
+.facts-band:not(.is-small, .is-large, .is-lead) > .fact {
   display: grid;
   grid-row: span 3;
   grid-template-rows: subgrid;
@@ -346,27 +345,31 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
   align-content: start;
   & > dt { align-self: end; }
 }
-.facts-band:not(.is-small, .is-large):has(> .fact > :nth-child(4)) > .fact { grid-row: span 4; }
-/* Headline figures (`is-large`) are a few figures read for themselves, so the band holds as many
-   to a row as fit at the least width each takes whole (its min-content, never a floor), the row's
-   cells sharing what is left, and a cell takes the next row where the row has no room for it: the
-   columns give way before a label, a value, a legend's entry or a detail's line breaks. A cell
-   alone on a row narrower than it is held to the row and wraps in it. Each cell starts at its
-   least width rather than at none, so a cell is exactly as wide as its widest phrase only in a
-   row full to the pixel. */
-.facts-band.is-large { display: flex; flex-wrap: wrap; align-items: start; }
-.facts-band.is-large > .fact { flex: 1 1 auto; inline-size: min-content; max-inline-size: 100%; }
-/* A phrase there asks its cell for its width on one line (a box's preferred `max-content`, the
-   one size an intrinsic width reads) and is laid out across its whole line (a percentage minimum
-   and maximum, which an intrinsic width leaves out), so it wraps only in a cell narrower than it,
-   at its words, and is never a box sized to its words, which WebKit can break by a fraction of a
-   pixel. A value drawn beside its drawing keeps its own width, giving way to the drawing's line. */
-.facts-band.is-large :is(.fact > dt, .fact-value:not(.fact-figure) > .fact-shown, .fact-detail, .chart-legend > *) {
-  inline-size: max-content; min-inline-size: 100%; max-inline-size: 100%;
+.facts-band:not(.is-small, .is-large, .is-lead):has(> .fact > :nth-child(4)) > .fact { grid-row: span 4; }
+/* Headline figures (`is-large`, `is-lead`) are a few figures read for themselves, so the band
+   holds as many to a row as fit at the least width each takes whole (its min-content, never a
+   floor), the row's cells sharing what is left, and a cell takes the next row where the row has no
+   room for it: the columns give way before a label, a value, a legend's entry or a detail's line
+   breaks. A cell alone on a row narrower than it is held to the row and wraps in it. Each cell
+   starts at its least width rather than at none, so a cell is exactly as wide as its widest phrase
+   only in a row full to the pixel. */
+.facts-band:is(.is-large, .is-lead) {
+  display: flex; flex-wrap: wrap; align-items: start;
+  & > .fact { flex: 1 1 auto; inline-size: min-content; max-inline-size: 100%; }
+  /* A phrase there asks its cell for its width on one line (a box's preferred `max-content`, the
+     one size an intrinsic width reads) and is laid out across its whole line (a percentage minimum
+     and maximum, which an intrinsic width leaves out), so it wraps only in a cell narrower than
+     it, at its words, and is never a box sized to its words, which WebKit can break by a fraction
+     of a pixel. A value drawn beside its drawing keeps its own width, giving way to the drawing's
+     line. */
+  & :is(.fact > dt, .fact-value:not(.fact-figure) > .fact-shown, .fact-detail, .chart-legend > *) {
+    inline-size: max-content; min-inline-size: 100%; max-inline-size: 100%;
+  }
+  & .fact-figure > .fact-shown { inline-size: max-content; }
+  /* A run of dots holds its one line, so its column gives way rather than the run. */
+  & .figure-dots { flex-wrap: nowrap; }
+  & .fact-shown { line-height: max(var(--target-min), 1.3em); }
 }
-.facts-band.is-large .fact-figure > .fact-shown { inline-size: max-content; }
-/* There a run of dots holds its one line, so its column gives way rather than the run. */
-.facts-band.is-large .figure-dots { flex-wrap: nowrap; }
 /* A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside the title while its facts fit there, on a line of its own under it, from the page's edge, where not. */
 :is(.page-head, .page-head-copy) > :has(> .facts-band) { flex: 1 1 32rem; min-width: 0; }
 .page-head .facts-band { margin-block: 0; }
@@ -417,20 +420,16 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band .fact-detail :is(a, [tabindex]) { line-height: var(--target-min); }
 /* A figure that counts nothing is quiet, so the figures that count something are read first. */
 .facts-band .fact.is-zero .fact-value { color: var(--muted-2); font-weight: 500; }
-/* Headline figures led by the first (`is-lead`) stand closer than other facts, so a phone's band holds three in a row under the lead. Each sets its value to its cell, between the band's value size and a headline's, so a long amount in a narrow cell is smaller rather than past its edge. */
-.facts-band.is-lead { --band-floor: 6rem; --band-column-gap: var(--space-6); }
+/* Headline figures led by the first (`is-lead`) stand closer than other facts. Their values are
+   sized by the band, between the band's value size and a headline's, so a band in a narrow card
+   draws them smaller; headline figures with no lead are one headline size across the band. */
+.facts-band.is-lead { --band-column-gap: var(--space-6); }
+.facts-band.is-lead .fact-shown { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
+.facts-band.is-large .fact-shown { font-size: var(--text-4xl); }
 /* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px). */
 .facts-band:has(.figure-dots > a:nth-child(5)) { --band-floor: calc(5 * var(--target-min) + 10px); }
-/* The value is the container its words are sized by, never the fact, which
-   stands on its band's rows (above) and so may not contain its own layout.
-   Headline figures with no lead are a headline's size, one size across the
-   band: their cells give way to their values instead (above). */
-.facts-band.is-lead .fact-value { container: figure / inline-size; }
-.facts-band.is-lead .fact-shown { font-size: clamp(var(--text-lg), 15cqi, var(--text-4xl)); }
-.facts-band.is-large .fact-shown { font-size: var(--text-4xl); }
-.facts-band:is(.is-large, .is-lead) .fact-shown { line-height: max(var(--target-min), 1.3em); }
-/* Headline figures led by the first: of four, the lead takes a row of its own over the other three (`data-band`, above), larger and in the accent, a rule under it. */
-.facts-band.is-lead:has(> .fact:nth-child(4):last-child) > .fact:first-child { grid-column: 1 / -1; padding-block-end: var(--space-8); border-block-end: 1px solid var(--line-2); }
+/* Headline figures led by the first: of four, the lead takes a row of its own over the other three, larger and in the accent, a rule under it. */
+.facts-band.is-lead:has(> .fact:nth-child(4):last-child) > .fact:first-child { flex-basis: 100%; padding-block-end: var(--space-8); border-block-end: 1px solid var(--line-2); }
 .facts-band.is-lead:has(> .fact:nth-child(4):last-child) > .fact:first-child :is(.fact-value, .fact-shown) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
 .facts-band.is-lead:has(> .fact:nth-child(4):last-child) > .fact:first-child .figure-trend { height: 40px; }
 /* Small figures read across, as a forecast's hours are: as many to a line as the band holds, each centered over its few characters, and a note under one marked, since one is said only where something stands out. */

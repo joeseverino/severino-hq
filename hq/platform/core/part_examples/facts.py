@@ -95,6 +95,31 @@ def _hours():
     )
 
 
+# Headline figures, the first a whole drawn as its parts in the tones of done,
+# under way and not started, its legend under it, beside a figure with a line
+# in its tone and a value of two words.
+def _standing():
+    return {
+        "items": [
+            Kpi(
+                "Example credits",
+                "12 of 32",
+                url="/example/program/",
+                drawing=AllocationBar(
+                    "Example credits toward the whole",
+                    (
+                        Share("Completed", 12, Tone.GOOD, detail="12 credits"),
+                        Share("In progress", 6, Tone.ATTENTION, detail="6 credits"),
+                        Share("Left", 14, Tone.NEUTRAL, detail="14 credits"),
+                    ),
+                ),
+            ),
+            Kpi("Example GPA", "3.50", Phrase("Clears the 3.00 minimum", Tone.GOOD)),
+            Kpi("Example finish", "Summer 2028", "5 more terms"),
+        ]
+    }
+
+
 # Each value that fits on one line of its own.
 _ONE_LINE = """(values) => [...document.querySelectorAll(values)]
   .filter((value) => Math.round(value.getBoundingClientRect().height / parseFloat(getComputedStyle(value).lineHeight)) < 2)
@@ -185,31 +210,17 @@ FACTS_STATES = {
         },
         premise=(_WHOLE, ".fact"),
     ),
-    # Headline figures, the first a whole drawn as its parts in the tones of
-    # done, under way and not started, its legend under it, beside a figure
-    # with a line in its tone and a value of two words: a phone's band gives
-    # way column by column before a value or a legend's key breaks.
+    # Headline figures (`_standing`): a phone's band gives way column by
+    # column before a value or a legend's entry breaks, at the headline size
+    # and led by the first, as the dashboard's card draws them.
     "figure-parts-large": Example(
         '{% section "Example standing" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
-        lambda: {
-            "items": [
-                Kpi(
-                    "Example credits",
-                    "12 of 32",
-                    url="/example/program/",
-                    drawing=AllocationBar(
-                        "Example credits toward the whole",
-                        (
-                            Share("Completed", 12, Tone.GOOD, detail="12 credits"),
-                            Share("In progress", 6, Tone.ATTENTION, detail="6 credits"),
-                            Share("Left", 14, Tone.NEUTRAL, detail="14 credits"),
-                        ),
-                    ),
-                ),
-                Kpi("Example GPA", "3.50", Phrase("Clears the 3.00 minimum", Tone.GOOD)),
-                Kpi("Example finish", "Summer 2028", "5 more terms"),
-            ]
-        },
+        _standing,
+        premise=(_WHOLE, ".fact"),
+    ),
+    "figure-parts-lead": Example(
+        '{% section "Example standing" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
+        _standing,
         premise=(_WHOLE, ".fact"),
     ),
     # Figures in a row of their own, as a report's year draws them: a line
