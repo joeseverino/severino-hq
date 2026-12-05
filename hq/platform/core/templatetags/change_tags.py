@@ -82,7 +82,7 @@ def _side(row: ChangeRow, side: str, *, whole: bool) -> Cell:
 def _cells(row: ChangeRow, preview: ChangePreview, *, whole: bool, status: bool = True, **head: Any) -> tuple:
     sides = (_side(row, "before", whole=whole),) if preview.compares else ()
     after = _side(row, "after", whole=whole)
-    tail = (_status(row.change, preview) if status else Cell(blank=True),) if preview.states else ()
+    tail = (_status(row.change, preview) if status else Cell(blank=True),) if preview.compares else ()
     return (Cell(row.label, header=True, name=True, **head), *sides, after, *tail)
 
 
@@ -117,7 +117,7 @@ def change_table(
         if preview.compares
         else (TableColumn("Value", css="key-col"),)
     )
-    status = (TableColumn("Status", kind="status", css="key-col"),) if preview.states else ()
+    status = (TableColumn("Status", kind="status", css="key-col"),) if preview.compares else ()
     columns = (TableColumn("Field", kind="identifier"), *sides, *status)
     table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True, packed=True)
     return {"preview": preview, "table": table if bodies else None, "section": section}

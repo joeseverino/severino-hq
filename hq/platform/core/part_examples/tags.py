@@ -22,8 +22,8 @@ lazy from hq.platform.application.approval_review import (
     Asked,
     ChangePreview,
     compare,
+    following,
     grouped,
-    opens_run,
     settled,
 )
 lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
@@ -40,6 +40,7 @@ lazy from hq.platform.application.payload_words import ChangeRow
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.standards import Check, CheckResult, Counted, Reading, tallied
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
+lazy from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.core.models import AgentIdentity
 lazy from hq.platform.core.part_examples.records import absences
 
@@ -49,6 +50,10 @@ _CHANGED_AFTER = {
     "example_timeout_seconds": 300,
     "example_hosts": ["example-host-01", "example-host-02"],
 }
+
+
+# What a run asks with, which has no before and no state of its own.
+_RUN_SENDS = {"example_playbook": "Empty a cache", "example_hosts": ["example-host-01"], "example_cache": "apt"}
 
 
 _RECORDS = {
@@ -126,12 +131,13 @@ def _policy():
     return {"table": capability_policy.table("Example rules", (column,), groups, settable=True)}
 
 
-def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", work=None, **decided):
+def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", work=None, runs=False, **decided):
     """An approval card's entry (approvals.review()) for a request an agent
     asked with its reason, in ``state``, with what its decision said: while
     it waits, the decisions ``offered`` (both, unless named), why any other
     is ``withheld``, and what waiting elsewhere ``ends`` it; once approved,
-    the ``work`` its call queued."""
+    the ``work`` its call queued. One that ``runs`` asks for a run with its
+    parameters, else it changes fields."""
 
     held = ApprovalRequest(
         id=UUID("00000000-0000-4000-8000-000000000001"),
@@ -143,20 +149,26 @@ def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", w
         **decided,
     )
     pending = state == ApprovalRequest.State.PENDING
+    shown = settled(
+        compare({}, _RUN_SENDS, label="Asked with")
+        if runs
+        else compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
+        held,
+        work,
+    )
     return {
         "entry": {
             "held": held,
             "who": Attribution("example-agent", MCP_INTERFACE),
             "decided_by": decided_by,
             "tone": "attention" if pending else "",
-            "asked": Asked("example-agent", "wants to adopt the playbooks", "", ""),
-            "preview": settled(
-                compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"), held, work
+            "asked": Asked(
+                "example-agent", "wants to empty a cache" if runs else "wants to adopt the playbooks", "", ""
             ),
+            "preview": shown,
             "warnings": ("The check playbook can read changed files every playbook can read.",) if pending else (),
             "ends": ends,
-            "work": work,
-            "run": (opens_run(work),) if work is not None and work.url else (),
+            **following(shown, work),
             "resource_url": "/example/",
             "resource_label": "Playbooks",
             # As an operator is offered it: both decisions while it waits.
@@ -421,7 +433,7 @@ WRITE_GAP_STATES = {
 }
 
 
-def _approved(work):
+def _approved(work, *, runs=False):
     """A request ``example-person`` approved, its run standing as ``work`` says."""
 
     return _approval(
@@ -429,7 +441,14 @@ def _approved(work):
         Attribution("example-person", "web"),
         decided_at=DRAWN_AT - timedelta(minutes=3),
         work=work,
+        runs=runs,
     )
+
+
+def _ran(*standing, **said):
+    """An approved request for a run, its run standing as given, on the run's page."""
+
+    return _approved(Standing(*standing, url="/jobs/runs/example/", **said), runs=True)
 
 
 # A held request: one waiting, its reason below its change and its
@@ -460,6 +479,18 @@ APPROVAL_CARD_STATES = {
     "failed": Example(
         '{% include "partials/_approval_card.html" %}',
         lambda: _approved(Standing(FAILED, "Empty the cache failed on example-host-01", url="/jobs/runs/example/")),
+    ),
+    # A run's parameters have no state: how the run stands is the card's Run fact, which opens it.
+    "run-waiting": Example('{% include "partials/_approval_card.html" %}', lambda: _ran(QUEUED)),
+    "run-running": Example(
+        '{% include "partials/_approval_card.html" %}', lambda: _ran(RUNNING, "Emptying apt on example-host-01")
+    ),
+    "run-failed": Example(
+        '{% include "partials/_approval_card.html" %}', lambda: _ran(FAILED, "Empty a cache failed on example-host-01")
+    ),
+    "run-cancelled": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _ran(FAILED, word=Phrase("Cancelled", Tone.NEUTRAL)),
     ),
     "decided": Example(
         '{% include "partials/_approval_card.html" %}',

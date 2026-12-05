@@ -133,13 +133,6 @@ class ChangePreview:
 
         return any(row.change != "added" for row in self.changes)
 
-    @property
-    def states(self) -> bool:
-        """Whether each row says under Status how it stands: where there is a
-        before, and once its request is settled with the change not made."""
-
-        return self.compares or (self.stands is not None and bool(self.changes))
-
 
 def _text_fields(before: dict[str, Any], after: dict[str, Any]) -> tuple[str, ...]:
     """Fields that stayed unparsed text on both sides, differ, and run over
@@ -456,6 +449,19 @@ def opens_run(standing: Standing) -> ActionLink | None:
     return read_link("open", "Open run", standing.url) if standing.url else None
 
 
+def following(shown: ChangePreview, standing: Standing | None, cancel: PageAction | None = None) -> dict[str, Any]:
+    """What a card says of the ``standing`` work an approved request queued,
+    beside ``shown``: a change that compares says it under each row's Status
+    and opens the run as a button; one that only lists what it sends (a run's
+    parameters, which have no state of their own) says it once, as its Run
+    fact, which opens the run. ``cancel`` stays a button either way, and
+    ``work`` is what the card follows while it is live."""
+
+    said = standing if standing is not None and not shown.compares else None
+    opened = opens_run(standing) if standing is not None and said is None else None
+    return {"work": standing, "run_fact": said, "run": tuple(action for action in (opened, cancel) if action)}
+
+
 def _cancel(operation: OperationRequest, principal: Principal) -> PageAction | None:
     """The press that cancels the run an approval queued, while ``principal`` may and nothing has taken it."""
 
@@ -492,7 +498,6 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     decided = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
     sentence = asked(held, shown, who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
-    opened = opens_run(standing) if standing is not None else None
     cancel = _cancel(queued[0], principal) if queued is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
@@ -510,9 +515,8 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
         "resource_url": record.url if record else "",
         "resource_label": _resource_label(held, record, sentence),
-        "work": standing,
-        # Once approved, its controls open its work and cancel it while nothing has taken it.
-        "run": tuple(action for action in (opened, cancel) if action),
+        # Once approved, it follows its work and cancels it while nothing has taken it.
+        **following(shown, standing, cancel),
     }
 
 

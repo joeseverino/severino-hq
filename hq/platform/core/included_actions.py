@@ -112,15 +112,17 @@ APPROVAL_CARD = _part(
     rules="""
     Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
     of the change carries stands above the change, whose rows stand in the card with no head of their
-    own (`{% change_table section=False %}`). Its state is said once, under the change's Status: what
-    approving would do while it waits; once approved, how the work its call queued stands (`entry.work`,
-    `approval_review.work`), its kind of change once that work is done; else how the request ended
+    own (`{% change_table section=False %}`). A change that compares says its state once, under its
+    Status: what approving would do while it waits; once approved, how the work its call queued stands
+    (`approval_review.work`), its kind of change once that work is done; else how the request ended
     (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
     it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
-    waiting elsewhere would end it (`entry.ends`) and the record it applies to; a card whose change has
-    no Status says how its work stands as its Run. Its buttons come last: the decisions its reader may
-    take (`entry.offer`), or once approved the run's, opening it and cancelling it while nothing has
-    taken it (`entry.run`); its page draws the card again as that work moves, until it ends.
+    waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
+    what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
+    run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
+    take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
+    while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
+    ends.
     """,
     example=tags.APPROVAL_CARD,
     states=tags.APPROVAL_CARD_STATES,
