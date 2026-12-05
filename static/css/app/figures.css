@@ -371,6 +371,11 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band .fact-value { min-width: 0; color: var(--ink); font-size: var(--text-lg); font-weight: 650; letter-spacing: -.018em; line-height: max(var(--target-min), 1.3em); font-feature-settings: "tnum"; overflow-wrap: break-word; }
 /* A linked value is a link's color, so the figures that open something read as such; a toned fact's takes its tone (below). */
 .facts-band .fact-value :is(a:not(.figure-dot), [tabindex]) { display: inline-block; min-inline-size: var(--target-min); vertical-align: top; }
+/* A value that is one link or tip, or opens its panel, fills its line, as the fact
+   it opens tints whole, since WebKit can lay words out a fraction of a pixel
+   wider than a box sized to them and break the last one off. Its words wrap
+   only where they are wider than the cell. */
+.facts-band .fact-shown > :is(:is(a:not(.figure-dot), [tabindex]):only-child, .fact-open) { display: block; inline-size: 100%; }
 /* Code in a value is an identifier, set a size under the figure beside it, at one line of its size so it stays inside the value's line. */
 .facts-band .fact-value :is(code, kbd, samp) { font-size: .78em; letter-spacing: 0; line-height: 1; }
 /* What a figure counts, said after it (`<small>`), in the label's voice. */
@@ -388,8 +393,8 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 :is(.facts-band, .facts-list) .fact-detail > small { display: block; }
 .facts-band .fact-detail > small { font-size: inherit; }
 :is(.facts-band, .facts-list) .fact-detail > small + small { margin-block-start: var(--space-1); }
-/* A detail's link, or a word that opens its tip, is a box a target tall (`--target-min`), however few words share its line, set on the baseline of the words beside it; one set by its top would stand off their baseline by the difference between its line and theirs. */
-.facts-band .fact-detail :is(a, [tabindex]) { display: inline-block; line-height: var(--target-min); }
+/* A detail's link, or a word that opens its tip, runs in the words beside it and sets their line a target tall (`--target-min`), however few words share it: a box of its own as wide as its words, WebKit can lay them out a fraction of a pixel wider and break the last one off. */
+.facts-band .fact-detail :is(a, [tabindex]) { line-height: var(--target-min); }
 /* A figure that counts nothing is quiet, so the figures that count something are read first. */
 .facts-band .fact.is-zero .fact-value { color: var(--muted-2); font-weight: 500; }
 /* Headline figures (`is-large`, `is-lead`) stand closer than other facts, so a phone's band holds three in a row. Each sets its value to its cell, between the band's value size and a headline's, so a long amount in a narrow cell is smaller rather than past its edge. */
