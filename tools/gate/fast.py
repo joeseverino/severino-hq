@@ -338,27 +338,14 @@ def main(asked: Usage) -> int:
     base, why = fast_base(asked.text("base") or None)
     changed, deleted = changed_paths(base, chain.ROOT)
     selected = selected_tasks([*changed, *deleted], base) if gate else ()
-    # The quick gates the change selects run before the tests are selected, so
-    # a finding fails the run in the seconds they take.
-    early: tuple[str, ...] = ()
-    first: list[Step] = []
     fixed: list[str] = []
-    # What a gate that reads a file at a time is handed: none, the whole tree, when the whole is asked.
-    handing: list[str] = []
     if gate:
         (changed, deleted), fixed = fixed_first(gate, selected, base, (changed, deleted), whole=whole_asked)
-        handing = [] if whole_asked else [*changed, *deleted]
-        early = quick_gates() if whole_asked else selected
-        early = tuple(task for task in early if task not in heavy_gates(early))
-        first = quick_stage(early, parallel, handing)
-        if not all(each.ok for each in first):
-            print(QUICK_FAILED, flush=True)
-            steps = [*first, step("patch integrity", ["git", "diff", "--check", base])]
-            return judge(gate, steps, base, whole=False, fixed=fixed)
+    # Counted before anything runs, so the size of the run is the first thing it says.
     files = python_files()
     labels, total = selection(changed, deleted, files, base)
     counts = f"{len(changed)} changed, {len(deleted)} deleted, {len(labels)}/{total} test modules"
-    print(f"[fast] base {base[:9]}, {why}: {counts}")
+    print(f"[fast] base {base[:9]}, {why}: {counts}", flush=True)
     every_test = len(labels) == total > 0
     if gate and not every_test and whole_asked:
         print("[fast] asked for: the whole suite and every quick gate run, so a pass records this tree")
@@ -367,6 +354,18 @@ def main(asked: Usage) -> int:
     if gate is None:
         print("\n".join(labels))
         return 0
+
+    # The quick gates the change selects run before any test, so a finding
+    # fails the run in the seconds they take. A gate that reads a file at a
+    # time is handed none, the whole tree, when the whole is asked.
+    handing = [] if whole_asked else [*changed, *deleted]
+    early = quick_gates() if whole_asked else selected
+    early = tuple(task for task in early if task not in heavy_gates(early))
+    first = quick_stage(early, parallel, handing)
+    if not all(each.ok for each in first):
+        print(QUICK_FAILED, flush=True)
+        steps = [*first, step("patch integrity", ["git", "diff", "--check", base])]
+        return judge(gate, steps, base, whole=False, fixed=fixed)
 
     tasks = quick_gates() if every_test else selected
     rest = tuple(task for task in tasks if task not in early)

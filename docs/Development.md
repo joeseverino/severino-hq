@@ -613,7 +613,10 @@ recorded first, so a run from `origin/main` starts the chain, and each run
 after reads from it. A pull request's run never counts: it built the merge
 with its base, not the commit, and ran only the gates its change reached. With no network, no `gh` or no passed run, the run says so in its one
 line on the record and goes on unrecorded (`passed_in_ci` in
-`tools/gate/chain.py`).
+`tools/gate/chain.py`). `mise run check --remote` records the tree of the
+commit it reads as green when CI built that tree: a push of it, or a pull
+request whose head holds the base GitHub merged it with. So a branch the
+main session checked hands each worker based on it a passed tree.
 
 ### What `check` runs
 
