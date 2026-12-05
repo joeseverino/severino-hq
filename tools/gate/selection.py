@@ -10,7 +10,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Container, Iterable
+from collections.abc import Container, Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -326,9 +326,13 @@ def affected(changed: list[str], deleted: list[str], files: list[Path], base: st
     started = seeds(paths)
     every = routes(chain.ROOT, tuple(files))
     names, loading = reached(started, changed, deleted, files, base, {route.urls for route in every})
-    read = reading(paths, files)
+    # A route name gone since the base reaches what still reverses it: a template as a change to it would, and a
+    # module with what imports it, one hop out, as a module that names a changed file does.
+    gone = gone_routes(changed, deleted, every, base)
+    drawn = [*paths, *spelling(gone, chain.ROOT)]
+    read = reading(drawn, files)
     index = named(chain.ROOT, tuple(files))
-    shown = [path for path in rendering(paths) if not path.endswith(".py")]
+    shown = [path for path in rendering(drawn) if not path.endswith(".py")]
     # A module that names a page a change reaches reaches the routes of the views in it that name the page.
     readers = {
         module_name(Path(path)): path for parts in (Path(p).parts for p in shown) for path in Naming(index).file(parts)
@@ -344,10 +348,12 @@ def affected(changed: list[str], deleted: list[str], files: list[Path], base: st
     }
     near = set(names) | loading | read
     by_name = {path for route in hit for path in Naming(index)((route.name,))}
+    callers = {module_name(Path(path)) for name in gone for path in Naming(index)((name,))}
     by_path = {path for parts, paths in requested(index, every).items() if parts in hit for path in paths}
     touched = {label for prefix, label in django_apps(files).items() if f"{prefix.replace('/', '.')}.models" in near}
     timed = started_tests(files) if started and started & starting(files) else set()
-    return near | timed | {module_name(Path(path)) for path in by_name | by_path}, touched
+    reversing = import_reach(callers, importers(files), 1)
+    return near | timed | reversing | {module_name(Path(path)) for path in by_name | by_path}, touched
 
 
 def started_tests(files: list[Path]) -> set[str]:
@@ -498,31 +504,75 @@ def routes(root: Path, files: tuple[Path, ...]) -> tuple[Route, ...]:
     for path, tree in trees.items():
         urls = module_name(path)
         bound = imported_names(tree, urls, path.name == "__init__.py")
-        namespace = next(
-            (
-                str(node.value.value)
-                for node in tree.body
-                if isinstance(node, ast.Assign)
-                and any(isinstance(t, ast.Name) and t.id == "app_name" for t in node.targets)
-                and isinstance(node.value, ast.Constant)
-            ),
-            None,
-        )
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and call_name(node.func) in ROUTE_CALLS and len(node.args) > 1):
-                continue
-            name = next(
-                (k.value.value for k in node.keywords if k.arg == "name" and isinstance(k.value, ast.Constant)), None
-            )
-            if not isinstance(name, str):
-                continue
+        for name, node in declared(tree):
             pattern = node.args[0]
             shape = None
             if urls in mounts and call_name(node.func) == "path" and isinstance(pattern, ast.Constant):
                 shape = segments(mounts[urls] + str(pattern.value))
             view, definition = defining_module(node.args[1], bound, modules, urls)
-            found.append(Route(f"{namespace}:{name}" if namespace else name, urls, view, definition, shape))
+            found.append(Route(name, urls, view, definition, shape))
     return tuple(found)
+
+
+def declared(tree: ast.Module) -> Iterator[tuple[str, ast.Call]]:
+    """Each route a URL module declares by name, by its name as a caller reverses it ("namespace:name")."""
+
+    namespace = next(
+        (
+            str(node.value.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "app_name" for t in node.targets)
+            and isinstance(node.value, ast.Constant)
+        ),
+        None,
+    )
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and call_name(node.func) in ROUTE_CALLS and len(node.args) > 1):
+            continue
+        name = next(
+            (k.value.value for k in node.keywords if k.arg == "name" and isinstance(k.value, ast.Constant)), None
+        )
+        if isinstance(name, str):
+            yield (f"{namespace}:{name}" if namespace else name), node
+
+
+def gone_routes(changed: list[str], deleted: list[str], every: tuple[Route, ...], base: str) -> set[str]:
+    """The route names declared at ``base`` by the URL modules a change touched (one that declares a route now,
+    or one it deleted) that no route of this tree declares now: a removed or renamed route, which every caller
+    that still reverses it fails on."""
+
+    urls = {route.urls for route in every}
+    declares = [path for path in changed if module_name(Path(path)) in urls] + [
+        path for path in deleted if path.endswith(".py")
+    ]
+    now = {route.name for route in every}
+    return {
+        name
+        for text in at_base(base, declares).values()
+        if any(word in text for word in ROUTE_CALLS)
+        for name, _ in declared(ast.parse(text))
+    } - now
+
+
+def spelling(words: set[str], root: Path) -> list[str]:
+    """The templates that spell one of ``words`` as a string (``{% url "name" %}``)."""
+
+    if not words:
+        return []
+    either = "|".join(map(re.escape, sorted(words)))
+    quoted = re.compile(rf"""["'](?:{either})["']""")
+    try:
+        listed = names("ls-files", "--cached", "--others", "--exclude-standard", "*.html", "*.txt", "*.xml", root=root)
+    except RefError:
+        return []
+    return sorted(
+        path
+        for path in listed
+        if TEMPLATES in Path(path).parts[:-1]
+        and (root / path).is_file()
+        and quoted.search((root / path).read_text(encoding="utf-8"))
+    )
 
 
 def mounted(trees: Iterable[ast.Module], modules: set[str]) -> dict[str, str]:

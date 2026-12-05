@@ -477,7 +477,12 @@ The tests it selects are:
   changed file, or, for the module that names the file itself, when the view
   (or a class it derives from) is the definition that names it. A template
   reaches through every template that includes or extends it, and a tag
-  library through every template that loads it;
+  library through every template that loads it. A route name the change
+  removes or renames, one a URL module it touched declared at the base
+  and no route declares now, reaches every module whose source still
+  spells it (`reverse("old")`) and the tests that import one, and every
+  template that spells it (`{% url "old" %}`) as a change to the template
+  would;
 - every test that names an app whose models the change reaches, by a model
   label (`"projects.Project"`) or its app label; a migration reaches its app's
   models;

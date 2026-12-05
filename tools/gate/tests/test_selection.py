@@ -12,6 +12,7 @@ import grimp
 from django.test import SimpleTestCase, tag
 
 from tools.gate import chain, selection
+from tools.gate.tests.base import fixture_git
 
 PROBES = Path("hq/platform/core/tests/test_settings_env.py")
 
@@ -140,6 +141,73 @@ class StartupSelectionTests(SimpleTestCase):
                     with self.subTest(changed):
                         labels, _ = selection.selection([changed], [], files, "base")
                         self.assertEqual("example.tests.test_startup" in labels, measured)
+
+
+# A tree of its own whose URL module renames a route: a helper a test imports reverses the old name, as do a
+# browser gate's test and a template a view draws for a route of another URL module, which a test drives.
+ROUTED = {
+    "example/__init__.py": "",
+    "example/settings.py": 'ROOT_URLCONF = "example.urls"\n',
+    "example/views.py": ('class Approval:\n    pass\n\n\nclass Devices:\n    template_name = "example/devices.html"\n'),
+    "example/urls.py": (
+        "from django.urls import path\n\nfrom example import views\n\n"
+        'urlpatterns = [path("devices/approval/", views.Approval, name="device")]\n'
+    ),
+    "example/pages.py": (
+        "from django.urls import path\n\nfrom example import views\n\n"
+        'urlpatterns = [path("devices/", views.Devices, name="devices")]\n'
+    ),
+    "example/templates/example/devices.html": '<form action="{% url "device" %}"></form>\n',
+    "example/demo/__init__.py": "",
+    "example/demo/first_glance.py": (
+        'from django.urls import reverse\n\n\ndef settle():\n    return reverse("device")\n'
+    ),
+    "example/demo/tests/__init__.py": "",
+    "example/demo/tests/test_settle.py": (
+        "from django.test import TestCase\n\nfrom example.demo import first_glance\n\n\n"
+        "class SettleTests(TestCase):\n    def test_settle(self):\n        first_glance.settle()\n"
+    ),
+    "example/browser/__init__.py": "",
+    "example/browser/gate.py": "from django.test import SimpleTestCase\n\n\nclass BrowserGate(SimpleTestCase):\n    pass\n",
+    "example/browser/agent_devices.py": (
+        "from django.urls import reverse\n\nfrom example.browser.gate import BrowserGate\n\n\n"
+        'class DeviceTests(BrowserGate):\n    def test_press(self):\n        reverse("device")\n'
+    ),
+    "example/tests/__init__.py": "",
+    "example/tests/test_devices.py": (
+        "from django.test import SimpleTestCase\nfrom django.urls import reverse\n\n\n"
+        'class DevicesTests(SimpleTestCase):\n    def test_page(self):\n        reverse("devices")\n'
+    ),
+}
+
+
+class RouteNameSelectionTests(SimpleTestCase):
+    def test_a_renamed_route_selects_what_still_reverses_its_old_name(self):
+        """Its callers run the tests that load them: one that imports a helper that reverses it, and the test
+        of the page whose template reverses it. A browser gate's test is reached, and left to its gate."""
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(chain, "ROOT", Path(folder)):
+            root = Path(folder)
+            for path, text in ROUTED.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text)
+            git = fixture_git(root)
+            git("init", "--quiet")
+            git("add", ".")
+            git("commit", "--quiet", "-m", "base")
+            urls = root / "example/urls.py"
+            urls.write_text(urls.read_text().replace('name="device"', 'name="device_approval"'))
+            files = [Path(path) for path in ROUTED if path.endswith(".py")]
+            with (
+                patch.object(sys, "path", [folder, *sys.path]),
+                patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
+            ):
+                reached, _ = selection.affected(["example/urls.py"], [], files, "HEAD")
+                labels, _ = selection.selection(["example/urls.py"], [], files, "HEAD")
+
+        self.assertLessEqual({"example.demo.first_glance", "example.browser.agent_devices"}, reached)
+        self.assertLessEqual({"example.demo.tests.test_settle", "example.tests.test_devices"}, set(labels))
+        self.assertNotIn("example.browser.agent_devices", labels)
 
 
 # A tree of its own: a constant two definitions read, one of them through a page a test drives, the other
