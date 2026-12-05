@@ -18,7 +18,8 @@ Where HQ runs, how it was reached and its release are each a few short
 lines, so they share rows. The release goes last: alone on its row, its facts
 go across it, which a route down its start cannot. A card says only what the band
 above does not: the band names the commit, the machine, the container's
-uptime and how the request came.
+uptime and how the request came, so the branch names only a head ahead of it
+and the route's container step drops its reading (`HQContext.route`).
 {% endcomment %}
 {% layout %}
 {% if machine %}
@@ -45,7 +46,7 @@ uptime and how the request came.
 {% section "Reached through" id="hq-reach" %}
   {% include "partials/_example_connection.html" with notice=True %}
   {% include "partials/_problems.html#rest" with rest=hq.problems_in.reach|not_urgent only %}
-  {% include "core/_connection_panel.html#route" with route=found.route only %}
+  {% include "core/_connection_panel.html#route" with route=hq.route only %}
   {% if found.findings %}{% include "partials/_work_queue.html" with items=found.finding_rows grouped=True here=True only %}{% endif %}
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.reach|not_urgent also=hq.request_path.finding_rows only %}
 {% endsection %}
@@ -56,7 +57,7 @@ uptime and how the request came.
     {% if release.repository %}{% with repository=release.repository %}
     {% fact repository.default_branch|default:"Branch"|capfirst %}
         {% if release.behind %}Ahead of production{% elif release.behind is False %}In production{% else %}{% muted %}Not read{% endmuted %}{% endif %}
-      {% detail %}{% if release.behind %}<small><code>{{ release.head|short_commit }}</code></small><small>Production runs <code>{{ release.deployed|short_commit }}</code></small>{% elif release.behind is False %}<small><code>{{ release.head|short_commit }}</code></small>{% endif %}{% list kind="dots" %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
+      {% detail %}{% if release.behind %}<small><code>{{ release.head|short_commit }}</code></small>{% endif %}{% list kind="dots" %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
     {% endwith %}{% endif %}
     {% if release.image %}
     {% fact "Image" %}

@@ -57,6 +57,19 @@ class HQContext:
         return grouped(zip(self.parts, self.problems, strict=True))
 
     @property
+    def route(self) -> Any:
+        """How the request reached HQ, as its page draws it: the container's
+        step without its reading, since the band says its uptime and commit
+        and the release section its standing."""
+
+        if self.request_path is None:
+            return None
+        route = self.request_path.route
+        return replace(
+            route, hops=tuple(replace(hop, detail="") if hop.step == "container" else hop for hop in route.hops)
+        )
+
+    @property
     def tiles(self) -> tuple[Kpi, ...]:
         """The summary band, each figure led by the problems about its part,
         else by its own reading."""
