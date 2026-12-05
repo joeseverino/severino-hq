@@ -457,7 +457,7 @@ type githubRepository struct {
 	// archived is what GitHub said of the repository, which leaves its parts unread.
 	archived bool
 	// stopped is the spent allowance that refused one of its parts: the read
-	// is refused whole, so HQ's last reading stands and the plan, ranking it
+	// is refused whole, so HQ's last reading is kept and the plan, ranking it
 	// by that reading, leads the next round with it.
 	stopped error
 	// updater is githubBot, read once: a sweep shares one across every

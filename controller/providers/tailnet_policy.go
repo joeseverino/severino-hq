@@ -178,7 +178,7 @@ func (c tailnetClient) writeTailnetPolicy(ctx context.Context, document tailnetP
 
 var (
 	// errNoPolicyVersion refuses a write when the read gave no ETag to hold it to.
-	errNoPolicyVersion = &ProviderError{Message: "tailscale did not say which version of the policy it holds, so the policy was not written"}
+	errNoPolicyVersion = &ProviderError{Message: "Tailscale returned no policy version, so the policy was not written"}
 	// errPolicyChanged is a write refused because the policy changed since the checked read.
 	errPolicyChanged = &ProviderError{Message: "the policy changed elsewhere since HQ read it; not applied, read it again and make the change on top"}
 )

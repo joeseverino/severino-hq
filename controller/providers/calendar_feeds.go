@@ -99,7 +99,7 @@ func (r *Registry) calendarFeeds(ctx context.Context) ([]any, error) {
 
 func (r *Registry) calendarFeed(ctx context.Context, feed runtime.CalendarFeed, now time.Time) ([]any, error) {
 	if r.Opener == nil {
-		return nil, &ProviderError{Message: "this run was lent no sealing key, so the feed's address cannot be opened"}
+		return nil, &ProviderError{Message: "this run has no sealing key, so the feed's address cannot be unsealed"}
 	}
 	address, err := r.Opener.Open(feed.Address, feed.Key, calendarAddressSlot)
 	if err != nil {

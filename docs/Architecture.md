@@ -1064,7 +1064,7 @@ follow, each held by `controller/providers/github_spend_test.go`:
   while one in a later wave spends. A part the ceiling stops refuses the
   whole repository, so a partial record never stands as read.
 - A read refused for an allowance names it, with when it lifts ("rate limited
-  until 18:06 UTC, the last reading stands"), never as a permission to grant.
+  until 18:06 UTC, the last reading is kept"), never as a permission to grant.
   An operation it refuses is reported `limited` over the bridge, and HQ
   queues it again under the same key, held until a read is next asked
   (`controller._next_round`), so its pass ends cleanly and the round after
