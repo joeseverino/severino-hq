@@ -425,19 +425,23 @@ def _freed(host: str) -> None:
 
 def approved_held(owner, ended: str) -> None:
     """The package upgrade on the edge machine that ``owner``'s assistant
-    asked for them, held and approved by ``owner`` once the runs there ended,
-    then under way while ``ended`` is "running", else done: an approval whose
-    work its entry follows, by a person approving their own agent's ask."""
+    asked for them once the runs there ended, waiting for ``owner`` while
+    ``ended`` is "asked", else approved by them and under way while it is
+    "running", failed while "failed", else done: an approval whose work its
+    entry and its card follow, by a person approving their own agent's ask."""
 
     person = web_principal(owner)
     # A set planted beside another, rolled back, reads the estate's own adoption again.
     upgrade = operation_registry(catch_up())[PACKAGE_UPGRADE]
     _freed(EDGE)
     upgrading = (*UPGRADED.events[:1], ("Upgrade the security packages", "started", ""))
-    carried_out = _working(upgrading) if ended == "running" else _reported(UPGRADED)
+    carried_out = _reported(UPGRADE_FAILED if ended == "failed" else UPGRADED)
+    if ended == "running":
+        carried_out = _working(upgrading)
     agent = token_principal(assistant_claims(), MCP_INTERFACE)
+    approver = None if ended == "asked" else person
     with numbered(_APPROVED):
-        _asked(upgrade, EDGE, agent, timedelta(minutes=2), carried_out, approver=person)
+        _asked(upgrade, EDGE, agent, timedelta(minutes=2), carried_out, approver=approver)
 
 
 def asks_to_approve(update: dict[str, Any], repository: str) -> None:
@@ -695,6 +699,14 @@ UPGRADED = Ended(
         ("Refresh the package index", "ok", ""),
         ("Upgrade the security packages", "changed", "Upgraded 3 packages."),
         ("Check no upgrade asked for is left", "ok", ""),
+    ),
+)
+# The upgrade stopped by a package its mirror no longer serves.
+UPGRADE_FAILED = Ended(
+    Ending.TASK_FAILED,
+    events=(
+        ("Refresh the package index", "ok", ""),
+        ("Upgrade the security packages", "failed", "The mirror did not serve openssl."),
     ),
 )
 # How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.

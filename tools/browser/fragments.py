@@ -239,12 +239,15 @@ _PROBE_STATE = """(failure) => ({
 # Rows a page lets the reader reorder and delete, each by its own
 # posting button, drawn in a real page's frame: base.html's content, its one post
 # form and its scripts. Between enough lines that the rows are reached by
-# scrolling; beside them a region of its own with a press of its own, a press
+# scrolling; above them a region drawn in parts, as the dashboard's glance
+# is, so the content a press is answered in holds another region's parts;
+# beside them a region of its own with a press of its own, a press
 # answered with no page and one the server fails, and a link and a form of
 # the page's own.
 _ROWS = """{% load action_tags notice_tags %}{% if said %}<ul class="messages"><li class="msg">{{ said }}</li></ul>{% endif %}
 {% if held %}<ul class="messages"><li>{% notice tone="error" %}{{ held }}{% endnotice %}</li></ul>{% endif %}
 <p data-probe="other">{{ other }}</p>
+<div id="probe-strip" data-fragment="/probe-strip/"><p data-fragment-part="first">An example part of another region.</p></div>
 {% for line in lines %}<p>An example line {{ line }}.</p>{% endfor %}
 <ul class="list-rows" data-probe="rows">{% for row in rows %}<li data-row="{{ row.key }}"><span>Example {{ row.key }}</span>
 {% button "\u2191" offer=row.up look="glyph" title="Move up" disabled=forloop.first %}

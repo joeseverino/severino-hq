@@ -21,7 +21,8 @@
 //                             seconds pass, when it reads otherwise with no
 //                             change to hear (a read nobody answered)
 //   data-fragment-part="<k>"  inside a region: parts are swapped one by one,
-//                             and only those that changed
+//                             and only those that changed, while nothing
+//                             around them did
 //   data-fragment-links       links and forms inside the region that lead to
 //                             the region's own page are answered in place
 //   data-fragment-history     "replace": an in-place answer replaces the
@@ -430,15 +431,31 @@ const hqFragment = (() => {
     }
   };
 
+  // What a region draws around its parts, each part reduced to its key.
+  const frameOf = (root) => {
+    const copy = root.cloneNode(true);
+    copy.querySelectorAll("[data-fragment-part]").forEach((part) => {
+      part.replaceWith(document.createComment(part.dataset.fragmentPart));
+    });
+    return copy.innerHTML;
+  };
+  // Each region's frame as the server last drew it, once an answer was placed.
+  const frames = new WeakMap();
+
   // A region that names its parts keeps itself and takes only the parts that
   // changed, so an answer that brings nothing new leaves the page exactly as
-  // it was. Its own attributes follow the server either way: that is how it
-  // stops being live.
+  // it was. An answer that changed anything around its parts (a page's
+  // content holding another region's parts) is placed whole. Its own
+  // attributes follow the server either way: that is how it stops being live.
   const byParts = (was, next) => {
     const parts = (root) => [...root.querySelectorAll("[data-fragment-part]")];
     const order = (list) => list.map((part) => part.dataset.fragmentPart).join();
     const [old, fresh] = [parts(was), parts(next)];
     if (!old.length || order(old) !== order(fresh)) return false;
+    const frame = frameOf(next);
+    const same = (frames.get(was) ?? frameOf(was)) === frame;
+    frames.set(same ? was : next, frame);
+    if (!same) return false;
     [...was.attributes].forEach(({ name }) => {
       if (name.startsWith("data-fragment") && !next.hasAttribute(name)) was.removeAttribute(name);
     });

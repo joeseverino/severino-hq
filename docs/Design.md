@@ -501,7 +501,7 @@ again.
 | `data-fragment-load` | a placeholder, fetched when the page is up or when the disclosure or dialog around it opens |
 | `data-fragment-live="<set>"` | asked again when a change to that read set commits, for as long as the server keeps drawing the attribute |
 | `data-fragment-until="<seconds>"` | beside it: asked again once that many seconds pass, where it reads otherwise with no change to hear (a read nobody answered by the end of its wait) |
-| `data-fragment-part="<key>"` | inside a region: replaced one by one, and only when changed |
+| `data-fragment-part="<key>"` | inside a region: replaced one by one, and only when changed, while nothing around them changed; else the region is placed whole |
 | `data-fragment-links` | links and forms inside that lead to the region's own page are answered in place |
 | `data-fragment-history="replace"` | an in-place answer replaces the address; a region given another value is not answered in place, since nothing restores its entry on Back |
 | `data-fragment-failure`, `data-fragment-fallback` | what the region says when it cannot be had, and the page that answers the same thing |
