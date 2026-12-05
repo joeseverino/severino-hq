@@ -216,7 +216,8 @@ FACTS = Part(
     stands on its label's line in every engine; the value keeps a chip's end padding free at its end,
     so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
     popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
-    ends with what holds it. A table row's small print keeps one pair to a row too. Where it stands
+    ends with what holds it. A table row's small print, and an approval card's facts, which set its width
+    with its change, keep one pair to a row too. Where it stands
     decides this, never an option, so the same summary drawn on a page and in a dialog takes each
     one's spacing.
 

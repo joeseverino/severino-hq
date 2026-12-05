@@ -32,14 +32,10 @@
   --row-pad: var(--space-4);
   /* A cell's space at its sides, which a column's share is reckoned past. */
   --cell-pad: var(--space-6);
-  /* Where a row's toggle stands, and so where its open line starts under it. */
-  --row-edge: var(--space-2);
   /* A heading's line, and so the height of a heading row of one line: what a
      row or control scrolled to the top keeps clear of while the heading sticks. */
   --heading-line: calc(1.5 * var(--text-xs));
   --heading-height: calc(var(--heading-line) + 2 * var(--row-pad));
-  /* The room the row toggle stands in, at the start of the naming cell. */
-  --row-gutter: calc(2 * var(--row-edge) + 1.5rem);
   /* A row's tick-box. */
   --tick-box: 16px;
   /* What stands before a row's first cell of words, at the table's start: the tick-boxes' column where rows are selected (below). A row of one cell across the table, and an open line, start past it. */

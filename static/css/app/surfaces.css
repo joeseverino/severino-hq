@@ -278,9 +278,25 @@
    landmark inherits is the test: in a frame, its head draws no rule and no
    inset of its own and its body adds none. */
 .section {
+  /* How far its head's and body's words stand in from the frame's sides. */
+  --section-side: var(--space-9);
   --section-head-pad: var(--surface-inset) 0 var(--space-5);
   --section-head-rule: var(--surface-inset);
   --section-inset: var(--surface-inset);
+}
+/* An approval card is as wide as what it holds, up to its frame's: a few
+   short fields and facts read beside their names, the room past them left to
+   the page rather than spread inside the card. Its title, its change's names
+   and its facts start on one line: the frame is inset by the row toggle's
+   gutter, and the change's first column starts there, its toggle standing in
+   that inset where a row can open. */
+.approval-card {
+  inline-size: fit-content; max-inline-size: 100%;
+  --section-side: var(--row-gutter);
+  & > .section-body .data-table {
+    --row-inset: var(--section-side);
+    & > * > tr > :first-child { padding-inline-start: var(--row-inset); }
+  }
 }
 /* An edged section (`edge=`) wears its tone down its frame's starting edge,
    drawn by whichever box frames it: the section framed whole,
@@ -293,7 +309,7 @@
 .section > .section-head { margin-bottom: var(--space-5); break-inside: avoid; break-after: avoid; }
 /* A head inside the frame stands at the inset the body's words stand at. */
 .section:not(.section .section, [data-head="above"], :not([data-head="inside"], .two-col:has(> .section > .section-body > :not(.table-scroll:only-child)) > *, .section-flow > *):has(> .section-body > .table-scroll:only-child)) > .section-head {
-  margin: 0; padding: var(--section-head-pad, var(--space-4) var(--space-9));
+  margin: 0; padding: var(--section-head-pad, var(--space-4) var(--section-side));
   border-block-end: var(--section-head-rule, 1px solid var(--line));
 }
 /* A section's heading line is one control tall, its words centered in it, so
@@ -311,7 +327,6 @@
 .section > .section-body {
   --section-start: var(--section-inset, var(--space-8));
   --section-end: var(--space-8);
-  --section-side: var(--space-9);
   padding: var(--section-inset, var(--section-start) var(--section-side) var(--section-end));
 }
 /* A heading inside a frame heads part of the section above it, so it reads

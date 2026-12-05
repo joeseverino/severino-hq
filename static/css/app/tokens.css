@@ -170,6 +170,11 @@
   --space-20: 40px;
   --space-24: 48px;
   --space-40: 80px;
+  /* Where a table row's toggle stands, and so where its open line starts
+     under it, and the room it stands in at the start of the naming cell: a
+     frame whose words start where a table's names do is inset by it too. */
+  --row-edge: var(--space-2);
+  --row-gutter: calc(2 * var(--row-edge) + 1.5rem);
   /* The gap a run's dot stands in, between two of its parts. */
   --dot-gap: calc(2 * var(--space-3) + .4em);
 

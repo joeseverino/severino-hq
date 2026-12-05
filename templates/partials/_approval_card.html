@@ -1,5 +1,5 @@
 {% comment %}A held request, from `entry`, an approvals.review() entry (its Part's rules).{% endcomment %}
-{% section entry.asked|stringformat:"s" edge=entry.tone data_approval=entry.held.state %}
+{% section entry.asked|stringformat:"s" css="approval-card" edge=entry.tone data_approval=entry.held.state %}
   {% if entry.warnings %}
     {% notice tone="warning" %}
       {% if entry.warnings|length == 1 %}{{ entry.warnings.0 }}{% else %}{% list kind="prose" %}{% for warning in entry.warnings %}<li>{{ warning }}</li>{% endfor %}{% endlist %}{% endif %}
