@@ -38,6 +38,9 @@ uptime and how the request came.
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.where|not_urgent only %}
 {% endsection %}
 {% endif %}
+{% if work.workers %}{% with workers=work.workers_table %}
+{% section workers.label id="hq-workers" %}{% data_table workers %}{% endsection %}
+{% endwith %}{% endif %}
 {% if hq.request_path %}{% with found=hq.request_path %}
 {% section "Reached through" id="hq-reach" %}
   {% include "partials/_example_connection.html" with notice=True %}
@@ -81,23 +84,21 @@ in the flow.
   {% elif work.jobs %}
     {% data_table work.jobs_table %}
   {% endif %}
-  {% if work.off_site %}
+  {% if work.off_site or work.renderers or work.renderers_unread %}
   {% facts %}
     {% for copy in work.off_site %}
     {% fact "Off-site backup" %}{% if copy.uploaded_at %}{{ copy.uploaded_at|when }}{% else %}{% include "partials/_empty_state.html" with message="No copy yet" inline=True %}{% endif %}{% detail %}<small>{% if copy.copies %}{{ copy.copies|counted:"copy kept,copies kept" }} in {% endif %}<a href="{{ copy.url }}">{{ copy.connection_ref }}</a></small>{% endfact %}
+    {% endfor %}
+    {% if work.renderers_unread %}
+    {% fact "Credentials refresh" %}{% muted %}{{ work.renderers_unread }}{% endmuted %}{% endfact %}
+    {% endif %}
+    {% for renderer in work.renderers %}
+    {% fact "Credentials refresh" %}{% status renderer.result tone=renderer.tone pill=False %}{% detail %}{% list kind="dots" %}{% if work.renderers|length > 1 %}<li><code>{{ renderer.name }}</code></li>{% endif %}{% if renderer.attempted %}<li>Tried {{ renderer.attempted|when }}</li>{% endif %}{% if renderer.succeeded and renderer.succeeded != renderer.attempted %}<li>Confirmed current {{ renderer.succeeded|when }}</li>{% endif %}{% endlist %}{% endfact %}
     {% endfor %}
   {% endfacts %}
   {% endif %}
   {% if work.scheduled %}
     {% data_table work.scheduled_table %}
-  {% endif %}
-  {% if work.renderers_unread %}
-    {% muted element="p" %}{{ work.renderers_unread }}{% endmuted %}
-  {% elif work.renderers %}
-    {% data_table work.renderers_table %}
-  {% endif %}
-  {% if work.workers %}
-    {% data_table work.workers_table %}
   {% endif %}
 {% aside %}{% if work.jobs and work.read_at and not work.unread %}{% include "partials/_reading_age.html" with reading=work.reading only %}{% endif %}
 {% endsection %}

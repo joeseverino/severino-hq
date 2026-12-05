@@ -109,10 +109,6 @@ class Work:
         return DataTable.of("Scheduled work", _SCHEDULED_COLUMNS, self.scheduled)
 
     @property
-    def renderers_table(self) -> DataTable:
-        return DataTable.of("Credentials refresh", _RENDERER_COLUMNS, self.renderers)
-
-    @property
     def workers_table(self) -> DataTable:
         return workers_table(self.workers)
 
@@ -122,7 +118,7 @@ def _unit(job: WorkUnit) -> Cell:
     name, its escapes decoded; the name alone when it has no title."""
 
     name = Cell(job.name, readout=True)
-    return Cell(lines=(Cell(job.title), name)) if job.title else name
+    return Cell(job.title, lines=(name,)) if job.title else name
 
 
 _JOB_COLUMNS = (
@@ -159,12 +155,6 @@ _SCHEDULED_COLUMNS = (
         drop=1,
         cell=lambda item: Cell(moment=item.next_due) if item.next_due else Cell("Now"),
     ),
-)
-_RENDERER_COLUMNS = (
-    TableColumn("Credentials refresh", kind="identifier", cell=lambda item: Cell(item.name, readout=True)),
-    TableColumn("Result", kind="status", css="key-col", cell=lambda item: Cell.toned(item.result, item.tone)),
-    TableColumn("Tried", kind="status", drop=2, cell=lambda item: Cell(moment=item.attempted)),
-    TableColumn("Last confirmed current", kind="status", drop=1, cell=lambda item: Cell(moment=item.succeeded)),
 )
 
 
