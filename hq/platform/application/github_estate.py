@@ -36,7 +36,7 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.platform.application.labels import capfirst, dotted, short_commit
 
-from . import asks, deploy_outcomes
+from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
 from .containers.image_findings import SERIOUS
@@ -509,6 +509,23 @@ class Repository:
     def production(self) -> Mapping[str, Any] | None:
         return next(iter(self.releases), None)
 
+    @property
+    def running(self) -> Mapping[str, Any] | None:
+        """Production's deployment the host runs (``release_timeline.running``).
+        A deploy that fails is rolled back without a deployment of its own, so
+        this is the newest that went live, not the newest deployment; None
+        before one has or while a deploy since left production unknown."""
+
+        line = [deploy_outcomes.deployed(item) for item in self.releases]
+        found = release_timeline.running(line)
+        return self.releases[line.index(found)] if found is not None else None
+
+    @property
+    def deployed_sha(self) -> str:
+        """The commit production runs, which every page and answer about a release names."""
+
+        return str((self.running or {}).get("sha", ""))
+
     def commit_of(self, digest: str, built: str) -> str:
         """The commit an image of this repository is released as: the one the
         production deployment of ``digest`` records, which every page about a
@@ -520,8 +537,8 @@ class Repository:
         pinned.pop("", None)
         if digest in pinned:
             return pinned[digest]
-        deployed = str((self.production or {}).get("sha", ""))
-        # Production's last deploy, unless this image is shown to be another.
+        deployed = self.deployed_sha
+        # What production runs, unless this image is shown to be another.
         return deployed if deployed and not (digest and pinned) else built
 
     @property
@@ -560,9 +577,9 @@ class Repository:
     @property
     def undeployed(self) -> bool | None:
         """Whether the default branch has moved past what production runs: None
-        when either commit was not read, so an unread deploy is never "current"."""
+        when either commit is unknown, so an unread deploy is never "current"."""
 
-        head, deployed = str(self.record.head.get("sha", "")), str((self.production or {}).get("sha", ""))
+        head, deployed = str(self.record.head.get("sha", "")), self.deployed_sha
         if not head or not deployed:
             return None
         return head != deployed

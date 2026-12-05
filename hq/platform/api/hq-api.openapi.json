@@ -28862,7 +28862,7 @@
             "type": "string"
           },
           "deployed": {
-            "description": "The commit production runs, by its last deployment; empty when not read.",
+            "description": "The commit production runs; empty when unknown.",
             "type": "string"
           },
           "head": {

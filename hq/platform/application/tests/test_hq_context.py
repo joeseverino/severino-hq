@@ -87,7 +87,16 @@ def repository(name: str = "example/hq", **fields) -> dict:
     }  # fmt: skip
 
 
-def estate(*, containers: int = 0, timers: int = 1, deployed: str = HEAD, head: str = HEAD) -> None:
+def deployment(sha: str, digest: str = DIGEST, *, outcome: str = "live", state: str = "success") -> dict:
+    """A production deployment of ``digest`` as GitHub's reading reports it, with the outcome its deploy reported."""
+
+    image = f"ghcr.io/example/hq/composition@{digest}"
+    return {"environment": "production", "sha": sha, "image": image, "state": state, "outcome": outcome}
+
+
+def estate(
+    *, containers: int = 0, timers: int = 1, deployed: str = HEAD, head: str = HEAD, deployments: list | None = None
+) -> None:
     declare("example-box", "machine", {"name": "example-box", "addresses": ["192.0.2.44"]})
     store(
         "portainer.container",
@@ -113,7 +122,7 @@ def estate(*, containers: int = 0, timers: int = 1, deployed: str = HEAD, head: 
     )  # fmt: skip
     store(
         "github.repository",
-        repository(head={"sha": head}, deployments=[{"environment": "production", "sha": deployed, "image": IMAGE}]),
+        repository(head={"sha": head}, deployments=deployments or [deployment(deployed)]),
     )
     store(UNIT_KIND, *units(timers))
     store(
@@ -216,3 +225,18 @@ class ResourceTests(TestCase):
             self.assertEqual((found["count"], found["status"]), (0, "good"))
             self.assertFalse(found["release"]["behind"])
             self.assertEqual(found["where"]["container"], "example-box:app")
+
+    def test_every_answer_names_the_release_production_runs_after_a_deploy_that_failed(self):
+        from ..resources import get_resource, list_resource
+        from ..security import cli_principal
+
+        older = "e" * 40
+        # The newest deploy, of the head, failed and put back the image that ran before it.
+        estate(deployments=[deployment(HEAD, PREVIOUS, outcome="not-deployed", state="failure"), deployment(older)])
+        first, second = own("192.0.2.44")
+        with first, second:
+            release = list_resource("hq", {}, principal=cli_principal())["release"]
+            container = get_resource("containers", "example-box:app", principal=cli_principal())
+
+        self.assertEqual((release["revision"], release["deployed"], container["repository"]["deployed"]), (older,) * 3)
+        self.assertTrue(release["behind"])

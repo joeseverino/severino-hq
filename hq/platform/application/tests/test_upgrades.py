@@ -75,7 +75,7 @@ class ProvenanceJoinTests(TestCase):
             repository="example/app",
             url="https://github.com/example/app",
             head={"sha": "b" * 40},
-            deployments=[{"environment": "production", "sha": "a" * 40}],
+            deployments=[{"environment": "production", "sha": "a" * 40, "state": "success"}],
             pull_requests=[
                 {"number": 159, "title": "Next", "url": "https://github.com/example/app/pull/159", "draft": True}
             ],

@@ -31,7 +31,6 @@ from hq.domains.control_plane.observations.host import (
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.platform.core.models import ReleaseSnapshot
 
-from . import deploy_outcomes
 from .moments import moment
 from .page_measures import bytes_per_row, page_bytes, page_queries
 from .release_measures import (
@@ -135,6 +134,8 @@ class _Settling:
     production's figures are taken from."""
 
     running: Any
+    # Production's deployment of it.
+    deployment: Mapping[str, Any]
     since: datetime
     kept: KeptRelease | None
     runtime: Mapping[str, Any]
@@ -149,10 +150,10 @@ class _Settling:
 def _settling() -> _Settling | None:
     container = hq_self.own_container()
     running = release(container)
-    production = running.production
+    production = (running.repository.running if running.repository is not None else None) or {}
     commit = str(production.get("sha") or "")
     since = moment(production.get("ended_at")) or moment(production.get("created_at"))
-    if not commit or since is None or production.get("state") != "success" or not deploy_outcomes.went_live(production):
+    if not commit or since is None:
         return None
     snapshot = ReleaseSnapshot.objects.filter(commit=commit).first()
     kept = loaded(snapshot) if snapshot is not None else None
@@ -164,6 +165,7 @@ def _settling() -> _Settling | None:
     read_after = (read, units.observed_at if units is not None else None)
     return _Settling(
         running=running,
+        deployment=production,
         since=since,
         kept=kept,
         runtime=runtime,
@@ -202,7 +204,7 @@ def settle() -> ReleaseSnapshot | None:
         record = rehearsal if isinstance(rehearsal, HostRehearsalRecord) else None
         kept = KeptRelease(
             went_live_at=settling.since,
-            subject=str(settling.running.production.get("subject") or ""),
+            subject=str(settling.deployment.get("subject") or ""),
             extensions=record.extensions if record else (),
             pages_unread=record.reason if record else str(rehearsal),
             measurements=rehearsed(record) if record else (),

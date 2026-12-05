@@ -193,10 +193,10 @@ def _sha(deployment: Mapping[str, Any] | None) -> str:
 
 
 def _deployed(deployment: Mapping[str, Any]) -> release_timeline.Deployed:
-    """A deployment as the timeline reads it: what production ran after it, and when its deploy said so."""
+    """A deployment on the timeline, with when its deploy said what production ran."""
 
     at = moment(deployment.get("ended_at")) or moment(deployment.get("created_at"))
-    return release_timeline.Deployed(_sha(deployment), deploy_outcomes.production(deployment), at)
+    return deploy_outcomes.deployed(deployment, at)
 
 
 def held() -> Timeline:
@@ -242,9 +242,8 @@ def live() -> Mapping[str, Any] | None:
     """The release production runs: the newest of its deployments that went
     live, None before one has or while a deploy since left it unknown."""
 
-    # Always one GitHub's reading holds, so no kept release is read.
-    line = held()
-    return line.of(release_timeline.running(line.line))
+    found = repository(hq_self.own_container())
+    return found.running if found is not None else None
 
 
 def link(deployment: Mapping[str, Any]) -> ReleaseLink:

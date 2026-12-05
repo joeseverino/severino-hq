@@ -3,6 +3,7 @@ deploy reported where deploy/outcomes.json declares one, else its state."""
 
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,13 @@ def production(deployment: Mapping[str, Any]) -> str:
     if declared_outcome is not None:
         return str(declared_outcome["production"])
     return release_timeline.RELEASE if deployment.get("state") == "success" else ""
+
+
+def deployed(deployment: Mapping[str, Any], at: datetime | None = None) -> release_timeline.Deployed:
+    """A deployment as the timeline reads it: its commit, what production ran
+    after it, and ``at``, when its deploy said so, where the reader needs it."""
+
+    return release_timeline.Deployed(str(deployment.get("sha") or ""), production(deployment), at)
 
 
 def went_live(deployment: Mapping[str, Any]) -> bool:

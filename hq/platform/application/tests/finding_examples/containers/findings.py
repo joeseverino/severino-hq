@@ -226,7 +226,11 @@ def ahead(*held: str, raises=None) -> Example:
     def given():
         estate(app_tags=("v1.2.0",))
         waiting = [{"id": index, "environments": ["production"], "sha": sha} for index, sha in enumerate(held)]
-        store(repository="example/app", deployments=[{"environment": "production", "sha": "def"}], waiting=waiting)
+        store(
+            repository="example/app",
+            deployments=[{"environment": "production", "sha": "def", "state": "success"}],
+            waiting=waiting,
+        )
 
     return Example(given=given, raises=(AHEAD, KUMA) if raises is None else raises)
 

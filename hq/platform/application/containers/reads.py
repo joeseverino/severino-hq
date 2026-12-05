@@ -40,14 +40,13 @@ def _repository(repo: Any) -> RepositoryPart | None:
 
     if repo is None:
         return None
-    deploy = repo.production or {}
     head = repo.head or {}
     return {
         "name": repo.name,
         "url": repo.url,
         "default_branch": repo.default_branch,
         "head": head.get("sha", ""),
-        "deployed": deploy.get("sha", ""),
+        "deployed": repo.deployed_sha,
         "verified": repo.production_verified,
         "open_pull_requests": [
             {

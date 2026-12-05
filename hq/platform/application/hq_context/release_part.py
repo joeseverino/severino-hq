@@ -64,7 +64,7 @@ class Release:
 
     @property
     def deployed(self) -> str:
-        return str(self.production.get("sha", ""))
+        return self.repository.deployed_sha if self.repository is not None else ""
 
     @property
     def behind(self) -> bool | None:
