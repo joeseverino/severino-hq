@@ -284,26 +284,27 @@ def _standing(unit: Any) -> WorkUnit:
 
 
 def _result(unit: Any) -> tuple[str, Tone]:
-    """How a unit's last run went, in words, and its tone."""
+    """How a unit's last run went, in words, and its tone; a job's state in
+    its declared words and tone, whichever kind of unit is in it."""
 
     if unit.absent:
         return unit.absent, Tone.SERIOUS
     if unit.failed:
         return f"Failed: {unit.result or 'unknown'}", Tone.SERIOUS
-    if unit.active in ("activating", "reloading"):
-        return JobRow.State.RUNNING.label, Tone.NEUTRAL
-    if unit.active == "active" and unit.sub == "running":
-        return JobRow.State.RUNNING.label, Tone.GOOD
     if unit.active == "active" and unit.sub in ("listening", "mounted"):
         # A socket or a mount doing its work, in systemd's word for it.
         return capfirst(unit.sub), Tone.GOOD
-    if unit.condition == "no":
+    if unit.active in ("activating", "reloading") or (unit.active == "active" and unit.sub == "running"):
+        state = JobRow.State.RUNNING
+    elif unit.condition == "no":
         return "Skipped", Tone.NEUTRAL
-    if unit.result == "success":
-        return JobRow.State.SUCCEEDED.label, Tone.GOOD
-    if unit.result:
-        return JobRow.State.LOST.label, Tone.ATTENTION
-    return ("Waiting", Tone.GOOD) if unit.starter else ("Not run since the machine started", Tone.NEUTRAL)
+    elif unit.result:
+        state = JobRow.State.SUCCEEDED if unit.result == "success" else JobRow.State.LOST
+    elif unit.starter:
+        state = JobRow.State.QUEUED
+    else:
+        return "Not run since the machine started", Tone.NEUTRAL
+    return state.label, state.tone
 
 
 def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
