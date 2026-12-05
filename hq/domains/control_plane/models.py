@@ -426,6 +426,11 @@ class DashboardConfiguration(TimestampedModel):
     def __str__(self) -> str:
         return "Dashboard settings"
 
+    def get_absolute_url(self) -> str:
+        """The settings are read on the dashboard they arrange."""
+
+        return reverse("dashboard")
+
 
 class DashboardMachine(TimestampedModel):
     """A machine selected for the dashboard, ordered independently of its state."""

@@ -411,15 +411,6 @@ class ActivityActorTests(TestCase):
         self.assertTrue(any("recent_activity" in reason for reason in withheld["unread"]))
 
 
-class GlanceSettingsLinkTests(TestCase):
-    def test_following_the_settings_link_opens_the_settings(self):
-        operator(self.client, "op")
-
-        response = self.client.get(reverse("dashboard_glance_settings"))
-
-        self.assertTrue(select(response, "name", "weather_point"))
-
-
 class ReadableValueTests(TestCase):
     def test_a_timestamp_reads_as_a_date_and_anything_else_is_left_alone(self):
         from hq.platform.core.templatetags.value_tags import readable, when

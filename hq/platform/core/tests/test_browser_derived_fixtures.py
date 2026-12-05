@@ -236,6 +236,13 @@ def _pointing_back(model: type[models.Model]):
     return [relation for relation in model._meta.related_objects if relation.one_to_many and not relation.hidden]
 
 
+def _many(model: type[models.Model]) -> bool:
+    """Whether ``model`` holds more than one row: a key that is set for it, never written, holds one."""
+
+    key = model._meta.pk
+    return key.editable or not key.has_default()
+
+
 class _Fill:
     """Rows for each model a list shows, one for each model they relate to, and
     one of each model pointing back at every row."""
@@ -259,8 +266,9 @@ class _Fill:
                 raise AssertionError(f"{model.__name__} needs a row of its own to be stored")
             self.building.add(model)
             choices = [_longest_first(field) for field in model._meta.concrete_fields if field.choices]
-            full = [self._row(model) for _ in range(max([3, *(len(each) for each in choices)]))]
-            self.rows[model] = [*full, self._row(model, sparse=True)]
+            held = max([3, *(len(each) for each in choices)]) if _many(model) else 1
+            full = [self._row(model) for _ in range(held)]
+            self.rows[model] = [*full, self._row(model, sparse=True)] if _many(model) else full
             self.building.discard(model)
             for row in full:
                 self._relate(row)

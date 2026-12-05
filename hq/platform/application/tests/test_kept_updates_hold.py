@@ -5,6 +5,7 @@ estate holds for each such update, so a new one is held from its first record.""
 
 import base64
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 from unittest import mock
 
@@ -33,6 +34,12 @@ ALWAYS_SENT: dict[str, Any] = {
 }
 
 
+def _acting():
+    """The operator's command line, a person signed in behind it, which every command admits."""
+
+    return replace(cli_principal(), person_key="example-key")
+
+
 def _kept_specs():
     return [(spec, kept) for spec in capability_registry() if (kept := kept_by(spec)) is not None]
 
@@ -50,7 +57,7 @@ def _targets(spec) -> list[Any]:
     if resource.search is not None:
         rows = resource.search.model._default_manager.values_list(resource.search.identifier_field, flat=True)
         return [row if isinstance(row, int) else str(row) for row in rows]
-    listed = list_resource(spec.subject_resource, {}, principal=cli_principal(), fields=["*"])
+    listed = list_resource(spec.subject_resource, {}, principal=_acting(), fields=["*"])
     return [item[resource.identifier] for item in listed["items"]]
 
 
@@ -62,7 +69,7 @@ def _made(spec, payload: dict[str, Any], target: Any) -> bool:
     """Whether HQ made the write ``spec`` is asked for on ``target``, rather
     than refusing it or holding it for a person to agree to."""
 
-    answer = execute_capability(spec.name, payload, principal=cli_principal(), target=target)
+    answer = execute_capability(spec.name, payload, principal=_acting(), target=target)
     return bool(answer.get("ok")) and answer.get("status") != AWAITING_APPROVAL
 
 

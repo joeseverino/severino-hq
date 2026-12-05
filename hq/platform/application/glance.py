@@ -31,10 +31,12 @@ from .connections.reachable import ConnectionAbility, ConnectionInstance, Connec
 from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
+from .integration_specs import Kept, keeps
 from .labels import dotted, human_bytes
 from .machines import machines_once
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
+from .records.saves import as_sent, written
 from .security import Capability
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
@@ -331,12 +333,29 @@ class DashboardSettingsSaved(TypedDict):
     message: CallMessage
 
 
+def _stored_settings() -> dict[str, Any]:
+    stored = DashboardConfiguration.objects.filter(pk=1).first()
+    return {} if stored is None else as_sent(stored, DashboardSettingsCommand, {})
+
+
+# How each setting is stored from what was sent: a point as ``_as_point``
+# writes it, an unnamed panel by its default.
+_STORED_AS = {
+    "weather_point": _as_point,
+    "weather_label": lambda value: value.strip() or "Weather",
+    "infrastructure_label": lambda value: value.strip() or "Homelab",
+}
+
+
+@keeps(Kept(_stored_settings))
 @transaction.atomic
-def save_dashboard_settings(command: DashboardSettingsCommand) -> DashboardSettingsSaved:
+def save_dashboard_settings(
+    command: DashboardSettingsCommand, *, sent: frozenset[str] | None = None
+) -> DashboardSettingsSaved:
     configuration = DashboardConfiguration.objects.select_for_update().filter(pk=1).first() or DashboardConfiguration()
-    configuration.weather_point = _as_point(command.weather_point)
-    configuration.weather_label = command.weather_label.strip() or "Weather"
-    configuration.infrastructure_label = command.infrastructure_label.strip() or "Homelab"
+    for name, value in written(command, sent).items():
+        setattr(configuration, name, _STORED_AS[name](value))
+    configuration.full_clean()
     say_on_save(configuration, "Dashboard settings saved")
     configuration.save()
     return {"ok": True, "message": "Dashboard settings saved."}
