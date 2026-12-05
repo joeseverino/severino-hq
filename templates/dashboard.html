@@ -55,9 +55,9 @@ the row is gone once every step is done.
 
 {% include "core/_dashboard_highlights.html" %}
 
-{% if dashboard_cards %}{% section "Across HQ" %}{% facts layout="inline" %}
+{% if dashboard_cards %}{% card element="div" %}{% facts layout="inline" label="Across HQ" %}
   {% for card in dashboard_cards %}{% fact card.label value=card.value url=card.url detail=card.detail %}{% endfor %}
-{% endfacts %}{% endsection %}{% endif %}
+{% endfacts %}{% endcard %}{% endif %}
 
 {% comment %}
 Each domain's leading chart, a row of its own as a domain's page draws its
