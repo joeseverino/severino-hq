@@ -56,6 +56,7 @@ VERBS = frozenset(
         "decide",
         "delete",
         "enable",
+        "export",
         "import",
         "list",
         "move",

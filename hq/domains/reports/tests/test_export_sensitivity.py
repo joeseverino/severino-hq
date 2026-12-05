@@ -1,4 +1,4 @@
-"""Automated reports keep the documentation boundary, including linked identifiers."""
+"""A year summary names only the docs its reader may read, including linked identifiers."""
 
 import json
 
@@ -8,13 +8,13 @@ from django.test.utils import CaptureQueriesContext
 
 from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.domains.reports import exports
+from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.security import Capability, Principal
 
-from ..identity import set_principal
-from ..services import export_year_summary
+from ..services import YEAR_SUMMARY
 
 READER = Principal("example-export-reader", "mcp", frozenset({Capability.READ}))
+WHOLE = Principal("example-whole-reader", "web", frozenset({Capability.READ, Capability.READ_SENSITIVE_DOCUMENTATION}))
 
 
 class ExportSensitivityTests(TestCase):
@@ -32,9 +32,9 @@ class ExportSensitivityTests(TestCase):
         post = ContentItem.objects.create(slug="example-post", title="Example post")
         post.related_documentation.add(*cls.docs)
 
-    def exported(self, output_format):
-        with set_principal(READER):
-            return export_year_summary(2026, output_format)["content"]
+    def exported(self, output_format, principal=READER):
+        answer = execute_capability(YEAR_SUMMARY, {"year": 2026, "format": output_format}, principal=principal)
+        return answer["content"]
 
     def test_json_contains_only_safe_documents_and_related_identifiers(self):
         data = json.loads(self.exported("json"))
@@ -63,12 +63,12 @@ class ExportSensitivityTests(TestCase):
         self.assertEqual(data["documentation"], [])
         self.assertEqual(data["content"][0]["related_documentation"], [])
 
-    def test_complete_browser_reports_keep_every_document(self):
-        data = json.loads(exports.year_summary_json(2026))
+    def test_a_reader_of_every_document_is_exported_every_document(self):
+        data = json.loads(self.exported("json", WHOLE))
 
         self.assertEqual({doc["doc_id"] for doc in data["documentation"]}, {doc.doc_id for doc in self.docs})
         for doc in self.docs:
-            self.assertIn(doc.title, exports.year_summary_markdown(2026))
+            self.assertIn(doc.title, self.exported("md", WHOLE))
 
     def test_more_content_with_document_links_adds_no_queries(self):
         with CaptureQueriesContext(connection) as initial:

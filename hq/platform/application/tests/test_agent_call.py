@@ -21,7 +21,7 @@ from .procedures import RESTART_RUN, Supply, manifest, run_payload
 AGENT = "example-agent"
 LOGS = "example.service_logs"
 LOOPBACK_ONLY = override_settings(DEBUG=True, ALLOWED_HOSTS=["127.0.0.1", "localhost", "[::1]"])
-READ = {"tool": "audit_registry"}
+READ = {"tool": "describe_resources"}
 
 
 def _ask(name, **fields):

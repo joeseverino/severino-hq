@@ -1105,6 +1105,20 @@
         },
         "style": "form"
       },
+      "GlanceLimit": {
+        "description": "How many queue items a page holds, 1 to 100, most urgent first; `page` reads the ones after.",
+        "explode": true,
+        "in": "query",
+        "name": "limit",
+        "required": false,
+        "schema": {
+          "default": 4,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "style": "form"
+      },
       "HeldRequestItemPageFields": {
         "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -2228,6 +2242,26 @@
               "asset_name",
               "uploaded_at",
               "updated_at",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
+      "RecordCountPageFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "resource",
+              "count",
               "*"
             ],
             "type": "string"
@@ -4746,6 +4780,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/WorkRequestedSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "YearSummarySuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/YearSummarySuccess"
             }
           }
         },
@@ -15603,6 +15652,14 @@
         "description": "Who was paid.",
         "type": "string"
       },
+      "ExportFormat": {
+        "description": "Markdown (`md`) or JSON (`json`).",
+        "enum": [
+          "md",
+          "json"
+        ],
+        "type": "string"
+      },
       "ExposurePart": {
         "additionalProperties": false,
         "description": "Who can reach the name, by the worst of its routes.",
@@ -16374,6 +16431,12 @@
           "payload"
         ],
         "type": "object"
+      },
+      "GlanceLimit": {
+        "description": "How many queue items a page holds, 1 to 100, most urgent first; `page` reads the ones after.",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
       },
       "GrantPortPart": {
         "properties": {
@@ -27413,6 +27476,68 @@
         ],
         "type": "object"
       },
+      "RecordCount": {
+        "additionalProperties": false,
+        "description": "How many records one domain holds.",
+        "properties": {
+          "count": {
+            "description": "How many records it holds that any reader may see.",
+            "type": "integer"
+          },
+          "resource": {
+            "description": "The resource whose records these are.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "count"
+        ],
+        "type": "object"
+      },
+      "RecordCountPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceCollection"
+              }
+            ],
+            "description": "What the operation answers, in the shape its response names.",
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/RecordCountPartial"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "RecordCountPartial": {
+        "additionalProperties": false,
+        "description": "How many records one domain holds.",
+        "properties": {
+          "count": {
+            "$ref": "#/components/schemas/RecordCount/properties/count"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/RecordCount/properties/resource"
+          }
+        },
+        "type": "object"
+      },
       "RecordDeleted": {
         "additionalProperties": false,
         "description": "A record deleted for good.",
@@ -28683,6 +28808,44 @@
             "$ref": "#/components/schemas/RemovalPart/properties/reason"
           }
         },
+        "type": "object"
+      },
+      "ReportYearSummaryExportRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The year to summarize, and the file it is exported as.",
+            "properties": {
+              "format": {
+                "$ref": "#/components/schemas/ExportFormat",
+                "default": "md",
+                "title": "Format"
+              },
+              "year": {
+                "description": "The year to summarize.",
+                "examples": [
+                  2026
+                ],
+                "maximum": 9999,
+                "minimum": 1,
+                "title": "Year",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "year"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
         "type": "object"
       },
       "Repository": {
@@ -35084,6 +35247,46 @@
         },
         "type": "array"
       },
+      "YearSummary": {
+        "additionalProperties": false,
+        "description": "One year's summary as the file it is exported as.",
+        "properties": {
+          "content": {
+            "description": "The file's text: its expenses, projects, writeups, docs and assets bought.",
+            "type": "string"
+          },
+          "filename": {
+            "description": "The file's name, its year and format in it.",
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/ExportFormat"
+          }
+        },
+        "required": [
+          "filename",
+          "format",
+          "content"
+        ],
+        "type": "object"
+      },
+      "YearSummarySuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/YearSummary"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "ZoneAdopted": {
         "additionalProperties": false,
         "description": "A domain taken under HQ's management, and the records in it taken on with it.",
@@ -35545,10 +35748,12 @@
                 "containers",
                 "content",
                 "credentials",
+                "dashboard",
                 "documentation",
                 "domains",
                 "estate",
                 "expenses",
+                "health",
                 "hq",
                 "inbound_events",
                 "infrastructure",
@@ -40353,6 +40558,74 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/report.year_summary.export/": {
+      "post": {
+        "description": "One year's expenses, projects, writeups, docs and assets bought, as Markdown or JSON.",
+        "operationId": "reportYearSummaryExportV2",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportYearSummaryExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/YearSummarySuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedReadBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ReadForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ReadConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Export a year summary",
+        "tags": [
+          "hq.reports"
+        ],
+        "x-hq-capability": "report.year_summary.export",
+        "x-hq-effect": "read"
+      }
+    },
     "/api/v2/capabilities/tailnet.policy.loopback_ports.remove/": {
       "post": {
         "description": "Remove the grant ports that only loopback listens on from the tailnet policy, and deny them in its tests.",
@@ -40803,6 +41076,7 @@
                 "project.update",
                 "receipt.delete",
                 "receipt.update",
+                "report.year_summary.export",
                 "tailnet.policy.loopback_ports.remove",
                 "tailnet.policy.remove_empty_groups",
                 "tailnet.reach.allow",
@@ -41222,10 +41496,12 @@
                 "containers",
                 "content",
                 "credentials",
+                "dashboard",
                 "documentation",
                 "domains",
                 "estate",
                 "expenses",
+                "health",
                 "hq",
                 "inbound_events",
                 "infrastructure",
@@ -41852,6 +42128,19 @@
             "style": "form"
           },
           {
+            "description": "True for only the assets no document names.",
+            "explode": true,
+            "in": "query",
+            "name": "no_docs",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "No documents",
+              "type": "boolean"
+            },
+            "style": "form"
+          },
+          {
             "description": "The order the records come in; absent, the best match first for a search, else newest purchase.",
             "explode": true,
             "in": "query",
@@ -41933,6 +42222,7 @@
                   "query.fields": "$request.query.fields",
                   "query.limit": "$request.query.limit",
                   "query.missing_purchase": "$request.query.missing_purchase",
+                  "query.no_docs": "$request.query.no_docs",
                   "query.page": "$response.body#/data/next",
                   "query.query": "$request.query.query",
                   "query.sort": "$request.query.sort",
@@ -43444,6 +43734,86 @@
         "x-hq-resource": "credentials"
       }
     },
+    "/api/v2/resources/dashboard/": {
+      "get": {
+        "description": "What needs doing: the figures, the cards and a page of the action queue, most urgent first.",
+        "operationId": "listDashboardV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/GlanceLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/ActionItemPageFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionItemPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "listDashboardV2": {
+                "operationId": "listDashboardV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Dashboard: the list",
+        "tags": [
+          "hq.dashboard"
+        ],
+        "x-hq-resource": "dashboard"
+      }
+    },
     "/api/v2/resources/documentation/": {
       "get": {
         "description": "Sensitivity-aware documentation pointers indexed by HQ.",
@@ -44200,6 +44570,86 @@
         ],
         "x-hq-identifier": "id",
         "x-hq-resource": "expenses"
+      }
+    },
+    "/api/v2/resources/health/": {
+      "get": {
+        "description": "Whether HQ and its database answer, with how many records each domain holds.",
+        "operationId": "listHealthV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WholeLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/RecordCountPageFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordCountPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "listHealthV2": {
+                "operationId": "listHealthV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Health: the list",
+        "tags": [
+          "hq.self"
+        ],
+        "x-hq-resource": "health"
       }
     },
     "/api/v2/resources/hq/": {
@@ -48016,10 +48466,12 @@
                 "containers",
                 "content",
                 "credentials",
+                "dashboard",
                 "documentation",
                 "domains",
                 "estate",
                 "expenses",
+                "health",
                 "hq",
                 "inbound_events",
                 "infrastructure",
@@ -48402,7 +48854,7 @@
       "summary": "Analytics"
     },
     {
-      "description": "The company ledger: expenses, receipts, assets and the reports drawn from them.\n\n- [Expenses](#tag/hqexpenses)\n- [Receipts](#tag/hqreceipts)\n- [Assets](#tag/hqassets)",
+      "description": "The company ledger: expenses, receipts, assets and the reports drawn from them.\n\n- [Expenses](#tag/hqexpenses)\n- [Receipts](#tag/hqreceipts)\n- [Assets](#tag/hqassets)\n- [Reports](#tag/hqreports)",
       "kind": "nav",
       "name": "nav.business",
       "summary": "Business"
@@ -48427,6 +48879,13 @@
       "name": "hq.assets",
       "parent": "nav.business",
       "summary": "Assets"
+    },
+    {
+      "description": "The year's figures, drawn from expenses, receipts and assets.",
+      "kind": "nav",
+      "name": "hq.reports",
+      "parent": "nav.business",
+      "summary": "Reports"
     },
     {
       "description": "What HQ expects of the live systems and keeps them to, and the machines, services and connections they run on.",

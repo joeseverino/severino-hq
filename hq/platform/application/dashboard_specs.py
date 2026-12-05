@@ -4,7 +4,7 @@ from pydantic import Field, create_model
 
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
-from . import action_items, derived_reads, glance, glance_refresh, pins
+from . import action_items, dashboard_reads, derived_reads, glance, glance_refresh, pins
 from .answers.estate import ActionItem, ActionItemRow
 from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
@@ -193,6 +193,16 @@ def resources() -> tuple[ResourceSpec, ...]:
                 derived_reads.list_action_items, action_item_query(), ActionItem, fields=typed_keys(ActionItemRow)
             ),
             web_route="action_items",
+            pass_principal=True,
+        ),
+        ResourceSpec(
+            "dashboard",
+            "Dashboard",
+            "What needs doing: the figures, the cards and a page of the action queue, most urgent first.",
+            Capability.READ,
+            # Each item whole, with the steps that resolve it.
+            listing=ListRead(dashboard_reads.read_dashboard, dashboard_reads.GlanceQuery, ActionItem),
+            web_route="dashboard",
             pass_principal=True,
         ),
     )

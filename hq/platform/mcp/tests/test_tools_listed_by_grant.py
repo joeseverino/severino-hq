@@ -29,7 +29,6 @@ def _callers():
     )
 
 
-ARGUMENTS = {"export_year_summary": {"year": 2026}}
 # The tools run or read by kind, and the catalog entry each is usable by. An entry's
 # `permitted` or `refused` left out holds the default, false: the capability index
 # states only a refusal.
@@ -70,7 +69,7 @@ async def _tools(client, server):
             entries = (await client.call_tool(catalog, {})).structured_content.get(field, [])
             usable[name] = any(serves(entry) for entry in entries)
         else:
-            answer = await client.call_tool(name, ARGUMENTS.get(name, {}))
+            answer = await client.call_tool(name, {})
             usable[name] = not answer.is_error or answer.structured_content["error"]["code"] != "forbidden"
     return listed, usable
 

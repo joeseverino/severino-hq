@@ -8,11 +8,12 @@ part, and a reading that could not be taken is said, never filled in.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Annotated, Any, TypedDict
 
 from hq.platform.application.labels import dotted
 
 from ..card_items import Answer, Kpi
+from ..describe import Describe
 from ..integration_specs import ListRead, ResourceSpec
 from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
@@ -29,6 +30,7 @@ lazy from ..findings import backup as backup_findings
 lazy from ..findings.derived import estate_findings, finding_key
 lazy from ..hq_self import hq_hostnames, own_machine, serving, site_label
 lazy from ..problems import About, grouped, problems_by_part
+lazy from ..records import commands as records
 lazy from ..request import context as request_context
 lazy from ..request.path import request_path
 lazy from ..security import Capability, Principal
@@ -260,6 +262,20 @@ def read_hq(*, principal: Principal) -> dict[str, Any]:
     return serialize_hq(hq_context(request_context.current(), principal=principal))
 
 
+class RecordCount(TypedDict):
+    """How many records one domain holds."""
+
+    resource: Annotated[str, Describe("The resource whose records these are.")]
+    count: Annotated[int, Describe("How many records it holds that any reader may see.")]
+
+
+def read_health() -> dict[str, Any]:
+    """The ``health`` resource: each record domain's count, read from the
+    database, so an answer proves HQ and its database answer."""
+
+    return page_of([{"resource": name, "count": count} for name, count in records.counts().items()])
+
+
 __all__ = [
     "KEYLESS",
     "HQContext",
@@ -284,6 +300,13 @@ def resources() -> tuple[ResourceSpec, ...]:
             listing=ListRead(read_hq, EmptyQuery, Problem),
             web_route="hq_self",
             pass_principal=True,
+        ),
+        ResourceSpec(
+            "health",
+            "Health",
+            "Whether HQ and its database answer, with how many records each domain holds.",
+            Capability.READ,
+            listing=ListRead(read_health, EmptyQuery, RecordCount),
         ),
         *releases.resources(),
     )

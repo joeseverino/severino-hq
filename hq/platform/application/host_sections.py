@@ -392,6 +392,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Reports",
         description="The year's figures, drawn from expenses, receipts and assets.",
         navigation=(NavigationItem("Reports", "reports:dashboard", "reports", 123, "Business"),),
+        integration=PluginIntegration(capabilities=_provider("hq.domains.reports.specs:capabilities")),
         apps=("hq.domains.reports",),
         mounts=(Mount("reports/", "hq.domains.reports.urls"),),
     ),

@@ -58,7 +58,7 @@ class CapabilityTests(TestCase):
             "[]",
             '{"tool": 3}',
             '{"tool": "no_such_tool"}',
-            '{"tool": "audit_registry", "arguments": []}',
+            '{"tool": "describe_resources", "arguments": []}',
         ):
             with (
                 self.subTest(raw=raw),

@@ -4,6 +4,7 @@ page of the queue is its own, larger than the one the MCP tools answer."""
 
 from django.test import TestCase
 
+from hq.platform.application.dashboard_reads import ACTION_ITEMS_PAGE
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.steps import Do
 from hq.platform.application.plugin_testing import installed, sibling
@@ -13,7 +14,6 @@ from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
 from .. import resources
-from ..dashboard_answer import ACTION_ITEMS_PAGE
 
 OPERATOR = Principal("example-operator", "mcp", frozenset(Capability))
 # The page a list read answers when no limit is sent, as the machine API reads it.

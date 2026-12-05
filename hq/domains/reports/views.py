@@ -13,13 +13,15 @@ from hq.domains.assets.models import ASSET_CATEGORY_CHOICES, Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import EXPENSE_CATEGORY_CHOICES, Expense
 from hq.domains.projects.models import Project
-from hq.domains.reports.services import exported
+from hq.domains.reports.services import YEAR_SUMMARY, ExportFormat, exported
+from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.card_items import Kpi, ListRow, RowTitle
 from hq.platform.application.cost_sums import cost_totals, costs_by_category
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.money import money
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.projection import years_of
+from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, TableColumn
@@ -160,10 +162,8 @@ class Export:
     content_type: str
     stem: str
     extension: str
-    # "none": the report has no year. "optional": a year narrows it, and its
-    # absence means all time. "required": a year always applies, defaulting to
-    # this one.
-    year: str = "none"
+    # Whether a year narrows it; without one asked, it covers all time.
+    yearly: bool = False
 
     def filename(self, year: int | None) -> str:
         suffix = f"-{year}" if year else ""
@@ -171,30 +171,41 @@ class Export:
 
 
 EXPORTS = (
-    Export("expenses_csv", "export/expenses.csv", exporters.expenses_csv, CSV, "expenses", "csv", year="optional"),
-    Export("assets_csv", "export/assets.csv", exporters.assets_csv, CSV, "assets", "csv", year="optional"),
+    Export("expenses_csv", "export/expenses.csv", exporters.expenses_csv, CSV, "expenses", "csv", yearly=True),
+    Export("assets_csv", "export/assets.csv", exporters.assets_csv, CSV, "assets", "csv", yearly=True),
     Export("content_csv", "export/content.csv", exporters.content_csv, CSV, "content", "csv"),
     Export("projects_csv", "export/projects.csv", exporters.projects_csv, CSV, "projects", "csv"),
     Export("documentation_csv", "export/documentation.csv", exporters.documentation_csv, CSV, "documentation", "csv"),
-    Export(
-        "year_summary_json",
-        "export/year-summary.json",
-        exporters.year_summary_json,
-        "application/json; charset=utf-8",
-        "year-summary",
-        "json",
-        year="required",
-    ),
-    Export(
-        "year_summary_md",
-        "export/year-summary.md",
-        exporters.year_summary_markdown,
-        "text/markdown; charset=utf-8",
-        "year-summary",
-        "md",
-        year="required",
-    ),
 )
+# A year summary is the capability every door runs, by the format its file is.
+SUMMARY_TYPES: dict[ExportFormat, str] = {
+    "json": "application/json; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+}
+
+
+YEAR_REFUSAL = "year must be a four-digit year."
+
+
+class BadYear(Exception):
+    """A ``year`` that is not one."""
+
+
+def _asked_year(request) -> int | None:
+    raw = request.GET.get("year", "").strip()
+    if raw and not raw.isdigit():
+        # Answered rather than ignored. Silently exporting all time (or this
+        # year) for a request that named neither hands back a document that
+        # is not the one asked for, and nothing says so.
+        raise BadYear
+    return int(raw) if raw else None
+
+
+def _attachment(body: str, filename: str, content_type: str) -> HttpResponse:
+    response = HttpResponse(body, content_type=content_type)
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 class ExportView(View):
@@ -208,24 +219,28 @@ class ExportView(View):
 
     def get(self, request):
         spec = self.export
-        if spec.year == "none":
-            year = None
-        else:
-            raw = request.GET.get("year", "").strip()
-            if raw and not raw.isdigit():
-                # Answered rather than ignored. Silently exporting all time
-                # (or this year) for a request that named neither hands back a
-                # document that is not the one asked for, and nothing says so.
-                return HttpResponseBadRequest("year must be a four-digit year.")
-            if raw:  # noqa: SIM108 - a nested conditional expression reads worse
-                year = int(raw)
-            else:
-                year = timezone.localdate().year if spec.year == "required" else None
-
-        body = spec.build() if spec.year == "none" else spec.build(year)
+        try:
+            year = _asked_year(request) if spec.yearly else None
+        except BadYear:
+            return HttpResponseBadRequest(YEAR_REFUSAL)
+        body = spec.build(year) if spec.yearly else spec.build()
         filename = spec.filename(year)
         exported(filename, body, principal=web_principal(request.user))
-        response = HttpResponse(body, content_type=spec.content_type)
-        response["Content-Disposition"] = f'attachment; filename="{filename}"'
-        response["Cache-Control"] = "private, no-store"
-        return response
+        return _attachment(body, filename, spec.content_type)
+
+
+class YearSummaryView(View):
+    """A year's summary as a file, this year's where none is asked, run as the capability every door runs."""
+
+    format: ExportFormat = "md"
+
+    def get(self, request):
+        try:
+            year = _asked_year(request) or timezone.localdate().year
+        except BadYear:
+            return HttpResponseBadRequest(YEAR_REFUSAL)
+        payload = {"year": year, "format": self.format}
+        answer = execute_capability(YEAR_SUMMARY, payload, principal=web_principal(request.user))
+        if not answer.get("ok"):
+            return refusal_response(answer)
+        return _attachment(answer["content"], answer["filename"], SUMMARY_TYPES[self.format])

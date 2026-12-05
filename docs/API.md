@@ -930,14 +930,13 @@ internals, and an upgrade is held by the registration and validation tests.
 Each tool's entry carries a `title` for a person, declared beside its handler
 (`hq/platform/mcp/services.py`) and listed as the tool's own `title`, which a
 client shows before `annotations.title`, so the annotations carry the hints
-alone. Every tool but `execute_capability` and `export_year_summary` is
+alone. Every tool but `execute_capability` is
 `readOnlyHint` and closed-world (`openWorldHint: false`), which a client may
 use to call reads without asking or side by side, and a test calls each one and
-holds it to writing no row. `export_year_summary` records the export in the
-audit log and includes only public and internal documentation, including the
-document IDs linked from content. Browser downloads retain the complete
-documentation index. The export is closed-world, `idempotentHint` and not
-`destructiveHint`, and never `readOnlyHint`. `execute_capability` runs any
+holds it to writing no row. A year's summary is the capability
+`report.year_summary.export`, which records the export in the audit log and
+names only the documentation its caller may read, including the document IDs
+linked from content; the Reports page's download runs it too. `execute_capability` runs any
 capability, so it states the spec's worst case for a write (`destructiveHint`
 and `openWorldHint`). It also states `idempotentHint`, because every call that
 changes anything carries a retry key. A call without `idempotency_key` in its
@@ -954,8 +953,7 @@ broken by every refusal. The success is the handler's return annotation, the
 TypedDict the application returns (`hq/platform/mcp/services.py`). The API
 document's `data` for the same read is that type too, so the two doors describe
 one answer. The exceptions are the shapes that are MCP's own: `get_findings`
-(`finding_actions.AgentFindings`), `dashboard_snapshot`
-(`dashboard_answer.AgentSnapshot`) and `describe_capabilities`
+(`finding_actions.AgentFindings`) and `describe_capabilities`
 (`capability_answer`). `describe_capabilities` answers in two levels, as an API
 catalog is read. With no `name` and no `resource`, it is an index of each
 capability's name, label, effect and resource, and its summary where it says
@@ -965,14 +963,16 @@ answers it. The definitions the entries' `input_schema`s share are held once in
 the answer's root `$defs`, which each `#/$defs/<name>` there points to. The API
 answers every entry in full with each schema whole, since its readers index one
 entry's schema alone and its document and recorded examples hold that shape.
-`dashboard_snapshot` answers what needs doing: the figures, the cards, the
-priority queue's first page, with `priority_count` counting it whole. For the whole queue and each other list the page shows (the
-recent activity, the active projects, the draft and published content), its
-`lists` names the `list_resource` call that reads it, and
-leaves out one the caller may not read. Every domain, an extension's too,
-raises items into the queue, so `list_resource` answers `action_items` a page
-of `dashboard_answer.ACTION_ITEMS_PAGE` when no `limit` is sent, `next`
-reading the rest; the API's page is every list's default, since what an absent
+The `dashboard` resource answers what needs doing: a page of the queue,
+most urgent first, with `total` counting it whole, beside the figures and the
+cards. For each other list the page shows (the recent activity, the active
+projects, the draft and published content), its `lists` names the resource and
+filters that read it, and leaves out one the caller may not read. The
+`health` resource answers each record domain's count, which only a database
+that answers can give. Every domain, an extension's too,
+raises items into the queue, so `list_resource` answers `action_items`, and
+`dashboard` at either door, a page of `dashboard_reads.ACTION_ITEMS_PAGE` when no
+`limit` is sent, `next` reading the rest; the API's page of `action_items` is every list's default, since what an absent
 `limit` means is each door's own. `ok` is the door's own: the API wraps each
 answer in `Ok`, and a tool's answer is the type alone, its refusal saying `ok:
 false` beside `error`. A capability's result is its runner's answer, so
@@ -1094,7 +1094,7 @@ handlers, over HQ's registries (`hq/platform/mcp/prompts.py`,
 | Prompt | One message with |
 |---|---|
 | `needs-me` | the action queue (`action_items`), each item's status, source, label, detail, action and page |
-| `status-brief` | HQ itself (`hq`), `system_health`, and the open findings at `attention` or worse, ten at most, with the summary counting every one |
+| `status-brief` | HQ itself (`hq`), its `health`, and the open findings at `attention` or worse, ten at most, with the summary counting every one |
 | `held-requests` | every change waiting for a person, each with the sentence it is decided by and its review page |
 
 | Resource | Reads |
