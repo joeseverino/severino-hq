@@ -165,10 +165,9 @@ class WorkRun:
 
     @property
     def url(self) -> str:
-        """Its own page, for a run, a scan or a try of the logins; "" for a job
-        or any other operation (a merge, a reconcile), which has none."""
+        """Its own page, for any operation; "" for a job, which has none."""
 
-        return run_url(self.id) if self.source == RUN and (self.procedure or self.kind in AUTOMATION_WORK) else ""
+        return run_url(self.id) if self.source == RUN else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -452,10 +451,10 @@ def controllers_waiting() -> list[WorkRun]:
 
 
 def run_of(operation_id: str) -> tuple[WorkRun, OperationRequest] | None:
-    """The run or scan ``operation_id`` names as its page shows it, with its
-    record; None for an id no listed run has."""
+    """The operation ``operation_id`` names as its page shows it, with its
+    record; None for an id no operation has."""
 
-    listed = OperationRequest.objects.filter(pk=operation_id, action__in=AUTOMATION_WORK).select_related("resource")
+    listed = OperationRequest.objects.filter(pk=operation_id).select_related("resource")
     found = seen_as_runs(listed).first()
     return None if found is None else (run_rows((found,))[0], found)
 

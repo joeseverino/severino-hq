@@ -48,6 +48,24 @@ class RunPageTests(TestCase):
         posts = {element.attrs.get("formaction", "") for element in all_elements(html)}
         self.assertFalse({path for path in posts if path.endswith(("/adopt/", "/reject/"))})
 
+    def test_work_the_controller_takes_has_the_run_page_and_its_cancel_while_it_waits(self):
+        from hq.domains.control_plane.models import ManagedResource
+        from hq.platform.application.run_cancel import CANCEL
+
+        record = ManagedResource.objects.exclude(operations__state__in=("queued", "claimed")).first()
+        waiting = OperationRequest.objects.create(
+            resource=record,
+            action=OperationRequest.Action.RECONCILE,
+            idempotency_key="example-waiting-reconcile",
+            requested_actor=self.owner.username,
+            requested_interface="web",
+        )
+
+        html = self.page(run_page(waiting.pk))
+
+        posts = {element.attrs.get("formaction", "") for element in all_elements(html)}
+        self.assertIn(reverse("command", kwargs={"name": CANCEL}), posts)
+
     def test_a_reader_who_may_not_open_jobs_is_refused_a_run_s_page_and_offered_no_link_to_one(self):
         from hq.domains.jobs.views import JobListView, RunView
         from hq.platform.application.work_runs import runs_on

@@ -108,7 +108,7 @@ class StatedPreview(TypedDict):
 class _Work(TypedDict):
     """What a piece of work says of itself, a job or a run."""
 
-    url: Annotated[str, Describe("Its page in HQ: a run's or a scan's; empty for a job or any other operation.")]
+    url: Annotated[str, Describe("Its page in HQ, for any operation; empty for a job.")]
     resource: Annotated[str, Describe("The key of the record an operation acts on; empty for a job.")]
     title: Annotated[str, Describe("What it is, in words.")]
     state: Annotated[
@@ -254,7 +254,7 @@ class OperationItem(WorkItem):
 
 
 class RunItem(OperationItem):
-    """One run of a playbook or scan of its source, with what only its own read carries."""
+    """One run, a playbook's, a scan or work the controller takes, with what only its own read carries."""
 
     preview: Annotated[
         list[StatedPreview],
@@ -278,14 +278,14 @@ def work_item(run: WorkRun) -> WorkItem:
 
 
 def get_run(run_id: str) -> RunItem:
-    """One run or scan by its operation id, with what its playbook wrote of each machine's changes."""
+    """One run by its operation id, with what a playbook wrote of each machine's changes."""
 
     try:
         found = run_of(str(uuid.UUID(run_id)))
     except ValueError, DjangoValidationError:
         found = None
     if found is None:
-        raise RecordNotFound("No run of a playbook or scan of its source has that id.")
+        raise RecordNotFound("No run has that id.")
     run, operation = found
     written = operation.hosts.exclude(preview="").order_by("host").values_list("host", "preview")
     return {
@@ -393,9 +393,9 @@ def resources() -> tuple[ResourceSpec, ...]:
         ),
         ResourceSpec(
             RUNS,
-            "Playbook runs",
-            "Every run of a playbook, and every scan of their source: its machines, who asked and approved it, "
-            "its state and each task's outcome.",
+            "Runs",
+            "Every operation HQ queued, a playbook's run, a scan or work the controller takes: its machines, who "
+            "asked and approved it, its state and each task's outcome.",
             Capability.READ,
             detail=DetailRead(get_run, RunItem),
             identifier="id",

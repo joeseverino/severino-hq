@@ -29407,7 +29407,7 @@
       },
       "RunItem": {
         "additionalProperties": false,
-        "description": "One run of a playbook or scan of its source, with what only its own read carries.",
+        "description": "One run, a playbook's, a scan or work the controller takes, with what only its own read carries.",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/OperationItem/properties/action"
@@ -29572,7 +29572,7 @@
       },
       "RunItemPartial": {
         "additionalProperties": false,
-        "description": "One run of a playbook or scan of its source, with what only its own read carries.",
+        "description": "One run, a playbook's, a scan or work the controller takes, with what only its own read carries.",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/OperationItemPartial/properties/action"
@@ -35364,7 +35364,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Its page in HQ: a run's or a scan's; empty for a job or any other operation.",
+            "description": "Its page in HQ, for any operation; empty for a job.",
             "type": "string"
           }
         },
@@ -36458,7 +36458,7 @@
     },
     "/api/v2/capabilities/automation.run.cancel/": {
       "post": {
-        "description": "Cancel a playbook's run that has not started, so it holds its playbook and machines no more. Send the run's `operation.id`. An agent may cancel only a run it asked for.",
+        "description": "Cancel a run that has not started, a playbook's or work the controller takes, so it holds nothing more. Send the run's `operation.id`. An agent may cancel only a run it asked for.",
         "operationId": "automationRunCancelV2",
         "parameters": [
           {
@@ -46920,7 +46920,7 @@
     },
     "/api/v2/resources/runs/{identifier}/": {
       "get": {
-        "description": "Every run of a playbook, and every scan of their source: its machines, who asked and approved it, its state and each task's outcome.",
+        "description": "Every operation HQ queued, a playbook's run, a scan or work the controller takes: its machines, who asked and approved it, its state and each task's outcome.",
         "operationId": "getRunsV2",
         "parameters": [
           {
@@ -46966,7 +46966,7 @@
             ]
           }
         ],
-        "summary": "Playbook runs: one by id",
+        "summary": "Runs: one by id",
         "tags": [
           "hq.jobs"
         ],

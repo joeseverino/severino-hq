@@ -95,7 +95,7 @@ class JobListView(ListPageMixin, TemplateView):
         # A run nothing has started ends with its Cancel button, for a reader who may cancel it.
         principal = web_principal(self.request.user)
         action = item["source"] == RUN and cancel_action(
-            item["id"], item["playbook"], item["state"], item["effect"], principal
+            item["id"], item["kind"], item["playbook"], item["state"], item["effect"], principal
         )
         # The read says an ended run's duration only, so a page drawn now says how long one has run so far.
         if item["state"] == JobState.RUNNING and (started := moment(item["started_at"])):
@@ -144,7 +144,8 @@ class RunView(RecordPageMixin, TemplateView):
     def get_page_actions(self):
         run = self.record
         playbook = run["playbook"]
-        cancel = cancel_action(run["id"], playbook, run["state"], run["effect"], web_principal(self.request.user))
+        principal = web_principal(self.request.user)
+        cancel = cancel_action(run["id"], run["action"], playbook, run["state"], run["effect"], principal)
         # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that
         # playbook is adopted, drawn refused while another run is in its way.
         manifest = None if self.following_run else operation_registry().get(playbook)

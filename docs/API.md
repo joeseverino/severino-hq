@@ -1204,7 +1204,7 @@ Security properties:
   with no result. A run nothing has started, the task's own or the one its
   approved hold queued, is cancelled through `automation.run.cancel`, under
   that command's rules and audit. Anything else (a hold already decided, a
-  run the runner started, work that is not a run) goes on as it was, since
+  run a worker started) goes on as it was, since
   cancellation is cooperative (tasks.extensions.modelcontextprotocol.io, specification,
   Cancellation); either way the answer is the empty result the specification
   requires.

@@ -6,7 +6,7 @@ Its state is read from that record at each ``tasks/get``. A hold's task goes
 on to follow the operation its approved call queued, so a run held for
 approval is one task across the hold and the run. ``tasks/cancel`` runs the
 command the asker would: ``approval.withdraw`` while no person has decided,
-``automation.run.cancel`` while HQ's runner has not started the run.
+``automation.run.cancel`` while no worker has started the run.
 docs/API.md states the properties.
 """
 
@@ -128,7 +128,7 @@ def cancel(task_id: str, principal: Principal) -> dict[str, Any]:
             return {}
         record = queued
     operation = record
-    if operation.action == OperationRequest.Action.RUN and operation.state == OperationRequest.State.QUEUED:
+    if operation.state == OperationRequest.State.QUEUED:
         _as_asker(
             CANCEL, "operation_id", operation, principal, lambda: operation.state == OperationRequest.State.QUEUED
         )

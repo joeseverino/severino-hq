@@ -34,9 +34,9 @@ lazy from .labels import lower_first
 lazy from .pages import PageAction
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
-lazy from .run_cancel import cancel_action
+lazy from .run_cancel import operation_cancel
 lazy from .tables import Cell
-lazy from .work_runs import run_rows, standing as run_standing
+lazy from .work_runs import standing as run_standing
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,13 +450,6 @@ def following(shown: ChangePreview, standing: Standing | None, cancel: PageActio
     return {"work": standing, "run_fact": said, "run": tuple(action for action in (opened, cancel) if action)}
 
 
-def _cancel(operation: OperationRequest, principal: Principal) -> PageAction | None:
-    """The press that cancels the run an approval queued, while ``principal`` may and nothing has taken it."""
-
-    (run,) = run_rows((operation,))
-    return cancel_action(run.id, run.procedure, run.state, run.effect, principal)
-
-
 def settled(shown: ChangePreview, held: ApprovalRequest, standing: Standing | None) -> ChangePreview:
     """``shown`` as each of its rows stands once ``held`` is settled: what
     approving would do while it waits; once approved, how the ``standing``
@@ -486,7 +479,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     decided = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
     sentence = asked(held, shown, who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
-    cancel = _cancel(queued[0], principal) if queued is not None else None
+    cancel = operation_cancel(queued[0], principal) if queued is not None else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
     decided_by = settler.get(str(held.pk), NOBODY) if decided else NOBODY
