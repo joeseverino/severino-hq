@@ -302,7 +302,11 @@ class AuditLogDetailView(PageMixin, DetailView):
 
     @override
     def get_page_title(self):
-        return "Approval" if self.held_approval is not None else "Audit entry"
+        if self.held_approval is not None:
+            return "Approval"
+        # What happened, and to what kind of thing.
+        event = self.object
+        return dotted(event.get_action_display(), event.object_type and event.type_label)
 
     @override
     def get_page_actions(self):
@@ -317,8 +321,6 @@ class AuditLogDetailView(PageMixin, DetailView):
         event = self.object
 
         metadata = event.metadata or {}
-        # What happened, and to what kind of thing, as the event's heading.
-        context["event_heading"] = dotted(event.get_action_display(), event.object_type and event.type_label)
         context["who"] = who(event)
         context["changes"] = approval_review.ChangePreview(
             label="Changes", rows=change_rows(metadata.get("changes")), lines=(), made=True

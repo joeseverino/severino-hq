@@ -9,24 +9,22 @@
 {% endpartialdef %}
 {% else %}
 {% layout %}
-{% section event_heading %}
-  {% facts label="Event" %}
-    {% fact "When" %}{{ event.created_at|when }}{% endfact %}
-    {% fact "Who" value=who.asker detail=who.approved detail_url=who.approval_url %}
-    {% if event.object_type %}{% fact "Object" %}{{ event.object_repr|default:event.type_label|or_empty }}{% if event.object_id %} {% muted %}#{{ event.object_id }}{% endmuted %}{% endif %}{% endfact %}{% endif %}
-    {% if about %}{% fact "About" %}<a href="{{ about.1 }}">{{ about.0 }}</a>{% endfact %}{% endif %}
-    {% if operation or operation_id %}{% fact "Operation" %}{{ operation }}{% if operation and operation_id %} {% endif %}{% if operation_id %}<code>{{ operation_id }}</code>{% endif %}{% endfact %}{% endif %}
-    {% if event.message %}{% fact "Message" value=event.message %}{% endif %}
-    {% if scan %}
-      {% fact "Commit read" %}{{ scan.revision }} on {{ scan.proposal.branch }}{% if scan.proposal.committer %} from {{ scan.proposal.committer }}{% endif %}{% endfact %}
-      {% fact "Commit adopted" value=adopted_revision|or_empty %}
-      {% if scan.proposal.rejected_at %}
-        {% fact "Rejected by" value=rejected_by.words|or_empty %}
-        {% fact "Rejected" %}{{ scan.proposal.rejected_at|when }}{% endfact %}
-      {% endif %}
+{% facts label="Event" %}
+  {% fact "When" %}{{ event.created_at|when }}{% endfact %}
+  {% fact "Who" value=who.asker detail=who.approved detail_url=who.approval_url %}
+  {% if event.object_type %}{% fact "Object" %}{{ event.object_repr|default:event.type_label|or_empty }}{% if event.object_id %} {% muted %}#{{ event.object_id }}{% endmuted %}{% endif %}{% endfact %}{% endif %}
+  {% if about %}{% fact "About" %}<a href="{{ about.1 }}">{{ about.0 }}</a>{% endfact %}{% endif %}
+  {% if operation or operation_id %}{% fact "Operation" %}{{ operation }}{% if operation and operation_id %} {% endif %}{% if operation_id %}<code>{{ operation_id }}</code>{% endif %}{% endfact %}{% endif %}
+  {% if event.message %}{% fact "Message" value=event.message %}{% endif %}
+  {% if scan %}
+    {% fact "Commit read" %}{{ scan.revision }} on {{ scan.proposal.branch }}{% if scan.proposal.committer %} from {{ scan.proposal.committer }}{% endif %}{% endfact %}
+    {% fact "Commit adopted" value=adopted_revision|or_empty %}
+    {% if scan.proposal.rejected_at %}
+      {% fact "Rejected by" value=rejected_by.words|or_empty %}
+      {% fact "Rejected" %}{{ scan.proposal.rejected_at|when }}{% endfact %}
     {% endif %}
+  {% endif %}
   {% endfacts %}
-{% endsection %}
 
 {% if extra %}
 {% section "Metadata" %}
