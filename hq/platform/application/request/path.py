@@ -40,6 +40,7 @@ lazy from ..findings.model import Finding
 lazy from ..findings.steps import Do
 lazy from ..hq_self import own_addresses, served_at, served_port, site_label
 lazy from ..locate import index_of
+lazy from ..moments import when
 lazy from ..projection import iso, page_of
 
 # How each role in the forwarded chain was decided.
@@ -520,7 +521,10 @@ def _answered(hop: Hop) -> Reading:
     here = own_container_id()
     if not here:
         return Reading.unavailable("HQ is not running in a container it can name")
-    listed = ended(f"The last container read lists {get_text_list(known, 'and')} as {hop.name}")
+    # Where it read them, as the step's other lines say where they were read.
+    read = hop.source.phrase if hop.source is not None else "The last container read"
+    at = f", {when(hop.source.observed_at)}" if hop.source is not None and hop.source.observed_at else ""
+    listed = ended(f"{read} lists {get_text_list(known, 'and')} as {hop.name}{at}")
     return (Reading.met if here in known else Reading.unavailable)(here, detail=listed)
 
 

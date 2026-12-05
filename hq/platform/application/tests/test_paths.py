@@ -246,36 +246,23 @@ class PathTests(TestCase):
         ):
             return _container_reading("app", "example-host")[1]
 
-    def test_a_container_hop_says_what_is_running_and_links_its_commit(self):
-        facts = self.reading(
-            status="Up 3 days (healthy)", revision="0123456789abcdef", source="https://github.com/example/app/"
-        )
-
-        # The uptime alone: the health check is the verdict's evidence, said
-        # once in the band.
-        self.assertEqual(
-            facts,
-            (("Up 3 days", ""), ("0123456", "https://github.com/example/app/commit/0123456789abcdef")),
-        )
-        # A source that is not a web address is not made into a link.
-        for source in ("git@x:y", "https://github.com/example/app\x7f"):
-            with self.subTest(source=source):
-                self.assertEqual(self.reading(revision="0123456789abcdef", source=source), (("0123456", ""),))
-
-    def test_a_container_hop_says_how_long_it_is_up_as_the_machine_page_does(self):
+    def test_a_container_hop_says_how_long_it_is_up_as_the_machine_page_does_and_the_commit_it_runs(self):
         """Docker's phrase is fixed when it is read and rounds its own way, so
         where its start time is known both pages count from that."""
 
         from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 
         from ..containers.running import up_for
+        from ..labels import dotted
 
         started = (timezone.now() - timedelta(days=12)).isoformat()
         store(RUNTIME_KIND, {"host": "example-host", "container": "app", "started_at": started})
 
-        (uptime,) = self.reading(status="Up 12 days (healthy)")
+        said = self.reading(status="Up 12 days (healthy)", revision="0123456789abcdef")
 
-        self.assertEqual(uptime[0], up_for("Up 12 days (healthy)", started, running=True))
+        # The uptime alone: the health check is the verdict's evidence, said
+        # once in the band.
+        self.assertEqual(said, dotted(up_for("Up 12 days (healthy)", started, running=True), "0123456"))
 
     def test_only_the_certificate_the_ingress_names_serves_the_name(self):
         from ..services import certificates_serving

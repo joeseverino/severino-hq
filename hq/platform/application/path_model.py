@@ -231,8 +231,6 @@ class Hop:
     evidence: tuple[Evidence, ...] = ()
     check: HopCheck | None = None
     checks: tuple[CheckResult, ...] = ()
-    # ``(text, url)`` lines under the name: what a container is running.
-    facts: tuple[tuple[str, str], ...] = ()
     # On a proxy's hop: the network its access list admits requests from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""

@@ -20,7 +20,7 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_s
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
-from .entity_links import EntityLink, entity_link, kind_label, record_name, web_url
+from .entity_links import EntityLink, entity_link, kind_label, record_name
 from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
 from .labels import dotted, lower_first
@@ -610,24 +610,20 @@ def _machine_source(name: str) -> HopSource | None:
     return HopSource("machine", declared=machine.declaration) if machine.declaration else None
 
 
-def _container_reading(name: str, host: str) -> tuple[HopSource | None, tuple[tuple[str, str], ...]]:
+def _container_reading(name: str, host: str) -> tuple[HopSource | None, str]:
     """The container reading that lists ``name`` on ``host``, and what it says
-    is running as ``(text, url)``: how long it has been up, the commit it runs
-    (linked where its source is known), and whether that is current and safe."""
+    is running: how long it has been up, the commit it runs, and whether that
+    is current and safe, as the step's line under its name."""
 
     machine = next((item for item in machines.machines_once() if item.name == host), None)
     running = next((item for item in machine.containers if item.name == name), None) if machine else None
     if running is None or running.state is ContainerState.UNLISTED:
-        return None, ()
+        return None, ""
     found = container_on(machine, running)
-    facts = [(found.uptime, "")] if found.uptime else []
-    if found.commit:
-        facts.append((found.commit[:7], found.commit_url))
-    if running.image:
-        # The standing says what the signature said and more: verified before
-        # deploying, a newer release out, or an advisory against this version.
-        facts.append((found.standing.summary, ""))
-    return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), tuple(facts)
+    # The standing says what the deploy verified and more: a newer release
+    # out, or an advisory against this version.
+    said = dotted(found.uptime, found.commit[:7], found.standing.summary if running.image else "")
+    return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
 
 
 def _whereabouts(build):
@@ -783,7 +779,7 @@ def _upstream(address: str, connector: tuple[str, ...] = (), on: str = "") -> li
                 # is the hop before it, and the key would say it again.
                 entity_link("resource", watcher, label=origin.container) if watcher else None,
                 source=source,
-                facts=running,
+                detail=running,
             )
         )
     return hops
