@@ -213,9 +213,12 @@ class ContentDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_lede(self):
+        status = ContentItem.Status(self.record["status"])
+        # A published item's Published fact says so, and when.
+        said = status == ContentItem.Status.PUBLISHED and self.record["published_at"]
         return dotted_html(
             ContentItem.Type(self.record["content_type"]).label,
-            status_pill(ContentItem.Status(self.record["status"])),
+            "" if said else status_pill(status),
         )
 
     @override

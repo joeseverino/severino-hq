@@ -191,7 +191,7 @@ class ReceiptPageFileTests(TestCase):
         response = self.client.get(receipt.get_absolute_url())
 
         self.assertEqual(self._file_part(response), "link")
-        self.assertIn(("scan.pdf", reverse("receipts:file", args=[receipt.pk])), links(response))
+        self.assertIn(("Download file", reverse("receipts:file", args=[receipt.pk])), links(response))
         self.assertFalse(elements(response, "img") + elements(response, "iframe") + elements(response, "object"))
         self.assertIn("PDF", text(response))
         self.assertNotContains(response, "application/pdf")
