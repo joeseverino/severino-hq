@@ -7,18 +7,19 @@ worded by ``dashboard.finding_rows``.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.models import ApprovalRequest
+from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.platform.application.routes import reverse
 from hq.platform.core.lapses import Lapse
 
-from .derivations import as_of, reached
+from .asks import DONE, FAILED, RUNNING, Standing
 from .findings.derived import estate_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
@@ -27,14 +28,17 @@ from .labels import dotted, lower_first
 from .projection import read_once
 from .references import Kind
 from .security import cli_principal, internal_principal
+from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
 from .tone import Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
-lazy from .approval_review import ENDS_ON, asked, ends, opens_run, preview, work
+lazy from .approval_review import ENDS_ON, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
-lazy from .asks import FAILED
+lazy from .derivations import as_of, reached
 lazy from .domains import host_domains
 lazy from .history import asked_by
+lazy from .sequences import of_operation
+lazy from .work_runs import standing
 
 # The section that raises a finding about the estate, which its subject gates.
 INFRASTRUCTURE = "hq.infrastructure"
@@ -157,55 +161,37 @@ def waiting_for_approval() -> tuple[Finding, ...]:
     return _pending() + _applying()
 
 
-# How long an approved request's card stays as its work's outcome once that ends.
-OUTCOME_SHOWN = timedelta(minutes=15)
-# What an approved request's row says of itself, its work's standing beside it.
-APPROVED = "Approved"
-
-
 def _applying() -> tuple[Finding, ...]:
-    """The card of each request a person approved whose call queued work, at
-    the same place and anchor, as that work stands: under way, followed until
-    it ends (``Finding.under_way``), then its outcome linked to its page for
-    ``OUTCOME_SHOWN``, so an approval is answered on the card it was given on."""
+    """The card of each request a person approved whose work no other
+    workflow follows, at the same place and anchor, as its way
+    (``APPROVED``) says that work stands: followed while it is
+    under way (``Finding.under_way``), then its outcome, linked to its page,
+    so an approval is answered on the card it was given on."""
 
+    ways = APPROVED.now()
+    askers = asked_by(ApprovalRequest, [way.held for way in ways.values()])
     items = []
-    decided = decided_since(as_of(_APPROVED_SHOWN, ApprovalRequest.objects.all()) - _APPROVED_FOR)
-    askers = asked_by(ApprovalRequest, decided)
-    for held in decided:
-        queued = work(held)
-        if queued is None:
+    for way in ways.values():
+        lines = APPROVED.lines(APPROVED.of(way))
+        if lines is None:
             continue
-        operation, standing = queued
-        if not standing.live and reached(operation.updated_at + OUTCOME_SHOWN):
-            continue
-        # Work with no page of its own is read on the request that asked for it.
-        page = opens_run(standing) or opens("Open request", _approval_entry(held))
+        held, work = way.held, lines.step.standing
         items.append(
             Finding(
                 rule=APPROVAL,
                 subject=str(held.id),
-                severity=Tone.SERIOUS if standing.state == FAILED else Tone.ATTENTION,
+                severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
                 claim=str(asked(held, who=askers.get(str(held.pk)))),
                 why="An operator approved this change.",
-                # One line: approved, and how its work stands ("Approved · Waiting").
-                gist=dotted(APPROVED, standing.label, standing.note),
-                primary=page,
+                gist=dotted(lines.sequence.said, lines.explanation),
+                primary=opens("Open run", work.url),
                 since=held.decided_at,
-                # Its title and its button open the run, so its standing links nothing,
-                # and its gist says it, so its row follows it and says it once.
-                under_way=replace(standing, url=""),
+                under_way=lines.under_way,
                 says_its_work=True,
                 held=True,
             )
         )
     return tuple(items)
-
-
-# The longest a run an approval queued is followed from its decision.
-_APPROVED_FOR = timedelta(days=1)
-# An approval's card leaves the queue once it was decided that long ago.
-_APPROVED_SHOWN = Lapse(((ApprovalRequest.State.APPROVED, "decided_at", _APPROVED_FOR),))
 
 
 def _pending() -> tuple[Finding, ...]:
@@ -314,3 +300,75 @@ def _asked_change(shown) -> str:
     more = len(shown.changes) - len(moves)
     rest = f", and {counted(more, 'more field', 'more fields')}" if more > 0 else ""
     return ended(f"{shown.label}: {', '.join(moves)}{rest}") if moves else ""
+
+
+# An approved change's way through the work its call queued: the person's
+# approval, then that work as every list of work says it stands. Its subjects
+# are the approvals whose work no other workflow takes as a step
+# (``sequences.of_operation``), so an approval is drawn in one place.
+# The longest a run an approval queued is followed from its decision.
+_FOLLOWED_FOR = timedelta(days=1)
+# An approval's way leaves the queue once it was decided that long ago.
+_DECIDED = Lapse(((ApprovalRequest.State.APPROVED, "decided_at", _FOLLOWED_FOR),))
+# How long an approval's way stays once its work ended, so its outcome is read where it was given.
+OUTCOME_SHOWN = timedelta(minutes=15)
+
+
+@dataclass(frozen=True)
+class Approved:
+    """A request a person approved, and the work its call queued."""
+
+    held: ApprovalRequest
+    operation: OperationRequest
+
+
+def _approval(way: Approved) -> Read:
+    entry = reverse("core:approval_entry", kwargs={"approval_id": way.held.id})
+    return Read(Standing(DONE, since=way.held.decided_at, word="Approved", url=entry))
+
+
+def _work(way: Approved) -> Read:
+    return Read(standing(way.operation))
+
+
+_DECISION = StepSpec("Approval", _approval, PERSON)
+_RUN = StepSpec("Run", _work, HOST)
+
+
+def _subjects() -> dict[str, Approved]:
+    """Each approval decided within ``_FOLLOWED_FOR`` whose call queued work
+    still under way or ended within ``OUTCOME_SHOWN``, by that work's id."""
+
+    decided = decided_since(as_of(_DECIDED, ApprovalRequest.objects.all()) - _FOLLOWED_FOR)
+    work = OperationRequest.objects.filter(approval__in=decided).select_related("resource", "approval")
+    first: dict[str, OperationRequest] = {}
+    for operation in work.order_by("-created_at"):
+        first[str(operation.approval_id)] = operation
+    found = {}
+    for operation in first.values():
+        if (done := operation.completed_at) is not None and reached(done + OUTCOME_SHOWN):
+            continue
+        if of_operation(operation) is None:
+            found[str(operation.pk)] = Approved(operation.approval, operation)
+    return found
+
+
+# The example estate's approved package upgrade (``example_estate.automation.approved_held``).
+_UPGRADE = "faba619f-ef26-5bb7-9f20-7fff2cc72dcb"
+
+APPROVED = SequenceSpec(
+    "approved",
+    (_DECISION, _RUN),
+    about=lambda way: "Approved change",
+    subjects=_subjects,
+    examples={
+        "running": Example("held-run-running", _UPGRADE, _RUN, RUNNING),
+        "failed": Example("held-run-failed", _UPGRADE, _RUN, FAILED),
+    },
+)
+
+
+def sequences() -> tuple[SequenceSpec, ...]:
+    """The workflow an approved change's work goes through."""
+
+    return (APPROVED,)

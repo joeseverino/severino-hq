@@ -117,3 +117,32 @@ class HeadApplyTests(TestCase):
 
         self.assertFalse(answer["ok"])
         self.assertFalse(self.runs().exclude(input__has_key="check").exists())
+
+    def test_an_approved_apply_stands_on_its_way_alone_and_raises_no_second_card(self):
+        from django.contrib.auth import get_user_model
+
+        from hq.domains.control_plane.models import ApprovalRequest
+        from hq.platform.core.models import AgentIdentity
+
+        from ..attention import APPROVED
+        from ..approvals import ApproveCommand, approve
+        from ..attention import waiting_for_approval
+        from ..security import web_principal
+        from .test_app_update_approval import AGENT
+
+        self.swept()
+        preview = self.worked(stated=recap(1))
+        AgentIdentity.objects.create(
+            client_id=AGENT.actor, interfaces=["mcp"], granted=["read", "manage_infrastructure"]
+        )
+        held_answer = run_capability(APPLY, {"operation_id": str(preview.pk)}, principal=AGENT, idempotency_key="ask")
+        self.assertEqual(held_answer.answer.get("status"), "awaiting_approval", held_answer.answer)
+        held = ApprovalRequest.objects.get()
+        approver, _ = get_user_model().objects.get_or_create(username="example-approver")
+        approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
+
+        applied = self.runs().exclude(input__has_key="check").get()
+        self.assertEqual(applied.approval, held)
+        self.assertEqual(self.way().at.title, "Apply")
+        self.assertEqual(APPROVED.now(), {})
+        self.assertEqual([item for item in waiting_for_approval() if item.subject == str(held.pk)], [])

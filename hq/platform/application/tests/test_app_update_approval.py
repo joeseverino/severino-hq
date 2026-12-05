@@ -315,9 +315,8 @@ class ApproveUpdateTests(TestCase):
     def test_an_approved_agents_call_previews_and_merges_as_approved(self):
         from django.contrib.auth import get_user_model
 
-        from ..security import web_principal
-
         from ..history import asked_by
+        from ..security import web_principal
 
         self.press(principal=AGENT)
         approver, _ = get_user_model().objects.get_or_create(username=APPROVER)

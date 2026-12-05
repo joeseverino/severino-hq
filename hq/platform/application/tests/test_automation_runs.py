@@ -180,10 +180,10 @@ class HeldRunCardTests(RunTestCase):
 
         OperationRequest.objects.update(state="failed", completed_at=timezone.now())
         (card,) = self.card()
-        self.assertFalse(card.under_way.live)
+        self.assertIsNone(card.under_way)
         self.assertEqual(card.severity, "serious")
 
-        OperationRequest.objects.update(updated_at=timezone.now() - timedelta(hours=1))
+        OperationRequest.objects.update(completed_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(self.card(), [])
 
 

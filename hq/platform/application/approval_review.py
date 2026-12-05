@@ -37,7 +37,6 @@ lazy from .resource_operations import ACTION_CAPABILITY
 lazy from .run_cancel import cancel_action
 lazy from .tables import Cell
 lazy from .work_runs import run_rows, standing as run_standing
-lazy from .workflow_contracts import ActionLink
 
 
 @dataclass(frozen=True, slots=True)
@@ -438,13 +437,6 @@ def work(held: ApprovalRequest) -> tuple[OperationRequest, Standing] | None:
     return None if operation is None else (operation, run_standing(operation))
 
 
-def opens_run(standing: Standing) -> ActionLink | None:
-    """What opens the run an approved request's work is, on every card that
-    follows it; None for work with no page of its own."""
-
-    return read_link("open", "Open run", standing.url) if standing.url else None
-
-
 def following(shown: ChangePreview, standing: Standing | None, cancel: PageAction | None = None) -> dict[str, Any]:
     """What a card says of the ``standing`` work an approved request queued,
     beside ``shown``: a change that compares says it under each row's Status
@@ -454,7 +446,7 @@ def following(shown: ChangePreview, standing: Standing | None, cancel: PageActio
     ``work`` is what the card follows while it is live."""
 
     said = standing if standing is not None and not shown.compares else None
-    opened = opens_run(standing) if standing is not None and said is None else None
+    opened = read_link("open", "Open run", standing.url) if standing and said is None and standing.url else None
     return {"work": standing, "run_fact": said, "run": tuple(action for action in (opened, cancel) if action)}
 
 
