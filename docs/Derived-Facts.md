@@ -111,7 +111,10 @@ Rules:
   joined through `addresses` (a tunnel publishes a hostname; a machine at its
   origin address runs its connector), and `container_relation` from a
   container's side ("On network"). Blank falls back to `relation`, then to the
-  label. Every registered reading sets one; a test enforces it.
+  label. Every registered reading sets one; a test enforces it. A reading
+  whose record is the container itself (`is_container`, a container's
+  runtime) joins a declared container's node alone, since the machine already
+  runs that container; one nothing declares stays on its machine.
 - **A reading can link out.** `console` builds the provider console page from
   ids the record stores (an account id, a name), never from a secret; a record
   without them gets no link. A resource kind declares the same hook as

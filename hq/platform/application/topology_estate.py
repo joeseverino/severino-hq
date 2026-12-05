@@ -560,9 +560,17 @@ def _reading_edges(nodes, edges, estate: _Estate) -> None:
 
     by_ref, by_provider = _reader_index(nodes)
     index = readings()
+    # A record that is a declared container joins that container's node alone.
+    declared = {key for subject in estate.subjects.values() for key in subject.containers}
     grouped: dict[tuple[str, str, str], list[Joined]] = {}
     for node_id, subject in estate.subjects.items():
         for joined in index.about(subject):
+            if (
+                joined.spec.is_container
+                and not joined.containers
+                and declared.intersection(joined.spec.containers(joined.record))
+            ):
+                continue
             for source in _readers(joined, by_ref, by_provider, nodes, estate.machine):
                 grouped.setdefault((source, node_id, joined.kind), []).append(joined)
     for (source, target, kind), items in grouped.items():

@@ -137,6 +137,11 @@ class ObservationSpec:
     address_relation: str = ""
     container_relation: str = ""
     key_relation: str = ""
+    # Whether a record is the container its ``containers`` key names, rather
+    # than something containers use (a network, a volume, an image). Set, a
+    # declared container's node is that record's only place: its machine
+    # already runs the container, so the record never joins the machine too.
+    is_container: bool = False
     # Whether the containers a record names reach each other through it: a
     # network does, unless the runtime made it for every container. Set, the
     # topology draws "talks to" between each pair it names that are declared.
@@ -218,6 +223,8 @@ class ObservationSpec:
             raise ValueError(f"{self.kind!r}: a reading taken when a page opens declares how old it may get.")
         if self.connects is not None and self.containers is _none:
             raise ValueError(f"{self.kind!r}: connects needs the containers it names.")
+        if self.is_container and self.containers is _none:
+            raise ValueError(f"{self.kind!r}: a record that is a container names it in containers.")
         names = [part.name for part in self.parts]
         if any(not name.strip() for name in names) or len(names) != len(set(names)):
             raise ValueError(f"{self.kind!r}: parts have unique, non-blank names.")
