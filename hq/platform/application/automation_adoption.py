@@ -60,7 +60,7 @@ lazy from .automation_runs import (
 )
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
-lazy from .labels import dotted, lower_first
+lazy from .labels import dotted, lower_first, short_commit
 lazy from .payload_words import field_words
 lazy from .playbook_reach import reachable
 lazy from .run_evidence import wording
@@ -661,12 +661,12 @@ def judged(proposal_id: int) -> AdoptionPlan:
         widens=tuple(_widens(before, procedures, waiting)),
         compared={
             "before": {
-                "commit": current.revision[:SHOWN_OBJECT] if current else "",
+                "commit": short_commit(current.revision) if current else "",
                 "committer": current.committer if current else "",
                 "procedures": dict(sorted(shown_before.items())),
             },
             "after": {
-                "commit": proposal.revision[:SHOWN_OBJECT],
+                "commit": short_commit(proposal.revision),
                 "committer": proposal.committer,
                 "procedures": dict(sorted(shown_after.items())),
             },

@@ -22,7 +22,7 @@ of its repository instead: the production deploy, and the repository's alerts.
     {% fact "Production deploy" icon="deploy" %}
       {% status standing.repository.deploy_said %}
     {% detail %}
-      {% if deploy %}{% list kind="dots" %}<li>{% entity standing.repository.url|add:"/commit/"|add:deploy.sha|outside code=True label=deploy.sha|slice:":7" %}</li>{% if deploy.created_at %}<li>{{ deploy.created_at|when_text }}</li>{% endif %}{% endlist %}{% endif %}
+      {% if deploy %}{% list kind="dots" %}<li>{% entity standing.repository.url|add:"/commit/"|add:deploy.sha|outside code=True label=deploy.sha|short_commit %}</li>{% if deploy.created_at %}<li>{{ deploy.created_at|when_text }}</li>{% endif %}{% endlist %}{% endif %}
       <small>{% if standing.repository.production_verified %}Passed its checks before deploying.{% else %}From {{ standing.repository.name }}.{% endif %}</small>
     {% endfact %}
     {% fact "Security" icon="shield" %}

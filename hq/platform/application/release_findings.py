@@ -19,6 +19,7 @@ from . import release_measures
 from .action_links import ActionLink, read_link
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import Do, Yours
+from .labels import short_commit
 from .moments import moment, when
 from .routes import reverse
 from .tone import Tone
@@ -32,10 +33,6 @@ HEAVIER = "release-pages-heavier"
 MOST_NAMED = 4
 
 
-def _short(release: Mapping[str, Any]) -> str:
-    return str(release.get("sha") or "")[:7]
-
-
 def _page(release: Mapping[str, Any]) -> str:
     return reverse("releases:detail", args=[str(release.get("sha") or "")])
 
@@ -43,7 +40,7 @@ def _page(release: Mapping[str, Any]) -> str:
 def _subject(release: Mapping[str, Any]) -> ActionLink:
     """The release a finding is about, which is no node of the topology."""
 
-    return read_link("subject", f"Release {_short(release)}", _page(release))
+    return read_link("subject", f"Release {short_commit(release.get('sha'))}", _page(release))
 
 
 def _failed_checks(release: Mapping[str, Any]) -> str:

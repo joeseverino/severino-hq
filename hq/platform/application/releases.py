@@ -23,6 +23,7 @@ from .answer_fields import DateTime, PageUrl, PullTitle, PullUrl
 from .describe import Describe
 from .entity_links import web_url
 from .integration_specs import DetailRead, ListRead, ResourceSpec
+from .labels import short_commit
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
@@ -250,7 +251,7 @@ def link(deployment: Mapping[str, Any]) -> ReleaseLink:
     """A release as a link to its page: its commit, short, and its address."""
 
     commit = _sha(deployment)
-    return ReleaseLink(commit=commit, short=commit[:7], url=reverse("releases:detail", args=[commit]))
+    return ReleaseLink(commit=commit, short=short_commit(commit), url=reverse("releases:detail", args=[commit]))
 
 
 def _pull(deployment: Mapping[str, Any]) -> dict[str, Any] | None:

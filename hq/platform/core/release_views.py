@@ -11,6 +11,7 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.freshness import unswept
 from hq.platform.application.images import ImageRef
+from hq.platform.application.labels import short_commit
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
@@ -62,9 +63,11 @@ def _release(row) -> Cell:
     """The release by its commit's subject, its commit under it."""
 
     if not row["subject"]:
-        return Cell(row["commit"][:7], row["url"], readout=True)
+        return Cell(short_commit(row["commit"]), row["url"], readout=True)
     again = " (redeploy)" if row["verdict"]["redeploy"] else " (retry)" if row["retry"] else ""
-    return Cell(row["subject"], row["url"], after=again, lines=(Cell(row["commit"][:7], readout=True, muted=True),))
+    return Cell(
+        row["subject"], row["url"], after=again, lines=(Cell(short_commit(row["commit"]), readout=True, muted=True),)
+    )
 
 
 def _verdict(row) -> Cell:
@@ -115,7 +118,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_title(self) -> str:
-        return f"Release {self.record['commit'][:7]}"
+        return f"Release {short_commit(self.record['commit'])}"
 
     @override
     def get_context_data(self, **kwargs):

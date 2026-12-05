@@ -44,6 +44,7 @@ from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
 from hq.platform.application.images import ImageRef
+from hq.platform.application.labels import short_commit
 from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
@@ -1005,7 +1006,9 @@ def deploying(state: str) -> None:
         "stage_state": state,
         "run_url": run,
     }
-    said = f"example.alpha: {admitted[:7]} is approved, production still runs {running[:7]}. {stage}."
+    said = (
+        f"example.alpha: {short_commit(admitted)} is approved, production still runs {short_commit(running)}. {stage}."
+    )
     ManagedResource.objects.filter(key="delivery", kind=delivery.KIND).update(
         status={**ManagedResource.objects.get(key="delivery").status, "production": said, "extensions": [extension]},
         conditions=[

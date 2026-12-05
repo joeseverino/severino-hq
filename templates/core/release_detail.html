@@ -12,7 +12,7 @@ of its deployment.
 {% card element="div" %}{% facts layout="band" label="Release" %}
   {% fact "Outcome" %}{% status outcome %}{% endfact %}
   {% if release.live_from %}{% fact "Deployed" %}{{ release.live_from|when }}{% endfact %}{% endif %}
-  {% if release.verdict.said %}{% fact "Since the release before" %}{% status verdict %}{% detail %}{% if release.verdict.compared_with %}<small><a href="{{ release.previous.url }}"><code>{{ release.verdict.compared_with|slice:":7" }}</code></a></small>{% endif %}{% endfact %}{% endif %}
+  {% if release.verdict.said %}{% fact "Since the release before" %}{% status verdict %}{% detail %}{% if release.verdict.compared_with %}<small><a href="{{ release.previous.url }}"><code>{{ release.verdict.compared_with|short_commit }}</code></a></small>{% endif %}{% endfact %}{% endif %}
 {% endfacts %}{% endcard %}
 {% include "partials/_problems.html" %}
 {% if figures.groups %}
@@ -40,7 +40,7 @@ of its deployment.
 {% endif %}
 {% section "Deployment" %}
   {% facts label="Deployment" %}
-    {% fact "Commit" %}{% if release.commit_url %}{% entity release.commit_url|outside label=release.commit|slice:":7" code=True %}{% else %}<code>{{ release.commit|slice:":7" }}</code>{% endif %}{% detail %}{% if release.subject %}<small>{{ release.subject }}</small>{% endif %}{% endfact %}
+    {% fact "Commit" %}{% if release.commit_url %}{% entity release.commit_url|outside label=release.commit|short_commit code=True %}{% else %}<code>{{ release.commit|short_commit }}</code>{% endif %}{% detail %}{% if release.subject %}<small>{{ release.subject }}</small>{% endif %}{% endfact %}
     {% if release.pull_request %}{% fact "Pull request" %}{% entity release.pull_request.url|outside label=pull %}{% endfact %}{% endif %}
     {% if release.run_url %}{% fact "Deploy run" %}{% entity release.run_url|outside label="GitHub Actions" %}{% endfact %}{% endif %}
     {% if release.approved_by %}{% fact "Approved by" value=release.approved_by %}{% endif %}

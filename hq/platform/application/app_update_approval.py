@@ -62,7 +62,7 @@ lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
-lazy from .labels import dotted
+lazy from .labels import dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
 lazy from .playbook_reach import logins_refused, reached
@@ -643,7 +643,7 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
     one of that revision that released every app applied it. One that
     applied is said by what it released; its revision is the run's detail."""
 
-    title = str(record.get("revision") or "")[:12]
+    title = short_commit(record.get("revision"))
     receipt = _read(PullReceipt, record)
     if receipt is None:
         said, tone = Unreadable("not a pull receipt").words, Tone.NEUTRAL
@@ -654,7 +654,7 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
     else:
         # The pull diffs from the revision its last attempt proved, so with none it releases every app.
         said = (
-            f"Last attempted {receipt.last_attempt[:12]}"
+            f"Last attempted {short_commit(receipt.last_attempt)}"
             if receipt.last_attempt
             else dotted(NoneHeld("pulls").words, "Releases every app")
         )
@@ -713,7 +713,7 @@ def approval_of(update: AppUpdate, identity: str = "") -> Approval:
 def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    return _approval(items, ("", ""), f"Applies {repository} at {head[:7]}", identity)
+    return _approval(items, ("", ""), f"Applies {repository} at {short_commit(head)}", identity)
 
 
 def _approval(items: tuple[Container, ...], refused: tuple[str, str], does: str, identity: str) -> Approval:

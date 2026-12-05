@@ -10,7 +10,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.reasons import Checked
 from hq.platform.application.tone import Phrase, Tone
-lazy from hq.platform.application.labels import human_bytes
+lazy from hq.platform.application.labels import human_bytes, short_commit
 lazy from hq.platform.application.ui import counted
 lazy from hq.platform.application.unit_flow import held_failed
 
@@ -653,7 +653,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         PROVIDER,
         "Release rehearsal",
         HostRehearsalRecord,
-        title=lambda record: str(record.get("revision", ""))[:7],
+        title=lambda record: short_commit(record.get("revision")),
         relation="Release rehearsed on",
     ),
     ObservationSpec(

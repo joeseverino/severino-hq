@@ -7,6 +7,8 @@ lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 lazy from django.utils.text import capfirst
 
+lazy from .display_words import Code
+
 if TYPE_CHECKING:
     from .record_errors import Sentence
 
@@ -95,6 +97,13 @@ def sentence(text: str) -> str:
     if text[1:2].isupper() or any(character.isdigit() or character in "./:@" for character in first):
         return text
     return capfirst(text)
+
+
+def short_commit(sha: object) -> Code:
+    """A commit as every page, answer and message names it: Git's short
+    form, its first seven characters, kept as written."""
+
+    return Code(str(sha or "")[:7])
 
 
 _SIBILANT_ENDINGS = ("s", "x", "z", "ch", "sh")

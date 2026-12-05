@@ -56,7 +56,7 @@ uptime and how the request came.
     {% if release.repository %}{% with repository=release.repository %}
     {% fact repository.default_branch|default:"Branch"|capfirst %}
         {% if release.behind %}Ahead of production{% elif release.behind is False %}In production{% else %}{% muted %}Not read{% endmuted %}{% endif %}
-      {% detail %}{% if release.behind %}<small><code>{{ release.head|slice:":7" }}</code></small><small>Production runs <code>{{ release.deployed|slice:":7" }}</code></small>{% elif release.behind is False %}<small><code>{{ release.head|slice:":7" }}</code></small>{% endif %}{% list kind="dots" %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
+      {% detail %}{% if release.behind %}<small><code>{{ release.head|short_commit }}</code></small><small>Production runs <code>{{ release.deployed|short_commit }}</code></small>{% elif release.behind is False %}<small><code>{{ release.head|short_commit }}</code></small>{% endif %}{% list kind="dots" %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
     {% endwith %}{% endif %}
     {% if release.image %}
     {% fact "Image" %}

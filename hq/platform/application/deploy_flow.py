@@ -31,6 +31,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
 from .findings.steps import Yours
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
+from .labels import short_commit
 from .moments import Span, moment
 from .sequences import UNLESS_STALLED, Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
@@ -46,10 +47,6 @@ STALLED_AFTER = timedelta(minutes=30)
 _STARTING, _RUNNING, _WAITING = "not_started", "running", "waiting"
 WAITING = Read(Standing(IDLE))
 _REVIEWED = "Waiting on a reviewer"
-
-
-def _short(sha: object) -> str:
-    return str(sha or "")[:7]
 
 
 @dataclass(frozen=True)
@@ -132,14 +129,18 @@ def _merged(deploy: Deploy) -> Read:
         parts = tuple(
             Step(
                 str(item.get("plugin", "")),
-                Standing(DONE, f"Runs {_short(item.get('running'))}", word=f"{_short(item.get('admitted'))} admitted"),
+                Standing(
+                    DONE,
+                    f"Runs {short_commit(item.get('running'))}",
+                    word=f"{short_commit(item.get('admitted'))} admitted",
+                ),
                 by=GITHUB,
             )
             for item in deploy.behind
         )
         return Read(Standing(DONE, word=counted(len(parts), "extension", "extensions")), parts)
     said = deploy.held or deploy.release or {}
-    return Read(Standing(DONE, said.get("subject", ""), word=_short(said.get("sha")) or "Merged"))
+    return Read(Standing(DONE, said.get("subject", ""), word=short_commit(said.get("sha")) or "Merged"))
 
 
 def _compose(deploy: Deploy) -> Read | None:

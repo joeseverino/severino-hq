@@ -13,6 +13,7 @@ from django.utils.text import capfirst, get_text_list
 from pydantic import Field
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.labels import short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 
@@ -59,7 +60,7 @@ GOAL = "Production runs the latest approved commit of each plugin."
 def _plugin_state(item: Mapping[str, Any]) -> str:
     """One plugin's line: what runs, and what stands between it and the latest."""
 
-    running, approved = str(item.get("running", ""))[:7], str(item.get("admitted", ""))[:7]
+    running, approved = short_commit(item.get("running")), short_commit(item.get("admitted"))
     if not approved or approved == running:
         return f"Live at {running}" if running else "Live"
     stage = str(item.get("stage", "")).strip()

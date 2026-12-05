@@ -234,6 +234,8 @@ than styling a page.
     other tally `collections.Counter`;
   - a hostname compared is `names.normalized_hostname(name)`, and an
     entity's page is addressed through `entity_links`;
+  - a commit's short form is `labels.short_commit(sha)` (`|short_commit` in
+    a template), never a slice;
   - a control that reaches a command says its declared words
     (`capability_words`), a toast that work was asked for says
     `integration_specs.requested`, and when a reading was taken is

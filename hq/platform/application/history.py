@@ -44,7 +44,7 @@ from .doors import Attribution
 from .entity_links import container_link, entity_link, web_url
 from .facts import inventory_records
 from .figured import Figure
-from .labels import lower_first, plural
+from .labels import lower_first, plural, short_commit
 from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
@@ -916,7 +916,7 @@ def _deploys(since: datetime | None, until: datetime | None) -> list[Moment]:
             at = _between(deployment.get("created_at"), since, until)
             if at is None:
                 continue
-            sha = str(deployment.get("sha") or "")[:7]
+            sha = short_commit(deployment.get("sha"))
             environment = deployment.get("environment") or "an environment"
             found.append(
                 Moment(

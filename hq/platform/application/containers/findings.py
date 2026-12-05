@@ -34,6 +34,7 @@ from ..findings.model import (
 from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
+from ..labels import short_commit
 from ..projection import read_once
 from ..references import Kind
 from ..standards import Check
@@ -107,7 +108,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     """The one move of an image, carrying what it fixes of what runs, and
     as urgent as that is where it is more than the move."""
 
-    move = state.move or (f"commit {_head(running[0])[:7]}" if state.kind == UpdateKind.DEPLOYS else "")
+    move = state.move or (f"commit {short_commit(_head(running[0]))}" if state.kind == UpdateKind.DEPLOYS else "")
     claim = "Update available" + (f", {move}" if move else "")
     upgrade = _upgrade(running, plan, state)
     severity = Tone.ATTENTION

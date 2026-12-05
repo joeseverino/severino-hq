@@ -26,7 +26,7 @@ from hq.platform.application.entity_links import (
     record_link,
     web_url as _web_url,
 )
-from hq.platform.application.labels import DOT_MARKUP, dotted_html, human_bytes
+from hq.platform.application.labels import DOT_MARKUP, dotted_html, human_bytes, short_commit as _short_commit
 from hq.platform.application.line_breaks import breakable, button_words, code_spans, held
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
@@ -176,6 +176,14 @@ def bytes_(value):
     same count differently."""
 
     return held(human_bytes(value))
+
+
+@register.filter
+def short_commit(sha):
+    """``{{ release.commit|short_commit }}``: a commit as every page names it
+    (``labels.short_commit``)."""
+
+    return _short_commit(sha)
 
 
 @register.filter

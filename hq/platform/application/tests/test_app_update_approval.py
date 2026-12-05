@@ -703,6 +703,7 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("Rolled back", standing.words)
 
     def test_a_preview_says_the_machines_last_pull_as_attempted_and_an_unchanged_app_as_left_alone(self):
+        from ..labels import short_commit
         from ..work_runs import run_rows
 
         self.press()
@@ -711,7 +712,7 @@ class ApproveUpdateTests(TestCase):
 
         (pull,) = run_rows((preview,))[0].evidence.readings
         ((_title, said, tone),) = pull.records
-        self.assertIn("7" * 12, said)
+        self.assertIn(short_commit("7" * 40), said)
         self.assertNotIn("Applied", said)
         self.assertNotIn(tone, ("good", "serious"))
         # An app the merge's pull left as it ran says so, beside one it replaced.
@@ -734,6 +735,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(words["apps.receipt"][0][1:], ("Applied", "good"))
 
     def test_an_applied_runs_result_says_what_it_released_and_leaves_the_revision_to_its_detail(self):
+        from ..labels import short_commit
         from ..work_runs import run_rows
 
         self.merged()
@@ -742,7 +744,7 @@ class ApproveUpdateTests(TestCase):
         result = run.note
         self.assertTrue(result.startswith("Released web 1.2"), result)
         self.assertIn("healthy", result)
-        self.assertNotIn(MERGED[:12], result)
+        self.assertNotIn(short_commit(MERGED), result)
 
     def test_a_container_read_running_an_older_pin_after_it_applied_is_applied_again(self):
         from django.utils import timezone

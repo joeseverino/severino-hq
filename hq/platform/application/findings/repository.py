@@ -33,6 +33,7 @@ from ..github_estate import (
 )
 from ..github_posture import COMMANDS, REASONS, STANDARD, calls_workflows, left_out, postures
 from ..github_public import repository_key
+from ..labels import short_commit
 from ..moments import Span, length, moment
 from ..standards import Check
 from ..tone import Tone
@@ -108,7 +109,7 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
             str(run.get("id")),
             claim=f"Deploy to {where} waits for your approval",
             severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
-            gist=ended(f"Commit {run.get('sha', '')[:7]} of {repo.short}"),
+            gist=ended(f"Commit {short_commit(run.get('sha'))} of {repo.short}"),
             evidence=(
                 *((("Run", name),) if (name := run.get("name")) else ()),
                 ("Waiting", length(started) if started else Span(timedelta(0))),

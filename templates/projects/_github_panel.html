@@ -7,7 +7,7 @@ reading; nothing here calls GitHub.
 {% section "GitHub" %}
   {% facts layout="band" %}
     {% fact "Latest commit on "|add:repo.default_branch icon="commit" %}
-      {% entity repo.head.url|outside code=True label=repo.head.sha|slice:":7" %}
+      {% entity repo.head.url|outside code=True label=repo.head.sha|short_commit %}
     {% detail %}
       <small class="one-line" title="{{ repo.head.message }}">{{ repo.head.message }}</small>
       <small>{% if repo.head.author %}{{ repo.head.author }}{% if repo.head.date %}{% dot %}{% endif %}{% endif %}{% if repo.head.date %}{{ repo.head.date|when_text }}{% endif %}</small>
@@ -21,7 +21,7 @@ reading; nothing here calls GitHub.
       {% if repo.production %}{% entity repo.production.url|outside label=repo.production_said %}{% else %}None{% endif %}
     {% detail %}
       {% if repo.production %}
-        <small><code>{{ repo.production.sha|slice:":7" }}</code>{% dot %}{{ repo.production.created_at|when_text }}{% if repo.production.sha != repo.head.sha %}{% dot %}{{ repo.default_branch }} has newer commits{% endif %}</small>
+        <small><code>{{ repo.production.sha|short_commit }}</code>{% dot %}{{ repo.production.created_at|when_text }}{% if repo.production.sha != repo.head.sha %}{% dot %}{{ repo.default_branch }} has newer commits{% endif %}</small>
         {% if repo.verification_said %}<small>{% status repo.verification_said tip=repo.verification_tip %}</small>{% endif %}
       {% else %}
         <small>No deployments on GitHub.</small>

@@ -23,7 +23,7 @@ lazy from hq.platform.core.network import split_host_port
 from .entity_links import EntityLink, entity_link, kind_label, record_name
 from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
-from .labels import dotted, lower_first
+from .labels import dotted, lower_first, short_commit
 from .locate import host_of, split_endpoint
 from .moments import Span, expiry_words
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
@@ -622,7 +622,7 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, str]:
     found = container_on(machine, running)
     # The standing says what the deploy verified and more: a newer release
     # out, or an advisory against this version.
-    said = dotted(found.uptime, found.commit[:7], found.standing.summary if running.image else "")
+    said = dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else "")
     return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
 
 

@@ -17,7 +17,7 @@ lazy from django.utils.text import Truncator, capfirst, slugify
 
 from hq.platform.application.role_choices import Role
 from hq.platform.application.tone import Tone, TonedChoices
-lazy from hq.platform.application.labels import dotted
+lazy from hq.platform.application.labels import dotted, short_commit
 lazy from hq.platform.application.routes import reverse
 
 from .rules import Rule, one_of, singleton
@@ -707,4 +707,4 @@ class ReleaseSnapshot(models.Model):
 
     @override
     def __str__(self) -> str:
-        return f"What HQ read of release {self.commit[:7]}"
+        return f"What HQ read of release {short_commit(self.commit)}"

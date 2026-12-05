@@ -35,7 +35,7 @@ from hq.domains.control_plane.observations.github import (
     RepositoryRecord,
     WorkflowRunRecord,
 )
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import dotted, short_commit
 
 from . import asks, deploy_outcomes
 from .action_links import read_link
@@ -136,7 +136,7 @@ def workflow_run(run: WorkflowRunRecord) -> ListRow:
     return ListRow(
         RowTitle(run.name or "Workflow", web_url(run.url), external=True),
         detail=dotted(*failing_said(failing, run.failures)),
-        meta=dotted(run.branch, run.sha[:7], _age(run.created_at)),
+        meta=dotted(run.branch, short_commit(run.sha), _age(run.created_at)),
         state=Badge(state.word, state.tone) if state else None,
     )
 

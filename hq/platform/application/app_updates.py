@@ -39,7 +39,7 @@ lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
 lazy from .findings.model import Fact, opens
 lazy from .findings.steps import Does
-lazy from .labels import dotted, lower_first
+lazy from .labels import dotted, lower_first, short_commit
 lazy from .pages import PageAction, command_reach
 lazy from .sequences import Lines, Sequence
 
@@ -672,7 +672,7 @@ def _behind(item: Container, repository: Repository, app: str) -> str | None:
     applied = applied_at(item.machine.name, app)
     if not applied or applied in (build.get("commits") or ()):
         return None
-    return f"{applied[:7]} to {str((repository.head or {}).get('sha') or '')[:7]}"
+    return f"{short_commit(applied)} to {short_commit((repository.head or {}).get('sha'))}"
 
 
 def target_at_head(item: Container) -> str:

@@ -10,6 +10,7 @@ from django.conf import settings
 
 from ..absence import Absent, NotRead, Unreadable
 from ..card_items import Answer, Kpi
+from ..labels import short_commit
 from ..projection import iso
 from ..tone import Phrase, Tone
 lazy from ..entity_links import web_url
@@ -52,10 +53,6 @@ class Release:
         if self.repository is None or not self.repository.production:
             return Phrase("No deploy recorded")
         return self.repository.verification_said or Phrase("No verification recorded")
-
-    @property
-    def short(self) -> str:
-        return self.commit[:7]
 
     @property
     def head(self) -> str:
@@ -143,7 +140,7 @@ def release(container: Any) -> Release:
 
 def release_tile(release: Release) -> Kpi:
     said = (
-        Answer.of(f"Runs {release.short}", release.standing)
+        Answer.of(f"Runs {short_commit(release.commit)}", release.standing)
         if release.commit
         else Answer("Not stamped", ("This build does not say which commit it is.",))
     )
