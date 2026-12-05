@@ -351,8 +351,11 @@ AGENDA_DAYS = 62
 AGENDA_PAGE = 500
 
 
-def list_agenda(*, start: date | None = None, days: int = 14, limit: int = 200) -> dict[str, Any]:
-    """Everything every source holds from ``start`` for ``days`` days, in order.
+def list_agenda(
+    *, start: date | None = None, days: int = 14, source: str | None = None, limit: int = 200
+) -> dict[str, Any]:
+    """Everything every source holds from ``start`` for ``days`` days, in
+    order, or what the one ``source`` holds.
 
     The agent's view of the calendar: checked or not, since an agent asking
     "what is coming" is asking about all of it.
@@ -362,12 +365,13 @@ def list_agenda(*, start: date | None = None, days: int = 14, limit: int = 200) 
     last = first + timedelta(days=min(max(days, 1), AGENDA_DAYS) - 1)
     _groups, placed = gather(first, last)
     items = sorted(
-        placed,
+        (item for item in placed if source in (None, item.source.id)),
         key=lambda item: (item.event.first_day, item.event.timed, str(item.event.starts), item.event.title),
     )
     paged = page_of(items, limit, maximum=AGENDA_PAGE)
     shown = [
         {
+            "id": item.event.id,
             "source": item.source.id,
             "calendar": item.source.label,
             "title": item.event.title,

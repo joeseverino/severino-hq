@@ -1673,6 +1673,9 @@ class Note(models.Model):
   stores what `as_stored(text)` answers, which keeps one that names nothing.
 - **Naming a row in Python.** `reference_to(row)` is the reference to a row
   of a model that declares `referable`, what a finding is `about`.
+- **Events about a row.** `Referable(in_feeds=...)` reads each event of a
+  subscribed calendar and answers the identity of the row it is about, or ""
+  ([Subscribed calendars](#subscribed-calendars)).
 - **Reporting one that names nothing.** Declare
   `links_to_nothing("notes-link-to-nothing", Note)` among the domain's finding
   rules: one finding per row, told to its reader, and about the row where its
@@ -1721,8 +1724,9 @@ A source keeps four rules:
 - **Say only what is true.** An event's `state` (`done`, `planned`, `missed`)
   is a claim; a day the domain cannot speak for emits nothing.
 - **Mind the noise.** History (what happened, rather than what is coming)
-  starts unchecked (`shown=False`); a dot (`mark=True`) is for what is many a
-  day and read by color.
+  starts unchecked (`shown=False`), as does any source an operator would not
+  want on the month until asked, such as a course's sessions; a dot
+  (`mark=True`) is for what is many a day and read by color.
 
 `ends` is exclusive, as in iCalendar: an all-day event over the 3rd to the 5th
 ends on the 6th. A timed event's `starts` is an aware datetime. An event with
@@ -1750,8 +1754,42 @@ source.
 | The read | the `calendar.feed` reading (`observations/calendar.py`), taken by the controller (`controller/providers/calendar_feeds.go`) on its clock (`every`, an hour) or on Refresh |
 | What the controller is told | `calendar_feeds` in the registry's answer: each subscription's key and its address still sealed, and whether a read is due (`feeds.plan`) |
 | The events | `FeedEvent` rows, written from each stored reading (`feeds.swept`, the calendar section's `swept`) |
-| On the calendar | one source per subscription, `calendar.<key>`, on My Calendar and the agenda (the `calendar` resource's list) |
+| On the calendar | one source per subscription, `calendar.<key>`, on My Calendar and the agenda (the `calendar` resource's list, which takes `source` to read one, and names each event's `id`) |
 | Its page | `calendar:feed`: when the feed was last read, why the last read failed, the events ahead, and Refresh, Rename and Remove |
+| What an event is about | `FeedEvent.about`, a reference a referable kind's `in_feeds` names, listed on that row's page under "On the calendar" |
+
+**Linking an event to a record.** A referable kind declares `in_feeds`, a
+function from a `hq_sdk.calendar.SubscribedEvent` (the calendar's name and the
+event's title, location, link and UID, all the feed's own text) to the
+identity of the row it is about, or "":
+
+```python
+from hq_sdk.calendar import SubscribedEvent, events_about
+from hq_sdk.references import Referable
+
+CODE = re.compile(r"\[([A-Z]+-\d+)\]")
+
+
+def course_of(event: SubscribedEvent) -> str:
+    found = CODE.search(event.title)
+    return found.group(1).lower() if found else ""
+
+
+class Course(models.Model):
+    slug = models.SlugField(unique=True)
+    referable = Referable(key="slug", in_feeds=course_of)
+```
+
+Each read stores, on each event, the reference to the row the first kind (in
+the order of their kinds) names that exists, with its name; an identity no
+row has links nothing, and the next read links it once the row exists. The
+function runs on text a stranger wrote, so it only reads it: it answers an
+identity, and the host checks that against the kind's rows. `{%
+referenced_by course %}` then lists the course's events under "On the
+calendar", each to its day, and `events_about(course)` returns them from
+today on as `CalendarEvent`s, nearest first. An extension that draws those
+events as a source of its own declares it `shown=False`, so they are on the
+month only once the operator checks it.
 
 **Parsing** runs on the side that fetches, in the controller, with
 [emersion/go-ical](https://github.com/emersion/go-ical), the parser go-webdav's

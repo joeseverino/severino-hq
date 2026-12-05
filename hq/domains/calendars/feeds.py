@@ -13,7 +13,9 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Model
 from django.utils import timezone
 from django.utils.text import Truncator
 from pydantic import Field
@@ -31,9 +33,10 @@ from hq.domains.control_plane.provider_adapters.calendar import (
 )
 from hq.domains.control_plane.provider_spec import key_from
 from hq.domains.control_plane.reading_parts import refused_parts
+from hq.platform.application import references
 from hq.platform.application.answer_fields import CallMessage
 from hq.platform.application.asks import AskedAnswer, asked_read
-from hq.platform.application.calendar import CalendarEvent, CalendarSource
+from hq.platform.application.calendar import CalendarEvent, CalendarSource, SubscribedEvent
 from hq.platform.application.command_fields import Describe, RequiredText
 from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
 from hq.platform.application.entity_links import https_url, web_url
@@ -236,20 +239,53 @@ def store_events() -> None:
     for record in loaded(snapshot, FeedEventRecord):
         listed.setdefault(record.subscription, []).append(record)
     today = timezone.localdate()
+    about = _About()
     for resource in subscriptions():
         if resource.key in refused or resource.created_at > snapshot.read_at:
             continue
-        _store(resource, listed.get(resource.key, ()), today=today)
+        _store(resource, listed.get(resource.key, ()), today=today, about=about)
     FeedEvent.objects.filter(last_on__lt=today - KEPT_AFTER).delete()
 
 
-def _store(resource: ManagedResource, records: Iterable[FeedEventRecord], *, today: date) -> None:
+class _About:
+    """What each event is about: the row named by the first referable kind
+    whose ``in_feeds`` names one that exists, each row looked up once."""
+
+    def __init__(self) -> None:
+        self.kinds = tuple(target for _kind, target in sorted(references.targets().items()) if target.declared.in_feeds)
+        self.found: dict[tuple[str, str], str | None] = {}
+
+    def of(self, calendar: str, record: FeedEventRecord) -> dict[str, str]:
+        event = SubscribedEvent(calendar, record.title, record.location, record.url, record.uid)
+        for target in self.kinds:
+            named = target.declared.in_feeds
+            identity = named(event).strip() if named else ""
+            name = self._name(target, identity) if identity else None
+            if name is not None:
+                return {"about": str(references.Reference(target.kind, identity)), "about_name": name}
+        return {"about": "", "about_name": ""}
+
+    def _name(self, target: references.Target, identity: str) -> str | None:
+        """The row's name, or None when the kind has no row by that identity."""
+
+        if (target.kind, identity) not in self.found:
+            try:
+                row = target.model._default_manager.filter(**{target.declared.key: identity}).first()
+            except ValidationError, ValueError:
+                row = None
+            self.found[target.kind, identity] = Truncator(target.name_of(row)).chars(200) if row else None
+        return self.found[target.kind, identity]
+
+
+def _store(resource: ManagedResource, records: Iterable[FeedEventRecord], *, today: date, about: _About) -> None:
     held_rows = {(row.uid, row.occurrence): row for row in FeedEvent.objects.filter(subscription=resource)}
     kept: set[tuple[str, str]] = set()
+    calendar = str(resource.spec.get("name", ""))
     for record in records:
         values = _values(record)
         if values is None:
             continue
+        values |= about.of(calendar, record)
         key = (record.uid, record.occurrence)
         kept.add(key)
         row = held_rows.get(key) or FeedEvent(subscription=resource, uid=record.uid, occurrence=record.occurrence)
@@ -336,6 +372,14 @@ def _event(row: FeedEvent) -> CalendarEvent:
     if row.starts_at is not None:
         return CalendarEvent(f"feed:{row.pk}", row.title, row.starts_at, row.ends_at, detail=row.location, url=row.url)
     return CalendarEvent(f"feed:{row.pk}", row.title, row.starts_on, row.ends_on, detail=row.location, url=row.url)
+
+
+def events_about(row: Model, *, today: date | None = None) -> tuple[CalendarEvent, ...]:
+    """The events of subscribed calendars about ``row``, a row of a referable
+    kind that declares ``in_feeds``, from today on, nearest first."""
+
+    rows = FeedEvent.objects.filter(about=str(references.reference_to(row)), last_on__gte=today or timezone.localdate())
+    return tuple(_event(found) for found in rows)
 
 
 def held_events(resource: ManagedResource, *, today: date, limit: int) -> tuple[FeedEvent, ...]:

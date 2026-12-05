@@ -40,6 +40,7 @@ lazy from .topology import derive_topology
 # Named for annotations alone: a class's annotations can be read as it is made
 # (a dataclass's are), which would load a lazy import at once.
 if TYPE_CHECKING:
+    from .calendar import SubscribedEvent
     from .entity_links import EntityLink
 
 
@@ -133,6 +134,10 @@ class Referable:
     requires: str = ""
     # Offered in a form's list. A kind with thousands of rows is referred to by hand.
     pickable: bool = True
+    # From an event of a subscribed calendar, the identity (the ``key``
+    # field's value) of the row it is about, or "" for none: the host stores
+    # the event's link to that row, so the row's page lists its events.
+    in_feeds: Callable[[SubscribedEvent], str] | None = None
 
 
 @dataclass(frozen=True, slots=True)

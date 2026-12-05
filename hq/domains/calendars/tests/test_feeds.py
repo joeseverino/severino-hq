@@ -2,6 +2,7 @@
 
 import json
 from datetime import timedelta
+from unittest import mock
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -12,8 +13,11 @@ from hq.domains.calendars.services import list_agenda
 from hq.domains.control_plane.models import ManagedResource, ReadRequest, SealedSecret
 from hq.domains.control_plane.observations.calendar import FEED_KIND
 from hq.domains.control_plane.provider_adapters.calendar import plan
+from hq.domains.projects.models import Project
+from hq.platform.application import references
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.inventory import record_inventory
+from hq.platform.application.references import Referable, Target, referenced_by_row
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, opened
 from hq.platform.application.tests.writers import keyed
@@ -126,9 +130,65 @@ class StoredEventsTests(TestCase):
     def test_its_events_are_a_source_of_their_own_on_the_agenda(self):
         read(an_event(self.key, "next@example.com", self.day(2), title="Midterm", url="https://lms.example.com/1"))
 
-        items = list_agenda(days=7)["items"]
+        items = list_agenda(days=7, source=feeds.source_id(self.key))["items"]
 
-        self.assertIn(
-            (feeds.source_id(self.key), "Example school", "Midterm", "https://lms.example.com/1"),
-            [(item["source"], item["calendar"], item["title"], item["url"]) for item in items],
+        self.assertEqual(
+            [(item["calendar"], item["title"], item["url"]) for item in items],
+            [("Example school", "Midterm", "https://lms.example.com/1")],
         )
+        # The same event keeps its id from one read to the next.
+        read(an_event(self.key, "next@example.com", self.day(2), title="Midterm", url="https://lms.example.com/1"))
+        again = list_agenda(days=7, source=feeds.source_id(self.key))["items"]
+        self.assertEqual([item["id"] for item in again], [items[0]["id"]])
+
+    def test_renaming_it_renames_its_calendar(self):
+        result = execute_capability(
+            feeds.RENAME,
+            keyed({"name": "Example college"}),
+            principal=cli_principal(),
+            target=self.key,
+        )
+
+        self.assertTrue(result["ok"], result)
+        labels = {source.id: source.label for source in feeds.sources()}
+        self.assertEqual(labels[feeds.source_id(self.key)], "Example college")
+
+
+def course_of(event):
+    """What a kind of course declares: the course a title's code names."""
+
+    return "ex-101" if "[EX-101]" in event.title else ""
+
+
+@override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
+class AboutTests(TestCase):
+    """A referable kind says which of its rows an event is about, and the row lists its events."""
+
+    def setUp(self):
+        self.course = Project.objects.create(name="Example course", slug="ex-101")
+        course = Target("example.course", Project, Referable(key="slug", shows=("name",), in_feeds=course_of))
+        patched = mock.patch.object(references, "targets", lambda: {"example.course": course})
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.key = subscribe()["calendar"]
+        self.soon = (timezone.localdate() + timedelta(days=3)).isoformat()
+
+    def test_an_event_its_kind_names_is_listed_on_the_rows_page(self):
+        read(
+            an_event(self.key, "exam@example.com", self.soon, title="Midterm [EX-101]"),
+            an_event(self.key, "game@example.com", self.soon, title="Home game"),
+        )
+
+        listed = referenced_by_row(self.course, principal=cli_principal())
+
+        self.assertEqual(
+            [(group.heading, [item.link.label for item in group.items]) for group in listed],
+            [("On the calendar", ["Midterm [EX-101]"])],
+        )
+        self.assertEqual([event.title for event in feeds.events_about(self.course)], ["Midterm [EX-101]"])
+
+    def test_an_event_the_feed_retitles_follows_its_new_title(self):
+        read(an_event(self.key, "exam@example.com", self.soon, title="Midterm [EX-101]"))
+        read(an_event(self.key, "exam@example.com", self.soon, title="Midterm, moved"))
+
+        self.assertEqual(feeds.events_about(self.course), ())

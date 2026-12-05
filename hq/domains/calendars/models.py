@@ -182,8 +182,17 @@ class FeedEvent(models.Model):
     ends_at = models.DateTimeField(null=True, blank=True)
     location = models.CharField(max_length=200, blank=True, default="")
     url = models.CharField(max_length=2048, blank=True, default="")
+    # The row it is about, as a referable kind's ``in_feeds`` read it.
+    about = ReferenceField(
+        "about",
+        heading="On the calendar",
+        shows=("title", "starts_on"),
+        note="when_note",
+    )
+    about_name = models.CharField(max_length=200, blank=True, default="", editable=False)
 
     class Meta:
+        verbose_name = "event"
         ordering = ("starts_on", "starts_at", "title")
         indexes = [models.Index(fields=("last_on", "starts_on"))]
         constraints = [
@@ -199,6 +208,17 @@ class FeedEvent(models.Model):
     @override
     def __str__(self) -> str:
         return self.title or self.uid
+
+    def get_absolute_url(self) -> str:
+        """An event is read on the calendar, on its day."""
+
+        return with_query(reverse("calendar:month"), {"day": self.starts_on.isoformat()})
+
+    @property
+    def when_note(self) -> str:
+        """Its day, beside its title where something else lists it."""
+
+        return when_day(self.starts_on)
 
 
 class Preference(TimestampedModel):

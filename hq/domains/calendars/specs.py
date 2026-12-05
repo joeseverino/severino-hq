@@ -41,12 +41,16 @@ class AgendaQuery(BoundedQuery):
     days: int = Field(
         default=14, ge=1, le=calendar_entries.AGENDA_DAYS, description="How many days the span covers, from start."
     )
+    source: str | None = Field(
+        default=None, max_length=200, description="Only what this source holds, by the id each item names; absent, all."
+    )
     limit: AgendaLimit = 200
 
 
 class AgendaItem(TypedDict):
     """One thing on the calendar in the span, from whichever source holds it."""
 
+    id: Annotated[str, Describe("What its source calls it, the same on every read and unique within that source.")]
     source: Annotated[str, Describe("The id of the source it comes from, which showing or hiding a calendar takes.")]
     calendar: Annotated[str, Describe("The name of that source, as the calendar's list of them shows it.")]
     title: Annotated[str, Describe("What it is, in a line.")]
@@ -136,6 +140,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             target_label="Calendar",
             target_help="The subscribed calendar to rename.",
             label="Rename a calendar",
+            verb="Rename",
         ),
         CapabilitySpec(
             feeds.REFRESH,

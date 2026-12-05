@@ -19,6 +19,7 @@ from django.urls import reverse_lazy
 
 from hq_sdk import (
     audit,
+    calendar,
     capabilities,
     connections,
     demo,
@@ -396,6 +397,15 @@ def a_finding_about_a_record(note: Note) -> None:
     # What a finding is about is the record's reference, built from the row, never its address typed out.
     findings.Finding(rule="example", subject="", claim="Overdue", severity=ui.Tone.ATTENTION, about="note:1")  # type: ignore[arg-type]
     references.reference_to("example.note:1")  # type: ignore[arg-type]
+
+
+def a_subscribed_calendars_events(note: Note) -> None:
+    # A kind names the row an event is about by its identity, as text, and
+    # reads the row's events back by the row itself.
+    references.Referable(in_feeds=lambda event: event.title.startswith("[EX"))  # type: ignore[arg-type,return-value]
+    calendar.events_about("note:1")  # type: ignore[arg-type]
+    # A source that starts unchecked says so with a flag, never a word.
+    calendar.CalendarSource("example.courses", "Courses", lambda first, last: (), shown="no")  # type: ignore[arg-type]
 
 
 def a_finding_press() -> None:

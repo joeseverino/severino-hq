@@ -125,6 +125,7 @@
         "schema": {
           "items": {
             "enum": [
+              "id",
               "source",
               "calendar",
               "title",
@@ -5773,6 +5774,10 @@
             ],
             "description": "When it ends, in the terms `starts` takes and exclusive of that day or moment: whole days over the 3rd to the 5th end on the 6th. Null for a single day or moment."
           },
+          "id": {
+            "description": "What its source calls it, the same on every read and unique within that source.",
+            "type": "string"
+          },
           "source": {
             "description": "The id of the source it comes from, which showing or hiding a calendar takes.",
             "type": "string"
@@ -5802,6 +5807,7 @@
           }
         },
         "required": [
+          "id",
           "source",
           "calendar",
           "title",
@@ -5859,6 +5865,9 @@
           },
           "ends": {
             "$ref": "#/components/schemas/AgendaItem/properties/ends"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AgendaItem/properties/id"
           },
           "source": {
             "$ref": "#/components/schemas/AgendaItem/properties/source"
@@ -43122,6 +43131,18 @@
             "style": "form"
           },
           {
+            "description": "Only what this source holds, by the id each item names; absent, all.",
+            "explode": true,
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
             "$ref": "#/components/parameters/AgendaLimit"
           },
           {
@@ -43154,6 +43175,7 @@
                   "query.fields": "$request.query.fields",
                   "query.limit": "$request.query.limit",
                   "query.page": "$response.body#/data/next",
+                  "query.source": "$request.query.source",
                   "query.start": "$request.query.start"
                 }
               }
