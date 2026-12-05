@@ -27,6 +27,7 @@ from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePlan
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
@@ -493,6 +494,7 @@ class ControllerRegistry(TypedDict):
     github_profiles: GitHubProfilePlan
     github_repositories: GitHubRepositoriesPlan
     dependency_updates: DependencyUpdatesPlan
+    calendar_feeds: CalendarFeedsPlan
 
 
 # ---------------------------------------------------------------- pass lines

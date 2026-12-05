@@ -160,11 +160,12 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.domains.calendars.specs:capabilities"),
             resources=_provider("hq.domains.calendars.specs:resources"),
-            calendars=_provider("hq.domains.calendars.services:own_sources"),
+            calendars=_provider("hq.domains.calendars.feeds:sources"),
             findings=_declared("hq.domains.calendars.findings:RULES"),
         ),
         apps=("hq.domains.calendars",),
         mounts=(Mount("calendar/", "hq.domains.calendars.urls"),),
+        swept="hq.domains.calendars.feeds:swept",
     ),
     DomainDescriptor(
         id="hq.projects",

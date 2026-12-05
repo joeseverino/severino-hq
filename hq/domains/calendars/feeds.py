@@ -1,0 +1,360 @@
+"""Calendars an operator subscribes to by their feed's address, and the events HQ keeps of each.
+
+A subscription is a ``calendar.subscription`` record whose one sealed slot
+holds the address, so the web seals it and forgets it and only the controller
+reads the feed (``observations.calendar``). What it read is stored here as
+``FeedEvent`` rows, each feed a source on the calendar. The design and its
+security properties are docs/Plugins.md, Subscribed calendars.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Annotated, Any, Literal, TypedDict
+from urllib.parse import urlsplit, urlunsplit
+
+from django.db import transaction
+from django.utils import timezone
+from django.utils.text import Truncator
+from pydantic import Field
+
+from hq.domains.calendars.models import FeedEvent
+from hq.domains.calendars.services import own_sources
+from hq.domains.control_plane.desired_state import desired_fingerprint
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.observations.calendar import FEED_KIND, FeedEventRecord
+from hq.domains.control_plane.provider_adapters.calendar import (
+    ADDRESS_SLOT,
+    NAME_LENGTH,
+    SUBSCRIPTION_KIND,
+    subscriptions,
+)
+from hq.domains.control_plane.provider_spec import key_from
+from hq.domains.control_plane.reading_parts import refused_parts
+from hq.platform.application.answer_fields import CallMessage
+from hq.platform.application.asks import AskedAnswer, asked_read
+from hq.platform.application.calendar import CalendarEvent, CalendarSource
+from hq.platform.application.command_fields import Describe, RequiredText
+from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delete_record
+from hq.platform.application.entity_links import https_url, web_url
+from hq.platform.application.moments import moment, stamp_day
+from hq.platform.application.record_errors import InputError, PolicyError
+from hq.platform.application.records.saves import Held, held
+from hq.platform.application.routes import reverse
+from hq.platform.application.sealed_secrets import set_secret
+from hq.platform.application.security import Principal
+from hq.platform.application.tone import Phrase, Tone
+from hq.platform.core import secrets
+from hq.platform.core.audit import say_on_save
+lazy from hq.platform.application.cadence import ask
+lazy from hq.platform.application.facts import loaded, stored_snapshot
+lazy from hq.platform.application.freshness import freshness
+
+ADD = "calendar.subscription.create"
+RENAME = "calendar.subscription.update"
+REMOVE = "calendar.subscription.delete"
+REFRESH = "calendar.subscription.refresh"
+# The most calendars one HQ subscribes to, so one read stays bounded: each
+# feed is a fetch and up to EVENTS_PER_FEED records.
+SUBSCRIPTIONS = 20
+ADDRESS_LENGTH = 2048
+# How long an event the feed has dropped is kept once it has ended, so a
+# feed that lists only recent days still leaves its past on the calendar.
+KEPT_AFTER = timedelta(days=400)
+_SUBSCRIPTION = Held("That calendar was not found.", "That calendar changed after it was read.")
+
+
+# ----- Commands ---------------------------------------------------------------
+
+type CalendarName = Annotated[
+    RequiredText, Field(max_length=NAME_LENGTH, title="Name"), Describe("What the calendar is called in HQ.")
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SubscriptionCommand:
+    name: CalendarName
+    # Written, never read back: it is sealed to the controller as it arrives.
+    address: Annotated[
+        RequiredText,
+        Field(max_length=ADDRESS_LENGTH, title="Feed address", json_schema_extra={"writeOnly": True}),
+        Describe("The calendar's iCalendar address, https or webcal; it is held sealed and never shown again."),
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class RenameCommand:
+    name: CalendarName
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshCommand:
+    pass
+
+
+type CalendarKey = Annotated[str, Describe("The subscribed calendar's key.")]
+
+
+class SubscriptionSaved(TypedDict):
+    """A subscribed calendar as HQ now holds it, told without its address."""
+
+    ok: Literal[True]
+    calendar: CalendarKey
+    name: Annotated[str, Describe("What the calendar is called in HQ.")]
+    message: CallMessage
+
+
+def feed_address(text: str) -> str:
+    """The address HQ seals: an https address, ``webcal`` spelled as the https
+    it stands for. A plain http address would send its token in the clear,
+    and an address with a login in it is no feed address."""
+
+    text = text.strip()
+    scheme, _, rest = text.partition("://")
+    if scheme.lower() in {"webcal", "webcals"}:
+        text = f"https://{rest}"
+    address = https_url(text)
+    if not address:
+        raise InputError("Give the calendar's https or webcal address.")
+    parts = urlsplit(address)
+    if parts.username or parts.password:
+        raise InputError("A feed address carries no login.")
+    return urlunsplit(parts._replace(fragment=""))
+
+
+def _free_key(name: str) -> str:
+    base = f"feed-{key_from(name)}".rstrip("-")[:170]
+    taken = set(ManagedResource.objects.filter(key__startswith=base).values_list("key", flat=True))
+    return next(
+        key for number in range(1, len(taken) + 2) if (key := base if number == 1 else f"{base}-{number}") not in taken
+    )
+
+
+def _write(resource: ManagedResource, name: str, said: str) -> None:
+    resource.spec = {"name": name}
+    resource.desired_fingerprint = desired_fingerprint(
+        resource.kind, resource.spec, enabled=True, resource_key=resource.key
+    )
+    resource.full_clean()
+    say_on_save(resource, said)
+    resource.save()
+
+
+@transaction.atomic
+def add_subscription(command: SubscriptionCommand, *, principal: Principal) -> SubscriptionSaved:
+    """Subscribe to a calendar: its record, its address sealed to the
+    controller, and a read asked for at once. Refused before anything is
+    written when HQ has no key to seal to."""
+
+    address = feed_address(command.address)
+    if not secrets.sealing_available():
+        raise PolicyError(secrets.NO_SEAL_KEY)
+    if ManagedResource.objects.filter(kind=SUBSCRIPTION_KIND).count() >= SUBSCRIPTIONS:
+        raise PolicyError(f"HQ subscribes to {SUBSCRIPTIONS} calendars at most. Remove one first.")
+    name = command.name.strip()
+    resource = ManagedResource(key=_free_key(name), kind=SUBSCRIPTION_KIND)
+    _write(resource, name, f"Subscribed to the calendar {name}")
+    set_secret(resource, ADDRESS_SLOT, address, principal)
+    ask(reads=(FEED_KIND,), activity=True)
+    return {"ok": True, "calendar": resource.key, "name": name, "message": f"Subscribed to “{name}”."}
+
+
+@transaction.atomic
+def rename_subscription(
+    command: RenameCommand, *, principal: Principal, current_key: str, expected_updated_at: str | None = None
+) -> SubscriptionSaved:
+    del principal
+    resource = _held(current_key, expected_updated_at)
+    name = command.name.strip()
+    _write(resource, name, f"Renamed the calendar {resource.spec.get('name', '')} to {name}")
+    return {"ok": True, "calendar": resource.key, "name": name, "message": f"Renamed to “{name}”."}
+
+
+def remove_subscription(
+    command: DeleteCommand, *, principal: Principal, current_key: str, expected_updated_at: str | None = None
+) -> RecordDeleted:
+    """Unsubscribe: the record goes, and with it its sealed address and its events."""
+
+    del principal
+    return delete_record(
+        ManagedResource,
+        lookup={"key": current_key, "kind": SUBSCRIPTION_KIND},
+        target=current_key,
+        command=command,
+        type_name="subscribed calendar",
+        called="Calendar",
+        expected_updated_at=expected_updated_at,
+    )
+
+
+class FeedReadRequested(AskedAnswer):
+    """A read of a subscribed calendar's feed, asked for now."""
+
+    calendar: CalendarKey
+
+
+def refresh_subscription(command: RefreshCommand, *, principal: Principal, current_key: str) -> FeedReadRequested:
+    """Ask the controller to read the feeds now; it reads every subscription in one pass."""
+
+    del command, principal
+    resource = _held(current_key, None)
+    at = ask(reads=(FEED_KIND,), activity=True)
+    return {**asked_read((FEED_KIND,), at, message="Reading the feed.").answer(), "calendar": resource.key}
+
+
+def _held(key: str, expected_updated_at: str | None) -> ManagedResource:
+    return held(ManagedResource, _SUBSCRIPTION, {"key": key, "kind": SUBSCRIPTION_KIND}, expected_updated_at)
+
+
+# ----- Storing what was read --------------------------------------------------
+
+
+def swept(kinds: Iterable[str], *, principal: Principal) -> None:
+    """Keep each feed's events as the reading a sweep just stored says them."""
+
+    del principal
+    if FEED_KIND in kinds:
+        store_events()
+
+
+@transaction.atomic
+def store_events() -> None:
+    """Write each feed's events from the stored reading.
+
+    A feed the read could not reach keeps its last events. One that answered
+    is written as it listed them: an event it no longer lists goes, unless it
+    has ended, which stays until ``KEPT_AFTER`` past its end.
+    """
+
+    snapshot = stored_snapshot(FEED_KIND)
+    if snapshot is None or not snapshot.reachable or snapshot.observed_at is None:
+        return
+    refused = {part.scope for part in refused_parts(snapshot)}
+    if "" in refused:
+        return
+    listed: dict[str, list[FeedEventRecord]] = {}
+    for record in loaded(snapshot, FeedEventRecord):
+        listed.setdefault(record.subscription, []).append(record)
+    today = timezone.localdate()
+    for resource in subscriptions():
+        if resource.key in refused or resource.created_at > snapshot.read_at:
+            continue
+        _store(resource, listed.get(resource.key, ()), today=today)
+    FeedEvent.objects.filter(last_on__lt=today - KEPT_AFTER).delete()
+
+
+def _store(resource: ManagedResource, records: Iterable[FeedEventRecord], *, today: date) -> None:
+    held_rows = {(row.uid, row.occurrence): row for row in FeedEvent.objects.filter(subscription=resource)}
+    kept: set[tuple[str, str]] = set()
+    for record in records:
+        values = _values(record)
+        if values is None:
+            continue
+        key = (record.uid, record.occurrence)
+        kept.add(key)
+        row = held_rows.get(key) or FeedEvent(subscription=resource, uid=record.uid, occurrence=record.occurrence)
+        if key in held_rows and all(getattr(row, name) == value for name, value in values.items()):
+            continue
+        for name, value in values.items():
+            setattr(row, name, value)
+        row.save()
+    dropped = [row.pk for key, row in held_rows.items() if key not in kept and row.last_on >= today]
+    FeedEvent.objects.filter(pk__in=dropped).delete()
+
+
+def _values(record: FeedEventRecord) -> dict[str, Any] | None:
+    """A record as a row holds it, or None for one whose times do not read."""
+
+    starts_at, ends_at = _moment(record.starts), _moment(record.ends)
+    if starts_at is None:
+        starts_on, ends_on = stamp_day(record.starts), stamp_day(record.ends)
+        if starts_on is None:
+            return None
+        last_on = max(starts_on, ends_on - timedelta(days=1)) if ends_on else starts_on
+    else:
+        starts_on, ends_on = timezone.localdate(starts_at), None
+        last = timezone.localtime(ends_at) if ends_at and ends_at > starts_at else None
+        # An event ending at midnight ends the day before.
+        last_on = (last - timedelta(microseconds=1)).date() if last else starts_on
+    return {
+        "title": Truncator(record.title.strip()).chars(160),
+        "starts_on": starts_on,
+        "ends_on": ends_on,
+        "last_on": max(last_on, starts_on),
+        "starts_at": starts_at,
+        "ends_at": ends_at if starts_at and ends_at and ends_at > starts_at else None,
+        "location": Truncator(record.location.strip()).chars(200),
+        "url": web_url(record.url),
+    }
+
+
+def _moment(text: str) -> datetime | None:
+    """A timed stamp: UTC as written, or a floating time read in HQ's zone."""
+
+    if len(text) <= len("2026-01-01"):
+        return None
+    found = moment(text, naive="keep")
+    if found is None:
+        return None
+    return found if found.tzinfo else timezone.make_aware(found)
+
+
+# ----- On the calendar --------------------------------------------------------
+
+
+def source_id(key: str) -> str:
+    return f"calendar.{key}"
+
+
+def sources() -> tuple[CalendarSource, ...]:
+    """The calendar domain's sources: the operator's own events, then one for each subscription."""
+
+    return (
+        *own_sources(),
+        *(
+            CalendarSource(
+                id=source_id(resource.key),
+                label=str(resource.spec.get("name", "")) or resource.key,
+                events=_events_of(resource.pk),
+                description="Subscribed calendar",
+                url=reverse("calendar:feed", args=[resource.key]),
+            )
+            for resource in subscriptions()
+        ),
+    )
+
+
+def _events_of(subscription: Any):
+    def events(first: date, last: date) -> tuple[CalendarEvent, ...]:
+        rows = FeedEvent.objects.filter(subscription_id=subscription, starts_on__lte=last, last_on__gte=first)
+        return tuple(_event(row) for row in rows)
+
+    return events
+
+
+def _event(row: FeedEvent) -> CalendarEvent:
+    if row.starts_at is not None:
+        return CalendarEvent(f"feed:{row.pk}", row.title, row.starts_at, row.ends_at, detail=row.location, url=row.url)
+    return CalendarEvent(f"feed:{row.pk}", row.title, row.starts_on, row.ends_on, detail=row.location, url=row.url)
+
+
+def held_events(resource: ManagedResource, *, today: date, limit: int) -> tuple[FeedEvent, ...]:
+    """A subscription's events from today on, nearest first."""
+
+    return tuple(FeedEvent.objects.filter(subscription=resource, last_on__gte=today)[:limit])
+
+
+def standing_of(resource: ManagedResource) -> Mapping[str, Any]:
+    """When its feed was last read, and why the last read of it failed."""
+
+    snapshot = stored_snapshot(FEED_KIND)
+    if snapshot is None:
+        return {"reading": freshness(FEED_KIND, None), "failure": ""}
+    failure = next(
+        (part.said for part in refused_parts(snapshot) if part.scope in ("", resource.key)),
+        "" if snapshot.reachable else snapshot.error,
+    )
+    return {
+        "reading": freshness(FEED_KIND, snapshot.observed_at),
+        "failure": Phrase(failure, Tone.SERIOUS) if failure else "",
+    }

@@ -1736,6 +1736,79 @@ navigation group by naming its route, `NavigationItem("Calendar",
 "calendar:month", "calendar", 11, "Notes")`; where none does, the host lists it
 in its own place.
 
+### Subscribed calendars
+
+An operator subscribes HQ to any iCalendar feed (a school's, a work calendar,
+a team's schedule) by its address. The host fetches, parses, stores and links
+the events; an extension never does, and reads them as it reads any other
+source.
+
+| Piece | Where |
+| --- | --- |
+| The subscription: a name, its address sealed | a `calendar.subscription` record (`provider_adapters/calendar.py`), its one `SealedSecret` slot `calendar:address` |
+| Its commands | `calendar.subscription.create`, `.update` (the name), `.refresh`, `.delete` (`hq/domains/calendars/feeds.py`) |
+| The read | the `calendar.feed` reading (`observations/calendar.py`), taken by the controller (`controller/providers/calendar_feeds.go`) on its clock (`every`, an hour) or on Refresh |
+| What the controller is told | `calendar_feeds` in the registry's answer: each subscription's key and its address still sealed, and whether a read is due (`feeds.plan`) |
+| The events | `FeedEvent` rows, written from each stored reading (`feeds.swept`, the calendar section's `swept`) |
+| On the calendar | one source per subscription, `calendar.<key>`, on My Calendar and the agenda (the `calendar` resource's list) |
+| Its page | `calendar:feed`: when the feed was last read, why the last read failed, the events ahead, and Refresh, Rename and Remove |
+
+**Parsing** runs on the side that fetches, in the controller, with
+[emersion/go-ical](https://github.com/emersion/go-ical), the parser go-webdav's
+CalDAV client uses, and its recurrence sets (teambition/rrule-go): a repeating
+event is expanded to its occurrences, less its `EXDATE`s, with each
+`RECURRENCE-ID` replacing the occurrence it moves. A zoned time is sent in
+UTC, a floating one with no zone (HQ reads it in its own), and a day as a
+day. A cancelled event, one with no UID and one with no start are left out.
+Each record carries the subscription's key, the UID and, for an occurrence,
+when it starts, which together key a `FeedEvent`.
+
+**Security.**
+
+- **Who adds one.** A principal holding `write_calendar` and
+  `manage_infrastructure`, since adding one makes the controller reach out;
+  renaming takes `write_calendar`, removing `delete_calendar`, and Refresh
+  `read_calendar` and `manage_infrastructure`, as every Refresh does. An agent
+  acting for a person holds no more than that person.
+- **Where the address lives.** A feed's address carries its token in its
+  query, which a declared connection refuses, so it is a secret: sealed to the
+  controller as it arrives (`set_secret`), never stored in the clear, never
+  shown again, and kept out of every answer and audit row. HQ refuses the
+  command without the controller's sealing key. Only the controller opens it,
+  and the mask strikes it from every log and report; a refusal names what
+  failed, never the address. The generic resource writer cannot make a
+  subscription (`withheld`), so none exists without its address.
+- **What a feed can reach.** The controller fetches an https address alone
+  (`webcal` is taken as the https it stands for), follows at most three
+  redirects, each https, and dials only public addresses: the check is on the
+  address dialed, after the name resolves, so neither a name pointing inward
+  nor a redirect reaches the host, the LAN or the tailnet.
+- **What a hostile feed can do.** Fill its own calendar, within bounds: a feed
+  past 8 MB is refused, a repeating event yields at most 400 occurrences, one
+  read keeps at most 1,000 events of a feed (the nearest first,
+  `CalendarFeedEvents`), and each field is cut to its record's length. HQ
+  holds 20 subscriptions at most. Nothing in a feed runs: an event is a title,
+  times, a location and a link, and a link that is not http(s) is dropped, in
+  the controller and again through `web_url`. A feed that fails, or answers
+  with no calendar, is refused on its own; the others are read, and its last
+  events stand.
+- **Retention.** A read writes a feed's events as it lists them. An event it
+  no longer lists goes, unless it has ended, which stays 400 days past its
+  end, so a feed that lists only a recent window (an LMS keeps 30 days back)
+  leaves its past on the calendar. Removing a subscription removes its
+  address and its events with it.
+
+**Trying one before production.** No server but production runs the
+controller ([Development](Development.md)). The controller's half is proven
+by its tests against a fixture feed (`testdata/calendar/feed.ics`), its fetch
+by a test that a loopback address and every private range are refused. A
+scratch server started with `SEVERINO_SEAL_PUBLIC_KEY_FILE` set to the test
+key in `controller/runtime/testdata/seal/` and `--runner`, which serves the
+bridge, seals a subscription to that key; the controller's reader, run against
+that bridge with the test seed and the fixture feed in place of the network,
+takes the plan, opens the address and sends its reading back as a sweep,
+which the scratch server stores as events.
+
 ## Demo data
 
 An extension's pages are worth looking at only with records in them, so it

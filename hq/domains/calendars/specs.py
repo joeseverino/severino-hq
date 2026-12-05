@@ -8,7 +8,7 @@ from typing import Annotated, TypedDict
 
 from pydantic import Field
 
-from hq.domains.calendars import services as calendar_entries
+from hq.domains.calendars import feeds, services as calendar_entries
 from hq.domains.calendars.models import Entry
 from hq.domains.calendars.services import (
     EntryCommand,
@@ -27,6 +27,7 @@ from hq.platform.application.records.commands import EDIT
 from hq.platform.application.resources import BoundedQuery, limit_words
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
+lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 
 # The agenda's page, bounded by how many entries a span may hold.
 type AgendaLimit = Annotated[
@@ -64,7 +65,10 @@ class AgendaItem(TypedDict):
         str | None, Describe(f"For a plan, how it stands: {listed(sorted(EVENT_STATES))}; null for a plain fact.")
     ]
     detail: Annotated[str, Describe("More about it in a line, such as where it is and how often; empty for none.")]
-    url: Annotated[str, Describe("Where HQ shows it, a path; empty for none.")]
+    url: Annotated[
+        str,
+        Describe("Where it is shown: HQ's path, or the event's own address in a subscribed calendar; empty for none."),
+    ]
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -105,6 +109,60 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             target_label="Event",
             target_help="The event to delete.",
             label="Delete an event",
+        ),
+        CapabilitySpec(
+            feeds.ADD,
+            "Subscribe to a calendar by its iCalendar feed's address, read by the controller and held sealed.",
+            Effect.REMOTE_WRITE,
+            (Capability.WRITE_CALENDAR, Capability.MANAGE_INFRASTRUCTURE),
+            feeds.SubscriptionCommand,
+            feeds.add_subscription,
+            subject_resource="calendar",
+            execution_notes=(
+                "Refuse an address that is not https or webcal, and any address when HQ cannot seal it.",
+                "Seal the address to the controller and ask for a read of the feed now.",
+            ),
+            label="Subscribe to a calendar",
+        ),
+        CapabilitySpec(
+            feeds.RENAME,
+            "Rename a subscribed calendar.",
+            Effect.REMOTE_WRITE,
+            Capability.WRITE_CALENDAR,
+            feeds.RenameCommand,
+            feeds.rename_subscription,
+            "key",
+            "calendar",
+            target_label="Calendar",
+            target_help="The subscribed calendar to rename.",
+            label="Rename a calendar",
+        ),
+        CapabilitySpec(
+            feeds.REFRESH,
+            "Ask the controller to read the subscribed calendars' feeds now.",
+            Effect.READ_REQUEST,
+            (Capability.READ_CALENDAR, Capability.MANAGE_INFRASTRUCTURE),
+            feeds.RefreshCommand,
+            feeds.refresh_subscription,
+            "key",
+            "calendar",
+            target_label="Calendar",
+            target_help="The subscribed calendar to read again.",
+            label="Refresh a calendar",
+            verb=CONTROLLER_REFRESH.words(),
+        ),
+        CapabilitySpec(
+            feeds.REMOVE,
+            "Unsubscribe from a calendar, forgetting its address and its events.",
+            Effect.DESTRUCTIVE,
+            Capability.DELETE_CALENDAR,
+            DeleteCommand,
+            feeds.remove_subscription,
+            "key",
+            "calendar",
+            target_label="Calendar",
+            target_help="The subscribed calendar to remove.",
+            label="Remove a calendar",
         ),
         CapabilitySpec(
             CHOOSE_SOURCE,

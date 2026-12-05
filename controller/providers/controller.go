@@ -41,6 +41,7 @@ func NewController(r *Registry, declared runtime.ControllerRegistry) *Controller
 	r.Profiles = declared.GithubProfiles
 	r.Repositories = declared.GithubRepositories
 	r.Updates = declared.DependencyUpdates
+	r.Feeds = declared.CalendarFeeds
 	return &Controller{Registry: r, Declared: declared}
 }
 

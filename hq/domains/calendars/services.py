@@ -47,6 +47,8 @@ MAX_OCCURRENCES = 400
 
 
 def own_sources() -> tuple[CalendarSource, ...]:
+    """The operator's own events."""
+
     return (
         CalendarSource(
             id=OWN_SOURCE,

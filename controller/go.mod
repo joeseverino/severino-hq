@@ -16,6 +16,7 @@ require (
 	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/coder/websocket v1.8.15
 	github.com/compose-spec/compose-go/v2 v2.17.0
+	github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
 	github.com/go-acme/lego/v5 v5.8.1
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/letsencrypt/pebble/v2 v2.10.3
@@ -49,6 +50,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/tailscale/hujson v0.0.0-20260727124030-b80ff77dac4f // indirect
+	github.com/teambition/rrule-go v1.8.2 // indirect
 	github.com/theory/jsonpath v0.12.3 // indirect
 	github.com/xhit/go-str2duration/v2 v2.1.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect

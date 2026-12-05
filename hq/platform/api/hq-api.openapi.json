@@ -3823,6 +3823,21 @@
           }
         }
       },
+      "FeedReadRequestedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/FeedReadRequestedSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "FindingsSuccess": {
         "content": {
           "application/json": {
@@ -4554,6 +4569,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/SourcesChosenSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "SubscriptionSavedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SubscriptionSavedSuccess"
             }
           }
         },
@@ -5767,7 +5797,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Where HQ shows it, a path; empty for none.",
+            "description": "Where it is shown: HQ's path, or the event's own address in a subscribed calendar; empty for none.",
             "type": "string"
           }
         },
@@ -8500,6 +8530,17 @@
         },
         "type": "array"
       },
+      "CalendarKey": {
+        "description": "The subscribed calendar's key.",
+        "type": "string"
+      },
+      "CalendarName": {
+        "description": "What the calendar is called in HQ.",
+        "maxLength": 80,
+        "minLength": 1,
+        "title": "Name",
+        "type": "string"
+      },
       "CalendarSourceChooseRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
@@ -8529,6 +8570,128 @@
         },
         "required": [
           "payload"
+        ],
+        "type": "object"
+      },
+      "CalendarSubscriptionCreateRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The command: the fields its input schema names.",
+            "properties": {
+              "address": {
+                "description": "The calendar's iCalendar address, https or webcal; it is held sealed and never shown again.",
+                "maxLength": 2048,
+                "minLength": 1,
+                "title": "Feed address",
+                "type": "string",
+                "writeOnly": true
+              },
+              "name": {
+                "$ref": "#/components/schemas/CalendarName"
+              }
+            },
+            "required": [
+              "name",
+              "address"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
+      "CalendarSubscriptionDeleteRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/DeleteCommand"
+          },
+          "target": {
+            "description": "The subscribed calendar to remove: its key.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "payload",
+          "target"
+        ],
+        "type": "object"
+      },
+      "CalendarSubscriptionRefreshRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The command: the fields its input schema names.",
+            "properties": {},
+            "type": "object"
+          },
+          "target": {
+            "description": "The subscribed calendar to read again: its key.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "CalendarSubscriptionUpdateRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The command: the fields its input schema names.",
+            "properties": {
+              "name": {
+                "$ref": "#/components/schemas/CalendarName"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "target": {
+            "description": "The subscribed calendar to rename: its key.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "payload",
+          "target"
         ],
         "type": "object"
       },
@@ -15882,6 +16045,44 @@
             "$ref": "#/components/schemas/FailureRow/properties/step"
           }
         },
+        "type": "object"
+      },
+      "FeedReadRequested": {
+        "additionalProperties": false,
+        "description": "A read of a subscribed calendar's feed, asked for now.",
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/CalendarKey"
+          },
+          "message": {
+            "$ref": "#/components/schemas/AskedMessage"
+          },
+          "standing": {
+            "$ref": "#/components/schemas/StandingAnswer"
+          }
+        },
+        "required": [
+          "standing",
+          "message",
+          "calendar"
+        ],
+        "type": "object"
+      },
+      "FeedReadRequestedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/FeedReadRequested"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
         "type": "object"
       },
       "FigureRecord": {
@@ -32053,6 +32254,45 @@
         "description": "One step of what to do about a finding, told apart by its `kind`.",
         "title": "Step"
       },
+      "SubscriptionSaved": {
+        "additionalProperties": false,
+        "description": "A subscribed calendar as HQ now holds it, told without its address.",
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/CalendarKey"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CallMessage"
+          },
+          "name": {
+            "description": "What the calendar is called in HQ.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar",
+          "name",
+          "message"
+        ],
+        "type": "object"
+      },
+      "SubscriptionSavedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SubscriptionSaved"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "Success": {
         "additionalProperties": false,
         "properties": {
@@ -32163,6 +32403,8 @@
           "automation.operation",
           "automation.source",
           "caddy.route",
+          "calendar.feed",
+          "calendar.subscription",
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
@@ -32242,6 +32484,8 @@
           "automation.operation": "Playbook",
           "automation.source": "Playbook repository",
           "caddy.route": "Caddy route",
+          "calendar.feed": "Calendar feed",
+          "calendar.subscription": "Subscribed calendar",
           "cloudflare.access_app": "Access application",
           "cloudflare.access_service_token": "Access service token",
           "cloudflare.alert": "Cloudflare alert",
@@ -37053,6 +37297,308 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/calendar.subscription.create/": {
+      "post": {
+        "description": "Subscribe to a calendar by its iCalendar feed's address, read by the controller and held sealed.",
+        "operationId": "calendarSubscriptionCreateV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarSubscriptionCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SubscriptionSavedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "write_calendar",
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Subscribe to a calendar",
+        "tags": [
+          "hq.calendar"
+        ],
+        "x-hq-capability": "calendar.subscription.create",
+        "x-hq-effect": "remote_write"
+      }
+    },
+    "/api/v2/capabilities/calendar.subscription.delete/": {
+      "post": {
+        "description": "Unsubscribe from a calendar, forgetting its address and its events.",
+        "operationId": "calendarSubscriptionDeleteV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarSubscriptionDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RecordDeletedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "delete_calendar"
+            ]
+          }
+        ],
+        "summary": "Remove a calendar",
+        "tags": [
+          "hq.calendar"
+        ],
+        "x-hq-capability": "calendar.subscription.delete",
+        "x-hq-effect": "destructive"
+      }
+    },
+    "/api/v2/capabilities/calendar.subscription.refresh/": {
+      "post": {
+        "description": "Ask the controller to read the subscribed calendars' feeds now.",
+        "operationId": "calendarSubscriptionRefreshV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarSubscriptionRefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/FeedReadRequestedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read_calendar",
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Refresh a calendar",
+        "tags": [
+          "hq.calendar"
+        ],
+        "x-hq-capability": "calendar.subscription.refresh",
+        "x-hq-effect": "read_request"
+      }
+    },
+    "/api/v2/capabilities/calendar.subscription.update/": {
+      "post": {
+        "description": "Rename a subscribed calendar.",
+        "operationId": "calendarSubscriptionUpdateV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalendarSubscriptionUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SubscriptionSavedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "write_calendar"
+            ]
+          }
+        ],
+        "summary": "Rename a calendar",
+        "tags": [
+          "hq.calendar"
+        ],
+        "x-hq-capability": "calendar.subscription.update",
+        "x-hq-effect": "remote_write"
+      }
+    },
     "/api/v2/capabilities/certificate.renew/": {
       "post": {
         "description": "Ask for a certificate to be renewed, where its renewal rules allow it.",
@@ -41026,6 +41572,10 @@
                 "calendar.entry.delete",
                 "calendar.entry.update",
                 "calendar.source.choose",
+                "calendar.subscription.create",
+                "calendar.subscription.delete",
+                "calendar.subscription.refresh",
+                "calendar.subscription.update",
                 "certificate.renew",
                 "contact.submission.delete",
                 "contact.submission.review",
@@ -42685,6 +43235,26 @@
               },
               "calendarEntryUpdateV2": {
                 "operationId": "calendarEntryUpdateV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/uid}"
+                }
+              },
+              "calendarSubscriptionDeleteV2": {
+                "operationId": "calendarSubscriptionDeleteV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/uid}"
+                }
+              },
+              "calendarSubscriptionRefreshV2": {
+                "operationId": "calendarSubscriptionRefreshV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/uid}"
+                }
+              },
+              "calendarSubscriptionUpdateV2": {
+                "operationId": "calendarSubscriptionUpdateV2",
                 "requestBody": {
                   "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/uid}"
@@ -44847,6 +45417,7 @@
                 "cloudflare.contact_inbox",
                 "automation.operation",
                 "automation.source",
+                "calendar.subscription",
                 "host.unit"
               ],
               "type": "string"
@@ -44861,7 +45432,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },
@@ -46176,6 +46747,7 @@
                 "cloudflare.redirect",
                 "r2.backup",
                 "automation.login",
+                "calendar.feed",
                 "host.firewall",
                 "host.perimeter",
                 "host.render_status",
@@ -46302,6 +46874,7 @@
                   "driver",
                   "enabled",
                   "ended_at",
+                  "ends",
                   "entry_point",
                   "environment_id",
                   "errors",
@@ -46380,6 +46953,7 @@
                   "note",
                   "ntp_enabled",
                   "number",
+                  "occurrence",
                   "on_workers_dev",
                   "organization",
                   "others_since",
@@ -46464,12 +47038,14 @@
                   "stack",
                   "starred",
                   "started_at",
+                  "starts",
                   "state",
                   "status",
                   "status_code",
                   "sub",
                   "subdomain",
                   "subnets",
+                  "subscription",
                   "tags",
                   "target",
                   "target_host",
@@ -46479,6 +47055,7 @@
                   "traces",
                   "type",
                   "udp",
+                  "uid",
                   "unit",
                   "unread",
                   "unresolved",
@@ -46600,6 +47177,7 @@
                 "github_app",
                 "host",
                 "hq",
+                "ical",
                 "image_registry",
                 "npm",
                 "nws",

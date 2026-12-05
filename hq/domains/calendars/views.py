@@ -5,12 +5,15 @@ from typing import ClassVar, override
 from uuid import UUID
 
 from django.http import HttpResponseRedirect
+from django.shortcuts import get_object_or_404
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views import View
 from django.views.generic import CreateView, DeleteView, TemplateView, UpdateView
 
+from hq.domains.calendars import feeds
 from hq.domains.calendars.services import calendar_choices, repeat_label, upcoming, when_label
+from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.calendar import CHOOSE_SOURCE, calendar_day, calendar_month, month_of, month_url
 from hq.platform.application.capabilities import capability_title
 from hq.platform.application.card_items import ListRow, RowTitle
@@ -47,7 +50,10 @@ class CalendarView(PageMixin, TemplateView):
     @override
     def get_page_actions(self):
         day = self._selected() or timezone.localdate()
-        return (PageAction.command(CREATE, primary=True, query={"on": day.isoformat()}),)
+        return (
+            PageAction.command(CREATE, primary=True, query={"on": day.isoformat()}),
+            PageAction.command(feeds.ADD),
+        )
 
     @override
     def get_context_data(self, **kwargs):
@@ -158,6 +164,58 @@ class CalendarSourceView(View):
         if not result["ok"]:
             return refusal_response(result)
         return HttpResponseRedirect(safe_next(request, fallback=reverse("calendar:month"), scope="/calendar/"))
+
+
+# Events a subscribed calendar's page lists, from today on.
+FEED_AHEAD = 50
+
+
+class FeedView(PageMixin, TemplateView):
+    """One subscribed calendar: when its feed was last read, why a read
+    failed, and its events ahead."""
+
+    required_capability = Capability.READ_CALENDAR
+    template_name = "calendars/feed.html"
+    page_trail = CALENDAR_TRAIL
+
+    @property
+    def subscription(self) -> ManagedResource:
+        found = getattr(self, "_subscription", None)
+        if found is None:
+            found = get_object_or_404(ManagedResource, key=self.kwargs["key"], kind=feeds.SUBSCRIPTION_KIND)
+            self._subscription = found
+        return found
+
+    @override
+    def get_page_title(self):
+        return str(self.subscription.spec.get("name", "")) or self.subscription.key
+
+    @override
+    def get_page_actions(self):
+        key = self.subscription.key
+        return (
+            PageAction.post(feeds.REFRESH, key, primary=True),
+            PageAction.command(feeds.RENAME, key),
+            PageAction.command(feeds.REMOVE, key),
+        )
+
+    @override
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        today = timezone.localdate()
+        events = feeds.held_events(self.subscription, today=today, limit=FEED_AHEAD)
+        context.update(
+            standing=feeds.standing_of(self.subscription),
+            rows=tuple(
+                ListRow(
+                    RowTitle(event.title or event.uid, event.url, external=bool(event.url)),
+                    detail=event.location,
+                    meta=when(event.starts_at) if event.starts_at else when_range(event.starts_on, event.last_on),
+                )
+                for event in events
+            ),
+        )
+        return context
 
 
 class EntryPage(PageMixin):

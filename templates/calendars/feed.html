@@ -1,0 +1,21 @@
+{% extends "page.html" %}
+{% comment %}
+One subscribed calendar, from calendars.feeds: why the last read of its feed
+failed, the events it holds from today on, and when the controller last read it.
+{% endcomment %}
+{% block page %}
+{% if standing.failure %}
+  {% facts %}{% fact "Read failed" %}{% status standing.failure %}{% endfact %}{% endfacts %}
+{% endif %}
+
+{% section "Ahead" counts=rows %}
+  {% if rows %}
+    {% include "partials/_record_list.html" with rows=rows label="Ahead" %}
+  {% elif standing.reading.observed_at %}
+    {% include "partials/_empty_state.html" with message="No event ahead." only %}
+  {% else %}
+    {% include "partials/_empty_state.html" with message="Not read yet." only %}
+  {% endif %}
+{% aside %}{% include "partials/_reading_age.html" with at=standing.reading.observed_at only %}
+{% endsection %}
+{% endblock %}

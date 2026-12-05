@@ -69,7 +69,7 @@ def _source(id, events, **kwargs):
     return CalendarSource(id=id, label=id.split(".")[-1].title(), events=lambda first, last: events, **kwargs)
 
 
-class ContractTests(SimpleTestCase):
+class ContractTests(TestCase):
     def test_an_event_refuses_what_cannot_be_drawn(self):
         aware = datetime(2026, 10, 1, 9, tzinfo=timezone.get_current_timezone())
         for kwargs in (

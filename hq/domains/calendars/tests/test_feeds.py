@@ -1,0 +1,134 @@
+"""Subscribed calendars: the address held sealed, and the feed's events kept on the calendar."""
+
+import json
+from datetime import timedelta
+
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from hq.domains.calendars import feeds
+from hq.domains.calendars.models import FeedEvent
+from hq.domains.calendars.services import list_agenda
+from hq.domains.control_plane.models import ManagedResource, ReadRequest, SealedSecret
+from hq.domains.control_plane.observations.calendar import FEED_KIND
+from hq.domains.control_plane.provider_adapters.calendar import plan
+from hq.platform.application.capabilities import execute_capability
+from hq.platform.application.inventory import record_inventory
+from hq.platform.application.security import cli_principal
+from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, opened
+from hq.platform.application.tests.writers import keyed
+from hq.platform.core import secrets
+from hq.platform.core.models import AuditLog
+
+ADDRESS = "webcal://feeds.example.com/user/42.ics?token=example-feed-token"
+SLOT = "calendar:address"
+
+
+def subscribe(name="Example school", address=ADDRESS):
+    return execute_capability(feeds.ADD, keyed({"name": name, "address": address}), principal=cli_principal())
+
+
+def read(*records, refused=()):
+    """What a controller sweep that read the feeds reports, stored as HQ stores it."""
+
+    report = {"ok": True, "records": list(records), "refused_parts": list(refused)}
+    record_inventory({FEED_KIND: report}, controller_id="example-controller")
+    feeds.store_events()
+
+
+def an_event(key, uid, starts, **fields):
+    return {"subscription": key, "uid": uid, "starts": starts, **fields}
+
+
+@override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
+class SubscribeTests(TestCase):
+    def test_the_address_is_sealed_to_the_controller_and_shown_nowhere(self):
+        result = subscribe()
+
+        self.assertTrue(result["ok"], result)
+        key = result["calendar"]
+        sealed = SealedSecret.objects.get(resource__key=key, slot=SLOT)
+        self.assertEqual(
+            opened(sealed.sealed, key, SLOT), "https://feeds.example.com/user/42.ics?token=example-feed-token"
+        )
+        written = json.dumps(
+            [
+                result,
+                list(ManagedResource.objects.values("spec", "status")),
+                list(AuditLog.objects.values("message", "metadata")),
+            ],
+            default=str,
+        )
+        self.assertNotIn("example-feed-token", written)
+        # The controller is handed it sealed, and asked to read now.
+        self.assertEqual(plan(), {"feeds": [{"key": key, "address": sealed.sealed}], "due": True})
+        self.assertTrue(ReadRequest.objects.filter(kind=FEED_KIND).exists())
+
+    def test_an_address_that_is_not_an_https_feed_is_refused(self):
+        for address in ("http://feeds.example.com/a.ics", "https://user:pass@feeds.example.com/a.ics", "feeds"):
+            with self.subTest(address=address):
+                result = subscribe(address=address)
+
+                self.assertEqual(result["error"]["code"], "invalid_input", result)
+        self.assertFalse(ManagedResource.objects.exists())
+
+    @override_settings(SEVERINO_SEAL_PUBLIC_KEY="")
+    def test_nothing_is_held_without_the_controllers_key(self):
+        result = subscribe()
+
+        self.assertEqual(result["error"], {"code": "precondition", "message": secrets.NO_SEAL_KEY})
+        self.assertFalse(ManagedResource.objects.exists())
+
+    def test_removing_it_forgets_its_address_and_its_events(self):
+        key = subscribe()["calendar"]
+        read(an_event(key, "a@example.com", (timezone.localdate() + timedelta(days=3)).isoformat()))
+
+        result = execute_capability(feeds.REMOVE, keyed({"confirm": key}), principal=cli_principal(), target=key)
+
+        self.assertTrue(result["ok"], result)
+        self.assertFalse(SealedSecret.objects.exists())
+        self.assertFalse(FeedEvent.objects.exists())
+
+
+@override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY)
+class StoredEventsTests(TestCase):
+    def setUp(self):
+        self.key = subscribe()["calendar"]
+        self.today = timezone.localdate()
+
+    def day(self, offset):
+        return (self.today + timedelta(days=offset)).isoformat()
+
+    def held(self):
+        return {(row.uid, row.occurrence) for row in FeedEvent.objects.filter(subscription__key=self.key)}
+
+    def test_a_read_writes_what_the_feed_lists_and_keeps_what_has_ended(self):
+        read(
+            an_event(self.key, "past@example.com", self.day(-3)),
+            an_event(self.key, "next@example.com", self.day(2), url="javascript:alert(1)"),
+            an_event(self.key, "weekly@example.com", f"{self.day(4)}T14:00:00Z", occurrence=f"{self.day(4)}T14:00:00Z"),
+        )
+        read(an_event(self.key, "later@example.com", self.day(9), title="Essay due"))
+
+        # What the feed no longer lists goes, unless it has ended.
+        self.assertEqual(self.held(), {("past@example.com", ""), ("later@example.com", "")})
+        self.assertEqual(FeedEvent.objects.get(uid="later@example.com").title, "Essay due")
+
+    def test_a_feed_that_could_not_be_read_keeps_its_last_events(self):
+        read(an_event(self.key, "next@example.com", self.day(2)))
+        refusal = {"part": "", "connection_ref": "", "scope": self.key, "refusal": "network", "reason": "x"}
+
+        read(refused=[refusal])
+
+        self.assertEqual(self.held(), {("next@example.com", "")})
+        self.assertEqual(feeds.standing_of(ManagedResource.objects.get(key=self.key))["failure"], "x")
+
+    def test_its_events_are_a_source_of_their_own_on_the_agenda(self):
+        read(an_event(self.key, "next@example.com", self.day(2), title="Midterm", url="https://lms.example.com/1"))
+
+        items = list_agenda(days=7)["items"]
+
+        self.assertIn(
+            (feeds.source_id(self.key), "Example school", "Midterm", "https://lms.example.com/1"),
+            [(item["source"], item["calendar"], item["title"], item["url"]) for item in items],
+        )

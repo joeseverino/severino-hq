@@ -36,6 +36,7 @@ from hq.platform.core.attribution import own_operation
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
 lazy from hq.domains.control_plane.bridge_contract import declared_names
+lazy from hq.domains.control_plane.provider_adapters.calendar import plan as calendar_feeds
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
@@ -963,4 +964,5 @@ def controller_registry() -> dict[str, Any]:
         "github_profiles": github_profiles(),
         "github_repositories": github_repositories(),
         "dependency_updates": dependency_updates(),
+        "calendar_feeds": calendar_feeds(),
     }

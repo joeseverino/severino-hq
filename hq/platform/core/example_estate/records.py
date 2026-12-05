@@ -13,10 +13,15 @@ from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
 from hq.platform.application.references import Kind
 lazy from hq.domains.assets.models import Asset
+lazy from hq.domains.calendars.feeds import store_events
 lazy from hq.domains.calendars.models import Entry
 lazy from hq.domains.content.models import ContentItem
+lazy from hq.domains.control_plane.models import ManagedResource
+lazy from hq.domains.control_plane.observations.calendar import FEED_KIND
+lazy from hq.domains.control_plane.provider_adapters.calendar import SUBSCRIPTION_KIND
 lazy from hq.domains.docs_index.models import DocumentationRecord
 lazy from hq.domains.expenses.models import Expense
+lazy from hq.platform.application.inventory import record_inventory
 
 from .names import MACHINE
 from .network import RENEWS_IN
@@ -205,6 +210,69 @@ def calendar():
         title="Patch the host", starts_on=today - timedelta(weeks=26), repeat="weekly", weekdays="5", starts_at=time(9)
     )
     Entry.objects.create(title="Renew example.com", starts_on=today + RENEWS_IN, repeat="yearly")
+    _subscribed(today)
+
+
+# Two subscribed calendars: a school's, its feed read, and a team's whose last
+# read was refused.
+SCHOOL_FEED = "feed-example-school"
+TEAM_FEED = "feed-example-team"
+
+
+def _subscribed(today):
+    """The calendars the operator subscribes to, as the controller's last read
+    of their feeds left them: stored through the path a sweep takes."""
+
+    for key, name in ((SCHOOL_FEED, "Example school"), (TEAM_FEED, "Example team")):
+        ManagedResource.objects.create(key=key, kind=SUBSCRIPTION_KIND, spec={"name": name})
+
+    def day(offset: int) -> str:
+        return (today + timedelta(days=offset)).isoformat()
+
+    events = [
+        {
+            "uid": "assignment-1@example.com",
+            "starts": day(3),
+            "title": "Essay due [EX-101]",
+            "url": "https://lms.example.com/courses/101/assignments/1",
+        },
+        {
+            "uid": "exam-2@example.com",
+            "starts": f"{day(6)}T15:00:00Z",
+            "ends": f"{day(6)}T17:00:00Z",
+            "title": "Midterm exam [EX-101]",
+            "location": "Room 4",
+        },
+        {
+            "uid": "section-3@example.com",
+            "occurrence": f"{day(1)}T14:00:00Z",
+            "starts": f"{day(1)}T14:00:00Z",
+            "ends": f"{day(1)}T15:00:00Z",
+            "title": "Weekly section [EX-204]",
+        },
+        {
+            "uid": "section-3@example.com",
+            "occurrence": f"{day(8)}T14:00:00Z",
+            "starts": f"{day(8)}T14:00:00Z",
+            "ends": f"{day(8)}T15:00:00Z",
+            "title": "Weekly section [EX-204]",
+        },
+        {"uid": "break-4@example.com", "starts": day(12), "ends": day(17), "title": "Winter break"},
+    ]
+    refused = {
+        "part": "",
+        "connection_ref": "",
+        "scope": TEAM_FEED,
+        "refusal": "permission",
+        "reason": "The feed answered 403 Forbidden",
+    }
+    report = {
+        "ok": True,
+        "records": [{"subscription": SCHOOL_FEED, **event} for event in events],
+        "refused_parts": [refused],
+    }
+    record_inventory({FEED_KIND: report}, controller_id="example-controller")
+    store_events()
 
 
 # The server, bought refurbished just before it was declared in HQ

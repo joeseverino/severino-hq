@@ -134,6 +134,14 @@ type Registry struct {
 	// Updates is which repositories a dependency update run covers and whether
 	// one is due, from HQ's registry.
 	Updates runtime.DependencyUpdatesPlan
+	// Feeds is each subscribed calendar, its address sealed, and whether
+	// their read is due, from HQ's registry.
+	Feeds runtime.CalendarFeedsPlan
+	// Opener opens what HQ sealed to this controller; nil opens nothing.
+	Opener runtime.Unsealer
+	// FeedFetch GETs a calendar feed of at most limit bytes; nil reaches
+	// public addresses alone (fetchFeed).
+	FeedFetch func(ctx context.Context, address string, limit int64) ([]byte, error)
 	// subjects is what of each kind a sweep reads only in part was asked
 	// for (runtime.SweepRead), handed to Inventory.
 	subjects map[string][]string
@@ -184,6 +192,7 @@ func New(env runtime.Environment, held runtime.Connections, transport Transport)
 	r.admitGitHubProfile()
 	r.admitGitHubDependencyRun()
 	r.admitR2()
+	r.admitCalendarFeeds()
 	return r
 }
 

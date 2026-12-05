@@ -1044,6 +1044,8 @@ const (
 	ResourceKindAutomationOperation          ResourceKind = "automation.operation"
 	ResourceKindAutomationSource             ResourceKind = "automation.source"
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
+	ResourceKindCalendarFeed                 ResourceKind = "calendar.feed"
+	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
 	ResourceKindCloudflareAccessApp          ResourceKind = "cloudflare.access_app"
 	ResourceKindCloudflareAccessServiceToken ResourceKind = "cloudflare.access_service_token"
 	ResourceKindCloudflareAlert              ResourceKind = "cloudflare.alert"
@@ -1132,6 +1134,10 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindAutomationSource:
 		return true
 	case ResourceKindCaddyRoute:
+		return true
+	case ResourceKindCalendarFeed:
+		return true
+	case ResourceKindCalendarSubscription:
 		return true
 	case ResourceKindCloudflareAccessApp:
 		return true
@@ -1407,6 +1413,7 @@ const (
 	SweptAdGuardQuerySummary          SweptKind = "adguard.query_summary"
 	SweptAdGuardRewrite               SweptKind = "adguard.rewrite"
 	SweptCaddyRoute                   SweptKind = "caddy.route"
+	SweptCalendarFeed                 SweptKind = "calendar.feed"
 	SweptCloudflareAccessApp          SweptKind = "cloudflare.access_app"
 	SweptCloudflareAccessServiceToken SweptKind = "cloudflare.access_service_token"
 	SweptCloudflareAlert              SweptKind = "cloudflare.alert"
@@ -1469,6 +1476,8 @@ func (e SweptKind) Valid() bool {
 	case SweptAdGuardRewrite:
 		return true
 	case SweptCaddyRoute:
+		return true
+	case SweptCalendarFeed:
 		return true
 	case SweptCloudflareAccessApp:
 		return true
@@ -1880,6 +1889,44 @@ type CaddyRouteInFile struct {
 	Upstream string `json:"upstream"`
 }
 
+// CalendarFeed One subscribed calendar: its record's key, and its feed's address sealed to the controller for that record.
+type CalendarFeed struct {
+	Address string `json:"address"`
+	Key     string `json:"key"`
+}
+
+// CalendarFeedEvents How many events one read keeps of one subscribed calendar's feed, the nearest first.
+type CalendarFeedEvents = int
+
+// CalendarFeedRecord One event of one subscribed feed, or one occurrence of a repeating one.
+type CalendarFeedRecord struct {
+	// Ends Exclusive, in the terms starts takes.
+	Ends     string `json:"ends,omitempty"`
+	Location string `json:"location,omitempty"`
+
+	// Occurrence For one occurrence of a repeating event, when it starts as the feed wrote it; else empty.
+	Occurrence string `json:"occurrence,omitempty"`
+
+	// Starts A day for an all-day event, else a moment.
+	Starts string `json:"starts"`
+
+	// Subscription The subscription's record key.
+	Subscription string `json:"subscription"`
+	Title        string `json:"title,omitempty"`
+
+	// UID The event's UID in the feed.
+	UID string `json:"uid"`
+
+	// URL The event's own link, http(s) or empty.
+	URL string `json:"url,omitempty"`
+}
+
+// CalendarFeedsPlan The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
+type CalendarFeedsPlan struct {
+	Due   bool           `json:"due"`
+	Feeds []CalendarFeed `json:"feeds"`
+}
+
 // Capability defines model for Capability.
 type Capability struct {
 	Action string `json:"action"`
@@ -2151,6 +2198,9 @@ type Contract struct {
 
 // ControllerRegistry What the controller may do and where each kind is read, from HQ's provider declarations.
 type ControllerRegistry struct {
+	// CalendarFeeds The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
+	CalendarFeeds CalendarFeedsPlan `json:"calendar_feeds"`
+
 	// Capabilities Actions the controller may apply.
 	Capabilities []Capability `json:"capabilities"`
 
