@@ -24,7 +24,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             documentation.SYNC,
-            "Bring HQ's list of docs up to date from a vault export.",
+            "",
             Effect.REMOTE_WRITE,
             # Documentation authority alone, so an account allowed to sync docs
             # needs no control-plane authority.

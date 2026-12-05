@@ -98,7 +98,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             contact_submissions.DELETE,
-            "Delete one message sent through the contact form.",
+            "",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_CONTACTS,
             DeleteCommand,

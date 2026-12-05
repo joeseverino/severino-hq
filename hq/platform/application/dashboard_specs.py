@@ -78,7 +78,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             action_items.RESTORE,
-            "Bring set-aside action items back into your queue.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.SET_ASIDE_ACTION_ITEMS,
             action_items.RestoreCommand,
@@ -102,7 +102,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             glance.DASHBOARD_MACHINE,
-            "Show a machine's telemetry on the dashboard, or take it off.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.ARRANGE_DASHBOARD,
             glance.DashboardMachineCommand,
@@ -143,7 +143,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             glance_refresh.DASHBOARD_REFRESH,
-            "Ask for a fresh reading of every dashboard panel a controller can read.",
+            "",
             Effect.READ_REQUEST,
             Capability.MANAGE_INFRASTRUCTURE,
             glance_refresh.DashboardRefreshCommand,
@@ -154,7 +154,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             glance_refresh.DASHBOARD_REFRESH_STALE,
-            "Ask again for the dashboard panels whose reading is due.",
+            "",
             Effect.READ_REQUEST,
             Capability.MANAGE_INFRASTRUCTURE,
             glance_refresh.DashboardRefreshCommand,

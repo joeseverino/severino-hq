@@ -36067,7 +36067,6 @@
     },
     "/api/v2/capabilities/action_item.restore/": {
       "post": {
-        "description": "Bring set-aside action items back into your queue.",
         "operationId": "actionItemRestoreV2",
         "parameters": [
           {
@@ -37004,7 +37003,6 @@
     },
     "/api/v2/capabilities/calendar.entry.create/": {
       "post": {
-        "description": "Put an event on the calendar.",
         "operationId": "calendarEntryCreateV2",
         "parameters": [
           {
@@ -37079,7 +37077,6 @@
     },
     "/api/v2/capabilities/calendar.entry.delete/": {
       "post": {
-        "description": "Delete one of your events from the calendar.",
         "operationId": "calendarEntryDeleteV2",
         "parameters": [
           {
@@ -37154,7 +37151,6 @@
     },
     "/api/v2/capabilities/calendar.entry.update/": {
       "post": {
-        "description": "Change one of your events on the calendar.",
         "operationId": "calendarEntryUpdateV2",
         "parameters": [
           {
@@ -37229,7 +37225,6 @@
     },
     "/api/v2/capabilities/calendar.source.choose/": {
       "post": {
-        "description": "Show or hide one calendar source on the signed-in person's month.",
         "operationId": "calendarSourceChooseV2",
         "parameters": [
           {
@@ -37531,7 +37526,6 @@
     },
     "/api/v2/capabilities/calendar.subscription.update/": {
       "post": {
-        "description": "Rename a subscribed calendar.",
         "operationId": "calendarSubscriptionUpdateV2",
         "parameters": [
           {
@@ -37681,7 +37675,6 @@
     },
     "/api/v2/capabilities/contact.submission.delete/": {
       "post": {
-        "description": "Delete one message sent through the contact form.",
         "operationId": "contactSubmissionDeleteV2",
         "parameters": [
           {
@@ -38053,7 +38046,6 @@
     },
     "/api/v2/capabilities/dashboard.machine.select/": {
       "post": {
-        "description": "Show a machine's telemetry on the dashboard, or take it off.",
         "operationId": "dashboardMachineSelectV2",
         "parameters": [
           {
@@ -38128,7 +38120,6 @@
     },
     "/api/v2/capabilities/dashboard.panels.refresh/": {
       "post": {
-        "description": "Ask for a fresh reading of every dashboard panel a controller can read.",
         "operationId": "dashboardPanelsRefreshV2",
         "parameters": [
           {
@@ -38203,7 +38194,6 @@
     },
     "/api/v2/capabilities/dashboard.panels.refresh_due/": {
       "post": {
-        "description": "Ask again for the dashboard panels whose reading is due.",
         "operationId": "dashboardPanelsRefreshDueV2",
         "parameters": [
           {
@@ -38501,7 +38491,6 @@
     },
     "/api/v2/capabilities/documentation.sync/": {
       "post": {
-        "description": "Bring HQ's list of docs up to date from a vault export.",
         "operationId": "documentationSyncV2",
         "parameters": [
           {
@@ -38872,7 +38861,6 @@
     },
     "/api/v2/capabilities/github.profile.read/": {
       "post": {
-        "description": "Ask HQ to read a user's GitHub profile now.",
         "operationId": "githubProfileReadV2",
         "parameters": [
           {
@@ -39024,7 +39012,6 @@
     },
     "/api/v2/capabilities/infrastructure.controller.refresh/": {
       "post": {
-        "description": "Ask HQ to read everything again now.",
         "operationId": "infrastructureControllerRefreshV2",
         "parameters": [
           {
@@ -39249,7 +39236,6 @@
     },
     "/api/v2/capabilities/infrastructure.resource.create/": {
       "post": {
-        "description": "Add something for HQ to manage.",
         "operationId": "infrastructureResourceCreateV2",
         "parameters": [
           {
@@ -39399,7 +39385,6 @@
     },
     "/api/v2/capabilities/infrastructure.resource.reconcile/": {
       "post": {
-        "description": "Apply HQ's copy of one record to the live system.",
         "operationId": "infrastructureResourceReconcileV2",
         "parameters": [
           {
@@ -39624,7 +39609,6 @@
     },
     "/api/v2/capabilities/infrastructure.resource.restart/": {
       "post": {
-        "description": "Restart a container, or one of HQ's units.",
         "operationId": "infrastructureResourceRestartV2",
         "parameters": [
           {
@@ -39699,7 +39683,6 @@
     },
     "/api/v2/capabilities/infrastructure.resource.start/": {
       "post": {
-        "description": "Start a container, or one of HQ's units.",
         "operationId": "infrastructureResourceStartV2",
         "parameters": [
           {
@@ -40658,7 +40641,6 @@
     },
     "/api/v2/capabilities/project.dependency_updates.run/": {
       "post": {
-        "description": "Update dependencies in every opted-in repository.",
         "operationId": "projectDependencyUpdatesRunV2",
         "parameters": [
           {

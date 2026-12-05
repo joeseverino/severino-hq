@@ -79,7 +79,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             "calendar.entry.create",
-            "Put an event on the calendar.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.WRITE_CALENDAR,
             EntryCommand,
@@ -89,7 +89,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             "calendar.entry.update",
-            "Change one of your events on the calendar.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.WRITE_CALENDAR,
             EntryCommand,
@@ -103,7 +103,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             "calendar.entry.delete",
-            "Delete one of your events from the calendar.",
+            "",
             Effect.DESTRUCTIVE,
             Capability.DELETE_CALENDAR,
             DeleteCommand,
@@ -130,7 +130,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             feeds.RENAME,
-            "Rename a subscribed calendar.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.WRITE_CALENDAR,
             feeds.RenameCommand,
@@ -171,7 +171,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             CHOOSE_SOURCE,
-            "Show or hide one calendar source on the signed-in person's month.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.SET_PREFERENCES,
             SourceChoiceCommand,

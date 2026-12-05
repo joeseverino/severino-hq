@@ -98,7 +98,7 @@ class CommandViewTests(SignedInTestCase):
             self.assertNotIn(built, text(response))
 
     def test_a_command_page_says_what_the_command_does_as_search_does(self):
-        for name in ("infrastructure.resource.create", "lookup.name.read"):
+        for name in ("infrastructure.resource.update", "lookup.name.read"):
             with self.subTest(command=name):
                 (lede,) = with_class(self.client.get(f"/commands/{name}/"), "page-lede")
                 self.assertEqual(lede.words, command_spec(name).summary)

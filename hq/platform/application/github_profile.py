@@ -161,7 +161,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             READ_NOW,
-            "Ask HQ to read a user's GitHub profile now.",
+            "",
             Effect.READ_REQUEST,
             # A public lookup that spends GitHub's allowance, and a wake of the
             # controller, as Refresh is.

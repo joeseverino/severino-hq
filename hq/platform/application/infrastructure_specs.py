@@ -58,7 +58,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             "infrastructure.resource.create",
-            "Add something for HQ to manage.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.MANAGE_INFRASTRUCTURE,
             infrastructure.ManagedResourceCommand,
@@ -139,7 +139,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.RECONCILE],
-            "Apply HQ's copy of one record to the live system.",
+            "",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -194,13 +194,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 (
                     OperationRequest.Action.RESTART,
                     "Restart {}",
-                    "Restart a container, or one of HQ's units.",
+                    "",
                     Effect.INFRASTRUCTURE_CHANGE,
                 ),
                 (
                     OperationRequest.Action.START,
                     "Start {}",
-                    "Start a container, or one of HQ's units.",
+                    "",
                     Effect.INFRASTRUCTURE_CHANGE,
                 ),
                 # A stop takes the thing away from whoever uses it until someone

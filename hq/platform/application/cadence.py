@@ -795,7 +795,7 @@ def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweep
 # Named, so prose that tells a person which button to press reads its words.
 CONTROLLER_REFRESH = CapabilitySpec(
     READ_NOW_CAPABILITY,
-    "Ask HQ to read everything again now.",
+    "",
     Effect.READ_REQUEST,
     Capability.MANAGE_INFRASTRUCTURE,
     ControllerSweepCommand,
