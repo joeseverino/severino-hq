@@ -148,8 +148,9 @@ grouping is presentation.
 
 ### Priority work
 
-Every domain's attention provider returns `Finding`s, composed by
-`domain_attention_items()`, and each row is built from its finding by
+Every domain's finding rules (`PluginIntegration.findings`), a host
+section's and an extension's alike, raise their `Finding`s under the domain,
+composed with the held requests by `domain_attention_items()`, and each row is built from its finding by
 `dashboard._queue_item`, with nothing between the two.
 The dashboard preview, `/action-items/` and the machine snapshot project that
 one queue. Each item carries its finding's `steps`, `no_help_reason` and
@@ -218,7 +219,9 @@ A rule is declared beside the detector that decides it: each module that raises
 findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
 `findings.dns` and the rest) exports `RULES`, built from the vocabulary in
 `hq/platform/application/findings/model.py`. `findings.rules.RULES` is
-derived from the closed `RULE_MODULES` tuple there, and `findings.derived`
+derived from the closed `RULE_MODULES` tuple there; `finding_rules()` adds
+each domain's own (`PluginIntegration.findings`), raised under that domain,
+and `findings.derived`
 keeps only the pipeline: estate, derivation, suppression, resolution,
 serialization.
 
@@ -228,13 +231,13 @@ error raises; served, it is logged with its traceback, which Errors keeps as
 the request's server error (`display_words.refused`), and one finding of
 `check-could-not-run` stands in the rule's place, under Errors.
 
-A host section puts an item on "Needs you" only as a finding of a rule that
-names it (`FindingRule.domain`, as `records.findings` and `findings.repository`
-do for their records), or, under Approvals, as a held request. A rule with no
-section raises under Infrastructure. Its findings are gated by what the
-section's resources need to be read, and `attention.raised(domain)` is what
-the queue reads for each section. A host `DomainDescriptor` with an attention
-provider is refused at import, so there is no second way onto the queue.
+A domain, host section or extension, puts an item on "Needs you" only as a
+finding of a rule raised under it (`FindingRule.domain`: a rule it declares in
+`PluginIntegration.findings`, or one naming it, as `findings.repository`
+does), or, under Approvals, as a held request. A rule with no domain raises
+under Infrastructure. Its findings are gated by what the domain's resources
+need to be read, and `attention.raised(domain)` is what the queue reads for
+each. There is no second way onto the queue.
 A rule that reads HQ's own records rather than the projection is
 `gathered`: it runs before derivation (`findings.gathered`), only for a reader
 of its section, so deriving stays pure.
@@ -504,11 +507,14 @@ the first of some rows lapses), `today`, an `Age` or `Elapsed`, and
 `expiry.days_until`.
 
 **An extension's part.** What an extension contributes to a shared composition
-(attention items, dashboard cards, overview, each calendar source's events) is
+(dashboard cards, overview, each calendar source's events) is
 asked through a derivation the host declares as it meets the provider,
 `extension.<plugin id>.<provider>`. It declares no reads: its tables are
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
+Its finding rules run as the estate is gathered, through `extension.findings`,
+which learns the tables they read the same way, apart from the estate's own
+reads, and varies by the reader and by which function detects each.
 
 An extension reads the clock through the same functions, from `hq_sdk.reads`
 (`today`, `reached`) and `hq_sdk.ui` (`when`), so its answer is held as the

@@ -20,7 +20,7 @@ def integration():
         connections=connection_specs,
         dashboard=dashboard_cards,
         overview=domain_overview,
-        attention=attention_items,
+        findings=lambda: RULES,
         calendars=calendar_sources,
         outbound=outbound_work,
         health=ready,
@@ -103,6 +103,7 @@ domain; the SDK owns integration mechanics:
 | Need | Import from |
 | --- | --- |
 | Manifest and navigation | `hq_sdk.plugin` |
+| Finding rules and the findings they raise | `hq_sdk.findings` |
 | Capabilities, principals, strict JSON commands | `hq_sdk.capabilities` |
 | A link to a page or an HQ command | `hq_sdk.workflows` |
 | Read resources, strict filters, search projection | `hq_sdk.resources` |
@@ -631,21 +632,21 @@ stay in their package even when the host would be their only consumer.
 
 An integration provider returns one frozen `PluginIntegration` of lazy, typed
 callables for every runtime contribution: capabilities, resources,
-connections, dashboard cards, overview, attention, search, calendars, outbound
+connections, dashboard cards, overview, finding rules, search, calendars, outbound
 work, [read cadences](#how-old-a-reading-may-get), health and [demo data](#demo-data). HQ calls only the one a surface needs. The manifest carries
 static install, routing, navigation and authority metadata plus exactly one
 executable entry point; an extension never registers a surface on its own. How
 the host compiles these into one graph is in
 [Architecture](Architecture.md#emit-once-derive-everywhere).
 
-**Dashboard and attention.** A card and its destination page describe the same
+**Dashboard.** A card and its destination page describe the same
 reporting window. Put the actual window or data cutoff in the card's `detail`
 when it differs from today or coverage is incomplete, since a render time does
 not establish freshness. The host never infers dates from a card label or
 recalculates an extension's totals. An overview's head says its `period`
 alone: imported data changes only when an import writes, so how old it is
-belongs on the extension's own pages, and an import that is due is an
-attention item. A card that counts things gives a
+belongs on the extension's own pages, and an import that is due is a
+finding. A card that counts things gives a
 `hq_sdk.ui.Counted` as its label and no `value` (`"label": Counted(3, "Draft")`),
 and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
 `Kpi` given one does; a count given as a value, an int or text, is refused.
@@ -653,46 +654,87 @@ A card's `value` or `detail` that carries a tone is a `hq_sdk.ui.Phrase`
 (`"detail": Phrase("2 overdue", Tone.ATTENTION)`), each drawn in its own
 tone.
 
-An attention provider emits `serious` or `attention` only for a decision that
-needs the operator, and `neutral` or `good` for observations. An item whose
-only remedy does not exist yet (an advisory no release fixes) sets
-`awaiting_fix=True`, read from the source's own field, and the queue leaves it
-out while its own page still shows it. The title states
-what is wrong, with its count where it stands for several; the body says what
-it means. A domain whose items are also decided together on one page of its
-own names it in `PluginIntegration.attention_url`, and the Needs you page's
-heading for the domain links there. A page of its own draws the entries
-`plugin_attention_items` gathers as the queue, its own alone as
-`plugin_attention_items(plugin.id)`, which asks no other extension:
+**Findings.** A problem is raised the way the host raises its own: a
+`FindingRule` (`hq_sdk.findings`) declared in `PluginIntegration.findings`,
+each with its `name`, `title`, `severity`, `detect`, its `remedy` and the
+`bars` its severities cross. HQ raises each rule under the extension, so its
+findings reach the findings page, `get_findings`, `/api/v2/findings/`, the
+queue and every page that counts findings, each with its rule's name, and are
+told only to a reader of what the extension declares. A finding names its row
+in `part` and leaves `subject` empty; `subject` is an estate node.
+
+```python
+from hq_sdk.findings import Do, Finding, FindingRule, Runs, Yours, opens
+
+
+def _overdue(_estate):
+    return tuple(
+        Finding(
+            rule="notes-overdue",
+            subject="",
+            part=f"note:{note.pk}",
+            part_label=note.title,
+            claim="Overdue",
+            severity=Tone.ATTENTION,
+            primary=opens("Open note", note.get_absolute_url()),
+            why="A note past its date is read by nobody.",
+        )
+        for note in Note.objects.overdue()
+    )
+
+
+RULES = (
+    FindingRule(
+        "notes-overdue",
+        "Overdue notes",
+        Tone.ATTENTION,
+        _overdue,
+        remedy=Yours(Do("Finish the note.", label="Finish it"), "Only you write it."),
+        bars={Tone.ATTENTION: "a note is past its date"},
+    ),
+)
+```
+
+A rule's `remedy` that HQ runs is `Runs(<capability>)`: the row presses that
+command, in the words its declaration gives. A rule emits `serious` or
+`attention` only for a decision that needs the operator, and `neutral` or
+`good` for observations. A finding whose only remedy does not exist yet (an
+advisory no release fixes) sets `awaiting_fix=True`, read from the source's
+own field, and the queue leaves it out while its own page still shows it. The
+title states what is wrong, with its count where it stands for several; the
+gist says what was read. A domain whose findings are also decided together on
+one page of its own names it in `PluginIntegration.attention_url`, and the
+Needs you page's heading for the domain links there. A page of its own draws
+the entries `plugin_attention_items` gathers as the queue, its own alone as
+`plugin_attention_items(plugin.id)`:
 `{% include "partials/_work_queue.html" with items=entries|queue_entries only %}`.
+A test reads what its rules raise, as every door reads it, with
+`hq_sdk.testing.raised_by(plugin.id)`.
 
-An item's `key` (else its eyebrow and title) is what the queue knows it by:
-its row and its dismissal. Two of one provider's items under one key are one
-item: HQ keeps the more urgent, drops the other and logs
-`composition.source.repeated_key` naming the key. The extension kit's
-attention check refuses the pair, so the extension's own suite fails on it.
+A finding's rule and `part` are what the queue knows it by: its row and its
+dismissal. Two findings of one rule under one part are one item: HQ keeps the
+more urgent. A rule whose detector raises, or answers anything but findings,
+costs only its own findings: in their place one finding of
+`check-could-not-run` names the rule and opens Errors, where HQ keeps the
+traceback.
 
-A dashboard, overview or attention provider that raises costs only its own
-place. So does one that answers what the host refuses, such as a status
-outside the vocabulary, an unknown card key, two of its cards with one id or
-an overview of another type. HQ logs the failure with its traceback and keeps
-it on Errors. In place of the cards it shows one valued "Unreadable", with
-the error's words to a reader of the host's dashboard who holds
-`read_audit_log`, and in place of the attention items one `attention` item
-saying the error and opening its page on Errors; sources that raised the same
-error are one item. It leaves the overview out. The item is shown only to a
-reader holding the extension's `mcp_read_capabilities` and `read_audit_log`. HQ asks
+A dashboard or overview provider that raises costs only its own place. So
+does one that answers what the host refuses, such as an unknown card key, two
+of its cards with one id or an overview of another type. HQ logs the failure
+with its traceback and keeps it on Errors. In place of the cards it shows one
+valued "Unreadable", with the error's words to a reader of the host's
+dashboard who holds `read_audit_log`, and it leaves the overview out. HQ asks
 again on the next read, since nothing that holds a stand-in is stored.
-`plugin_attention_items`, `plugin_dashboard_sections` and `plugin_overviews`
-read a failing sibling the same way (`read_source` in
-`hq/platform/application/plugins.py`), and `providers_derived_again` names
-each refused answer, so the extension's own suite fails on it.
+`plugin_dashboard_sections` and `plugin_overviews` read a failing sibling the
+same way (`read_source` in `hq/platform/application/plugins.py`), and
+`providers_derived_again` names each refused answer, so the extension's own
+suite fails on it.
 
 **Health.** `PluginIntegration.health` answers whether the extension can
 serve: its tables exist, its registry reads. HQ ANDs every extension's answer
 into `/health/ready/`, which gates the deploy, so one false there fails the
 whole host. A configuration gap (a secret or setting this process lacks, rows
-it holds no key to read) is shown instead. An `attention` item and a notice on
+it holds no key to read) is shown instead. A finding and a notice on
 the extension's own pages say which setting is missing and where its guide
 is. It is never a readiness failure, so an install without production's
 secrets, such as a development one, still answers ready.
@@ -1162,6 +1204,10 @@ It also retires `CadenceWeek`'s `hit` and `no_data` for one `state`,
 renames `Finding`'s `explanation` to `gist`, what was read of this one
 (its row's line under the title), and retires `PageAction`'s `to_row` and
 `opens_row`: a row's control is a press or a link to another page.
+`PLUGIN_API_VERSION` 42 retires `PluginIntegration.attention` for
+`findings`, the domain's `FindingRule`s, and moves `Finding`, `Notice` and
+`opens` from `hq_sdk.plugin` to `hq_sdk.findings`. `hq_sdk.references.dangling`
+becomes the rule `links_to_nothing`.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1433,9 +1479,10 @@ In an extension's tests, two helpers hold the rule. `example_hq_plugin` and
 ## Derived reads
 
 What an extension contributes to a page many domains share is derived once per
-change, by the host. HQ asks `attention`, `dashboard`, `overview` and each
-calendar source's `events` through a derivation of its own,
-`extension.<plugin id>.<provider>`
+change, by the host. HQ asks `dashboard`, `overview` and each calendar
+source's `events` through a derivation of its own,
+`extension.<plugin id>.<provider>`, and its finding rules through
+`extension.findings`, for each set of capabilities a reader holds
 ([Architecture](Architecture.md#derived-once-per-change)).
 
 The answer is kept until a table the provider was seen to read is written.
@@ -1578,8 +1625,9 @@ class Note(models.Model):
   save through `full_clean` stores the name and
   refuses a new reference that names nothing. A sync that copies records in
   stores what `as_stored(text)` answers, which keeps one that names nothing.
-- **Reporting one that names nothing.** Return `dangling(Note)` from the
-  domain's attention provider.
+- **Reporting one that names nothing.** Declare
+  `links_to_nothing("notes-link-to-nothing", Note)` among the domain's finding
+  rules: one finding per row, told to its reader.
 
 ## Calendar sources
 
