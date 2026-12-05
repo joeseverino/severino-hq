@@ -491,12 +491,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         # A DNS record answers with an address; a proxy sends requests on.
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
-        context["managing_connections"] = tuple(
-            item.entity
-            for group in self.relationships.groups
-            for item in group.items
-            if item.entity.kind == "connection"
-        )
         if self.container is not None:
             context["container"] = self.container
         # A change a credential asked for that nobody has answered, said on the

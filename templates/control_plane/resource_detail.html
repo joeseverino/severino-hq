@@ -110,7 +110,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     box over would carry the same two words for two different facts.
     {% endcomment %}
     {% if resource.provider_machine %}
-      {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% if managing_connections %} through {% listed managing_connections kind="words" %}{% endif %}{% endmuted %}
+      {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% endmuted %}
     {% endif %}
     {% if resource.origin_machine and not origin_row %}
       {% muted element="p" %}{{ origin_phrase }} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endmuted %}
