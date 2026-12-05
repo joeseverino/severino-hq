@@ -186,10 +186,12 @@ FACTS = Part(
     a row of its own where the band has no room for it beside them. Given `items` (each a `Kpi`), the
     band draws each as its fact. Under 24rem a band reads as a list, each fact a row of its own, its
     value beside its label; a value holding an identifier stays there only while it fits whole, and
-    takes a line of its own under the label where it does not. Small figures keep their grid, and headline figures (`large`, `lead`) and a band beside a page's title
+    takes a line of its own under the label where it does not. Small figures keep their grid, and figures led by the first (`lead`) and a band beside a page's title
     their counted rows, two to a row (a phone's head: label beside value, over a note whose run wraps
-    whole parts to the lines it needs). Headline figures stand on a wider floor, so three take a row
-    only once the band is about 360px wide, each value sized to its cell, never under the band's.
+    whole parts to the lines it needs). Headline figures (`large`) stand as many to a row as fit at
+    the least width each takes whole, a value, a legend's key and a run of dots never broken inside,
+    the row's cells sharing it evenly, and take further rows below that: no floor is written for them,
+    so the columns give way before anything a figure holds does, and every value is one size.
 
     **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
     figure the same size, in its contributor's order. Values, context and links render once from the
