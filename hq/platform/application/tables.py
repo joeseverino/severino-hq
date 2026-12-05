@@ -600,11 +600,11 @@ class DataTable:
     # row's end rather than given to the column that names the rows: a
     # table of a few short values (a change's fields), each read beside its name.
     packed: bool = False
-    # Each column of states whose every row says the same, by its heading and
-    # how many rows say it, with that one value: said once above the rows, its
-    # column gone. Found by the table itself (``_share``), and kept by a copy
-    # (``replace``).
-    shared: tuple[tuple[str, int, Cell], ...] = ()
+    # Each column of states whose every row says the same, as the words for
+    # every row ("Both", "All 8") and that one value: said once above the
+    # rows, its column gone. Found by the table itself (``_share``), and kept
+    # by a copy (``replace``).
+    shared: tuple[tuple[str, Cell], ...] = ()
 
     def __post_init__(self) -> None:
         held_data(self.data, "A table")
@@ -664,7 +664,8 @@ class DataTable:
                 return row
             return replace(row, cells=tuple(cell for at, cell in enumerate(row.cells) if at not in alike))
 
-        found = tuple((self.columns[at].label, len(things), cell) for at, cell in alike.items())
+        every = "Both" if len(things) == 2 else f"All {len(things):,}"
+        found = tuple((every, cell) for cell in alike.values())
         object.__setattr__(self, "shared", (*self.shared, *found))
         object.__setattr__(self, "columns", tuple(c for at, c in enumerate(self.columns) if at not in alike))
         object.__setattr__(self, "rows", tuple(map(kept, self.rows)))
