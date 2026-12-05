@@ -332,11 +332,14 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 
 .list-rows .row-empty { color: var(--muted); }
 
-/* Wrapped, a tag sits on its first line: an inline block's baseline is its
-   last, which a row aligned on baselines (an opened row's panel) would lift
-   over the rows above, as base.css does for an identifier, and where an
-   engine has no `baseline-source` it sits on its last line's baseline. */
-.tag { display: inline-block; white-space: nowrap; padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); baseline-source: first; }
+/* A chip is a record's name, any length. Each of its words is a box of its
+   own (status_pill), laid out by the widths the chip was sized by, so it
+   holds them on one line while its line has room, where a box sized to a run
+   of words can break off its last by a fraction of a pixel (WebKit), and
+   wraps between them where not, a word longer than its line breaking at its
+   seams. Wrapped, it sits on its first line, a flex box's baseline. */
+.tag { display: inline-flex; flex-wrap: wrap; column-gap: .25em; padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); }
+.tag > * { min-inline-size: 0; }
 /* The margin parts a chip from the next; the last has none to part, so it takes the whole of its line, and a value in it is cut only past its cell's edge. */
 .tag:last-child { margin-inline-end: 0; }
 

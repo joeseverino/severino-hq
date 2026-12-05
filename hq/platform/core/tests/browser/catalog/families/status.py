@@ -41,10 +41,13 @@ ENTRIES = {
         ' shown=False tip="Not confirmed yet" %}</p>'
         "{% endsection %}"
     ),
-    # The names a record carries, as chips beside its name: each as written.
+    # The names a record carries, as chips beside its name: each as written,
+    # a long name wrapped at its words and a digest at its seams inside its paint.
     "status/chip": Example(
         '{% section "Example project" %}<p><strong>example-app</strong> {% status "django" chip=True %}'
-        '{% status "example.com" chip=True %}{% status "Reverse proxy" chip=True title="An example role" %}</p>'
+        '{% status "example.com" chip=True %}{% status "Reverse proxy" chip=True title="An example role" %}'
+        '{% status "An example technology named at length, longer than a phone line" chip=True %}'
+        '{% status "0123456789abcdef0123456789abcdef01234567" chip=True %}</p>'
         "{% endsection %}"
     ),
 }
