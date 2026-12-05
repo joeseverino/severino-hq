@@ -120,7 +120,7 @@ class WorkRun:
     # A run's effect as its playbook's record pins it, which asking for one,
     # and cancelling one, takes the authority of; empty for a job.
     effect: str = ""
-    # What its reader may do to it where it is listed (``automation_runs.listed_with_actions``).
+    # What its reader may do to it where it is listed (``run_cancel.listed_with_actions``).
     actions: tuple[Any, ...] = ()
     # The key of the record an operation is queued against; empty for a job.
     resource: str = ""

@@ -27,9 +27,9 @@ from hq.platform.application.held_reads import ran, standing
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.security import Principal
 from hq.platform.application.ui import ended
-lazy from hq.platform.application.automation_runs import CANCEL
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.resource_operations import operation_asked
+lazy from hq.platform.application.run_cancel import CANCEL
 lazy from hq.platform.application.work_runs import run_row, standing_of
 
 IDENTIFIER = "io.modelcontextprotocol/tasks"

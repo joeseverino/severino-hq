@@ -32,7 +32,7 @@ from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines, worker_sections
 lazy from .action_links import command_url
-lazy from .automation_runs import PREVIEW, listed_with_actions
+lazy from .automation_runs import PREVIEW
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
@@ -45,6 +45,7 @@ lazy from .path_model import Route
 lazy from .reach import network_of
 lazy from .records.timeline import record_timeline
 lazy from .request.path import request_path
+lazy from .run_cancel import listed_with_actions
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
 lazy from .work_runs import WorkRun

@@ -32,7 +32,7 @@ slotted(
         `layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Runs
         (`service_context.recent_work`). A section's rows end with what may be done to each record
         through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
-        button (`automation_runs.cancel_action`); a section none of whose rows has one draws no column
+        button (`run_cancel.cancel_action`); a section none of whose rows has one draws no column
         for them.
         """,
         partial="partials/_run_evidence.html",

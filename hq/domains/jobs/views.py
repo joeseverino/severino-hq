@@ -22,13 +22,13 @@ lazy from hq.platform.application import outbound_work, work_runs
 lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
-    cancel_action,
     operation_registry,
     run_in_way,
 )
 lazy from hq.platform.application.labels import lower_first
 lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
+lazy from hq.platform.application.run_cancel import cancel_action
 lazy from hq.platform.application.run_pages import run_context
 lazy from hq.platform.application.run_reads import evidence_of
 lazy from hq.platform.application.work_runs import RUN, run_word

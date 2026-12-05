@@ -25,7 +25,6 @@ from .tone import Phrase, Tone
 lazy from . import capabilities
 lazy from .action_links import read_link
 lazy from .asks import DONE, Standing
-lazy from .automation_runs import cancel_action
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
@@ -36,6 +35,7 @@ lazy from .labels import lower_first
 lazy from .pages import PageAction
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
+lazy from .run_cancel import cancel_action
 lazy from .tables import Cell
 lazy from .work_runs import run_row, standing_of
 lazy from .workflow_contracts import ActionLink
