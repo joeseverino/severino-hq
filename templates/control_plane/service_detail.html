@@ -34,9 +34,9 @@ none open about it.
   {% if routes|length > 1 %}
     {% comment %}Two answers of one kind (an A and an AAAA record) are two routes via the same DNS, so each is named by its answer too.{% endcomment %}
     {% firstof "Via "|add:route.via_phrase as heading %}{% if route.hops.0.name %}{% firstof heading|add:" to "|add:route.hops.0.name as heading %}{% endif %}
-    {% section heading %}{% include "core/_connection_panel.html#route" with route=route only %}{% endsection %}
+    {% section heading %}{% include "core/_connection_panel.html#route" with route=route tabled=True only %}{% endsection %}
   {% else %}
-    {% include "core/_connection_panel.html#route" with route=route only %}
+    {% include "core/_connection_panel.html#route" with route=route tabled=True only %}
   {% endif %}
   {% data_table parts %}
 {% empty %}

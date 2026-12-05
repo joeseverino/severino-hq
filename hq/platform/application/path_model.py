@@ -244,11 +244,16 @@ class Hop:
         return tuple(item for item in self.evidence if item.value not in shown)
 
     @property
-    def reasons(self) -> tuple[str, ...]:
-        """Why the stop stands as it does, where its tick does not say it:
-        what disagrees or could not be confirmed, and what HQ could not read."""
+    def disagrees(self) -> str:
+        """What disagrees or could not be confirmed, where its tick does not say it."""
 
-        found = [self.check.detail] if self.check is not None and self.check.state != Standing.MET else []
+        return self.check.detail if self.check is not None and self.check.state != Standing.MET else ""
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """Why the stop stands as it does: what disagrees, and what HQ could not read."""
+
+        found = [self.disagrees] if self.disagrees else []
         if self.unread:
             found.append(ended(capfirst(self.unread)))
         return tuple(dict.fromkeys(found))
