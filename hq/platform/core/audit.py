@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from functools import cache
 from logging import getLogger
 from typing import Any, Literal, overload
 from uuid import UUID
@@ -21,7 +22,8 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.db import transaction
 from django.db.models.signals import post_delete, post_init, post_save
 from django.dispatch import receiver
-from django.utils.text import Truncator
+from django.utils.text import Truncator, capfirst
+lazy from django.apps import apps
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.db.models import Max, Model, Q, QuerySet
 lazy from django.utils import timezone
@@ -29,6 +31,7 @@ lazy from django.utils import timezone
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.doors import Attribution
+lazy from hq.platform.application.labels import plural
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.request.identity import signed_in
 
@@ -36,7 +39,7 @@ from . import speculation, tracing
 from .attribution import OperationContext, bound
 from .audit_words import REDACTED, changes_said
 from .facets import Facet, Timing, as_metadata as facet_metadata
-from .models import AuditLog
+from .models import AuditLog, object_type_label
 
 logger = getLogger("severino.audit")
 
@@ -240,6 +243,38 @@ def audited_labels() -> dict[type[Model], str]:
     """Each registered model and the label its audit rows are stored under."""
 
     return dict(_AUDITED_MODELS)
+
+
+@cache
+def _model_plurals() -> dict[str, str]:
+    """The plural a model declares, by its class name and by its audit label.
+
+    Only a declared one: Django's default is the singular with an "s", which
+    is the guess ``labels.plural`` exists to replace.
+    """
+
+    declared = {
+        model: capfirst(str(model._meta.verbose_name_plural))
+        for model in reversed(apps.get_models())
+        if "verbose_name_plural" in model._meta.original_attrs
+    }
+    return {
+        **{model.__name__: many for model, many in declared.items()},
+        **{_AUDITED_MODELS[model]: many for model, many in declared.items() if model in _AUDITED_MODELS},
+    }
+
+
+def object_type_plural(stored: str) -> str:
+    """Many of an audit row's object type: "Calendar entries", "Managed resources".
+
+    The model's own ``verbose_name_plural`` where it declares one, and
+    otherwise the label as ``labels.plural`` spells many of it. The one place
+    a type's plural comes from, so no page appends an "s" to a label.
+    """
+
+    if not stored:
+        return ""
+    return _model_plurals().get(stored) or plural(object_type_label(stored))
 
 
 def audited_subjects() -> frozenset[type[Model]]:
@@ -662,15 +697,29 @@ def _signed_in(context: OperationContext) -> Any:
     return signed_in(request_context.current()) or (context.person() if context.person else None)
 
 
+def who(event: AuditLog) -> Attribution:
+    """Who did ``event``, through which door or agent, and who approved it."""
+
+    metadata = event.metadata or {}
+    return Attribution(
+        event.actor_label,
+        # The metadata ``interface`` is generated from, so a row not yet saved says it too.
+        str(metadata.get("interface") or ""),
+        through=str(metadata.get("actor") or ""),
+        approved_by=str(metadata.get("approved_by") or ""),
+        approval=str(metadata.get("approval") or ""),
+    )
+
+
 def bound_who() -> Attribution:
-    """Who a row written now names (``AuditLog.who``), before one is: a
-    sentence a row carries (``say_on_save``) names its actor as the row does."""
+    """Who a row written now names (``who``), before one is: a sentence a
+    row carries (``say_on_save``) names its actor as the row does."""
 
     context = attributed("Who acts was asked")
     user = _signed_in(context)
     user = user if user is not None and user.is_authenticated else None
     metadata = {"interface": context.interface, "actor": _actor(context, user, stamped_user=False)}
-    return AuditLog(user=user, metadata=metadata).who
+    return who(AuditLog(user=user, metadata=metadata))
 
 
 def _actor(context: OperationContext, user: AbstractBaseUser | None, *, stamped_user: bool) -> str:

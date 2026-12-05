@@ -19,7 +19,8 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.derived_reads import list_action_items
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.roles import Role, assign
+from hq.platform.application.role_choices import Role
+from hq.platform.application.roles import assign
 from hq.platform.application.security import mcp_principal, web_principal
 
 from .test_approvals import POLICY_KEY, declare_policy, policy_document, update_payload

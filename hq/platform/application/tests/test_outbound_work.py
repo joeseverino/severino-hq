@@ -47,6 +47,7 @@ from hq.platform.application.security import Principal, cli_principal, internal_
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.attribution import outside_every_door
+from hq.platform.core.audit import who
 from hq.platform.core.audit_words import title_of
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import serving
@@ -610,7 +611,7 @@ class StartingToServeTests(TransactionTestCase):
         asked.refresh_from_db()
         self.assertGreater(asked.requested_at, before)
         row = AuditLog.objects.filter(object_id=str(asked.pk), action=AuditLog.Action.UPDATED).get()
-        self.assertEqual(row.who.interface, internal_principal(runner.SCHEDULER).interface)
+        self.assertEqual(who(row).interface, internal_principal(runner.SCHEDULER).interface)
         self.assertIsNotNone(title_of(row.metadata["operation"]))
 
 

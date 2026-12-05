@@ -17,6 +17,7 @@ from mcp import types
 from hq.domains.control_plane.models import CapabilityRule
 from hq.platform.application import roles, tokens
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import subject_of
 from hq.platform.core.testing import person
 from hq.platform.mcp.identity import set_principal
@@ -44,7 +45,7 @@ class ScopeRefusalTests(TestCase):
     def setUp(self):
         self.person = person(username="example-person")
         bind_sign_in(self.person, sign_in_subject(ISSUER, PERSON))
-        roles.assign(self.person, roles.Role.OPERATOR)
+        roles.assign(self.person, Role.OPERATOR)
 
     def _api(self, name, payload, scope):
         with _serving():
@@ -87,10 +88,10 @@ class ScopeRefusalTests(TestCase):
 
     def test_what_a_new_sign_in_cannot_fix_names_nothing_to_grant(self):
         cases = (
-            ("the person's role lacks it", roles.Role.VIEWER, "project.create", PROJECT, "forbidden"),
+            ("the person's role lacks it", Role.VIEWER, "project.create", PROJECT, "forbidden"),
             # A token naming the permission is still refused it: only a person holds it.
-            ("held only by a person", roles.Role.OPERATOR, "agent.access.set", PAUSE, "forbidden"),
-            ("an operator's rule", roles.Role.OPERATOR, "project.create", PROJECT, "denied_by_policy"),
+            ("held only by a person", Role.OPERATOR, "agent.access.set", PAUSE, "forbidden"),
+            ("an operator's rule", Role.OPERATOR, "project.create", PROJECT, "denied_by_policy"),
         )
         for case, role, name, payload, code in cases:
             with self.subTest(case):

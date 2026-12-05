@@ -29,7 +29,7 @@ lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.automation_adoption import procedures as adopted_procedures
 lazy from hq.platform.application.automation_sources import adopted_revision, decisions, of_audit_entry, playbook_table
 
-from .audit import audited_labels, audited_subjects, subject_of, subject_reference
+from .audit import audited_labels, audited_subjects, subject_of, subject_reference, who
 from .audit_words import change_rows, words_of
 from .models import AuditLog
 
@@ -319,6 +319,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         metadata = event.metadata or {}
         # What happened, and to what kind of thing, as the event's heading.
         context["event_heading"] = dotted(event.get_action_display(), event.object_type and event.type_label)
+        context["who"] = who(event)
         context["changes"] = approval_review.ChangePreview(
             label="Changes", rows=change_rows(metadata.get("changes")), lines=(), made=True
         )

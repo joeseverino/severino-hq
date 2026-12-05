@@ -15,7 +15,7 @@ lazy from hq.domains.control_plane.models import ApprovalRequest, OperationReque
 lazy from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.security import CLI_ACTOR, CLI_INTERFACE, WEB_INTERFACE
 
-from . import bindings, tracing
+from . import bindings, bound_operation, tracing
 lazy from .audit import made_in
 
 # The operation a sign-in's writes are named by where no request bound one.
@@ -55,7 +55,7 @@ class OperationContext:
 def bound() -> OperationContext | None:
     """The operation this code runs inside, or None outside every door."""
 
-    return bindings.OPERATION.get()
+    return bound_operation.OPERATION.get()
 
 
 def queued_in() -> str:
@@ -87,7 +87,7 @@ def continuing(carried: str) -> Iterator[None]:
     if outer is None or not chain:
         yield
         return
-    with tracing.continued(carried, outer.operation), bindings.OPERATION.set(replace(outer, trace=chain)):
+    with tracing.continued(carried, outer.operation), bound_operation.OPERATION.set(replace(outer, trace=chain)):
         yield
 
 
@@ -96,7 +96,7 @@ def _door_of_its_own(door: OperationContext) -> Iterator[None]:
     """Bind ``door`` as the outermost, whatever is bound around it, outside the
     request being answered."""
 
-    with bindings.OPERATION.set(door), request_context.bind(None):
+    with bound_operation.OPERATION.set(door), request_context.bind(None):
         yield
 
 
@@ -162,7 +162,7 @@ def outside_every_door() -> Iterator[None]:
     made, so none takes the door of whatever runs the seed.
     """
 
-    with bindings.OPERATION.set(None):
+    with bound_operation.OPERATION.set(None):
         yield
 
 

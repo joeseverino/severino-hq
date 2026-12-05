@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any, overload
+from typing import Any, overload
 
 from django.conf import settings
 from django.db.models import FETCH_PEERS, FETCH_RAISE, Model, Q, QuerySet
@@ -22,10 +22,6 @@ lazy from django.utils import timezone
 lazy from hq.platform.core import database
 
 from .record_errors import RecordNotFound
-lazy from .search import apply_search
-
-if TYPE_CHECKING:
-    from .security import Principal
 
 # The most rows any single read will return, whatever a caller asks for.
 #
@@ -264,15 +260,6 @@ def matched(rows, page: list[Any], limit: int) -> int:
 # sort or a page along.
 
 
-@dataclass(frozen=True, slots=True)
-class Search:
-    """A list read's search: the text, the scope it is looked up in, and who asks."""
-
-    scope: str
-    text: str
-    principal: Principal
-
-
 @dataclass(slots=True)
 class PageScope:
     """One list read's page, its search, the order its caller asked for and the
@@ -283,7 +270,8 @@ class PageScope:
     whether more follow."""
 
     page: int = 1
-    search: Search | None = None
+    # The rows the caller's text finds, ranked by ``_search_rank``.
+    search: Callable[[QuerySet], QuerySet] | None = None
     order: tuple[str, ...] = ()
     default: tuple[str, ...] = ()
     counted: bool = True
@@ -401,9 +389,7 @@ def page_of(
         if then is not None:
             rows = then(rows)
         if scope.search is not None:
-            rows = apply_search(
-                rows, scope=scope.search.scope, query=scope.search.text, principal=scope.search.principal
-            )
+            rows = scope.search(rows)
         if scope.totals is not None:
             summed["totals"] = scope.totals(rows)
         rows = _ordered(rows, scope.order or (("_search_rank",) if scope.search else scope.default or order))

@@ -22,6 +22,7 @@ from hq.domains.projects.models import Project
 from hq.platform.api.tests.tokens import _token
 from hq.platform.application import agent_limits, agent_registry, linked_accounts, roles
 from hq.platform.application.agent_access import AGENTS_PAUSED
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal
 from hq.platform.core import ahead
 from hq.platform.core.outside_requests import connections_of_its_own
@@ -281,7 +282,7 @@ class ListenStreamTests(TransactionTestCase):
     def test_a_role_change_reaches_only_the_streams_of_that_persons_agents(self):
         person = operator()
         linked_accounts.bind_sign_in(person, SIGNED_IN.person_key)
-        roles.assign(person, roles.Role.VIEWER)
+        roles.assign(person, Role.VIEWER)
 
         async def steps(application):
             async with (
@@ -289,7 +290,7 @@ class ListenStreamTests(TransactionTestCase):
                 listening(application, AGENT, _listen(2)) as other,
             ):
                 await theirs.message(), await other.message()
-                await asyncio.to_thread(_role_changes, person, roles.Role.OPERATOR)
+                await asyncio.to_thread(_role_changes, person, Role.OPERATOR)
                 changed = await theirs.message()
             return changed, other.sent_before_leaving()
 

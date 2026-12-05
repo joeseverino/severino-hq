@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import (
@@ -23,7 +24,7 @@ from .integration_specs import PAGE_FIELD, SEARCH_FIELD, SORT_FIELD, ResourceSpe
 from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
-from .projection import MAX_PAGE_SIZE, PageScope, Search, answering, paging
+from .projection import MAX_PAGE_SIZE, PageScope, answering, paging
 from .record_errors import HostRefusal, RecordNotFound
 from .refusal_status import next_call
 from .resource_refusals import (
@@ -37,6 +38,7 @@ from .resource_refusals import (
 )
 from .search_contracts import SearchDefinition
 from .security import Capability, Principal
+lazy from .search import apply_search
 
 
 class ResourceQuery(Closed):
@@ -395,7 +397,11 @@ def list_resource(
     around = {field: asked.pop(field, None) for field in spec.read_around}
     # A searched kind's text is its search scope's, which ranks what it finds.
     text = around.get(SEARCH_FIELD)
-    searched = Search(spec.search.scope, text, principal) if spec.search and text else None
+    searched = (
+        partial(apply_search, scope=spec.search.scope, query=text, principal=principal)
+        if spec.search and text
+        else None
+    )
     scope = PageScope(
         around[PAGE_FIELD] or 1,
         searched,

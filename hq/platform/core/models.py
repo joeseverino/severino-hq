@@ -15,42 +15,20 @@ from django.utils import timezone
 lazy from django.apps import apps
 lazy from django.utils.text import Truncator, capfirst, slugify
 
-from hq.platform.application.roles import Role
+from hq.platform.application.role_choices import Role
 from hq.platform.application.tone import Tone, TonedChoices
-lazy from hq.platform.application.doors import Attribution
-lazy from hq.platform.application.labels import dotted, plural
+lazy from hq.platform.application.labels import dotted
 lazy from hq.platform.application.routes import reverse
 
 from .rules import Rule, one_of, singleton
 from .stored_json import StoredJSONField
 lazy from . import log_lines
-lazy from .audit import audited_labels
 lazy from .tracing import NO_TRACE, trace_id
 
 
 @functools.cache
 def _model_labels() -> dict[str, str]:
     return {model.__name__: capfirst(str(model._meta.verbose_name)) for model in reversed(apps.get_models())}
-
-
-@functools.cache
-def _model_plurals() -> dict[str, str]:
-    """The plural a model declares, by its class name and by its audit label.
-
-    Only a declared one: Django's default is the singular with an "s", which
-    is the guess ``labels.plural`` exists to replace.
-    """
-
-    declared = {
-        model: capfirst(str(model._meta.verbose_name_plural))
-        for model in reversed(apps.get_models())
-        if "verbose_name_plural" in model._meta.original_attrs
-    }
-    labels = audited_labels()
-    return {
-        **{model.__name__: many for model, many in declared.items()},
-        **{labels[model]: many for model, many in declared.items() if model in labels},
-    }
 
 
 def object_type_label(stored: str) -> str:
@@ -71,19 +49,6 @@ def object_type_label(stored: str) -> str:
         # Split from an identifier, so its later words are not proper nouns.
         words = words.lower()
     return capfirst(words)
-
-
-def object_type_plural(stored: str) -> str:
-    """Many of an audit row's object type: "Calendar entries", "Managed resources".
-
-    The model's own ``verbose_name_plural`` where it declares one, and
-    otherwise the label as ``labels.plural`` spells many of it. The one place
-    a type's plural comes from, so no page appends an "s" to a label.
-    """
-
-    if not stored:
-        return ""
-    return _model_plurals().get(stored) or plural(object_type_label(stored))
 
 
 def free_slug(record: models.Model, text: str, fallback: str) -> str:
@@ -243,20 +208,6 @@ class AuditLog(models.Model):
         if source := metadata.get("source"):
             return dotted("unauthenticated", source)
         return "system"
-
-    @property
-    def who(self) -> Attribution:
-        """Who did it, through which door or agent, and who approved it."""
-
-        metadata = self.metadata or {}
-        return Attribution(
-            self.actor_label,
-            # The metadata ``interface`` is generated from, so a row not yet saved says it too.
-            str(metadata.get("interface") or ""),
-            through=str(metadata.get("actor") or ""),
-            approved_by=str(metadata.get("approved_by") or ""),
-            approval=str(metadata.get("approval") or ""),
-        )
 
     @property
     def summary(self) -> str:

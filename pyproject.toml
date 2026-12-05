@@ -304,6 +304,19 @@ allowed_importers = [
 broken_contract_guidance = "Leave the binding to the capability runner or the job runner (attribution.own_operation); work outside both is a door."
 
 [[tool.importlinter.contracts]]
+name = "Only the binding, the attribution core and a door set the bound operation, and the database backend reads it to name a write lock's holder"
+type = "protected"
+protected_modules = ["hq.platform.core.bound_operation"]
+allowed_importers = [
+  "hq.**.tests",
+  "hq.platform.core.attribution",
+  "hq.platform.core.bindings",
+  "hq.platform.core.doorway",
+  "hq.platform.core.sqlite.base",
+]
+broken_contract_guidance = "Read the operation in force with attribution.bound(); bind one through bindings or attribution."
+
+[[tool.importlinter.contracts]]
 name = "Only a door, where a request or a process first arrives, binds nobody yet, so no code inside another's operation writes its rows as nobody's"
 type = "protected"
 protected_modules = ["hq.platform.core.doorway"]
@@ -392,7 +405,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 370
+modules = 354
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a

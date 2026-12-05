@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.platform.application.markup_testing import all_elements, within
+from hq.platform.application.role_choices import Role
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import CACHE_FLUSH
 from hq.platform.core.example_estate.names import MACHINE
@@ -130,7 +131,7 @@ class RunHereTests(TestCase):
         from hq.platform.application.automation_runs import capability_name, operation_registry
 
         viewer = operator()
-        roles.assign(viewer, roles.Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER)
         self.client.force_login(viewer)
 
         response = self.client.get(reverse("control_plane:machine", kwargs={"name": MACHINE}))

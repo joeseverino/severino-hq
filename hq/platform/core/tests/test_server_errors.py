@@ -11,6 +11,7 @@ from hq.config.urls import urlpatterns as site_urls
 from hq.platform.application import roles
 from hq.platform.application.markup_testing import elements, text, texts
 from hq.platform.application.record_errors import RecordNotFound
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import AuthorizationError, Principal, mcp_principal
 from hq.platform.core.testing import READER, operator, person
 
@@ -103,7 +104,7 @@ class ServerErrorTests(TestCase):
     def test_a_viewer_and_a_reader_agent_are_refused_the_error(self):
         _, request_id = self._fail()
         viewer = Client(raise_request_exception=False)
-        roles.assign(person(viewer, username="example-viewer"), roles.Role.VIEWER)
+        roles.assign(person(viewer, username="example-viewer"), Role.VIEWER)
 
         # The viewer's own 500 prints its id unlinked, and the kept error's page refuses them.
         viewed, own_id = self._fail(viewer)

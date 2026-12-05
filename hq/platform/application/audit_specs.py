@@ -7,7 +7,7 @@ from django.db.models import Q, QuerySet
 from pydantic import Field
 
 from hq.platform.core.models import AuditLog
-lazy from hq.platform.core.audit import ROUTINE_EVENTS
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, who
 
 from . import history
 from .answer_fields import PageUrl
@@ -84,7 +84,7 @@ def _change(event: AuditLog) -> AuditChange:
         "object_id": event.object_id,
         "object_repr": event.object_repr,
         "message": event.message,
-        "actor": event.who.actor,
+        "actor": who(event).actor,
     }
 
 

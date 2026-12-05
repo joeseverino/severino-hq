@@ -34,6 +34,7 @@ from hq.platform.application.capability_policy import SET_POLICY, set_rule
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.own_devices import SET_OWN_DEVICE
 from hq.platform.application.refusal_codes import Code
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
     API_INTERFACE,
     MCP_INTERFACE,
@@ -362,7 +363,7 @@ def _viewer(moment):
 
     viewer = get_user_model().objects.create_user(username=VIEWER_USERNAME, password=None)
     with _on(moment), doors.page(doors.SIGN_IN), signing_in(viewer.get_username()):
-        roles.assign(viewer, roles.Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER)
         linked_accounts.bind_sign_in(viewer, sign_in_subject(settings.OIDC_ISSUER, VIEWER_PERSON))
     LinkedAccount.objects.filter(user=viewer, provider=linked_accounts.SIGN_IN).update(updated_at=moment)
     PersonRole.objects.filter(user=viewer).update(resolved_at=moment)

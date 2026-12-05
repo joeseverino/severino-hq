@@ -36,9 +36,9 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, subject_reference
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural, subject_reference, who
 lazy from hq.platform.core.audit_words import words_of
-lazy from hq.platform.core.models import AuditLog, object_type_label, object_type_plural
+lazy from hq.platform.core.models import AuditLog, object_type_label
 
 from .doors import Attribution
 from .entity_links import container_link, entity_link, web_url
@@ -375,7 +375,7 @@ class HistoryLine:
         """Who did what its line says: the row its action comes from (``page``).
         Who started a chain and who approved it are said by its record's page."""
 
-        return self.page.who
+        return who(self.page)
 
     @property
     def action(self) -> str:
@@ -855,7 +855,7 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         place=Window(RowNumber(), partition_by=(asks, F("object_id")), order_by=(F("created_at").asc(), F("pk").asc())),
     ).filter(place=1)
     for row in first.select_related("user"):
-        found[row.asked][row.object_id] = row.who
+        found[row.asked][row.object_id] = who(row)
     return found
 
 
@@ -896,7 +896,7 @@ def _recorded(since: datetime, until: datetime) -> list[Moment]:
             event.created_at,
             "HQ",
             event.search_title,
-            detail=event.who.words,
+            detail=who(event).words,
         )
         for event in events
     ]

@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from hq.platform.application import roles
 from hq.platform.application.markup_testing import all_elements, select, within
+from hq.platform.application.role_choices import Role
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import CACHE_FLUSH
 from hq.platform.core.example_estate.names import MACHINE
@@ -50,7 +51,7 @@ class RunEvidencePageTests(TestCase):
         with throwaway_media(), seeds.built("showcase") as owner:
             cls.owner = owner
         cls.viewer = operator()
-        roles.assign(cls.viewer, roles.Role.VIEWER)
+        roles.assign(cls.viewer, Role.VIEWER)
 
     def page(self, user, url: str) -> str:
         self.client.force_login(user)

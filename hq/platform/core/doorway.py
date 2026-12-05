@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from . import bindings, tracing
+from . import bound_operation, tracing
 from .attribution import OperationContext
 
 
@@ -16,7 +16,7 @@ def opened(*, interface: str, operation: str, operation_id: str) -> Iterator[Non
     """An arrival through ``interface`` as one operation under
     ``operation_id``, by whoever it has signed in when each row is written."""
 
-    with bindings.OPERATION.set(
+    with bound_operation.OPERATION.set(
         OperationContext(interface=interface, actor="", operation=operation, operation_id=operation_id)
     ):
         yield
@@ -31,7 +31,7 @@ def hold_thread(*, interface: str, operation: str) -> None:
     thread is still refused unless that door binds it.
     """
 
-    bindings.OPERATION.set(OperationContext(interface=interface, actor="", operation=operation))
+    bound_operation.OPERATION.set(OperationContext(interface=interface, actor="", operation=operation))
 
 
 class BoundDoor:

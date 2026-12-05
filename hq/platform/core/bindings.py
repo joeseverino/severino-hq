@@ -17,10 +17,10 @@ lazy from django.contrib.auth.base_user import AbstractBaseUser
 
 lazy from hq.platform.application.security import person_of
 
+from . import bound_operation
 lazy from . import audit
 lazy from .attribution import OperationContext
 
-OPERATION: ContextVar[OperationContext | None] = ContextVar("hq_operation_context", default=None)
 # True only while own_operation opens a held approval's binding.
 REBINDING: ContextVar[bool] = ContextVar("hq_rebinding", default=False)
 
@@ -52,7 +52,7 @@ def operation_context(
     rows as someone else's, but a held approval's (``own_operation``).
     """
 
-    outer = OPERATION.get()
+    outer = bound_operation.OPERATION.get()
     if not actor and (outer is None or outer.actor):
         raise audit.Unattributed(
             f"{operation!r} binds nobody outside a door. Only a door, where a request or a process "
@@ -79,7 +79,7 @@ def operation_context(
     if not approved_by and same_caller:
         approved_by, approval = outer.approved_by, outer.approval
     person = person or (outer.person if same_caller else None)
-    with OPERATION.set(
+    with bound_operation.OPERATION.set(
         OperationContext(
             interface=interface,
             actor=actor,
@@ -114,7 +114,9 @@ def audit_operation(
     """
 
     # A plugin hands whatever principal it holds, or none.
-    outer = audit.attributed(f"The operation {operation!r} began") if principal is None else OPERATION.get()
+    outer = (
+        audit.attributed(f"The operation {operation!r} began") if principal is None else bound_operation.OPERATION.get()
+    )
     with operation_context(
         interface=getattr(principal, "interface", None) or (outer.interface if outer else ""),
         actor=getattr(principal, "actor", None) or (outer.actor if outer else ""),

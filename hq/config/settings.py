@@ -642,7 +642,7 @@ SEVERINO_OIDC_ROLE_GROUPS = _roles.parse(env_list("SEVERINO_OIDC_ROLE_GROUPS"), 
 SEVERINO_OIDC_ALLOWED_EMAILS = _roles.parse(
     (entry.lower() for entry in env_list("SEVERINO_OIDC_ALLOWED_EMAILS")),
     setting="SEVERINO_OIDC_ALLOWED_EMAILS",
-    default=_roles.Role.VIEWER,
+    default=import_module("hq.platform.application.role_choices").Role.VIEWER,
 )
 
 # Empty rejects every token: no issuer matches it.

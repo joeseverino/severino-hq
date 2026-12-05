@@ -31,8 +31,9 @@
 ## Roles
 
 A person holds one role, `PersonRole`, and its capabilities are the most they
-or anything acting for them may do. The roles are declared once, in
-`hq/platform/application/roles.py`:
+or anything acting for them may do. The roles are named once, in
+`hq/platform/application/role_choices.py`, and what each holds is declared
+once, in `hq/platform/application/roles.py`:
 
 | Role | Holds |
 | --- | --- |

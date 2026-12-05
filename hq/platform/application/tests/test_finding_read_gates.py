@@ -8,6 +8,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
+from hq.platform.application.role_choices import Role
 from hq.platform.core.testing import operator
 
 from .. import roles
@@ -61,7 +62,7 @@ class AMachineAGatedFamilyNamesTests(TestCase):
     def setUp(self):
         store("tailscale.device", {"name": "example-host", "online": True})
         user = operator()
-        roles.assign(user, roles.Role.VIEWER)
+        roles.assign(user, Role.VIEWER)
         self.viewer = web_principal(get_user_model().objects.get(pk=user.pk))
 
     def machine(self, *specs):

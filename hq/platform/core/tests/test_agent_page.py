@@ -16,6 +16,7 @@ from hq.platform.application.linked_accounts import SIGN_IN
 from hq.platform.application.markup_testing import actions, select, within
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.refusal_codes import Code
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal, agent_grant, agent_grantable, agent_principal
 from hq.platform.application.tokens import DEVICE_SCOPE
 from hq.platform.core.bindings import operation_context
@@ -83,7 +84,7 @@ class AccessTests(TestCase):
 
     def test_a_reader_who_may_change_nothing_is_offered_no_control_or_form(self):
         viewer = person(username="riley")
-        roles.assign(viewer, roles.Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER)
         self.client.force_login(viewer)
         page = self.client.get(reverse("agent_policy"))
 
@@ -122,7 +123,7 @@ class MissingPermissionTests(TestCase):
 
     def setUp(self):
         self.person = get_user_model().objects.create_user("op", password="x" * 20)
-        roles.assign(self.person, roles.Role.OPERATOR)
+        roles.assign(self.person, Role.OPERATOR)
         self.client.force_login(self.person)
 
     def signed_in(self, granted, person="mine"):
@@ -163,11 +164,11 @@ class MissingPermissionTests(TestCase):
 
     def test_nothing_its_persons_role_lacks_is_named(self):
         viewer = person(username="riley")
-        roles.assign(viewer, roles.Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER)
 
         # Every permission offered that a viewer holds, whatever the installed
         # set offers: what is left out is only what the role lacks.
-        page = self.signed_in(agent_grant(agent_grantable(), roles.grants(roles.Role.VIEWER)), person=viewer)
+        page = self.signed_in(agent_grant(agent_grantable(), roles.grants(Role.VIEWER)), person=viewer)
 
         self.assertFalse(select(page, "data-missing"))
 

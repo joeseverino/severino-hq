@@ -55,7 +55,7 @@ lazy from .held_answer import ApprovalWithdrawn
 lazy from .integration_specs import capability_fields
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
-lazy from .roles import Role
+lazy from .role_choices import Role
 lazy from .ui import counted, ended
 
 if TYPE_CHECKING:

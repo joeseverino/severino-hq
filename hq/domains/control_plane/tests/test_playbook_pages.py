@@ -240,7 +240,8 @@ class PlaybooksPageTests(TestCase):
         self.assertEqual(resource_capabilities(ManagedResource.objects.get(key=SOURCE_KEY)).offered, (False, False))
 
     def test_a_viewer_is_offered_neither_adopt_nor_reject(self):
-        from hq.platform.application.roles import Role, assign
+        from hq.platform.application.role_choices import Role
+        from hq.platform.application.roles import assign
 
         newest = self.newest()
         viewer = operator()

@@ -24,6 +24,7 @@ from hq.platform.application.automation_adoption import ADOPT
 from hq.platform.application.findings.derived import findings
 from hq.platform.application.linked_accounts import GITHUB, linked_login
 from hq.platform.application.markup_testing import all_elements, elements, select, text, within
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import WEB_INTERFACE, cli_principal, web_principal
 from hq.platform.application.topology import derive_topology
 from hq.platform.core import seeds
@@ -195,7 +196,7 @@ class ExampleEstateTests(TestCase):
         viewer = example_viewer()
 
         self.assertNotEqual(viewer, self.user)
-        self.assertEqual(roles.role_of(viewer), roles.Role.VIEWER)
+        self.assertEqual(roles.role_of(viewer), Role.VIEWER)
 
     def test_the_agents_page_draws_every_standing_a_device_can_be_in(self):
         from hq.platform.application.agent_devices import DeviceStanding
