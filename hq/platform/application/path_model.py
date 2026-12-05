@@ -108,9 +108,13 @@ class HopSource:
 
     @property
     def phrase(self) -> str:
+        """Where the hop was read, as a step's line opens: "Read from tailnet
+        device through example-tailnet"."""
+
         if self.declared:
             return f"In HQ as {self.declared}, not read"
-        return f"{self.label} through {self.connection}" if self.connection else self.label
+        read = f"Read from {lower_first(self.label)}"
+        return f"{read} through {self.connection}" if self.connection else read
 
 
 @dataclass(frozen=True, slots=True)

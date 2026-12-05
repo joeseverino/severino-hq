@@ -717,12 +717,14 @@ CHECK_LADDER_STATES = {
         _check_results,
     ),
     # A route with no stop open, so it runs across its box: a stop that holds,
-    # stops no check reads, each drawn as what it is, and one not read. The
-    # proxy's name fills its stop's first line, so its address starts the next.
+    # stops no check reads, each drawn as what it is, one with nothing to open
+    # to, which says no more, and one not read. The proxy's name fills its
+    # stop's first line, so its address starts the next.
     "route-across": Example(
         '{% section "Example path 5" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" %}example-laptop{% more %}Details'
         "{% body %}<p>Read from example readings, just now</p>{% endcheck_rung %}"
+        '{% check_rung icon="network" kind="Home network" %}{{ address }}{% more %}Details{% endcheck_rung %}'
         '{% check_rung icon="proxy" kind="Proxy" %}{{ proxy }}{% detail %}{{ address }}'
         "{% more %}Details{% body %}<p>An example proxy no check reads.</p>{% endcheck_rung %}"
         '{% check_rung icon="container" kind="Container" %}example-app{% detail %}Up 3 days{% more %}Details'

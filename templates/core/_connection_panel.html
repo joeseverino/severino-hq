@@ -112,7 +112,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
             {% check_ladder %}{% for result in hop.checks %}{% check_rung result=result data_connection_layer=result.check.id %}{% endfor %}{% endcheck_ladder %}
           {% endif %}
           {% comment %}The stop's page here, never in its summary, where a link would be a control inside the control that opens it.{% endcomment %}
-          {% if hop.source or hop.opens %}{% muted element="p" %}{% if hop.source %}Read from {% with mark=hop.source.observed_at|then:"," %}{{ hop.source.phrase|breakable:mark }}{% endwith %}{% if hop.source.observed_at %} {{ hop.source.observed_at|when }}{% endif %}{% endif %}{% if hop.source and hop.opens %}{% dot %}{% endif %}{% if hop.opens %}{% entity hop.opens %}{% endif %}{% endmuted %}{% endif %}
+          {% if hop.source or hop.opens %}{% muted element="p" %}{% if hop.source %}{% with mark=hop.source.observed_at|then:"," %}{{ hop.source.phrase|breakable:mark }}{% endwith %}{% if hop.source.observed_at %} {{ hop.source.observed_at|when }}{% endif %}{% endif %}{% if hop.source and hop.opens %}{% dot %}{% endif %}{% if hop.opens %}{% entity hop.opens %}{% endif %}{% endmuted %}{% endif %}
         {% endcheck_rung %}
       {% endfor %}
     {% endcheck_ladder %}
