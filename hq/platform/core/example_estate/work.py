@@ -503,6 +503,16 @@ def _watched():
 # The login the example estate's update run opens its pull requests as.
 
 
+def posture_short():
+    """The backups repository short of the rules it is held to: its workflow
+    token can write and its vulnerability alerts are off."""
+
+    def loosened(record):
+        return {**record, "access": {**record["access"], "token": "write", "vulnerability_alerts": False}}
+
+    amend(REPOSITORY_KIND, change=loosened, repository="example/backups")
+
+
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
     failing on its last try, and code scanning closed to the App on every

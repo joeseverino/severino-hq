@@ -252,6 +252,13 @@ def _neglected_domain(owner) -> None:
     example_estate.network.neglected()
 
 
+def _posture_short(owner) -> None:
+    """The example estate with a repository short of the rules it is held
+    to, so Repo rules draws a count under its total and the rules it fails."""
+
+    example_estate.work.posture_short()
+
+
 def _readings_aged(owner) -> None:
     """The example estate with a reading out of date, one failing and one
     read with a part refused, so each standing the Controller page lists a
@@ -522,6 +529,7 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
     "readings-aged": _on_estate(_readings_aged),
+    "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
