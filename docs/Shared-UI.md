@@ -370,8 +370,10 @@ of its own. No template writes a `<br>`: the `line-break` shape refuses one, in 
 ### change_table (host only)
 
 A change's before and after is `{% change_table preview %}`: a section named by its label. Each
-value that moves stands under Field, Before and After, each row's kind of change under Status,
-or under Field and Value where nothing stood before. A redacted value is said only to have changed, and a document
+value that moves stands under Field, Before and After, how each row stands under Status (its
+kind of change, or once its request is settled how that stands, `ChangePreview.stands`), or
+under Field and Value where nothing stood before. Each column is as wide as its values, so a
+value is read beside its field (`DataTable.packed`). A redacted value is said only to have changed, and a document
 that would not parse is shown as its line diff. A comparison of many records of one kind (the
 adopted playbooks, from `approval_review.grouped`) names each field a record moves by the
 record and the field ("Empty a cache › Access"), says a record that comes or goes whole on one
@@ -379,7 +381,9 @@ row (its name and its summary, its fields folded under it), and names the ones t
 line under the table. A record a held request's warning names has its rows marked for attention
 (`data-attention` on the `tr`), and the card does not say the warning again. The rows keep the
 change's own order. A preview whose rows are part of a larger change (an app update's pins, its files on GitHub) names
-the whole as `more_label` and `more_url`, the section's quiet link. An empty preview draws nothing. An approval card and an audit event draw it
+the whole as `more_label` and `more_url`, the section's quiet link. An empty preview draws nothing.
+Drawn with `section=False`, its rows stand in the section around them with no head of their own,
+its more link in its foot. An approval card and an audit event draw it
 (*Gate:* the `change-table` shape of `hand_drawn.SHAPES`).
 
 ### check_ladder (host only)
@@ -456,7 +460,9 @@ column is one width down the table. No width is computed in Python. Its columns 
 Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at the least its cells
 can wrap to, every column grows alike toward its values whole, and the room left past every
 column's values goes to the column that names the rows, which is `auto` where every other is
-`fit-content(100%)` (tables.css). The grid has a track for each of `table_layout.TRACKS` columns
+`fit-content(100%)` (tables.css). A table of a few short values read beside their names (a
+change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
+that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
 after a row's tick-box, a row's controls among them, and a table that declares more is refused,
 so no column is drawn over another. A value that keeps its line (a status, a figure, a row's
 controls, a date) starts whole. A short value (`cell-short`, `table_layout.SHORT`: an address and
@@ -1063,14 +1069,17 @@ extension's page is drawn in it and never writes it.
 
 ### partials/_approval_card.html (host only)
 
-Its heading is what was asked, the aside when and how, and what it acts on, with the edge of its
-tone while it waits. A warning no row of the change carries stands above the change, and the
-reason it was asked and the note its decider wrote stand below it. Its buttons are the decisions
-its reader may take (`entry.offer`), and a decision withheld from them says why, as what waiting
-elsewhere would end it says what (`entry.ends`). Once approved, the work its call queued
-(`entry.work`, `approval_review.work`) is its first line, the run's state in its tone and what it
-does now or how it ended. Its buttons open the run and cancel it while nothing has taken it (`entry.run`); its page
-draws the card again as that work moves, until it ends.
+Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
+of the change carries stands above the change, whose rows stand in the card with no head of their
+own (`{% change_table section=False %}`). Its state is said once, under the change's Status: what
+approving would do while it waits; once approved, how the work its call queued stands (`entry.work`,
+`approval_review.work`), its kind of change once that work is done; else how the request ended
+(`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
+it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
+waiting elsewhere would end it (`entry.ends`) and the record it applies to; a card whose change has
+no Status says how its work stands as its Run. Its buttons come last: the decisions its reader may
+take (`entry.offer`), or once approved the run's, opening it and cancelling it while nothing has
+taken it (`entry.run`); its page draws the card again as that work moves, until it ends.
 
 ### partials/_ask.html
 
@@ -1729,7 +1738,9 @@ the body comes its foot, drawn only with one: the line that says how to read it 
 means, where the numbers come from), quieter than the body. The heading's line is one control
 tall, so a control beside it adds no height and heads in one row are one height. The aside is one
 box at the row's end, so its parts (a count, a dot, a link) wrap as one line of text, and it keeps
-to one line while the row has room for it. The box draws that line in the count's quiet voice,
+to one line while the row has room for it. A long heading shares its row with the aside while it
+keeps 20rem there, its words wrapping beside it, so the aside takes a line of its own only when the
+two cannot share one. The box draws that line in the count's quiet voice,
 a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
 with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
 table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
@@ -1752,7 +1763,8 @@ rows are the latest of more names the rest as its `more_label` and `more_url`.
 chart, a calendar) whose title, line under it and legend are a section's head like any other. A
 section inside a section heads itself a level down inside the outer frame, and so does one inside
 any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
-head draws no rule and its body adds no frame or inset of its own. A part that draws its own title
+head draws no rule and its body adds no frame or inset of its own, and its heading is a quiet
+subheading as tall as its words, close over what it heads. A part that draws its own title
 (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
 inside heads itself a level under that title. A dialog is the frame of everything its body
 holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap
