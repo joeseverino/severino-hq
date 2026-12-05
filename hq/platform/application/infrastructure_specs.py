@@ -25,7 +25,7 @@ from .cadence import CONTROLLER_REFRESH
 from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
 from .command_fields import named_records
 from .contracts import Effect
-from .entity_links import page_url, record_name
+from .entity_links import kind_label, page_url, record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, capfirst, lower_first, one
 from .policy_fixes import allow_reach, remove_empty_groups, remove_loopback_ports
@@ -66,8 +66,17 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             subject_resource="infrastructure",
             label=adding("record"),
             # A machine page's own create: details for a machine the tailnet's
-            # declaration names, or a machine declared from nothing.
-            variants=((MACHINE_DETAILS, "Add machine details"), (MACHINE_KIND, "Add this machine to HQ")),
+            # declaration names, or a machine declared from nothing. A service
+            # page offers each kind that could supply one of its parts.
+            variants=(
+                (MACHINE_DETAILS, "Add machine details"),
+                (MACHINE_KIND, "Add this machine to HQ"),
+                *(
+                    (kind, adding(lower_first(kind_label(kind))))
+                    for kind, provider in PROVIDERS.items()
+                    if provider.facet and provider.seed is not None and kind != MACHINE_KIND
+                ),
+            ),
         ),
         CapabilitySpec(
             "infrastructure.resource.update",

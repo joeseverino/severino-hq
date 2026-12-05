@@ -74,7 +74,7 @@
   :where(.visually-hidden) { border: 0 !important; } /* a screen reader's words keep their one pixel */
   meter::-webkit-meter-bar { border: 0; }
   :where(
-  .btn:not(.link, .menu), button:not([class]),
+  .btn:not(.link, .quiet, .menu), button:not([class]),
   input:is([type=text], [type=url], [type=number], [type=password], [type=email], [type=date], [type=time], [type=datetime-local], [type=search], [type=file], :not([type])):not(.dropzone input),
   select:not(.table-sort select), textarea,
   .table-filter-menu > button, .table-toggle, .table-sort,

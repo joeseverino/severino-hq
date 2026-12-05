@@ -24,5 +24,5 @@ of one: use _activity_calendar.html for what actually happened on given dates.
       {% for note in plan.notes %}<li>{% muted %}{{ note.label }}{% endmuted %}<strong>{{ note.value }}</strong></li>{% endfor %}
     </ul>
   {% endif %}
-{% aside %}{% if plan.url %}<a class="subtle-link" href="{{ plan.url }}">Change plan</a>{% endif %}
+{% aside %}{% if plan.url %}{% button "Change plan" plan.url look="quiet" %}{% endif %}
 {% endsection %}

@@ -56,6 +56,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=("Unpin what is not chosen and pin what is new, keeping the order of the rest.",),
             label="Choose pins",
             reached_from="dashboard",
+            # The dashboard's own choice of its links, beside them.
+            variants=((pins.DASHBOARD_LINK, "Edit"),),
         ),
         CapabilitySpec(
             action_items.SET_ASIDE,

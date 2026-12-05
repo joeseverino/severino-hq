@@ -22,7 +22,7 @@ from .derived_inputs import region
 from .display_words import display
 from .line_breaks import breakable
 from .tone import Tone
-lazy from .ui import counted
+lazy from .ui import button_classes, counted
 
 # The arrow that ends a link onward, written inside its last word's box as
 # breakable writes a mark, so a wrapped label never leaves it alone on a line.
@@ -174,7 +174,7 @@ class SectionPart:
         # safe: as a plain str, breakable writes the arrow inside its last
         # word's box.
         label = breakable(str.__str__(strip_tags(self.more_label)), ARROW)
-        link = format_html('<a class="subtle-link" href="{}">{}</a>', self.more_url, label)
+        link = format_html('<a class="{}" href="{}">{}</a>', button_classes("quiet"), self.more_url, label)
         if not said:
             return link
         # The words and the link read as one line of text, the link set

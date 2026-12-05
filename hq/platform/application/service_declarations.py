@@ -21,7 +21,6 @@ from .infrastructure import (
 )
 from .projection import read_once
 from .whereabouts import Origin
-lazy from .pages import PageAction
 lazy from .resource_capabilities import offered_changes
 
 if TYPE_CHECKING:
@@ -73,12 +72,6 @@ class Claim:
     slot: str = ""
     # What its declaration offers.
     offered: Offered | None = None
-
-    @property
-    def edit(self) -> PageAction | None:
-        """The control that edits its declaration, where that is offered."""
-
-        return self.offered.edit(self.resource_key) if self.offered else None
 
     @property
     def url(self) -> str:

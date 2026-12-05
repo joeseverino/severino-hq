@@ -27,7 +27,7 @@ from hq.platform.application.glance import DASHBOARD_SETTINGS, dashboard_configu
 from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_REFRESH_STALE
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
-from hq.platform.application.pages import PageVisit, page_context
+from hq.platform.application.pages import PageAction, PageVisit, page_context
 from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
 from hq.platform.application.request.path import request_path
@@ -122,6 +122,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
         return {
             "external_links": external_links,
             "links_form": _links_form(self.request.user),
+            "links_edit": PageAction.dialog(CHOOSE, "links", variant=DASHBOARD_LINK),
         }
 
     PARTS: ClassVar[dict[str, Callable[..., Any]]] = {"calendar": _calendar, "links": _links}

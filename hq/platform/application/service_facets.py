@@ -19,6 +19,8 @@ from .service_declarations import Claim
 from .tone import Phrase, Tone
 lazy from .connections.rows import connection_rows
 lazy from .naming import public_zones_declared
+lazy from .pages import PageAction
+lazy from .resource_capabilities import CREATE_CAPABILITY
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,6 +154,17 @@ class ServiceFacet:
                 for kind, provider in PROVIDERS.items()
                 if provider.facet == self.id and provider.seed is not None and not self._refused(provider)
             )
+        )
+
+    @property
+    def additions(self) -> tuple[PageAction, ...]:
+        """The create command's control for each ``declarable`` kind, its form seeded with the name."""
+
+        hostname = self.context.hostname
+        return tuple(
+            add
+            for kind, _label in self.declarable
+            if (add := PageAction.command(CREATE_CAPABILITY, variant=kind, query={"kind": kind, "hostname": hostname}))
         )
 
     def _in_public_zone(self) -> bool:

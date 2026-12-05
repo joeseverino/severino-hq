@@ -27,10 +27,6 @@ from .source import template_files
 LABEL_POSITION = {"Ask": 0, "PageAction": 0, "ActionLink": 1, "TopologyAction": 1}
 # Calls that name a command and one of its declared variants.
 VARIANT_CALLS = ("capability_words", "command_action", "capability_action_link", "Does")
-# Text a template writes that is a declared word for something no command does.
-TEMPLATE_EXEMPT = {
-    ("dashboard.html", "Edit"): "opens the chooser of the dashboard's links, whose save is a preference",
-}
 # What a control says (a constructor's label or intent, a confirmation's
 # button) and the calls that name a variant, found by ast-grep: each match is
 # read as the one expression it is.
@@ -199,7 +195,7 @@ class CallSiteWordsTests(SimpleTestCase):
             for _element, text in control.findall(path.read_text(encoding="utf-8"))
             if text in words
         )
-        self.assertEqual([item for item in found if item not in TEMPLATE_EXEMPT], [], '{% words "name" %} says it')
+        self.assertEqual(found, [], '{% words "name" %} says it')
 
     def test_no_template_sentence_tells_a_person_to_press_a_written_word(self):
         """Prose that says which button to press names it with ``{% words %}``,
@@ -211,12 +207,6 @@ class CallSiteWordsTests(SimpleTestCase):
             for named in pressed_words(path.read_text(encoding="utf-8"), _declared_words())
         )
         self.assertEqual(found, [], '{% words "name" %} says it')
-
-    def test_every_template_exemption_still_exempts_something(self):
-        for (template, text), reason in TEMPLATE_EXEMPT.items():
-            with self.subTest(template):
-                self.assertTrue(reason)
-                self.assertIn(f">{text}<", dict(template_files())[template].read_text(encoding="utf-8"))
 
 
 @tag("source", "tree")

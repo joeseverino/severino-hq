@@ -327,6 +327,26 @@ BUTTON = Example(
     context=lambda: {"restart": PageAction._built(label="Restart", url="/example/restart/", method="post")},
 )
 
+# A quiet control among words: a section head's link onward and an inline
+# edit a page action draws; and a control its reader would be refused, in
+# the default look and the quiet one, unusable and saying why.
+BUTTON_STATES = {
+    "quiet": Example(
+        '{% section "Example section" %}<p><code>example.com</code> {% include "partials/_page_action.html" '
+        'with action=edit extra="quiet" only %}</p>{% aside %}{% button "View all" "/example/" look="quiet" '
+        "arrow=True %}{% endsection %}",
+        lambda: {"edit": PageAction("Edit example", "/example/edit/")},
+    ),
+    "refused": Example(
+        '{% section "Example section" %}{% for extra in looks %}<p><code>example.com</code> {% include '
+        '"partials/_page_action.html" with action=edit extra=extra only %}</p>{% endfor %}{% endsection %}',
+        lambda: {
+            "edit": PageAction("Edit example", "/example/edit/", disabled=True, title="An example reason it waits."),
+            "looks": ("", "quiet"),
+        },
+    ),
+}
+
 
 # A page's actions ({% include "partials/_page_action.html" %}), one of each
 # kind: a way to another page, one that posts, one the reader may not take,

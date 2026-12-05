@@ -262,6 +262,10 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 /* A control among words, drawn as a link: the words alone, in their type. */
 .btn.link { min-height: 0; padding: 0; background: none; color: var(--accent); font: inherit; }
 .btn.link:hover { text-decoration: underline; }
+/* A quiet control among words: a section head's trailing "All →", an inline
+   "Edit". Its words flow with theirs, muted until a pointer is over it. */
+.btn.quiet { display: inline; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; white-space: normal; }
+@media (hover: hover) { .btn.quiet:hover { background: none; color: var(--accent); } }
 /* A button whose post is out (fragment.js) says it was taken at once, and
    until its answer comes: a band travels along its foot in its own color,
    over the background its look paints (so it comes after the looks), and
@@ -304,21 +308,21 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    that size (WCAG 2.5.8) without moving anything: the area is the control's
    own, hung over the space beside it, where no other control is. A control
    asks for one in its own partial with `data-hit`; the quiet link
-   (`.subtle-link`) and a pill's link are small wherever they are written,
+   (`.btn.quiet`) and a pill's link are small wherever they are written,
    so each always has one. The browser gate measures every control
    (docs/Design.md, "A control is big enough to hit"). A finger is not a cursor: where the pointer is coarse the
    area grows, and a control packed too close to its neighbors for one under
    a mouse (a calendar's marks and bars) asks for one there only, with
    `data-hit="coarse"`. A control positioned in its own sheet keeps that
    position, which holds its area as well. */
-:is([data-hit]:not([data-hit=coarse]), .subtle-link, .pill[href]) { position: relative; }
-:is([data-hit]:not([data-hit=coarse]), .subtle-link, .pill[href])::after {
+:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill[href]) { position: relative; }
+:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill[href])::after {
   content: ""; position: absolute; inset: min(0px, calc(50% - var(--target-min) / 2));
 }
 @media (pointer: coarse) {
   [data-hit=coarse],
   main summary { position: relative; }
-  :is([data-hit], .subtle-link, .pill[href])::after {
+  :is([data-hit], .btn.quiet, .pill[href])::after {
     content: ""; position: absolute;
     inset: min(calc(-1 * var(--space-5)), calc(50% - var(--target-min) / 2)) min(calc(-1 * var(--space-3)), calc(50% - var(--target-min) / 2));
   }

@@ -243,7 +243,7 @@ and those that hold across parts in [Design](Design.md).
 
 Host filters: `|breakable[:arg]`, `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|queue_entries`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
 
-Classes: `actions-col`, `allocation`, `cell-part`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `nowrap`, `one-line`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `subtle-link`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `whole`, `wide-only`.
+Classes: `actions-col`, `allocation`, `cell-part`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `nowrap`, `one-line`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `whole`, `wide-only`.
 
 Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit-status`, `data-tip`. Styled attributes: `data-chart`.
 
@@ -303,9 +303,11 @@ Primary for the one thing a page is for; default for the rest; `ghost` for link-
 sit inline; `danger` in red text on the same surface as its neighbors, loud only in its
 confirmation; `compact` for one that stands in a row, a list or a head, a line tall; `glyph` for a
 square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a queue
-row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `menu`
-for a row of a menu; `bar` for a control of the site header's bar, on the bar's ground. `link` and
-`menu` draw no box, so `button_classes` drops a look that paints one beside them, and a
+row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `quiet`
+for one among words in their muted voice, a section head's link onward or an inline edit, a page
+action's through `_page_action.html` with `extra="quiet"` so a refused one keeps its reason; `menu`
+for a row of a menu; `bar` for a control of the site header's bar, on the bar's ground. `link`,
+`quiet` and `menu` draw no box, so `button_classes` drops a look that paints one beside them, and a
 destructive row keeps only its red.
 
 Every control that looks like a button is `{% button label url look="primary compact" %}`, the
