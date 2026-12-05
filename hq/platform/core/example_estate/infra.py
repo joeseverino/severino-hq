@@ -237,8 +237,10 @@ def _answering(ref, provider, endpoint, detail, reaches=()):
     }
 
 
-def connections(*more):
-    """Each connection the controller reports, and ``more`` beside them."""
+def connections(*more, token_left=timedelta(days=12)):
+    """Each connection the controller reports, and ``more`` beside them; the
+    Cloudflare API token has ``token_left``, inside its renewal window unless
+    a caller says otherwise."""
 
     answering = _answering
     # Bound as the bridge binds a controller's report, so its rows name the controller.
@@ -249,12 +251,11 @@ def connections(*more):
                     PORTAINER, "portainer", "https://portainer.example.com", "1 of 1 environment reachable.", [MACHINE]
                 ),
                 answering(DNS, "cloudflare_dns", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
-                # Its token runs out inside the renewal window.
                 {
                     **answering(
                         CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 account.", [ZONE]
                     ),
-                    "expires_at": (timezone.now() + timedelta(days=12)).isoformat(),
+                    "expires_at": (timezone.now() + token_left).isoformat(),
                 },
                 answering(PROXY_REF, "npm", f"http://{LAN}:81", f"{len(SERVICES)} proxy hosts."),
                 answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES) + 1} rewrites."),
@@ -312,6 +313,17 @@ EDGE_IMAGE, EDGE_TAG = "louislam/uptime-kuma", "1.23.16"
 EDGE_NAMES = (f"uptime.{ZONE}", f"health.{ZONE}")
 
 
+def _edge_login():
+    return _answering(EDGE, "ssh", f"{tailnet_v4(EDGE)}:22", "Host key matches.", [EDGE])
+
+
+def token_renewed():
+    """The controller's next report of the connections the estate ends with,
+    once the Cloudflare API token rolled over."""
+
+    connections(_edge_login(), token_left=timedelta(days=365))
+
+
 def edge():
     """An edge machine on the tailnet, approved as an exit node, whose Caddy
     hands ``uptime`` to a container by its name and answers ``health``
@@ -319,7 +331,7 @@ def edge():
     both names on it, from the path each name's request takes."""
 
     address = tailnet_v4(EDGE)
-    connections(_answering(EDGE, "ssh", f"{address}:22", "Host key matches.", [EDGE]))
+    connections(_edge_login())
     uptime, health = EDGE_NAMES
     routes = {uptime: f"{EDGE_CONTAINER}:3001", health: ""}
     for name, upstream in routes.items():

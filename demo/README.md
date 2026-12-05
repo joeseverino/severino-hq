@@ -53,8 +53,10 @@ controller reports HQ's own pages use. It:
   root, the failing service fixed, the laptop's tailnet key renewed, the
   proxy's unused certificates deleted, the events Worker deployed again with
   Tailscale's secret, the App's webhook answered, the failing branch fixed,
-  the deploy that waited on its reviewer live with every check passing, and
-  the alert no release fixes dismissed on GitHub;
+  the deploy that waited on its reviewer live with every check passing, the
+  critical alert a release fixes gone with the update to it, and the alert no
+  release fixes dismissed on GitHub;
+- has the controller's next report find the Cloudflare API token rolled over;
 - hears the host's event reader again, and the host health playbook's next
   run on the edge, after its failed update job was started again;
 - files the dropped-in receipt against its expense, and writes the handed-down
