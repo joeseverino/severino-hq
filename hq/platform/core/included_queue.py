@@ -25,10 +25,12 @@ WORK_QUEUE = _part(
 
     - its first line (`row-line`): the title and, only when it is urgent, the word "Urgent" after it
       in its tone (the words are `decisions.URGENCY`; a row that needs attention carries no mark, its
-      word kept for a screen reader), then what it means (`row-gist`), quiet. The title states what is
+      word kept for a screen reader), then what HQ read of this one (`row-gist`), quiet: its first facts as their labels and values
+      (`attention.finding_line`), never a sentence about why the rule matters, and nothing where it
+      read none. The title states what is
       wrong and links to the thing it is about, whose name leads it, but on that thing's own page,
       which names it already (`Finding.claim`). It is what a reader presses, so it leads; a domain's
-      heading, a family's name and their counts read below it. What it means wraps whole, on the
+      heading, a family's name and their counts read below it. What was read wraps whole, on the
       title's line where both fit; a held request's says what is asked, the whole change its
       buttons decide one press away;
     - quiet under it, once out of date, how old the reading it is drawn from is
@@ -36,10 +38,11 @@ WORK_QUEUE = _part(
       says what was read, in the past tense, as a notice. These are words under the title, not a
       column: most rows have none. Since when (`Insight(since=...)`) is said in the origin panel, never
       on the row;
-    - buttons: the owner's actions, and the first step that can be taken now when the owner offered
-      none, a link that opens the row (`PageAction.to_row`) and leaves while it is open, where the
-      step itself shows. At most one is primary. Where the reader sorts their own queue, Dismiss or Restore is the
-      last of them (`row_actions put_away=`).
+    - buttons: the owner's actions, each a press that runs its command or a link to another page,
+      and nothing where it offers none: a step a person takes is read in the open row. A family's
+      row offers the press its items share, else none. A press its command would refuse now says
+      why on the row, beneath the title. At most one is primary. Where the reader sorts their own
+      queue, Dismiss or Restore is the last of them (`row_actions put_away=`).
 
     **A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue
     draws one Refresh in its section's aside (`partials/_work_queue.html#refresh`), beside a Dismiss
@@ -54,6 +57,7 @@ WORK_QUEUE = _part(
 
     - what was read that shows it (`Insight(facts=...)`), each label once with its values beside it,
       a record linked to its page;
+    - why it matters and the bar it crossed (`attention.finding_why`), quiet;
     - what to do, where a command or an instruction is a step, one standing alone and several
       numbered. A command is `{% command text=... %}`;
     - the reason it cannot be done from here, as a sentence and never as a step;

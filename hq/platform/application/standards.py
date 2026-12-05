@@ -369,7 +369,7 @@ class Measurement:
                 subject="",
                 claim=f"{result.check.unmet} by design",
                 severity=Tone.GOOD,
-                explanation=result.reason,
+                evidence=(("Reason", result.reason),) if result.reason else (),
             )
             for result in self.intended
         )

@@ -80,7 +80,7 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.ZONE.of(zone.zone),
                 claim=f"{counted(len(stale), 'left-over ACME challenge', 'left-over ACME challenges')}",
                 severity=Tone.ATTENTION,
-                explanation="A challenge record is made while a certificate is issued and removed after; these serve nothing.",
+                explanation="A challenge record serves nothing once its certificate is issued.",
                 evidence=tuple(("Record", Code(name)) for name in stale),
                 fixes=(Do("Delete each record named here at the DNS provider.", label="Delete the records"),),
             )
@@ -188,7 +188,6 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.ZONE.of(name),
                 claim=f"Accepts weaker TLS than {best}",
                 severity=Tone.ATTENTION,
-                explanation="A domain held to less than the others is the easier way in.",
                 evidence=(
                     ("Posture", _said(mine) or never_read(ZONE_KIND).words),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),

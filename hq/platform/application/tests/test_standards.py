@@ -82,7 +82,7 @@ class GapTests(SimpleTestCase):
                 ("A host port is open by design", "good"),
             ],
         )
-        self.assertEqual(rows[2]["detail"], "It answers DNS.")
+        self.assertIn("It answers DNS.", rows[2]["detail"])
         self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes()])
 
 

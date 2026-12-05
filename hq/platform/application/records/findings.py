@@ -24,13 +24,12 @@ from hq.domains.receipts.specs import UNLINKED
 from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
 
-from .. import sections
 from ..entity_links import EntityLink, entity_link
 from ..findings.model import Finding, FindingEstate, FindingRule, Notice, opens
 from ..findings.steps import Do, Remedy, Yours
 from ..references import naming_nothing
 from ..tone import Tone
-from ..ui import counted, ended
+from ..ui import counted
 
 # How many of a backlog's things a finding says by name before it counts the rest.
 MOST_NAMED = 3
@@ -82,8 +81,8 @@ class _Backlog:
                 subject="",
                 claim=counted(count, self.one, self.many),
                 severity=Tone.ATTENTION,
-                explanation=ended(names) if names else self.why,
-                evidence=((self.counts, f"{count:,}"),),
+                explanation=self.why,
+                evidence=((self.counts, names),) if names else (),
                 primary=opens(self.opens_as, with_query(reverse(self.route), self.query)),
                 offers=tuple(opens(link.label, link.url) for link in first if link.url),
                 count=count,
@@ -107,6 +106,14 @@ def _backlog(rule: str, title: str, backlog: _Backlog, *, domain: str, remedy: R
         bars={Tone.ATTENTION: bar},
         domain=domain,
         gathered=True,
+    )
+
+
+def _named(records) -> tuple[EntityLink, ...]:
+    """Each record by the name it goes by, linked to its own page."""
+
+    return tuple(
+        EntityLink(getattr(record, "label", None) or str(record), record.get_absolute_url()) for record in records
     )
 
 
@@ -183,7 +190,7 @@ RULES: tuple[FindingRule, ...] = (
             opens_as="Open drafts",
             route="content:list",
             query={"status": "draft"},
-            count=lambda: sections.content_reading()["drafts"],
+            named=lambda: _named(ContentItem.objects.filter(status=ContentItem.Status.DRAFT).order_by("-created_at")),
             # A new draft is news again; another word in one already told of is not.
             occurrence=_newest_draft,
         ),
@@ -252,7 +259,7 @@ RULES: tuple[FindingRule, ...] = (
             opens_as="Attach receipts",
             route="expenses:list",
             query={NO_RECEIPT.name: "1"},
-            count=lambda: Expense.objects.filter(NO_RECEIPT.keeps).count(),
+            named=lambda: _named(Expense.objects.filter(NO_RECEIPT.keeps).order_by("-date")),
         ),
         domain="hq.expenses",
         remedy=Yours(
@@ -273,7 +280,7 @@ RULES: tuple[FindingRule, ...] = (
             opens_as="Attach receipts",
             route="receipts:list",
             query={UNLINKED.name: "1"},
-            count=lambda: Receipt.objects.filter(UNLINKED.keeps).count(),
+            named=lambda: _named(Receipt.objects.filter(UNLINKED.keeps).order_by("-uploaded_at")),
         ),
         domain="hq.receipts",
         remedy=Yours(

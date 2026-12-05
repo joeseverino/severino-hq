@@ -95,7 +95,6 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
                 **held.placed,
                 claim="Missing from HQ's last read",
                 severity=Tone.SERIOUS,
-                explanation="What HQ shows of it is what it said before that read.",
                 evidence=(
                     _when("Last seen", node.observed_at),
                     _when("Others read" if others else LAST_READ, newest),
@@ -246,9 +245,6 @@ def _skipped_remedies(node: TopologyNode) -> tuple[Does, ...]:
     return tuple(replace(remedy, intent="Create it again") for remedy in reconcile_remedy(node))
 
 
-REFRESH_OR_FIX = "Refresh them, or fix the connection that reads them."
-
-
 def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
     """A whole kind that nothing has observed lately, which the sibling
     comparison above cannot see: a kind with one record has nothing to be
@@ -276,7 +272,6 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 # Reworded, so the age it quotes never holds the findings.
                 claim=Reworded(_unread_for, _many(kind_key), newest),
                 severity=Tone.SERIOUS,
-                explanation=REFRESH_OR_FIX,
                 evidence=(
                     _when(LAST_READ, newest),
                     ("Read every", Span(sweep_interval())),
@@ -297,7 +292,6 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=kind_key,
                 claim=f"{_many(kind_key)} have never been read",
                 severity=Tone.SERIOUS,
-                explanation=REFRESH_OR_FIX,
                 evidence=(
                     _when(LAST_READ, None),
                     ("In HQ", str(estate.declared_counts.get(kind_key, 0))),
@@ -341,7 +335,6 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
         subject=controller,
         claim="The controller stopped reading",
         severity=Tone.SERIOUS,
-        explanation="What HQ shows of what it reads is what it last read.",
         evidence=(
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
             *((_when(LAST_READ, last),) if last else ()),
@@ -583,12 +576,10 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim="Could not be checked",
             severity=Tone.ATTENTION,
-            explanation=(
-                "Its last reading is too old to say how it stands now."
-                if node.status_label == OUT_OF_DATE
-                else "Its reading reports no state of its own."
+            evidence=(
+                _when(LAST_READ, node.observed_at or None),
+                *((("State", "none reported"),) if node.status_label != OUT_OF_DATE else ()),
             ),
-            evidence=(_when(LAST_READ, node.observed_at or None),),
             fixes=reconcile_remedy(node),
         )
         for held in estate.records()

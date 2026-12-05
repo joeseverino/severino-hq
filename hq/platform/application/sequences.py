@@ -347,6 +347,8 @@ class Finds:
     notice: Callable[[Any], str] | None = None
     # Whether it is raised while the step waits for its moment (``Read.until``).
     waiting: bool = True
+    # The rules whose findings on the same record it says more of (``FindingRule.subsumes``).
+    subsumes: tuple[str, ...] = ()
 
 
 # The finding that speaks of a step: one the workflow raises, or the name of
@@ -583,6 +585,7 @@ class SequenceSpec[Subject]:
             remedy=finds.remedy,
             bars={Tone.ATTENTION: finds.under_way, Tone.SERIOUS: finds.failed},
             clears=finds.clears,
+            subsumes=finds.subsumes,
             gathered=True,
         )
 

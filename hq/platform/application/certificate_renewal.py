@@ -142,6 +142,8 @@ DUE = Finds(
     under_way="a certificate HQ renews is inside its renewal window",
     failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",
     waiting=False,
+    # Its expiry says how the certificate stands, however old the reading.
+    subsumes=("resource-unchecked",),
 )
 
 ISSUED = StepSpec("Issued", _issued, _AUTHORITY)

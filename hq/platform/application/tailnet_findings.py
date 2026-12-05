@@ -30,7 +30,6 @@ def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]
             claim="New devices join the tailnet without approval",
             severity=Tone.ATTENTION,
             explanation="Any valid auth key adds a device.",
-            evidence=(("Device approval", "Off"),),
         )
         for node in estate.nodes()
         if node.kind == "connection" and any(key == "devices-join-unapproved" for key, _ in node.facts)

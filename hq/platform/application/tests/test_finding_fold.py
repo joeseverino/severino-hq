@@ -53,13 +53,6 @@ class BeneathCausesTests(SimpleTestCase):
         self.assertEqual(item.consequences, (second,))
 
 
-class ReasonTests(SimpleTestCase):
-    def test_a_finding_that_says_no_reason_is_refused(self):
-        for blank in ("", "  "):
-            with self.subTest(explanation=blank), self.assertRaises(ValueError):
-                Finding(rule="example", subject="", claim="Example", severity=Tone.SERIOUS, explanation=blank)
-
-
 class ReaderTests(SimpleTestCase):
     """A reader holding only the plain read is told what it may read of a chain."""
 

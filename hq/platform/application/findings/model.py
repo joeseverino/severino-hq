@@ -116,9 +116,11 @@ class Finding:
     # it is about leads it (``said``), from the one place that names it.
     claim: str
     severity: Tone
-    # Why it matters, in plain words: every finding says its reason, so none
-    # reaches a person as a title alone.
-    explanation: RequiredText
+    # Why it matters, where its title and evidence leave that unsaid: said
+    # behind its row (``attention.finding_why``), never as its line.
+    explanation: str = ""
+    # What HQ read of this one (a value, an error, a count, when): its row's
+    # line leads with the first of it (``attention.finding_line``).
     evidence: tuple[Fact, ...] = ()
     # What to do about it, in order, as its detector says: a command HQ runs
     # (``Does``), one a person runs by hand and why (``ByHand``), or what to
@@ -469,7 +471,7 @@ class Said(TypedDict):
     """What a connection-fact finding says of one connection; the rest is its rule's."""
 
     claim: str
-    explanation: RequiredText
+    explanation: NotRequired[str]
     fixes: NotRequired[tuple[Advice, ...]]
     look_into: NotRequired[LookInto]
 

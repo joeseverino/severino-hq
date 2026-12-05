@@ -17,11 +17,10 @@ from django.utils.text import capfirst
 from ..entity_links import NODE_KINDS, EntityLink
 from ..references import Reference
 from ..topology_model import TopologyNode
-from ..ui import counted, ended
+from ..ui import counted
 from .model import Fact, Finding, FindingRule, matter_key
 from .steps import Do, Plays, Press, Step
 lazy from ..action_links import command_action, command_url
-lazy from .rules import rule_for
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
@@ -117,18 +116,16 @@ def _with(cause: Finding, consequences: Iterable[Finding]) -> Finding:
 def said_beneath(consequence: Finding, cause: Finding) -> tuple[Fact, ...]:
     """A consequence as its cause's evidence says it: what it is, linked to
     the page that offers its own remedy, and why. One of the things a cause
-    is said of (``one_per_cause``) is named under its kind, with its reason
-    where that is its own."""
+    is said of (``one_per_cause``) is named under its kind, its own page
+    saying what was read of it."""
 
     page = consequence.primary or consequence.subject_link
     url = page.url if page else ""
     if (kind := _kind(consequence)) and (consequence.rule, consequence.claim) == (cause.rule, cause.claim):
         name = consequence.subject_link.label if consequence.subject_link else consequence.subject
-        own = consequence.explanation != cause.explanation
-        return (
-            (capfirst(NODE_KINDS[kind].noun), EntityLink(f"{name}: {consequence.explanation}" if own else name, url)),
-        )
-    return (CAUSES, EntityLink(consequence.said, url)), (WHY, consequence.explanation)
+        return ((capfirst(NODE_KINDS[kind].noun), EntityLink(name, url)),)
+    why = ((WHY, consequence.explanation),) if consequence.explanation else ()
+    return ((CAUSES, EntityLink(consequence.said, url)), *why)
 
 
 def one_per_cause(findings: Iterable[Finding]) -> tuple[Finding, ...]:
@@ -169,8 +166,6 @@ def _one(members: list[Finding]) -> Finding:
         return first
     named = NODE_KINDS[_kind(first)]
     reasons = {member.explanation for member in members}
-    rule = rule_for(first.rule)
-    bar = rule.bars.get(first.severity, "") if rule is not None else ""
     seen = [member.observed_at for member in members if member.observed_at is not None]
     since = [member.since for member in members if member.since is not None]
     cause = Finding(
@@ -182,7 +177,7 @@ def _one(members: list[Finding]) -> Finding:
         part_label=counted(len(members), named.noun, named.plural),
         claim=first.claim,
         severity=first.severity,
-        explanation=first.explanation if len(reasons) == 1 or not bar else ended(capfirst(bar)),
+        explanation=first.explanation if len(reasons) == 1 else "",
         count=len(members),
         remedy=first.remedy,
         # The page they all lead with, where it is one.

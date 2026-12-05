@@ -13,7 +13,7 @@ from typing import Any
 from hq.domains.control_plane.consoles import tailscale_machine
 
 from .expiry import days_until
-from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
+from .findings.model import TAILNET_CARD, Fact, Finding, FindingEstate, FindingRule
 from .findings.steps import ByHand, Do, Does, Plays, Why, Yours
 from .images import compare, version
 from .moments import Span, moment, when_day
@@ -279,12 +279,13 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _update_said(row: TailnetDevice) -> str:
+def _versions(row: TailnetDevice) -> tuple[Fact, ...]:
+    """The version a device runs, and the newest where it is ahead."""
+
     if not row.running:
-        return "Current version not reported."
-    if row.newest and compare(version(row.newest), version(row.running)) > 0:
-        return ended(f"Runs {row.running}; {row.newest} is out")
-    return ended(f"Runs {row.running}")
+        return (("Runs", "not reported"),)
+    newer = row.newest and compare(version(row.newest), version(row.running)) > 0
+    return (("Runs", row.running), *((("Newest", row.newest),) if newer else ()))
 
 
 def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -298,7 +299,7 @@ def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 severity=Tone.ATTENTION,
                 claim="Tailscale update available",
-                explanation=_update_said(row),
+                evidence=_versions(row),
                 fixes=(ByHand(f"On {node.label}, as an administrator", "tailscale update", Why.OTHER_MACHINE),),
             )
             if row.update

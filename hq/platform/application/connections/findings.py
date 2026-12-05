@@ -14,7 +14,7 @@ from ..findings.model import (
 from ..findings.steps import Do, Yours
 from ..moments import when
 from ..tone import Tone
-from ..ui import agreed, ended
+from ..ui import agreed
 from . import credential_findings
 from .credential_findings import mint_steps
 from .lifecycle import STATE_FACT, UNREADABLE, Lifecycle
@@ -37,7 +37,9 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
         # Refused for a playbook's login, which its machine's finding says.
         if not refused and Lifecycle.UNREACHABLE not in states:
             continue
-        reason = refusal or node.detail
+        # A controller's row says what its probe got; a connection no
+        # controller reports carries its description there instead.
+        error = refusal or (node.detail if node.controller_id else "")
         failure = credential_findings.failure_of_node(node)
         found.append(
             Finding(
@@ -51,11 +53,11 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                     else "Not answering"
                 ),
                 severity=Tone.ATTENTION,
-                explanation=ended(reason) if reason else "HQ cannot read through it.",
+                explanation="HQ cannot read through it.",
                 evidence=(
-                    ("State", node.status_label),
-                    *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
+                    *((("Error", error),) if error else ()),
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
+                    *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
                 ),
                 fixes=mint_steps(node) if refused else credential_findings.answer_steps(node),
             )

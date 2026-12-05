@@ -102,15 +102,6 @@ class PageAction:
     # A lone press that asks the controller for an operation, drawn as the
     # ask that says how that operation stands (``_followed``).
     asked: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
-    # A link to a table row of its page, set only by ``to_row``: its own row
-    # hides it while open, where what it leads to already shows (tables.css).
-    opens_row: bool = dataclasses.field(default=False, init=False)
-
-    @classmethod
-    def to_row(cls, label: str, row: str) -> PageAction:
-        """The primary link that lands on the row ``row`` of this page, open (tables.js)."""
-
-        return cls._built(label=label, url=f"#{row}", primary=True, opens_row=True)
 
     @classmethod
     def command(

@@ -17,10 +17,12 @@ from ..action_links import read_link
 from ..derivations import reached
 from ..entity_links import web_url
 from ..github_estate import (
+    ALERT_PAGES,
     ARTIFACT_ATTENTION_DAYS,
     ARTIFACT_SERIOUS_DAYS,
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
+    SEVERITY_ORDER,
     VULNERABILITY,
     WAITING_RULE,
     WAITING_SERIOUS_AFTER,
@@ -181,16 +183,24 @@ def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     yield finding, "Its last deploy had failed verification"
 
 
-def _alerts_said(repo: Repository) -> tuple[str, str, str]:
-    """What the alert finding counts, as one and as many, and what kind they are."""
+def _alerts_said(repo: Repository) -> tuple[str, str]:
+    """What the alert finding counts, as one and as many."""
 
-    leaked = repo.leaked_credentials
-    if leaked == repo.serious_alerts:
-        return "leaked credential", "leaked credentials", "Found by secret scanning, open."
-    body = "High or critical, open."
-    if leaked:
-        body += f" {counted(leaked, 'is a leaked credential', 'are leaked credentials')}."
-    return "serious alert", "serious alerts", body
+    if repo.leaked_credentials == repo.serious_alerts:
+        return "leaked credential", "leaked credentials"
+    return "serious alert", "serious alerts"
+
+
+def _alert_counts(repo: Repository) -> tuple[tuple[str, str], ...]:
+    """Each part's open serious alerts, worst first: "Dependabot: 1 critical, 2 high"."""
+
+    found = []
+    for part in ALERT_PAGES:
+        counts = repo.record.alerts.get(part.name) or {}
+        held = [f"{counts[level]} {level}" for level in SEVERITY_ORDER if level in SERIOUS_ALERTS and counts.get(level)]
+        if held:
+            found.append((part.label, ", ".join(held)))
+    return tuple(found)
 
 
 def _updates_url(repo: Repository) -> str:
@@ -204,7 +214,7 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     kinds = repo.alert_links(SERIOUS_ALERTS)
     if not kinds:
         return
-    one, many, body = _alerts_said(repo)
+    one, many = _alerts_said(repo)
     unmatched = sum(1 for alert in repo.unmatched_alerts if alert.get("severity") in SERIOUS_ALERTS)
     unfixed = sum(
         1
@@ -212,15 +222,12 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         if alert.get("severity") in SERIOUS_ALERTS and not alert.get("first_patched_version")
     )
     updates = _updates_url(repo) if unmatched else ""
-    if unmatched:
-        body += f" {counted(unmatched, 'has', 'have')} no update open."
     finding = _about(
         repo,
         ALERTS,
         claim=counted(repo.serious_alerts, one, many),
         severity=Tone.SERIOUS if repo.leaked_credentials or repo.alerts_at("critical") else Tone.ATTENTION,
-        explanation=body,
-        evidence=(("Open", str(repo.serious_alerts)),),
+        evidence=(*_alert_counts(repo), *((("No update open", str(unmatched)),) if unmatched else ())),
         primary=opens("Open updates", updates) if updates else opens("Open alerts", kinds[0].url),
         offers=kinds if updates or len(kinds) > 1 else (),
         # Every one a Dependabot alert no version fixes yet.
