@@ -24,7 +24,6 @@ from .domains import (
     domain_attention_items,
     domain_dashboard_cards,
     domain_dashboard_sections,
-    host_domains,
     provided,
     reader_variant,
 )
@@ -187,8 +186,8 @@ def finding_rows(source_id: str, source: str, findings: Iterable[Finding]) -> tu
     """``findings`` as the queue's rows: how a page draws what is wrong with
     the thing it is about, wherever it is drawn.
 
-    A host rule's finding is said in its rule's words; one no host rule
-    raises (an extension's, a held request) says its own ``family``, ``why``
+    A rule's finding is said in its rule's words where it says nothing of its
+    own; one no rule raises (a held request) says its own ``family``, ``why``
     and ``clears``."""
 
     url = reverse("control_plane:findings")
@@ -207,7 +206,7 @@ def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
 
 
 def _section_label(section: str) -> str:
-    return next(domain.label for domain in host_domains() if domain.id == section)
+    return next(domain.label for domain in all_domains() if domain.id == section)
 
 
 def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
@@ -250,7 +249,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         # A rule's findings are one kind of matter, named as the rule names itself.
         "family": rule.title if rule is not None else finding.family,
         "why": finding_why(finding, rule),
-        "clears": rule.clears if rule is not None else finding.clears,
+        "clears": finding.clears or (rule.clears if rule is not None else ""),
         "since": iso(finding.since) or "",
         "observed_at": iso(finding.observed_at) or "",
         "reads": finding.reads,

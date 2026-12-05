@@ -270,8 +270,8 @@ class GuardedKindTests(TestCase):
     def test_a_row_naming_what_the_reader_may_not_see_is_reported_only_to_who_may(self):
         an_expense(paid_from="example.account:gone", paid_from_name="A closed account")
 
-        self.assertEqual(references.dangling(Expense, principal=self.stranger), ())
-        self.assertEqual(len(references.dangling(Expense, principal=self.reader)), 1)
+        self.assertEqual(references.naming_nothing(Expense, principal=self.stranger), ())
+        self.assertEqual(len(references.naming_nothing(Expense, principal=self.reader)), 1)
 
     def test_a_role_takes_no_other_kind(self):
         self.assertTrue(self.field.accepts("example.account"))
@@ -477,19 +477,13 @@ class ReferencedByTests(TestCase):
 
 
 class DanglingTests(TestCase):
-    def test_a_reference_that_names_something_is_not_reported(self):
-        a_machine()
-        Asset.objects.create(item_name="A server", slug="a-server", infrastructure="machine:lab-1")
-
-        self.assertEqual(references.dangling(Asset), ())
-
     def test_the_whole_estate_is_three_statements(self):
         for number in range(6):
             Asset.objects.create(item_name=f"Server {number}", infrastructure=f"machine:lab-{number}")
             Entry.objects.create(title="Check", starts_on=date(2026, 3, 1), about=f"asset:gone-{number}")
 
         with CaptureQueriesContext(connection) as queries:
-            found = references.dangling(Asset, Entry)
+            found = references.naming_nothing(Asset, Entry)
 
         self.assertEqual(len(found), 12)
         # What is held, which of it names a record, and the rows that name nothing.

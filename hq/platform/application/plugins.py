@@ -27,6 +27,7 @@ from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview
 lazy from .action_items import item_key
 lazy from .action_links import open_link, read_link
+lazy from .domains import domain_attention_items
 lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
 lazy from .findings.fold import one_per_cause
@@ -36,12 +37,12 @@ lazy from .references import Kind
 lazy from .security import Capability, Principal, host_capabilities
 
 if TYPE_CHECKING:
-    from .findings.model import Finding
+    from .findings.model import Finding, FindingRule
     from .freshness import ReadCadence
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 41
+PLUGIN_API_VERSION = 42
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -142,14 +143,16 @@ class PluginIntegration:
     connections: Callable[[], Iterable[Any]] | None = None
     dashboard: Callable[[], Iterable[dict[str, Any]]] | None = None
     overview: Callable[[], DomainOverview] | None = None
-    # What needs a person, each a finding the host words as its queue row.
-    attention: Callable[[], Iterable[Finding]] | None = None
-    # The page where ``attention``'s items are decided together, when there
-    # is one: the queue's heading for the domain links there.
+    # The finding rules the domain raises, as the host's own are declared
+    # (``findings.rules``): their findings reach every door that reads
+    # findings, the queue among them, raised under this domain.
+    findings: Callable[[], Iterable[FindingRule]] | None = None
+    # The page where the domain's queue items are decided together, when
+    # there is one: the queue's heading for the domain links there.
     attention_url: Callable[[], str] | None = None
     search: Callable[[], Iterable[Any]] | None = None
     # Whether the extension can serve at all; readiness ANDs every answer. A
-    # missing secret or setting is shown through ``attention``, never as false.
+    # missing secret or setting is shown through a finding, never as false.
     health: Callable[[], bool] | None = None
     # Calendar sources: each a ``CalendarSource`` naming what the domain
     # already knows the date of.
@@ -631,7 +634,7 @@ def checked_overview(source_id: str, overview: Any) -> DomainOverview | None:
 
 
 SOURCE_CHECKS: dict[str, Callable[[str, Any], Any]] = {
-    "attention": lambda source_id, answer: _refused_attention(source_id, tuple(answer)),
+    "findings": lambda source_id, answer: _refused_attention(source_id, tuple(answer)),
     "dashboard": lambda source_id, answer: checked_cards(source_id, tuple(answer)),
     "overview": checked_overview,
 }
@@ -775,26 +778,18 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
 
 
 def plugin_attention_items(source_id: str | None = None) -> tuple[dict[str, Any], ...]:
-    """What every installed extension believes needs a decision now, or the
-    one ``source_id`` names, which asks no other extension.
+    """What the installed extensions' finding rules raise on the queue now, or
+    the one ``source_id`` names: the queue's own entries
+    (``domains.domain_attention_items``), so an extension draws its rows, or
+    its siblings', as the queue does.
 
-    Extensions only: the SDK surface a composing extension renders its siblings
-    with; HQ's own dashboard calls ``application.domains.domain_attention_items``.
-    No exclusions, since the queue is the one place a `serious` item is sure to
-    appear. A composer with per-domain panels groups these by `source_id` rather
-    than asking a second channel.
+    A notice reports something and asks for nothing, so it is not a
+    decision: it is in the queue's own section and nowhere under this name.
     """
 
-    # A notice reports something and asks for nothing, so it is not a
-    # decision: it is in the queue's own section and nowhere under this name.
+    sources = {plugin.id for plugin in installed_plugins()} if source_id is None else {source_id}
     return tuple(
-        entry
-        for entry in gather_attention(
-            (plugin.id, plugin.name, integration.attention, plugin.mcp_read_capabilities)
-            for plugin, integration in installed_integrations()
-            if source_id in (None, plugin.id)
-        )
-        if not entry["finding"].notice
+        entry for entry in domain_attention_items() if entry["source_id"] in sources and not entry["finding"].notice
     )
 
 

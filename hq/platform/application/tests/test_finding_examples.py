@@ -29,6 +29,7 @@ from ..findings.derived import _estate, estate_findings, finding_key, read_gate,
 from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
 from ..findings.steps import Press
+from ..host_sections import HOST_DOMAINS
 from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
 from ..plugin_testing import installed
@@ -44,7 +45,18 @@ ESTATE = "hq.infrastructure"
 LOOPBACK = ("127.0.0.1", "::1")
 
 
+def rule_modules() -> tuple[Any, ...]:
+    """Every module that declares rules: the platform's, then each host section's its descriptor names."""
+
+    sections = (descriptor for descriptor in HOST_DOMAINS if descriptor.integration.findings is not None)
+    return (*RULE_MODULES, *(import_module(f"{descriptor.apps[0]}.findings") for descriptor in sections))
+
+
 def examples_of(module: Any) -> tuple[Examples, ...]:
+    """A platform rule module's examples beside the rest under ``finding_examples``, a section's in its own tests."""
+
+    if not module.__name__.startswith("hq.platform.application."):
+        return import_module(f"{module.__package__}.tests.finding_examples").EXAMPLES
     path = module.__name__.removeprefix("hq.platform.application.")
     return import_module(f"hq.platform.application.tests.finding_examples.{path}").EXAMPLES
 
@@ -107,8 +119,10 @@ def _raises(rule: FindingRule, error: Exception) -> AbstractContextManager[objec
     def detect(_estate: object) -> tuple[Finding, ...]:
         raise error
 
-    held = tuple(replace(each, detect=detect) if each is rule else each for each in rules.RULES)
-    return mock.patch.object(rules, "RULES", held)
+    composed = rules._composed()
+    held = tuple(replace(each, detect=detect) if each.name == rule.name else each for each in composed.rules)
+    raising = replace(composed, rules=held, by_name={each.name: each for each in held}, origins={})
+    return mock.patch.object(rules, "_COMPOSED", [raising])
 
 
 def _entered(held: object) -> AbstractContextManager[object]:
@@ -176,7 +190,7 @@ class EveryRuleTests(TestCase):
         self.enterContext(installed(alone=True))
 
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
-        for module in RULE_MODULES:
+        for module in rule_modules():
             with self.subTest(module=module.__name__):
                 self.assertEqual(
                     [examples.rule for examples in examples_of(module)], [rule.name for rule in module.RULES]
@@ -184,8 +198,9 @@ class EveryRuleTests(TestCase):
 
     def test_every_example_of_every_rule(self):
         walked_beside = False
-        for module in RULE_MODULES:
-            rules = {rule.name: rule for rule in module.RULES}
+        for module in rule_modules():
+            # As HQ composes it: raised under the section that declares it.
+            rules = {rule.name: rule_for(rule.name) for rule in module.RULES}
             for examples in examples_of(module):
                 rule = rules[examples.rule]
                 # What it raises of a reading that failed, where that is what it is about.

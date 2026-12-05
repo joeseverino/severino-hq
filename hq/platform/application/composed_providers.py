@@ -30,7 +30,7 @@ from .demo import showing_demo
 from .derivations import derivation
 
 # The providers answered with one value for everybody, by field.
-DERIVED_PROVIDERS = ("attention", "dashboard", "overview")
+DERIVED_PROVIDERS = ("dashboard", "overview")
 # How many windows of one calendar source are kept current: the one the
 # dashboard shows and the one last paged to.
 CALENDAR_WINDOWS = 2

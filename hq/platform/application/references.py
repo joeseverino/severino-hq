@@ -30,7 +30,8 @@ lazy from . import entity_links
 lazy from .card_items import ListRow
 lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
-lazy from .findings.model import Finding, opens
+lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
+lazy from .findings.steps import Do, Yours
 lazy from .labels import capfirst, plural
 lazy from .projection import read_once
 lazy from .security import Principal, cli_principal
@@ -776,14 +777,36 @@ def naming_nothing(
     )
 
 
-def dangling(
-    *models_: type[models.Model],
-    principal: Principal | None = None,
-    source: Callable[[models.Model], str] = str,
-) -> tuple[Finding, ...]:
-    """``naming_nothing`` as an extension's queue items, one per row."""
+def links_to_nothing(
+    name: str, *models_: type[models.Model], source: Callable[[models.Model], str] = str
+) -> FindingRule:
+    """The finding rule of a domain whose rows may link to something HQ no
+    longer has (``naming_nothing``): one finding per row, told to its reader."""
 
-    return tuple(_dangling_item(found) for found in naming_nothing(*models_, principal=principal, source=source))
+    def detect(estate: FindingEstate) -> tuple[Finding, ...]:
+        return tuple(
+            Finding(
+                rule=name,
+                subject="",
+                part=found.key,
+                claim=found.title,
+                severity=Tone.ATTENTION,
+                primary=opens("Open record", found.url),
+            )
+            for found in naming_nothing(*models_, principal=estate.principal, source=source)
+        )
+
+    return FindingRule(
+        name,
+        "Links to nothing",
+        Tone.ATTENTION,
+        detect,
+        remedy=Yours(
+            Do("Choose something else for the link, or clear it.", label="Choose something else"),
+            "Only you know what the record was meant to name.",
+        ),
+        bars={Tone.ATTENTION: "a record links to something HQ no longer has"},
+    )
 
 
 def _naming_nothing(held: list[set[str]], principal: Principal) -> list[set[str]]:
@@ -812,25 +835,6 @@ def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models
         title=f"{source(row)} links to {name}, which HQ does not have",
         url=entity_links.page_of(row),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",
-    )
-
-
-# What an extension's row that links to nothing is raised under.
-LINKS_TO_NOTHING = "links-to-nothing"
-
-
-def _dangling_item(found: Dangling) -> Finding:
-    """The queue's item for one row whose reference names nothing."""
-
-    return Finding(
-        rule=LINKS_TO_NOTHING,
-        subject="",
-        part=found.key,
-        severity=Tone.ATTENTION,
-        claim=found.title,
-        why="HQ's records hold a link to something it no longer has, so the record points nowhere.",
-        primary=opens("Open record", found.url),
-        family="Links to nothing",
     )
 
 

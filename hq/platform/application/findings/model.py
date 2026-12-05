@@ -187,15 +187,15 @@ class Finding:
     # decided, so a reader can never set it aside, and a mark from before
     # does not hide it.
     held: bool = False
-    # What a finding no host rule raises says of itself, where a rule would:
-    # an extension's or a held request's. A host rule's finding is worded by
-    # its rule alone (``dashboard.finding_rows``), which ignores these.
-    # Why it is as urgent as its severity says, in one sentence.
+    # What a finding says of itself where its rule's words do not fit this
+    # one (``dashboard.finding_rows``): why it is as urgent as its severity
+    # says, in one sentence, else its gist and its rule's bar say it.
     why: str = ""
-    # What clears it, a clause after "Clears once".
+    # What clears it, a clause after "Clears once", else its rule's ``clears``.
     clears: str = ""
-    # What kind of matter it is, as its owner heads a list of them; several
-    # of one family from one source fold under it in the queue.
+    # What kind of matter a finding no rule raises (a held request) is, as
+    # its owner heads a list of them; several of one family from one source
+    # fold under it in the queue. A rule's findings fold under its title.
     family: str = ""
     # Where and on what a playbook that investigates it runs.
     look_into: LookInto = field(default=LookInto(), kw_only=True)

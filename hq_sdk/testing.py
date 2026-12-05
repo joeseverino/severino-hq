@@ -24,6 +24,7 @@ from hq.platform.application.plugin_testing import (
     form_keyed,
     holding,
     providers_derived_again,
+    raised_by,
     sibling,
 )
 from hq.platform.core.models import AuditLog
@@ -91,6 +92,7 @@ __all__ = [
     "links",
     "plain",
     "providers_derived_again",
+    "raised_by",
     "reaches_out",
     "select",
     "sibling",

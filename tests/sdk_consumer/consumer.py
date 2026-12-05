@@ -22,6 +22,7 @@ from hq_sdk import (
     capabilities,
     connections,
     demo,
+    findings,
     jobs,
     migrations,
     money,
@@ -354,7 +355,7 @@ def a_manifest() -> None:
 
 
 def an_attention_url() -> None:
-    plugin.PluginIntegration(attention=tuple, attention_url="/x/")  # type: ignore[arg-type]
+    plugin.PluginIntegration(findings=tuple, attention_url="/x/")  # type: ignore[arg-type]
 
 
 def a_demo() -> None:
@@ -362,7 +363,19 @@ def a_demo() -> None:
 
 
 def a_finding_on_the_queue() -> None:
-    plugin.Finding(rule="example", subject="", severity="urgent", claim="Example", gist="")  # type: ignore[arg-type]
+    findings.Finding(rule="example", subject="", severity="urgent", claim="Example", gist="")  # type: ignore[arg-type]
+
+
+def a_finding_rule() -> None:
+    def detect(estate: findings.FindingEstate) -> tuple[findings.Finding, ...]:
+        return ()
+
+    def unasked() -> tuple[findings.Finding, ...]:
+        return ()
+
+    remedy = findings.Yours(findings.Do("Example.", label="Example"), "Example.")
+    plugin.PluginIntegration(findings=(findings.FindingRule("example", "Example", "attention", detect, remedy=remedy),))  # type: ignore[arg-type]
+    findings.FindingRule("example", "Example", "attention", unasked, remedy=remedy)  # type: ignore[arg-type]
 
 
 def a_section(hosts: int) -> None:

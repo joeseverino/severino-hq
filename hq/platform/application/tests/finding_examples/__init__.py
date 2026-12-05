@@ -154,3 +154,12 @@ class Examples:
             raise ValueError(f"Rule {self.rule!r} needs an example it raises something in, saying what.")
         if not self.quiet or any(example.raises for example in self.quiet):
             raise ValueError(f"Rule {self.rule!r} needs an example it is quiet in.")
+
+
+def holding(*rows: Callable[[], object], raises: tuple[Says, ...] = ()) -> Example:
+    """HQ holding the records each of ``rows`` writes, read inside what the last returns."""
+
+    def given() -> object:
+        return [row() for row in rows][-1] if rows else None
+
+    return Example(given=given, raises=raises)

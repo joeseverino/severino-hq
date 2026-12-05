@@ -514,7 +514,7 @@ class PageTests(SignedInTestCase):
         ]
         entries = [{"finding": SimpleNamespace(held=False, part="")} for _ in items]
         with (
-            mock.patch("hq.platform.application.problems._host_entries", return_value=entries),
+            mock.patch("hq.platform.application.domains.domain_attention_items", return_value=entries),
             mock.patch("hq.platform.application.problems.gathered_rows", return_value=items),
             mock.patch("hq.platform.application.problems.readable_by", side_effect=lambda _who, found: found),
         ):

@@ -63,10 +63,6 @@ class DomainDescriptor:
     swept: str = ""
 
     def __post_init__(self) -> None:
-        # What a host section puts on the queue is its finding rules' findings
-        # (``FindingRule.domain``), and the held requests are Approvals'.
-        if self.integration.attention is not None:
-            raise ImproperlyConfigured(f"{self.id} raises queue items as finding rules, not an attention provider.")
         # The band below the floor is the extensions', which this repository
         # cannot see; an ungrouped item renders inline and may lead.
         for item in self.navigation:
@@ -96,6 +92,12 @@ def _provider(reference: str) -> Callable[[], Any]:
         return load(reference)()
 
     return provide
+
+
+def _declared(reference: str) -> Callable[[], Any]:
+    """What a ``module:attribute`` reference names, loaded once it is asked."""
+
+    return lambda: load(reference)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,6 +161,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             capabilities=_provider("hq.domains.calendars.specs:capabilities"),
             resources=_provider("hq.domains.calendars.specs:resources"),
             calendars=_provider("hq.domains.calendars.services:own_sources"),
+            findings=_declared("hq.domains.calendars.findings:RULES"),
         ),
         apps=("hq.domains.calendars",),
         mounts=(Mount("calendar/", "hq.domains.calendars.urls"),),
@@ -250,6 +253,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             resources=_provider("hq.domains.content.specs:resources"),
             dashboard=_provider("hq.platform.application.sections:content"),
+            findings=_declared("hq.domains.content.findings:RULES"),
         ),
         apps=("hq.domains.content",),
         mounts=(Mount("content/", "hq.domains.content.urls"),),
@@ -286,6 +290,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.domains.contacts.specs:capabilities"),
             resources=_provider("hq.domains.contacts.specs:resources"),
+            findings=_declared("hq.domains.contacts.findings:RULES"),
         ),
         apps=("hq.domains.contacts",),
         mounts=(Mount("contacts/", "hq.domains.contacts.urls"),),
@@ -326,6 +331,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             resources=_provider("hq.domains.expenses.specs:resources"),
             dashboard=_provider("hq.platform.application.sections:expenses"),
+            findings=_declared("hq.domains.expenses.findings:RULES"),
         ),
         apps=("hq.domains.expenses",),
         mounts=(Mount("expenses/", "hq.domains.expenses.urls"),),
@@ -347,6 +353,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.domains.receipts.specs:capabilities"),
             resources=_provider("hq.domains.receipts.specs:resources"),
+            findings=_declared("hq.domains.receipts.findings:RULES"),
         ),
         apps=("hq.domains.receipts",),
         mounts=(Mount("receipts/", "hq.domains.receipts.urls"),),
@@ -374,7 +381,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         label="Assets",
         description="What the business owns, what it cost and what it serves.",
         navigation=(NavigationItem("Assets", "assets:list", "assets", 122, "Business"),),
-        integration=PluginIntegration(resources=_provider("hq.domains.assets.specs:resources")),
+        integration=PluginIntegration(
+            resources=_provider("hq.domains.assets.specs:resources"),
+            findings=_declared("hq.domains.assets.findings:RULES"),
+        ),
         apps=("hq.domains.assets",),
         mounts=(Mount("assets/", "hq.domains.assets.urls"),),
         records=Records(

@@ -17,7 +17,7 @@ from hq_sdk.testing import plain
 from ..absence import NotRead
 from ..capabilities import execute_capability
 from ..findings.model import Finding, FindingEstate
-from ..findings.rules import RULES
+from ..findings.rules import RULES, finding_rules
 from ..inventory_testing import store
 from ..policy_fixes import policy_without_empty_groups, remove_empty_groups
 from ..record_errors import PolicyError, RecordNotFound
@@ -356,7 +356,9 @@ class CleanPageTests(SignedInTestCase):
         response = self.page(timezone.now())
 
         self.assertContains(response, "The checks found no problems.")
-        self.assertIn(f"{len(RULES)} checks over 1 machine and 0 services, from readings", plain(response.content))
+        self.assertIn(
+            f"{len(finding_rules())} checks over 1 machine and 0 services, from readings", plain(response.content)
+        )
 
     def test_a_clean_page_names_what_else_waits_on_the_reader(self):
         from unittest import mock

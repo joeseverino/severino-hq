@@ -8,7 +8,7 @@ from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.dashboard import operating_snapshot
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.steps import Do
-from hq.platform.application.plugin_testing import installed, sibling
+from hq.platform.application.plugin_testing import installed, raising, sibling
 from hq.platform.application.resources import every_item, list_resource
 from hq.platform.application.security import Principal, operator_capabilities
 from hq.platform.core import seeds
@@ -29,7 +29,8 @@ ANSWERED = frozenset({"generated_at", "upstreams", "year", "kpis", "cards", "unr
 RAISED = tuple(
     Finding(
         rule="alpha",
-        subject=str(n),
+        subject="",
+        part=str(n),
         severity="serious",
         claim=f"Example {n} needs you",
         gist="Body.",
@@ -101,7 +102,7 @@ class DashboardReadTests(TestCase):
                 self.assertLessEqual({_record(row) for row in page[part]}, {_record(item) for item in items})
 
     def test_a_queue_longer_than_a_page_is_answered_its_first_page_and_counted_whole(self):
-        with installed(sibling(attention=RAISED)):
+        with installed(sibling(findings=(raising("alpha", *RAISED),))):
             queue = [item["label"] for item in operating_snapshot(principal=READER)["priority"]]
             first = _glance()
             walked = [item["label"] for item in every_item("dashboard", principal=READER)]

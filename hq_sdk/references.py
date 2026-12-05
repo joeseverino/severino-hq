@@ -12,7 +12,7 @@ from hq.platform.application.references import (
     Reference,
     ReferenceField,
     as_stored,
-    dangling,
+    links_to_nothing,
     reference_of,
     referenced_by_row,
 )
@@ -23,7 +23,7 @@ __all__ = [
     "Reference",
     "ReferenceField",
     "as_stored",
-    "dangling",
+    "links_to_nothing",
     "reference_of",
     "referenced_by_row",
 ]

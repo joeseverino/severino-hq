@@ -1,15 +1,16 @@
-"""Every finding rule HQ knows: the closed list of rule modules, the one place a
-rule runs, and where each rule is declared."""
+"""Every finding rule HQ knows: the platform's closed list of rule modules and
+each domain's own, the one place a rule runs, and where each rule is declared."""
 
 import inspect
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 
 lazy from hq.platform.application.freshness import unswept
 
@@ -34,7 +35,6 @@ from ..absence import NotRead
 from ..connections import credential_findings, findings as connection_findings
 from ..containers import findings as container_findings
 from ..display_words import refused
-from ..records import findings as record_findings
 from ..tone import Tone
 from . import (
     backup as backup_findings,
@@ -61,10 +61,15 @@ from .model import (
 )
 from .steps import Do, Yours
 lazy from .. import cadence
+lazy from ..domains import all_domains
 lazy from ..estate import estate_reading
 lazy from ..moments import when
+lazy from ..plugins import composition
 lazy from ..routes import reverse
 lazy from ..ui import counted, ended
+
+if TYPE_CHECKING:
+    from ..plugins import Composition
 
 # Every module that raises findings declares its rules beside its detectors.
 # This is the closed set, in the order pages list the rules.
@@ -100,7 +105,6 @@ RULE_MODULES = (
     deploy_flow,
     release_findings,
     machine_findings,
-    record_findings,
     repository_findings,
     worker_findings,
 )
@@ -130,15 +134,56 @@ COULD_NOT_RUN = FindingRule(
 RULES: tuple[FindingRule, ...] = (*(rule for module in RULE_MODULES for rule in module.RULES), COULD_NOT_RUN)
 
 
-_RULE_BY_NAME = {rule.name: rule for rule in RULES}
-if len(_RULE_BY_NAME) != len(RULES):
-    raise ValueError("Two finding modules use the same rule name.")
+@dataclass(frozen=True, slots=True)
+class _Composed:
+    """Every rule of one composition, and each by its name."""
+
+    of: Composition
+    rules: tuple[FindingRule, ...]
+    by_name: dict[str, FindingRule]
+    # Each rule's ``rule_origin``, read once its panel first asks.
+    origins: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+_COMPOSED: list[_Composed] = []
 
 
 def finding_rules() -> tuple[FindingRule, ...]:
-    """Every claim HQ knows how to make about itself."""
+    """Every claim HQ knows how to make: the platform's, then each domain's
+    (``PluginIntegration.findings``), a host section's or an extension's,
+    raised under that domain."""
 
-    return RULES
+    return _composed().rules
+
+
+def _composed() -> _Composed:
+    now = composition()
+    if _COMPOSED and _COMPOSED[0].of is now:
+        return _COMPOSED[0]
+    declared = (
+        *RULES,
+        *(
+            _raised_under(domain.id, rule)
+            for domain in all_domains()
+            if domain.integration.findings is not None
+            for rule in domain.integration.findings()
+        ),
+    )
+    by_name = {rule.name: rule for rule in declared}
+    if len(by_name) != len(declared):
+        shared = sorted(name for name, count in Counter(rule.name for rule in declared).items() if count > 1)
+        raise ImproperlyConfigured(f"Two finding rules use the name {', '.join(shared)}.")
+    _COMPOSED[:] = [_Composed(now, declared, by_name)]
+    return _COMPOSED[0]
+
+
+def _raised_under(domain: str, rule: FindingRule) -> FindingRule:
+    """``rule`` as its domain declares it: raised under that domain, which
+    gates who is told its findings, and run as HQ's records are read."""
+
+    if rule.domain not in ("", domain):
+        raise ImproperlyConfigured(f"{domain}'s finding rule {rule.name!r} names another section, {rule.domain}.")
+    return replace(rule, domain=domain, gathered=True)
 
 
 def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
@@ -147,7 +192,13 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
     place as a finding of ``COULD_NOT_RUN``."""
 
     try:
-        return declared.detect(estate)
+        # An extension's detector is typed by nothing HQ checks.
+        answered: tuple[object, ...] = tuple(declared.detect(estate))
+        found = tuple(item for item in answered if isinstance(item, Finding))
+        if len(found) != len(answered):
+            stray = next(item for item in answered if not isinstance(item, Finding))
+            raise TypeError(f"The finding rule {declared.name} answered {stray!r}, which is not a Finding.")
+        return found
     except Exception as error:  # noqa: BLE001 - one check that raises never takes every other's findings with it
         refused(f"The finding rule {declared.name} raised.", f"The finding rule {declared.name} could not run.", error)
         return (
@@ -192,23 +243,29 @@ def coverage() -> Coverage:
     """The checks counted over the machines and services their pages list."""
 
     estate = estate_reading()
-    return Coverage(len(RULES), len(estate.machines), len(estate.services), cadence.controller_standing().seen_at)
+    return Coverage(
+        len(finding_rules()), len(estate.machines), len(estate.services), cadence.controller_standing().seen_at
+    )
 
 
 def rule_for(name: str) -> FindingRule | None:
-    return _RULE_BY_NAME.get(name)
+    return _composed().by_name.get(name)
 
 
-@cache
 def rule_origin(name: str) -> dict[str, Any] | None:
     """Where a rule comes from, as a card's panel says it: its name, title and
     severity, what it stands in for, and the file and line its detector is
-    declared at, relative to the checkout. Rules are fixed at import, so this
-    is read once per process."""
+    declared at, relative to the checkout."""
 
-    rule = rule_for(name)
-    if rule is None:
+    composed = _composed()
+    if (rule := composed.by_name.get(name)) is None:
         return None
+    if name not in composed.origins:
+        composed.origins[name] = _origin(rule)
+    return composed.origins[name]
+
+
+def _origin(rule: FindingRule) -> dict[str, Any]:
     where = ""
     try:
         source, line = _declared_at(rule.detect)

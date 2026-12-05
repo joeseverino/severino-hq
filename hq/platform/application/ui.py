@@ -890,8 +890,8 @@ class DomainOverview:
 
     The domain owns readings and interpretation and HQ the rendering, so adding
     a domain changes nothing in the composer. It carries no insights: a display
-    surface truncates, so "this needs a decision" goes only through
-    `PluginIntegration.attention`, which the host keeps complete and ordered.
+    surface truncates, so "this needs a decision" goes only through the
+    domain's finding rules, which the host keeps complete and ordered.
     """
 
     description: str

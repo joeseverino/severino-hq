@@ -533,7 +533,7 @@ SAMPLES = {
     "estate.relations": lambda s: _of("topology", "relation_graph")(principal=cli_principal()),
     "estate.findings": lambda s: _of("findings.derived", "estate_findings")(principal=web_principal(s.user)),
     "estate.services": lambda s: _of("services", "_service_catalog")(),
-    "attention.queue": lambda s: _of("domains", "host_attention")(),
+    "attention.queue": lambda s: _of("domains", "domain_attention_items")(),
     "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
     "attention.work": lambda s: _of("dashboard", "work_queue")(),
     "attention.count": lambda s: _of("dashboard", "waiting")(web_principal(s.user), s.user.pk),
@@ -712,23 +712,11 @@ class ActionItemCountTests(TestCase):
         self.assertEqual(self.client.get(self.url, headers={"if-none-match": '"anything"'}).status_code, 200)
 
     def test_a_queue_an_extension_reports_work_to_carries_a_validator(self):
-        from hq.platform.application.composed_providers import provided
-        from hq.platform.application.domains import Domain, all_domains
         from hq.platform.application.findings.model import Finding
-        from hq.platform.application.plugins import PluginIntegration
+        from hq.platform.application.plugin_testing import installed, raising, sibling
 
         item = Finding(rule="example", subject="", severity="attention", claim="Something waits", gist="Body.")
-        extra = Domain(
-            "example.extension",
-            "Example",
-            "extension",
-            (),
-            PluginIntegration(attention=provided("extension.example.extension.attention", lambda: (item,))),
-        )
-        with mock.patch(
-            "hq.platform.application.domains.all_domains",
-            return_value=(*all_domains(), extra),
-        ):
+        with installed(sibling(identifier="example.extension", findings=(raising("example", item),))):
             first = self.client.get(self.url)
             again = self.client.get(self.url, headers={"if-none-match": first.headers["ETag"]})
 

@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypedDict, cast
 
-from pydantic import ConfigDict, Field, create_model, with_config
+from pydantic import AfterValidator, ConfigDict, Field, create_model, with_config
 
 from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, observed
 from hq.platform.application.routes import reverse
@@ -67,7 +67,7 @@ from .model import (
 )
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
 lazy from .. import automation_runs, cadence, capabilities, resource_capabilities
-lazy from ..domains import resources_of
+lazy from ..domains import composition, resources_of
 lazy from ..records.saves import row
 lazy from ..resource_operations import ASKED_ACTION
 lazy from .gathered import gather_findings
@@ -434,12 +434,13 @@ def derive_findings(
     wanted = rules.rule_for(rule) if rule else None
     raised: dict[str, tuple[Finding, ...]] = {}
     found = gathered or {}
-    for declared in rules.RULES:
+    every = rules.finding_rules()
+    for declared in every:
         raised[declared.name] = found.get(declared.name, ()) if declared.gathered else rules.ran(declared, estate)
 
     # A rule that fired takes its subsumed rules off the same subject, and off
     # the whole kind when it speaks for one.
-    subsumed = Subsumed(rules.RULES, raised)
+    subsumed = Subsumed(every, raised)
     by_id = {node.id: node for node in topology.nodes}
     # What a subject runs and the records it holds, by the name a finding
     # names it by as its part.
@@ -452,7 +453,7 @@ def derive_findings(
         **records_by_part(topology),
     }
     findings = []
-    for declared in rules.RULES:
+    for declared in every:
         for finding in raised[declared.name]:
             # A rule asked for answers with its own findings, or with its check that could not run.
             if wanted is not None and wanted.name not in (declared.name, finding.rule):
@@ -477,7 +478,7 @@ def estate_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
 @derivation(
     "estate.findings",
     reads=FINDINGS_READS,
-    vary=lambda principal, rule: (estate_variant(principal), rule),
+    vary=lambda principal, rule: (estate_variant(principal), rule, composition()),
 )
 def _estate_findings(principal: Principal, rule: str) -> tuple[Any, ...]:
     topology = derive_topology(principal=principal)
@@ -569,8 +570,17 @@ def serialize_finding(finding: Finding) -> SerializedFinding:
 
 
 # Built from the declarations, so a type checker reads each as a value.
-_RULE: Any = Literal[tuple(rule.name for rule in rules.RULES)]
 _SEVERITY: Any = Literal[tuple(tone.value for tone in Tone)]
+
+
+def _a_rule(name: str) -> str:
+    """``name``, where a rule of the composition has it: a domain's rules are
+    known only once the composition is."""
+
+    if rules.rule_for(name) is None:
+        raise ValueError(f"No finding rule is named {name!r}; the findings page lists each rule by its name.")
+    return name
+
 
 # The API's query and get_findings' arguments are both this model, so the two
 # doors publish one schema and refuse one input in one sentence.
@@ -578,7 +588,10 @@ FindingsQuery = create_model(
     "FindingsQuery",
     __config__=QUERY,
     __doc__="What a read of the open problems is narrowed by.",
-    rule=(_RULE | None, Field(None, description="Only this rule's problems; absent, every rule's.")),
+    rule=(
+        Annotated[str, AfterValidator(_a_rule)] | None,
+        Field(None, description="Only this rule's problems, by its name; absent, every rule's."),
+    ),
     severity=(
         _SEVERITY | None,
         Field(None, description="The least severe finding to return: `attention` also returns `serious`."),

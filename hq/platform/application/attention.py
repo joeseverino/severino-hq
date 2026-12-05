@@ -1,9 +1,9 @@
-"""What the host's sections raise on the queue: the findings of their rules, and the held requests.
+"""What the domains raise on the queue: the findings of their rules, and the held requests.
 
-A section raises nothing of its own: an item is a finding of a rule about its
-records (``FindingRule.domain``), or a change an agent asked for that waits on
-a person. Each is a ``Finding``, as an extension's are, and reaches a page
-worded by ``dashboard.finding_rows``.
+A domain, a host section or an extension, raises nothing of its own: an item
+is a finding of a rule about its records (``FindingRule.domain``), or a change
+an agent asked for that waits on a person. Each is a ``Finding`` and reaches a
+page worded by ``dashboard.finding_rows``.
 """
 
 from collections.abc import Mapping
@@ -34,7 +34,7 @@ lazy from .agent_devices import awaiting, device_anchor
 lazy from .approval_review import ENDS_ON, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
 lazy from .derivations import as_of, reached
-lazy from .domains import host_domains
+lazy from .domains import all_domains
 lazy from .history import asked_by
 lazy from .sequences import of_operation
 lazy from .work_runs import standing
@@ -50,9 +50,10 @@ _RATED = {Tone.SERIOUS: "urgent once", Tone.ATTENTION: "worth attention once", T
 def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     """What was read, then the bar it crossed: "56 MB of 29 GB free. Urgent
     once free space is under 512 MB and 3% of the disk." The one place a
-    finding's reason is worded, from its gist and its rule's ``bars``."""
+    finding's reason is worded: its own ``why`` where its detector words
+    one, else from its gist and its rule's ``bars``."""
 
-    if rule is None:
+    if rule is None or finding.why:
         return finding.why
     bar = rule.bars.get(finding.severity, "")
     rating = ended(capfirst(rated(finding.severity, bar))) if bar else ""
@@ -66,12 +67,12 @@ def rated(severity: str, bar: str) -> str:
 
 
 def raising_domains() -> frozenset[str]:
-    """Each host section that raises items on the queue: Infrastructure for
-    the estate's findings, each one a rule names for its records, and
-    Approvals for the held requests."""
+    """Each domain that raises items on the queue: Infrastructure for the
+    estate's findings, each one a rule names for its records, and Approvals
+    for the held requests."""
 
     named = frozenset({INFRASTRUCTURE, APPROVALS, *(rule.domain for rule in finding_rules() if rule.domain)})
-    if unknown := named - {domain.id for domain in host_domains()}:
+    if unknown := named - {domain.id for domain in all_domains()}:
         raise ImproperlyConfigured(f"A finding rule names a section HQ does not have: {', '.join(sorted(unknown))}.")
     return named
 
@@ -100,7 +101,7 @@ def _raised() -> dict[str, tuple[Finding, ...]]:
 
 
 def raising_section(finding: Finding) -> str:
-    """The host section that raises ``finding``: its rule's, else Infrastructure.
+    """The domain that raises ``finding``: its rule's, else Infrastructure.
     Its queue item's key starts with it, wherever the finding is drawn."""
 
     rule = rule_for(finding.rule)

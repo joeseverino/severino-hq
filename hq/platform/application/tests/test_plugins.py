@@ -22,7 +22,7 @@ from ..composed_providers import answered_by
 from ..domains import domain_navigation
 from ..findings.model import Finding, Notice
 from ..findings.steps import Do
-from ..plugin_testing import importable
+from ..plugin_testing import importable, raising
 from ..plugins import (
     PLUGIN_API_VERSION,
     NavigationItem,
@@ -464,122 +464,72 @@ class PluginContractSourceTests(SimpleTestCase):
         self.assertEqual(document["retired"], [], "a retired extension is named in the secret, not here")
 
 
-class AttentionContractTests(TestCase):
-    """The cross-surface attention queue is only useful if it is trustworthy."""
+def wrong(claim: str, severity: str = "serious", rule: str = "example-a") -> Finding:
+    return Finding(rule=rule, subject="", part=claim, severity=severity, claim=claim, gist="Example.")
 
-    @staticmethod
-    def _manifest(**overrides):
-        from hq.platform.application.plugins import PluginManifest
 
-        base = {
-            "id": "example.demo",
-            "name": "Demo",
-            "version": "1.0.0",
-            "distribution": "demo",
-            "source_repository": "owner/demo",
-            "source_workflow": ".github/workflows/admit-plugin.yml",
-            "api_version": PLUGIN_API_VERSION,
-            "integration_provider": "demo:integration",
-        }
-        return PluginManifest(**{**base, **overrides})
+class AttentionContractTests(DatabaseTestCase):
+    """An extension's rules reach the queue as the host's do: what asks for a
+    person, most urgent first across extensions, each under its source."""
 
-    def _gather(self, manifests, items_by_ref):
-        from hq.platform.application import plugins
+    def _gather(self, *siblings):
+        from ..plugin_testing import installed
+        from ..plugins import plugin_attention_items
 
-        integrations = tuple(
-            (
-                manifest,
-                PluginIntegration(
-                    attention=(lambda items=tuple(items_by_ref[manifest.id]): items)
-                    if manifest.id in items_by_ref
-                    else None
-                ),
-            )
-            for manifest in manifests
-        )
-        with mock.patch.object(plugins, "installed_integrations", return_value=integrations):
-            return plugins.plugin_attention_items()
+        # The siblings' items alone: an extension the suite loads raises its own beside them.
+        ids = {manifest.id for manifest, _ in siblings}
+        with installed(*siblings):
+            return [entry for entry in plugin_attention_items() if entry["source_id"] in ids]
 
     def test_serious_items_sort_ahead_of_attention_across_extensions(self):
-        from hq.platform.application.findings.model import Finding
+        from ..plugin_testing import sibling
 
-        a = self._manifest(id="example.a", name="Aaa")
-        b = self._manifest(id="example.b", name="Bbb")
         gathered = self._gather(
-            (a, b),
-            {
-                "example.a": [
-                    Finding(
-                        rule="example",
-                        subject="A watch",
-                        severity="attention",
-                        claim="A watch",
-                        gist="Example.",
-                        steps=(Do("Look into it.", label="Look into it"),),
-                    )
-                ],
-                "example.b": [
-                    Finding(
-                        rule="example",
-                        subject="B urgent",
-                        severity="serious",
-                        claim="B urgent",
-                        gist="Example.",
-                        steps=(Do("Look into it.", label="Look into it"),),
-                    )
-                ],
-            },
+            sibling(
+                identifier="example.a", name="Aaa", findings=(raising("example-a", wrong("A watch", "attention")),)
+            ),
+            sibling(
+                identifier="example.b",
+                name="Bbb",
+                findings=(raising("example-b", wrong("B urgent", rule="example-b")),),
+            ),
         )
         # Severity must beat source ordering, or the urgent item hides below.
         self.assertEqual([e["finding"].said for e in gathered], ["B urgent", "A watch"])
 
     def test_healthy_and_neutral_items_are_not_attention(self):
-        from hq.platform.application.findings.model import Finding
+        from ..plugin_testing import sibling
 
-        manifest = self._manifest()
+        found = (wrong("Fine", "good"), wrong("Context", "neutral"), wrong("Broken"))
         gathered = self._gather(
-            (manifest,),
-            {
-                "example.demo": [
-                    Finding(rule="example", subject="Fine", severity="good", claim="Fine", gist="Example."),
-                    Finding(rule="example", subject="Context", severity="neutral", claim="Context", gist="Example."),
-                    Finding(
-                        rule="example",
-                        subject="Broken",
-                        severity="serious",
-                        claim="Broken",
-                        gist="Example.",
-                        steps=(Do("Look into it.", label="Look into it"),),
-                    ),
-                ]
-            },
+            sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", *found),))
         )
+
         self.assertEqual([e["finding"].said for e in gathered], ["Broken"])
 
     def test_items_carry_their_source_for_attribution(self):
-        from hq.platform.application.findings.model import Finding
+        from ..plugin_testing import sibling
 
         gathered = self._gather(
-            (self._manifest(),),
-            {
-                "example.demo": [
-                    Finding(
-                        rule="example",
-                        subject="T",
-                        severity="serious",
-                        claim="T",
-                        gist="Example.",
-                        steps=(Do("Look into it.", label="Look into it"),),
-                    )
-                ]
-            },
+            sibling(identifier="example.demo", name="Demo", findings=(raising("example-a", wrong("T")),))
         )
-        self.assertEqual(gathered[0]["source"], "Demo")
-        self.assertEqual(gathered[0]["source_id"], "example.demo")
 
-    def test_extension_without_a_provider_is_skipped(self):
-        gathered = self._gather((self._manifest(),), {})
-        self.assertEqual(gathered, ())
+        self.assertEqual((gathered[0]["source"], gathered[0]["source_id"]), ("Demo", "example.demo"))
+
+    def test_a_rich_domain_still_reaches_the_attention_queue(self):
+        """A DomainOverview must not displace its domain's findings: overviews
+        are a display surface and truncate, so a `serious` item still reaches
+        the queue through the domain's finding rules."""
+
+        from ..plugin_testing import sibling
+        from ..ui import DomainOverview
+
+        overview = DomainOverview("State.", "/alpha/", (Kpi("Open", "3"),))
+        gathered = self._gather(
+            sibling(findings=(raising("alpha-wrong", wrong("Still wrong", rule="alpha-wrong")),), overview=overview)
+        )
+
+        self.assertIn("Still wrong", [entry["finding"].said for entry in gathered])
 
 
 class ComposedPluginTestKitTests(TestCase):
@@ -626,58 +576,6 @@ class ComposedPluginTestKitTests(TestCase):
         sections = {section["id"]: section for section in plugin_overviews()}
         self.assertEqual(sections["example.alpha"]["overview"], overview)
 
-    def test_a_sibling_contributes_to_the_attention_queue(self):
-        from ..plugin_testing import sibling
-        from ..plugins import plugin_attention_items
-
-        item = Finding(
-            rule="alpha-wrong",
-            subject="",
-            severity="serious",
-            claim="Something is wrong",
-            gist="Body.",
-            steps=(Do("Look into it.", label="Look into it"),),
-        )
-        self.case(siblings=(sibling(attention=(item,)),))
-
-        # Asserts the sibling is present, not that it is alone: this suite runs
-        # with whatever extension is installed alongside, which is the whole
-        # point of the kit.
-        entries = plugin_attention_items()
-        alpha = [entry for entry in entries if entry["source"] == "Alpha"]
-        self.assertEqual(len(alpha), 1)
-        self.assertEqual(alpha[0]["finding"].said, "Something is wrong")
-
-    def test_a_rich_domain_still_reaches_the_attention_queue(self):
-        """A DomainOverview must not displace its domain's attention items.
-
-        Overviews are a display surface and truncate, so a `serious` item must
-        still reach the queue through the domain's attention items.
-        """
-        from ..plugin_testing import sibling
-        from ..plugins import plugin_attention_items
-        from ..ui import DomainOverview
-
-        item = Finding(
-            rule="alpha-wrong",
-            subject="",
-            severity="serious",
-            claim="Still wrong",
-            gist="Body.",
-            steps=(Do("Look into it.", label="Look into it"),),
-        )
-        self.case(
-            siblings=(
-                sibling(
-                    attention=(item,),
-                    overview=DomainOverview("State.", "/alpha/", (Kpi("Open", "3"),)),
-                ),
-            )
-        )
-
-        titles = [entry["finding"].said for entry in plugin_attention_items()]
-        self.assertIn("Still wrong", titles)
-
     def test_an_overview_cannot_carry_attention_items(self):
         """One channel for "needs a decision", enforced by the type."""
 
@@ -704,7 +602,7 @@ class ComposedPluginTestKitTests(TestCase):
 class AttentionOrderTests(SimpleTestCase):
     def entry(self, title, status="attention", *, since=None, notice=None, source="Example", actions=()):
         from ..findings.model import Finding
-        from ..findings.steps import Do, Press
+        from ..findings.steps import Press
 
         finding = Finding(
             rule="example",
