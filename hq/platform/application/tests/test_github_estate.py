@@ -156,6 +156,19 @@ class LeakedCredentialItemTests(TestCase):
             {link.url for link in item.pages}, {f"{ALPHA}/security/dependabot", f"{ALPHA}/security/secret-scanning"}
         )
 
+    def test_each_part_with_alerts_is_answered_by_its_own_step(self):
+        store(alerts={"dependabot": {"high": 1}})
+        (alone,) = raised_items()
+        store(alerts={"leaked_credentials": {"leaked": 1}, "dependabot": {"high": 1}})
+        (both,) = raised_items()
+
+        def says(item):
+            return " ".join(step.text for step in item.steps).lower()
+
+        self.assertNotIn("revoke", says(alone))
+        self.assertIn("revoke", says(both))
+        self.assertIn("upgrade", says(both))
+
 
 ALPHA = "https://github.com/example/alpha"
 

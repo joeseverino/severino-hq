@@ -140,7 +140,8 @@ class Exposure:
 
         worst = self.worst
         if worst is None:
-            return self.label
+            # Said of the thing itself, so it stands alone as a finding's reason.
+            return "No route reaches it" if self.level == UNROUTED else self.label
         gate = f" ({'; '.join(worst.gates)})" if worst.gates else ""
         partial = f"; login only at {', '.join(worst.path_gates)}" if worst.path_gates else ""
         return f"{worst.label} as {worst.hostname}{gate}{partial}"

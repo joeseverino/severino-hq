@@ -10,7 +10,8 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import PurePosixPath
 
-from hq.domains.control_plane.observations.github import JobFailure
+from hq.domains.control_plane.observations.contract import ReadingPart
+from hq.domains.control_plane.observations.github import CODE_SCANNING, DEPENDABOT, LEAKED_CREDENTIALS, JobFailure
 from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
@@ -193,15 +194,23 @@ def _alerts_said(repo: Repository) -> tuple[str, str]:
     return "serious alert", "serious alerts"
 
 
-def _alert_counts(repo: Repository) -> tuple[tuple[str, str], ...]:
-    """Each part's open serious alerts, worst first: "Dependabot: 1 critical, 2 high"."""
+# What settles the alerts of each part GitHub raises them in.
+_SETTLES = {
+    DEPENDABOT: Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade the dependencies"),
+    CODE_SCANNING: Do("Fix the code each code scanning alert names.", label="Fix the code"),
+    LEAKED_CREDENTIALS: Do("Revoke each leaked credential, then close its alert.", label="Revoke the credentials"),
+}
+
+
+def _alert_parts(repo: Repository) -> tuple[tuple[ReadingPart, str], ...]:
+    """Each part with open serious alerts and its counts, worst first: (Dependabot, "1 critical, 2 high")."""
 
     found = []
     for part in ALERT_PAGES:
         counts = repo.record.alerts.get(part.name) or {}
         held = [f"{counts[level]} {level}" for level in SEVERITY_ORDER if level in SERIOUS_ALERTS and counts.get(level)]
         if held:
-            found.append((part.label, ", ".join(held)))
+            found.append((part, ", ".join(held)))
     return tuple(found)
 
 
@@ -224,13 +233,18 @@ def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
         if alert.get("severity") in SERIOUS_ALERTS and not alert.get("first_patched_version")
     )
     updates = _updates_url(repo) if unmatched else ""
+    parts = _alert_parts(repo)
     finding = _about(
         repo,
         ALERTS,
         claim=counted(repo.serious_alerts, one, many),
         severity=Tone.SERIOUS if repo.leaked_credentials or repo.alerts_at("critical") else Tone.ATTENTION,
-        gist=ended("; ".join(f"{counts} from {part}" for part, counts in _alert_counts(repo))),
-        evidence=(*_alert_counts(repo), *((("No update open", str(unmatched)),) if unmatched else ())),
+        gist=ended("; ".join(f"{counts} from {part.label}" for part, counts in parts)),
+        evidence=(
+            *((part.label, counts) for part, counts in parts),
+            *((("No update open", str(unmatched)),) if unmatched else ()),
+        ),
+        fixes=tuple(_SETTLES[part] for part, _counts in parts),
         primary=opens("Open updates", updates) if updates else opens("Open alerts", kinds[0].url),
         offers=kinds if updates or len(kinds) > 1 else (),
         # Every one a Dependabot alert no version fixes yet.
@@ -373,9 +387,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _each(_alerts),
         remedy=Yours(
-            Do(
-                "Upgrade what each alert names, or revoke the leaked credential.", label="Upgrade what each alert names"
-            ),
+            Do("Upgrade, fix or revoke what each alert names.", label="Act on each alert"),
             "HQ has no command that upgrades what an alert names.",
         ),
         bars={
