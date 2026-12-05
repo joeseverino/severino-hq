@@ -377,7 +377,7 @@ def shell_free():
     pinned = f"{_ref(image).name}@{running_digest(image)}"
 
     def distroless(record):
-        provenance = {**record["provenance"], "materials": ["pkg:docker/gcr.io/distroless/static@nonroot"]}
+        provenance = {**record["provenance"], "materials": ["pkg:docker/registry.example.com/distroless/static@nonroot"]}
         return {**record, "packages": PACKAGES[1:], "provenance": provenance}
 
     amend(DIGEST_KIND, change=distroless, digest=pinned)

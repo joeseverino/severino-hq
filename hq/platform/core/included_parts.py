@@ -185,7 +185,7 @@ DOTS = Part(
     name="",
     partial=Partial.DOTS,
     about="A count as a row of dots, those it reached filled.",
-    classes=("is-filled", "figure-dot", "figure-dots"),
+    classes=("is-filled", "figure-dot", "figure-dots", "figure-dots-more"),
     rules="""
     **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
     whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
