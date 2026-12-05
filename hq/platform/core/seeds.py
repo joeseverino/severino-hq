@@ -573,6 +573,8 @@ SEEDS: dict[str, Seed] = {
     # The open app update on a machine that refuses the login its playbook runs as.
     "update-login-refused": _on_estate(_login_refused),
     "app-updates": _on_estate(_updates),
+    # HQ's preview of each head failed, then a person's preview of the newest passed.
+    "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
     **{
         f"deploy-{at}": _on_estate(_deploying(state))
         for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))

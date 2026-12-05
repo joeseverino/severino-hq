@@ -29,6 +29,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     SourceProposal,
 )
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
@@ -37,8 +38,8 @@ from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDAT
 from hq.platform.application.approvals import APPROVE, is_held
 from hq.platform.application.automation_adoption import ADOPT, catch_up
 from hq.platform.application.automation_manifest import OperationManifest
-from hq.platform.application.automation_runs import capability_name, operation_registry
-from hq.platform.application.automation_sources import SCAN, queue_scan
+from hq.platform.application.automation_runs import capability_name, operation_registry, resource_key
+from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN, preview_heads, queue_scan
 from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbeat, note_automation
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
@@ -64,6 +65,7 @@ from . import doors
 from .agents import CLAIMS, assistant_claims, ruled
 from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
 from .preview import PREVIEW
+from .sweep import amend
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -423,6 +425,80 @@ def _freed(host: str) -> None:
         finished(held.operation)
 
 
+HOST_APPLY = "homelab.host_apply"
+HOST_REVISION = _commit("Preview host.yml at each head of main.")
+# The head of the example repository before its newest, and its newest.
+EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
+NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
+_HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
+
+
+def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
+    """The procedure HQ previews at each head of its branch, written for ``hosts``."""
+
+    return _procedure(
+        "host_apply",
+        "host",
+        {
+            "id": HOST_APPLY,
+            "effect": "infrastructure_change",
+            "timeout_seconds": 900,
+            "retry": "observe_first",
+            "recovery": ["Run it again at the same commit; each task converges."],
+            "readings": ["host.recap"],
+            "hosts": list(hosts),
+            "previews_head": True,
+            "inputs": {"revision": {"pattern": "^[0-9a-f]{40}$", "max_length": 40}},
+        },
+        title="Apply host.yml at a commit",
+        preconditions=["The commit is on the default branch."],
+        verification=["host.yml ends with no task failed."],
+        argument_spec={
+            "short_description": "Apply host.yml at one commit",
+            "options": {"revision": {"type": "str", "required": True, "description": "The commit to apply."}},
+        },
+    )
+
+
+def head_superseded(person: Principal) -> None:
+    """The procedure HQ previews at each head adopted by ``person`` on the
+    server: HQ's own preview failed at the head before the newest and again
+    at the newest, and ``person``'s preview at the newest passed since,
+    saying nothing would change."""
+
+    found = catalog((*PROCEDURES, _host_apply((MACHINE,))), HOST_REVISION)
+    _adopt(_scanned("example-scan-host-apply", found, "Read the playbooks.", timedelta(days=1)), person)
+    _freed(MACHINE)
+    known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
+    amend(REPOSITORY_KIND, {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}"})
+    hq = internal_principal(doors.CONTROLLER)
+    with numbered(_HEADS):
+        for head, ago in ((EARLIER_HEAD, timedelta(hours=6)), (NEWEST_HEAD, timedelta(hours=3))):
+            amend(REPOSITORY_KIND, change={"head": {"sha": head}}, repository=SOURCE_REPOSITORY)
+            at = back(ago, HOST_APPLY, head)
+            with (
+                stamped(lambda *_, at=at: {"created_at": at}),
+                doors.controller("sweep"),
+                bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq),
+            ):
+                preview_heads(principal=hq)
+            run = OperationRequest.objects.get(
+                resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
+            )
+            OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
+            _carry_out(run, at, _reported(HOST_PREVIEW_FAILED))
+        _asked(
+            operation_registry()[HOST_APPLY],
+            MACHINE,
+            person,
+            timedelta(hours=1),
+            _reported(HOST_IN_SYNC),
+            approver=person,
+            parameters={"revision": NEWEST_HEAD},
+            check=True,
+        )
+
+
 def approved_held(owner, ended: str) -> None:
     """The package upgrade on the edge machine that ``owner``'s assistant
     asked for them once the runs there ended, waiting for ``owner`` while
@@ -711,6 +787,22 @@ UPGRADE_FAILED = Ended(
 )
 # How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.
 ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED}
+# HQ's preview of the host playbook, stopped as it read the recap, and one that says nothing would change.
+HOST_PREVIEW_FAILED = Ended(
+    Ending.TASK_FAILED,
+    events=(
+        ("Start the host unit for the revision and wait for it to end", "ok", ""),
+        ("State what host.yml said for HQ", "failed", "The recap could not be read."),
+    ),
+)
+HOST_IN_SYNC = Ended(
+    Ending.SUCCEEDED,
+    events=(
+        ("Start the host unit for the revision and wait for it to end", "ok", ""),
+        ("State what host.yml said for HQ", "ok", ""),
+    ),
+    readings={"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]},
+)
 
 
 def procedures() -> list[OperationManifest]:

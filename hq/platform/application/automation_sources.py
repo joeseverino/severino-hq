@@ -52,7 +52,7 @@ from .findings.steps import Do, Yours
 from .host_recap import RECAP, RECAP_KIND
 from .labels import dotted
 from .security import Capability, Principal, internal_principal
-from .sequences import PERSON, Finds, Flow, Read, SequenceSpec, StepSpec
+from .sequences import PERSON, Example, Finds, Flow, Read, SequenceSpec, StepSpec
 from .titled import Titled
 from .ui import ended
 lazy from . import approvals, asks, automation_adoption, pages
@@ -779,6 +779,10 @@ HEAD = SequenceSpec(
     subject=HeadWay,
     filed_as=lambda way: way.key,
     finds=WAITS,
+    examples={
+        # HQ's preview of the newest head failed, and a person's preview of it passed since, with nothing to change.
+        "superseded": Example("head-superseded", "automation-homelab-host_apply"),
+    },
 )
 RULES = HEAD.rules()
 
