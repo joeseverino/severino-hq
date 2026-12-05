@@ -360,31 +360,48 @@ APPS_APPLY = "homelab.apps_apply"
 APPLY_REVISION = _commit("Apply each app's Compose pins.")
 
 
+def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any) -> dict[str, Any]:
+    """A procedure that applies one commit of the default branch on ``hosts``:
+    ``declared`` holds what sets it apart (its id, recovery, readings, title,
+    verification and words), and the rest is what every such procedure says."""
+
+    title, verification, words = declared.pop("title"), declared.pop("verification"), declared.pop("words")
+    return _procedure(
+        name,
+        playbook,
+        {
+            "effect": "infrastructure_change",
+            "timeout_seconds": 900,
+            "retry": "observe_first",
+            **declared,
+            "hosts": list(hosts),
+            "inputs": {"revision": {"pattern": "^[0-9a-f]{40}$", "max_length": 40}},
+        },
+        title=title,
+        preconditions=["The commit is on the default branch."],
+        verification=verification,
+        argument_spec={
+            "short_description": words,
+            "options": {"revision": {"type": "str", "required": True, "description": "The commit to apply."}},
+        },
+    )
+
+
 def _apply(hosts: tuple[str, ...]) -> dict[str, Any]:
     """The procedure that applies a merged app update: it fixes an image
     update and takes the commit to apply, written for ``hosts``."""
 
-    return _procedure(
+    return _at_commit(
         "apps_apply",
         "apps",
-        {
-            "id": APPS_APPLY,
-            "effect": "infrastructure_change",
-            "timeout_seconds": 900,
-            "retry": "observe_first",
-            "recovery": ["Run it again; each app converges to its pins."],
-            "fixes": ["container-image-update"],
-            "readings": ["apps.pull", "apps.receipt"],
-            "hosts": list(hosts),
-            "inputs": {"revision": {"pattern": "^[0-9a-f]{40}$", "max_length": 40}},
-        },
+        hosts,
+        id=APPS_APPLY,
+        recovery=["Run it again; each app converges to its pins."],
+        fixes=["container-image-update"],
+        readings=["apps.pull", "apps.receipt"],
         title="Apply the apps' pins",
-        preconditions=["The commit is on the default branch."],
         verification=["Each app runs the image its Compose file pins."],
-        argument_spec={
-            "short_description": "Apply the apps at one commit",
-            "options": {"revision": {"type": "str", "required": True, "description": "The commit to apply."}},
-        },
+        words="Apply the apps at one commit",
     )
 
 
@@ -436,27 +453,17 @@ _HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
 def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
     """The procedure HQ previews at each head of its branch, written for ``hosts``."""
 
-    return _procedure(
+    return _at_commit(
         "host_apply",
         "host",
-        {
-            "id": HOST_APPLY,
-            "effect": "infrastructure_change",
-            "timeout_seconds": 900,
-            "retry": "observe_first",
-            "recovery": ["Run it again at the same commit; each task converges."],
-            "readings": ["host.recap"],
-            "hosts": list(hosts),
-            "previews_head": True,
-            "inputs": {"revision": {"pattern": "^[0-9a-f]{40}$", "max_length": 40}},
-        },
+        hosts,
+        id=HOST_APPLY,
+        recovery=["Run it again at the same commit; each task converges."],
+        readings=["host.recap"],
+        previews_head=True,
         title="Apply host.yml at a commit",
-        preconditions=["The commit is on the default branch."],
         verification=["host.yml ends with no task failed."],
-        argument_spec={
-            "short_description": "Apply host.yml at one commit",
-            "options": {"revision": {"type": "str", "required": True, "description": "The commit to apply."}},
-        },
+        words="Apply host.yml at one commit",
     )
 
 

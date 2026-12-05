@@ -50,7 +50,7 @@ class RecordedTests(SimpleTestCase):
             ):
                 self.assertTrue(check.github_gates([]))
             recorded = sorted(path.name for path in passes.glob("*"))
-            self.assertTrue(set(recorded) <= {git("rev-parse", f"{commits['head']}^{{tree}}")})
+            self.assertLessEqual(set(recorded), {git("rev-parse", f"{commits['head']}^{{tree}}")})
             return recorded
 
     def test_a_pull_request_whose_head_holds_its_base_records_the_heads_tree(self):
