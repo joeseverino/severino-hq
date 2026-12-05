@@ -1,18 +1,19 @@
 """Core models: AuditLog and shared mixins."""
 
+import contextlib
 import functools
 import itertools
 import re
 from typing import override
 
 from django.conf import settings
-from django.db import models
+from django.db import DatabaseError, models
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Coalesce, Length
 from django.db.models.lookups import Exact
 from django.utils import timezone
 lazy from django.apps import apps
-lazy from django.utils.text import capfirst, slugify
+lazy from django.utils.text import Truncator, capfirst, slugify
 
 from hq.platform.application.roles import Role
 from hq.platform.application.tone import Tone, TonedChoices
@@ -22,7 +23,9 @@ lazy from hq.platform.application.routes import reverse
 
 from .rules import Rule, one_of, singleton
 from .stored_json import StoredJSONField
+lazy from . import log_lines
 lazy from .audit import audited_labels
+lazy from .tracing import NO_TRACE, trace_id
 
 
 @functools.cache
@@ -594,11 +597,24 @@ class IdempotencyRecord(models.Model):
         return f"A retry key of {self.actor}"
 
 
+# The most of an error's message kept; its traceback holds it whole.
+_MESSAGE_CHARS = 2000
+
+
+def exception_class(exception: str) -> str:
+    """An exception by its class alone, as a row names it; its page says the module."""
+
+    return exception.rpartition(".")[2]
+
+
 class ServerError(models.Model):
     """One unhandled error HQ logged while serving a request, kept so the request id its 500 page
     prints reads the error in HQ (``core.server_errors``). Never a frame's locals."""
 
-    request_id = models.CharField("request ID", max_length=64, unique=True)
+    # What its page is addressed by: a request's first error goes by the
+    # request's id, so the id a 500 page prints opens it.
+    error_id = models.CharField("error ID", max_length=64, unique=True)
+    request_id = models.CharField("request ID", max_length=64, db_index=True)
     occurred_at = models.DateTimeField(default=timezone.now)
     method = models.CharField(max_length=16, blank=True)
     # The path alone: a query string can carry what the caller sent.
@@ -615,13 +631,47 @@ class ServerError(models.Model):
 
     class Meta:
         ordering = ("-occurred_at", "-pk")
+        # One row per failure of a request: the same one logged again is retold.
+        constraints = (
+            models.UniqueConstraint(fields=("request_id", "exception", "message"), name="core_server_error_once"),
+        )
 
     @override
     def __str__(self) -> str:
         return f"{self.exception} at {self.path or 'HQ'}"
 
     def get_absolute_url(self) -> str:
-        return reverse("errors:detail", args=[self.request_id])
+        return reverse("errors:detail", args=[self.error_id])
+
+    @classmethod
+    def told(cls, exc: BaseException) -> dict[str, str]:
+        """What tells ``exc`` apart from a request's other errors: its class and what it said."""
+
+        kind = type(exc)
+        named = kind.__qualname__ if kind.__module__ == "builtins" else f"{kind.__module__}.{kind.__qualname__}"
+        return {
+            "exception": named[-cls._meta.get_field("exception").max_length :],
+            "message": Truncator(str(log_lines.logged_failure(exc))).chars(_MESSAGE_CHARS),
+        }
+
+    @classmethod
+    def kept(cls, exc: BaseException) -> ServerError:
+        """``exc`` as this request keeps it, or unsaved where it keeps none."""
+
+        said, request_id = cls.told(exc), trace_id()
+        found = None
+        if request_id != NO_TRACE:
+            # The failure may be the database's, which then keeps nothing.
+            with contextlib.suppress(DatabaseError):
+                found = cls.objects.filter(request_id=request_id, **said).first()
+        return found if found is not None else cls(**said)
+
+    @property
+    def said(self) -> str:
+        """What was raised, by its class alone, and what it said."""
+
+        short = exception_class(self.exception)
+        return f"{short}: {self.message}" if self.message else short
 
 
 class Revision(models.Model):

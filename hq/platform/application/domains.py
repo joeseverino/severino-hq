@@ -377,7 +377,7 @@ def domain_dashboard_sections(principal: Principal) -> tuple[dict[str, Any], ...
             continue
         dashboard = domain.integration.dashboard
         home = reverse(domain.navigation[0].route) if domain.navigation else ""
-        cards = source_cards(domain.id, domain.label, home, partial(provided, dashboard, principal))
+        cards = source_cards(domain.id, domain.label, home, partial(provided, dashboard, principal), principal)
         if cards:
             sections.append({"id": domain.id, "label": domain.label, "cards": cards})
     # One validation still catches collisions across contributors.

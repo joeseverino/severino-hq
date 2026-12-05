@@ -185,6 +185,8 @@ def _one(members: list[Finding]) -> Finding:
         explanation=first.explanation if len(reasons) == 1 or not bar else ended(capfirst(bar)),
         count=len(members),
         remedy=first.remedy,
+        # The page they all lead with, where it is one.
+        primary=first.primary if all(member.primary == first.primary for member in members) else None,
         since=min(since) if since else None,
         observed_at=min(seen) if seen else None,
         reads=first.reads,

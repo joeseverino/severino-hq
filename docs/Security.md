@@ -261,9 +261,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   endpoint set in development, it is also the request's trace id. It is the
   chain id (`AuditLog.trace`) of every row of the work the request queued,
   so the audit log reads that work as one event.
-- An error a request logs with its traceback is also kept in HQ under that
+- An error a request logs with its traceback is also kept in HQ with that
   request's id (`hq/platform/core/server_errors.py`, a handler on the root
-  logger): its method and path without the query, who asked, the exception
+  logger), each distinct failure once, the first under the request's id and
+  each other under an id of its own: its method and path without the query, who asked, the exception
   and the traceback the log line carries, never a frame's values. The
   exception's own message is kept as it was raised, in the message and the
   traceback alike; only a validation failure is summarized, without the value
@@ -273,7 +274,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   speculative request keeps nothing. A traceback can carry configuration and
   data, so System, Errors and the `server_errors` read take `read_audit_log`,
   as the audit log does, and the 500 page links its request id to the error's
-  page only for a reader who may open it.
+  page only for a reader who may open it. A section HQ could not read is
+  told only to a reader who also holds `read_audit_log`, since it says the
+  error's own words.
 - A tool the controller runs, locally or over SSH, that exits non-zero
   reaches HQ as its step, its exit code and the last line it wrote to stderr
   (`Commands.result` in `controller/providers/commands.go`). That line is

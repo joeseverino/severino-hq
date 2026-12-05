@@ -12,23 +12,28 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.text import Truncator
 
 from hq.platform.application.routes import reverse
+lazy from hq.platform.core.models import ServerError, exception_class
 
 from .card_items import Counted
 from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, provided_under
 from .derivations import forget, unstored
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
+from .quoted import Quoted
 from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview
 lazy from .action_items import item_key
+lazy from .action_links import open_link, read_link
 lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
 lazy from .findings.fold import one_per_cause
 lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
-lazy from .security import host_capabilities
+lazy from .references import Kind
+lazy from .security import Capability, Principal, host_capabilities
 
 if TYPE_CHECKING:
     from .findings.model import Finding
@@ -436,76 +441,90 @@ def _provided(attribute: str) -> tuple[Any, ...]:
     )
 
 
-def read_source[T](source_id: str, ask: Callable[[], T], unreadable: Callable[[], T]) -> T:
-    """What one source of a composed surface answers, or ``unreadable()`` in its place when asking raises.
+def read_source[T](source_id: str, ask: Callable[[], T], unreadable: Callable[[ServerError], T]) -> T:
+    """What one source of a composed surface answers, or ``unreadable(error)`` in its place when asking raises.
 
     Every page, queue and snapshot composes many sources, and one that fails
     must not take the rest down with it. The stand-in holds for no time, so no
     derivation that composed it is stored and the next ask tries the source
-    again; the failure is logged with its traceback under the request's id.
+    again. It is handed the failure as the request keeps it on Errors
+    (``server_errors``), unsaved where it keeps none.
     """
 
     try:
         return ask()
-    except Exception:  # whatever one source raises is that source's failure alone
+    except Exception as exc:  # whatever one source raises is that source's failure alone
         logger.exception("%s could not be read.", source_id, extra={"event": "composition.source.unreadable"})
         unstored()
-        return unreadable()
+        return unreadable(ServerError.kept(exc))
 
 
 # What a source that could not be read is raised under, keyed by the source.
 UNREADABLE = "unreadable"
 
 
+def said(error: ServerError) -> Quoted:
+    """What a source raised, as its stand-in says it: cut short, since its page says the rest."""
+
+    return Quoted(Truncator(error.said).chars(160))
+
+
 def source_attention(
     source_id: str, label: str, provider: Callable[[], Iterable[Any]], read_capabilities: tuple[str, ...] = ()
 ) -> tuple[Any, ...]:
-    """A source's attention items, or one item saying it could not be read.
+    """A source's attention items, or one item saying what it raised.
 
-    The stand-in is gated on ``read_capabilities``, what a reader of the
-    source holds, so it tells no reader more than the source would.
+    The stand-in is told to a reader of the source (``read_capabilities``)
+    who may also read what Errors keeps, since it says the error's own words.
     """
 
-    return read_source(
-        source_id,
-        lambda: distinct_attention(source_id, checked_attention(source_id, tuple(provider()))),
-        lambda: (
+    def unreadable(error: ServerError) -> tuple[Finding, ...]:
+        page = open_link(exception_class(error.exception), error.get_absolute_url() if error.pk else "")
+        return (
             finding_model.Finding(
                 rule=UNREADABLE,
-                subject=source_id,
+                subject=Kind.SECTION.of(source_id),
+                subject_link=read_link("subject", label, ""),
                 severity=Tone.ATTENTION,
-                claim=f"{label} could not be read",
-                explanation="What it reports is missing from this queue until it reads again. The failure is logged.",
-                why="Asking this source for its items raised an error, so anything it would report is missing.",
-                fixes=(
-                    finding_steps.Do(
-                        f"Find the line in HQ's log with this event whose message names {source_id}; the traceback "
-                        "under it says what failed.",
-                        value="composition.source.unreadable",
-                        label="Find the failure in HQ's log",
-                    ),
-                ),
-                read_capabilities=read_capabilities,
+                claim=said(error),
+                explanation="Could not be read.",
+                primary=page[0] if page else None,
+                remedy=finding_steps.Outside(
+                    finding_steps.Do("Read its traceback.", label=page[0].label),
+                    "No command of HQ's fixes it.",
+                    lambda *_: page[0],
+                )
+                if page
+                else None,
+                read_capabilities=(*read_capabilities, Capability.READ_AUDIT_LOG),
             ),
-        ),
+        )
+
+    return read_source(
+        source_id, lambda: distinct_attention(source_id, checked_attention(source_id, tuple(provider()))), unreadable
     )
 
 
 def source_cards(
-    source_id: str, label: str, url: str, provider: Callable[[], Iterable[dict[str, Any]]]
+    source_id: str,
+    label: str,
+    url: str,
+    provider: Callable[[], Iterable[dict[str, Any]]],
+    reader: Principal | None = None,
 ) -> tuple[dict[str, Any], ...]:
-    """A source's dashboard cards, or one card saying it could not be read."""
+    """A source's dashboard cards, or one card saying it could not be read:
+    what it raised, to a ``reader`` who may read what Errors keeps."""
 
     return read_source(
         source_id,
         lambda: checked_cards(source_id, tuple(provider())),
-        lambda: (
+        lambda error: (
             {
                 "id": f"{source_id}.unreadable",
                 "label": label,
                 "value": Phrase("Unreadable", Tone.ATTENTION),
                 "url": url,
-                "detail": "Could not be read",
+                "detail": said(error) if reader and reader.permits(Capability.READ_AUDIT_LOG) else "Could not be read",
             },
         ),
     )
@@ -515,7 +534,7 @@ def source_overview(source_id: str, provider: Callable[[], Any]) -> DomainOvervi
     """A source's overview; None for none, or for one that could not be read,
     whose section its cards then fill."""
 
-    return read_source(source_id, lambda: checked_overview(source_id, provider()), lambda: None)
+    return read_source(source_id, lambda: checked_overview(source_id, provider()), lambda _: None)
 
 
 # What one source's answer must be, by the provider that gives it: a source
@@ -718,12 +737,19 @@ def gather_attention(
     provider, read_capabilities)`` per contributor.
     """
 
-    gathered: list[dict[str, Any]] = []
-    for source_id, label, provider, read_capabilities in sources:
-        if provider is None:
-            continue
-        asking = (item for item in source_attention(source_id, label, provider, read_capabilities) if item.asks)
-        gathered.extend({"finding": item, "source": label, "source_id": source_id} for item in one_per_cause(asking))
+    asking = [
+        (source_id, label, item)
+        for source_id, label, provider, read_capabilities in sources
+        if provider is not None
+        for item in source_attention(source_id, label, provider, read_capabilities)
+        if item.asks
+    ]
+    # One cause across sources is one item, under the source of the first it reached.
+    source_of = {id(item): (source_id, label) for source_id, label, item in asking}
+    gathered = []
+    for item in one_per_cause(item for _, _, item in asking):
+        source_id, label = source_of[id(item.consequences[0] if id(item) not in source_of else item)]
+        gathered.append({"finding": item, "source": label, "source_id": source_id})
     return ordered_attention(gathered)
 
 

@@ -75,6 +75,8 @@ class Kind(StrEnum):
     DEVICE = "device"
     PROVIDER = "provider"
     REFUSAL = "refusal"
+    # A section of HQ, a host one or an extension, by its id.
+    SECTION = "section"
 
     def of(self, identity: str) -> str:
         """The reference to the thing of this kind named ``identity``."""

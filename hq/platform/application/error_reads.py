@@ -34,7 +34,8 @@ class ServerErrorQuery(BoundedQuery):
 class ServerErrorItem(TypedDict):
     """One request HQ failed with an unhandled error: where, for whom, and what was raised."""
 
-    request_id: Annotated[str, Describe("The request's id, which its error page printed and its page names it by.")]
+    error_id: Annotated[str, Describe("What its page names it by: its request's id for that request's first error.")]
+    request_id: Annotated[str, Describe("The id of the request that raised it, which its error page printed.")]
     url: PageUrl
     occurred_at: Annotated[str, DateTime(), Describe("When it failed, an ISO 8601 date-time.")]
     method: Annotated[str, Describe("The request's HTTP method.")]
@@ -59,6 +60,7 @@ class ServerErrorRecord(ServerErrorItem):
 def _item(error: ServerError, live_at: Callable[[Any], Mapping[str, Any] | None]) -> dict[str, Any]:
     who = Attribution(error.user.get_username() if error.user else error.actor, error.interface, through=error.actor)
     return {
+        "error_id": error.error_id,
         "request_id": error.request_id,
         "url": error.get_absolute_url(),
         "occurred_at": iso(error.occurred_at),
@@ -115,12 +117,12 @@ def _fixed_by(line: Any, last: Any) -> dict[str, Any] | None:
     return releases.link(after[-1]) if last is not None and after else None
 
 
-def get_error(request_id: str) -> dict[str, Any]:
-    """One error by its request's id."""
+def get_error(error_id: str) -> dict[str, Any]:
+    """One error by its id."""
 
-    error = ServerError.objects.select_related("user").filter(request_id=request_id).first()
+    error = ServerError.objects.select_related("user").filter(error_id=error_id).first()
     if error is None:
-        raise RecordNotFound("No error is kept for that request id.")
+        raise RecordNotFound("No error is kept for that id.")
     return {**_item(error, releases.timeline().live_at), "traceback": error.traceback}
 
 
@@ -129,7 +131,7 @@ def resources() -> tuple[ResourceSpec, ...]:
         ResourceSpec(
             SERVER_ERRORS,
             "Errors",
-            "The unhandled errors of the requests HQ failed, each by its request id, with its traceback.",
+            "The unhandled errors of the requests HQ failed, each by its id, with its traceback.",
             Capability.READ_AUDIT_LOG,
             listing=ListRead(
                 list_errors,
@@ -138,13 +140,13 @@ def resources() -> tuple[ResourceSpec, ...]:
                 sorts=ListSort.both("-occurred_at", "Newest error", "Oldest error"),
             ),
             detail=DetailRead(get_error, ServerErrorRecord),
-            identifier="request_id",
+            identifier="error_id",
             # A request id pasted into HQ's search finds its error; the traceback is never indexed.
             search=SearchDefinition.of(
                 ServerError,
-                "request_id",
+                "error_id",
                 ("message",),
-                identifiers=("request_id", "path"),
+                identifiers=("error_id", "request_id", "path"),
                 title_field="exception",
                 badge_field="method",
                 timestamp_field="occurred_at",

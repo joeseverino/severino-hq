@@ -2,7 +2,7 @@
 
 A handler on the root logger, as Django's ``AdminEmailHandler`` is on
 ``django.request``: an error record with a traceback, logged inside a request,
-becomes one ``ServerError`` row keyed by that request's id. The traceback is
+becomes a ``ServerError`` row of that request's id, one per failure. The traceback is
 the text the log line carries (``LineFormatter``, which tells a validation
 failure without the value sent), never a frame's locals. Writing it never
 raises into the request and never changes its answer: a failure to record is
@@ -12,6 +12,7 @@ asks again.
 """
 
 import logging
+import uuid
 from typing import override
 
 from django.db import transaction
@@ -32,7 +33,6 @@ logger = logging.getLogger("severino.server_errors")
 KEPT = 200
 # A traceback past this many characters keeps its end, where the error is.
 TRACEBACK_CHARS = 64 * 1024
-MESSAGE_CHARS = 2000
 
 _formatter = log_lines.LineFormatter()
 
@@ -58,7 +58,7 @@ class ServerErrorHandler(logging.Handler):
 
 
 def keep(record: logging.LogRecord, exc: BaseException) -> None:
-    """Write ``exc`` as its request's error, unless it was served outside a request or on a guess."""
+    """Write ``exc`` as one of its request's errors, unless it was served outside a request or on a guess."""
 
     request = getattr(record, "request", None) or request_context.current()
     request_id = log_lines.request_id(record)
@@ -72,26 +72,25 @@ def keep(record: logging.LogRecord, exc: BaseException) -> None:
     if len(traceback) > TRACEBACK_CHARS:
         traceback = "…" + traceback[-TRACEBACK_CHARS:]
     field = ServerError._meta.get_field
-    # A request's first error is its own; a later one it logs is the same failure retold.
     with transaction.atomic():
+        kept = ServerError.objects.filter(request_id=request_id)
+        # As Sentry keeps an event per exception with the request beside it: a
+        # request's first error goes by its id, each other failure by one of its own.
+        error_id = uuid.uuid4().hex if kept.exists() else request_id
         ServerError.objects.get_or_create(
             request_id=request_id,
+            **ServerError.told(exc),
             defaults={
+                "error_id": error_id,
                 "method": str(getattr(request, "method", "") or "")[: field("method").max_length],
                 "path": Truncator(str(getattr(request, "path", "") or "")).chars(field("path").max_length),
                 "user": user if user is not None and user.is_authenticated else None,
                 "actor": door.actor if door is not None else "",
                 "interface": door.interface if door is not None else "",
-                "exception": _named(type(exc))[-field("exception").max_length :],
-                "message": Truncator(str(log_lines.logged_failure(exc))).chars(MESSAGE_CHARS),
                 "traceback": traceback,
             },
         )
         prune()
-
-
-def _named(kind: type[BaseException]) -> str:
-    return kind.__qualname__ if kind.__module__ == "builtins" else f"{kind.__module__}.{kind.__qualname__}"
 
 
 def prune() -> int:

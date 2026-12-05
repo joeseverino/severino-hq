@@ -18,7 +18,7 @@ lazy from hq.platform.application.calendar import CalendarEvent, CalendarSource,
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
 lazy from hq.platform.application.connections.context import Read
 lazy from hq.platform.application.connections.credential_sight import Sight
-lazy from hq.platform.application.dashboard import finding_rows
+lazy from hq.platform.application.dashboard import finding_rows, gathered_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
@@ -29,6 +29,7 @@ lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshn
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
+lazy from hq.platform.application.plugins import gather_attention
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.tables import Cell, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
@@ -992,7 +993,28 @@ def _glance():
     return {"items": items, "grouped": True, "triage": True, "glance": True}
 
 
+def _unreadable():
+    """Three sections whose items could not be read: two raised one error, said as one row
+    naming both, and one raised another, each opening its error's page on Errors."""
+
+    def raising(error):
+        def provider():
+            raise error
+
+        return provider
+
+    raised = (
+        ("example.ledger", "Example ledger", RuntimeError("The example store answered 503.")),
+        ("example.notes", "Example notes", RuntimeError("The example store answered 503.")),
+        ("example.photos", "Example photos", ValueError("The example reading names no album.")),
+    )
+    gathered = gather_attention((source_id, label, raising(error), ()) for source_id, label, error in raised)
+    return {"items": gathered_rows(gathered), "grouped": True}
+
+
 WORK_QUEUE_STATES = {
+    # Sections that could not be read, one row for each error.
+    "unreadable": Example('{% include "partials/_work_queue.html" %}', _unreadable),
     # The dashboard's form, each row's meaning on its title's line.
     "glance": Example('{% include "partials/_work_queue.html" %}', _glance),
     # Rows opened as the queue page draws them: what each opens onto starts

@@ -3,6 +3,7 @@
 from unittest import mock
 
 from django.apps import apps
+from django.http import JsonResponse
 from django.test import Client, TestCase, override_settings
 from django.urls import path
 
@@ -24,7 +25,27 @@ def broken(request):
     raise ExampleFailure("The example view failed.")
 
 
-urlpatterns = [path("example/broken/", broken), *site_urls]
+def composed(request):
+    """Three sources of one queue that raise: two the same error, one another."""
+
+    from hq.platform.application.plugins import gather_attention
+
+    def raising(error):
+        def provider():
+            raise error
+
+        return provider
+
+    sources = (
+        ("example.one", "Example one", raising(ExampleFailure("The example store is gone."))),
+        ("example.two", "Example two", raising(ExampleFailure("The example store is gone."))),
+        ("example.three", "Example three", raising(ValueError("The example reading has no date."))),
+    )
+    gathered = gather_attention((source_id, label, provider, ()) for source_id, label, provider in sources)
+    return JsonResponse({entry["finding"].said: entry["finding"].primary.url for entry in gathered})
+
+
+urlpatterns = [path("example/broken/", broken), path("example/composed/", composed), *site_urls]
 
 
 def _kept():
@@ -70,6 +91,15 @@ class ServerErrorTests(TestCase):
         self.assertEqual(read["request_id"], request_id)
         self.assertIn("ExampleFailure", read["traceback"])
 
+    def test_each_failure_of_a_composed_read_is_kept_once_and_opened_from_its_item(self):
+        opened = self.client.get("/example/composed/").json()
+
+        self.assertEqual(_kept().count(), 2)
+        self.assertEqual({said.partition(": ")[0] for said in opened}, {"2 sections", "Example three"})
+        for said, url in opened.items():
+            with self.subTest(said=said):
+                self.assertIn(said.partition(": ")[2], text(self.client.get(url)))
+
     def test_a_viewer_and_a_reader_agent_are_refused_the_error(self):
         _, request_id = self._fail()
         viewer = Client(raise_request_exception=False)
@@ -101,7 +131,8 @@ class PruneTests(TestCase):
 
         model = apps.get_model("core", "ServerError")
         model.objects.bulk_create(
-            model(request_id=f"{n:032x}", exception="ExampleFailure", traceback="") for n in range(KEPT + 3)
+            model(error_id=f"{n:032x}", request_id=f"{n:032x}", exception="ExampleFailure", traceback="")
+            for n in range(KEPT + 3)
         )
 
         prune()

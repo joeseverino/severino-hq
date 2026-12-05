@@ -675,11 +675,13 @@ attention check refuses the pair, so the extension's own suite fails on it.
 A dashboard, overview or attention provider that raises costs only its own
 place. So does one that answers what the host refuses, such as a status
 outside the vocabulary, an unknown card key, two of its cards with one id or
-an overview of another type. HQ logs the failure with its traceback and the request id. In place of the cards
-it shows one valued "Unreadable", in place of the attention items one
-`attention` item titled "<name> could not be read", and it leaves the overview
-out. The item is shown
-only to a reader holding the extension's `mcp_read_capabilities`. HQ asks
+an overview of another type. HQ logs the failure with its traceback and keeps
+it on Errors. In place of the cards it shows one valued "Unreadable", with
+the error's words to a reader of the host's dashboard who holds
+`read_audit_log`, and in place of the attention items one `attention` item
+saying the error and opening its page on Errors; sources that raised the same
+error are one item. It leaves the overview out. The item is shown only to a
+reader holding the extension's `mcp_read_capabilities` and `read_audit_log`. HQ asks
 again on the next read, since nothing that holds a stand-in is stored.
 `plugin_attention_items`, `plugin_dashboard_sections` and `plugin_overviews`
 read a failing sibling the same way (`read_source` in

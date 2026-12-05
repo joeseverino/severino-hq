@@ -157,6 +157,7 @@ NODE_KINDS: Mapping[str, NodeKind] = {
     Kind.DEVICE: NodeKind("device", "devices", _device_page),
     Kind.PROVIDER: NodeKind("provider", "providers"),
     Kind.REFUSAL: NodeKind("refusal", "refusals"),
+    Kind.SECTION: NodeKind("section", "sections"),
 }
 
 

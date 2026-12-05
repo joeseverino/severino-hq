@@ -87,7 +87,9 @@ class UnreadableSiblingTests(SimpleTestCase):
 
         self.assertEqual(by_source["example.good"], GOOD_ITEM)
         self.assertEqual(by_source["example.broken"].severity, "attention")
-        self.assertEqual(by_source["example.broken"].said, "Example broken could not be read")
+        self.assertEqual(
+            by_source["example.broken"].said, "Example broken: RuntimeError: stored readings no longer parse"
+        )
 
     def test_one_sources_attention_asks_no_other_source(self):
         self.installed(PluginIntegration(attention=lambda: (GOOD_ITEM,)), PluginIntegration(attention=broken))
@@ -101,7 +103,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         by_source = self.attention(lambda: (SimpleNamespace(status="urgent"),))
 
         self.assertEqual(by_source["example.good"], GOOD_ITEM)
-        self.assertEqual(by_source["example.broken"].said, "Example broken could not be read")
+        self.assertEqual(by_source["example.broken"].rule, plugins.UNREADABLE)
 
     def test_an_insight_in_place_of_a_finding_is_its_sources_failure(self):
         # A queue row starts as a finding, so a card of the dashboard's shape
@@ -111,7 +113,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         by_source = self.attention(lambda: (Insight("serious", "Example", "Needs you", "1", "Body."),))
 
         self.assertEqual(by_source["example.good"], GOOD_ITEM)
-        self.assertEqual(by_source["example.broken"].said, "Example broken could not be read")
+        self.assertEqual(by_source["example.broken"].rule, plugins.UNREADABLE)
 
     def test_the_stand_in_is_gated_on_what_a_reader_of_its_extension_holds(self):
         self.installed(
@@ -123,7 +125,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         with self.assertLogs(LOGGER, "ERROR"):
             by_source = {entry["source_id"]: entry["finding"] for entry in plugins.plugin_attention_items()}
 
-        self.assertEqual(by_source["example.broken"].read_capabilities, ("example.broken.read",))
+        self.assertEqual(by_source["example.broken"].read_capabilities, ("example.broken.read", "read_audit_log"))
 
     def test_two_items_under_one_key_are_one_the_worst_and_the_rest_of_the_source_stays(self):
         # Two certificates for one name, read under one key: the queue knows an
