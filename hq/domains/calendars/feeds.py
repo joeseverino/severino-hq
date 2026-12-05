@@ -79,7 +79,7 @@ _SUBSCRIPTION = Held("That calendar was not found.", "That calendar changed afte
 # ----- Commands ---------------------------------------------------------------
 
 type CalendarName = Annotated[
-    RequiredText, Field(max_length=NAME_LENGTH, title="Name"), Describe("What the calendar is called in HQ.")
+    RequiredText, Field(max_length=NAME_LENGTH, title="Name"), Describe(api="What the calendar is called in HQ.")
 ]
 
 
