@@ -186,7 +186,7 @@ class APILinkTests(InProcessAPITestCase):
     def test_each_answer_leads_where_its_links_say(self):
         writes = _writes()
         scopes = sorted({"read", *(scope for needed in writes.values() for scope in needed)})
-        claims = {"sub": "example-links", "client_id": "example-links", "scope": " ".join(scopes)}
+        claims = {"sub": "client-example-links", "client_id": "example-links", "scope": " ".join(scopes)}
         headers = {"Authorization": "Bearer example-links", **UNCOMPRESSED}
         with as_agent(claims):
             schema = schemathesis.openapi.from_wsgi(

@@ -58,7 +58,7 @@ from .network import POLICY, POLICY_KEY
 AGENT = "ops-agent"
 # What its token carries: reading HQ, mirroring the documentation index, and
 # keeping the infrastructure records.
-CLAIMS = {"client_id": AGENT, "scope": "read sync_documentation manage_infrastructure"}
+CLAIMS = {"client_id": AGENT, "sub": f"client-{AGENT}", "scope": "read sync_documentation manage_infrastructure"}
 # What the operator decided for it: it stops a container without asking first,
 # a record it changes asks them first, and the tailnet policy is off.
 RULES = (

@@ -47,8 +47,9 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | A person in the browser | their role's capabilities, as resolved at their last sign-in or renewal |
 | An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role |
 | A person's registered device | its grant, within that person's role |
-| A machine's own token (no person) | its grant, less a person's own settings, pins and set-asides |
+| A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and set-asides |
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
+| Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
 
 - A sign-in resolves the role from the identity provider's `groups` claim and
   the person's verified address. `SEVERINO_OIDC_ROLE_GROUPS` maps each group

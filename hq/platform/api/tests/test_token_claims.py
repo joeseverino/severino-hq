@@ -27,7 +27,7 @@ class AccessTokenClaimTests(SimpleTestCase):
             own = tokens.verify(_token("example-agent"))
             delegated = tokens.verify(_token("example-agent", sub="example-person"))
 
-        self.assertEqual((own["client_id"], own["sub"]), ("example-agent", "example-agent"))
+        self.assertEqual((own["client_id"], own["sub"]), ("example-agent", "client-example-agent"))
         self.assertEqual((delegated["client_id"], delegated["sub"]), ("example-agent", "example-person"))
         with self.assertRaises(TypeError):
             _token(client_id="example-agent")

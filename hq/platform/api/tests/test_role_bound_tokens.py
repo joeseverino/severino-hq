@@ -72,6 +72,13 @@ class RoleBoundTokenTests(TestCase):
 
         self.assertEqual(principal.capabilities, frozenset(ASKED.split()))
 
+    def test_a_token_naming_no_person_and_not_its_clients_own_is_refused(self):
+        # Its subject is the client or nothing, so no person's role caps it,
+        # and it is not the client's own token either.
+        for sub in (AGENT, ""):
+            with self.subTest(sub=sub), self.assertRaises(AuthorizationError):
+                self._principal(ASKED, sub=sub)
+
     def test_a_token_naming_a_person_with_no_role_is_refused(self):
         OwnDevice.objects.create(user=self.person, client_id=PHONE)
         for case, client, sub in (

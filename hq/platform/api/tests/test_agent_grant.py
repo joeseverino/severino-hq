@@ -89,21 +89,31 @@ class GrantedTests(SimpleTestCase):
 
     def test_each_permission_granted_is_held_on_both_surfaces(self):
         for permission in BEYOND_A_READ:
-            claims = {"client_id": "example-automation", "scope": f"read {permission}"}
+            claims = {
+                "client_id": "example-automation",
+                "sub": "client-example-automation",
+                "scope": f"read {permission}",
+            }
             for interface in sorted(security.AGENT_SURFACES):
                 with self.subTest(permission=permission, interface=interface):
                     principal = tokens.token_principal(claims, interface)
                     self.assertTrue(principal.permits(permission))
 
     def test_a_permission_not_granted_is_not_held(self):
-        principal = tokens.token_principal({"client_id": "example-automation", "scope": "read"}, "api")
+        principal = tokens.token_principal(
+            {"client_id": "example-automation", "sub": "client-example-automation", "scope": "read"}, "api"
+        )
 
         self.assertFalse(any(principal.permits(permission) for permission in BEYOND_A_READ))
 
     def test_what_only_a_person_holds_stays_refused_whatever_the_grant(self):
         for permission in ("decide_approvals", "govern_agents", "end_sessions", "upload_certificate", "upload_receipt"):
             with self.subTest(permission):
-                claims = {"client_id": "example-automation", "scope": f"read {permission}"}
+                claims = {
+                    "client_id": "example-automation",
+                    "sub": "client-example-automation",
+                    "scope": f"read {permission}",
+                }
                 self.assertFalse(tokens.token_principal(claims, "mcp").permits(permission))
 
 
@@ -114,7 +124,7 @@ class TokenPrincipalTests(SimpleTestCase):
         """The narrow grant is the entire point: a credential on a phone holding
         every capability would make the OAuth ceremony buy nothing."""
 
-        claims = {"client_id": "example-agent", "scope": "read write_projects"}
+        claims = {"client_id": "example-agent", "sub": "client-example-agent", "scope": "read write_projects"}
         for interface in sorted(security.AGENT_SURFACES):
             with self.subTest(interface):
                 principal = tokens.token_principal(claims, interface)
@@ -125,7 +135,11 @@ class TokenPrincipalTests(SimpleTestCase):
                 self.assertEqual(principal.granted, frozenset({"read", "write_projects"}))
 
     def test_the_whole_grant_is_kept_for_the_agents_page(self):
-        claims = {"client_id": "example-agent", "scope": "read write_projects decide_approvals"}
+        claims = {
+            "client_id": "example-agent",
+            "sub": "client-example-agent",
+            "scope": "read write_projects decide_approvals",
+        }
         principal = tokens.token_principal(claims, "api")
         self.assertFalse(principal.permits("decide_approvals"))
         self.assertEqual(principal.granted, frozenset({"read", "write_projects", "decide_approvals"}))
@@ -138,7 +152,9 @@ class TokenPrincipalTests(SimpleTestCase):
         """Only an interface an agent reaches HQ through takes a token."""
 
         with self.assertRaises(ValueError):
-            tokens.token_principal({"client_id": "example-agent", "scope": "read"}, "web")
+            tokens.token_principal(
+                {"client_id": "example-agent", "sub": "client-example-agent", "scope": "read"}, "web"
+            )
 
 
 # Written out rather than imported, so the tests read the same at a base

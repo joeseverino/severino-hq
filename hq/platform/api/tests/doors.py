@@ -55,7 +55,7 @@ class Caller:
     scope: str
 
     def principal(self) -> Principal:
-        claims = {"client_id": self.client, "sub": self.client, "scope": self.scope}
+        claims = {"client_id": self.client, "sub": f"client-{self.client}", "scope": self.scope}
         return tokens.token_principal(claims, MCP_INTERFACE)
 
 
