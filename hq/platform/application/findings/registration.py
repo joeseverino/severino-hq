@@ -59,7 +59,7 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=capfirst(f"{expiry_words(days)} and will not renew"),
                 part_label=domain,
                 severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
-                gist=f"Registered at {registrar}." if registrar else "",
+                gist=ended(f"Registered at {registrar}") if registrar else "",
                 evidence=(
                     ("Expires", when_day(expires)),
                     ("Auto-renew", "Off"),

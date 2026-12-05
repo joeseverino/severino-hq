@@ -39,7 +39,7 @@ WORK_QUEUE = _part(
       column: most rows have none. Since when (`Insight(since=...)`) is said in the origin panel, never
       on the row;
     - buttons: the owner's actions, each a press that runs its command or a link to another page,
-      and nothing where it offers none: a step a person takes is read in the open row. A family's
+      and nothing where it offers none: a step you take is read in the open row. A family's
       row offers the press its items share, else none. A press its command would refuse now says
       why on the row, beneath the title. At most one is primary. Where the reader sorts their own
       queue, Dismiss or Restore is the last of them (`row_actions put_away=`).

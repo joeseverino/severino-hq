@@ -16,6 +16,7 @@ from .findings.model import Finding, FindingEstate, FindingRule
 from .findings.steps import Do, Yours
 from .references import Kind
 from .tone import Tone
+from .ui import ended
 lazy from . import exposure, workers
 lazy from .facts import inventory_records
 
@@ -67,7 +68,7 @@ def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
             part_label=f"Worker {worker.name}",
             claim="Also answers on workers.dev",
             severity=Tone.ATTENTION,
-            gist=f"{worker.domains[0]} also answers at {get_text_list(list(hosted), 'and')}.",
+            gist=ended(f"{worker.domains[0]} also answers at {get_text_list(list(hosted), 'and')}"),
             evidence=(
                 ("Custom domains", get_text_list(list(worker.domains), "and")),
                 ("workers.dev", get_text_list(list(hosted), "and")),

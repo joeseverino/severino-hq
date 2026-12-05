@@ -234,7 +234,13 @@ def connections(*more):
                     PORTAINER, "portainer", "https://portainer.example.com", "1 of 1 environment reachable.", [MACHINE]
                 ),
                 answering(DNS, "cloudflare_dns", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
-                answering(CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 account.", [ZONE]),
+                # Its token runs out inside the renewal window.
+                {
+                    **answering(
+                        CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 account.", [ZONE]
+                    ),
+                    "expires_at": (timezone.now() + timedelta(days=12)).isoformat(),
+                },
                 answering(PROXY_REF, "npm", f"http://{LAN}:81", f"{len(SERVICES)} proxy hosts."),
                 answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES) + 1} rewrites."),
                 answering(TAILSCALE, "tailscale", "https://api.tailscale.com", "3 devices."),

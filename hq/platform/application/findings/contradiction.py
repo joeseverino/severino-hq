@@ -232,7 +232,7 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
                         claim="Has an access rule but no DNS record",
                         part_label=name,
                         severity=Tone.NEUTRAL,
-                        gist=f"Named by {spec.label} {title}.",
+                        gist=ended(f"Named by {spec.label} {title}"),
                         evidence=(("Access rule", f"{spec.label} {title}"), ("Name", entity_link("service", name))),
                         fixes=(
                             Do(

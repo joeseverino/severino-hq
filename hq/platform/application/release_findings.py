@@ -138,9 +138,9 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
             claim=f"{counted(len(heavier), 'page')} heavier than the release before",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            gist=ended(f"{named[0][0]}: {named[0][1]}")
+            gist=ended(f"On {named[0][0]}: {named[0][1]}")
             if len(heavier) == 1
-            else ended(get_text_list([page for page, _grew in named], "and")),
+            else ended(f"On {get_text_list([page for page, _grew in named], 'and')}"),
             evidence=(*named, *((("Other pages", counted(others, "page")),) if others else ())),
             since=moment(release.get("ended_at")),
             count=len(heavier),

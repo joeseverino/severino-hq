@@ -108,7 +108,7 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
             str(run.get("id")),
             claim=f"{name} waits for your approval to deploy to {where}",
             severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
-            gist=f"Commit {run.get('sha', '')[:7]} of {repo.short}",
+            gist=ended(f"Commit {run.get('sha', '')[:7]} of {repo.short}"),
             evidence=(("Waiting", length(started) if started else Span(timedelta(0))),),
             primary=opens("Review deployment", web_url(run.get("url")) or repo.url),
         )

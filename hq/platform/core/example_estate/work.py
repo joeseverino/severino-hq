@@ -301,6 +301,19 @@ def repositories():
                 "running": 0,
                 "failures": {"License": denied, "Scan": failure},
             }
+            # A critical alert a released version fixes, so the queue asks for it.
+            record["alerts"] = {"dependabot": {"critical": 1}}
+            record["dependabot_alerts"] = [
+                {
+                    "number": 3,
+                    "package": "yaml-loader",
+                    "ecosystem": "pip",
+                    "manifest_path": "uv.lock",
+                    "severity": "critical",
+                    "first_patched_version": "6.0.2",
+                    "url": f"https://github.com/example/{name}/security/dependabot/3",
+                }
+            ]
             # Its composition failed where the public log only points at the
             # sealed failure logs, which the controller opened.
             compose = {

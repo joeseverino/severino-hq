@@ -64,7 +64,7 @@ lazy from .. import cadence
 lazy from ..estate import estate_reading
 lazy from ..moments import when
 lazy from ..routes import reverse
-lazy from ..ui import counted
+lazy from ..ui import counted, ended
 
 # Every module that raises findings declares its rules beside its detectors.
 # This is the closed set, in the order pages list the rules.
@@ -157,7 +157,7 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
                 part=declared.name,
                 claim=f"{declared.title} not checked",
                 severity=COULD_NOT_RUN.severity,
-                gist=f"It raised {type(error).__name__}.",
+                gist=ended(f"It raised {type(error).__name__}"),
                 evidence=(("Error", type(error).__name__),),
                 primary=opens("Open errors", reverse("errors:list")),
             ),

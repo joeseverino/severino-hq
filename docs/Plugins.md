@@ -702,6 +702,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 
 | Field | For |
 | --- | --- |
+| `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (`why` says that), a restatement of its claim or how HQ works; empty where the title says it all |
 | `Finding.remedies` | the HQ commands that fix it, each a `FindingRemedy`; HQ offers each one the reader may run as a press |
 | `Finding.primary` | the page the work is done on (a short label; a sentence is shown as a sentence) |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
@@ -1157,7 +1158,10 @@ where it is drawn (`hq_sdk.ui.when`), and a threshold is asked of `reached`.
 It also retires `CadenceWeek`'s `hit` and `no_data` for one `state`,
 `"hit"`, `"miss"` or `"no-data"`, so a period cannot be both.
 `PLUGIN_API_VERSION` 40 retires `hq_sdk.audit.Subject`: `register_audit`'s
-`subject` returns a `Reference`, which carries its own kind.
+`subject` returns a `Reference`, which carries its own kind. It also
+renames `Finding`'s `explanation` to `gist`, what was read of this one
+(its row's line under the title), and retires `PageAction`'s `to_row` and
+`opens_row`: a row's control is a press or a link to another page.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
