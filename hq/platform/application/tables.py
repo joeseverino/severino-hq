@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from .entity_links import EntityLink
     from .freshness import Freshness
     from .pages import PageAction, RowMark, RowOrder
-    from .work_runs import RunEvidence
+    from .run_evidence import RunEvidence
 
 
 # What a column holds, which says how its cells set: prose wraps at words, an
