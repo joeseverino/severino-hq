@@ -366,8 +366,9 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
     inline-size: max-content; min-inline-size: 100%; max-inline-size: 100%;
   }
   & .fact-figure > .fact-shown { inline-size: max-content; }
-  /* A run of dots holds its one line, so its column gives way rather than the run. */
-  & .figure-dots { flex-wrap: nowrap; }
+  /* A run of dots asks its cell for its one line, so its column gives way before the run wraps,
+     and wraps only in a cell alone on a row narrower than it, its dots a target apart there too. */
+  & .figure-dots { inline-size: max-content; max-inline-size: 100%; }
   & .fact-shown { line-height: max(var(--target-min), 1.3em); }
 }
 /* A band of facts beside a page's title (the dashboard's glance) stands on the page's ground: beside the title while its facts fit there, on a line of its own under it, from the page's edge, where not. */
@@ -422,8 +423,10 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band .fact.is-zero .fact-value { color: var(--muted-2); font-weight: 500; }
 /* Headline figures led by the first (`is-lead`) stand closer than other facts. Their values are
    sized by the band, between the band's value size and a headline's, so a band in a narrow card
-   draws them smaller; headline figures with no lead are one headline size across the band. */
-.facts-band.is-lead { --band-column-gap: var(--space-6); }
+   draws them smaller; headline figures with no lead are one headline size across the band. Two
+   cells stand at least as far apart as linked dots do (surfaces.css), so the dots ending one cell's
+   run and opening the next's are each hit through their own square. */
+.facts-band.is-lead { --band-column-gap: max(var(--space-6), calc(var(--target-min) - 10px)); }
 .facts-band.is-lead .fact-shown { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
 .facts-band.is-large .fact-shown { font-size: var(--text-4xl); }
 /* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px). */
