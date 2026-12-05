@@ -96,10 +96,10 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
 
 BOX, EDGE = "example-box", "example-edge"
 APPROVE, APPLY, OPEN_PR = "app_update.approve", "app_update.apply", "app_update.open"
-KUMA = "kuma: Has an update, 1 to 2"
-APP = "app: Has an update, v1.2.0 to v1.3.0"
+KUMA = "kuma: Update available, 1 to 2"
+APP = "app: Update available, v1.2.0 to v1.3.0"
 # What the pull request and the default branch pin: one release past what runs.
-MOVED = "app: Has an update, v1.2.0 to v1.2.1"
+MOVED = "app: Update available, v1.2.0 to v1.2.1"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
 # The digest the new pin names, as its publisher attached nothing to it.
 UNLISTED = {"digest": f"ghcr.io/example/app@{TARGET}", "image": "ghcr.io/example/app", "packages": [], "sbom": ""}
@@ -207,7 +207,7 @@ def local(*pulls) -> Example:
 
 # thumb's update: what moves is built on the host, so nothing scanned what it brings.
 LOCAL = Raised(
-    "thumb: Has an update",
+    "thumb: Update available",
     presses=(APPROVE,),
     evidence=(
         ("Container", "thumb"),
@@ -218,20 +218,23 @@ LOCAL = Raised(
 )
 
 
-def ahead() -> Example:
-    """app, its image deployed by example/app, whose default branch is past
-    what production runs, and no newer release published."""
+def ahead(*held: str, raises=None) -> Example:
+    """app, its image deployed by example/app, whose default branch (at
+    ``abc``) is past what production runs, and no newer release published;
+    GitHub holds a run of each commit of ``held`` for a reviewer."""
 
     def given():
         estate(app_tags=("v1.2.0",))
-        store(repository="example/app", deployments=[{"environment": "production", "sha": "def"}])
+        waiting = [{"id": index, "environments": ["production"], "sha": sha} for index, sha in enumerate(held)]
+        store(repository="example/app", deployments=[{"environment": "production", "sha": "def"}], waiting=waiting)
 
-    return Example(given=given, raises=(AHEAD, KUMA))
+    return Example(given=given, raises=(AHEAD, KUMA) if raises is None else raises)
 
 
 # Its release deploys it, which no press of HQ's does.
 AHEAD = Raised(
-    "app: Has an update", steps=(Do("Deploy main from example/app.", label="Deploy it through its release"),)
+    "app: Update available, commit abc",
+    steps=(Do("Deploy main from example/app.", label="Deploy it through its release"),),
 )
 
 
@@ -366,7 +369,7 @@ EXAMPLES = (
                 declared={"app": {}},
                 raises=(
                     Raised(
-                        (APP, "Has an update, v1.2.0 to v1.3.0"),
+                        (APP, "Update available, v1.2.0 to v1.3.0"),
                         severity=Tone.SERIOUS,
                         opens="/infrastructure/example-box-app/",
                         primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),
@@ -391,6 +394,10 @@ EXAMPLES = (
             # An image its host builds is moved by the pull request that changes what it is built from.
             local(pull(app="thumb")),
             ahead(),
+            # A run of an older commit held for a reviewer leaves the newer one to say.
+            ahead("0ld"),
+            # The run held for the commit it deploys is its approval's to say, with the one decision.
+            ahead("abc", raises=(KUMA,)),
         ),
         # With none open, it is current: no registry says otherwise.
         quiet=(NEWEST, local()),

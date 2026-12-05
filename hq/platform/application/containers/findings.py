@@ -95,7 +95,8 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     state = update_state(lead)
     plan = state.plan
     if has_update(lead, state):
-        yield _update(running, subject, plan, state)
+        if not _held_on_github(lead, state):
+            yield _update(running, subject, plan, state)
     elif standing.state == VULNERABLE and needs_you(running):
         yield _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
@@ -106,7 +107,8 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     """The one move of an image, carrying what it fixes of what runs, and
     as urgent as that is where it is more than the move."""
 
-    claim = "Has an update" + (f", {state.move}" if state.move else "")
+    move = state.move or (f"commit {_head(running[0])[:7]}" if state.kind == UpdateKind.DEPLOYS else "")
+    claim = "Update available" + (f", {move}" if move else "")
     upgrade = _upgrade(running, plan, state)
     severity = Tone.ATTENTION
     standing = running[0].standing
@@ -146,6 +148,24 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         look_into=LookInto(revision=merged),
         **upgrade,
     )
+
+
+def _head(item: Container) -> str:
+    """The commit at the head of the default branch of the repository that deploys ``item``'s image."""
+
+    return str((item.standing.repository.head or {}).get("sha") or "")
+
+
+def _held_on_github(item: Container, state: UpdateState) -> bool:
+    """Whether GitHub holds a run of the commit ``item``'s update deploys for
+    a reviewer: that run's own finding (``github-waiting``) says the update and
+    leads to the one decision. A run held for an older commit leaves this
+    one to say the newer."""
+
+    if state.kind != UpdateKind.DEPLOYS:
+        return False
+    head = _head(item)
+    return bool(head) and any(run.get("sha") == head for run in item.standing.repository.waiting or ())
 
 
 def needs_you(running: list[Container]) -> bool:

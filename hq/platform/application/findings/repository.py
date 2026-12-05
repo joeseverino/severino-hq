@@ -101,18 +101,20 @@ def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     for run in repo.waiting or ():
         started = moment(run.get("created_at", ""))
         where = ", ".join(run.get("environments") or ()) or "an environment"
-        name = run.get("name") or "A run"
         finding = _about(
             repo,
             WAITING_RULE,
             str(run.get("id")),
-            claim=f"{name} waits for your approval to deploy to {where}",
+            claim=f"Deploy to {where} waits for your approval",
             severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
             gist=ended(f"Commit {run.get('sha', '')[:7]} of {repo.short}"),
-            evidence=(("Waiting", length(started) if started else Span(timedelta(0))),),
+            evidence=(
+                *((("Run", name),) if (name := run.get("name")) else ()),
+                ("Waiting", length(started) if started else Span(timedelta(0))),
+            ),
             primary=opens("Review deployment", web_url(run.get("url")) or repo.url),
         )
-        yield finding, f"{name} was waiting for your approval to deploy to {where}"
+        yield finding, f"Deploy to {where} was waiting for your approval"
 
 
 def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
