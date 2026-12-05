@@ -397,9 +397,7 @@ class Policy:
             rows.append(
                 (
                     FUNNEL,
-                    f"Allowed for {', '.join(self.funnel)}"
-                    if self.funnel
-                    else "Off: no node holds the funnel attribute",
+                    f"Allowed for {', '.join(self.funnel)}" if self.funnel else "Off: no node has the funnel attribute",
                 )
             )
         # Only when the reading exists. A tailnet whose daemon never answered

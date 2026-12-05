@@ -26,7 +26,7 @@ connected is in one place.
                 <p>Give it these permissions, and no others:</p>
                 {% list kind="codes" %}{% for permission in setup.permissions %}<li><code>{{ permission }}</code></li>{% endfor %}{% endlist %}
               {% elif setup.credential == "coarse" %}
-                {% muted element="p" %}This is the whole account: {{ setup.label }} offers nothing narrower, so make it for HQ alone.{% endmuted %}
+                {% muted element="p" %}This credential reaches the whole account, since {{ setup.label }} offers nothing narrower. Make one for HQ alone.{% endmuted %}
               {% endif %}
               {% if setup.mint %}
                 <p>Or have the script issue one with exactly these:</p>

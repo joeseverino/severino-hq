@@ -150,7 +150,7 @@ def _image(standing: Any) -> Cell:
     """The image by its short name, then its tag, how it is pinned and when it was built."""
 
     if standing.pinned:
-        pinned = Cell("locked", tip="It runs the one image its digest names, wherever the tag moves.", dot=True)
+        pinned = Cell("locked", tip="Pinned to its digest, so a moved tag does not change it.", dot=True)
     elif standing.built_here:
         pinned = Cell("built on its host", dot=True)
     else:
@@ -249,7 +249,7 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
     if standing.release and standing.release.get("published"):
         said += f" Released {when(standing.release['published'])}."
     moved = (
-        (Cell.toned(f"Its tag {standing.tag} now names a newer build than the one running.", "attention"),)
+        (Cell.toned(f"Its tag {standing.tag} now points to a newer image than the one running.", "attention"),)
         if standing.moved_to
         else ()
     )

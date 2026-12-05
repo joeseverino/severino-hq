@@ -103,7 +103,7 @@ def _in_place(service: Any) -> Health:
     checked = f"{get_text_list(parts, 'and')} {agreed(len(parts), 'is', 'are')} in place" if parts else ""
     checked = capfirst(checked)
     if parts == [_PART_NOUNS["dns"]]:
-        return Health(None, "DNS record only", "A DNS record is in place. Nothing HQ set up answers at it.")
+        return Health(None, "DNS record only", "A DNS record exists, but no service HQ knows answers at it.")
     route = service.path.primary
     end = route.forwards[-1] if route is not None and route.forwards else None
     if end is None or not end.machine:

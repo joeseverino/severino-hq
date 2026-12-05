@@ -104,7 +104,7 @@ class GitHubDeliverySpec(ProviderModel):
     branch: Annotated[str, Describe(api="The branch the workflow deploys from.")] = Field(
         default=MAIN_BRANCH, pattern=r"^[A-Za-z0-9_./-]+$", title="Branch"
     )
-    production: Annotated[Literal[CURRENT], Describe(api="What production is held to.")] = Field(  # type: ignore[valid-type]  # the shared constant, which mypy reads as a value
+    production: Annotated[Literal[CURRENT], Describe(api="What production must match.")] = Field(  # type: ignore[valid-type]  # the shared constant, which mypy reads as a value
         default=CURRENT, title="Production"
     )
 

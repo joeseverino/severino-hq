@@ -216,9 +216,7 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
         for flag, variable in minter.stores:
             arguments += [flag, _reference(vault, item, variable)]
     else:
-        blocking.append(
-            "The controller has not said which 1Password item holds this token. It will once it is up to date."
-        )
+        blocking.append("The controller has not reported which 1Password item holds this token. Update the controller.")
     prefix: list[str] = []
     bootstrap = _BOOTSTRAP.match(store.get("bootstrap", ""))
     if bootstrap:
@@ -229,8 +227,8 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
     else:
         names = " and ".join(name for name, _ in minter.bootstrap)
         notes.append(
-            f"The connection's 1Password item names no bootstrap item. Set {names} "
-            "first, or add a bootstrap field to the item holding the 1Password reference of the item that has them."
+            f"The connection's 1Password item has no bootstrap field. Set {names} "
+            "first, or add a bootstrap field to it with the 1Password reference of the item that holds them."
         )
     if blocking:
         return "", tuple(blocking + notes)

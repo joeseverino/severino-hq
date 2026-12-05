@@ -351,6 +351,6 @@ RULES: tuple[FindingRule, ...] = (
             "HQ's Portainer connection does not remove images.",
         ),
         card=CONTAINERS_CARD,
-        bars={Tone.NEUTRAL: "a machine holds images no container runs and HQ does not keep"},
+        bars={Tone.NEUTRAL: "a machine has images no container runs and HQ does not keep"},
     ),
 )

@@ -179,13 +179,13 @@ def _get(url: str, *, timeout: int | None = None, accept: str) -> dict:
     if response.status_code != 200:
         raise LookupUnavailable("The registry answered unexpectedly.")
     if len(raw) > MAX_ANSWER_BYTES:
-        raise LookupUnavailable("The registry answered with more than an answer.")
+        raise LookupUnavailable("The registry's answer was too large.")
     try:
         payload = json.loads(raw.decode("utf-8"))
     except ValueError as exc:
-        raise LookupUnavailable("The registry answered with nothing usable.") from exc
+        raise LookupUnavailable("The registry's answer was not JSON.") from exc
     if not isinstance(payload, dict):
-        raise LookupUnavailable("The registry answered with nothing usable.")
+        raise LookupUnavailable("The registry's answer was not a JSON object.")
     return payload
 
 

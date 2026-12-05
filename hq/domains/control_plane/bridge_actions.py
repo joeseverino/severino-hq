@@ -660,7 +660,7 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
         ),
         Action(
             "report",
-            "The controller said how queued work ended",
+            "The controller reported how queued work ended",
             _report(lane),
             "Report an operation's result.",
             Acknowledgement,
@@ -716,7 +716,7 @@ ACTIONS: tuple[Action, ...] = (
     ),
     Action(
         "connections",
-        "The controller said what it can reach",
+        "The controller reported what it can reach",
         _connections,
         "Record the connections this controller carries.",
         Acknowledgement,
@@ -725,7 +725,7 @@ ACTIONS: tuple[Action, ...] = (
     ),
     Action(
         "steps",
-        "The controller said what it could not finish",
+        "The controller reported the work it could not finish",
         _steps,
         "Record the work one pass could not finish.",
         Acknowledgement,

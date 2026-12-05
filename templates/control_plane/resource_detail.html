@@ -8,7 +8,7 @@ waiting for the same controller.
 {% endcomment %}
 {% if resource.removal.pending %}
   {% notice tone="warning" title="Removal in progress" %}
-    <p>HQ forgets this record once it is confirmed gone.</p>
+    <p>HQ deletes this record once the deletion is confirmed.</p>
   {% endnotice %}
 {% endif %}
 
@@ -195,7 +195,7 @@ certificate, so the relation reads from both ends.
         {% facts %}{% fact "Not served" %}{% list kind="codes" %}{% for name in resource.unused_names %}<li><code>{{ name }}</code></li>{% endfor %}{% endlist %}{% endfact %}{% endfacts %}
       {% endif %}
     {% endif %}
-  {% empty %}No service is served with this certificate.
+  {% empty %}No service uses this certificate.
   {% endsection %}
 {% endif %}
   {% comment %}

@@ -461,7 +461,7 @@ def _serving_device_resolution(
     index = index_of(declared=declared)
     for placed, basis in (
         (hq_machine(index, (), {}, served_at=served, devices=known.values()), "found by the machine HQ is recorded on"),
-        (machine, "found by the machine HQ's names lead to"),
+        (machine, "found by the machine HQ's hostnames point to"),
     ):
         device = _device_on(placed, index, known)
         if device is not None:

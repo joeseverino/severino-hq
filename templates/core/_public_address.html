@@ -18,7 +18,7 @@ the answer by its id.
 {% elif failure %}
   {% muted element="p" %}{{ failure }}{% endmuted %}
 {% else %}
-  {% muted element="p" %}Not looked up yet. Looking it up asks reverse DNS and the address registry.{% endmuted %}
+  {% muted element="p" %}Not looked up yet.{% endmuted %}
 {% endif %}
 {% if not failure and not reading or reading.observed_at %}
   <p>

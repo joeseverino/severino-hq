@@ -387,7 +387,7 @@ class UpdateKind(StrEnum):
     UNOPENED = "unopened"
     # A repository holds its app, but not the Compose file it runs from.
     UNMATCHED = "unmatched"
-    # No repository HQ reads holds its Compose files: a person moves it.
+    # No connected repository has its Compose files: a person moves it.
     BY_HAND = "by_hand"
     # The repository that builds its image deploys it, and its default branch is past production.
     DEPLOYS = "deploys"

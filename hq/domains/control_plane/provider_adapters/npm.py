@@ -117,11 +117,11 @@ class NPMProxyHostSpec(ProviderModel):
     forward_port: Annotated[int, Describe(api="The port the service listens on at that address.")] = Field(
         ge=1, le=65535, title="Port"
     )
-    certificate_resource: Annotated[str, Describe("Required when Force HTTPS is on.", api="Secures these names.")] = (
-        Field(
-            default="",
-            title="Certificate",
-        )
+    certificate_resource: Annotated[
+        str, Describe("Required when Force HTTPS is on.", api="The certificate for these names.")
+    ] = Field(
+        default="",
+        title="Certificate",
     )
     force_ssl: bool = Field(
         default=True,

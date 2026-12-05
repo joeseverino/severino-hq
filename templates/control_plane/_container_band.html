@@ -16,7 +16,7 @@ of its repository instead: the production deploy, and the repository's alerts.
     {% if standing.tag %}<code>{{ standing.tag }}</code>{% else %}No version tag{% endif %}
   {% detail %}
     <small>{% if standing.pinned %}Pinned by digest{% elif standing.built_here %}Built on its host{% else %}Tag only{% endif %}{% if standing.built %}{% dot %}built {{ standing.built|when_text }}{% endif %}</small>
-    {% if standing.moved_to %}<small>{% status "Its tag now names a newer build." tone="attention" %}</small>{% endif %}
+    {% if standing.moved_to %}<small>{% status "Its tag now points to a newer image." tone="attention" %}</small>{% endif %}
   {% endfact %}
   {% if standing.repository %}{% with deploy=standing.repository.production %}
     {% fact "Production deploy" icon="deploy" %}

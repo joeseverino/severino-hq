@@ -8177,7 +8177,7 @@
             }
           },
           "domain": {
-            "description": "The name this route answers for.",
+            "description": "The hostname this route serves.",
             "maxLength": 253,
             "minLength": 1,
             "pattern": "^(?:\\*\\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$",
@@ -9725,7 +9725,7 @@
           },
           "proxied": {
             "default": false,
-            "description": "A, AAAA and CNAME only. On: Cloudflare answers, hides your address and adds caching, WAF and its certificate. Off: visitors reach your address directly.",
+            "description": "A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address and adds caching, WAF and its certificate. Off: visitors reach your address directly.",
             "title": "Proxy through Cloudflare",
             "type": "boolean"
           },
@@ -9771,7 +9771,7 @@
         "description": "A domain HQ is responsible for, and the connection that serves it.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. No settings yet: zone posture (TLS mode, minimum version,\nHSTS) is read through `cloudflare_api`, and declaring it is the next field\nset here.",
         "properties": {
           "connection_ref": {
-            "description": "The connection that holds this zone.",
+            "description": "The connection that manages this zone.",
             "maxLength": 160,
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
             "title": "Served by",
@@ -16500,7 +16500,7 @@
           "production": {
             "const": "Every extension's latest admission, confirmed on GitHub",
             "default": "Every extension's latest admission, confirmed on GitHub",
-            "description": "What production is held to.",
+            "description": "What production must match.",
             "title": "Production",
             "type": "string"
           },
@@ -17633,7 +17633,7 @@
           "failure": {
             "const": "",
             "default": "",
-            "description": "How systemd holds the unit failed, with its result. A declaration asks for none.",
+            "description": "The failed state systemd reports for the unit, with its result. A declaration leaves it empty.",
             "title": "Failure",
             "type": "string"
           },
@@ -20140,7 +20140,7 @@
         "description": "A machine HQ should know about, whether or not it can reach one.\n\nMost machines need no declaration: a swept Portainer names the ones it\nmanages, and a connection names what it points at. This is for the rest\n(the printer, the offline CA, the phone) and for saying what an address\nbelongs to, which is the difference between a proxy forwarding to a machine\nand a proxy forwarding into the dark.",
         "properties": {
           "addresses": {
-            "description": "Any address it answers on. Whatever forwards to one is linked to this machine.",
+            "description": "Its IP addresses. A route or record that points to one links to this machine.",
             "items": {
               "type": "string"
             },
@@ -21984,7 +21984,7 @@
           },
           "certificate_resource": {
             "default": "",
-            "description": "Required when Force HTTPS is on. Secures these names.",
+            "description": "Required when Force HTTPS is on. The certificate for these names.",
             "title": "Certificate",
             "type": "string"
           },
@@ -22864,7 +22864,7 @@
         "description": "One adopted playbook: every field but its input type, which its schema's digest stands for.",
         "properties": {
           "delegates_to": {
-            "description": "The machines its tasks may be delegated to beside the one each runs for.",
+            "description": "Other machines its tasks may be delegated to.",
             "items": {
               "type": "string"
             },
@@ -22882,7 +22882,7 @@
             "type": "string"
           },
           "hosts": {
-            "description": "The machines the playbook may run on. Empty for any machine a target names.",
+            "description": "The machines the playbook may run on. Empty allows any machine a target names.",
             "items": {
               "type": "string"
             },
@@ -32755,7 +32755,7 @@
             "type": "boolean"
           },
           "install_domains": {
-            "description": "cPanel only. Each site holds one certificate, shared by its aliases. Leave empty to install on every site serving a name it is checked at.",
+            "description": "cPanel only. A site and its aliases share one certificate. Leave empty to install on every site that serves a checked name.",
             "items": {
               "type": "string"
             },
@@ -32789,13 +32789,13 @@
           },
           "vault": {
             "default": "",
-            "description": "1Password only. The vault that holds the item.",
+            "description": "1Password only. The item's vault.",
             "maxLength": 160,
             "title": "Vault",
             "type": "string"
           },
           "verify_domains": {
-            "description": "Names HQ connects to here to confirm the certificate arrived. Leave empty to check every name it covers.",
+            "description": "HQ connects to each name to confirm it serves the new certificate. Leave empty to check every name it covers.",
             "items": {
               "type": "string"
             },
@@ -39459,7 +39459,7 @@
     },
     "/api/v2/capabilities/infrastructure.resource.remove/": {
       "post": {
-        "description": "Remove what this record describes from where it runs, then the record from HQ.",
+        "description": "Delete what this record describes where it runs, then the record in HQ.",
         "operationId": "infrastructureResourceRemoveV2",
         "parameters": [
           {
@@ -39534,7 +39534,7 @@
     },
     "/api/v2/capabilities/infrastructure.resource.reset_failed/": {
       "post": {
-        "description": "Clear the failure systemd holds against one of HQ's units.",
+        "description": "Clear systemd's failed state on one of HQ's units.",
         "operationId": "infrastructureResourceResetFailedV2",
         "parameters": [
           {

@@ -211,7 +211,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         missing_permissions,
         remedy=Outside(
-            Do("Grant what it is missing, by the step on the connection's page.", label="Grant what it is missing"),
+            Do(
+                "Grant the missing permissions, by the step on the connection's page.", label="Grant what it is missing"
+            ),
             "Only its provider grants a token a permission.",
             _granted_on,
         ),

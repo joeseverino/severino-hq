@@ -134,7 +134,7 @@ def tailnet_policy_reading() -> Reading:
         return Reading.unmet("An allow-all rule", detail="A rule in the policy lets every device reach every device.")
     return Reading.met(
         dotted(counted(len(policy.grants) + len(policy.acls), "rule"), counted(len(policy.tests), "test")),
-        detail="HQ read the policy that is active on the tailnet.",
+        detail="HQ read the tailnet's active policy.",
     )
 
 
@@ -208,7 +208,7 @@ def _custody(inputs: Inputs) -> Reading:
             *(f"{count} in {store}" for store, count in sorted(stores.items())),
             f"{keyless} need no key" if keyless else "",
         ),
-        detail="HQ keeps no secret itself. Each connection names the place that keeps its secret.",
+        detail="HQ stores no secrets. Each connection names where its secret is kept.",
     )
 
 
@@ -343,13 +343,13 @@ class ConnectionSecurityPosture:
             return "You are connected over the tailnet."
         if self.admitted:
             return "You are connected over a private network."
-        return "This connection needs a look."
+        return "This connection needs attention."
 
     @property
     def summary(self) -> str:
         if self.connection is None:
-            return "What each connection could reach the last time it was read."
-        return "How this request reached HQ, and what each connection could reach the last time it was read."
+            return "What each connection could reach when last read."
+        return "How this request reached HQ, and what each connection could reach when last read."
 
     @property
     def trusted_proxy_count(self) -> int:

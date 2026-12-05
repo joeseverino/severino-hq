@@ -29,7 +29,7 @@ four domains behind a click and then need a second one to go anywhere.
     {% if adopt %}
       <p>{% include "partials/_page_action.html" with action=adopt only %}</p>
     {% elif domain.observed_only %}
-      {% muted element="p" %}Its credential cannot change it.{% endmuted %}
+      {% muted element="p" %}Its connection's credential is read-only.{% endmuted %}
     {% endif %}
   {% title %}Read-only{% endnotice %}
 {% endif %}

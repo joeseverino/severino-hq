@@ -193,7 +193,7 @@ class CloudflareDNSRecordSpec(ProviderModel):
         default=False,
         title="Proxy through Cloudflare",
         description=(
-            "A, AAAA and CNAME only. On: Cloudflare answers, hides your address "
+            "A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address "
             "and adds caching, WAF and its certificate. Off: visitors reach "
             "your address directly."
         ),
@@ -302,7 +302,7 @@ class CloudflareZoneSpec(ProviderModel):
         title="Domain",
         description="The domain itself, e.g. example.com.",
     )
-    connection_ref: Annotated[ConnectionRef, Describe(api="The connection that holds this zone.")] = Field(
+    connection_ref: Annotated[ConnectionRef, Describe(api="The connection that manages this zone.")] = Field(
         title="Served by",
     )
 
@@ -550,7 +550,7 @@ def _public_dns_applies(context: NameContext) -> str:
 
     if not context.swept or context.public_zone:
         return ""
-    return "No connected DNS account holds a zone for this name."
+    return "No connected DNS account manages this name's zone."
 
 
 def _dns_record_seed(context: NameContext) -> dict[str, Any]:
@@ -706,7 +706,7 @@ CONTACT_INBOX = ProviderSpec(
     name=lambda _spec: "Contact inbox",
     key_hint=lambda _spec: "contact-inbox",
     created_from="contacts",
-    unobserved_reason="The messages are read on Messages. This holds only your changes to them.",
+    unobserved_reason="Messages shows the messages. This record holds only your changes to them.",
     removal_gap="Changes to messages are made on Messages.",
     # Reviews carry the operator's notes on what people sent; only Messages,
     # under the contacts capability, shows them.

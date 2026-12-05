@@ -25,7 +25,7 @@ class HostUnitSpec(ProviderModel):
     failure: Literal[""] = Field(
         default="",
         title="Failure",
-        description="How systemd holds the unit failed, with its result. A declaration asks for none.",
+        description="The failed state systemd reports for the unit, with its result. A declaration leaves it empty.",
     )
 
 

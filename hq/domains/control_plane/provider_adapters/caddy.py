@@ -103,7 +103,7 @@ class CaddyRouteSpec(ProviderModel):
         default="",
         title="Caddy",
     )
-    domain: Annotated[RequiredText, Describe(api="The name this route answers for.")] = Field(
+    domain: Annotated[RequiredText, Describe(api="The hostname this route serves.")] = Field(
         max_length=253,
         pattern=DOMAIN,
         title="Hostname",

@@ -288,7 +288,7 @@ def email(zone) -> ZoneInsight | None:
     # a comma-joined list lowercases the acronyms and states nothing clearly.
     sentences = []
     if not mail:
-        sentences.append("A null MX says it takes no mail." if refuses else "Nothing accepts mail for this domain.")
+        sentences.append("A null MX says it takes no mail." if refuses else "No server accepts mail for this domain.")
     sentences.append("SPF is published." if spf else "No SPF record.")
     sentences.append(ended(_dmarc_policy(dmarc[0].content)) if dmarc else "No DMARC record.")
     return ZoneInsight(

@@ -220,7 +220,7 @@ def _no_route() -> tuple[str, ...]:
     if not read:
         return gaps
     if not gaps:
-        return ("No DNS record HQ reads names this host.",)
+        return ("HQ found no DNS record for this host.",)
     return (f"No {' or '.join(lower_first(label) for label in read)} names this host.", *gaps)
 
 
@@ -540,7 +540,7 @@ def _from_answer(name: str, answer: str, *, fronted: bool, depth: int, edge: str
                 "machine",
                 "Machine",
                 host,
-                unread=f"not read: machine, because no machine HQ knows holds {host}",
+                unread=f"not read: machine, because no machine HQ knows has the address {host}",
             )
         )
         return hops

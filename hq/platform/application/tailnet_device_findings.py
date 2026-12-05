@@ -339,7 +339,7 @@ RULES: tuple[FindingRule, ...] = (
                 "Sign in to Tailscale again on the machine, or turn off its key expiry in the admin console.",
                 label="Sign in to Tailscale again",
             ),
-            "Only the machine signs itself in again.",
+            "HQ cannot sign the machine in.",
         ),
         card=TAILNET_CARD,
         bars={

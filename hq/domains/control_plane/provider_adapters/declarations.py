@@ -156,7 +156,7 @@ class MachineSpec(ProviderModel):
     addresses: list[str] = Field(
         default_factory=list,
         title="Addresses",
-        description="Any address it answers on. Whatever forwards to one is linked to this machine.",
+        description="Its IP addresses. A route or record that points to one links to this machine.",
     )
 
 
@@ -198,7 +198,7 @@ class TLSDeliveryTargetSpec(ProviderModel):
         default_factory=list,
         title="Check these names",
         description=(
-            "Names HQ connects to here to confirm the certificate arrived. Leave empty to check every name it covers."
+            "HQ connects to each name to confirm it serves the new certificate. Leave empty to check every name it covers."
         ),
     )
     certificate_directory: str = Field(
@@ -217,15 +217,15 @@ class TLSDeliveryTargetSpec(ProviderModel):
         default_factory=list,
         title="Install only on the sites serving these names",
         description=(
-            "cPanel only. Each site holds one certificate, shared by its aliases. "
-            "Leave empty to install on every site serving a name it is checked at."
+            "cPanel only. A site and its aliases share one certificate. "
+            "Leave empty to install on every site that serves a checked name."
         ),
     )
     vault: str = Field(
         default="",
         max_length=160,
         title="Vault",
-        description="1Password only. The vault that holds the item.",
+        description="1Password only. The item's vault.",
     )
     item: str = Field(
         default="",
@@ -435,7 +435,7 @@ NETWORK = ProviderSpec(
     # things that answer inside one.
     key_hint=_network_key_hint,
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('name', 'this network'))} Addresses in it are no longer linked to a network."
+        f"HQ deletes its record of {ended(spec.get('name', 'this network'))} Addresses in it are no longer linked to a network."
     ),
     unobserved_reason=("Kept in HQ only, so there is nothing live to read."),
 )
@@ -453,7 +453,7 @@ AUTHORITY = ProviderSpec(
     readout=_authority_readout,
     key_hint=_authority_key_hint,
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('name', 'this authority'))} Certificates it issued are no longer linked to it."
+        f"HQ deletes its record of {ended(spec.get('name', 'this authority'))} Certificates it issued are no longer linked to it."
     ),
     unobserved_reason=("Kept offline, so there is nothing to read."),
 )
@@ -483,7 +483,7 @@ MACHINE = ProviderSpec(
     # different one, so this marks which is which rather than locking it.
     notes="hq.platform.application.provider_choices:machine_address_notes",
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('name', 'this machine'))} Anything forwarding to its addresses shows an unknown host."
+        f"HQ deletes its record of {ended(spec.get('name', 'this machine'))} Anything forwarding to its addresses shows an unknown host."
     ),
 )
 

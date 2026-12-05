@@ -56,7 +56,7 @@ OVERRIDES = (
 )
 # Why an update is a person's to apply: no repository holds the container's
 # Compose files, so no pull request will move it.
-BY_HAND = "No repository HQ reads holds its Compose files."
+BY_HAND = "No connected repository has its Compose files."
 ADVISORY = "container-image-advisory"
 UPDATE = "container-image-update"
 UNPINNED = "container-image-unpinned"
@@ -518,7 +518,7 @@ RULES: tuple[FindingRule, ...] = (
             Do("Pin it by digest in its compose file, then recreate it.", label="Pin it by digest"), CANNOT_EDIT_COMPOSE
         ),
         card=CONTAINERS_CARD,
-        bars={Tone.ATTENTION: "an image a registry holds is run by its tag, with no digest"},
+        bars={Tone.ATTENTION: "a container runs a registry image by its tag, with no digest"},
     ),
     HARDENING_STANDARD.rule(card=CONTAINERS_CARD),
 )

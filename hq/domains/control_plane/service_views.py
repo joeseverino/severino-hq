@@ -289,7 +289,7 @@ class ServiceStartView(View):
         return render(
             request,
             "control_plane/service_start.html",
-            {**page_context("Publish a service", "Enter a hostname to see what it needs."), "form": form},
+            {**page_context("Publish a service"), "form": form},
             status=status,
         )
 

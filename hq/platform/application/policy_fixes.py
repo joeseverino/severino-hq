@@ -37,7 +37,7 @@ type Derivation = Callable[[str], tuple[str, str]]
 # The derivation the record a capability targets justifies.
 type Reads = Callable[[ManagedResource], Derivation]
 
-UNREADABLE: Final = "HQ cannot read the policy as a JSON object, so it cannot edit it. Edit the policy by hand."
+UNREADABLE: Final = "HQ cannot read the policy as a JSON object, so it cannot edit it. Edit it in Tailscale."
 
 # Where a rule names who it admits and what it admits to.
 _RULE_SIDES = ("src", "dst")
@@ -119,7 +119,7 @@ def policy_without_empty_groups(document: str) -> tuple[str, str]:
     if any(_referenced_outside_rules(parsed, group) for group in empty):
         raise PolicyError(
             "A granted group is also named outside the rules, such as by a tag owner, auto-approver or test. "
-            "Edit the policy by hand."
+            "Edit the policy in Tailscale."
         )
     parsed["groups"] = {name: members for name, members in (parsed.get("groups") or {}).items() if name not in empty}
     dropped = 0

@@ -192,7 +192,7 @@ class SelfDependencyTests(Estate):
 
         self.assertContains(response, 'data-cuts-connection="example-portainer"')
         said = strip_tags(response.content.decode())
-        self.assertIn("cannot start this container again", said)
+        self.assertIn("cannot start it again", said)
         self.assertIn("docker start example-portainer", said)
         self.assertIn("example-edge", said)
 

@@ -26,7 +26,7 @@ class ToolsView(PageMixin, TemplateView):
 
     template_name = "control_plane/tools.html"
     page_title = "Tools"
-    page_lede = "Answers from the public internet, not AdGuard."
+    page_lede = "Looked up on public DNS, not AdGuard."
 
     @override
     def get_context_data(self, **kwargs):

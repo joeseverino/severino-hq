@@ -139,7 +139,7 @@ class TLSCertificateSpec(ProviderModel):
 _DNS_NAMES = Reason("domains_dns_names", "must each be a DNS name")
 _DOMAINS_ONCE = Reason("domains_once", "must name each domain once")
 _CONSUMERS_ONCE = Reason("consumers_once", "must list each place it is installed once")
-_CPANEL_COVERED = Reason("cpanel_names_covered", "must install on cPanel only names among the certificate's domains")
+_CPANEL_COVERED = Reason("cpanel_names_covered", "can install on cPanel only names the certificate covers")
 
 
 class ResolvedTLSCertificateSpec(ProviderModel):
@@ -427,7 +427,7 @@ def _managed_certificate_applies(context: NameContext) -> str:
     if not context.swept or context.public_zone:
         return ""
     return (
-        "No connected DNS account holds this name's zone, so Let's Encrypt "
+        "No connected DNS account manages this name's zone, so Let's Encrypt "
         "cannot verify it. Upload a certificate instead."
     )
 

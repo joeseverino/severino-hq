@@ -55,11 +55,11 @@ class OperationSpec(ProviderModel):
         title="Record types"
     )
     hosts: Annotated[
-        list[str], Describe(api="The machines the playbook may run on. Empty for any machine a target names.")
+        list[str], Describe(api="The machines the playbook may run on. Empty allows any machine a target names.")
     ] = Field(default_factory=list, title="Machines")
-    delegates_to: Annotated[
-        list[str], Describe(api="The machines its tasks may be delegated to beside the one each runs for.")
-    ] = Field(default_factory=list, title="Delegates to")
+    delegates_to: Annotated[list[str], Describe(api="Other machines its tasks may be delegated to.")] = Field(
+        default_factory=list, title="Delegates to"
+    )
     privilege: Annotated[str, Describe(api="The privilege profile it runs with. Empty for none.")] = Field(
         default="", max_length=160, title="Privilege"
     )
@@ -142,7 +142,7 @@ OPERATION = ProviderSpec(
     # It arrives with its adopted catalog, so nobody adds one from the picker.
     created_from="automation",
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('operation', 'this playbook'))} HQ records it again at its next read while it is adopted."
+        f"HQ deletes its record of {ended(spec.get('operation', 'this playbook'))} The next read records it again while it is adopted."
     ),
     unobserved_reason="Each run reports what it found.",
 )
@@ -177,7 +177,7 @@ SOURCE = ProviderSpec(
     # scan, so no person edits or removes it by hand.
     sourced=lambda resource: resource.spec.get("named_by") == "host",
     created_from="automation",
-    removal_note=lambda _spec: "HQ forgets its scan results. The next scan records them again.",
+    removal_note=lambda _spec: "HQ deletes its scan results. The next scan records them again.",
     unobserved_reason="Each scan reports what it found.",
 )
 

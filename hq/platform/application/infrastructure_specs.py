@@ -155,7 +155,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.DELETE],
-            "Remove what this record describes from where it runs, then the record from HQ.",
+            "Delete what this record describes where it runs, then the record in HQ.",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -215,7 +215,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 (
                     OperationRequest.Action.RESET_FAILED,
                     "Clear the failure of {}",
-                    "Clear the failure systemd holds against one of HQ's units.",
+                    "Clear systemd's failed state on one of HQ's units.",
                     Effect.INFRASTRUCTURE_CHANGE,
                 ),
                 (
@@ -355,7 +355,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 "Refuse a certificate that has expired or a key that does not match it.",
                 "Seal the key to the controller, refusing when HQ has no sealing key.",
-                "Record the names it covers and move the record on, so it is installed.",
+                "Record the names it covers and queue its install.",
             ),
             label="Upload a certificate",
             variants=(("replace", "Replace certificate"),),
