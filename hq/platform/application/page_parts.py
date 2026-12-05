@@ -198,7 +198,7 @@ class SectionPart:
                     (
                         "section-line" if self.line else "section",
                         "section-fold" if self.fold and not self.line else "",
-                        f"section-edge tone-{self.edge}" if self.edge else "",
+                        *(("section-edge", f"tone-{self.edge}") if self.edge else ()),
                         "section-tracks" if self.tracks else "",
                         "section-fit" if self.fits else "",
                         self.css,

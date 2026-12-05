@@ -13,6 +13,7 @@ from django import template
 from django.template.library import TagHelperNode, parse_bits
 from django.utils.safestring import mark_safe
 
+from hq.platform.application import page_parts
 from hq.platform.application.page_parts import LAST_LEVEL, SECTION_PARTIAL, TOP_LEVEL, SectionPart
 from hq.platform.core.part_examples import section
 from hq.platform.core.template_literals import choices_of
@@ -125,9 +126,20 @@ def _section() -> Part:
         `{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
         content and never the spacing, the frame or the count's look.
         """,
-        classes=("section-aside", "section-body", "section-fit", "section-head", "section-lede"),
+        classes=(
+            "section-aside",
+            "section-body",
+            "section-edge",
+            "section-fit",
+            "section-fold",
+            "section-head",
+            "section-lede",
+            "section-line",
+            "section-tracks",
+        ),
         pieces=("partials/_section_head.html",),
         partial=SECTION_PARTIAL,
+        marked_in=page_parts,
         about="A titled part of a page in its frame, its head on the page and its body in the frame.",
         parts=parts,
         ordered={"heading": _option(named["heading"])},
