@@ -182,7 +182,7 @@ def _field_for_schema(
             )
         )
     if kind == "array":
-        item_schema = effective.get("items", {})
+        item_schema = _one_type(effective.get("items", {}))
         item_type = item_schema.get("type")
         if offers := labeled_choices(item_schema):
             return forms.TypedMultipleChoiceField(
@@ -468,6 +468,9 @@ def schema_fields(
             for arm in whole.get("anyOf", ())
         ]
         field = {**whole, "anyOf": arms} if arms else whole
+        # A list of a named type (a grade point) is a list of that type.
+        if (ref := field.get("items", {}).get("$ref", "")).startswith(LOCAL):
+            field = {**field, "items": definitions[ref.removeprefix(LOCAL)]}
         if name not in offered and _is_closed(field):
             fields |= _inside(name, field, definitions, required=name in required, nested=nested)
             continue
