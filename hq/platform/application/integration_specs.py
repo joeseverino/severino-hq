@@ -168,40 +168,37 @@ SENT_KEYWORD = "sent"
 CONSENT_KEYWORD = "consented"
 
 
-def takes_consent(handler: Callable[..., Any]) -> bool:
-    """Whether a capability handler declares ``consented`` by name: it writes a
-    declaration, which only a consented act may."""
-
-    return _declares(handler, CONSENT_KEYWORD)
-
-
-def takes_stale_write_token(handler: Callable[..., Any]) -> bool:
-    """Whether a capability handler declares ``expected_updated_at`` by name.
-
-    Only a handler that checks for a stale write declares it; every other
-    handler is called without it.
-    """
-
-    return _declares(handler, STALE_WRITE_KEYWORD)
+# What the runner hands a handler beside its command, each only to one that
+# names it: the principal it acts for, or, for one that writes a declaration,
+# the consent in its place; the stale-write token, for one that checks for a
+# stale write; the fields sent, for one that writes only those.
+RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, STALE_WRITE_KEYWORD, SENT_KEYWORD)
 
 
-def takes_sent_fields(handler: Callable[..., Any]) -> bool:
-    """Whether a capability handler declares ``sent`` by name: it writes only
-    the fields its caller sent to a record that exists."""
+def declared(function: Callable[..., Any], keywords: Iterable[str]) -> frozenset[str]:
+    """Which of ``keywords`` ``function`` takes by name."""
 
-    return _declares(handler, SENT_KEYWORD)
+    parameters = inspect.signature(function, annotation_format=Format.STRING).parameters
+    return frozenset(
+        keyword
+        for keyword in keywords
+        if (parameter := parameters.get(keyword)) is not None
+        and parameter.kind in (inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class Kept:
-    """What a write to the record it targets keeps, so it needs only its target.
+    """What a write to its record keeps, so it needs only the fields it changes.
 
-    ``read`` answers the record's value for each field; the fields sent are
-    laid over it and validated as one command. ``always_sent`` names a field
-    the record cannot send back.
+    ``read`` answers the record's value for each field, called with its
+    target, or with nothing for a write to a single-row record, whose command
+    and handler take none (and answers nothing while no row is stored). The
+    fields sent are laid over it and validated as one command.
+    ``always_sent`` names a field the record cannot send back.
     """
 
-    read: Callable[[Any], Mapping[str, Any]]
+    read: Callable[..., Mapping[str, Any]]
     always_sent: frozenset[str] = frozenset()
 
 
@@ -211,7 +208,7 @@ _KEPT = "kept"
 
 def keeps[Handler: Callable[..., Any]](kept: Kept) -> Callable[[Handler], Handler]:
     """Declare what a handler that writes only the fields it is ``sent`` keeps
-    of the record it targets."""
+    of its record."""
 
     def declare(handler: Handler) -> Handler:
         setattr(handler, _KEPT, kept)
@@ -221,22 +218,19 @@ def keeps[Handler: Callable[..., Any]](kept: Kept) -> Callable[[Handler], Handle
 
 
 def kept_by(spec: CapabilitySpec) -> Kept | None:
-    """What a capability keeps of the record it targets, or None for one that
-    targets none or keeps nothing."""
+    """What a capability keeps of its record, or None for one that keeps
+    nothing: a create, whose handler is its update's and takes a target the
+    create leaves out, keeps nothing."""
 
-    kept = getattr(spec.handler, _KEPT, None) if spec.target_kind else None
-    return kept if isinstance(kept, Kept) else None
+    kept = getattr(spec.handler, _KEPT, None)
+    if not isinstance(kept, Kept):
+        return None
+    if not spec.target_kind and declared(spec.handler, (kind.keyword for kind in TARGET_KINDS.values())):
+        return None
+    return kept
 
 
 @cache
-def _declares(handler: Callable[..., Any], keyword: str) -> bool:
-    parameter = inspect.signature(handler, annotation_format=Format.STRING).parameters.get(keyword)
-    return parameter is not None and parameter.kind in (
-        inspect.Parameter.KEYWORD_ONLY,
-        inspect.Parameter.POSITIONAL_OR_KEYWORD,
-    )
-
-
 def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
     """The input a capability accepts: its command's schema and the retry key.
 
@@ -354,6 +348,9 @@ class CapabilitySpec(Requires):
     # is drawn, so what it lists (a run that just ended) is current, and
     # given its reader, so it lists only what they may read.
     about: Callable[[Principal], CommandAbout] | None = None
+    # Which of ``RUNNER_KEYWORDS`` its handler takes, read once from its
+    # signature; one that takes the consent is handed no principal beside it.
+    takes: frozenset[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "effect", Effect(self.effect))
@@ -372,6 +369,15 @@ class CapabilitySpec(Requires):
                 f"Capability {self.name!r} command {command.__name__} declares {IDEMPOTENCY_FIELD}; "
                 "the capability runner keeps the retry key, so leave it out."
             )
+        # A kept write lays what it is sent over its target as stored, and the
+        # resource is where HQ finds and lists the targets it writes to.
+        if self.target_kind and not self.subject_resource and isinstance(getattr(self.handler, _KEPT, None), Kept):
+            raise TypeError(
+                f"Capability {self.name!r} keeps what it is not sent of its target, so it names the resource "
+                "that lists its targets: declare subject_resource."
+            )
+        takes = declared(self.handler, RUNNER_KEYWORDS)
+        object.__setattr__(self, "takes", takes - {"principal"} if CONSENT_KEYWORD in takes else takes)
 
     @property
     def title(self) -> str:
@@ -452,10 +458,10 @@ def requested(words: str, subject: str = "", *, again: bool = False) -> str:
 # as every door that takes it says so.
 RESERVED_QUERY_FIELD = "fields"
 FIELD_MASK = (
-    "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only "
-    "the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. "
-    "Absent, a list keeps the fields its description in `describe_resources` names as "
-    "`operations.list.fields`, and a read of one record keeps the whole record."
+    "The fields to keep in each record: a name keeps that whole value (`observed_at`); a dotted path keeps "
+    "only that part, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list "
+    "keeps the fields `describe_resources` names as its `operations.list.fields`, and a read of one record "
+    "keeps the whole record."
 )
 # The query field a page past the first is asked by, read by the resource
 # layer around the handler (application.resources) and never passed to it.

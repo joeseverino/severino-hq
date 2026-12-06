@@ -9,15 +9,16 @@ head commit a person approved (controller/providers/github_merge.go).
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal, get_args
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 from pydantic import Field
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.labels import capfirst, short_commit
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 
 from ..connection_shapes import GITHUB_APP
-from ..credential_spec import Grants
+from ..credential_spec import Granted, Grants
 from ..observations import github as readings
 from ..observations.github import PROVIDER
 from ..permissions import GitHub, Permission
@@ -27,6 +28,7 @@ from ..provider_spec import (
     InboundSpec,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     SignatureScheme,
     applies,
@@ -59,17 +61,17 @@ GOAL = "Production runs the latest approved commit of each plugin."
 def _plugin_state(item: Mapping[str, Any]) -> str:
     """One plugin's line: what runs, and what stands between it and the latest."""
 
-    running, approved = str(item.get("running", ""))[:7], str(item.get("admitted", ""))[:7]
+    running, approved = short_commit(item.get("running")), short_commit(item.get("admitted"))
     if not approved or approved == running:
         return f"Live at {running}" if running else "Live"
     stage = str(item.get("stage", "")).strip()
     return " ".join(ended(said) for said in (f"Runs {running}, latest approved is {approved}", stage) if said)
 
 
-def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    rows = [("Goal", GOAL, "")]
+def _readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+    rows = [ReadoutRow("Goal", GOAL, "")]
     rows.extend(
-        (str(item.get("plugin", "")), "", _plugin_state(item))
+        ReadoutRow(str(item.get("plugin", "")), "", _plugin_state(item))
         for item in status.get("extensions") or ()
         if isinstance(item, Mapping)
     )
@@ -94,15 +96,15 @@ class GitHubDeliverySpec(ProviderModel):
         title="Repository",
         description="The repository whose deploy workflow deploys HQ.",
     )
-    workflow: Annotated[str, Describe("", api="The workflow file, in the repository, that deploys HQ.")] = Field(
+    workflow: Annotated[str, Describe(api="The workflow file, in the repository, that deploys HQ.")] = Field(
         default=COMPOSE_WORKFLOW,
         pattern=r"^\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$",
         title="Deploy workflow",
     )
-    branch: Annotated[str, Describe("", api="The branch the workflow deploys from.")] = Field(
+    branch: Annotated[str, Describe(api="The branch the workflow deploys from.")] = Field(
         default=MAIN_BRANCH, pattern=r"^[A-Za-z0-9_./-]+$", title="Branch"
     )
-    production: Annotated[Literal[CURRENT], Describe("", api="What production is held to.")] = Field(  # type: ignore[valid-type]  # the shared constant, which mypy reads as a value
+    production: Annotated[Literal[CURRENT], Describe(api="What production must match.")] = Field(  # type: ignore[valid-type]  # the shared constant, which mypy reads as a value
         default=CURRENT, title="Production"
     )
 
@@ -145,7 +147,7 @@ DEFINITION = ProviderSpec(
 PULL_REQUEST_KIND = "github.pull_request"
 # A repository a declaration names.
 type Repository = Annotated[
-    str, Describe("", api="The repository, as owner/name."), Field(pattern=REPOSITORY, title="Repository")
+    str, Describe(api="The repository, as owner/name."), Field(pattern=REPOSITORY, title="Repository")
 ]
 # The action that merges one, ``OperationRequest.Action.MERGE``.
 MERGE = "merge"
@@ -159,9 +161,9 @@ class GitHubPullRequestSpec(ProviderModel):
     """One pull request, at the head commit a person approved merging."""
 
     repository: Repository
-    number: Annotated[RecordId, Describe("", api="The pull request's number.")] = Field(title="Number")
-    head_sha: Annotated[str, Describe("", api="The head commit approved; GitHub refuses the merge once it moves.")] = (
-        Field(pattern=COMMIT, title="Head commit")
+    number: Annotated[RecordId, Describe(api="The pull request's number.")] = Field(title="Number")
+    head_sha: Annotated[str, Describe(api="The head commit approved; GitHub refuses the merge once it moves.")] = Field(
+        pattern=COMMIT, title="Head commit"
     )
 
 
@@ -209,15 +211,15 @@ class GitHubDeploymentSpec(ProviderModel):
     run, named by its payload, so asking again reuses it."""
 
     repository: Repository
-    environment: Annotated[str, Describe("", api="The environment, named for the machine the apply runs on.")] = Field(
+    environment: Annotated[str, Describe(api="The environment, named for the machine the apply runs on.")] = Field(
         pattern=r"^[A-Za-z0-9_.-]+$", max_length=255, title="Environment"
     )
-    sha: Annotated[str, Describe("", api="The commit the apply runs.")] = Field(pattern=COMMIT, title="Commit")
-    run: Annotated[str, Describe("", api="The apply's run, by its ID, which its deployment's payload names.")] = Field(
+    sha: Annotated[str, Describe(api="The commit the apply runs.")] = Field(pattern=COMMIT, title="Commit")
+    run: Annotated[str, Describe(api="The apply's run, by its ID, which its deployment's payload names.")] = Field(
         pattern=r"^[0-9a-f-]{36}$", title="Run"
     )
-    state: Annotated[DeploymentState, Describe("", api="The state its newest status is to say.")] = Field(title="State")
-    log_url: Annotated[str, Describe("", api="The run's page, which its status links as the log.")] = Field(
+    state: Annotated[DeploymentState, Describe(api="The state its newest status is to say.")] = Field(title="State")
+    log_url: Annotated[str, Describe(api="The run's page, which its status links as the log.")] = Field(
         pattern=r"^https://", max_length=2000, title="Run page"
     )
 
@@ -314,21 +316,36 @@ def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Pe
     return tuple(permission for permission in asked if not _gives(granted, permission))
 
 
-def _grant(records: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]) -> str:
-    """GitHub's step for ``missing``: an installation grants only what the
-    App's registration holds, so one that is granted somewhere waits only on
-    the others' owners accepting it ("Approving updated permissions for a
+def _grant(
+    records: tuple[Mapping[str, Any], ...], apps: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
+) -> Granted:
+    """GitHub's step for ``missing``, and the pages it is taken on: an
+    installation grants only what the App's registration holds, so one that
+    is granted somewhere waits only on the others' owners accepting it in
+    their installation's settings ("Approving updated permissions for a
     GitHub App"), and one granted nowhere is first added to the App's
-    permissions ("Modifying a GitHub App registration")."""
+    permissions in its settings ("Modifying a GitHub App registration")."""
 
-    accounts = get_text_list(
-        sorted(str(record.get("account", "")) for record in records if _short(record, missing)), "and"
-    )
+    short = [record for record in records if _short(record, missing)]
+    accounts = get_text_list(sorted(str(record.get("account", "")) for record in short), "and")
     accept = f"accept the App's new permissions in its installation's settings on {accounts}"
     behind = [name for name in missing if not any(_gives(record.get("permissions") or {}, name) for record in records)]
+    settings = (
+        tuple(("Open the App's settings", url) for app in apps if (url := readings.app_settings(app))) if behind else ()
+    )
     if behind:
         accept = f"Give the App {get_text_list([str(name) for name in behind], 'and')} under Permissions and events in its settings, then {accept}"
-    return ended(capfirst(accept))
+    installations = tuple(
+        (
+            f"Open the installation on {record.get('account', '')}"
+            if len(short) > 1
+            else "Open the installation's settings",
+            url,
+        )
+        for record in short
+        if (url := str(record.get("url", "")))
+    )
+    return Granted(ended(capfirst(accept)), (*settings, *installations))
 
 
 # The connection this provider's credential arrives through, beside its kinds:
@@ -348,7 +365,7 @@ CONNECTIONS = {
         # What a deployment an apply makes is created with.
         writes=(GitHub.DEPLOYMENTS_WRITE,),
         gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
-        grants=Grants(readings.INSTALLATION_KIND, _short, _grant),
+        grants=Grants(readings.INSTALLATION_KIND, _short, _grant, registration=readings.WEBHOOK_KIND),
     ),
 }
 

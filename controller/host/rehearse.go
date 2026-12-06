@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"io/fs"
@@ -619,12 +620,7 @@ func (r *rehearsing) startWeb(ctx context.Context) string {
 
 // wait waits one poll; false when the rehearsal ran out of time first.
 func (r *rehearsing) wait(ctx context.Context) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(r.Rehearsal.Poll):
-		return true
-	}
+	return clock.Sleep(ctx, r.Rehearsal.Poll) == nil
 }
 
 // sinceStart is how long before at the web container started, as the daemon

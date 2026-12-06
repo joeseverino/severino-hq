@@ -51,11 +51,6 @@ def wider_than_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim=f"HQ trusts all of {', '.join(map(str, wide))}, and the tailnet uses {uses}",
                 severity=Tone.NEUTRAL,
-                explanation=(
-                    "HQ accepts requests from every address in the range. "
-                    "You can narrow the trusted networks in HQ's settings to "
-                    "the addresses the tailnet uses."
-                ),
                 evidence=(
                     *(("Trusted", str(network)) for network in wide),
                     *(("Device address", _device(owners, address)) for address in addresses),
@@ -66,6 +61,7 @@ def wider_than_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
                         "Set this where HQ is deployed, then restart HQ",
                         value=f"SEVERINO_TRUSTED_NETWORKS={narrowed(wide, addresses, routes)}",
                         notes=("A device that joins later is refused until it is added.",),
+                        label="Narrow the trusted networks",
                     ),
                 ),
             )

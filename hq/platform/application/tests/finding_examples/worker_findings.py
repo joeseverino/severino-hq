@@ -1,7 +1,7 @@
 from . import Example, Examples
 
 WORKER = "cloudflare.worker"
-ALSO = "Worker example-site: Also answers on workers.dev"
+ALSO = "Worker example-site: Also reachable on workers.dev"
 
 
 def worker(*domains: str, on: bool = False, previews: bool = False) -> Example:

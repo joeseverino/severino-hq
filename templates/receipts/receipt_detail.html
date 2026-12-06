@@ -1,7 +1,7 @@
 {% extends "page.html" %}
 {% block page %}
 {% comment %}
-The receipt's facts, its notes and a file that is a line share rows. A
+The receipt's facts and its notes share rows. A
 picture of it is far taller than they are, so it stands on a row of its own
 under them.
 {% endcomment %}
@@ -12,15 +12,14 @@ under them.
   {% fact "Amount" %}{{ receipt.amount|money }}{% endfact %}
   {% if receipt.related_expense %}{% fact "Expense" %}{% entity "expense"|entity_of:receipt.related_expense label=receipt.expense_label %} {% muted %}{{ receipt.expense_date|when:"day" }}{% endmuted %}{% endfact %}{% endif %}
   {% if receipt.related_asset %}{% fact "Asset" %}{% entity "asset"|entity_of:receipt.related_asset label=receipt.asset_name %}{% endfact %}{% endif %}
+  {% comment %}Its name is the lede's and its download the page's action, so a file that is no picture is its type and size.{% endcomment %}
+  {% if receipt.file == "stored" and not file_picture %}{% fact "File" value=file_line|or_empty data_receipt_file="link" %}{% endif %}
 {% endfacts %}{% endcard %}
 
-{% if file_picture %}{% comment %}Under the flow.{% endcomment %}
-{% elif receipt.file == "stored" %}
-{% section "File" data_receipt_file="link" %}<p><a href="{% url 'receipts:file' receipt.id %}">{{ receipt.original_filename|default:"The receipt's file" }}</a>{% if file_line %} {% muted %}{{ file_line }}{% endmuted %}{% endif %}</p>{% endsection %}
-{% elif receipt.file == "missing" %}
-{% section "File" data_receipt_file="missing" remedy_label="Replace the file" remedy_url=edit_url %}{% empty %}{{ receipt.original_filename|default:"This receipt's file" }} is no longer in HQ's storage.{% endsection %}
-{% else %}
-{% section "File" data_receipt_file="none" remedy_label="Add a file" remedy_url=edit_url %}{% empty %}No file is stored for this receipt.{% endsection %}
+{% if receipt.file == "missing" %}
+{% section "File" data_receipt_file="missing" remedy_label="Replace the file" remedy_url=edit_url %}{% empty %}{{ receipt.original_filename|default:"This receipt's file" }} is missing from storage.{% endsection %}
+{% elif receipt.file != "stored" %}
+{% section "File" data_receipt_file="none" remedy_label="Add a file" remedy_url=edit_url %}{% empty %}No file.{% endsection %}
 {% endif %}
 
 {% if receipt.notes %}{% section "Notes" %}{% include "partials/_linked_text.html" with parts=receipt.notes|named_links only %}{% endsection %}{% endif %}

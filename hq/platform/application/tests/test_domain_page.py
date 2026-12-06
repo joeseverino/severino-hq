@@ -35,7 +35,7 @@ class RelationsSaidOnceTests(SimpleTestCase):
                     group("Covered by certificate", CERTIFICATE),
                     group("Reached through", CONNECTION),
                 ),
-                readouts=(("Example reading", None, '{"account": "example"}'),),
+                readouts=(("Example reading", '{"account": "example"}'),),
             ),
         )
 

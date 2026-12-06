@@ -9,7 +9,7 @@ import json
 
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from hq.platform.application import tokens
+from hq.platform.application import security, tokens
 from hq.platform.application.security import HELD_ONLY_AT, AuthorizationError, Capability, could_hold, web_principal
 from hq.platform.core.testing import AGENT, operator
 
@@ -89,35 +89,43 @@ class GrantedTests(SimpleTestCase):
 
     def test_each_permission_granted_is_held_on_both_surfaces(self):
         for permission in BEYOND_A_READ:
-            claims = {"client_id": "example-automation", "scope": f"read {permission}"}
-            for interface in ("api", "mcp"):
+            claims = {
+                "client_id": "example-automation",
+                "sub": "client-example-automation",
+                "scope": f"read {permission}",
+            }
+            for interface in sorted(security.AGENT_SURFACES):
                 with self.subTest(permission=permission, interface=interface):
                     principal = tokens.token_principal(claims, interface)
                     self.assertTrue(principal.permits(permission))
 
     def test_a_permission_not_granted_is_not_held(self):
-        principal = tokens.token_principal({"client_id": "example-automation", "scope": "read"}, "api")
+        principal = tokens.token_principal(
+            {"client_id": "example-automation", "sub": "client-example-automation", "scope": "read"}, "api"
+        )
 
         self.assertFalse(any(principal.permits(permission) for permission in BEYOND_A_READ))
 
     def test_what_only_a_person_holds_stays_refused_whatever_the_grant(self):
         for permission in ("decide_approvals", "govern_agents", "end_sessions", "upload_certificate", "upload_receipt"):
             with self.subTest(permission):
-                claims = {"client_id": "example-automation", "scope": f"read {permission}"}
+                claims = {
+                    "client_id": "example-automation",
+                    "sub": "client-example-automation",
+                    "scope": f"read {permission}",
+                }
                 self.assertFalse(tokens.token_principal(claims, "mcp").permits(permission))
 
 
 class TokenPrincipalTests(SimpleTestCase):
     """What every surface's token principal is, whichever surface asks."""
 
-    SURFACES = ("api", "mcp")
-
     def test_a_principal_holds_exactly_what_the_token_granted(self):
         """The narrow grant is the entire point: a credential on a phone holding
         every capability would make the OAuth ceremony buy nothing."""
 
-        claims = {"client_id": "example-agent", "scope": "read write_projects"}
-        for interface in self.SURFACES:
+        claims = {"client_id": "example-agent", "sub": "client-example-agent", "scope": "read write_projects"}
+        for interface in sorted(security.AGENT_SURFACES):
             with self.subTest(interface):
                 principal = tokens.token_principal(claims, interface)
                 self.assertEqual(principal.interface, interface)
@@ -127,7 +135,11 @@ class TokenPrincipalTests(SimpleTestCase):
                 self.assertEqual(principal.granted, frozenset({"read", "write_projects"}))
 
     def test_the_whole_grant_is_kept_for_the_agents_page(self):
-        claims = {"client_id": "example-agent", "scope": "read write_projects decide_approvals"}
+        claims = {
+            "client_id": "example-agent",
+            "sub": "client-example-agent",
+            "scope": "read write_projects decide_approvals",
+        }
         principal = tokens.token_principal(claims, "api")
         self.assertFalse(principal.permits("decide_approvals"))
         self.assertEqual(principal.granted, frozenset({"read", "write_projects", "decide_approvals"}))
@@ -140,7 +152,9 @@ class TokenPrincipalTests(SimpleTestCase):
         """Only an interface an agent reaches HQ through takes a token."""
 
         with self.assertRaises(ValueError):
-            tokens.token_principal({"client_id": "example-agent", "scope": "read"}, "web")
+            tokens.token_principal(
+                {"client_id": "example-agent", "sub": "client-example-agent", "scope": "read"}, "web"
+            )
 
 
 # Written out rather than imported, so the tests read the same at a base
@@ -311,14 +325,14 @@ class DeviceScopeTests(TestCase):
 
         for capability in (held for held in HELD_ONLY_AT if could_hold("web", (held,))):
             claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"{capability} {DEVICE}"}
-            for surface in ("api", "mcp"):
+            for surface in sorted(security.AGENT_SURFACES):
                 with self.subTest(capability=capability, surface=surface):
                     self.assertTrue(tokens.token_principal(claims, surface).permits(capability))
 
     def test_an_agent_with_the_same_grant_holds_none_of_them(self):
         for capability in HELD_ONLY_AT:
             claims = {"client_id": "example-agent", "sub": PERSON, "scope": str(capability)}
-            for surface in ("api", "mcp"):
+            for surface in sorted(security.AGENT_SURFACES):
                 with self.subTest(capability=capability, surface=surface):
                     self.assertFalse(tokens.token_principal(claims, surface).permits(capability))
 

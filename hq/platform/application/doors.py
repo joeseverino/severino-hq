@@ -97,9 +97,10 @@ class Attribution:
     approval: str = ""
 
     def __post_init__(self) -> None:
-        for name in ("through", "approved_by"):
-            if getattr(self, name) == self.actor:
-                object.__setattr__(self, name, "")
+        # A person who approves their own agent's request is still its
+        # approver, so ``approved_by`` stays and opens the approval.
+        if self.through == self.actor:
+            object.__setattr__(self, "through", "")
 
     def __bool__(self) -> bool:
         return bool(self.actor)
@@ -130,7 +131,7 @@ class Attribution:
     def approval_url(self) -> str:
         """The approval's own entry, or nothing where no held change was decided."""
 
-        return reverse("core:approval_entry", args=[self.approval]) if self.approval and self.approved_by else ""
+        return reverse("core:approval_entry", args=[self.approval]) if self.approval else ""
 
     @property
     def words(self) -> str:

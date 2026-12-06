@@ -37,6 +37,13 @@ def cloudflare_zero_trust(record: Mapping[str, Any], *path: str) -> str:
     return _account_page(CLOUDFLARE_ZERO_TRUST, record, *path)
 
 
+def cloudflare_zone(zone: str, *path: str) -> str:
+    """A page of the domain ``zone`` on Cloudflare's dashboard, which asks the
+    reader for its account where the record holds no account id."""
+
+    return f"{CLOUDFLARE_DASHBOARD}/?to=/:account/{_path(zone, *path)}"
+
+
 def tailscale_machine(record: Mapping[str, Any]) -> str:
     """The admin console page for a device, addressed by its tailnet IPv4 address."""
 

@@ -139,7 +139,7 @@ class OperationPolicyTests(TestCase):
                 {
                     "success": False,
                     "observed_generation": self.resource.generation,
-                    "message": "Rate limited until the next round, the last reading stands.",
+                    "message": "Rate limited until the next round, the last reading is kept.",
                     "limited": True,
                 },
                 controller_id="example-controller",

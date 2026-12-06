@@ -118,7 +118,7 @@ class Limits:
             running = self._running.get(actor, 0)
             if running >= settings.SEVERINO_AGENT_CALLS_AT_ONCE:
                 return Limited(
-                    Code.TOO_MANY_CALLS, f"This agent already has {running} calls in flight. Retry when one answers.", 1
+                    Code.TOO_MANY_CALLS, f"This agent already has {running} calls running. Retry when one finishes.", 1
                 )
             self._running[actor] = running + 1
             self._overall += 1

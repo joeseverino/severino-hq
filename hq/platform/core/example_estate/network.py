@@ -5,8 +5,8 @@ import json
 from datetime import timedelta
 
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
+from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, workers_dev_address
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
-from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import record_spec
 
 from .docker import BY_TAG
@@ -39,7 +39,7 @@ from .names import (
     tailnet_v4,
     tailnet_v6,
 )
-from .sweep import store
+from .sweep import amend, store
 
 # The tailnet: the owner reaches the server on 443, and nothing else is granted.
 POLICY = {
@@ -267,6 +267,50 @@ def zone():
             "cpu_time_p50_us": 5_430.0,
             "cpu_time_p99_us": 10_149.0,
         },
+        # The zone's blog, on its custom domain alone: its Preview URLs
+        # stand behind Access.
+        {
+            "connection_ref": CLOUDFLARE,
+            "account_id": "0123abcd",
+            "name": "blog",
+            "deployments": [
+                {
+                    "id": "example-blog-deployment",
+                    "created_on": iso(timedelta(days=9)),
+                    "source": "wrangler",
+                    "author_email": "operator@example.com",
+                    "versions": [{"id": "example-blog-version", "number": 7, "percentage": 100, "tag": ""}],
+                },
+            ],
+            "domains": [f"blog.{ZONE}"],
+            "previews": True,
+            "subdomain": "example",
+            "bindings": [{"type": "assets", "name": "ASSETS"}],
+            "requests": 2_118,
+            "errors": 0,
+            "cpu_time_us": 6_904_000,
+            "cpu_time_p50_us": 2_870.0,
+            "cpu_time_p99_us": 6_312.0,
+        },
+    )
+    # The sign-in in front of every Preview URL of the blog and the site: the
+    # site still answers at its workers.dev address.
+    store(
+        ACCESS_APP_KIND,
+        *(
+            {
+                "connection_ref": CLOUDFLARE,
+                "account_id": "0123abcd",
+                "id": hexed("access-app", worker, length=32),
+                "name": f"{worker} previews",
+                "type": "self_hosted",
+                "domain": workers_dev_address(f"*-{worker}", "example", on=True),
+                "destinations": [workers_dev_address(f"*-{worker}", "example", on=True)],
+                "session_duration": "24h",
+                "policies": [{"id": hexed("access-policy", worker, length=32), "name": "Service tokens"}],
+            }
+            for worker in ("blog", "site")
+        ),
     )
     # The edge certificate's renewal, as the alert history keeps it.
     store(
@@ -283,10 +327,9 @@ def zone():
             "sent": iso(timedelta(minutes=9)),
         },
     )
-    # The rest of the account: nothing on D1, Access or tunnels.
+    # The rest of the account: nothing on D1, service tokens or tunnels.
     for kind in (
         "cloudflare.d1_database",
-        "cloudflare.access_app",
         "cloudflare.access_service_token",
         "cloudflare.tunnel",
         "cloudflare.redirect",
@@ -312,12 +355,15 @@ NEGLECTED = (
         False,
     ),
     ("dmarc", f"_dmarc.{ZONE}", "TXT", "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.com", None, False),
+    # A name left pointing at a documentation address, where nothing answers: parked.
+    ("parked", f"old.{ZONE}", "A", "192.0.2.80", None, False),
 )
 NEIGHBOR = "example.net"
 
 
 def neglected():
-    """The domain as ``NEGLECTED`` leaves it, beside a neighbor held to a stronger posture."""
+    """The domain as ``NEGLECTED`` leaves it, beside a neighbor held to a
+    stronger posture; returns the records it declared, for a sweep to read."""
 
     # Each record of the zone, one of the same key as it was left instead,
     # declared as it was left, so HQ's record and the zone agree.
@@ -325,7 +371,9 @@ def neglected():
     ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key in dropped]).delete()
     for key, *fields in NEGLECTED:
         spec = record_spec("cloudflare.dns_record", _record(*fields))
-        ManagedResource.objects.filter(key=f"{ZONE_KEY}-{key}").update(spec=spec)
+        ManagedResource.objects.update_or_create(
+            key=f"{ZONE_KEY}-{key}", defaults={"kind": "cloudflare.dns_record", "spec": spec}
+        )
     kept = {key: fields for key, *fields in (*PUBLIC_RECORDS, *NEGLECTED) if key not in dropped}
     store("cloudflare.dns_record", *(_record(*fields) for fields in kept.values()))
     store(
@@ -342,6 +390,7 @@ def neglected():
         },
         {"zone": NEIGHBOR, "connection_ref": DNS, "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
     )
+    return ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key, *_ in NEGLECTED])
 
 
 def adguard():
@@ -415,21 +464,10 @@ def short_named():
     AdGuard rewrite also answers and the LAN looks up: the machine's page
     shows the device and never that name's lookups or rewrite."""
 
-    devices = ProviderInventory.objects.get(kind="tailscale.device")
-    for device in devices.records:
-        if device["name"] == MACHINE:
-            device.update(name=SHORT_NAME, dns_name=magic_dns(SHORT_NAME))
-    devices.save(update_fields=["records"])
-    for kind, record in (
-        ("adguard.rewrite", {"domain": SHORT_NAME, "answer": LAN, "connection_ref": ADGUARD}),
-        (
-            "adguard.query_summary",
-            {"connection_ref": ADGUARD, "domain": SHORT_NAME, "queries": 42, "last_seen": iso(timedelta(minutes=2))},
-        ),
-    ):
-        held = ProviderInventory.objects.get(kind=kind)
-        held.records = [*held.records, record]
-        held.save(update_fields=["records"])
+    amend("tailscale.device", change={"name": SHORT_NAME, "dns_name": magic_dns(SHORT_NAME)}, name=MACHINE)
+    amend("adguard.rewrite", {"domain": SHORT_NAME, "answer": LAN, "connection_ref": ADGUARD})
+    looked_up = {"connection_ref": ADGUARD, "domain": SHORT_NAME, "queries": 42, "last_seen": iso(timedelta(minutes=2))}
+    amend("adguard.query_summary", looked_up)
 
 
 # The proxy's admin port, which the grant opens beside 443 and the proxy binds
@@ -454,36 +492,19 @@ def loopback_granted():
         "tests": [{**test, "accept": [*test["accept"], opened]} for test in POLICY["tests"]],
     }
 
-    def edit(kind, change):
-        held = ProviderInventory.objects.get(kind=kind)
-        held.records = [change(dict(record)) for record in held.records]
-        held.save(update_fields=["records"])
-
-    def granted(record):
-        return {
-            **record,
-            "grants": policy["grants"],
-            "tests": policy["tests"],
-            "document": json.dumps(policy, indent=2),
-        }
-
-    def answered(record):
-        if record["name"] != MACHINE:
-            return record
-        rule = {"who": [OWNER], "to": [opened], "line": 2}
-        return {**record, "reach": [*record["reach"], {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}]}
+    granted = {"grants": policy["grants"], "tests": policy["tests"], "document": json.dumps(policy, indent=2)}
+    rule = {"who": [OWNER], "to": [opened], "line": 2}
+    reached = {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}
 
     def bound(record):
-        if record.get("container") != BY_TAG:
-            return record
         return {**record, "port_bindings": [{**item, "host_ip": "127.0.0.1"} for item in record["port_bindings"]]}
 
-    edit("tailscale.policy", granted)
+    amend("tailscale.policy", change=granted)
     ManagedResource.objects.create(
         key=POLICY_KEY, kind="tailscale.policy", spec={"document": json.dumps(policy, indent=2)}
     )
-    edit("tailscale.device", answered)
-    edit(RUNTIME_KIND, bound)
+    amend("tailscale.device", change=lambda record: {**record, "reach": [*record["reach"], reached]}, name=MACHINE)
+    amend(RUNTIME_KIND, change=bound, container=BY_TAG)
     # Its admin read the way a proxy bound to loopback is, from the machine itself.
     ProviderConnection.objects.filter(connection_ref=PROXY_REF).update(endpoint=f"http://127.0.0.1:{ADMIN_PORT}")
 

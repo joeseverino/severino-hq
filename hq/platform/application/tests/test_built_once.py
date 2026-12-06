@@ -90,7 +90,7 @@ class BuiltOnceTests(SimpleTestCase):
             mock.patch.object(composed_providers, "derivation", derivation),
         ):
             answers, errors = race.run(
-                lambda: composed_providers.provided("extension.example.at-once.attention", tuple)
+                lambda: composed_providers.provided("extension.example.at-once.dashboard", tuple)
             )
 
         self.assertEqual(errors, [])

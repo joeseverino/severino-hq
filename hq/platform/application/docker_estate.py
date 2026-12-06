@@ -26,10 +26,9 @@ from .findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
-    cannot_run_commands,
     distinct,
 )
-from .findings.steps import ByHand, Do, Does, Why
+from .findings.steps import ByHand, Do, Does, Why, Yours
 from .images import ImageRef
 from .labels import human_bytes
 from .projection import read_once
@@ -168,7 +167,6 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                     subject=node.id,
                     claim=f"Unrecognized container {name}",
                     severity=Tone.SERIOUS,
-                    explanation="No compose project started it.",
                     fixes=(
                         Does("infrastructure.resource.create", name, intent="Adopt it", url=adopt_url, method="POST"),
                         *ByHand.on(
@@ -230,7 +228,7 @@ def images_unused(estate: FindingEstate) -> tuple[Finding, ...]:
                     subject=node.id,
                     claim=counted(len(spare), "unused image", "unused images"),
                     severity=Tone.NEUTRAL,
-                    explanation=ended(f"They take {size}"),
+                    gist=ended(f"They take {size}"),
                     evidence=tuple(("Image", Code(image_title(record))) for record in spare),
                     fixes=ByHand.on(
                         host,
@@ -254,7 +252,6 @@ def images_behind(estate: FindingEstate) -> tuple[Finding, ...]:
             claim=f"Runs an older {reference}",
             part_label=container,
             severity=Tone.ATTENTION,
-            explanation="Recreate it to run what was pulled.",
             part=container,
             evidence=(
                 ("Container", container_link(node.label, container)),
@@ -278,14 +275,16 @@ def images_untagged(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="Runs an untagged image",
             part_label=container,
             severity=Tone.ATTENTION,
-            explanation="Its version cannot be told or reproduced.",
             part=container,
             evidence=(
                 ("Container", container_link(node.label, container)),
                 ("Image", running),
                 *((("Started from", reference),) if reference else ()),
             ),
-            fixes=(Do("Pin a tag in its compose file."), *_recreate(container, service, host or node.label)),
+            fixes=(
+                Do("Pin a tag in its compose file.", label="Pin a tag"),
+                *_recreate(container, service, host or node.label),
+            ),
         )
         for node, container, host, reference, running, _tagged, service in _stated(estate, IMAGE_UNTAGGED)
     )
@@ -311,8 +310,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         unrecognized_containers,
         gathered=True,
-        operator_action="Adopt it, or remove it on its machine.",
-        no_help_reason="HQ cannot remove a container it did not start.",
+        remedy=Yours(
+            Do("Adopt it, or remove it on its machine.", label="Adopt it or remove it"),
+            "HQ cannot remove a container it did not start.",
+        ),
         card=CONTAINERS_CARD,
         bars={Tone.SERIOUS: "a container runs that no compose project started"},
     ),
@@ -322,8 +323,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         images_behind,
         gathered=True,
-        operator_action="Recreate it from its compose project.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do("Recreate it from its compose project.", label="Recreate it from its project"),
+            "HQ's Portainer connection restarts a container and does not recreate one.",
+        ),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs an older image than its tag names now"},
     ),
@@ -333,8 +336,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         images_untagged,
         gathered=True,
-        operator_action="Pin a tag in its compose file, then recreate it.",
-        no_help_reason=CANNOT_EDIT_COMPOSE,
+        remedy=Yours(Do("Pin a tag in its compose file, then recreate it.", label="Pin a tag"), CANNOT_EDIT_COMPOSE),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs an image with no tag"},
     ),
@@ -344,9 +346,11 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         images_unused,
         gathered=True,
-        operator_action="Remove the images nothing runs from the machine.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do("Remove the images nothing runs from the machine.", label="Remove the unused images"),
+            "HQ's Portainer connection does not remove images.",
+        ),
         card=CONTAINERS_CARD,
-        bars={Tone.NEUTRAL: "a machine holds images no container runs and HQ does not keep"},
+        bars={Tone.NEUTRAL: "a machine has images no container runs and HQ does not keep"},
     ),
 )

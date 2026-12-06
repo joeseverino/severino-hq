@@ -4,10 +4,10 @@ The hops a request takes, the routes that carry it, the certificates it meets,
 and where each fact came from.
 """
 
+import re
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Annotated
 
-from django.utils.text import capfirst
 from pydantic import Field, computed_field
 
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -16,25 +16,17 @@ from hq.platform.core.network import IGNORED, JUDGED
 
 from .describe import Describe
 from .entity_links import EntityLink, entity_link, kind_label
+from .findings.steps import Do
 from .json_schemas import ObservedMoment
-from .labels import dotted, lower_first
+from .labels import DOT, capfirst, dotted, lower_first
 from .standards import Standing
-from .tone import Tone
-lazy from .connections import tables as connection_tables
+from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when
+lazy from .ui import ended
 
 if TYPE_CHECKING:
     from .standards import CheckResult
-    from .tables import DataTable
-
-
-# A hop's check in the words the hop shows.
-_CHECK_LABELS = {
-    Standing.MET: "Confirmed by this request",
-    Standing.UNMET: "This request disagrees",
-    Standing.UNAVAILABLE: "Not confirmed",
-}
 
 
 # Whether the request agrees with what the readings say about one hop. A
@@ -43,12 +35,7 @@ _CHECK_LABELS = {
 class HopCheck:
     state: Standing
     detail: Annotated[str, Describe("What the request showed beside what was read.")]
-    step: Annotated[str, Describe("What you do to settle a disagreement; empty for none.")] = ""
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def label(self) -> Annotated[str, Describe("That, in the words the hop shows.")]:
-        return _CHECK_LABELS[self.state]
+    step: Annotated[Do | None, Describe("What you do to settle a disagreement; null for none.")] = None
 
     @property
     def contradicted(self) -> bool:
@@ -57,7 +44,7 @@ class HopCheck:
         return self.state is Standing.UNMET
 
 
-# A forwarded hop's role as the tone its pill takes.
+# A forwarded hop's role as the tone its words take.
 _ROLE_TONES = {JUDGED: Tone.GOOD, IGNORED: Tone.SERIOUS}
 
 
@@ -74,10 +61,11 @@ class Evidence:
     ] = ""
 
     @property
-    def tone(self) -> Tone:
-        """The address HQ judges by stands out, one it ignores reads as a warning."""
+    def role_said(self) -> Phrase:
+        """What HQ made of a forwarded address, in words: the address it
+        judges by stands out, one it ignores reads as a warning."""
 
-        return _ROLE_TONES.get(self.role, Tone.NEUTRAL)
+        return Phrase(self.detail if self.role else "", _ROLE_TONES.get(self.role, Tone.NEUTRAL))
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,9 +107,13 @@ class HopSource:
 
     @property
     def phrase(self) -> str:
+        """Where the hop was read, as a step's line opens: "Read from tailnet
+        device through example-tailnet"."""
+
         if self.declared:
             return f"In HQ as {self.declared}, not read"
-        return f"{self.label} through {self.connection}" if self.connection else self.label
+        read = f"Read from {lower_first(self.label)}"
+        return f"{read} through {self.connection}" if self.connection else read
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,7 +179,7 @@ class Certificate:
             return capfirst(self.unread)
         detail = dotted(self.name, self.issuer)
         text = f"{self.role} certificate {detail}".strip()
-        return f"{text}, expires {self.expiry}" if self.expiry else text
+        return f"{text}, {lower_first(self.expiry)}" if self.expiry else text
 
 
 # What each kind of hop looks like: a symbol of static/img/icons.svg.
@@ -207,6 +199,9 @@ _HOP_ICONS = {
     "redirect": "redirect",
     "observed": "eye",
 }
+
+# The values a line shows, apart from the marks that join them ("a · b", "name=value").
+_WORDS = re.compile(r"[^\s·=,↔]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,8 +225,6 @@ class Hop:
     evidence: tuple[Evidence, ...] = ()
     check: HopCheck | None = None
     checks: tuple[CheckResult, ...] = ()
-    # ``(text, url)`` lines under the name: what a container is running.
-    facts: tuple[tuple[str, str], ...] = ()
     # On a proxy's hop: the network its access list admits requests from
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
@@ -241,18 +234,50 @@ class Hop:
         return _HOP_ICONS.get(self.step, "")
 
     @property
-    def evidence_table(self) -> DataTable:
-        """What the request carried here, as the hop's table."""
+    def facts(self) -> tuple[Evidence, ...]:
+        """What the request carried here that neither the stop's line nor
+        any of its checks already shows."""
 
-        return connection_tables.evidence(self)
+        said = (self.name, self.detail, self.link.label if self.link else "")
+        read = (part for result in self.checks for part in (result.reading.evidence, result.reading.unread))
+        shown = set(_WORDS.findall(" ".join((*said, *read))))
+        return tuple(item for item in self.evidence if item.value not in shown)
+
+    @property
+    def disagrees(self) -> str:
+        """What disagrees or could not be confirmed, where its tick does not say it."""
+
+        return self.check.detail if self.check is not None and self.check.state != Standing.MET else ""
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """Why the stop stands as it does: what disagrees, and what HQ could not read."""
+
+        found = [self.disagrees] if self.disagrees else []
+        if self.unread:
+            found.append(ended(capfirst(self.unread)))
+        return tuple(dict.fromkeys(found))
+
+    @property
+    def opens(self) -> EntityLink | None:
+        """The link to the stop's page, worded as what it opens, since the
+        stop's line already names it."""
+
+        if self.link is None or not self.link.url:
+            return None
+        return replace(self.link, label=f"Open {lower_first(self.label)} {self.link.label}")
 
     @property
     def standing(self) -> str:
-        """How the stop stands on a route: as its check does, unavailable where
-        HQ could not read it, and "" where no check reads it."""
+        """How the stop stands on a route: as its check does, else as the
+        worst of its checks, unavailable where HQ could not read it, and ""
+        where no check reads it."""
 
         if self.check is not None:
             return self.check.state
+        found = {result.reading.standing for result in self.checks}
+        if found:
+            return next(state for state in (Standing.UNMET, Standing.UNAVAILABLE, Standing.MET) if state in found)
         if self.unread or (self.certificate is not None and self.certificate.unread):
             return Standing.UNAVAILABLE
         return ""
@@ -333,6 +358,27 @@ class Route:
         """The hops the one-line route shows: the steps without the forwarding."""
 
         return tuple(hop for hop in self.step_hops if hop.step not in _DETAIL_ONLY)
+
+    @property
+    def ladder(self) -> tuple[tuple[Hop, str], ...]:
+        """Each stop the route draws, with the line under its name: its
+        detail less any part a stop before it already says (the address a
+        DNS answer named, said again by the network and the machine), else
+        its name where its link is labeled otherwise."""
+
+        said: set[str] = set()
+        drawn: list[tuple[Hop, str]] = []
+        for hop in self.line_hops:
+            label = hop.link.label if hop.link is not None else ""
+            heading = label if hop.link is not None and hop.link.url else hop.name or hop.detail
+            line = ""
+            if hop.name and hop.detail and hop.detail not in (hop.name, label):
+                line = dotted(*(part for part in hop.detail.split(DOT) if part.strip() not in said))
+            elif hop.link is not None and hop.link.url and hop.name and hop.name not in (label, hop.link.identity):
+                line = hop.name
+            said.update(part.strip() for part in (heading, *hop.detail.split(DOT)) if part.strip())
+            drawn.append((hop, line))
+        return tuple(drawn)
 
     @property
     def line(self) -> str:

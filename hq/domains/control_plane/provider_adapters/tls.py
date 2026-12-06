@@ -2,13 +2,15 @@
 
 import re
 from collections.abc import Callable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import Field, field_validator, model_validator
 
 from hq.platform.application.command_fields import NonEmpty, Reason, RequiredText, checked
+from hq.platform.application.describe import Describe
 from hq.platform.application.expiry import DEFAULT_RENEWAL_WINDOW_DAYS
+from hq.platform.application.moments import moment
 
 from ..connection_shapes import ACME, ConnectionRef
 from ..names import certificate_covers, normalized_hostname
@@ -19,6 +21,7 @@ from ..provider_spec import (
     ProviderModel,
     ProviderResolutionContext,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     applies,
     expiry_phrase,
@@ -26,6 +29,12 @@ from ..provider_spec import (
 
 CERTIFICATE_KIND = "tls.certificate"
 UPLOADED_CERTIFICATE_KIND = "tls.uploaded_certificate"
+
+
+def certificate_expiry(status: Mapping[str, Any] | None) -> datetime | None:
+    """The reported ``not_after``, parsed, or None when absent or unreadable."""
+
+    return moment(str((status or {}).get("not_after") or ""))
 
 
 class TLSConsumerBase(ProviderModel):
@@ -106,26 +115,31 @@ class TLSCertificateSpec(ProviderModel):
             "HQ can edit, for the Let's Encrypt DNS challenge."
         ),
     )
-    install_on: Annotated[list[ConnectionRef], NonEmpty()] = Field(
+    install_on: Annotated[
+        list[ConnectionRef],
+        NonEmpty(),
+        Describe(api="Where the certificate is deployed. Delivery settings are on each target."),
+    ] = Field(
         title="Install it on",
-        description=("Where the certificate is deployed. Delivery settings are on each target."),
     )
 
-    renewal_window_days: int = Field(
+    renewal_window_days: Annotated[
+        int,
+        Describe(
+            api="Days before expiry that renewal starts. HQ also renews at once if a site serves the wrong certificate."
+        ),
+    ] = Field(
         default=DEFAULT_RENEWAL_WINDOW_DAYS,
         ge=1,
         le=60,
         title="Renew this many days early",
-        description=(
-            "Days before expiry that renewal starts. HQ also renews at once if a site serves the wrong certificate."
-        ),
     )
 
 
 _DNS_NAMES = Reason("domains_dns_names", "must each be a DNS name")
 _DOMAINS_ONCE = Reason("domains_once", "must name each domain once")
 _CONSUMERS_ONCE = Reason("consumers_once", "must list each place it is installed once")
-_CPANEL_COVERED = Reason("cpanel_names_covered", "must install on cPanel only names among the certificate's domains")
+_CPANEL_COVERED = Reason("cpanel_names_covered", "can install on cPanel only names the certificate covers")
 
 
 class ResolvedTLSCertificateSpec(ProviderModel):
@@ -183,9 +197,10 @@ class UploadedCertificateSpec(ProviderModel):
         title="Name",
         description="The certificate's name where it is installed.",
     )
-    install_on: Annotated[list[ConnectionRef], NonEmpty()] = Field(
+    install_on: Annotated[
+        list[ConnectionRef], NonEmpty(), Describe(api="Where to deploy it. You can add more later.")
+    ] = Field(
         title="Install it on",
-        description="Where to deploy it. You can add more later.",
     )
     domains: list[str] = Field(
         default_factory=list,
@@ -361,20 +376,20 @@ def _certificate_hostnames(spec: dict[str, Any]) -> tuple[str, ...]:
     return tuple(spec.get("domains", ()))
 
 
-def _certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     # Compact on purpose. This readout is what a *service* page shows beside a
     # hostname, and there the question is whether this name is covered by
     # something healthy: who issued it and when it runs out. Where it is
     # installed is the certificate's own page's to list; here it made every
     # card beside it as tall as that list.
     return (
-        ("Issuer", "", status.get("issuer", "")),
-        ("Expires", "", expiry_phrase(status.get("not_after", ""))),
+        ReadoutRow("Issuer", "", status.get("issuer", "")),
+        ReadoutRow("Expiry", "", expiry_phrase(status.get("not_after", ""))),
     )
 
 
-def _uploaded_certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    return (("Expires", "", expiry_phrase(status.get("not_after", ""))),)
+def _uploaded_certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+    return (ReadoutRow("Expiry", "", expiry_phrase(status.get("not_after", ""))),)
 
 
 def _certificate_seed(context: NameContext) -> dict[str, Any]:
@@ -412,7 +427,7 @@ def _managed_certificate_applies(context: NameContext) -> str:
     if not context.swept or context.public_zone:
         return ""
     return (
-        "No connected DNS account holds this name's zone, so Let's Encrypt "
+        "No connected DNS account manages this name's zone, so Let's Encrypt "
         "cannot verify it. Upload a certificate instead."
     )
 
@@ -476,7 +491,6 @@ UPLOADED_CERTIFICATE = ProviderSpec(
     seed=_uploaded_certificate_seed,
     connection_providers=("ssh",),
     choices="hq.platform.application.provider_choices:uploaded_certificate_choices",
-    material_form="hq.platform.application.provider_forms:CertificateUploadForm",
     material_capability="certificate.upload",
     facet="certificate",
     name=_certificate_name,

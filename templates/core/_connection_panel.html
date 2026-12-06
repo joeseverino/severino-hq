@@ -22,7 +22,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
       {% comment %}A row is drawn only when it has a value: the strip above already says why there is no device.{% endcomment %}
       {% if connection.identity.tailnet_user %}{% fact "Tailnet account" %}<code>{{ connection.identity.tailnet_user }}</code>{% endfact %}{% endif %}
       {% if connection.caller_device %}
-        {% fact "Device" %}<strong>{{ connection.caller_device.label }}</strong>{% if connection.caller_device.os %} {% muted %}{{ connection.caller_device.os }}{% endmuted %}{% endif %}{% if connection.untrusted_forwarding and connection.reported_device %} {% muted %}From the proxy's header{% endmuted %}{% endif %}{% endfact %}
+        {% fact "Device" %}<strong>{{ connection.device_name }}</strong>{% if connection.caller_device.os %} {% muted %}{{ connection.caller_device.os }}{% endmuted %}{% endif %}{% if connection.untrusted_forwarding and connection.reported_device %} {% muted %}From the proxy's header{% endmuted %}{% endif %}{% endfact %}
       {% endif %}
       {% if connection.caller_device.dns_name %}{% fact "MagicDNS" %}<code>{{ connection.caller_device.dns_name }}</code>{% endfact %}{% endif %}
       {% if connection.caller_device.tags %}
@@ -89,32 +89,33 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
     A route as its stops, from where a request starts to where it ends: this
     request's here, and on the HQ, service and connections pages, as
     `core/_connection_panel.html#route` with that page's `route`. A stop a
-    check reads is ticked; one none reads draws what it is.
+    check reads is ticked; one none reads draws what it is. Under a table of
+    the same stops (`tabled`), a stop opens only to what that table leaves out.
     {% endcomment %}
     {% partialdef route inline %}
     {% check_ladder route=True %}
-      {% for hop in route.line_hops %}
+      {% for hop, line in route.ladder %}
         {% check_rung state=hop.standing icon=hop.icon kind=hop.label open=hop.check.contradicted data_connection_hop=hop.step %}
-          {% if hop.link and hop.link.url %}{{ hop.link.label }}{% elif hop.name %}{{ hop.name }}{% else %}{{ hop.detail|or_empty }}{% endif %}
+          {% if hop.link and hop.link.url %}{{ hop.link.label|breakable }}{% elif hop.name %}{{ hop.name|breakable }}{% else %}{{ hop.detail|or_empty }}{% endif %}
         {% detail %}
-          {% if hop.name and hop.detail and hop.detail != hop.name and hop.detail != hop.link.label %}{{ hop.detail }}{% elif hop.link.url and hop.name and hop.name != hop.link.label and hop.name != hop.link.identity %}{{ hop.name }}{% endif %}
+          {{ line }}
         {% more %}
           {% if hop.checks %}{{ hop.checks|length|counted:"check,checks" }}{% else %}Details{% endif %}
-        {% page %}
-          {% if hop.link and hop.link.url %}{% entity hop.link %}{% endif %}
         {% body %}
-          {% if hop.check.label or hop.check.detail or hop.source %}{% muted element="p" %}{% if hop.check %}{{ hop.check.label }}. {{ hop.check.detail }}{% endif %}{% if hop.source %} Read from {% with mark=hop.source.observed_at|then:",|." %}{{ hop.source.phrase|breakable:mark }}{% endwith %}{% if hop.source.observed_at %} {{ hop.source.observed_at|when }}.{% endif %}{% endif %}{% endmuted %}{% endif %}
-          {% if hop.check.step %}{% notice tone="warning" %}{{ hop.check.step }}{% endnotice %}{% endif %}
-          {% if hop.facts %}{% list kind="dots" muted=True %}{% for text, url in hop.facts %}<li>{% if url %}{% entity url|outside label=text %}{% else %}{{ text }}{% endif %}</li>{% endfor %}{% endlist %}{% endif %}
+          {% if tabled %}{% if hop.disagrees %}{% muted element="p" %}{{ hop.disagrees }}{% endmuted %}{% endif %}{% else %}{% for reason in hop.reasons %}{% muted element="p" %}{{ reason }}{% endmuted %}{% endfor %}{% endif %}
+          {% if hop.check.step %}{% notice tone="warning" %}{{ hop.check.step.text }}{% endnotice %}{% endif %}
+          {% if not tabled %}
           {% if hop.certificate %}{% muted element="p" %}{{ hop.certificate.statement }}{% endmuted %}{% endif %}
-          {% if hop.unread %}{% muted element="p" %}{{ hop.unread|capfirst }}{% endmuted %}{% endif %}
           {% for relation, link in hop.overlays %}{% muted element="p" %}{{ relation }} {% entity link %}{% endmuted %}{% endfor %}
-          {% if hop.evidence %}
-            {% data_table hop.evidence_table %}
+          {% endif %}
+          {% if hop.facts %}
+            {% facts %}{% for item in hop.facts %}{% fact item.label detail=item.role_said %}<code>{{ item.value }}</code>{% endfact %}{% endfor %}{% endfacts %}
           {% endif %}
           {% if hop.checks %}
             {% check_ladder %}{% for result in hop.checks %}{% check_rung result=result data_connection_layer=result.check.id %}{% endfor %}{% endcheck_ladder %}
           {% endif %}
+          {% comment %}The stop's page here, never in its summary, where a link would be a control inside the control that opens it.{% endcomment %}
+          {% if not tabled and hop.source or not tabled and hop.opens %}{% list kind="dots" muted=True %}{% if hop.source %}<li>{% with mark=hop.source.observed_at|then:"," %}{{ hop.source.phrase|breakable:mark }}{% endwith %}{% if hop.source.observed_at %} {{ hop.source.observed_at|when }}{% endif %}</li>{% endif %}{% if hop.opens %}<li>{% entity hop.opens %}</li>{% endif %}{% endlist %}{% endif %}
         {% endcheck_rung %}
       {% endfor %}
     {% endcheck_ladder %}
@@ -158,7 +159,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
         it is waiting.
         {% endcomment %}
         {% data_table tables.sent %}
-        {% muted element="p" data_response_failure=True hidden=True %}The response could not be read back.{% endmuted %}
+        {% muted element="p" data_response_failure=True hidden=True %}The response could not be read.{% endmuted %}
       {% endsection %}
   {% aside %}Yours {{ request_path.headers|length }}
   {% endsection %}

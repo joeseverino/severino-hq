@@ -13,9 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, ClassVar
 
-from django.utils.text import capfirst
-
-from .labels import dotted
+from .labels import capfirst, dotted
 from .tone import Tone
 lazy from .ui import counted
 

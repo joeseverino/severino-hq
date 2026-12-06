@@ -47,16 +47,16 @@ def get(path: str, *, accept: str = JSON, missing_ok: bool = False) -> Any:
         return None
     if status in (403, 429) and response.headers.get("X-RateLimit-Remaining") == "0":
         raise GitHubReadError(
-            "GitHub's hourly limit for anonymous reads is spent. The last read stays until it resets."
+            "GitHub's hourly limit for anonymous reads is used up. The last read shows until it resets."
         )
     if not response.is_success:
         raise GitHubReadError(f"GitHub API returned HTTP {status}.")
     if len(body) > MAX_RESPONSE_BYTES:
-        raise GitHubReadError("GitHub answered with more than HQ reads.")
+        raise GitHubReadError("GitHub's answer was too large.")
     try:
         return json.loads(body)
     except ValueError as exc:
-        raise GitHubReadError("GitHub answered with something other than JSON.") from exc
+        raise GitHubReadError("GitHub's answer was not JSON.") from exc
 
 
 def github_repository(repository_url: str) -> tuple[str, str] | None:

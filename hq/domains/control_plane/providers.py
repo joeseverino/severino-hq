@@ -25,6 +25,7 @@ from .provider_spec import (
     ControllerProviderCapability,
     ProviderResolutionContext,
     ProviderSpec,
+    ReadoutRow,
     adapter,
 )
 
@@ -105,9 +106,8 @@ def unswept(kind: str) -> bool:
 def resource_home(resource: Any) -> str:
     """The URL of the page a resource lives on."""
     provider = PROVIDERS.get(resource.kind)
-    if provider is not None and provider.home is not None:
-        return provider.home(resource)
-    return page_url(Kind.RESOURCE, resource.key)
+    home = provider.home(resource) if provider is not None and provider.home is not None else ""
+    return home or page_url(Kind.RESOURCE, resource.key)
 
 
 def spec_withheld(kind: str) -> bool:
@@ -123,7 +123,7 @@ def shown_spec(kind: str, spec: dict[str, Any]) -> dict[str, Any]:
     return {} if spec_withheld(kind) else spec
 
 
-def readout_rows(resource: Any) -> tuple[tuple[str, str, str], ...]:
+def readout_rows(resource: Any) -> tuple[ReadoutRow, ...]:
     """``(label, desired, observed)`` as the resource's provider describes it."""
 
     provider = PROVIDERS.get(resource.kind)
@@ -224,8 +224,10 @@ class Read:
     label: str
     source: Literal["reading", "resource", "part"]
     by: Reader = "controller"
-    # What the read requires: a reading's own, or the parts it reads of a kind.
+    # What the read requires: a reading's own, or its part's.
     permissions: tuple[Permission, ...] = ()
+    # The name of the part of another provider's kind it reads; empty for a whole kind.
+    part: str = ""
 
 
 @cache
@@ -249,8 +251,9 @@ def provider_reads() -> Mapping[str, tuple[Read, ...]]:
         for provider, parts in by_provider.items():
             needs = tuple(dict.fromkeys(name for part in parts for name in part.requires))
             if provider not in spec.connection_providers:
-                label = ", ".join(part.label for part in parts)
-                found.setdefault(provider, []).append(Read(kind, label, "part", permissions=needs))
+                found.setdefault(provider, []).extend(
+                    Read(kind, part.label, "part", permissions=part.requires, part=part.name) for part in parts
+                )
             elif spec.sweeps:
                 found.setdefault(provider, []).append(Read(kind, spec.label, "resource", permissions=needs))
     return frozendict({provider: tuple(reads) for provider, reads in found.items()})

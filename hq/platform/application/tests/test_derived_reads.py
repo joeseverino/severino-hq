@@ -72,13 +72,11 @@ def reset():
 
 class RegistrationTests(TestCase):
     def test_every_derived_read_is_a_described_resource(self):
-        described = {item["name"]: item for item in describe_resources()["resources"]}
-
         for name in (*LISTS, *DETAILS):
-            self.assertIn(name, described)
-            self.assertEqual(described[name]["required_capabilities"], ["read"])
-        for name in DETAILS:
-            self.assertIsNotNone(described[name]["operations"]["get"])
+            (described,) = describe_resources(name=name)["resources"]
+            self.assertEqual(described["required_capabilities"], ["read"])
+            if name in DETAILS:
+                self.assertIsNotNone(described["operations"]["get"])
 
 
 class ApplicationTests(TestCase):

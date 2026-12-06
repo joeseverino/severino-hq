@@ -10,8 +10,9 @@
 //   data-fragment-name        the part the server is asked for by name, sent
 //                             as `X-Fragment`. A view that knows the name
 //                             renders that part alone; one that does not
-//                             answers the whole page and the region is found
-//                             in it by its id.
+//                             answers the whole page. Either way the region
+//                             is found in the answer by its id, and one with
+//                             no id is the answer whole.
 //   data-fragment-load        a placeholder: fetched once the page is up, or
 //                             when the disclosure or dialog around it opens
 //   data-fragment-live="<set>" asked again when a change to the read set it
@@ -21,7 +22,8 @@
 //                             seconds pass, when it reads otherwise with no
 //                             change to hear (a read nobody answered)
 //   data-fragment-part="<k>"  inside a region: parts are swapped one by one,
-//                             and only those that changed
+//                             and only those that changed, while nothing
+//                             around them did
 //   data-fragment-links       links and forms inside the region that lead to
 //                             the region's own page are answered in place
 //   data-fragment-history     "replace": an in-place answer replaces the
@@ -256,22 +258,18 @@ const hqFragment = (() => {
     if (list) list.append(drawn.firstElementChild);
     else region.prepend(drawn);
   };
-  // Why a press was refused, said on the card it was made on (the row or
-  // section holding it, found again by its id once the answer replaced it),
-  // beside the button pressed, where the reader is looking: the page's own
-  // line for it, at the top of what may be a long page, is let go.
-  const sayOn = (card, region, lines) => {
-    const holder = card?.id && document.getElementById(card.id);
-    const button = holder?.querySelector(`button[formaction="${CSS.escape(card.posts || "")}"]`);
-    const rowEnd = holder instanceof HTMLTableRowElement ? holder.cells[holder.cells.length - 1] : null;
-    const spot = button?.parentElement || rowEnd || holder || region;
+  // Why a press was refused, said among the page's messages, where the server
+  // says how every post went, in place of any refusal said before it. A
+  // region the answer replaced whole is found again by its id, which a press's
+  // region always has.
+  const sayOn = (region, lines) => {
     document.querySelectorAll(".messages > li:has(> [role=alert])").forEach((line) => {
       const list = line.parentElement;
-      if (spot.contains(line)) return;
       line.remove();
       if (!list.children.length) list.remove();
     });
-    lines.forEach((line) => say(spot, line));
+    const shown = region.isConnected ? region : document.getElementById(region.id);
+    lines.forEach((line) => say(shown, line));
   };
 
   // A refusal told to the control pressed, which takes it to say itself.
@@ -430,15 +428,31 @@ const hqFragment = (() => {
     }
   };
 
+  // What a region draws around its parts, each part reduced to its key.
+  const frameOf = (root) => {
+    const copy = root.cloneNode(true);
+    copy.querySelectorAll("[data-fragment-part]").forEach((part) => {
+      part.replaceWith(document.createComment(part.dataset.fragmentPart));
+    });
+    return copy.innerHTML;
+  };
+  // Each region's frame as the server last drew it, once an answer was placed.
+  const frames = new WeakMap();
+
   // A region that names its parts keeps itself and takes only the parts that
   // changed, so an answer that brings nothing new leaves the page exactly as
-  // it was. Its own attributes follow the server either way: that is how it
-  // stops being live.
+  // it was. An answer that changed anything around its parts (a page's
+  // content holding another region's parts) is placed whole. Its own
+  // attributes follow the server either way: that is how it stops being live.
   const byParts = (was, next) => {
     const parts = (root) => [...root.querySelectorAll("[data-fragment-part]")];
     const order = (list) => list.map((part) => part.dataset.fragmentPart).join();
     const [old, fresh] = [parts(was), parts(next)];
     if (!old.length || order(old) !== order(fresh)) return false;
+    const frame = frameOf(next);
+    const same = (frames.get(was) ?? frameOf(was)) === frame;
+    frames.set(same ? was : next, frame);
+    if (!same) return false;
     [...was.attributes].forEach(({ name }) => {
       if (name.startsWith("data-fragment") && !next.hasAttribute(name)) was.removeAttribute(name);
     });
@@ -841,7 +855,6 @@ const hqFragment = (() => {
     // Asked before the swap: afterwards the region is another element.
     const box = form.closest("dialog");
     const done = box && !box.contains(region) ? box : null;
-    const card = pressed && { id: pressed.closest("[id]")?.id, posts: pressed.getAttribute("formaction") };
     let declined = [];
     try {
       await swap(region, {
@@ -861,7 +874,7 @@ const hqFragment = (() => {
           declined = pressed ? refusals(page) : [];
         },
       });
-      if (declined.length) sayOn(card, region, declined);
+      if (declined.length) sayOn(region, declined);
       if (status) status.textContent = "";
       // A form that saved from inside a dialog has nothing more to say there.
       done?.close();
@@ -881,7 +894,7 @@ const hqFragment = (() => {
       // A press's region is the page's content, which keeps what it shows:
       // each line is said where the server says how a post went, among the
       // page's messages.
-      else if (pressed) sayOn(card, region, said);
+      else if (pressed) sayOn(region, said);
       else explain(region, said.join(" "));
     } finally {
       form.removeAttribute("aria-busy");

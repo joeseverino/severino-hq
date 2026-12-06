@@ -15,6 +15,7 @@ lazy from hq.platform.application.sequences import PERSON, Sequence, Step
 
 _PULL = "https://github.com/example/apps/pull/58"
 _DEPLOYMENTS = "https://github.com/example/apps/deployments/example-host"
+_KEY = "app_update:example-host:apps"
 _DRAWN = '{% section "Example update" %}{% steps of=sequence %}{% endsection %}'
 
 
@@ -45,7 +46,7 @@ def _checking(*checks: Step) -> dict[str, Sequence]:
         Step("Approve", Standing(IDLE, word="Yours, once checks pass"), by=PERSON),
         *_waiting(*_AFTER, *_LATER),
     )
-    return {"sequence": Sequence("example/apps#58", steps)}
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
 def _under_way() -> dict[str, Sequence]:
@@ -90,7 +91,7 @@ def _ended() -> dict[str, Sequence]:
         ),
         Step("Health check", Standing(FAILED, word="Unhealthy"), apps, by=HOST),
     )
-    return {"sequence": Sequence("example/apps#58", steps)}
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
 def _failed() -> dict[str, Sequence]:
@@ -105,7 +106,7 @@ def _failed() -> dict[str, Sequence]:
         Step("Preview", Standing(FAILED, stopped, word="Failed", url="/example/runs/1/"), by=HOST),
         *_waiting(_AFTER[1], *_LATER),
     )
-    return {"sequence": Sequence("example/apps#58", steps)}
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
 STATES = {

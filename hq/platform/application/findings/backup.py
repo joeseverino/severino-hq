@@ -18,9 +18,9 @@ from ..freshness import missed
 from ..moments import Span, when
 from ..projection import read_once
 from ..tone import Tone
-from ..ui import counted
-from .model import Finding, FindingEstate, FindingRule, LookInto
-from .steps import Do
+from ..ui import counted, ended
+from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, LookInto
+from .steps import ByHand, Do, Why, Yours, on_unit
 lazy from ..connections.rows import connection_rows
 lazy from ..derivations import reached
 lazy from ..entity_links import entity_link
@@ -113,15 +113,30 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                 part_label="" if node else copy.connection_ref,
                 claim="Off-site backup is late" if copy.uploaded_at else "No off-site backup yet",
                 severity=Tone.ATTENTION,
-                explanation="Losing HQ's machine would lose the backups no off-site copy holds.",
+                gist=ended(f"Newest copy {when(copy.uploaded_at)}; allowed {_ALLOWED}") if copy.uploaded_at else "",
                 evidence=(
                     ("Newest copy", when(copy.uploaded_at) if copy.uploaded_at else "none"),
                     ("Allowed age", _ALLOWED),
                     *((("Copies kept", counted(copy.copies, "copy", "copies")),) if copy.copies else ()),
                 ),
-                fixes=()
+                fixes=on_unit(
+                    "infrastructure.resource.start",
+                    BACKUP_UNIT,
+                    ByHand.on(
+                        unit_machine(estate, BACKUP_UNIT),
+                        "Run the backup now",
+                        f"systemctl start {BACKUP_UNIT}",
+                        Why.NOT_GRANTED,
+                    ),
+                    intent="Run the backup now",
+                )
                 if copy.manages
-                else (Do("Set manages to 1 on the connection's item, so the controller uploads each archive"),),
+                else (
+                    Do(
+                        "Set manages to 1 on the connection's item, so the controller uploads each archive",
+                        label="Set manages to 1",
+                    ),
+                ),
                 observed_at=copy.read_at,
                 reads=BACKUP_KIND,
                 follows=unit_causes(estate, BACKUP_UNIT),
@@ -139,8 +154,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _late,
         gathered=True,
-        operator_action="Check the backup unit ran, then that the controller's next pass copies its archive.",
-        no_help_reason="HQ cannot run its own machine's backup.",
+        remedy=Yours(
+            Do(
+                "Check the backup unit ran, then that the controller copies its archive off-site on its next pass.",
+                label="Check the backup unit ran",
+            ),
+            RUNS_DECLARED_UNITS,
+        ),
         bars={Tone.ATTENTION: f"the newest off-site backup is older than {_ALLOWED}"},
         clears=f"a copy newer than {_ALLOWED} arrives",
     ),

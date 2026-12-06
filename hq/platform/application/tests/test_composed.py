@@ -20,6 +20,7 @@ from hq.platform.application.plugin_testing import (
     ComposedPluginTestCase,
     installed,
     providers_derived_again,
+    raising,
     sibling,
 )
 from hq.platform.application.plugins import (
@@ -39,8 +40,8 @@ ITEM = Finding(
     subject="",
     severity="serious",
     claim="Something is wrong",
-    explanation="Body.",
-    steps=(Do("Look into it."),),
+    gist="Body.",
+    steps=(Do("Look into it.", label="Look into it"),),
 )
 CARDS = (
     {"id": "alpha-open", "label": Counted(3, "Open item", "Open items"), "url": "/alpha/"},
@@ -76,7 +77,7 @@ def _with_calendar(manifest, contribution):
 class ComposedTests(ComposedPluginTestCase, TestCase):
     """An extension is installed beside whatever this suite already loads."""
 
-    siblings = (_with_calendar(*sibling(cards=CARDS, attention=(ITEM,), overview=OVERVIEW)),)
+    siblings = (_with_calendar(*sibling(cards=CARDS, findings=(raising("alpha-wrong", ITEM),), overview=OVERVIEW)),)
 
     def setUp(self):
         super().setUp()
@@ -104,12 +105,13 @@ class ComposedTests(ComposedPluginTestCase, TestCase):
             self._compose()
 
         self.assertEqual(ran["extension.example.alpha.calendar.example.alpha.reviews"], 1)
-        self.assertNotIn("extension.example.alpha.attention", ran)
         self.assertNotIn("extension.example.alpha.dashboard", ran)
 
     def test_the_kit_names_a_provider_whose_answer_cannot_be_kept(self):
         manifest, contribution = sibling(identifier="example.unkept", name="Unkept")
-        unkept = replace(contribution, attention=lambda: (lambda: None,))
+        unkept = replace(
+            contribution, dashboard=lambda: ({"id": "unkept", "label": "Unkept", "value": "Kept", "url": lambda: None},)
+        )
 
         with installed((manifest, unkept)), self.assertLogs("severino.derivations", level="ERROR"):
             found = providers_derived_again(manifest.id)

@@ -3,9 +3,9 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -14,11 +14,10 @@ import (
 // Every kind this controller registers is one the contract names, so a kind
 // spelled differently here than in HQ's registry cannot register.
 func TestRegisteredKindsAreContractKinds(t *testing.T) {
-	coverage := New(runtime.Environment{}, supplied(), &fakeHTTP{}).Coverage()
-	kinds := append([]string{}, coverage.Readers...)
-	for _, action := range coverage.Actions {
-		kind, _, _ := strings.Cut(action, ":")
-		kinds = append(kinds, kind)
+	r := New(runtime.Environment{}, supplied(), &fakeHTTP{})
+	kinds := slices.Collect(maps.Keys(r.readers))
+	for key := range r.actions {
+		kinds = append(kinds, string(key.kind))
 	}
 	if len(kinds) == 0 {
 		t.Fatal("nothing registered")
@@ -50,7 +49,7 @@ func TestReadersAreTheContractsSweptKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	swept := slices.Sorted(slices.Values(contract.Components.Schemas.SweptKind.Enum))
-	readers := New(runtime.Environment{}, supplied(), &fakeHTTP{}).Coverage().Readers
+	readers := slices.Sorted(maps.Keys(New(runtime.Environment{}, supplied(), &fakeHTTP{}).readers))
 	if !slices.Equal(readers, swept) {
 		t.Errorf("readers %v\nSweptKind %v", readers, swept)
 	}

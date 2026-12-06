@@ -395,7 +395,7 @@ def _checked(records: task.Records | None) -> Asked:
         undrawn += unreached
         rest = tuple(dict.fromkeys([*(name for name in rest if not name.startswith(task.CATALOG)), *entries]))
     pages = _served(rest, records) if rest or not undrawn else []
-    _estate_flags_reach(rest, pages)
+    pages = _on_the_estate(rest, pages)
     if (rule := Look.rule_asked()) and rule not in _rules():
         raise AssertionError(no_rule(rule))
     probe, probe_source = _probe(given.text("probe"))
@@ -413,11 +413,12 @@ def _checked(records: task.Records | None) -> Asked:
 _ESTATE_ONLY = ("seed", "as")
 
 
-def _estate_flags_reach(asked: tuple[str, ...], pages: list[str]) -> None:
-    """AssertionError when a flag of ``_ESTATE_ONLY`` set off its default would
-    reach none of the pages named outright: a gate page shares its name with
-    the estate page that draws the seed (``findings``), so the refusal offers
-    that page instead. ``all`` names the estate's pages too, so it stays."""
+def _on_the_estate(asked: tuple[str, ...], pages: list[str]) -> list[str]:
+    """``pages``, each named outright that draws its own data swapped for the
+    estate page of its name (``findings`` for estate/infrastructure/findings)
+    when a flag of ``_ESTATE_ONLY`` is set off its default, so the flag reaches
+    it; AssertionError for one with no estate page of its name. ``all`` names
+    the estate's pages too, so it stays."""
 
     given, flags = _asked(), declared_flags()
     set_off = [
@@ -426,20 +427,18 @@ def _estate_flags_reach(asked: tuple[str, ...], pages: list[str]) -> None:
         if name in flags and [given.text(name)] != flags[name].get("default")
     ]
     if not set_off or "all" in asked:
-        return
-    theirs = [
-        page for page in pages if page in asked and not any(drawn(page) for drawn in (is_estate, is_demo, is_post))
-    ]
-    if not theirs:
-        return
+        return pages
     instead = {}
-    for name in theirs:
-        with suppress(task.PageRefused):
-            instead[name] = estate_name(task.pages((name,), estate_pages())[0])
-    raise AssertionError(
-        f"{' and '.join(set_off)} draws the estate's pages, and {', '.join(theirs)} draws its own data"
-        f"\n{_rerun({name: instead.get(name, '') for name in theirs})}"
-    )
+    for page in pages:
+        if page in asked and not any(drawn(page) for drawn in (is_estate, is_demo, is_post)):
+            with suppress(task.PageRefused):
+                instead[page] = estate_name(task.pages((page,), estate_pages())[0])
+            if page not in instead:
+                raise AssertionError(
+                    f"{' and '.join(set_off)} draws the estate's pages, and {page} draws its own data"
+                    f"\n{_rerun({page: ''})}"
+                )
+    return [instead.get(page, page) for page in pages]
 
 
 def _not_the_hosts(asked: tuple[str, ...]) -> list[str]:

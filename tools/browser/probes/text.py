@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from hq.platform.core.tests.browser.selectors import SELECTORS, written
-from tools.browser.probes import Check, Plant, Role
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import CUTS, DESCRIBE, LINES, PAINTED_PART, TEXT_SHOWN
 
 # A plain word split across lines inside a table cell: its column was given
@@ -610,6 +610,81 @@ BROKEN_PARAGRAPHS = (
 )
 
 
+# A phrase of words set whole in an inline block (a quiet control, a label, a
+# count with its noun) keeps them on one line until it is wider than its whole
+# line. Found: one broken across lines while its line holds it whole, and one
+# exactly as wide as its words while its line has room, which WebKit can lay
+# out a fraction of a pixel wider than it measured them and break the last
+# word off: such a phrase is held to its line (`nowrap`) or takes the room it
+# is given (page.css: a section's lone link onward, `.end-run`). An
+# identifier (a name, code) breaks at its seams, its spaces among them, one
+# holding a block lays itself out, and a table's cells share their room by
+# their columns (tables.css).
+PHRASES_BROKEN_WITH_ROOM = (
+    "([unseen, identifier]) => {"
+    + DESCRIBE
+    + TEXT_SHOWN
+    + """
+  const found = [];
+  const atomic = ['inline-block', 'inline-flex', 'inline-grid'];
+  const flowing = ['inline', 'contents', 'none'];
+  const range = document.createRange();
+  // The line it lays out in: its nearest box that is not inline, inside its
+  // padding and border.
+  const lineOf = (el) => {
+    let home = el.parentElement;
+    while (home.parentElement && flowing.includes(getComputedStyle(home).display)) home = home.parentElement;
+    const css = getComputedStyle(home);
+    return home.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+      - parseFloat(css.borderLeftWidth) - parseFloat(css.borderRightWidth);
+  };
+  const lines = (el) => {
+    range.selectNodeContents(el);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0).sort((a, b) => a.top - b.top);
+    let count = 0;
+    let bottom = -Infinity;
+    for (const r of rects) if ((r.top + r.bottom) / 2 > bottom) { count += 1; bottom = r.bottom; }
+    return count;
+  };
+  // As wide as its words on one line: its max-content, its border box.
+  const widest = (el) => {
+    const held = el.getAttribute('style');
+    for (const property of ['inline-size', 'min-inline-size', 'max-inline-size']) el.style.removeProperty(property);
+    el.style.setProperty('inline-size', 'max-content', 'important');
+    el.style.setProperty('min-inline-size', '0', 'important');
+    el.style.setProperty('max-inline-size', 'none', 'important');
+    const width = el.getBoundingClientRect().width;
+    if (held === null) el.removeAttribute('style');
+    else el.setAttribute('style', held);
+    return width;
+  };
+  for (const el of document.querySelectorAll('body *')) {
+    const css = getComputedStyle(el);
+    if (!atomic.includes(css.display) || el.closest(unseen) || !el.checkVisibility({visibilityProperty: true})) continue;
+    if (css.textWrapMode === 'nowrap' || css.whiteSpace.startsWith('nowrap') || css.whiteSpace === 'pre') continue;
+    const words = el.textContent.trim().replace(/\\s+/g, ' ');
+    if (!/\\S[ \\t\\n]+\\S/.test(el.textContent.trim()) || el.closest('td, th') || el.matches(identifier)) continue;
+    if ([...el.querySelectorAll('*')].some((inner) => {
+      const style = getComputedStyle(inner);
+      return !flowing.includes(style.display) && !['absolute', 'fixed'].includes(style.position);
+    })) continue;
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let shown = false;
+    for (let node = walker.nextNode(); node && !shown; node = walker.nextNode()) shown = !!node.data.trim() && textShown(node);
+    if (!shown) continue;
+    const width = el.getBoundingClientRect().width;
+    const most = widest(el);
+    // A line no wider than its words: it is as wide as it may be.
+    if (most > lineOf(el) - 1) continue;
+    const said = `${describe(el)} "${words.slice(0, 40)}"`;
+    if (lines(el) > 1) found.push(`${said} breaks though its line holds it whole`);
+    else if (width < most + 0.5) found.push(`${said} is exactly as wide as its words`);
+  }
+  return found;
+}"""
+)
+
+
 # A run of monospace words in a box of its own, as a value's line draws one.
 _MONO = "margin: 0; padding: 0; font: 16px/1.5 monospace"
 
@@ -798,6 +873,31 @@ CHECKS = {
                 )
                 + "</tr></tbody></table></div>",
                 finds=('"example-held-name"', '"ex-am"'),
+            ),
+        ),
+    ),
+    "phrases broken with room": Check(
+        (PHRASES_BROKEN_WITH_ROOM, [SELECTORS["unseen"], IDENTIFIER]),
+        role=Role.GATE,
+        reader_sees="a short phrase (a link's words, a name, a state) broken across lines beside room for it whole",
+        # Two words in an inline block of a wide line: one held exactly to
+        # their width, one narrower than they are, both found. A section's
+        # link onward alone beside its heading passes, and so does a phrase
+        # wider than its whole line, broken at its words.
+        plants=(
+            Plant(
+                '<p style="inline-size: 20rem"><span class="example-exact" style="display: inline-block">'
+                'Example words</span> <span class="example-narrow" style="display: inline-block; inline-size: 4ch">'
+                "Example words</span></p>",
+                finds=("example-exact", "example-narrow"),
+            ),
+        ),
+        clear=(
+            Example(
+                '<header class="section-head"><h2>Example</h2><div class="section-aside">'
+                '<a class="btn quiet" href="/example/">View example</a></div></header>'
+                '<p style="inline-size: 6ch"><a class="btn quiet" href="/example/">Example words wider</a></p>',
+                width=390,
             ),
         ),
     ),

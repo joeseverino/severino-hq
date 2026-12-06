@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 lazy from django import urls
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import capfirst, dotted
 from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.network import split_host_port
@@ -30,8 +30,8 @@ from .tables import Cell, DataTable, Row, TableColumn
 from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines, worker_sections
-lazy from .action_links import command_url
-lazy from .automation_runs import PREVIEW, listed_with_actions
+lazy from .automation_runs import PREVIEW
+lazy from .command_routes import command_url
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
@@ -46,12 +46,16 @@ lazy from .records.timeline import record_timeline
 lazy from .request.path import request_path
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
-lazy from .work_runs import WorkRun
+lazy from .work_runs import WorkRun, listed_with_actions
 
 if TYPE_CHECKING:
+    from django.db.models import QuerySet
+
+    from hq.platform.core.models import AuditLog
+
     from .history import HistoryLine
     from .pages import PageAction
-    from .work_runs import RunEvidence
+    from .run_evidence import RunEvidence
 
 
 # The columns from which a section's table takes the whole row of a flow
@@ -183,16 +187,18 @@ def _activity(service, _project) -> ServiceSection | None:
     "what changed".
     """
 
-    return recent_changes([claim.resource_key for claim in service.claims], limit=6)
+    return recent_changes(record_timeline(*(claim.resource_key for claim in service.claims)), limit=6)
 
 
-def recent_changes(keys: list[str], *, limit: int, principal: Principal | None = None) -> ServiceSection | None:
-    """The latest audit entries on the records ``keys`` name, as a section
-    drawn as the audit log draws its rows; None when there are none. The
-    machine page asks the same of its declarations. Who did each is shown
-    only to a ``principal`` who may read the audit log."""
+def recent_changes(of: QuerySet[AuditLog], *, limit: int, principal: Principal | None = None) -> ServiceSection | None:
+    """The latest audit entries ``of`` a record's story (``records.timeline``),
+    as a section drawn as the audit log draws its rows; None when there are
+    none. Every page that shows what changed on its thing asks it: a
+    service's, a machine's of its declarations, and a record's
+    (``{% record_history %}``). Who did each is shown only to a
+    ``principal`` who may read the audit log."""
 
-    lines = history.recent(limit=limit, of=record_timeline(*keys))
+    lines = history.recent(limit=limit, of=of)
     if not lines:
         return None
     return ServiceSection(
@@ -240,7 +246,8 @@ def recent_work(
         records=records,
         more_label="All runs",
         more_url=more_url,
-        below=tuple(run.evidence or None for run in runs) if shows else (),
+        # The page or the Machines column names each run's machines.
+        below=tuple(replace(run.evidence, machines_said=True) or None for run in runs) if shows else (),
         actions=tuple(run.actions for run in runs),
         follows=_following(runs),
     )
@@ -504,11 +511,10 @@ def _repository_detail(repo) -> tuple[str, ...]:
     if repo is None:
         return ()
 
-    head, deployed = (repo.head or {}).get("sha", ""), (repo.production or {}).get("sha", "")
     parts = [repo.short]
     if repo.pull_requests:
         parts.append(counted(len(repo.pull_requests), "open pull request", "open pull requests"))
-    if head and deployed and head != deployed:
+    if repo.undeployed:
         parts.append(f"{repo.default_branch} is ahead of production")
     return lines(*parts)
 
@@ -639,7 +645,7 @@ def _machine_health(hops, index: int) -> tuple[str, Tone] | None:
     """A machine's own state pill."""
 
     found = machines.machine(hops[index].name)
-    return (found.state.capitalize(), found.state.tone) if found else None
+    return (capfirst(found.state), found.state.tone) if found else None
 
 
 def _on_the_tailnet(hop) -> bool:
@@ -675,7 +681,7 @@ def _container_health(hops, index: int) -> tuple[str, Tone] | None:
     running = next((item for item in found.containers if item.name == container.name), None)
     if running is None:
         return None
-    return (running.state.capitalize(), running.state.tone)
+    return (capfirst(running.state), running.state.tone)
 
 
 # The step each reading covers, and how its health is read.

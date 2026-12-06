@@ -13,6 +13,7 @@ from django.urls import include, path, resolve
 from hq.config.urls import urlpatterns as root_urlpatterns
 from hq.platform.application import roles
 from hq.platform.application.pages import authorizes_itself, page_refusal
+from hq.platform.application.role_choices import Role
 from hq.platform.application.routes import routed
 from hq.platform.core.testing import person
 
@@ -53,7 +54,7 @@ class OfferedAsServedTests(TestCase):
         )
         composed.start()
         self.addCleanup(composed.stop)
-        self.people = [_person(role or "nobody", role) for role in (*roles.Role.values, "")]
+        self.people = [_person(role or "nobody", role) for role in (*Role.values, "")]
 
     def test_a_link_to_any_routed_page_is_offered_exactly_when_it_opens(self):
         from hq.platform.application.pages import offered

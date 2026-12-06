@@ -13,10 +13,10 @@ import (
 )
 
 func (r *Registry) admitTLS() {
-	act(r, runtime.ResourceKindTLSCertificate, "reconcile", r.tlsReconcile, invalidSpec(certificateSpecInvalid))
-	act(r, runtime.ResourceKindTLSCertificate, "renew", r.tlsRenew, invalidSpec(certificateSpecInvalid), ignoresSpecInPlan())
-	act(r, runtime.ResourceKindTLSUploadedCertificate, "reconcile", r.uploadedReconcile, invalidSpec(certificateSpecInvalid))
-	act(r, runtime.ResourceKindTLSUploadedCertificate, "delete", r.uploadedDelete, invalidSpec(certificateSpecInvalid))
+	actRefusing(r, runtime.ResourceKindTLSCertificate, "reconcile", r.tlsReconcile, certificateSpecInvalid, false)
+	actRefusing(r, runtime.ResourceKindTLSCertificate, "renew", r.tlsRenew, certificateSpecInvalid, true)
+	actRefusing(r, runtime.ResourceKindTLSUploadedCertificate, "reconcile", r.uploadedReconcile, certificateSpecInvalid, false)
+	actRefusing(r, runtime.ResourceKindTLSUploadedCertificate, "delete", r.uploadedDelete, certificateSpecInvalid, false)
 	r.probe(runtime.ConnectionProviderOnePassword, r.probeOnePassword)
 }
 
@@ -29,7 +29,7 @@ const uploadedKeySlot = "certificate:private_key"
 // cpanelSites is the cPanel sites a consumer installs on, decided before anything is
 // issued: the sites serving its install names, else every site serving a checked name.
 func (r *Registry) cpanelSitesFor(ctx context.Context, consumer TLSConsumer) ([]string, error) {
-	raw, err := r.commands().SSH(ctx, consumer.ConnectionRef, "sites", nil)
+	raw, err := r.Commands.SSH(ctx, consumer.ConnectionRef, "sites", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -154,13 +154,13 @@ func (r *Registry) deployCertificate(ctx context.Context, spec TLSCertificateSpe
 				deployment.NPMCertificateIDs = deployment.NPMCertificateIDs.set(consumer.Name, id)
 			}
 		case runtime.TLSConsumerKindCaddy:
-			_, err = r.commands().SSH(ctx, consumer.ConnectionRef, "deploy", bundle)
+			_, err = r.Commands.SSH(ctx, consumer.ConnectionRef, "deploy", bundle)
 		case runtime.TLSConsumerKindCPanel:
 			sites := plan[consumer.Name]
 			var payload []byte
 			payload, err = json.Marshal(cpanelDeploy{Sites: sites, Cert: string(leaf), Key: string(privateKey), CABundle: string(chain)})
 			if err == nil {
-				_, err = r.commands().SSH(ctx, consumer.ConnectionRef, "deploy", payload)
+				_, err = r.Commands.SSH(ctx, consumer.ConnectionRef, "deploy", payload)
 			}
 			if err == nil {
 				if deployment.CPanelSites == nil {
@@ -218,7 +218,7 @@ func rollbackSource(spec TLSCertificateSpec) (TLSConsumer, bool) {
 }
 
 func (r *Registry) caddySnapshot(ctx context.Context, caddy TLSConsumer) ([]byte, []byte, error) {
-	payload, err := r.commands().SSH(ctx, caddy.ConnectionRef, "snapshot", nil)
+	payload, err := r.Commands.SSH(ctx, caddy.ConnectionRef, "snapshot", nil)
 	if err != nil {
 		return nil, nil, err
 	}

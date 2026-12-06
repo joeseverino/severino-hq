@@ -6,49 +6,70 @@ none has a way to write but the runner. A resend is answered from the first
 post's answer (``web_writes.posted_answer``).
 """
 
+import mimetypes
 from collections.abc import Callable, Mapping
+from copy import copy
 from dataclasses import fields
-from typing import TYPE_CHECKING, Any, override
+from enum import Enum
+from functools import cached_property
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar, override
 
-from django.core.exceptions import ImproperlyConfigured
-from django.http import Http404
+from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect
-from django.views.generic.edit import BaseCreateView
+from django.urls import NoReverseMatch
+from django.views.generic.detail import SingleObjectMixin
+from django.views.generic.edit import BaseCreateView, FormMixin, FormView, ModelFormMixin
 lazy from django.forms import BaseForm
-lazy from django.http import HttpResponse
 
 from hq.platform.application.contracts import route_url
 from hq.platform.application.host_sections import load
 from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
-from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said
+from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said, scripted
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.capabilities import capability_words, command_spec
 lazy from hq.platform.application.command_fields import for_agents
-lazy from hq.platform.application.command_forms import command_form_class
+lazy from hq.platform.application.command_forms import command_form_class, switch_field
 lazy from hq.platform.application.command_targets import record_options
 lazy from hq.platform.application.entity_links import page_of
+lazy from hq.platform.application.input_errors import django_refusal
 lazy from hq.platform.application.integration_specs import capability_schema, kept_by
 lazy from hq.platform.application.integrations import held_graph
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
-lazy from hq.platform.application.security import web_principal
+lazy from hq.platform.application.refusal_codes import Code
+lazy from hq.platform.application.refusal_status import refusal_response, refuse
+lazy from hq.platform.application.security import safe_next, web_principal
 
 if TYPE_CHECKING:
-    from django.db.models import Model
     from django.http import HttpRequest
     from django.utils.functional import Promise
 
+    # Django's own views take no type parameters at runtime.
+    _FormView = FormMixin[BaseForm]
+    _ModelFormView = ModelFormMixin[Any, Any]
+    _ModelView = SingleObjectMixin[Any]
+else:
+    _FormView = FormMixin
+    _ModelFormView = ModelFormMixin
+    _ModelView = SingleObjectMixin
 
-class PostedOnce:
+
+class PostedOnce(_FormView):
     """A form view whose write acts once per drawing of its form.
 
     A resend the form still takes runs again under its key, which answers it
     as the first post was answered, or refuses it as a different request. One
     the first post made impossible (a slug now taken, a record now gone) is
     answered from that first answer instead of refused.
+
+    Each write mixin takes the Django mixin whose hooks it overrides as a
+    base, so the method order puts it ahead of that mixin in any view it is
+    composed into, however its other bases order ``ContextMixin``.
     """
 
     # The form view it is mixed into sets it as it dispatches.
@@ -66,7 +87,10 @@ class PostedOnce:
     def form_invalid(self, form: BaseForm) -> HttpResponse:
         if not getattr(self, "_refusing", False) and (answer := posted_answer(self.request)) is not None:
             return self._replay(answer)
-        return super().form_invalid(form)
+        # A form sent with what it refuses is drawn again as a bad request.
+        response = super().form_invalid(form)
+        response.status_code = 400
+        return response
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         """Where the write's ``answer`` goes, said again: the first post's or a resend's."""
@@ -86,7 +110,7 @@ class PostedOnce:
         return self._replay(answer) if answer["ok"] else self._refuse(form, answer)
 
 
-class _RecordWrite(PostedOnce):
+class _RecordWrite(PostedOnce, _ModelView):
     """What a record's write declares: how an answer names it.
 
     ``result_key`` is where the answer nests the record, ``identity_attr`` the
@@ -99,14 +123,8 @@ class _RecordWrite(PostedOnce):
     result_key: str
     identity_attr: str
     identity_result_key = ""
-    # The model view it is mixed into supplies these.
-    model: type[Model]
+    # The model view it is mixed into sets it as it dispatches.
     object: Any
-
-    if TYPE_CHECKING:
-
-        def get_object(self, queryset: Any = None) -> Any:
-            """The record the view is on, as its model view finds it."""
 
     @property
     def record_model(self) -> Any:
@@ -131,17 +149,33 @@ class _RecordWrite(PostedOnce):
         return redirect(self.object.get_absolute_url())
 
 
-class CapabilityFormMixin(_RecordWrite):
+class CapabilityFormMixin(_RecordWrite, _ModelFormView):
     """Create or update a record from its command's form through its capabilities.
 
     For ``CreateView`` and ``UpdateView``: ``creates`` and ``updates`` name
-    them, the update targeted at the record as stored. The form's values are
-    sent as the command's payload (``form_payload``), and a refusal's field
-    problems land beside their fields.
+    them, the update targeted at the record as stored. A single-row record,
+    whose update takes no target, is an ``UpdateView`` alone, on its one row,
+    or with none while no row is stored. The form's values are sent as the
+    command's payload (``form_payload``), and a refusal's field problems land
+    beside their fields.
     """
 
     creates = ""
     updates = ""
+
+    @property
+    def one_row(self) -> bool:
+        """Whether its record is a single row, which its update names by taking no target."""
+
+        return bool(self.updates) and not command_spec(self.updates).target_kind
+
+    def get_object(self, queryset: Any = None) -> Any:
+        if self.one_row:
+            return (self.get_queryset() if queryset is None else queryset).first()
+        return super().get_object(queryset)
+
+    def reload(self, answer: Mapping[str, Any]) -> Any:
+        return self.get_object() if self.one_row else super().reload(answer)
 
     def capability(self, form: BaseForm) -> str:
         """The capability this post runs."""
@@ -154,15 +188,31 @@ class CapabilityFormMixin(_RecordWrite):
 
     @property
     def runs(self) -> tuple[str, ...]:
-        """The command a control for it opens this form to run (``pages.command_route``):
+        """The command a control for it opens this form to run (``command_routes.command_route``):
         a create view's create, an update view's update."""
 
         return (self.creates if isinstance(self, BaseCreateView) else self.updates,)
 
+    def get_form_kwargs(self) -> dict[str, Any]:
+        """The form changes a copy of its record, so the page reads the record
+        as stored.
+
+        A ``ModelForm`` writes what it cleaned onto its instance before it knows
+        the whole form is valid (``BaseModelForm._post_clean``), and an edit
+        view's instance is ``self.object``: a refused edit would title the page
+        and link its trail by the values it refused. The write goes through the
+        capability, never ``form.save()``, so the copy is never what is saved.
+        """
+
+        kwargs = super().get_form_kwargs()
+        if kwargs.get("instance") is not None:
+            kwargs["instance"] = copy(kwargs["instance"])
+        return kwargs
+
     def form_valid(self, form: BaseForm) -> HttpResponse:
         name = self.capability(form)
         payload = form_payload(form, command_spec(name).command_type)
-        target = None if self.adding else self.stored_identity()
+        target = None if self.adding or self.one_row else self.stored_identity()
         return self._answered(form, run_posted(self.request, name, payload, target=target).answer)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
@@ -254,7 +304,7 @@ class CommandForm(CapabilityFormMixin):
     person's.
     """
 
-    template_name = "form_page.html"
+    template_name: str | None = "form_page.html"
     field_order: tuple[str, ...] = ()
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -263,12 +313,7 @@ class CommandForm(CapabilityFormMixin):
             raise ImproperlyConfigured(f"{cls.__name__} names a form; a record's form is built from its command.")
 
     def get_form_class(self) -> Any:
-        spec = command_spec(self.creates)
-        drawn = self.field_order or tuple(
-            item.name for item in fields(spec.command_type) if item.name not in for_agents(spec.command_type)
-        )
-        offered = record_options(capability_schema(spec), principal=web_principal(self.request.user))
-        return command_form_class(spec, fields=drawn, record_choices=offered)
+        return _command_form(self.request, self.creates, self.field_order)
 
     def get_form_kwargs(self) -> dict[str, Any]:
         kwargs = super().get_form_kwargs()
@@ -277,7 +322,8 @@ class CommandForm(CapabilityFormMixin):
             kept = kept_by(command_spec(self.updates))
             if kept is None:
                 raise ImproperlyConfigured(f"{self.updates} keeps nothing of the record, so its form opens empty.")
-            kwargs["initial"] = {**kept.read(self.stored_identity()), **kwargs["initial"]}
+            stored = kept.read() if self.one_row else kept.read(self.stored_identity())
+            kwargs["initial"] = {**stored, **kwargs["initial"]}
             kwargs["held_names"] = {
                 column.name: getattr(self.object, column.name_attname)
                 for column in type(self.object)._meta.get_fields()
@@ -339,6 +385,24 @@ class CommandFormPage(CommandForm):
         return {**context, **form_close(self.object, adds, reverse(self.listed_route))}
 
 
+def _command_form(request: HttpRequest, name: str, drawn: tuple[str, ...] = (), *, pressed: bool = False) -> Any:
+    """The form the command ``name``'s own fields make, those a person fills,
+    in ``drawn``'s order where given, each saying what the command says of it.
+
+    One ``pressed`` is read from a control and never drawn: it offers no menu
+    of records, since the command itself refuses one that is not there, and
+    the press is its own confirmation."""
+
+    spec = command_spec(name)
+    drawn = drawn or tuple(
+        item.name for item in fields(spec.command_type) if item.name not in for_agents(spec.command_type)
+    )
+    if pressed:
+        return command_form_class(spec, fields=drawn, confirms=False)
+    offered = record_options(capability_schema(spec), principal=web_principal(request.user))
+    return command_form_class(spec, fields=drawn, record_choices=offered)
+
+
 def form_close(stored: Any, adds: str, listed: str) -> dict[str, str]:
     """What a record's form closes with (partials/_form_actions.html): ``adds``
     and Cancel to ``listed`` for a new one, Save changes and Cancel back to
@@ -354,12 +418,19 @@ class CapabilityCommandMixin(PostedOnce):
     that then shows itself again (``success_url_name``).
 
     For ``FormView``. The form's values are the command's ``payload`` on the
-    record ``target`` names. A form running several commands names the one a
-    post runs (``capability``) and declares them all as ``runs``.
+    record ``target`` names; a view that names no form gets its command's. A
+    form running several commands names the one a post runs (``capability``)
+    and declares them all as ``runs``. ``target_argument`` names the route's
+    argument that is the record it runs on. It goes back where it was sent
+    from (``next``), else to ``success_url_name``, given the route's own
+    arguments where it takes them.
     """
 
+    # The route's arguments, which the view it is mixed into sets as it dispatches.
+    kwargs: dict[str, Any]
     submits = ""
     success_url_name = ""
+    target_argument = ""
 
     @property
     def runs(self) -> tuple[str, ...]:
@@ -373,29 +444,160 @@ class CapabilityCommandMixin(PostedOnce):
     def target(self) -> str | int | None:
         """The record it runs on, or None for a command that takes none."""
 
-        return None
+        return self.kwargs[self.target_argument] if self.target_argument else None
 
     def payload(self, form: BaseForm) -> dict[str, Any]:
         """What the form sends its capability: its values as the command takes them."""
 
         return form_payload(form, command_spec(self.capability(form)).command_type)
 
+    def get_form_class(self) -> Any:
+        return self.form_class or _command_form(self.request, self.submits)
+
     def get_success_url(self) -> str:
-        return reverse(self.success_url_name)
+        try:
+            back = reverse(self.success_url_name, kwargs=self.kwargs)
+        except NoReverseMatch:
+            back = reverse(self.success_url_name)
+        return safe_next(self.request, fallback=back)
+
+    def went_to(self, answer: dict[str, Any]) -> str:
+        """Where a post its command answered goes, ran or refused:
+        ``get_success_url``, or where the answer says, for a view whose way
+        back depends on it."""
+
+        return self.get_success_url()
 
     def form_valid(self, form: BaseForm) -> HttpResponse:
-        ran = run_posted(self.request, self.capability(form), self.payload(form), target=self.target())
+        # A form drawn holding its record's revision sends it, so an edit
+        # made over another since is refused rather than written over it.
+        expected = form.cleaned_data.get("expected_updated_at") or None
+        name, payload = self.capability(form), self.payload(form)
+        ran = run_posted(self.request, name, payload, target=self.target(), expected_updated_at=expected)
         return self._answered(form, ran.answer)
 
     def _replay(self, answer: dict[str, Any]) -> HttpResponse:
         said(self.request, answer)
-        return redirect(self.get_success_url())
+        return redirect(self.went_to(answer))
+
+
+class Answer(Enum):
+    """What a press answers once its command ran."""
+
+    # Back where it was pressed, saying what the command said.
+    BACK = "back"
+    # Back where it was pressed, saying nothing, since the control it was
+    # pressed on shows where it stands.
+    QUIET = "quiet"
+    # To a page's script, nothing, since the script draws the change itself;
+    # a plain post goes back.
+    IN_PLACE = "in_place"
+    # The file the command's answer holds, its ``filename`` and ``content``.
+    FILE = "file"
+
+
+class CommandPress(CapabilityCommandMixin, FormView):
+    """A control's press of one command (``submits``) on a route with no page
+    of its own: it takes a POST alone, sends what the control posts as the
+    command's form reads it, and answers as ``answers`` says. A refusal is
+    said where it was pressed: to a page's script as its sentence, else on the
+    page it goes back to.
+
+    The command's fields are those the control posts, overruled by the
+    values its route fixes (``fixed``) and by each of the route's arguments
+    that names one, so a post cannot change what its address names. A
+    command on a record takes it from ``target_argument``, else from the
+    posted ``__target``. The press is its own confirmation.
+
+    ``flips`` makes it a switch that posts no value: it sends the command's
+    switch as the opposite of where the command says it stands
+    (``CapabilitySpec.state``).
+    """
+
+    http_method_names: ClassVar[list[str]] = ["post"]
+    answers = Answer.BACK
+    flips = False
+    fixed: Mapping[str, str] = MappingProxyType({})
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        if not cls.success_url_name:
+            raise ImproperlyConfigured(f"{cls.__name__} names no page to go back to.")
+
+    @cached_property
+    def _form(self) -> Any:
+        return self.form_class or _command_form(self.request, self.submits, pressed=True)
+
+    def get_form_class(self) -> Any:
+        return self._form
+
+    def get_form_kwargs(self) -> dict[str, Any]:
+        kwargs = super().get_form_kwargs()
+        data = kwargs["data"].copy()
+        # The record it runs on travels beside the fields, never as one of them.
+        data.pop("__target", None)
+        for name, value in {**self.kwargs, **self.fixed}.items():
+            if name in self.fixed or name in self._form.base_fields:
+                data[name] = str(value)
+        kwargs["data"] = data
+        return kwargs
+
+    def target(self) -> str | int | None:
+        if self.target_argument or not command_spec(self.submits).target_kind:
+            return super().target()
+        return self.request.POST.get("__target") or None
+
+    def payload(self, form: BaseForm) -> dict[str, Any]:
+        # Only what was sent: a field the control leaves out is one a
+        # command that keeps what it is not sent keeps.
+        sent = {name: value for name, value in super().payload(form).items() if name in form.data}
+        if self.flips:
+            spec = command_spec(self.submits)
+            switch = switch_field(spec)
+            if not switch or spec.state is None or spec.target_kind:
+                raise ImproperlyConfigured(f"{spec.name} is no switch that says where it stands.")
+            sent[switch] = not spec.state()
+        return sent
+
+    def form_invalid(self, form: BaseForm) -> HttpResponse:
+        if (answer := posted_answer(self.request)) is None:
+            asked = django_refusal(self.submits, ValidationError(form.errors.as_data()))
+            answer = refuse(Code.INVALID_INPUT, asked.message, asked.details)
+        return self._answered(form, answer)
+
+    def _refuse(self, form: BaseForm, answer: dict[str, Any]) -> HttpResponse:
+        if scripted(self.request):
+            return refusal_response(answer)
+        refused(self.request, answer)
+        return redirect(self.went_to(answer))
+
+    def _replay(self, answer: dict[str, Any]) -> HttpResponse:
+        if self.answers is Answer.FILE:
+            return attachment(answer["content"], answer["filename"])
+        if self.answers is Answer.IN_PLACE and scripted(self.request):
+            return HttpResponse(status=204)
+        if self.answers is not Answer.QUIET:
+            said(self.request, answer)
+        return redirect(self.went_to(answer))
+
+
+def attachment(body: str, filename: str) -> HttpResponse:
+    """``body`` handed over as the file ``filename``, typed by its extension, never kept by a cache."""
+
+    media = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    response = HttpResponse(body, content_type=f"{media}; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 __all__ = [
+    "Answer",
     "CapabilityCommandMixin",
     "CapabilityDeleteMixin",
     "CapabilityFormMixin",
+    "CommandPress",
     "RecordDeleteMixin",
     "RecordFormMixin",
+    "attachment",
 ]

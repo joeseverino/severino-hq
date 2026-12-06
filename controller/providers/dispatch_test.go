@@ -21,7 +21,7 @@ import (
 // the dispatch rules and none of any provider's behavior.
 func dispatchController(held runtime.Connections, declared runtime.ControllerRegistry) *Controller {
 	r := &Registry{
-		Supplied: held, actions: map[actionKey]Action{}, readers: map[string]Reader{}, probes: map[runtime.ConnectionProvider]Probe{},
+		Supplied: held, Commands: &Commands{Supplied: held}, actions: map[actionKey]Action{}, readers: map[string]Reader{}, probes: map[runtime.ConnectionProvider]Probe{},
 		zoneIDs: map[string]string{},
 	}
 	return NewController(r, declared)
@@ -246,7 +246,7 @@ func TestACarriedKindIsNotRead(t *testing.T) {
 func TestAnUndeclaredKindIsRefusedAShell(t *testing.T) {
 	controller := inventoryController("beta.api")
 	controller.readers["beta.api"] = func(ctx context.Context) ([]any, error) {
-		_, err := controller.commands().SSH(ctx, "beta", "status", nil)
+		_, err := controller.Commands.SSH(ctx, "beta", "status", nil)
 		return []any{}, err
 	}
 	found, _ := controller.Inventory(t.Context(), runtime.SweepRead{EveryKind: true})

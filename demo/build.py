@@ -28,9 +28,9 @@ lazy from django.contrib.staticfiles.storage import staticfiles_storage
 
 from demo import first_glance
 from demo.examples import own
-from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import capability_registry
 from hq.platform.application.command_center import command_center
+from hq.platform.application.command_routes import command_url
 from hq.platform.application.decisions import item_anchor
 from hq.platform.application.effects import Effect
 from hq.platform.application.fragments import regions

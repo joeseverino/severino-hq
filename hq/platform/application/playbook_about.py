@@ -21,11 +21,11 @@ from .automation_runs import (
 )
 from .contracts import Effect
 from .integration_specs import CommandAbout, CommandFact
+from .labels import short_commit
 from .security import Principal
 from .tone import Tone
 lazy from . import approvals, automation_adoption
 lazy from .approval_review import ChangePreview
-lazy from .automation_sources import SHORT_REVISION
 lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
@@ -35,8 +35,9 @@ lazy from .moments import when
 lazy from .payload_words import ChangeRow, field_words, value_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
+lazy from .run_readings import wording
 lazy from .service_context import Cell, ServiceSection, machines_cell, recent_work
-lazy from .work_runs import recent_runs, wording
+lazy from .work_runs import recent_runs
 
 
 def _rule_fact(label: str, rules: tuple[str, ...]) -> tuple[CommandFact, ...]:
@@ -107,7 +108,7 @@ def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:
             if manifest.previews_head
             else ()
         ),
-        CommandFact("Adopted commit", manifest.revision[:SHORT_REVISION]),
+        CommandFact("Adopted commit", short_commit(manifest.revision)),
         CommandFact("Playbook file", manifest.playbook),
     )
     every = with_query(reverse("jobs:list"), {"kind": capability_name(manifest.id)})
@@ -138,7 +139,7 @@ def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePre
         ),
         ("Effect", Effect(pinned["effect"]).label if pinned.get("effect") in Effect else ""),
         ("Access", access_words(str(pinned.get("privilege", "")))),
-        ("Adopted commit", str(pinned.get("revision", ""))[:SHORT_REVISION]),
+        ("Adopted commit", short_commit(pinned.get("revision"))),
         (field_words("correlation"), str(held.payload.get("correlation") or "")),
     )
     rows = tuple(ChangeRow(label=label, before="", after=value, change="added") for label, value in said if value)
@@ -155,12 +156,12 @@ def run_said(manifest: OperationManifest, held: ApprovalRequest) -> str:
     verb = "preview" if held.baseline.get(CHECK) else "run"
     title = run_title(manifest.id, automation_adoption.playbook_titles())
     return "".join(
-        (f"{verb} “{title}”", f" on {hosts}" if hosts else "", f" at {revision[:SHORT_REVISION]}" if revision else "")
+        (f"{verb} “{title}”", f" on {hosts}" if hosts else "", f" at {short_commit(revision)}" if revision else "")
     )
 
 
 def reading_words(kind: str) -> str:
-    """A kind of reading as every page names it: the label HQ declares for it (``work_runs.wording``), else its kind."""
+    """A kind of reading as every page names it: the label HQ declares for it (``run_readings.wording``), else its kind."""
 
     declared = wording(kind)
     return declared.label if declared is not None else kind

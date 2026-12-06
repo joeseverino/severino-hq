@@ -10,10 +10,11 @@ from hq.domains.control_plane.models import InboundSource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 
 from .findings.model import Finding, FindingEstate, FindingRule, opens
-from .findings.steps import ByHand, Do, Why
+from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import stopped_reporting
 from .moments import when
 from .tone import Tone
+from .ui import counted, ended
 lazy from .inbound_events import channel_standing, events_worker
 lazy from .routes import reverse
 
@@ -36,7 +37,6 @@ def _silent(estate: FindingEstate) -> tuple[Finding, ...]:
             unit=unit,
             part=str(source),
             claim=f"The {standing.named} stopped reporting",
-            explanation="Changes outside HQ show only once HQ next reads them.",
             severity=Tone.ATTENTION,
             primary=opens("Open events", reverse("control_plane:events")),
         )
@@ -57,7 +57,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
             part="" if subject else worker.connection_ref,
             claim="The events Worker is behind HQ's routes",
             severity=Tone.ATTENTION,
-            explanation="Events for a route HQ added or changed since its deploy are refused or verified the old way.",
+            gist=ended(f"Deployed {when(worker.deployed_at)}") if worker.deployed_at else "",
             evidence=(
                 ("Deployed", when(worker.deployed_at) if worker.deployed_at else "unknown"),
                 *(
@@ -89,14 +89,14 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
             part=route.path,
             claim=f"The events Worker refuses {route.named}'s {route.proof}",
             severity=Tone.ATTENTION,
-            explanation=f"Every request to {route.path} in the last hour was refused: {route.secret} does not match.",
+            gist=f"Refused {counted(route.unsigned_last_hour, 'request')} to {route.path} in the last hour: {route.secret} does not match.",
             evidence=(
                 ("Refused, last hour", str(route.unsigned_last_hour)),
                 ("Accepted, last hour", str(route.accepted_last_hour)),
                 ("Secret", route.secret),
             ),
             fixes=(
-                Do(f"Set the Worker's {route.secret} to the one {route.named} uses."),
+                Do(f"Set the Worker's {route.secret} to the one {route.named} uses.", label="Set the Worker's secret"),
                 ByHand("Upload it", "mise run worker:deploy --with-secrets", Why.NOT_GRANTED),
             ),
             primary=opens("Open events", reverse("control_plane:events")),
@@ -116,8 +116,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _silent,
         gathered=True,
-        operator_action="Check that the event listener on HQ's machine is running and reaches the Worker.",
-        no_help_reason="HQ cannot tell why the listener does not reach the Worker.",
+        remedy=Yours(
+            Do(
+                "Check that the event listener on HQ's machine is running and reaches the Worker.",
+                label="Check the event listener",
+            ),
+            "HQ cannot tell why the listener does not reach the Worker.",
+        ),
         bars={Tone.ATTENTION: "a channel that reports events stopped reporting"},
     ),
     FindingRule(
@@ -126,8 +131,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _behind,
         gathered=True,
-        operator_action="Run Deploy Worker, which deploys the events Worker from the commit production runs.",
-        no_help_reason="HQ holds no credential that deploys the Worker.",
+        remedy=Yours(
+            Do(
+                "Run Deploy Worker, which deploys the events Worker from the commit production runs.",
+                label="Run Deploy Worker",
+            ),
+            "HQ has no command that deploys the Worker.",
+        ),
         bars={Tone.ATTENTION: "the deployed Worker carries other routes than HQ generates"},
         clears="the deployed Worker's version carries the routes HQ generates",
     ),
@@ -137,8 +147,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _refusing,
         gathered=True,
-        operator_action="Set the Worker secret the route checks to the one its sender uses.",
-        no_help_reason="HQ holds no credential that sets the Worker's secrets.",
+        remedy=Yours(
+            Do("Set the Worker's secret for the route to the one its sender uses.", label="Set the Worker secret"),
+            "HQ has no credential that can set Worker secrets.",
+        ),
         bars={Tone.ATTENTION: "every request to a route in the last hour was refused for its signature or token"},
         clears="the route accepts a request again",
     ),

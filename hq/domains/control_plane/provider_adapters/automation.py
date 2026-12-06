@@ -16,7 +16,6 @@ from hq.platform.application.command_fields import NonEmpty, RequiredText
 from hq.platform.application.contracts import Effect
 from hq.platform.application.describe import Describe
 from hq.platform.application.ui import ended
-lazy from hq.platform.application.action_links import command_url
 lazy from hq.platform.application.automation_runs import (
     RETRY_WORDS,
     access_words,
@@ -25,13 +24,12 @@ lazy from hq.platform.application.automation_runs import (
     resource_key,
     timeout_words,
 )
-lazy from hq.platform.application.entity_links import page_url
+lazy from hq.platform.application.command_routes import command_url
 lazy from hq.platform.application.playbook_reach import reachable
-lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
 
 from ..observations import automation as readings
-from ..provider_spec import ProviderModel, ProviderSpec, locked
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, locked
 
 OPERATION_KIND = "automation.operation"
 SOURCE_KIND = "automation.source"
@@ -40,69 +38,72 @@ SOURCE_KIND = "automation.source"
 class OperationSpec(ProviderModel):
     """One adopted playbook: every field but its input type, which its schema's digest stands for."""
 
-    operation: Annotated[RequiredText, Describe("", api="The playbook's id, as its sidecar names it.")] = Field(
+    operation: Annotated[RequiredText, Describe(api="The playbook's id, as its sidecar names it.")] = Field(
         max_length=160, title="Playbook ID"
     )
-    revision: Annotated[str, Describe("", api="The commit of the repository the playbook was reviewed at.")] = Field(
+    revision: Annotated[str, Describe(api="The commit of the repository the playbook was reviewed at.")] = Field(
         pattern=REVISION, title="Reviewed commit"
     )
     # Inside the project the host's configuration names at that commit.
-    playbook: Annotated[str, Describe("", api="The playbook's path in the repository.")] = Field(
+    playbook: Annotated[str, Describe(api="The playbook's path in the repository.")] = Field(
         pattern=PLAYBOOK, max_length=PLAYBOOK_LONGEST, title="Playbook file"
     )
-    input_schema_sha256: Annotated[str, Describe("", api="The SHA-256 digest of the playbook's input schema.")] = Field(
+    input_schema_sha256: Annotated[str, Describe(api="The SHA-256 digest of the playbook's input schema.")] = Field(
         pattern=r"^[0-9a-f]{64}$", title="Input schema"
     )
-    target_kinds: Annotated[list[str], NonEmpty(), Describe("", api="The record types the playbook runs against.")] = (
-        Field(title="Record types")
+    target_kinds: Annotated[list[str], NonEmpty(), Describe(api="The record types the playbook runs against.")] = Field(
+        title="Record types"
     )
     hosts: Annotated[
-        list[str], Describe("", api="The machines the playbook may run on. Empty for any machine a target names.")
+        list[str], Describe(api="The machines the playbook may run on. Empty allows any machine a target names.")
     ] = Field(default_factory=list, title="Machines")
-    delegates_to: Annotated[
-        list[str], Describe("", api="The machines its tasks may be delegated to beside the one each runs for.")
-    ] = Field(default_factory=list, title="Delegates to")
-    privilege: Annotated[str, Describe("", api="The privilege profile it runs with. Empty for none.")] = Field(
+    delegates_to: Annotated[list[str], Describe(api="Other machines its tasks may be delegated to.")] = Field(
+        default_factory=list, title="Delegates to"
+    )
+    privilege: Annotated[str, Describe(api="The privilege profile it runs with. Empty for none.")] = Field(
         default="", max_length=160, title="Privilege"
     )
-    effect: Annotated[PlaybookEffect, Describe("", api="What running it does.")] = Field(title="Effect")
-    timeout_seconds: Annotated[int, Describe("", api="How many seconds a run may take.")] = Field(
+    effect: Annotated[PlaybookEffect, Describe(api="What running it does.")] = Field(title="Effect")
+    timeout_seconds: Annotated[int, Describe(api="How many seconds a run may take.")] = Field(
         ge=1, le=3600, title="Timeout"
     )
     # A read may assert nothing before or after it (``OperationManifest``).
-    preconditions: Annotated[list[str], Describe("", api="What must hold before it runs.")] = Field(
+    preconditions: Annotated[list[str], Describe(api="What must hold before it runs.")] = Field(
         default_factory=list, title="Preconditions"
     )
-    verification: Annotated[list[str], Describe("", api="What it checks once it has run.")] = Field(
+    verification: Annotated[list[str], Describe(api="What it checks once it has run.")] = Field(
         default_factory=list, title="Verification"
     )
-    recovery: Annotated[list[str], NonEmpty(), Describe("", api="What to do when a run fails.")] = Field(
-        title="Recovery"
-    )
+    recovery: Annotated[list[str], NonEmpty(), Describe(api="What to do when a run fails.")] = Field(title="Recovery")
     retry: Annotated[
         Literal["never", "observe_first", "safe"],
-        Describe("", api="Whether a run that did not finish may be run again."),
+        Describe(api="Whether a run that did not finish may be run again."),
     ] = Field(title="Retry")
 
 
-def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was adopted. A run's own operation says what it found."""
 
     return (
-        ("Reviewed commit", "", str(spec.get("revision", ""))),
-        ("Playbook file", "", str(spec.get("playbook", ""))),
-        ("Effect", "", Effect(spec["effect"]).label if spec.get("effect") in Effect else str(spec.get("effect", ""))),
-        ("Access", "", access_words(str(spec.get("privilege", "")))),
-        ("Record types", "", ", ".join(spec.get("target_kinds", ()))),
-        (
+        ReadoutRow("Reviewed commit", "", str(spec.get("revision", "")), ("revision",)),
+        ReadoutRow("Playbook file", "", str(spec.get("playbook", "")), ("playbook",)),
+        ReadoutRow(
+            "Effect",
+            "",
+            Effect(spec["effect"]).label if spec.get("effect") in Effect else str(spec.get("effect", "")),
+            ("effect",),
+        ),
+        ReadoutRow("Access", "", access_words(str(spec.get("privilege", ""))), ("privilege",)),
+        ReadoutRow("Record types", "", ", ".join(spec.get("target_kinds", ())), ("target_kinds",)),
+        ReadoutRow(
             "Machines",
             "",
             ", ".join(reachable(adopted))
             if (adopted := operation_registry().get(str(spec.get("operation", ""))))
             else "",
         ),
-        ("Timeout", "", timeout_words(spec.get("timeout_seconds"))),
-        ("Retry", "", RETRY_WORDS.get(str(spec.get("retry", "")), str(spec.get("retry", "")))),
+        ReadoutRow("Timeout", "", timeout_words(spec.get("timeout_seconds")), ("timeout_seconds",)),
+        ReadoutRow("Retry", "", RETRY_WORDS.get(str(spec.get("retry", "")), str(spec.get("retry", ""))), ("retry",)),
     )
 
 
@@ -117,8 +118,7 @@ def _home(resource: Any) -> str:
     it is drawn; its record's own page once it is dropped."""
 
     operation = _named(resource)
-    page = command_url(capability_name(operation)) if operation else ""
-    return page or page_url(Kind.RESOURCE, resource.key)
+    return command_url(capability_name(operation)) if operation else ""
 
 
 OPERATION = ProviderSpec(
@@ -142,7 +142,7 @@ OPERATION = ProviderSpec(
     # It arrives with its adopted catalog, so nobody adds one from the picker.
     created_from="automation",
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('operation', 'this playbook'))} HQ records it again at its next read while it is adopted."
+        f"HQ deletes its record of {ended(spec.get('operation', 'this playbook'))} The next read records it again while it is adopted."
     ),
     unobserved_reason="Each run reports what it found.",
 )
@@ -152,7 +152,7 @@ class SourceSpec(ProviderModel):
     """Where the source's repository is named: the host's configuration
     (``automation`` in its host.json), never HQ's, which holds no repository."""
 
-    named_by: Annotated[Literal["host"], Describe("", api="Where the repository is named.")] = Field(
+    named_by: Annotated[Literal["host"], Describe(api="Where the repository is named.")] = Field(
         default="host", title="Repository named by"
     )
 
@@ -177,7 +177,7 @@ SOURCE = ProviderSpec(
     # scan, so no person edits or removes it by hand.
     sourced=lambda resource: resource.spec.get("named_by") == "host",
     created_from="automation",
-    removal_note=lambda _spec: "HQ forgets its scan results. The next scan records them again.",
+    removal_note=lambda _spec: "HQ deletes its scan results. The next scan records them again.",
     unobserved_reason="Each scan reports what it found.",
 )
 

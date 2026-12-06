@@ -36,15 +36,15 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, subject_kind
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_type_plural, subject_reference, who
 lazy from hq.platform.core.audit_words import words_of
-lazy from hq.platform.core.models import AuditLog, object_type_label, object_type_plural
+lazy from hq.platform.core.models import AuditLog, object_type_label
 
 from .doors import Attribution
 from .entity_links import container_link, entity_link, web_url
 from .facts import inventory_records
 from .figured import Figure
-from .labels import lower_first, plural
+from .labels import lower_first, plural, short_commit
 from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
@@ -375,7 +375,7 @@ class HistoryLine:
         """Who did what its line says: the row its action comes from (``page``).
         Who started a chain and who approved it are said by its record's page."""
 
-        return self.page.who
+        return who(self.page)
 
     @property
     def action(self) -> str:
@@ -619,11 +619,11 @@ def _chain(
     return HistoryLine(event.created_at, events=every, steps=ordered)
 
 
-def chain(trace: str) -> tuple[HistoryLine, ...]:
+def chain(trace: str, among: QuerySet | None = None) -> tuple[HistoryLine, ...]:
     """The operations of the chain ``trace``, oldest first, each a line with
-    what it changed beneath it."""
+    what it changed beneath it, of its rows in ``among`` (every row by default)."""
 
-    return _chain_of(AuditLog.objects.filter(trace=trace))
+    return _chain_of((AuditLog.objects.all() if among is None else among).filter(trace=trace))
 
 
 def chain_made(model: type, record_id: object) -> tuple[HistoryLine, ...]:
@@ -693,11 +693,11 @@ def _kept(chains: Iterable[dict[str, list[Any]]]) -> frozenset[str]:
     read in one query, so a step about one since removed opens no page."""
 
     about = {
-        row.subject
+        subject.identity
         for steps in chains
         for rows in steps.values()
         for row in rows
-        if row.subject and subject_kind(row.object_type) == Kind.RESOURCE
+        if row.subject and (subject := subject_reference(row.subject)).kind == Kind.RESOURCE
     }
     held = ManagedResource.objects.filter(key__in=about).values_list("key", flat=True) if about else ()
     return frozenset(held)
@@ -718,16 +718,15 @@ def _uuid(operation: str) -> UUID | None:
 
 def _record_page(rows: list[Any], kept: frozenset[str]) -> str:
     """The page of the record a step's ``rows`` are about (its own rows'
-    ``subject``, else the rest's: a merge's, never the run it queued), of the
-    kind its model declares it (``Subject.kind``), else none; none for a
-    declaration HQ no longer holds (``kept``)."""
+    ``subject``, else the rest's: a merge's, never the run it queued), as
+    ``subject_reference`` reads it, else none; none for a declaration HQ no
+    longer holds (``kept``)."""
 
     own = HistoryLine(rows[0].created_at, events=tuple(rows)).own
-    kind, about = next(
-        ((kind, row.subject) for row in (*own, *rows) if row.subject and (kind := subject_kind(row.object_type))),
-        ("", ""),
-    )
-    return entity_link(kind, about).url if kind and (kind != Kind.RESOURCE or about in kept) else ""
+    about = next((subject_reference(row.subject) for row in (*own, *rows) if row.subject), None)
+    if about is None or (about.kind == Kind.RESOURCE and about.identity not in kept):
+        return ""
+    return entity_link(about.kind, about.identity).url
 
 
 def runs(found: Iterable[Moment]) -> list[HistoryLine]:
@@ -856,7 +855,7 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         place=Window(RowNumber(), partition_by=(asks, F("object_id")), order_by=(F("created_at").asc(), F("pk").asc())),
     ).filter(place=1)
     for row in first.select_related("user"):
-        found[row.asked][row.object_id] = row.who
+        found[row.asked][row.object_id] = who(row)
     return found
 
 
@@ -897,7 +896,7 @@ def _recorded(since: datetime, until: datetime) -> list[Moment]:
             event.created_at,
             "HQ",
             event.search_title,
-            detail=event.who.words,
+            detail=who(event).words,
         )
         for event in events
     ]
@@ -917,7 +916,7 @@ def _deploys(since: datetime | None, until: datetime | None) -> list[Moment]:
             at = _between(deployment.get("created_at"), since, until)
             if at is None:
                 continue
-            sha = str(deployment.get("sha") or "")[:7]
+            sha = short_commit(deployment.get("sha"))
             environment = deployment.get("environment") or "an environment"
             found.append(
                 Moment(

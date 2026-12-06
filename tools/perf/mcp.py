@@ -32,6 +32,7 @@ from tools.perf.mcp_probe import (
     QUEUE,
     QUEUE_ITEMS,
     REPEATED_AT,
+    RESOURCES,
     SERIAL,
     is_sdk,
 )
@@ -204,6 +205,11 @@ def render(kept: dict[str, Any]) -> str:
         for name, parts in sorted(measured["tools"].items(), key=lambda item: -sum(item[1].values())):
             rows.append([name, *(str(parts.get(part, 0)) for part in PARTS), str(sum(parts.values()))])
         lines += ["", f"Each tool's bytes, composed, {kept[side]['commit']}:", *_indented(rows)]
+        lines += [
+            "",
+            f"The resources {CATALOG} names, composed, {kept[side]['commit']}:",
+            "  " + ", ".join(measured.get(RESOURCES, [])),
+        ]
     lines += answer_lines(kept)
     modules = kept["here"]["sets"]["composed"]["result"]["modules"]
     sdk = {name: size for name, size in by_package(modules, by=str).items() if is_sdk(name)}

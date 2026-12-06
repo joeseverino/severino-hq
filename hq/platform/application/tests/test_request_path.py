@@ -123,6 +123,18 @@ class RequestPathTests(TestCase):
         self.assertIn("macOS", device.detail)
         self.assertEqual(device.source.kind, "tailscale.device")
 
+    def test_the_callers_device_has_one_name_wherever_the_page_names_it(self):
+        declare("work-laptop", "machine", {"name": "work-laptop", "addresses": [LAPTOP]})
+        found = self.walk(a_request(**NPM_HEADERS))
+        connection = found.connection
+        device = next(result for result in connection.checks.results if result.check.id == "device")
+
+        self.assertEqual(found.hops[0].name, "work-laptop")
+        self.assertEqual(connection.peer_label, "work-laptop")
+        self.assertEqual(connection.peer_keys[0][0], "work-laptop")
+        self.assertIn("work-laptop", device.reading.detail)
+        self.assertNotIn("a-laptop", device.reading.detail)
+
     def test_the_tailnet_leg_is_read_from_the_callers_presence(self):
         network = next(hop for hop in self.walk(a_request(**NPM_HEADERS)).hops if hop.step == "network")
 
@@ -158,7 +170,7 @@ class RequestPathTests(TestCase):
         self.assertEqual(len(found.finding_rows), len(found.findings))
         (row,) = rows
         self.assertEqual(row["detail"], ingress.check.detail)
-        self.assertIn(ingress.check.step, str(row["steps"]))
+        self.assertIn(ingress.check.step.text, str(row["steps"]))
 
     def test_a_tailnet_address_no_device_holds_is_a_finding(self):
         states = self.checks(a_request(forwarded="100.64.0.99"))
@@ -211,6 +223,16 @@ class RequestPathTests(TestCase):
         self.assertEqual(roles["device"], ["judged"])
         self.assertEqual(roles["ingress"], ["proxy"])
         self.assertEqual([item.value for item in found.chain], [LAPTOP, PROXY])
+
+    def test_a_step_says_what_the_request_carried_once(self):
+        hops = {hop.step: hop for hop in self.walk(a_request(**NPM_HEADERS)).hops}
+
+        # The proxy's checks show its address and both its headers.
+        self.assertEqual(hops["ingress"].facts, ())
+        # The step's own line is the name asked for.
+        self.assertEqual(hops["hq"].facts[0].label, "Scheme")
+        # No check of the device's shows the address HQ judged it by.
+        self.assertEqual([item.value for item in hops["device"].facts], [LAPTOP])
 
     def test_a_request_to_a_deployment_with_no_name_still_has_a_path(self):
         with override_settings(SEVERINO_SITE_HOST="", ALLOWED_HOSTS=["*"]):
@@ -432,20 +454,20 @@ class ContainerHopTests(TestCase):
             mock.patch("hq.platform.application.request.path.own_container_id", return_value=here),
         ):
             # Built as paths.py builds it: step, kind label, then the name.
-            return module._container(Hop("container", "Container", "example-hq"), None)
+            return module.ANSWERED.test(Hop("container", "Container", "example-hq"))
 
-    def test_its_own_container_is_proven(self):
-        evidence, check = self.check(here="0123456789ab", listed="0123456789ab")
+    def test_its_own_container_is_proven_by_the_id_it_compared(self):
+        found = self.check(here="0123456789ab", listed="0123456789ab")
 
-        self.assertIn("inside example-hq", check.detail)
-
-        self.assertEqual(check.state, Standing.MET)
-        self.assertEqual(evidence[0].value, "0123456789ab")
+        self.assertEqual(found.standing, Standing.MET)
+        self.assertEqual(found.evidence, "0123456789ab")
 
     def test_a_container_the_sweep_has_not_seen_yet_is_unproven_not_wrong(self):
-        _, check = self.check(here="ffffffffffff", listed="0123456789ab")
+        found = self.check(here="ffffffffffff", listed="0123456789ab")
 
-        self.assertEqual(check.state, Standing.UNAVAILABLE)
+        self.assertEqual(found.standing, Standing.UNAVAILABLE)
+        self.assertEqual(found.evidence, "ffffffffffff")
+        self.assertIn("0123456789ab", found.detail)
 
     def test_its_own_container_is_read_from_its_mounts_on_any_network(self):
         from ..request import path as module
@@ -458,7 +480,7 @@ class ContainerHopTests(TestCase):
             self.assertEqual(module.own_container_id(), "")
 
     def test_a_sweep_that_read_no_id_says_it_cannot_show(self):
-        _, check = self.check(here="0123456789ab", listed="")
+        found = self.check(here="0123456789ab", listed="")
 
-        self.assertEqual(check.state, Standing.UNAVAILABLE)
-        self.assertIn("container ID", check.detail)
+        self.assertEqual(found.standing, Standing.UNAVAILABLE)
+        self.assertIn("container ID", found.unread)

@@ -9,12 +9,13 @@ Estate, about the machine's own node.
 
 from datetime import timedelta
 
-from .derivations import reached
+from .answer_clock import reached
 from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.steps import Do, Yours
 from .moments import Span, moment, when
 from .references import Kind
 from .tone import Tone
-from .ui import counted
+from .ui import counted, ended
 lazy from .estate import estate_reading
 lazy from .service_list import served_on
 
@@ -47,7 +48,9 @@ def _offline(_estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.MACHINE.of(machine.name),
                 claim="Offline",
                 severity=Tone.SERIOUS if serves or machine.roles or machine.runs_hq else Tone.ATTENTION,
-                explanation=f"It serves {counted(len(serves), 'name')}." if serves else "Nothing on it can be reached.",
+                gist=ended(
+                    f"Last seen {when(seen)}" + (f"; it serves {counted(len(serves), 'name')}" if serves else "")
+                ),
                 evidence=(("Last seen by Tailscale", when(seen)), *((("Role", what),) if what else ())),
                 primary=opens("Open machine", machine.url),
             )
@@ -62,8 +65,10 @@ RULES: tuple[FindingRule, ...] = (
         "Machines offline",
         Tone.ATTENTION,
         _offline,
-        operator_action="Bring it back at the machine: power, network, then Tailscale.",
-        no_help_reason="HQ has no power or console access to machines.",
+        remedy=Yours(
+            Do("Bring it back at the machine: power, network, then Tailscale.", label="Bring the machine back"),
+            "HQ has no power or console access to machines.",
+        ),
         bars={
             Tone.SERIOUS: f"a machine that serves a name or a role has been away for {Span(OFFLINE_AFTER)}",
             Tone.ATTENTION: f"a machine that serves no name or role has been away for {Span(OFFLINE_AFTER)}",

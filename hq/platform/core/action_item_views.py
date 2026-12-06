@@ -1,20 +1,17 @@
 """Action items: the queue under its domains, and setting items aside."""
 
-from typing import override
+from typing import Any, override
 
-from django.http import HttpResponse
-from django.shortcuts import redirect
+from django import forms
 from django.views.generic import TemplateView, View
 
 from hq.platform.application import action_items as queue_state, fragments
 from hq.platform.application.dashboard import readable_queue, waiting
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import web_principal
 from hq.platform.application.tone import Tone
-from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import Answer, CommandPress
 
 ACTION_ITEM_FILTERS = ("q", "status", "source", "about")
 # The urgencies the filter narrows to, in the words every pill says.
@@ -102,31 +99,23 @@ class ActionItemCountView(View):
         return fragments.render(request, "partials/_site_header.html#action_count", context, revision=count)
 
 
-class ActionItemAsideView(View):
+class ActionItemAsideView(CommandPress):
     """Dismiss items, or restore them, for the signed-in person.
 
-    Each route names the state in ``aside``. A row's button posts the row
+    Each route names its command in ``submits``. A row's button posts the row
     itself (its revision and key), which is all a dismissal or a restore needs;
     only "all of these" composes the queue, to know what "these" are.
     """
 
-    aside = False
+    form_class = forms.Form
+    success_url_name = "action_items"
+    answers = Answer.IN_PLACE
 
-    @property
-    def runs(self) -> tuple[str, ...]:
-        return (queue_state.SET_ASIDE if self.aside else queue_state.RESTORE,)
-
-    def post(self, request):
-        rows = queue_state.named_rows(request.POST.getlist("key"))
-        if rows and self.aside:
-            self._keep(queue_state.SET_ASIDE, {"rows": rows})
-        elif rows:
-            self._keep(queue_state.RESTORE, {"keys": list(rows)})
-        elif self.aside:
-            self._keep(queue_state.SET_ASIDE, {"keys": self._shown_keys()})
-        if request.headers.get("x-requested-with") == "XMLHttpRequest":
-            return HttpResponse(status=204)
-        return redirect(safe_next(request, scope=reverse("action_items"), fallback=reverse("action_items")))
+    def payload(self, form: forms.BaseForm) -> dict[str, Any]:
+        rows = queue_state.named_rows(self.request.POST.getlist("key"))
+        if self.submits == queue_state.RESTORE:
+            return {"keys": list(rows)}
+        return {"rows": rows} if rows else {"keys": self._shown_keys()}
 
     def _shown_keys(self) -> list[str]:
         """Every item the page's filters show of the part of the queue it names, or of one family in it."""
@@ -138,6 +127,3 @@ class ActionItemAsideView(View):
         if family:
             part = queue_state.of_family(part, family)
         return [item["key"] for item in part]
-
-    def _keep(self, capability: str, payload: dict) -> None:
-        refused(self.request, execute_posted(self.request, capability, payload))

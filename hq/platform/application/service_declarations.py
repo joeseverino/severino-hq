@@ -21,7 +21,6 @@ from .infrastructure import (
 )
 from .projection import read_once
 from .whereabouts import Origin
-lazy from .pages import PageAction
 lazy from .resource_capabilities import offered_changes
 
 if TYPE_CHECKING:
@@ -73,12 +72,6 @@ class Claim:
     slot: str = ""
     # What its declaration offers.
     offered: Offered | None = None
-
-    @property
-    def edit(self) -> PageAction | None:
-        """The control that edits its declaration, where that is offered."""
-
-        return self.offered.edit(self.resource_key) if self.offered else None
 
     @property
     def url(self) -> str:
@@ -339,9 +332,9 @@ def _readings(provider: Any, resource: ManagedResource) -> tuple[ResourceFact, .
     except KeyError, TypeError, ValueError:
         return ()
     return tuple(
-        ResourceFact(label=label, desired=str(desired or ""), observed=str(observed or ""))
-        for label, desired, observed in rows
-        if desired or observed
+        ResourceFact(label=row.label, desired=str(row.desired or ""), observed=str(row.observed or ""))
+        for row in rows
+        if row.desired or row.observed
     )
 
 

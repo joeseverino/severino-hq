@@ -112,15 +112,16 @@ slotted(
         no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says, and `done`
         draws a finished step quiet. A check's result is a `{% check_rung %}`, never a step. Steps
         done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, on its title's baseline, so
-        its steps take no icon. A step an operator takes on their own machine (a `ByHand`) or in words (a
-        `Do`), each with its notes, is `partials/_operator_step.html` given `step`: HQ offers it and never
-        runs it, and it carries no secret.
+        its steps take no icon. A step an operator takes, a press (a `Press`, its control's `place` beside it),
+        a command on their own machine (a `ByHand`) or words (a `Do`), each with its notes, is
+        `partials/_operator_step.html` given `step`: HQ never runs what it hands out, and it carries no secret.
 
         A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
         which encloses nothing: one list read down at every width, each step numbered, its title linked to
         the page that holds it, its state's word and its sentence. While a step of it is under way it is
-        drawn again alone as its read set (`Sequence.follows`) commits, on every page that draws it, so no
-        page says when it is live. A step made of parts (a check, an app)
+        drawn again as its read set (`Sequence.follows`) commits, found by the id its key gives it
+        (`Sequence.anchor`), on every page that draws it, so no page says when it is live and two ways on
+        one page are each drawn again alone. A step made of parts (a check, an app)
         is one line, its word and how many stand where, folding its parts (`{% section line=True %}`): each
         on a line of its own, its mark and state in its tone, its name linked, then the step's own title
         linked to the page that holds it, where one does, since the line is the fold's toggle and holds no

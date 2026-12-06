@@ -36,7 +36,7 @@ Every container on your machines, with its image, stack, volumes and networks.
 
 An access token in Portainer, under My account, Access tokens. [Setup page](https://docs.portainer.io/api/access)
 
-This is the whole account: Portainer offers nothing narrower, so make it for HQ alone.
+This credential reaches the whole account, since Portainer offers nothing narrower. Make one for HQ alone.
 
 Store it as an API Credential item:
 
@@ -86,7 +86,7 @@ Your proxy hosts, their certificates, and whom each one lets in.
 
 A user in Nginx Proxy Manager, under Users, allowed to manage proxy hosts and certificates. [Setup page](https://nginxproxymanager.com/guide/)
 
-This is the whole account: Nginx Proxy Manager offers nothing narrower, so make it for HQ alone.
+This credential reaches the whole account, since Nginx Proxy Manager offers nothing narrower. Make one for HQ alone.
 
 Store it as a Login item:
 
@@ -144,7 +144,7 @@ Your internal DNS records, and which devices look up what.
 
 A login for AdGuard Home's web interface: the one made on first run, or another under users in AdGuardHome.yaml. [Setup page](https://github.com/AdguardTeam/AdGuardHome/wiki/Configuration)
 
-This is the whole account: AdGuard Home offers nothing narrower, so make it for HQ alone.
+This credential reaches the whole account, since AdGuard Home offers nothing narrower. Make one for HQ alone.
 
 Store it as a Login item:
 
@@ -205,7 +205,7 @@ Caddy routes and certificates on your machines, and which of their ports answer.
 
 An SSH key made in 1Password, its public half in the machine's authorized_keys. [Setup page](https://developer.1password.com/docs/ssh/manage-keys/)
 
-This is the whole account: SSH offers nothing narrower, so make it for HQ alone.
+This credential reaches the whole account, since SSH offers nothing narrower. Make one for HQ alone.
 
 Store it as an item of any type:
 
@@ -246,7 +246,7 @@ Certificates for the names you serve, issued and renewed.
 
 An account at an ACME certificate authority: its directory address and a contact email. [Setup page](https://letsencrypt.org/docs/client-options/)
 
-This is the whole account: ACME certificate authority offers nothing narrower, so make it for HQ alone.
+This credential reaches the whole account, since ACME certificate authority offers nothing narrower. Make one for HQ alone.
 
 Store it as an item of any type:
 

@@ -26,7 +26,7 @@ connected is in one place.
                 <p>Give it these permissions, and no others:</p>
                 {% list kind="codes" %}{% for permission in setup.permissions %}<li><code>{{ permission }}</code></li>{% endfor %}{% endlist %}
               {% elif setup.credential == "coarse" %}
-                {% muted element="p" %}This is the whole account: {{ setup.label }} offers nothing narrower, so make it for HQ alone.{% endmuted %}
+                {% muted element="p" %}This credential reaches the whole account, since {{ setup.label }} offers nothing narrower. Make one for HQ alone.{% endmuted %}
               {% endif %}
               {% if setup.mint %}
                 <p>Or have the script issue one with exactly these:</p>
@@ -41,7 +41,7 @@ connected is in one place.
             {% step %}
               <strong>Then</strong>
               <p>Read every hour, or now:</p>
-              {% for step in read_vault %}{% if step.kind == "press" %}{% include "partials/_page_action.html" with action=step.link|workflow_action place=setup.provider only %}{% else %}{% include "partials/_operator_step.html#said" %}{% endif %}{% endfor %}
+              {% for step in read_vault %}{% include "partials/_operator_step.html#said" with place=setup.provider %}{% endfor %}
             {% endstep %}
           {% endsteps %}
         {% endsection %}

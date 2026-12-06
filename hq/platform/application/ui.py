@@ -2,7 +2,7 @@
 
 import math
 import re
-from collections.abc import Mapping, Sized
+from collections.abc import Callable, Mapping, Sized
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -25,19 +25,21 @@ from .chart_numbers import (
     fitted_range,
     round_axis,
 )
-from .display_words import display, refused
-from .drawings import LegendKey, SeriesSlot
+from .display_words import Code, display, refused
+from .drawings import LegendKey, SeriesColor, SeriesSlot
 from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
+from .quoted import Quoted
+from .tone import Phrase, Tone
 lazy from .absence import DoesNotApply
 
 # What a button may look like beside a plain one. The button's own class is
 # written by ``button_classes`` alone, so a control that looks like a button
 # is drawn by the button tag (action_tags.button) or a Python part through it.
-BUTTON_LOOKS = frozenset({"primary", "ghost", "danger", "compact", "glyph", "link", "menu", "bar"})
+BUTTON_LOOKS = frozenset({"primary", "ghost", "danger", "compact", "glyph", "link", "quiet", "menu", "bar"})
 # The looks that paint a button's box, which a row of a menu or a link among
-# words is drawn without, so no rule takes that paint back off.
+# words (quiet or not) is drawn without, so no rule takes that paint back off.
 _PAINTED = frozenset({"primary", "ghost"})
 
 
@@ -48,7 +50,7 @@ def button_classes(look: str = "") -> str:
     unknown = sorted(set(words) - BUTTON_LOOKS)
     if unknown:
         raise ValueError(f"A button looks {', '.join(sorted(BUTTON_LOOKS))}, never {', '.join(unknown)}.")
-    if {"link", "menu"} & set(words):
+    if {"link", "quiet", "menu"} & set(words):
         words = [word for word in words if word not in _PAINTED]
     return " ".join(dict.fromkeys(("btn", *words)))
 
@@ -81,6 +83,18 @@ def counted(count: int, one: str, many: str | None = None) -> str:
     pluralized by adding a letter.
     """
     return Figure(f"{count:,} {agreed(count, one, many)}", count)
+
+
+def urgencies(tones: Mapping[str, int]) -> tuple[Phrase, ...]:
+    """How many stand at each urgency someone has to act on, worst first, each
+    in its words and its tone: "2 urgent", "3 need attention". ``tones`` is
+    how many stand in each tone (``Tally.tones``)."""
+
+    return tuple(
+        Phrase(counted(count, *Tone(tone).urgency.counted), tone)
+        for tone, count in tones.items()
+        if Tone(tone).acted_on
+    )
 
 
 def agreed(count: int, one: str, many: str | None = None) -> str:
@@ -165,9 +179,12 @@ def ended(text: str) -> str:
 
     For sentences that end on a value HQ did not write, which may carry its
     own period ("Example, Inc."). ``tests/test_sentence_ends.py`` holds every
-    page sentence that closes on a value to it.
+    page sentence that closes on a value to it. A ``Code`` or ``Quoted`` value
+    alone is a value, never a sentence, so it is left as written.
     """
 
+    if isinstance(text, Code | Quoted):
+        return text
     stripped = str(text or "").rstrip()
     if not stripped or stripped[-1] in ".!?":
         return stripped
@@ -253,7 +270,7 @@ SCREEN_PLOT_PX = 254.0 * PLOT_WIDTH / STANDARD_SVG
 class ChartSeries:
     label: str
     values: tuple[float, ...]
-    slot: SeriesSlot
+    slot: SeriesColor
 
 
 @display
@@ -264,7 +281,7 @@ class ChartBar:
     height: float
     value: float
     label: str
-    slot: SeriesSlot
+    slot: SeriesColor
     # Rendered by the host's own tooltip rather than an SVG <title>. The native
     # one waits a second or two before appearing, which is long enough that
     # reading a chart stops feeling like reading and starts feeling like
@@ -412,11 +429,11 @@ class Chart:
         )
 
     @property
-    def axis_x(self) -> tuple:
+    def axis_x(self) -> tuple[PlacedLabel, ...]:
         return tuple(PlacedLabel(item.x / self.width * 100, item.label) for item in self.categories)
 
     @property
-    def axis_y(self) -> tuple:
+    def axis_y(self) -> tuple[PlacedLabel, ...]:
         return tuple(PlacedLabel(item.y / self.height * 100, item.label) for item in self.ticks)
 
     @property
@@ -455,7 +472,7 @@ class LineSeries:
     """One line, already projected into the plot's coordinates."""
 
     label: str
-    slot: SeriesSlot
+    slot: SeriesColor
     path: str
     points: tuple[LinePoint, ...]
     # A fitted line through the same points, drawn dashed. Optional because a
@@ -524,7 +541,7 @@ MARK_CHAR = 2.2
 
 
 type DatedPoints = tuple[tuple[date, float], ...]
-type DatedSeries = tuple[str, DatedPoints, SeriesSlot]
+type DatedSeries = tuple[str, DatedPoints, SeriesColor]
 
 
 def line_chart(
@@ -584,14 +601,14 @@ def line_chart(
     )
 
 
-def _check_line_slots(slots: list[SeriesSlot]) -> None:
+def _check_line_slots(slots: list[SeriesColor]) -> None:
     """Refuse two lines drawn in one color."""
     if len(set(slots)) != len(slots):
         # The slot is the color. Two series sharing one draws a legend with
         # the same swatch twice and two indistinguishable lines under it,
         # a chart that looks finished and cannot be read. Caught here because
         # it is invisible in the data and only shows up on the rendered page.
-        raise ValueError(f"Chart series must not share a color slot: {sorted(slots)}.")
+        raise ValueError(f"Chart series must not share a color slot: {sorted(map(str, slots))}.")
 
 
 @dataclass(frozen=True)
@@ -701,7 +718,7 @@ def _dated_rows(series: tuple[DatedSeries, ...], plot: DatePlot) -> tuple[ChartR
     )
 
 
-def _trend_path(points, place_x, place_y) -> str:
+def _trend_path(points: DatedPoints, place_x: Callable[[date], float], place_y: Callable[[float], float]) -> str:
     """A least-squares line across the plot, or nothing when it cannot be fit."""
     if len(points) < 3:
         return ""
@@ -873,8 +890,8 @@ class DomainOverview:
 
     The domain owns readings and interpretation and HQ the rendering, so adding
     a domain changes nothing in the composer. It carries no insights: a display
-    surface truncates, so "this needs a decision" goes only through
-    `PluginIntegration.attention`, which the host keeps complete and ordered.
+    surface truncates, so "this needs a decision" goes only through the
+    domain's finding rules, which the host keeps complete and ordered.
     """
 
     description: str

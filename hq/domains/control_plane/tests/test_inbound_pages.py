@@ -46,21 +46,18 @@ class EventsPageTests(TestCase):
     def setUp(self):
         operator(self.client)
 
-    def test_events_are_newest_first_under_the_channel_each_came_by_in_that_order(self):
+    def test_events_stand_in_the_order_the_chosen_sort_gives_whatever_channel_each_came_by(self):
         told(InboundSource.WORKER, "example.old", hours=5)
         told(InboundSource.HOST, "example.host", hours=1)
         told(InboundSource.WORKER, "example.new", hours=2, outcome=InboundOutcome.IGNORED)
 
-        table = self.client.get(reverse("control_plane:events")).context["table"]["drawn"]
+        def order(**query):
+            table = self.client.get(reverse("control_plane:events"), query).context["table"]["drawn"]
+            return [row.cells[0].text for row in table.rows]
 
-        self.assertEqual(
-            [(group.label, [row.cells[0].text for row in group.rows]) for group in table.groups],
-            # An event no declaration takes is said in words all the same.
-            [
-                (InboundSource.HOST.label, ["Example host"]),
-                (InboundSource.WORKER.label, ["Example new", "Example old"]),
-            ],
-        )
+        # An event no declaration takes is said in words all the same.
+        self.assertEqual(order(), ["Example host", "Example new", "Example old"])
+        self.assertEqual(order(sort="applied_at"), ["Example old", "Example new", "Example host"])
 
     def test_a_row_is_in_the_tone_of_what_its_event_reports_and_says_only_an_outcome_hq_did_not_take(self):
         told(InboundSource.HOST, "unit.job.failed", hours=1, provider="host")
@@ -68,7 +65,7 @@ class EventsPageTests(TestCase):
         told(InboundSource.WORKER, "example.new", hours=3, outcome=InboundOutcome.IGNORED)
 
         table = self.client.get(reverse("control_plane:events")).context["table"]["drawn"]
-        rows = [row for group in table.groups for row in group.rows]
+        rows = table.rows
         outcome = [column.label for column in table.columns].index("Outcome")
 
         def tone(cell):

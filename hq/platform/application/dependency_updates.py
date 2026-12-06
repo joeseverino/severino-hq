@@ -22,14 +22,13 @@ from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 from hq.platform.application.json_schemas import MESSAGE
 
+from .answer_clock import reached
 from .asks import AskedAnswer, asked_read
-from .derivations import reached
 from .freshness import RETRY_AFTER, freshness
 from .github_public import repository_key
 from .projection import iso, read_once
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
-from .security import Principal
 from .tone import Tone
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
@@ -248,14 +247,13 @@ class DependencyRunCommand:
     """A run of every opted-in repository now."""
 
 
-def request_run(_command: DependencyRunCommand, *, principal: Principal) -> AskedAnswer | RefusalEnvelope:
+def request_run(_command: DependencyRunCommand) -> AskedAnswer | RefusalEnvelope:
     """Ask the controller to hand off a run now, and wake it.
 
     The ask is a read of ``github.dependency_run``: the controller's next pass
     finds the plan due, hands off, and reports the hand-off, which answers it.
     """
 
-    del principal
     if not owners():
         return refuse(Code.PRECONDITION, "No project is opted in to dependency updates.")
     at = ask(reads=(KIND,), activity=True)

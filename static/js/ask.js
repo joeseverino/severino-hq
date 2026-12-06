@@ -80,7 +80,7 @@
   // and keep its room, so nothing in the head grows or moves. Under way it
   // says one word, the same for every kind of work; a failure says its
   // sentence, cut to the line, whole in its title. The note stays the live
-  // region, heard rather than seen there (pages.css). Once the result lands
+  // region, heard rather than seen there (forms.css). Once the result lands
   // the head is drawn again, its line saying the new reading's age.
   // The line is the nearest one around the control inside the head, so a
   // control of one reading in a head of several (the dashboard's strip)
@@ -97,7 +97,7 @@
     const line = lineOf(control);
     if (!line) {
       // A head with no reading line says the note itself, cut to one line
-      // (pages.css), so the note holds the whole of it in its title.
+      // (forms.css), so the note holds the whole of it in its title.
       const note = control.closest(".page-head") && noteOf(control);
       if (note && said) note.title = said;
       else note?.removeAttribute("title");

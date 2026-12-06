@@ -11,6 +11,8 @@ from hq.platform.application.domains import Domain, all_domains, domain_navigati
 from hq.platform.application.host_sections import NAVIGATION_GROUPS
 from hq.platform.application.plugins import NavigationItem
 
+from .fragments import OpenAPIError
+
 # The tag for what belongs to the API itself rather than to one domain: the
 # domain whose page this document is drawn on, so it stands where the bar has it.
 API_TAG = "hq.api"
@@ -57,9 +59,9 @@ class Tags:
         # What a domain serves stands in its section by one rule, the host's
         # core and every extension alike: the domain that declares it, else the
         # domain whose nav item is its page (a resource's web page, a
-        # capability's starting page, a route's `page`), else, for a
+        # capability's starting page or home, a route's `page`), else, for a
         # capability, the domain of the resource it acts on. What none places
-        # carries no tag; only the API's own routes, which serve every
+        # is refused (``use``); only the API's own routes, which serve every
         # domain, stand in its section.
         self.pages = _first_declarer(domains, lambda domain: [item.route for item in domain.navigation])
         self.resource_owner = _first_declarer(domains, _declared_resources)
@@ -73,26 +75,30 @@ class Tags:
             if (
                 owner := declared.get(capability.name)
                 or self.pages.get(capability.reached_from)
+                or self.pages.get(capability.home)
                 or self.resource_owner.get(capability.subject_resource or "")
             )
         }
         self.placed = {item.route: item for item in reversed(domain_navigation())}
         self.used: set[str] = set()
 
-    def of_resource(self, name: str) -> str | None:
-        return self.use(self.resource_owner.get(name))
+    def of_resource(self, name: str) -> str:
+        return self.use(self.resource_owner.get(name), f"resource {name!r}")
 
-    def of_capability(self, name: str) -> str | None:
-        return self.use(self.capability_owner.get(name))
+    def of_capability(self, name: str) -> str:
+        return self.use(self.capability_owner.get(name), f"capability {name!r}")
 
-    def of_route(self, page: str) -> str | None:
+    def of_route(self, page: str) -> str:
         """A route's section: the domain of the page it serves, or the API's own for a route serving every domain."""
 
-        return self.use(self.pages.get(page) if page else API_TAG)
+        return self.use(self.pages.get(page) if page else API_TAG, f"the route of page {page!r}")
 
-    def use(self, tag: str | None) -> str | None:
-        if tag:
-            self.used.add(tag)
+    def use(self, tag: str | None, placed: str = "") -> str:
+        """``tag``, counted as used; one missing means no domain places ``placed``."""
+
+        if not tag:
+            raise OpenAPIError(f"No domain places {placed}: declare it in one, or give it a page a domain's nav holds.")
+        self.used.add(tag)
         return tag
 
     def _item(self, domain: Domain) -> NavigationItem | None:

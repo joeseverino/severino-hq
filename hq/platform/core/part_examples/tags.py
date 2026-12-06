@@ -15,11 +15,20 @@ from hq.platform.application.doors import NOBODY, Attribution
 from hq.platform.core.part_examples import DRAWN_AT, table
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.models import ApprovalRequest
+lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
-lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangePreview, compare, grouped
+lazy from hq.platform.application.approval_review import (
+    SUMMARY,
+    Asked,
+    ChangePreview,
+    compare,
+    following,
+    grouped,
+    settled,
+)
 lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
-lazy from hq.platform.application.asks import Ask
+lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, Ask, Standing
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
@@ -32,6 +41,7 @@ lazy from hq.platform.application.payload_words import ChangeRow
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.standards import Check, CheckResult, Counted, Reading, tallied
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
+lazy from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.core.models import AgentIdentity
 lazy from hq.platform.core.part_examples.records import absences
 
@@ -41,6 +51,10 @@ _CHANGED_AFTER = {
     "example_timeout_seconds": 300,
     "example_hosts": ["example-host-01", "example-host-02"],
 }
+
+
+# What a run asks with, which has no before and no state of its own.
+_RUN_SENDS = {"example_playbook": "Empty a cache", "example_hosts": ["example-host-01"], "example_cache": "apt"}
 
 
 _RECORDS = {
@@ -118,11 +132,13 @@ def _policy():
     return {"table": capability_policy.table("Example rules", (column,), groups, settable=True)}
 
 
-def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", **decided):
+def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", work=None, runs=False, **decided):
     """An approval card's entry (approvals.review()) for a request an agent
     asked with its reason, in ``state``, with what its decision said: while
     it waits, the decisions ``offered`` (both, unless named), why any other
-    is ``withheld``, and what waiting elsewhere ``ends`` it."""
+    is ``withheld``, and what waiting elsewhere ``ends`` it; once approved,
+    the ``work`` its call queued. One that ``runs`` asks for a run with its
+    parameters, else it changes fields."""
 
     held = ApprovalRequest(
         id=UUID("00000000-0000-4000-8000-000000000001"),
@@ -134,18 +150,28 @@ def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", *
         **decided,
     )
     pending = state == ApprovalRequest.State.PENDING
+    shown = settled(
+        compare({}, _RUN_SENDS, label="Asked with")
+        if runs
+        else compare({"example_timeout_seconds": 60}, _CHANGED_AFTER, label="Would change"),
+        held,
+        work,
+    )
     return {
         "entry": {
             "held": held,
+            "who": Attribution("example-agent", MCP_INTERFACE),
             "decided_by": decided_by,
             "tone": "attention" if pending else "",
-            "asked": Asked("example-agent", "wants to adopt the playbooks", "", ""),
-            "preview": compare({}, _CHANGED_AFTER, label="Would change"),
+            "asked": Asked(
+                "example-agent", "wants to empty a cache" if runs else "wants to adopt the playbooks", "", ""
+            ),
+            "preview": shown,
             "warnings": ("The check playbook can read changed files every playbook can read.",) if pending else (),
             "ends": ends,
+            **following(shown, work),
             "resource_url": "/example/",
             "resource_label": "Playbooks",
-            "resource_open": "Open Playbooks",
             # As an operator is offered it: both decisions while it waits.
             "offer": Offer(tuple(_decision_link(held.id, decision) for decision in offered or DECISIONS), withheld)
             if pending
@@ -280,7 +306,11 @@ STEPS_STATES = {
                 Why.TOUCH_ID,
                 notes=("HQ could not tell which example account holds it.", "Then press Refresh."),
             ),
-            "pin": Do("Pin example-app's image by its digest", value="example/app:1.2@sha256:" + "0f" * 32),
+            "pin": Do(
+                "Pin example-app's image by its digest",
+                value="example/app:1.2@sha256:" + "0f" * 32,
+                label="Pin the image by digest",
+            ),
         },
     ),
     # Steps side by side: done and plain.
@@ -297,6 +327,26 @@ BUTTON = Example(
     '{% button restart.label offer=restart look="primary" %}',
     context=lambda: {"restart": PageAction._built(label="Restart", url="/example/restart/", method="post")},
 )
+
+# A quiet control among words: a section head's link onward and an inline
+# edit a page action draws; and a control its reader would be refused, in
+# the default look and the quiet one, unusable and saying why.
+BUTTON_STATES = {
+    "quiet": Example(
+        '{% section "Example section" %}<p><code>example.com</code> {% include "partials/_page_action.html" '
+        'with action=edit extra="quiet" only %}</p>{% aside %}{% button "View all" "/example/" look="quiet" '
+        "arrow=True %}{% endsection %}",
+        lambda: {"edit": PageAction("Edit example", "/example/edit/")},
+    ),
+    "refused": Example(
+        '{% section "Example section" %}{% for extra in looks %}<p><code>example.com</code> {% include '
+        '"partials/_page_action.html" with action=edit extra=extra only %}</p>{% endfor %}{% endsection %}',
+        lambda: {
+            "edit": PageAction("Edit example", "/example/edit/", disabled=True, title="An example reason it waits."),
+            "looks": ("", "quiet"),
+        },
+    ),
+}
 
 
 # A page's actions ({% include "partials/_page_action.html" %}), one of each
@@ -404,7 +454,25 @@ WRITE_GAP_STATES = {
 }
 
 
-# A held request: one waiting, its reason among its facts and its
+def _approved(work, *, runs=False):
+    """A request ``example-person`` approved, its run standing as ``work`` says."""
+
+    return _approval(
+        ApprovalRequest.State.APPROVED,
+        Attribution("example-person", "web"),
+        decided_at=DRAWN_AT - timedelta(minutes=3),
+        work=work,
+        runs=runs,
+    )
+
+
+def _ran(*standing, **said):
+    """An approved request for a run, its run standing as given, on the run's page."""
+
+    return _approved(Standing(*standing, url="/jobs/runs/example/", **said), runs=True)
+
+
+# A held request: one waiting, its reason below its change and its
 # decision's two buttons, and one decided, with the note its decider wrote.
 APPROVAL_CARD = Example(context=lambda: _approval(ApprovalRequest.State.PENDING))
 
@@ -418,7 +486,32 @@ APPROVAL_CARD_STATES = {
     # Adopting the playbooks that wait would move what it is measured against.
     "ending": Example(
         '{% include "partials/_approval_card.html" %}',
-        lambda: _approval(ApprovalRequest.State.PENDING, ends="Adopting the waiting playbooks"),
+        lambda: _approval(ApprovalRequest.State.PENDING, ends="The waiting playbook changes are adopted"),
+    ),
+    # Approved, and the run its call queued under way, then ended well or failed, each opening the run's page.
+    "applying": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approved(Standing(RUNNING, "Flush the cache on example-host-01", url="/jobs/runs/example/")),
+    ),
+    "applied": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approved(Standing(DONE, "Flushed the cache on example-host-01", url="/jobs/runs/example/")),
+    ),
+    "failed": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approved(Standing(FAILED, "Empty the cache failed on example-host-01", url="/jobs/runs/example/")),
+    ),
+    # A run's parameters have no state: how the run stands is the card's Run fact, which opens it.
+    "run-waiting": Example('{% include "partials/_approval_card.html" %}', lambda: _ran(QUEUED)),
+    "run-running": Example(
+        '{% include "partials/_approval_card.html" %}', lambda: _ran(RUNNING, "Emptying apt on example-host-01")
+    ),
+    "run-failed": Example(
+        '{% include "partials/_approval_card.html" %}', lambda: _ran(FAILED, "Empty a cache failed on example-host-01")
+    ),
+    "run-cancelled": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _ran(FAILED, word=Phrase("Cancelled", Tone.NEUTRAL)),
     ),
     "decided": Example(
         '{% include "partials/_approval_card.html" %}',
@@ -469,6 +562,18 @@ CHANGE_TABLE = Example(
 
 
 CHANGE_TABLE_STATES = {
+    # Its rows in the section around them, as an approval card holds them,
+    # once approved: each row says how the work making it stands.
+    "in-section": Example(
+        '{% section "example-agent wants to change the example timeout" %}'
+        "{% change_table preview section=False %}{% endsection %}",
+        lambda: {
+            "preview": replace(
+                compare({"example_timeout_seconds": 60}, {"example_timeout_seconds": 300}, label="", amends=True),
+                stands=Standing(QUEUED).label,
+            )
+        },
+    ),
     "empty": Example(
         '{% section "Example request 3" %}<p>An example start, which changes no field.</p>'
         "{% change_table preview %}{% endsection %}",
@@ -574,8 +679,9 @@ COMMAND_STATES = {
 
 def _check_results() -> dict[str, Any]:
     """A result of each standing, as a check ladder's rungs say them: one met
-    from a value, one not met with the rules it rests on, and one not read
-    with what would read it and the names behind each of its counts."""
+    from a value, one not met with the rules it rests on, one not read
+    with what would read it and the names behind each of its counts, and one
+    not read with only why."""
 
     def result(label: str, reading: Reading) -> CheckResult:
         check = Check("example", label, lambda _subject: reading, "an example stranger reaching HQ", "", unmet=label)
@@ -598,12 +704,15 @@ def _check_results() -> dict[str, Any]:
         "unread": result(
             "Example tokens hold what HQ uses",
             Reading.unavailable(
-                tallied(counts),
+                evidence=tallied(counts),
                 fix="connect example",
                 fix_url="/example/setup/",
                 detail="Example HQ cannot confirm these tokens.",
                 counts=counts,
             ),
+        ),
+        "waiting": result(
+            "Example lock signs each key", Reading.unavailable("Waiting on the first read of Example lock")
         ),
     }
 
@@ -613,55 +722,62 @@ CHECK_RUNG = Example("{% check_ladder %}{% check_rung result=unmet open=True %}{
 
 
 CHECK_LADDER_STATES = {
-    # A route as a check ladder: a stop that holds, opened to its own checks
-    # (one read from a value, one that does not hold with the rules it rests
-    # on), a stop not read, and one that does not hold, drawn opened.
+    # A route as a check ladder: a stop that holds, opened to what the request
+    # carried there, its own checks (one read from a value, one that does not
+    # hold with the rules it rests on), and where it was read with its page; a
+    # stop not read, and one that does not hold, drawn opened.
     "route": Example(
         '{% section "Example path 4" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" open=True data_example="device" %}example-laptop{% detail %}Example OS'
-        '{% more %}2 checks{% page %}<a href="/example/machines/example-laptop/">example-laptop</a>{% body %}<p>Example HQ confirmed this example device.</p>'
+        '{% more %}2 checks{% body %}{% facts %}{% fact "Address" value="192.0.2.10" %}{% endfacts %}'
         "{% check_ladder %}{% check_rung result=met %}{% check_rung result=unmet open=True %}{% endcheck_ladder %}"
-        "{% endcheck_rung %}"
+        '{% list kind="dots" muted=True %}<li>Read from example readings, just now</li>'
+        '<li><a href="/example/machines/example-laptop/">Open machine example-laptop</a></li>'
+        "{% endlist %}{% endcheck_rung %}"
         '{% check_rung kind="Tailnet" %}example-tailnet.example.com{% more %}Details'
         "{% body %}<p>Example HQ could not read the tailnet.</p>{% endcheck_rung %}"
         '{% check_rung state="unmet" kind="HQ" open=True %}hq.example.com{% more %}Details'
-        "{% body %}<p>This request disagrees with what example HQ read here.</p>"
+        "{% body %}<p>The name points to example-proxy, and this request came from 192.0.2.10.</p>"
         '{% notice tone="warning" %}Point example-hq.example.com at the example proxy.{% endnotice %}{% endcheck_rung %}'
         "{% endcheck_ladder %}{% endsection %}",
         _check_results,
     ),
     # A route with no stop open, so it runs across its box: a stop that holds,
-    # stops no check reads, each drawn as what it is, and one not read. The
-    # proxy's name fills its stop's first line, so its address starts the next.
+    # stops no check reads, each drawn as what it is, one with nothing to open
+    # to, which says no more, and one not read. The proxy's name fills its
+    # stop's first line, so its address starts the next.
     "route-across": Example(
         '{% section "Example path 5" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" %}example-laptop{% more %}Details'
-        "{% body %}<p>Example HQ confirmed this example device.</p>{% endcheck_rung %}"
+        "{% body %}<p>Read from example readings, just now</p>{% endcheck_rung %}"
+        '{% check_rung icon="network" kind="Home network" %}{{ address }}{% more %}Details{% endcheck_rung %}'
         '{% check_rung icon="proxy" kind="Proxy" %}{{ proxy }}{% detail %}{{ address }}'
         "{% more %}Details{% body %}<p>An example proxy no check reads.</p>{% endcheck_rung %}"
         '{% check_rung icon="container" kind="Container" %}example-app{% detail %}Up 3 days{% more %}Details'
         "{% body %}<p>An example container no check reads.</p>{% endcheck_rung %}"
-        '{% check_rung kind="Served" %}example.example.com{% more %}Details'
+        '{% check_rung kind="Served" %}{{ served|breakable }}{% more %}Details'
         "{% body %}<p>The example controller has not read it.</p>{% endcheck_rung %}"
         "{% endcheck_ladder %}{% endsection %}",
-        {"proxy": "example-docker-proxy-01", "address": "192.0.2.214"},
+        {"proxy": "example-docker-proxy-01", "address": "192.0.2.214", "served": "example.example.com"},
     ),
     # A stop no check reads, opened: its mark untoned, the route drawn down.
     "route-unchecked": Example(
         '{% section "Example path 6" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" %}example-laptop{% more %}Details'
-        "{% body %}<p>Example HQ confirmed this example device.</p>{% endcheck_rung %}"
+        "{% body %}<p>Read from example readings, just now</p>{% endcheck_rung %}"
         '{% check_rung icon="server" kind="Machine" open=True %}example-host-01{% more %}Details'
-        '{% page %}<a href="/example/machines/example-host-01/">example-host-01</a>'
-        "{% body %}<p>An example machine no check reads.</p>{% endcheck_rung %}"
+        '{% body %}{% list kind="dots" muted=True %}<li>Read from example readings, just now</li>'
+        '<li><a href="/example/machines/example-host-01/">Open machine example-host-01</a></li>'
+        "{% endlist %}{% endcheck_rung %}"
         "{% endcheck_ladder %}{% endsection %}",
     ),
     # Checks read down as rows, with no route: each in a frame of its own, one
     # of each standing, the one not read opened to what would read it and the
-    # names behind each of its counts.
+    # names behind each of its counts, and one not read saying why in words.
     "states": Example(
         '{% section "Example checks 2" %}{% check_ladder %}'
         "{% check_rung result=met %}{% check_rung result=unmet %}{% check_rung result=unread open=True %}"
+        "{% check_rung result=waiting %}"
         "{% endcheck_ladder %}{% endsection %}",
         _check_results,
     ),
@@ -725,7 +841,7 @@ ROW_ACTIONS_STATES = {
 }
 
 
-def _hosts(note: str = "", *, away: str = "example-host-two") -> DataTable:
+def _hosts(note: str = "", *, away: str = "example-host-two", packed: bool = False) -> DataTable:
     return DataTable.of(
         "Example hosts",
         (
@@ -737,10 +853,34 @@ def _hosts(note: str = "", *, away: str = "example-host-two") -> DataTable:
         ),
         ("example-host-01", "example-host-two"),
         note=note,
+        packed=packed,
     )
 
 
 DATA_TABLE = Example("{% data_table table %}", context=lambda: {"table": _hosts()})
+
+
+def _requirements() -> DataTable:
+    """Requirements each filled by courses, drawn as a meter a segment each in
+    its state's tone, its words its label."""
+
+    def meter(*tones: Tone) -> Cell:
+        done = sum(tone is Tone.GOOD for tone in tones)
+        marks = tuple({"tone": tone, "group": tone} for tone in tones)
+        return Cell.meter(marks, f"{done} of {len(tones)} example courses completed")
+
+    return DataTable.of(
+        "Example requirements",
+        (
+            TableColumn("Requirement", cell=lambda row: Cell(row[0], name=True)),
+            TableColumn("Courses", kind="status", cell=lambda row: meter(*row[1])),
+        ),
+        (
+            ("Example core", (Tone.GOOD, Tone.GOOD, Tone.ATTENTION)),
+            ("Example electives", (Tone.GOOD, Tone.NEUTRAL, Tone.NEUTRAL, Tone.NEUTRAL)),
+        ),
+        keeps_order=True,
+    )
 
 
 TABLE_HEADING = Example(
@@ -765,6 +905,7 @@ ROW_GROUP = Example(
                     (tables.Row((Cell("example-host-01"),)), tables.Row((Cell("example-host-02"),))),
                     counted=True,
                 ),
+                tables.Group("Example other group", (tables.Row((Cell("example-host-03"),)),), counted=True),
             ),
         )
     },
@@ -970,6 +1111,10 @@ DATA_TABLE_STATES = {
     ),
     # A state every row shares, said once above them, its column gone.
     "shared": Example("{% data_table table %}", context=lambda: {"table": _hosts(away="")}),
+    # Each column as wide as its values, the room past them at the row's end.
+    "packed": Example("{% data_table table %}", context=lambda: {"table": _hosts(packed=True)}),
+    # A column of meters, each saying its label, so the column stands.
+    "meter": Example("{% data_table table %}", context=lambda: {"table": _requirements()}),
 }
 
 
@@ -1028,6 +1173,13 @@ REFERENCE = Example(
 REFERENCED_BY = Example(
     '{% referenced_by "machine" machine.name %}',
     context=lambda: {"machine": {"name": "example-host-01"}, "request": _signed_in_request()},
+)
+
+
+# A record with no event yet draws nothing; a row with events draws them as Recent changes.
+RECORD_HISTORY = Example(
+    "{% record_history project %}",
+    context=lambda: {"project": Project(slug="example-project", name="Example project")},
 )
 
 

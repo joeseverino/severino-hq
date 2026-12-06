@@ -48,7 +48,7 @@ def started_modules(start: str) -> list[str]:
 
 
 # A start loads the shipped code, never a test, and what the lock installs.
-@tag("tree")
+@tag("startup")
 class StartupBudgetTests(SimpleTestCase):
     @classmethod
     def setUpClass(cls):

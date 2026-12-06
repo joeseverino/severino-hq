@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from .money import signed
+lazy from .labels import restates
 lazy from .ui import ChartTick, measured
 
 # What an axis counts by, each times a power of ten, as D3's ``ticks`` and
@@ -140,6 +141,6 @@ def _format_table_value(value: float, unit: str) -> str:
 
 def _table_heading(label: str, unit: str) -> str:
     """A data table column: the series, and its unit unless a cell or the label says it."""
-    if not unit or unit in _CURRENCY or unit.casefold() == label.casefold():
+    if not unit or unit in _CURRENCY or restates(label, unit):
         return label
     return f"{label} ({unit})"

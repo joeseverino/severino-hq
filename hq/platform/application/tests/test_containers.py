@@ -194,6 +194,7 @@ class StandingTests(TestCase):
                 Do(
                     "On example-box, set the image of kuma in /opt/apps/kuma/compose.override.yaml.",
                     value="image: docker.io/example/kuma:2",
+                    label="Set the image",
                 ),
                 ByHand(
                     "Then start it again",
@@ -483,7 +484,7 @@ class PageTests(SignedInTestCase):
 
         response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
-        self.assertEqual(response.context["standings"]["kuma"].latest, "2")
+        self.assertEqual(response.context["items"]["kuma"].standing.latest, "2")
         self.assertIn("2 available", text(response))
         self.assertIn("1 known", plain(response.content))
 
@@ -513,7 +514,7 @@ class PageTests(SignedInTestCase):
         ]
         entries = [{"finding": SimpleNamespace(held=False, part="")} for _ in items]
         with (
-            mock.patch("hq.platform.application.problems._host_entries", return_value=entries),
+            mock.patch("hq.platform.application.domains.domain_attention_items", return_value=entries),
             mock.patch("hq.platform.application.problems.gathered_rows", return_value=items),
             mock.patch("hq.platform.application.problems.readable_by", side_effect=lambda _who, found: found),
         ):
@@ -610,6 +611,31 @@ class FrontDoorTests(TestCase):
         self.assertEqual(listening_ports(host), (80, 81, 443))
         with self.entering({"app.example.com"}):
             self.assertEqual(front_door_names(host), {"app.example.com"})
+
+    def test_a_port_docker_publishes_for_a_neighbor_is_not_the_host_networks(self):
+        inventory(
+            "portainer.container",
+            [
+                {**running("proxy", "example/proxy:1"), "ports": [80, 443]},
+                {**running("dns", "example/dns:1"), "network_mode": "host"},
+            ],
+        )
+        inventory(
+            "portainer.runtime",
+            [
+                {
+                    "connection_ref": "example-portainer",
+                    "host": "example-box",
+                    "container": "dns",
+                    "network_mode": "host",
+                    "exposed_ports": [53, 80, 443],
+                }
+            ],
+        )
+
+        found = {item.running.name: listening_ports(item) for item in containers()}
+
+        self.assertEqual(found, {"proxy": (80, 443), "dns": (53,)})
 
     def test_a_container_off_the_front_door_takes_in_nothing(self):
         with self.entering({"app.example.com"}):

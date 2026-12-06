@@ -13,18 +13,13 @@ from hq.platform.application.quoted import Quoted
 from hq.platform.application.security import Capability
 from hq.platform.application.tables import Cell, TableColumn
 
-from .models import ServerError
-
-
-def _short(exception: str) -> str:
-    """An exception by its class alone, as a row names it; its page says the module."""
-
-    return exception.rpartition(".")[2]
-
+from .models import ServerError, exception_class
 
 # An error's row, wherever errors are listed: the errors page, and a release's.
 COLUMNS = (
-    TableColumn("Error", kind="prose", cell=lambda row: Cell(_short(row["exception"]), row["url"], role="data")),
+    TableColumn(
+        "Error", kind="prose", cell=lambda row: Cell(exception_class(row["exception"]), row["url"], role="data")
+    ),
     TableColumn("Message", kind="prose", cell=lambda row: Cell(Quoted(row["message"]), cut=bool(row["message"]))),
     TableColumn("Path", kind="prose", cell=lambda row: Cell(f"{row['method']} {row['path']}".strip(), cut=True)),
     TableColumn("By", kind="prose", cell=lambda row: Cell(row["by"])),
@@ -65,4 +60,4 @@ class ServerErrorView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_title(self) -> str:
-        return _short(self.record["exception"])
+        return exception_class(self.record["exception"])

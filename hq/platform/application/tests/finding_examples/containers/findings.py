@@ -9,8 +9,9 @@ from ....exposure import OPEN, PRIVATE
 from ....findings.model import LookInto
 from ....findings.steps import Do
 from ....machines import Machine
+from ....sequences import UNLESS_STALLED
 from ....tone import Tone
-from ...test_app_update_approval import applies
+from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
 from ...test_app_updates import UPDATER, arranged, moved, pull
 from ...test_container_standard import KEPT, runtime
 from ...test_containers import HIGH, built, estate, exposed, inventory, running
@@ -74,6 +75,7 @@ BROUGHT = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}
 SET_APP = Do(
     "On example-box, set the image of app where it is defined, then start it again.",
     value="image: ghcr.io/example/app:v1.3.0",
+    label="Set the image",
 )
 PINNED = f"ghcr.io/example/app:v1.2.1@{TARGET}"
 PLANNED, LISTED = "/infrastructure/example-box-app/#upgrade", "/infrastructure/containers/"
@@ -85,7 +87,7 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
     """A vulnerable app the internet reaches with no move worth making: said,
     not urged, and no step makes one."""
 
-    steps = (Do("Move it to a release that fixes it."),)
+    steps = (Do("Move it to a release that fixes it.", label="Move to a release that fixes it"),)
     away, here = on("app", f"{ADVISED}, and {why}")
     # On the page of a container HQ declares, it is said without the container's name.
     here = here if "declared" in said else away
@@ -94,10 +96,10 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
 
 BOX, EDGE = "example-box", "example-edge"
 APPROVE, APPLY, OPEN_PR = "app_update.approve", "app_update.apply", "app_update.open"
-KUMA = "kuma: Has an update, 1 to 2"
-APP = "app: Has an update, v1.2.0 to v1.3.0"
+KUMA = "kuma: Update available, 1 to 2"
+APP = "app: Update available, v1.2.0 to v1.3.0"
 # What the pull request and the default branch pin: one release past what runs.
-MOVED = "app: Has an update, v1.2.0 to v1.2.1"
+MOVED = "app: Update available, v1.2.0 to v1.2.1"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
 # The digest the new pin names, as its publisher attached nothing to it.
 UNLISTED = {"digest": f"ghcr.io/example/app@{TARGET}", "image": "ghcr.io/example/app", "packages": [], "sbom": ""}
@@ -117,13 +119,21 @@ def applied_on(*hosts: str) -> ExitStack:
 
 
 def update(
-    *pulls, on: tuple[str, ...] | None = (BOX,), raises, scanned=(TARGET,), digests=(), branches=(), **held
+    *pulls,
+    on: tuple[str, ...] | None = (BOX,),
+    raises,
+    scanned=(TARGET,),
+    digests=(),
+    branches=(),
+    queued: bool | None = None,
+    **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
     repository's ``held`` fields, applied by a playbook written for ``on``
     (None for no playbook); its new pin's packages ``scanned``, what its
-    publisher attached to each digest in ``digests``, and the ``branches``
-    its last dependency run reported."""
+    publisher attached to each digest in ``digests``, the ``branches`` its
+    last dependency run reported, and a run of that playbook waiting
+    (``waiting_run``) where ``queued`` says whose, None for none."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
@@ -136,19 +146,45 @@ def update(
             )
         if digests:
             inventory("registry.digest", list(digests))
+        if queued is not None:
+            waiting_run(own=queued)
         return applied_on(*on) if on is not None else None
 
     return Example(given=given, raises=(*raises, KUMA))
 
 
 # What holds an update back where no adopted playbook applies it, as the approval refuses it.
-NO_PLAYBOOK = "No adopted playbook applies an app update. On Playbooks, adopt the one that does."
+NO_PLAYBOOK = "No adopted playbook applies app updates. Adopt one on Playbooks."
 
 
-def held_by(why: str) -> Raised:
-    """The update, held back by ``why``, which is all it says to do."""
+def held_by(why: str, press: str = APPROVE) -> Raised:
+    """The update, its ``press`` drawn unusable, saying ``why`` it is held back."""
 
-    return Raised(MOVED, steps=(Do(why),))
+    return Raised(MOVED, presses=(press,), steps=(), reason=why)
+
+
+def waiting_run(*, own: bool) -> None:
+    """A run of the playbook that applies app updates, waiting on example-box:
+    the update's own preview, filed as its step, or another run in its way."""
+
+    from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+
+    from ....app_update_approval import updates_of
+    from ....app_updates import app_updates
+    from ....automation_runs import resource_key
+    from ....cadence import note_automation
+    from ....playbook_reach import login_profile
+    from ....resource_operations import asked_fields, enqueue
+
+    # The worker that takes it has reported, so the run waits on nothing but its turn.
+    note_automation(login_profile(applies()))
+    playbook = declare(resource_key(APPLIER), OPERATION_KIND)
+    (found,) = app_updates()
+    filed = updates_of(found.repository, [[found.app, target] for target in found.targets], found.head)
+    # The preview its approval asks: the run in check mode at the head reviewed.
+    preview = {"parameters": {"revision": found.head}, "check": True} if own else {}
+    asked = asked_fields(PERSON, reason="", operation=APPLIER, hosts=[BOX], **preview)
+    enqueue("run", lambda: (playbook, asked), flows=(filed,) if own else ())
 
 
 def facts(pulled, brings) -> tuple[tuple[str, str], ...]:
@@ -171,7 +207,7 @@ def local(*pulls) -> Example:
 
 # thumb's update: what moves is built on the host, so nothing scanned what it brings.
 LOCAL = Raised(
-    "thumb: Has an update",
+    "thumb: Update available",
     presses=(APPROVE,),
     evidence=(
         ("Container", "thumb"),
@@ -179,6 +215,30 @@ LOCAL = Raised(
         *PULLED,
         ("New vulnerabilities", "Not checked. It rebuilds on the host."),
     ),
+)
+
+
+def ahead(*held: str, raises=None) -> Example:
+    """app, its image deployed by example/app, whose default branch (at
+    ``abc``) is past what production runs, and no newer release published;
+    GitHub holds a run of each commit of ``held`` for a reviewer."""
+
+    def given():
+        estate(app_tags=("v1.2.0",))
+        waiting = [{"id": index, "environments": ["production"], "sha": sha} for index, sha in enumerate(held)]
+        store(
+            repository="example/app",
+            deployments=[{"environment": "production", "sha": "def", "state": "success"}],
+            waiting=waiting,
+        )
+
+    return Example(given=given, raises=(AHEAD, KUMA) if raises is None else raises)
+
+
+# Its release deploys it, which no press of HQ's does.
+AHEAD = Raised(
+    "app: Update available, commit abc",
+    steps=(Do("Deploy main from example/app.", label="Deploy it through its release"),),
 )
 
 
@@ -226,14 +286,18 @@ STATES = (
             ),
         ),
     ),
-    # No press where no playbook applies it, or where the one that does never runs where it runs:
-    # what holds it back is its one step.
+    # Its press held back where no playbook applies it, or where the one that does never runs where
+    # it runs: what holds it back is said beside it.
     update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK),)),
     update(
         pull(moves=[moved()]),
         on=(EDGE,),
         raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
     ),
+    # Its own run under way: the row opens that run, and nothing is asked until it stalls.
+    update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
+    # Another run holds its playbook: its press is held back, beside that run and when it was asked.
+    update(pull(moves=[moved()]), queued=False, raises=(Raised(MOVED, presses=(APPROVE,)),)),
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
@@ -258,7 +322,15 @@ STATES = (
     update(
         compose=["compose/app/docker-compose.yml"],
         raises=(
-            held_by(f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml."),
+            Raised(
+                MOVED,
+                steps=(
+                    Do(
+                        f"It holds compose/app/docker-compose.yml, and {BOX} runs it from /srv/apps/app/compose.yaml.",
+                        label="Match its Compose files",
+                    ),
+                ),
+            ),
         ),
     ),
 )
@@ -301,7 +373,7 @@ EXAMPLES = (
                 declared={"app": {}},
                 raises=(
                     Raised(
-                        (APP, "Has an update, v1.2.0 to v1.3.0"),
+                        (APP, "Update available, v1.2.0 to v1.3.0"),
                         severity=Tone.SERIOUS,
                         opens="/infrastructure/example-box-app/",
                         primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),
@@ -325,6 +397,11 @@ EXAMPLES = (
             *STATES,
             # An image its host builds is moved by the pull request that changes what it is built from.
             local(pull(app="thumb")),
+            ahead(),
+            # A run of an older commit held for a reviewer leaves the newer one to say.
+            ahead("0ld"),
+            # The run held for the commit it deploys is its approval's to say, with the one decision.
+            ahead("abc", raises=(KUMA,)),
         ),
         # With none open, it is current: no registry says otherwise.
         quiet=(NEWEST, local()),

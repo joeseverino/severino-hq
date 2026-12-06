@@ -226,7 +226,7 @@ class ResultTests(PassTestCase):
 
 
 class StatedTests(PassTestCase):
-    """A run's report carries the readings and preview its playbook stated
+    """A run's report carries the readings its playbook stated
     (``fakes.READINGS``, recorded on two machines and one planted beside them),
     about its own machines alone, each part whole or left out and said."""
 
@@ -238,19 +238,13 @@ class StatedTests(PassTestCase):
         self.work(bridge, fakes.Runner([*fakes.WELL[:-1], event]))
         return self.only_report(bridge)
 
-    def test_the_readings_and_preview_a_playbook_stated_on_the_run_s_machine_are_reported(self):
+    def test_the_readings_a_playbook_stated_on_the_run_s_machine_are_reported(self):
         recorded = fakes.READINGS["event_data"]["artifact_data"]
 
         report = self.stating()
 
         self.assertTrue(report["success"])
-        self.assertEqual(
-            report["stated"],
-            {
-                "readings": {fakes.APP: recorded["readings"][fakes.APP]},
-                "preview": {fakes.APP: recorded["preview"][fakes.APP]},
-            },
-        )
+        self.assertEqual(report["stated"], {"readings": {fakes.APP: recorded["readings"][fakes.APP]}})
         self.assertEqual(sorted(report["stated"]["readings"][fakes.APP]), ["host.filesystem", "host.reboot"])
 
     def test_what_it_stated_about_a_machine_the_run_is_not_on_is_left_out_and_said(self):
@@ -260,26 +254,23 @@ class StatedTests(PassTestCase):
         self.assertEqual(stated_on, {fakes.APP})
         self.assertNotIn("elsewhere.example.com", json.dumps(report))
         self.assertNotIn("db.example.com", json.dumps(report["stated"]))
-        # db.example.com's readings and preview, and elsewhere.example.com's readings.
-        self.assertIn("3 parts", report["message"])
+        # db.example.com's readings and elsewhere.example.com's.
+        self.assertIn("2 parts", report["message"])
         self.assertIn("for a machine it was not run on", report["message"])
 
     def test_a_part_past_a_bound_is_left_out_whole_and_the_rest_reported(self):
         record = {"mount": "/", "free_bytes": 1, "total_bytes": 2, "read_at": "2026-11-13T12:00:00Z"}
         long = "x" * 501
         cases = {
-            "more records of one kind than the bound": ({"host.filesystem": [record] * 201}, None),
-            "a value longer than a text": ({"host.filesystem": [{**record, "mount": long}]}, None),
-            "a nested value longer than a text": ({"host.filesystem": [{"packages": [long]}]}, None),
-            "a member name longer than a text": ({"host.filesystem": [{long: 1}]}, None),
-            "a kind named past its bound": ({"host." + "x" * 96: [record]}, None),
-            "a preview of more lines than the bound": ({}, ["line"] * 201),
-            "a preview line longer than a text": ({}, ["x" * 501]),
+            "more records of one kind than the bound": {"host.filesystem": [record] * 201},
+            "a value longer than a text": {"host.filesystem": [{**record, "mount": long}]},
+            "a nested value longer than a text": {"host.filesystem": [{"packages": [long]}]},
+            "a member name longer than a text": {"host.filesystem": [{long: 1}]},
+            "a kind named past its bound": {"host." + "x" * 96: [record]},
         }
-        for case, (kinds, preview) in cases.items():
+        for case, kinds in cases.items():
             with self.subTest(case):
-                artifact = {"readings": {fakes.APP: {**kinds, "host.reboot": [{"required": True}]}}}
-                report = self.stating(artifact if preview is None else {**artifact, "preview": {fakes.APP: preview}})
+                report = self.stating({"readings": {fakes.APP: {**kinds, "host.reboot": [{"required": True}]}}})
 
                 self.assertEqual(report["stated"], {"readings": {fakes.APP: {"host.reboot": [{"required": True}]}}})
                 self.assertIn(
@@ -291,28 +282,76 @@ class StatedTests(PassTestCase):
 
         kinds = {f"host.part{index}": [{"text": "x" * 400} for _ in range(10)] for index in range(20)}
 
-        report = self.stating({"readings": {fakes.APP: kinds}, "preview": {fakes.APP: ["line"]}})
+        report = self.stating({"readings": {fakes.APP: kinds}})
 
         self.assertGreater(len(json.dumps(kinds)), STATED_BYTES)
         self.assertNotIn("stated", report)
         self.assertIn(
-            "21 parts of what the playbook stated are not reported: 21 past the bridge's bounds", report["message"]
+            "20 parts of what the playbook stated are not reported: 20 past the bridge's bounds", report["message"]
         )
 
-    def test_a_part_that_is_neither_a_reading_nor_a_preview_is_left_out(self):
+    def test_a_part_that_is_no_reading_is_left_out(self):
         cases = {
             "readings that are not keyed by machine": {"readings": ["host.filesystem"]},
             "a machine's readings that are not keyed by kind": {"readings": {fakes.APP: ["host.filesystem"]}},
             "records that are not a list": {"readings": {fakes.APP: {"host.filesystem": {"mount": "/"}}}},
             "a record that is not an object": {"readings": {fakes.APP: {"host.filesystem": ["/"]}}},
-            "a preview line that is not text": {"preview": {fakes.APP: [1]}},
         }
         for case, artifact in cases.items():
             with self.subTest(case):
                 report = self.stating(artifact)
 
                 self.assertNotIn("stated", report)
-                self.assertIn("not shaped as a reading or a preview", report["message"])
+                self.assertIn("not shaped as a reading", report["message"])
+
+
+class PreviewTests(PassTestCase):
+    """A run's report carries the file its playbook wrote of each of its
+    machines whole, as written, and leaves out whole and says any other."""
+
+    def previewing(self, preview):
+        bridge = fakes.Bridge(fakes.pending())
+        self.work(bridge, fakes.Runner(fakes.WELL, preview=preview))
+        return self.only_report(bridge)
+
+    def test_a_machine_s_file_is_reported_whole_as_written(self):
+        said = "".join(f"TASK [Task {n}] ***\n  - before\n  + after\n" for n in range(300)) + "x" * 600 + "\n"
+
+        report = self.previewing({fakes.APP: said.encode()})
+
+        self.assertEqual(report["preview"], {fakes.APP: said})
+        self.assertEqual(report["message"], "")
+
+    def test_a_file_of_a_machine_the_run_is_not_on_is_left_out_and_said(self):
+        report = self.previewing({fakes.APP: b"mine", "elsewhere.example.com": b"theirs"})
+
+        self.assertEqual(report["preview"], {fakes.APP: "mine"})
+        self.assertIn(
+            "1 file of what the playbook changes is not reported: 1 for a machine it was not run on", report["message"]
+        )
+
+    def test_a_file_past_the_bound_is_left_out_whole(self):
+        from hq_runner.preview import PREVIEW_BYTES
+
+        report = self.previewing({fakes.APP: b"x" * (PREVIEW_BYTES + 1)})
+
+        self.assertNotIn("preview", report)
+        self.assertIn("1 past the bridge's bounds", report["message"])
+
+    def test_what_is_no_regular_file_is_left_out_and_a_link_is_never_followed(self):
+        from hq_runner.preview import handed
+
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch, "preview")
+            directory.mkdir()
+            secret = Path(scratch, "secret")
+            secret.write_text("not the playbook's", encoding="utf-8")
+            (directory / fakes.APP).symlink_to(secret)
+            report = self.previewing(handed(directory))
+
+        self.assertNotIn("preview", report)
+        self.assertNotIn("not the playbook's", json.dumps(report))
+        self.assertIn("1 not a regular file", report["message"])
 
 
 class FailedRunTests(PassTestCase):
@@ -590,7 +629,6 @@ class RedactionTests(PassTestCase):
             "readings": {
                 fakes.APP: {"host.filesystem": [{"mount": "/", "note": f"password=correct-horse-staple {PRIVATE_KEY}"}]}
             },
-            "preview": {fakes.APP: ["would write example-learned-secret to /etc/example.conf"]},
         }
         parameters = {
             "service": "web",
@@ -600,7 +638,8 @@ class RedactionTests(PassTestCase):
         }
         bridge = fakes.Bridge(fakes.pending(parameters=parameters))
 
-        self.work(bridge, fakes.Runner([hello, leaky, stated], status="failed"))
+        preview = {fakes.APP: b"would write example-learned-secret to /etc/example.conf"}
+        self.work(bridge, fakes.Runner([hello, leaky, stated], status="failed", preview=preview))
 
         sent = json.dumps([self.only_report(bridge), bridge.progress])
         for secret in (
@@ -613,7 +652,7 @@ class RedactionTests(PassTestCase):
             "PRIVATE KEY",
         ):
             self.assertNotIn(secret, sent)
-        self.assertIn("[redacted]", sent)
+        self.assertIn("would write [redacted] to /etc/example.conf", sent)
 
     def test_a_task_marked_no_log_reports_only_that_it_was_hidden(self):
         bridge = fakes.Bridge(fakes.pending())

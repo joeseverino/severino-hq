@@ -4,8 +4,6 @@ provider that takes it, and how current each is."""
 from dataclasses import dataclass
 from typing import Any
 
-from django.utils.text import capfirst
-
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
@@ -13,7 +11,7 @@ lazy from hq.domains.control_plane.providers import Read, provider_reads
 from ..absence import NotRead
 from ..card_items import Answer, Kpi
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
-from ..labels import dotted
+from ..labels import capfirst, dotted
 from ..projection import iso, read_once
 from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Phrase, Tone

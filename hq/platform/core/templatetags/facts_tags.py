@@ -8,11 +8,10 @@ from typing import NamedTuple
 from django import template
 from django.template.base import token_kwargs
 from django.utils.safestring import mark_safe
-from django.utils.text import capfirst
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.labels import DOT
+from hq.platform.application.labels import DOT, capfirst
 from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone
@@ -187,10 +186,13 @@ FACTS = Part(
     a row of its own where the band has no room for it beside them. Given `items` (each a `Kpi`), the
     band draws each as its fact. Under 24rem a band reads as a list, each fact a row of its own, its
     value beside its label; a value holding an identifier stays there only while it fits whole, and
-    takes a line of its own under the label where it does not. Small figures keep their grid, and headline figures (`large`, `lead`) and a band beside a page's title
-    their counted rows, two to a row (a phone's head: label beside value, over a note whose run wraps
-    whole parts to the lines it needs). Headline figures stand on a wider floor, so three take a row
-    only once the band is about 360px wide, each value sized to its cell, never under the band's.
+    takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
+    row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
+    needs). Headline figures (`large` and `lead`) stand as many to a row as fit at
+    the least width each takes whole, its label, value, each legend entry, each detail line and a run
+    of dots never broken inside, the row's cells sharing what is left, and take further rows below
+    that: no floor is written for them, so the columns give way before anything a figure holds does,
+    and every `large` value is one size. A figure alone on a row narrower than it wraps at its words.
 
     **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
     figure the same size, in its contributor's order. Values, context and links render once from the
@@ -216,7 +218,8 @@ FACTS = Part(
     stands on its label's line in every engine; the value keeps a chip's end padding free at its end,
     so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
     popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
-    ends with what holds it. A table row's small print keeps one pair to a row too. Where it stands
+    ends with what holds it. A table row's small print, and an approval card's facts, which set its width
+    with its change, keep one pair to a row too. Where it stands
     decides this, never an option, so the same summary drawn on a page and in a dialog takes each
     one's spacing.
 
@@ -289,9 +292,9 @@ FACT = FactTakes(
     takes a `Counted` as its label, which words it to agree with its figure ("1 Draft", "2 Drafts").
     A fact is drawn as a figure is: its label
     with its mark before it, its value large under it, its detail under that. What a figure counts may
-    follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is the value's
-    ink, underlined only under the pointer and the focus, its fact tinted, so only a toned fact's value
-    is colored. A fact whose one target is its value's link is that link whole, its label and detail
+    follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is drawn in the
+    link color, in a band and a line alike, underlined only under the pointer and the focus, its fact
+    tinted; a toned fact's value takes its tone. A fact whose one target is its value's link is that link whole, its label and detail
     pressed as its value is; one holding another target keeps each its own. A value that sets a link
     among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
     page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)

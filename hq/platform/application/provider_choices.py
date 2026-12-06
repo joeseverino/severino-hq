@@ -4,7 +4,7 @@ Most spec fields are described by their annotation; where a certificate
 installs has to name something that exists, so it is a menu of what exists
 rather than a text box that needs the exact slug. Kept out of
 ``control_plane.providers``, which declares rather than queries; providers name
-these late-bound, as a domain names its attention provider.
+these late-bound, as a domain names its providers.
 """
 
 from collections.abc import Set as AbstractSet

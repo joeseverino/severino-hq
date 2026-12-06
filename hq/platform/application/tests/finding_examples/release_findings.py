@@ -36,6 +36,7 @@ def failed(*pages: tuple[str, timedelta]) -> None:
 
     for index, (path, age) in enumerate(pages):
         ServerError.objects.create(
+            error_id=f"example-{index}",
             request_id=f"example-{index}",
             path=path,
             exception="builtins.RuntimeError",

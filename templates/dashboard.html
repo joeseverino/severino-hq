@@ -97,7 +97,7 @@ is said here, over the ones most recently changed, and nowhere else on the page.
     {% else %}
       {% include "partials/_record_list.html" with rows=published_rows %}
     {% endif %}
-  {% aside %}{% if content_rows %}{% url 'content:list' as content_url %}<a class="subtle-link" href="{% with_query content_url status="draft" %}">{% if draft_content_count %}{{ draft_content_count|counted:"draft" }}{% else %}Drafts{% endif %}{% arrow %}</a>{% else %}<a class="subtle-link" href="{% url 'content:list' %}">All content{% arrow %}</a>{% endif %}
+  {% aside %}{% if content_rows %}{% url 'content:list' as content_url %}{% with_query content_url status="draft" as drafts_url %}{% if draft_content_count %}{% button draft_content_count|counted:"draft" drafts_url look="quiet" arrow=True %}{% else %}{% button "Drafts" drafts_url look="quiet" arrow=True %}{% endif %}{% else %}{% url 'content:list' as content_url %}{% button "All content" content_url look="quiet" arrow=True %}{% endif %}
   {% endsection %}
   {% endif %}
 
@@ -122,9 +122,9 @@ is said here, over the ones most recently changed, and nowhere else on the page.
   A link to the links page, which does the same job without script; with it
   the page opens as a dialog, which cannot fall off the bottom of the page.
   {% endcomment %}
-  <a class="subtle-link" href="{% url 'dashboard_links' %}" data-modal-open="links">Edit</a>
+  {% if links_edit %}{% include "partials/_page_action.html" with action=links_edit extra="quiet" only %}{% endif %}
 {% endsection %}
-{% include "partials/_modal.html" with id="links" title="Dashboard links" lede="Tick the links to show. With none ticked, all of them show." body_template="core/_dashboard_links_form.html" %}
+{% if links_edit %}{% include "partials/_modal.html" with id="links" title="Dashboard links" lede=links_lede body_template="core/_dashboard_links_form.html" %}{% endif %}
 {% endif %}
 {% if page_visit %}{% include "partials/_visit_refresh.html" with visit=page_visit %}{% endif %}
 {% endblock %}

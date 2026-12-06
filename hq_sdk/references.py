@@ -9,19 +9,23 @@ helpers: docs/Plugins.md, References.
 from hq.platform.application.references import (
     CERTIFICATE,
     Referable,
+    Reference,
     ReferenceField,
     as_stored,
-    dangling,
+    links_to_nothing,
     reference_of,
+    reference_to,
     referenced_by_row,
 )
 
 __all__ = [
     "CERTIFICATE",
     "Referable",
+    "Reference",
     "ReferenceField",
     "as_stored",
-    "dangling",
+    "links_to_nothing",
     "reference_of",
+    "reference_to",
     "referenced_by_row",
 ]

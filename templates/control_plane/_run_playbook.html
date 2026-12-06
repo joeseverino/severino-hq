@@ -1,6 +1,6 @@
 {% comment %}
 The body of a machine's "Run playbook" dialog: each playbook its
 reader may run on the machine (`automation_runs.playbooks_on`), linked to its
-Run page with the machine chosen.
+Run page with the machine chosen, or to the run in its way while one is.
 {% endcomment %}
-{% list %}{% for playbook in playbooks_here %}<li><a href="{{ playbook.url }}">{{ playbook.title }}</a></li>{% endfor %}{% endlist %}
+{% list %}{% for playbook in playbooks_here %}<li>{% if playbook.in_way %}{{ playbook.title }} <a href="{{ playbook.in_way.href }}">{{ playbook.in_way.waits }}</a>{% else %}<a href="{{ playbook.url }}">{{ playbook.title }}</a>{% endif %}</li>{% endfor %}{% endlist %}

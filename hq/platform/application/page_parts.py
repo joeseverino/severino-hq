@@ -22,7 +22,7 @@ from .derived_inputs import region
 from .display_words import display
 from .line_breaks import breakable
 from .tone import Tone
-lazy from .ui import counted
+lazy from .ui import button_classes, counted
 
 # The arrow that ends a link onward, written inside its last word's box as
 # breakable writes a mark, so a wrapped label never leaves it alone on a line.
@@ -98,6 +98,9 @@ class SectionPart:
     tracks: bool = field(
         default=False, doc="Its body's members laid in the tracks of the grid it stands in, under its head."
     )
+    fits: bool = field(
+        default=False, doc="As wide as what it holds, up to its frame's, its words starting where its heading's do."
+    )
 
     def __post_init__(self) -> None:
         if self.counts is not None and (isinstance(self.counts, str) or not isinstance(self.counts, Sized)):
@@ -150,16 +153,23 @@ class SectionPart:
         heading_id = heading_id or self.heading_id
         if not str(body).strip() and not empty:
             return None
+        # What a section that counts nothing holds says there is none (its
+        # empty line, or its table's), so a head counting 0 over it says it
+        # twice: it is left out unless it has more to say beside it or is the
+        # toggle or caption the section needs.
+        aside = self._aside(aside or conditional_escape(self.aside))
+        headed = bool(aside or self.lede or self.counts is None or self.counts or self.fold or self.figure)
         return {
             "section": self,
             "heading_id": heading_id,
+            "headed": headed,
             "body": body,
             # A line given in code is text unless it is marked safe, as a
             # template's own output is.
-            "aside": self._aside(aside or conditional_escape(self.aside)),
+            "aside": aside,
             "empty": empty,
             "foot": foot or conditional_escape(self.foot),
-            **self._landmark(heading_id),
+            **self._landmark(heading_id if headed else ""),
         }
 
     def _aside(self, said: str) -> SafeString:
@@ -171,7 +181,7 @@ class SectionPart:
         # safe: as a plain str, breakable writes the arrow inside its last
         # word's box.
         label = breakable(str.__str__(strip_tags(self.more_label)), ARROW)
-        link = format_html('<a class="subtle-link" href="{}">{}</a>', self.more_url, label)
+        link = format_html('<a class="{}" href="{}">{}</a>', button_classes("quiet"), self.more_url, label)
         if not said:
             return link
         # The words and the link read as one line of text, the link set
@@ -195,8 +205,9 @@ class SectionPart:
                     (
                         "section-line" if self.line else "section",
                         "section-fold" if self.fold and not self.line else "",
-                        f"section-edge tone-{self.edge}" if self.edge else "",
+                        *(("section-edge", f"tone-{self.edge}") if self.edge else ()),
                         "section-tracks" if self.tracks else "",
+                        "section-fit" if self.fits else "",
                         self.css,
                     ),
                 )

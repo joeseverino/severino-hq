@@ -52,9 +52,9 @@ RETRY_AFTER = "retry_after"
 INSTRUCTIONS = "\n\n".join(
     (
         (
-            "Typed access to Severino HQ's live records. `describe_resources` names what `list_resource` "
-            "and `get_resource` read. `describe_capabilities`, narrowed by name or resource, names what "
-            "`execute_capability` runs."
+            "Typed access to Severino HQ's live records. Use `describe_resources` to find what HQ holds, "
+            "then `list_resource` or `get_resource` to read it. Use `describe_capabilities`, narrowed by "
+            "name or resource, to find what `execute_capability` runs."
         ),
         (
             "Every answer is JSON. A refusal has `ok: false` and an `error.code`. A success leaves out "
@@ -62,42 +62,42 @@ INSTRUCTIONS = "\n\n".join(
             "`outputSchema` gives the defaults."
         ),
         (
-            'A change may answer `status: "awaiting_approval"`. That is not a refusal: nothing was written, '
+            'A change may return `status: "awaiting_approval"`. That is not a refusal: nothing was written, '
             "and an operator approves or rejects it in HQ's web interface. Repeating the call returns the "
             "same request. Report `approval.id` to the user you act for, and stop. Later, `get_resource` of "
-            "`approvals` reads where it stands by that id, and `get_resource` of `runs` reads a playbook's "
-            "run by its `operation.id`. Asked by mistake, `approval.withdraw` takes the request back by its "
+            "`approvals` reads where it stands by that id, and `get_resource` of `runs` reads the run it "
+            "queued by its `operation.id`. To take back a request made by mistake, `approval.withdraw` takes its "
             "`approval.id`, and `automation.run.cancel` cancels a run you asked for by its `operation.id` "
-            "until HQ's runner starts it."
+            "until a worker starts it."
         ),
         (
             "Every capability that changes something takes an `idempotency_key` in its payload. Send a new "
             "one for each change and the same one on a retry, so a retry never acts twice."
         ),
         (
-            f"While an operator has paused agents, every call answers `error.code` `{Code.AGENTS_PAUSED}` and "
+            f"While an operator has paused agents, every call returns `error.code` `{Code.AGENTS_PAUSED}` and "
             "does nothing. The connection stays open: retry later, without reconnecting. "
             f"{' or '.join(f'`{code}`' for code in sorted(LATER_CODES))} means nothing ran and HQ takes no "
             "more calls from this agent for now: wait `error.retry_after` seconds, then retry. "
-            f"`{Code.CALL_TIMED_OUT}` means HQ stopped waiting, but the call may still finish. Read before you "
-            "repeat it, and repeat a change with the same `idempotency_key`."
+            f"`{Code.CALL_TIMED_OUT}` means HQ stopped waiting, but the call may still finish. Check whether it "
+            "took effect before you repeat it, and repeat a change with the same `idempotency_key`."
         ),
         (
-            "The prompts `needs-me`, `status-brief` and `held-requests` each return HQ's live answer as one "
-            "message. The resources `hq://action_items`, `hq://approvals` and `hq://hq` are the action "
-            "queue, the held requests and HQ itself. The template `hq://<kind>/{identifier}` reads one "
-            "record, as `get_resource` does. `hq://approvals`, the `held-requests` prompt and the action "
-            "queue list only the held requests you made."
+            "For the action queue, use the prompt `needs-me` or the resource `hq://action_items`; for HQ "
+            "itself, `status-brief` or `hq://hq`; for the changes you asked for that wait for approval, "
+            "`held-requests` or `hq://approvals`. A prompt returns HQ's live answer as one message. The "
+            "template `hq://<kind>/{identifier}` reads one record, as `get_resource` does. The action queue "
+            "and the held requests list only the held requests you made."
         ),
         (
             "A client that declares the `io.modelcontextprotocol/tasks` extension gets a held change, or a "
-            "call that queued work, back as a task whose id is its `approval.id` or `operation.id`. "
-            "`tasks/get` reads `working` until an operator decides and HQ's work ends, an approved change's "
-            "run included. It then reads `completed` with the call's answer, or an error coded "
-            "`operator_rejected`, `expired`, `stale` or `operation_failed`. Poll at `pollIntervalMs`. "
+            "call that queued work, back as a task whose id is its `approval.id` or `operation.id`. Poll "
+            "`tasks/get` at `pollIntervalMs`: it reads `working` until an operator decides and HQ's work "
+            "ends, an approved change's run included, then `completed` with the call's answer, or an error "
+            "coded `operator_rejected`, `expired`, `stale` or `operation_failed`. "
             "`tasks/cancel` withdraws a held change while it waits, as `approval.withdraw` does, or cancels "
-            "a run until HQ's runner starts it, as `automation.run.cancel` does, and the task reads "
-            "`cancelled`. `tasks/update` changes nothing, and only the agent that asked can read the task."
+            "a run until a worker starts it, as `automation.run.cancel` does, and the task reads "
+            "`cancelled`. `tasks/update` changes nothing. Only the agent that asked can read the task."
         ),
     )
 )

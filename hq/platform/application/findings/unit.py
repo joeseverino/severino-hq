@@ -12,11 +12,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
 from ..action_links import ActionLink
+from ..freshness import behind
+from ..labels import capfirst
 from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
@@ -32,10 +34,9 @@ from .model import (
     FindingEstate,
     FindingRule,
     LookInto,
-    cannot_run_commands,
     matter_key,
 )
-from .steps import ByHand, Fix, Why, on_unit
+from .steps import ByHand, Do, Fix, Why, Yours, on_unit
 
 # ``LoadState`` when systemd holds the unit's configuration, and
 # ``UnitFileState`` when the file is there and nothing starts it at boot.
@@ -158,7 +159,7 @@ class UnitState(ReadingRow):
         if int(self.restarts or 0) < RESTARTING_FROM or self.failed:
             return False
         if self.active == "active":
-            return bool(self.active_at) and not self.behind(self.active_at, SETTLED_AFTER)
+            return bool(self.active_at) and not behind(moment(self.active_at), moment(self.read_at), SETTLED_AFTER)
         return self.sub == "auto-restart" or self.active == "activating"
 
     @property
@@ -172,14 +173,6 @@ class UnitState(ReadingRow):
         if self.kept_active and self.active not in ("active", "failed"):
             return "Not started"
         return ""
-
-    def behind(self, stamp: str, by: timedelta) -> bool:
-        """Whether ``stamp`` was more than ``by`` before the unit was read."""
-
-        # Judged as of the reading, never now: a reading too old to judge is
-        # ``unit-state-unread``'s to say.
-        then, read = moment(stamp), moment(self.read_at)
-        return then is not None and read is not None and read - then > by
 
 
 def unit_state(record: dict[str, Any]) -> UnitState:
@@ -255,7 +248,6 @@ def stopped_reporting(
     rule: str,
     unit: str,
     claim: str,
-    explanation: str,
     severity: Tone,
     primary: ActionLink,
     part: str = "",
@@ -278,7 +270,7 @@ def stopped_reporting(
         read_capabilities=WORKER_READ,
         claim=claim,
         severity=severity,
-        explanation=explanation,
+        gist=ended(f"Last seen {when(seen_at)}"),
         evidence=(("Last seen", when(seen_at)),),
         fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start the worker"),
         primary=primary,
@@ -303,7 +295,7 @@ def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
 
     last = max(failed, key=lambda unit: moment(unit.ended_at) or datetime.min.replace(tzinfo=UTC))
     if len(failed) == 1:
-        return ended(f"It has not run since it failed {_failed_when(machine, last)}")
+        return ended(f"Ended {_ended(last)}, {_failed_when(machine, last)}")
     return ended(f"None has run since the last of them failed {_failed_when(machine, last)}")
 
 
@@ -335,9 +327,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION if all(unit.unit in scheduled for unit in failed) else Tone.SERIOUS,
                 # What HQ's own program said as the run failed, where one unit
                 # failed and said it; each one's, beside it, where several did.
-                explanation=(
-                    _why(failed[0]) if len(failed) == 1 and failed[0].status else _not_run_since(node.label, failed)
-                ),
+                gist=(_why(failed[0]) if len(failed) == 1 and failed[0].status else _not_run_since(node.label, failed)),
                 evidence=tuple(
                     item
                     for unit in failed
@@ -363,7 +353,6 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 look_into=LookInto(service_unit=failed[0].unit if len(failed) == 1 else ""),
-                no_help_reason=cannot_run_commands(node.label),
                 # A job cannot start without a unit it requires, so its failure
                 # follows from that unit not being set up.
                 follows=(matter_key(NOT_INSTALLED, node.id),) if _requires_absent(failed, units) else (),
@@ -384,10 +373,7 @@ _failed_by_name = OnEachMachine(
         if len(rows[0].failed) == 1
         else f"{counted(len(rows[0].failed), 'unit')} failed"
     ),
-    explanation=lambda rows: ended(
-        f"{agreed(len(rows[0].failed), 'It was', 'They were')} still failed when the host health run read "
-        f"{agreed(len(rows[0].failed), 'it', 'them')} {when(rows[0].read_at)}"
-    ),
+    gist=lambda rows: ended(f"Failed when read {when(rows[0].read_at)}"),
     evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
     fixes=lambda node, row: tuple(
         step
@@ -503,10 +489,9 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
                 if len(absent) == 1
                 else f"{counted(len(absent), 'HQ unit', 'HQ units')} are not set up",
                 severity=Tone.SERIOUS,
-                explanation=sentence,
+                gist=sentence,
                 evidence=tuple(item for unit in absent for item in (("Job", unit.unit.said), ("State", unit.absent))),
                 fixes=steps,
-                no_help_reason=cannot_run_commands(node.label),
             )
         )
     return tuple(found)
@@ -517,7 +502,7 @@ def _stall(way: UnitWay) -> str:
     (``unit_flow``): the step it stands failed at, or "". A unit that failed
     says nothing here, since its failure is ``unit-failed``'s."""
 
-    lines = UNIT_WAY.lines(way)
+    lines = UNIT_WAY.lines(UNIT_WAY.of(way))
     return lines.explanation if lines is not None and lines.failed and lines.finds == STALLED_RULE else ""
 
 
@@ -562,7 +547,7 @@ def _stalled_finding(
         else f"{counted(len(timers), 'timer')} are not starting their jobs",
         severity=Tone.SERIOUS,
         # Why one is stalled, said as its reason; each one's, beside it, where several are.
-        explanation=ended(stalled[0][1]) if len(stalled) == 1 else "None of their jobs is running on schedule.",
+        gist=ended(stalled[0][1]) if len(stalled) == 1 else "",
         evidence=tuple(
             item
             for timer, why in stalled
@@ -572,7 +557,6 @@ def _stalled_finding(
                 ("Last ran", when(timer.last_trigger_at)),
             )
         ),
-        no_help_reason=cannot_run_commands(node.label),
         # The job a timer starts, whose state and log say why it is not running.
         look_into=LookInto(service_unit=timers[0].activates if len(timers) == 1 else ""),
     )
@@ -594,12 +578,12 @@ _restarting = OnEachMachine(
         if len(looping) == 1
         else f"{counted(len(looping), 'service keeps', 'services keep')} restarting"
     ),
-    explanation=lambda looping: (
+    gist=lambda looping: (
         _why(looping[0])
         if len(looping) == 1 and looping[0].status
-        else agreed(
-            len(looping), "It stops again each time systemd starts it.", "Each stops again when systemd starts it."
-        )
+        else ended(f"Restarted {counted(int(looping[0].restarts), 'time')} since it last started")
+        if len(looping) == 1
+        else ""
     ),
     evidence=lambda unit: (
         ("Service", unit.unit.said),
@@ -639,14 +623,13 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=UNIT_KIND,
                 claim=CANNOT_CHECK,
                 severity=Tone.ATTENTION,
-                explanation=ended(
+                gist=ended(
                     capfirst(
                         get_text_list(
                             [UNREAD_REASONS.get(reason, "they could not be read") for reason in reasons], "and"
                         )
                     )
                 ),
-                no_help_reason=cannot_run_commands(node.label),
             )
         )
     return tuple(found)
@@ -666,8 +649,13 @@ RULES: tuple[FindingRule, ...] = (
         # A failed unit's record reports the same failure (its ``failure``),
         # which this says with why and how to start it again.
         subsumes=("reporting-a-fault",),
-        operator_action="Read the job's log on the machine, fix what it names, then start it again.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do(
+                "Read the job's log on the machine, fix the error it reports, then start it again.",
+                label="Read the job's log",
+            ),
+            "HQ reads that the job failed, not why.",
+        ),
         bars={
             Tone.SERIOUS: "a job failed that nothing is known to start again on its own",
             Tone.ATTENTION: "a scheduled job failed, which its timer runs again",
@@ -679,8 +667,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _absent,
         gathered=True,
-        operator_action="Install HQ's release on the machine, or start the job there.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do("Install HQ's release on the machine, or start the job there.", label="Install HQ's release there"),
+            "Only a deploy of HQ installs its jobs on the machine.",
+        ),
         bars={Tone.SERIOUS: "a job HQ needs is not installed or not turned on"},
     ),
     FindingRule(
@@ -689,8 +679,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _stalled,
         gathered=True,
-        operator_action="Read the job's log on the machine, then start the job.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do("Read the job's log on the machine, then start the job.", label="Read the job's log, then start it"),
+            "HQ reads that the job is late, not why.",
+        ),
         bars={
             Tone.SERIOUS: (
                 f"a timer is {Span(OVERDUE_AFTER)} overdue, or its job has been starting for {Span(STARTING_TOO_LONG)}"
@@ -704,8 +696,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _restarting,
         gathered=True,
-        operator_action="Read the service's log on the machine, fix what it names, then clear its restart count.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do(
+                "Read the service's log on the machine, fix the error it reports, then clear its restart count.",
+                label="Read the service's log",
+            ),
+            "HQ reads that the service restarts, not why.",
+        ),
         bars={
             Tone.SERIOUS: (f"a service restarted {RESTARTING_FROM} times without staying up for {Span(SETTLED_AFTER)}")
         },
@@ -717,8 +714,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _unread,
         gathered=True,
-        operator_action="Check that systemd answers on the controller's machine. If it does and this stays, deploy HQ.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do(
+                "Check that systemd answers on the controller's machine. If it does and HQ still cannot read its units, deploy HQ.",
+                label="Check that systemd answers",
+            ),
+            "HQ reads nothing from systemd there to act on.",
+        ),
         bars={Tone.ATTENTION: "HQ cannot read whether its units run"},
     ),
 )

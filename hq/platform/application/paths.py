@@ -20,17 +20,18 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_s
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
-from .entity_links import EntityLink, entity_link, kind_label, record_name, web_url
+from .entity_links import EntityLink, entity_link, kind_label, record_name
 from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
-from .labels import dotted, lower_first
+from .labels import dotted, lower_first, short_commit
 from .locate import host_of, split_endpoint
 from .moments import Span, expiry_words
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
 lazy from . import machines, services
-lazy from .containers.running import container_watchers, standing_of, started_at, up_for
+lazy from .containers.running import container_on, container_watchers
+lazy from .containers.state import ContainerState
 lazy from .expiry import days_until
 lazy from .hq_self import hq_service, scoped_served_at, scoped_served_port
 lazy from .inventory import record_identity
@@ -219,7 +220,7 @@ def _no_route() -> tuple[str, ...]:
     if not read:
         return gaps
     if not gaps:
-        return ("No DNS record HQ reads names this host.",)
+        return ("HQ found no DNS record for this host.",)
     return (f"No {' or '.join(lower_first(label) for label in read)} names this host.", *gaps)
 
 
@@ -539,7 +540,7 @@ def _from_answer(name: str, answer: str, *, fronted: bool, depth: int, edge: str
                 "machine",
                 "Machine",
                 host,
-                unread=f"not read: machine, because no machine HQ knows holds {host}",
+                unread=f"not read: machine, because no machine HQ knows has the address {host}",
             )
         )
         return hops
@@ -560,7 +561,8 @@ def _placeholder(name: str, host: str, *, fronted: bool, edge: str = "") -> Hop:
             detail="A documentation address: the edge answers, nothing behind it does.",
             unread=gap,
         )
-    return Hop("origin", "Parked", host, detail="A documentation address. Nothing answers there.")
+    # That nothing answers there is the service's fault (``services._points_nowhere``), said once.
+    return Hop("origin", "Parked", host)
 
 
 def _alias(name: str, target: str, *, depth: int) -> list[Hop]:
@@ -609,38 +611,20 @@ def _machine_source(name: str) -> HopSource | None:
     return HopSource("machine", declared=machine.declaration) if machine.declaration else None
 
 
-def _container_reading(name: str, host: str) -> tuple[HopSource | None, tuple[tuple[str, str], ...]]:
-    """The container reading that reports ``name`` on ``host``, and what it says
-    is running: Docker's status, and the commit the image was built from."""
+def _container_reading(name: str, host: str) -> tuple[HopSource | None, str]:
+    """The container reading that lists ``name`` on ``host``, and what it says
+    is running: how long it has been up, the commit it runs, and whether that
+    is current and safe, as the step's line under its name."""
 
-    for snapshot in snapshots_of(CONTAINER_KIND):
-        for record in snapshot.records or ():
-            if record.get("name") == name and record.get("host") == host:
-                source = HopSource(CONTAINER_KIND, str(record.get("connection_ref", "") or ""), snapshot.observed_at)
-                return source, _running_facts(record)
-    return None, ()
-
-
-def _running_facts(record: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
-    """``(text, url)``: how long it has been up, the commit its image was built
-    from (linked where the image names its repository), and whether what it
-    runs is current and safe."""
-
-    host, name = str(record.get("host", "") or ""), str(record.get("name", "") or "")
-    uptime = up_for(
-        str(record.get("status", "") or ""), started_at(host, name), running=record.get("state") == "running"
-    )
-    revision = str(record.get("revision", "") or "")
-    repository = str(record.get("source", "") or "").rstrip("/")
-    facts = [(uptime, "")] if uptime else []
-    if revision:
-        facts.append((revision[:7], web_url(f"{repository}/commit/{revision}")))
-    image = str(record.get("image", "") or "")
-    if image:
-        # The standing says what the signature said and more: verified before
-        # deploying, a newer release out, or an advisory against this version.
-        facts.append((standing_of(image, host, name).summary, ""))
-    return tuple(facts)
+    machine = next((item for item in machines.machines_once() if item.name == host), None)
+    running = next((item for item in machine.containers if item.name == name), None) if machine else None
+    if running is None or running.state is ContainerState.UNLISTED:
+        return None, ""
+    found = container_on(machine, running)
+    # The standing says what the deploy verified and more: a newer release
+    # out, or an advisory against this version.
+    said = dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else "")
+    return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
 
 
 def _whereabouts(build):
@@ -796,7 +780,7 @@ def _upstream(address: str, connector: tuple[str, ...] = (), on: str = "") -> li
                 # is the hop before it, and the key would say it again.
                 entity_link("resource", watcher, label=origin.container) if watcher else None,
                 source=source,
-                facts=running,
+                detail=running,
             )
         )
     return hops

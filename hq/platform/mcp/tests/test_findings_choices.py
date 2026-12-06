@@ -35,7 +35,7 @@ RAISED = Finding(
     subject="example-subject",
     claim="Example",
     severity="attention",
-    explanation="Example.",
+    gist="Example.",
     evidence=(("Seen", "example"),),
     # As resolution leaves it: its remedy the press that runs it.
     steps=(

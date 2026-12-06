@@ -265,6 +265,17 @@ class SpfPolicy:
         return self.lookups > SPF_LOOKUP_LIMIT
 
     @property
+    def unlisted(self) -> str:
+        """The qualifier that decides a sender it does not list, as published:
+        its last ``all`` term's; neutral for a record with none, which is
+        what a receiver concludes when nothing matches (RFC 7208, 4.7); a pass
+        for no record, which stops nobody."""
+
+        if not self.valid:
+            return "+"
+        return next((term.qualifier for term in reversed(self.terms) if term.mechanism == "all"), "?")
+
+    @property
     def default_result(self) -> str:
         """What happens to mail from a sender the record does not list, said
         of every sender when it lists none."""

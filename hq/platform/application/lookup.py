@@ -19,7 +19,7 @@ from pydantic import Field, IPvAnyAddress, StringConstraints
 from hq.domains.control_plane.dns_lookup import LookupUnavailable, registry, resolve
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, HOSTNAME_PATTERN, normalized_hostname
 from hq.platform.core import outbound_allowed
-lazy from hq.domains.control_plane.observations.contract import stored_record
+lazy from hq.domains.control_plane.observations import stored_record
 lazy from hq.domains.control_plane.observations.public_registry import (
     ADDRESS_KIND,
     REVERSE_DNS_KIND,
@@ -78,7 +78,7 @@ class NameCommand:
         str,
         StringConstraints(strip_whitespace=True, max_length=HOSTNAME_LENGTH, pattern=HOSTNAME.pattern),
         Field(title="Hostname"),
-        Describe("", api="The hostname to resolve.", examples=("example.com",)),
+        Describe(api="The hostname to resolve.", examples=("example.com",)),
     ]
 
 
@@ -97,7 +97,7 @@ class AddressCommand:
         IPvAnyAddress,
         Checked(_stripped, Reason("ip_address", "must be an IP address"), mode="before"),
         Field(title="IP address"),
-        Describe("", api="The IP address to look up.", examples=("1.1.1.1",)),
+        Describe(api="The IP address to look up.", examples=("1.1.1.1",)),
     ]
     refresh: Annotated[bool, Describe("Ask again rather than reading the stored answer.")] = False
 
@@ -228,12 +228,10 @@ class NameLookedUp(TypedDict):
 def look_up_name(
     command: NameCommand,
     *,
-    principal: Principal,
     resolver: Callable[..., dict] | None = None,
 ) -> NameLookedUp:
     """What a resolver outside this network returns for a name."""
 
-    del principal
     wanted = normalized_hostname(command.name)
     # The gateways are injected defaults, so no test here opens a socket.
     # Resolve at execution time so scoped replacements also cover registry calls.
@@ -268,13 +266,13 @@ def look_up_name(
 _UNROUTED = {
     "tailnet": "This is a tailnet address. Only devices on the tailnet can reach it.",
     "network": "This is a private address. Nothing on the public internet knows it.",
-    "loopback": "This is a loopback address. It names the machine it is used on.",
+    "loopback": "This is a loopback address. It always points to the machine using it.",
 }
 
 
 def _unrouted(address: str) -> str:
     if is_documentation(address):
-        return "This address is reserved for documentation. Nothing on the public internet answers at it."
+        return "This address is reserved for documentation. Nothing on the internet uses it."
     return _UNROUTED.get(network_of(address), "This address is not on the public internet, so nothing there knows it.")
 
 
@@ -357,7 +355,6 @@ class AddressLookedUp(TypedDict):
 def look_up_address(
     command: AddressCommand,
     *,
-    principal: Principal,
     resolver: Callable[..., dict] | None = None,
     allocations: Callable[..., dict] | None = None,
 ) -> AddressLookedUp:
@@ -368,7 +365,6 @@ def look_up_address(
     are reported rather than reconciled.
     """
 
-    del principal
     # A non-routable address is answered locally rather than asked about: the
     # resolver would find nothing and return a body that looks like an answer,
     # having been told an address from inside the estate to get there.
@@ -426,7 +422,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         # registry the same question twice is the same question twice.
         CapabilitySpec(
             LOOK_UP_NAME,
-            "Ask a public resolver what the internet returns for a hostname.",
+            "Look up a hostname in public DNS.",
             Effect.READ,
             Capability.LOOK_UP_PUBLIC_RECORDS,
             NameCommand,

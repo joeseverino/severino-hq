@@ -15,7 +15,7 @@ from typing import Any
 from django.utils import timezone
 
 from hq.domains.control_plane.provider_spec import expiry_phrase
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import dotted, lower_first
 from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
 
@@ -95,7 +95,7 @@ def _renewal_event(certificate: Certificate) -> CalendarEvent | None:
         title=f"Renew {certificate.name}'s certificate",
         starts=timezone.localtime(certificate.opens).date(),
         ends=timezone.localtime(certificate.expires).date() + timedelta(days=1),
-        detail=f"Expires {expiry_phrase(certificate.expires)}",
+        detail=expiry_phrase(certificate.expires),
         url=entity_link("resource", certificate.record.key).url,
     )
 
@@ -139,7 +139,7 @@ def _registration_event(expiry: Expiry) -> CalendarEvent:
         starts=ends - timedelta(days=REGISTRATION_NOTICE_DAYS),
         ends=ends + timedelta(days=1),
         detail=dotted(
-            f"Registration expires {expiry.phrase}", "" if expiry.auto_renew is False else "auto-renew not known"
+            f"Registration {lower_first(expiry.phrase)}", "" if expiry.auto_renew is False else "auto-renew not known"
         ),
         url=expiry.url,
     )

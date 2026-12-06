@@ -1,0 +1,2 @@
+# The iCalendar format ends each line with CRLF (RFC 5545, 3.1).
+*.ics whitespace=cr-at-eol

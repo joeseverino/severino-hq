@@ -111,6 +111,42 @@ func (e AppPermissionsAdministration) Valid() bool {
 	}
 }
 
+// Defines values for AppPermissionsArtifactMetadata.
+const (
+	AppPermissionsArtifactMetadataRead  AppPermissionsArtifactMetadata = "read"
+	AppPermissionsArtifactMetadataWrite AppPermissionsArtifactMetadata = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsArtifactMetadata enum.
+func (e AppPermissionsArtifactMetadata) Valid() bool {
+	switch e {
+	case AppPermissionsArtifactMetadataRead:
+		return true
+	case AppPermissionsArtifactMetadataWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsAttestations.
+const (
+	AppPermissionsAttestationsRead  AppPermissionsAttestations = "read"
+	AppPermissionsAttestationsWrite AppPermissionsAttestations = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsAttestations enum.
+func (e AppPermissionsAttestations) Valid() bool {
+	switch e {
+	case AppPermissionsAttestationsRead:
+		return true
+	case AppPermissionsAttestationsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppPermissionsChecks.
 const (
 	AppPermissionsChecksRead  AppPermissionsChecks = "read"
@@ -123,6 +159,42 @@ func (e AppPermissionsChecks) Valid() bool {
 	case AppPermissionsChecksRead:
 		return true
 	case AppPermissionsChecksWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsCodeQuality.
+const (
+	AppPermissionsCodeQualityRead  AppPermissionsCodeQuality = "read"
+	AppPermissionsCodeQualityWrite AppPermissionsCodeQuality = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsCodeQuality enum.
+func (e AppPermissionsCodeQuality) Valid() bool {
+	switch e {
+	case AppPermissionsCodeQualityRead:
+		return true
+	case AppPermissionsCodeQualityWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsCodespaces.
+const (
+	AppPermissionsCodespacesRead  AppPermissionsCodespaces = "read"
+	AppPermissionsCodespacesWrite AppPermissionsCodespaces = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsCodespaces enum.
+func (e AppPermissionsCodespaces) Valid() bool {
+	switch e {
+	case AppPermissionsCodespacesRead:
+		return true
+	case AppPermissionsCodespacesWrite:
 		return true
 	default:
 		return false
@@ -147,6 +219,42 @@ func (e AppPermissionsContents) Valid() bool {
 	}
 }
 
+// Defines values for AppPermissionsCustomPropertiesForOrganizations.
+const (
+	AppPermissionsCustomPropertiesForOrganizationsRead  AppPermissionsCustomPropertiesForOrganizations = "read"
+	AppPermissionsCustomPropertiesForOrganizationsWrite AppPermissionsCustomPropertiesForOrganizations = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsCustomPropertiesForOrganizations enum.
+func (e AppPermissionsCustomPropertiesForOrganizations) Valid() bool {
+	switch e {
+	case AppPermissionsCustomPropertiesForOrganizationsRead:
+		return true
+	case AppPermissionsCustomPropertiesForOrganizationsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsDependabotSecrets.
+const (
+	AppPermissionsDependabotSecretsRead  AppPermissionsDependabotSecrets = "read"
+	AppPermissionsDependabotSecretsWrite AppPermissionsDependabotSecrets = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsDependabotSecrets enum.
+func (e AppPermissionsDependabotSecrets) Valid() bool {
+	switch e {
+	case AppPermissionsDependabotSecretsRead:
+		return true
+	case AppPermissionsDependabotSecretsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppPermissionsDeployments.
 const (
 	AppPermissionsDeploymentsRead  AppPermissionsDeployments = "read"
@@ -159,6 +267,153 @@ func (e AppPermissionsDeployments) Valid() bool {
 	case AppPermissionsDeploymentsRead:
 		return true
 	case AppPermissionsDeploymentsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsDiscussions.
+const (
+	AppPermissionsDiscussionsRead  AppPermissionsDiscussions = "read"
+	AppPermissionsDiscussionsWrite AppPermissionsDiscussions = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsDiscussions enum.
+func (e AppPermissionsDiscussions) Valid() bool {
+	switch e {
+	case AppPermissionsDiscussionsRead:
+		return true
+	case AppPermissionsDiscussionsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsEmailAddresses.
+const (
+	AppPermissionsEmailAddressesRead  AppPermissionsEmailAddresses = "read"
+	AppPermissionsEmailAddressesWrite AppPermissionsEmailAddresses = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsEmailAddresses enum.
+func (e AppPermissionsEmailAddresses) Valid() bool {
+	switch e {
+	case AppPermissionsEmailAddressesRead:
+		return true
+	case AppPermissionsEmailAddressesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsEnterpriseCustomPropertiesForOrganizations.
+const (
+	AppPermissionsEnterpriseCustomPropertiesForOrganizationsAdmin AppPermissionsEnterpriseCustomPropertiesForOrganizations = "admin"
+	AppPermissionsEnterpriseCustomPropertiesForOrganizationsRead  AppPermissionsEnterpriseCustomPropertiesForOrganizations = "read"
+	AppPermissionsEnterpriseCustomPropertiesForOrganizationsWrite AppPermissionsEnterpriseCustomPropertiesForOrganizations = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsEnterpriseCustomPropertiesForOrganizations enum.
+func (e AppPermissionsEnterpriseCustomPropertiesForOrganizations) Valid() bool {
+	switch e {
+	case AppPermissionsEnterpriseCustomPropertiesForOrganizationsAdmin:
+		return true
+	case AppPermissionsEnterpriseCustomPropertiesForOrganizationsRead:
+		return true
+	case AppPermissionsEnterpriseCustomPropertiesForOrganizationsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsEnvironments.
+const (
+	AppPermissionsEnvironmentsRead  AppPermissionsEnvironments = "read"
+	AppPermissionsEnvironmentsWrite AppPermissionsEnvironments = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsEnvironments enum.
+func (e AppPermissionsEnvironments) Valid() bool {
+	switch e {
+	case AppPermissionsEnvironmentsRead:
+		return true
+	case AppPermissionsEnvironmentsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsFollowers.
+const (
+	AppPermissionsFollowersRead  AppPermissionsFollowers = "read"
+	AppPermissionsFollowersWrite AppPermissionsFollowers = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsFollowers enum.
+func (e AppPermissionsFollowers) Valid() bool {
+	switch e {
+	case AppPermissionsFollowersRead:
+		return true
+	case AppPermissionsFollowersWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsGitSSHKeys.
+const (
+	AppPermissionsGitSSHKeysRead  AppPermissionsGitSSHKeys = "read"
+	AppPermissionsGitSSHKeysWrite AppPermissionsGitSSHKeys = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsGitSSHKeys enum.
+func (e AppPermissionsGitSSHKeys) Valid() bool {
+	switch e {
+	case AppPermissionsGitSSHKeysRead:
+		return true
+	case AppPermissionsGitSSHKeysWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsGpgKeys.
+const (
+	AppPermissionsGpgKeysRead  AppPermissionsGpgKeys = "read"
+	AppPermissionsGpgKeysWrite AppPermissionsGpgKeys = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsGpgKeys enum.
+func (e AppPermissionsGpgKeys) Valid() bool {
+	switch e {
+	case AppPermissionsGpgKeysRead:
+		return true
+	case AppPermissionsGpgKeysWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsInteractionLimits.
+const (
+	AppPermissionsInteractionLimitsRead  AppPermissionsInteractionLimits = "read"
+	AppPermissionsInteractionLimitsWrite AppPermissionsInteractionLimits = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsInteractionLimits enum.
+func (e AppPermissionsInteractionLimits) Valid() bool {
+	switch e {
+	case AppPermissionsInteractionLimitsRead:
+		return true
+	case AppPermissionsInteractionLimitsWrite:
 		return true
 	default:
 		return false
@@ -183,6 +438,42 @@ func (e AppPermissionsIssues) Valid() bool {
 	}
 }
 
+// Defines values for AppPermissionsMembers.
+const (
+	AppPermissionsMembersRead  AppPermissionsMembers = "read"
+	AppPermissionsMembersWrite AppPermissionsMembers = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsMembers enum.
+func (e AppPermissionsMembers) Valid() bool {
+	switch e {
+	case AppPermissionsMembersRead:
+		return true
+	case AppPermissionsMembersWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsMergeQueues.
+const (
+	AppPermissionsMergeQueuesRead  AppPermissionsMergeQueues = "read"
+	AppPermissionsMergeQueuesWrite AppPermissionsMergeQueues = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsMergeQueues enum.
+func (e AppPermissionsMergeQueues) Valid() bool {
+	switch e {
+	case AppPermissionsMergeQueuesRead:
+		return true
+	case AppPermissionsMergeQueuesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppPermissionsMetadata.
 const (
 	AppPermissionsMetadataRead  AppPermissionsMetadata = "read"
@@ -195,6 +486,333 @@ func (e AppPermissionsMetadata) Valid() bool {
 	case AppPermissionsMetadataRead:
 		return true
 	case AppPermissionsMetadataWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationAdministration.
+const (
+	AppPermissionsOrganizationAdministrationRead  AppPermissionsOrganizationAdministration = "read"
+	AppPermissionsOrganizationAdministrationWrite AppPermissionsOrganizationAdministration = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationAdministration enum.
+func (e AppPermissionsOrganizationAdministration) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationAdministrationRead:
+		return true
+	case AppPermissionsOrganizationAdministrationWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationAnnouncementBanners.
+const (
+	AppPermissionsOrganizationAnnouncementBannersRead  AppPermissionsOrganizationAnnouncementBanners = "read"
+	AppPermissionsOrganizationAnnouncementBannersWrite AppPermissionsOrganizationAnnouncementBanners = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationAnnouncementBanners enum.
+func (e AppPermissionsOrganizationAnnouncementBanners) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationAnnouncementBannersRead:
+		return true
+	case AppPermissionsOrganizationAnnouncementBannersWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationCopilotAgentSettings.
+const (
+	AppPermissionsOrganizationCopilotAgentSettingsRead  AppPermissionsOrganizationCopilotAgentSettings = "read"
+	AppPermissionsOrganizationCopilotAgentSettingsWrite AppPermissionsOrganizationCopilotAgentSettings = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationCopilotAgentSettings enum.
+func (e AppPermissionsOrganizationCopilotAgentSettings) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationCopilotAgentSettingsRead:
+		return true
+	case AppPermissionsOrganizationCopilotAgentSettingsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationCopilotSeatManagement.
+const (
+	AppPermissionsOrganizationCopilotSeatManagementRead  AppPermissionsOrganizationCopilotSeatManagement = "read"
+	AppPermissionsOrganizationCopilotSeatManagementWrite AppPermissionsOrganizationCopilotSeatManagement = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationCopilotSeatManagement enum.
+func (e AppPermissionsOrganizationCopilotSeatManagement) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationCopilotSeatManagementRead:
+		return true
+	case AppPermissionsOrganizationCopilotSeatManagementWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationCustomOrgRoles.
+const (
+	AppPermissionsOrganizationCustomOrgRolesRead  AppPermissionsOrganizationCustomOrgRoles = "read"
+	AppPermissionsOrganizationCustomOrgRolesWrite AppPermissionsOrganizationCustomOrgRoles = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationCustomOrgRoles enum.
+func (e AppPermissionsOrganizationCustomOrgRoles) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationCustomOrgRolesRead:
+		return true
+	case AppPermissionsOrganizationCustomOrgRolesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationCustomProperties.
+const (
+	AppPermissionsOrganizationCustomPropertiesAdmin AppPermissionsOrganizationCustomProperties = "admin"
+	AppPermissionsOrganizationCustomPropertiesRead  AppPermissionsOrganizationCustomProperties = "read"
+	AppPermissionsOrganizationCustomPropertiesWrite AppPermissionsOrganizationCustomProperties = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationCustomProperties enum.
+func (e AppPermissionsOrganizationCustomProperties) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationCustomPropertiesAdmin:
+		return true
+	case AppPermissionsOrganizationCustomPropertiesRead:
+		return true
+	case AppPermissionsOrganizationCustomPropertiesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationCustomRoles.
+const (
+	AppPermissionsOrganizationCustomRolesRead  AppPermissionsOrganizationCustomRoles = "read"
+	AppPermissionsOrganizationCustomRolesWrite AppPermissionsOrganizationCustomRoles = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationCustomRoles enum.
+func (e AppPermissionsOrganizationCustomRoles) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationCustomRolesRead:
+		return true
+	case AppPermissionsOrganizationCustomRolesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationEvents.
+const (
+	AppPermissionsOrganizationEventsRead AppPermissionsOrganizationEvents = "read"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationEvents enum.
+func (e AppPermissionsOrganizationEvents) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationEventsRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationExternalPropertiesForRepos.
+const (
+	AppPermissionsOrganizationExternalPropertiesForReposAdmin AppPermissionsOrganizationExternalPropertiesForRepos = "admin"
+	AppPermissionsOrganizationExternalPropertiesForReposRead  AppPermissionsOrganizationExternalPropertiesForRepos = "read"
+	AppPermissionsOrganizationExternalPropertiesForReposWrite AppPermissionsOrganizationExternalPropertiesForRepos = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationExternalPropertiesForRepos enum.
+func (e AppPermissionsOrganizationExternalPropertiesForRepos) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationExternalPropertiesForReposAdmin:
+		return true
+	case AppPermissionsOrganizationExternalPropertiesForReposRead:
+		return true
+	case AppPermissionsOrganizationExternalPropertiesForReposWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationHooks.
+const (
+	AppPermissionsOrganizationHooksRead  AppPermissionsOrganizationHooks = "read"
+	AppPermissionsOrganizationHooksWrite AppPermissionsOrganizationHooks = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationHooks enum.
+func (e AppPermissionsOrganizationHooks) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationHooksRead:
+		return true
+	case AppPermissionsOrganizationHooksWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationPackages.
+const (
+	AppPermissionsOrganizationPackagesRead  AppPermissionsOrganizationPackages = "read"
+	AppPermissionsOrganizationPackagesWrite AppPermissionsOrganizationPackages = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationPackages enum.
+func (e AppPermissionsOrganizationPackages) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationPackagesRead:
+		return true
+	case AppPermissionsOrganizationPackagesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationPersonalAccessTokenRequests.
+const (
+	AppPermissionsOrganizationPersonalAccessTokenRequestsRead  AppPermissionsOrganizationPersonalAccessTokenRequests = "read"
+	AppPermissionsOrganizationPersonalAccessTokenRequestsWrite AppPermissionsOrganizationPersonalAccessTokenRequests = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationPersonalAccessTokenRequests enum.
+func (e AppPermissionsOrganizationPersonalAccessTokenRequests) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationPersonalAccessTokenRequestsRead:
+		return true
+	case AppPermissionsOrganizationPersonalAccessTokenRequestsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationPersonalAccessTokens.
+const (
+	AppPermissionsOrganizationPersonalAccessTokensRead  AppPermissionsOrganizationPersonalAccessTokens = "read"
+	AppPermissionsOrganizationPersonalAccessTokensWrite AppPermissionsOrganizationPersonalAccessTokens = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationPersonalAccessTokens enum.
+func (e AppPermissionsOrganizationPersonalAccessTokens) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationPersonalAccessTokensRead:
+		return true
+	case AppPermissionsOrganizationPersonalAccessTokensWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationPlan.
+const (
+	AppPermissionsOrganizationPlanRead AppPermissionsOrganizationPlan = "read"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationPlan enum.
+func (e AppPermissionsOrganizationPlan) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationPlanRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationProjects.
+const (
+	AppPermissionsOrganizationProjectsAdmin AppPermissionsOrganizationProjects = "admin"
+	AppPermissionsOrganizationProjectsRead  AppPermissionsOrganizationProjects = "read"
+	AppPermissionsOrganizationProjectsWrite AppPermissionsOrganizationProjects = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationProjects enum.
+func (e AppPermissionsOrganizationProjects) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationProjectsAdmin:
+		return true
+	case AppPermissionsOrganizationProjectsRead:
+		return true
+	case AppPermissionsOrganizationProjectsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationSecrets.
+const (
+	AppPermissionsOrganizationSecretsRead  AppPermissionsOrganizationSecrets = "read"
+	AppPermissionsOrganizationSecretsWrite AppPermissionsOrganizationSecrets = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationSecrets enum.
+func (e AppPermissionsOrganizationSecrets) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationSecretsRead:
+		return true
+	case AppPermissionsOrganizationSecretsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationSelfHostedRunners.
+const (
+	AppPermissionsOrganizationSelfHostedRunnersRead  AppPermissionsOrganizationSelfHostedRunners = "read"
+	AppPermissionsOrganizationSelfHostedRunnersWrite AppPermissionsOrganizationSelfHostedRunners = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationSelfHostedRunners enum.
+func (e AppPermissionsOrganizationSelfHostedRunners) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationSelfHostedRunnersRead:
+		return true
+	case AppPermissionsOrganizationSelfHostedRunnersWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsOrganizationUserBlocking.
+const (
+	AppPermissionsOrganizationUserBlockingRead  AppPermissionsOrganizationUserBlocking = "read"
+	AppPermissionsOrganizationUserBlockingWrite AppPermissionsOrganizationUserBlocking = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsOrganizationUserBlocking enum.
+func (e AppPermissionsOrganizationUserBlocking) Valid() bool {
+	switch e {
+	case AppPermissionsOrganizationUserBlockingRead:
+		return true
+	case AppPermissionsOrganizationUserBlockingWrite:
 		return true
 	default:
 		return false
@@ -219,6 +837,39 @@ func (e AppPermissionsPackages) Valid() bool {
 	}
 }
 
+// Defines values for AppPermissionsPages.
+const (
+	AppPermissionsPagesRead  AppPermissionsPages = "read"
+	AppPermissionsPagesWrite AppPermissionsPages = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsPages enum.
+func (e AppPermissionsPages) Valid() bool {
+	switch e {
+	case AppPermissionsPagesRead:
+		return true
+	case AppPermissionsPagesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsProfile.
+const (
+	AppPermissionsProfileWrite AppPermissionsProfile = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsProfile enum.
+func (e AppPermissionsProfile) Valid() bool {
+	switch e {
+	case AppPermissionsProfileWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppPermissionsPullRequests.
 const (
 	AppPermissionsPullRequestsRead  AppPermissionsPullRequests = "read"
@@ -231,6 +882,63 @@ func (e AppPermissionsPullRequests) Valid() bool {
 	case AppPermissionsPullRequestsRead:
 		return true
 	case AppPermissionsPullRequestsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsRepositoryCustomProperties.
+const (
+	AppPermissionsRepositoryCustomPropertiesRead  AppPermissionsRepositoryCustomProperties = "read"
+	AppPermissionsRepositoryCustomPropertiesWrite AppPermissionsRepositoryCustomProperties = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsRepositoryCustomProperties enum.
+func (e AppPermissionsRepositoryCustomProperties) Valid() bool {
+	switch e {
+	case AppPermissionsRepositoryCustomPropertiesRead:
+		return true
+	case AppPermissionsRepositoryCustomPropertiesWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsRepositoryHooks.
+const (
+	AppPermissionsRepositoryHooksRead  AppPermissionsRepositoryHooks = "read"
+	AppPermissionsRepositoryHooksWrite AppPermissionsRepositoryHooks = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsRepositoryHooks enum.
+func (e AppPermissionsRepositoryHooks) Valid() bool {
+	switch e {
+	case AppPermissionsRepositoryHooksRead:
+		return true
+	case AppPermissionsRepositoryHooksWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsRepositoryProjects.
+const (
+	AppPermissionsRepositoryProjectsAdmin AppPermissionsRepositoryProjects = "admin"
+	AppPermissionsRepositoryProjectsRead  AppPermissionsRepositoryProjects = "read"
+	AppPermissionsRepositoryProjectsWrite AppPermissionsRepositoryProjects = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsRepositoryProjects enum.
+func (e AppPermissionsRepositoryProjects) Valid() bool {
+	switch e {
+	case AppPermissionsRepositoryProjectsAdmin:
+		return true
+	case AppPermissionsRepositoryProjectsRead:
+		return true
+	case AppPermissionsRepositoryProjectsWrite:
 		return true
 	default:
 		return false
@@ -255,6 +963,24 @@ func (e AppPermissionsSecretScanningAlerts) Valid() bool {
 	}
 }
 
+// Defines values for AppPermissionsSecrets.
+const (
+	AppPermissionsSecretsRead  AppPermissionsSecrets = "read"
+	AppPermissionsSecretsWrite AppPermissionsSecrets = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsSecrets enum.
+func (e AppPermissionsSecrets) Valid() bool {
+	switch e {
+	case AppPermissionsSecretsRead:
+		return true
+	case AppPermissionsSecretsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppPermissionsSecurityEvents.
 const (
 	AppPermissionsSecurityEventsRead  AppPermissionsSecurityEvents = "read"
@@ -267,6 +993,42 @@ func (e AppPermissionsSecurityEvents) Valid() bool {
 	case AppPermissionsSecurityEventsRead:
 		return true
 	case AppPermissionsSecurityEventsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsSingleFile.
+const (
+	AppPermissionsSingleFileRead  AppPermissionsSingleFile = "read"
+	AppPermissionsSingleFileWrite AppPermissionsSingleFile = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsSingleFile enum.
+func (e AppPermissionsSingleFile) Valid() bool {
+	switch e {
+	case AppPermissionsSingleFileRead:
+		return true
+	case AppPermissionsSingleFileWrite:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppPermissionsStarring.
+const (
+	AppPermissionsStarringRead  AppPermissionsStarring = "read"
+	AppPermissionsStarringWrite AppPermissionsStarring = "write"
+)
+
+// Valid indicates whether the value is a known member of the AppPermissionsStarring enum.
+func (e AppPermissionsStarring) Valid() bool {
+	switch e {
+	case AppPermissionsStarringRead:
+		return true
+	case AppPermissionsStarringWrite:
 		return true
 	default:
 		return false
@@ -1502,32 +2264,158 @@ type AppPermissions struct {
 	// Administration The level of permission to grant the access token for repository creation, deletion, settings, teams, and collaborators creation.
 	Administration AppPermissionsAdministration `json:"administration,omitempty"`
 
+	// ArtifactMetadata The level of permission to grant the access token to create and retrieve build artifact metadata records.
+	ArtifactMetadata AppPermissionsArtifactMetadata `json:"artifact_metadata,omitempty"`
+
+	// Attestations The level of permission to create and retrieve the access token for repository attestations.
+	Attestations AppPermissionsAttestations `json:"attestations,omitempty"`
+
 	// Checks The level of permission to grant the access token for checks on code.
 	Checks AppPermissionsChecks `json:"checks,omitempty"`
+
+	// CodeQuality The level of permission to grant the access token to view and manage code quality data.
+	CodeQuality AppPermissionsCodeQuality `json:"code_quality,omitempty"`
+
+	// Codespaces The level of permission to grant the access token to create, edit, delete, and list Codespaces.
+	Codespaces AppPermissionsCodespaces `json:"codespaces,omitempty"`
 
 	// Contents The level of permission to grant the access token for repository contents, commits, branches, downloads, releases, and merges.
 	Contents AppPermissionsContents `json:"contents,omitempty"`
 
+	// CustomPropertiesForOrganizations The level of permission to grant the access token to view and edit custom properties for an organization, when allowed by the property.
+	CustomPropertiesForOrganizations AppPermissionsCustomPropertiesForOrganizations `json:"custom_properties_for_organizations,omitempty"`
+
+	// DependabotSecrets The level of permission to grant the access token to manage Dependabot secrets.
+	DependabotSecrets AppPermissionsDependabotSecrets `json:"dependabot_secrets,omitempty"`
+
 	// Deployments The level of permission to grant the access token for deployments and deployment statuses.
 	Deployments AppPermissionsDeployments `json:"deployments,omitempty"`
+
+	// Discussions The level of permission to grant the access token for discussions and related comments and labels.
+	Discussions AppPermissionsDiscussions `json:"discussions,omitempty"`
+
+	// EmailAddresses The level of permission to grant the access token to manage the email addresses belonging to a user.
+	EmailAddresses AppPermissionsEmailAddresses `json:"email_addresses,omitempty"`
+
+	// EnterpriseCustomPropertiesForOrganizations The level of permission to grant the access token for organization custom properties management at the enterprise level.
+	EnterpriseCustomPropertiesForOrganizations AppPermissionsEnterpriseCustomPropertiesForOrganizations `json:"enterprise_custom_properties_for_organizations,omitempty"`
+
+	// Environments The level of permission to grant the access token for managing repository environments.
+	Environments AppPermissionsEnvironments `json:"environments,omitempty"`
+
+	// Followers The level of permission to grant the access token to manage the followers belonging to a user.
+	Followers AppPermissionsFollowers `json:"followers,omitempty"`
+
+	// GitSSHKeys The level of permission to grant the access token to manage git SSH keys.
+	GitSSHKeys AppPermissionsGitSSHKeys `json:"git_ssh_keys,omitempty"`
+
+	// GpgKeys The level of permission to grant the access token to view and manage GPG keys belonging to a user.
+	GpgKeys AppPermissionsGpgKeys `json:"gpg_keys,omitempty"`
+
+	// InteractionLimits The level of permission to grant the access token to view and manage interaction limits on a repository.
+	InteractionLimits AppPermissionsInteractionLimits `json:"interaction_limits,omitempty"`
 
 	// Issues The level of permission to grant the access token for issues and related comments, assignees, labels, and milestones.
 	Issues AppPermissionsIssues `json:"issues,omitempty"`
 
+	// Members The level of permission to grant the access token for organization teams and members.
+	Members AppPermissionsMembers `json:"members,omitempty"`
+
+	// MergeQueues The level of permission to grant the access token to manage the merge queues for a repository.
+	MergeQueues AppPermissionsMergeQueues `json:"merge_queues,omitempty"`
+
 	// Metadata The level of permission to grant the access token to search repositories, list collaborators, and access repository metadata.
 	Metadata AppPermissionsMetadata `json:"metadata,omitempty"`
+
+	// OrganizationAdministration The level of permission to grant the access token to manage access to an organization.
+	OrganizationAdministration AppPermissionsOrganizationAdministration `json:"organization_administration,omitempty"`
+
+	// OrganizationAnnouncementBanners The level of permission to grant the access token to view and manage announcement banners for an organization.
+	OrganizationAnnouncementBanners AppPermissionsOrganizationAnnouncementBanners `json:"organization_announcement_banners,omitempty"`
+
+	// OrganizationCopilotAgentSettings The level of permission to grant the access token to view and manage Copilot cloud agent settings for an organization.
+	OrganizationCopilotAgentSettings AppPermissionsOrganizationCopilotAgentSettings `json:"organization_copilot_agent_settings,omitempty"`
+
+	// OrganizationCopilotSeatManagement The level of permission to grant the access token for managing access to GitHub Copilot for members of an organization with a Copilot Business subscription. This property is in public preview and is subject to change.
+	OrganizationCopilotSeatManagement AppPermissionsOrganizationCopilotSeatManagement `json:"organization_copilot_seat_management,omitempty"`
+
+	// OrganizationCustomOrgRoles The level of permission to grant the access token for custom organization roles management.
+	OrganizationCustomOrgRoles AppPermissionsOrganizationCustomOrgRoles `json:"organization_custom_org_roles,omitempty"`
+
+	// OrganizationCustomProperties The level of permission to grant the access token for repository custom properties management at the organization level.
+	OrganizationCustomProperties AppPermissionsOrganizationCustomProperties `json:"organization_custom_properties,omitempty"`
+
+	// OrganizationCustomRoles The level of permission to grant the access token for custom repository roles management.
+	OrganizationCustomRoles AppPermissionsOrganizationCustomRoles `json:"organization_custom_roles,omitempty"`
+
+	// OrganizationEvents The level of permission to grant the access token to view events triggered by an activity in an organization.
+	OrganizationEvents AppPermissionsOrganizationEvents `json:"organization_events,omitempty"`
+
+	// OrganizationExternalPropertiesForRepos The level of permission to grant the access token for managing external custom properties for repositories in an organization.
+	OrganizationExternalPropertiesForRepos AppPermissionsOrganizationExternalPropertiesForRepos `json:"organization_external_properties_for_repos,omitempty"`
+
+	// OrganizationHooks The level of permission to grant the access token to manage the post-receive hooks for an organization.
+	OrganizationHooks AppPermissionsOrganizationHooks `json:"organization_hooks,omitempty"`
+
+	// OrganizationPackages The level of permission to grant the access token for organization packages published to GitHub Packages.
+	OrganizationPackages AppPermissionsOrganizationPackages `json:"organization_packages,omitempty"`
+
+	// OrganizationPersonalAccessTokenRequests The level of permission to grant the access token for viewing and managing fine-grained personal access tokens that have been approved by an organization.
+	OrganizationPersonalAccessTokenRequests AppPermissionsOrganizationPersonalAccessTokenRequests `json:"organization_personal_access_token_requests,omitempty"`
+
+	// OrganizationPersonalAccessTokens The level of permission to grant the access token for viewing and managing fine-grained personal access token requests to an organization.
+	OrganizationPersonalAccessTokens AppPermissionsOrganizationPersonalAccessTokens `json:"organization_personal_access_tokens,omitempty"`
+
+	// OrganizationPlan The level of permission to grant the access token for viewing an organization's plan.
+	OrganizationPlan AppPermissionsOrganizationPlan `json:"organization_plan,omitempty"`
+
+	// OrganizationProjects The level of permission to grant the access token to manage organization projects and projects public preview (where available).
+	OrganizationProjects AppPermissionsOrganizationProjects `json:"organization_projects,omitempty"`
+
+	// OrganizationSecrets The level of permission to grant the access token to manage organization secrets.
+	OrganizationSecrets AppPermissionsOrganizationSecrets `json:"organization_secrets,omitempty"`
+
+	// OrganizationSelfHostedRunners The level of permission to grant the access token to view and manage GitHub Actions self-hosted runners available to an organization.
+	OrganizationSelfHostedRunners AppPermissionsOrganizationSelfHostedRunners `json:"organization_self_hosted_runners,omitempty"`
+
+	// OrganizationUserBlocking The level of permission to grant the access token to view and manage users blocked by the organization.
+	OrganizationUserBlocking AppPermissionsOrganizationUserBlocking `json:"organization_user_blocking,omitempty"`
 
 	// Packages The level of permission to grant the access token for packages published to GitHub Packages.
 	Packages AppPermissionsPackages `json:"packages,omitempty"`
 
+	// Pages The level of permission to grant the access token to retrieve Pages statuses, configuration, and builds, as well as create new builds.
+	Pages AppPermissionsPages `json:"pages,omitempty"`
+
+	// Profile The level of permission to grant the access token to manage the profile settings belonging to a user.
+	Profile AppPermissionsProfile `json:"profile,omitempty"`
+
 	// PullRequests The level of permission to grant the access token for pull requests and related comments, assignees, labels, milestones, and merges.
 	PullRequests AppPermissionsPullRequests `json:"pull_requests,omitempty"`
+
+	// RepositoryCustomProperties The level of permission to grant the access token to view and edit custom properties for a repository, when allowed by the property.
+	RepositoryCustomProperties AppPermissionsRepositoryCustomProperties `json:"repository_custom_properties,omitempty"`
+
+	// RepositoryHooks The level of permission to grant the access token to manage the post-receive hooks for a repository.
+	RepositoryHooks AppPermissionsRepositoryHooks `json:"repository_hooks,omitempty"`
+
+	// RepositoryProjects The level of permission to grant the access token to manage repository projects, columns, and cards.
+	RepositoryProjects AppPermissionsRepositoryProjects `json:"repository_projects,omitempty"`
 
 	// SecretScanningAlerts The level of permission to grant the access token to view and manage secret scanning alerts.
 	SecretScanningAlerts AppPermissionsSecretScanningAlerts `json:"secret_scanning_alerts,omitempty"`
 
+	// Secrets The level of permission to grant the access token to manage repository secrets.
+	Secrets AppPermissionsSecrets `json:"secrets,omitempty"`
+
 	// SecurityEvents The level of permission to grant the access token to view and manage security events like code scanning alerts.
 	SecurityEvents AppPermissionsSecurityEvents `json:"security_events,omitempty"`
+
+	// SingleFile The level of permission to grant the access token to manage just a single file.
+	SingleFile AppPermissionsSingleFile `json:"single_file,omitempty"`
+
+	// Starring The level of permission to grant the access token to list and manage repositories a user is starring.
+	Starring AppPermissionsStarring `json:"starring,omitempty"`
 
 	// Statuses The level of permission to grant the access token for commit statuses.
 	Statuses AppPermissionsStatuses `json:"statuses,omitempty"`
@@ -1548,32 +2436,158 @@ type AppPermissionsActionsVariables string
 // AppPermissionsAdministration The level of permission to grant the access token for repository creation, deletion, settings, teams, and collaborators creation.
 type AppPermissionsAdministration string
 
+// AppPermissionsArtifactMetadata The level of permission to grant the access token to create and retrieve build artifact metadata records.
+type AppPermissionsArtifactMetadata string
+
+// AppPermissionsAttestations The level of permission to create and retrieve the access token for repository attestations.
+type AppPermissionsAttestations string
+
 // AppPermissionsChecks The level of permission to grant the access token for checks on code.
 type AppPermissionsChecks string
+
+// AppPermissionsCodeQuality The level of permission to grant the access token to view and manage code quality data.
+type AppPermissionsCodeQuality string
+
+// AppPermissionsCodespaces The level of permission to grant the access token to create, edit, delete, and list Codespaces.
+type AppPermissionsCodespaces string
 
 // AppPermissionsContents The level of permission to grant the access token for repository contents, commits, branches, downloads, releases, and merges.
 type AppPermissionsContents string
 
+// AppPermissionsCustomPropertiesForOrganizations The level of permission to grant the access token to view and edit custom properties for an organization, when allowed by the property.
+type AppPermissionsCustomPropertiesForOrganizations string
+
+// AppPermissionsDependabotSecrets The level of permission to grant the access token to manage Dependabot secrets.
+type AppPermissionsDependabotSecrets string
+
 // AppPermissionsDeployments The level of permission to grant the access token for deployments and deployment statuses.
 type AppPermissionsDeployments string
+
+// AppPermissionsDiscussions The level of permission to grant the access token for discussions and related comments and labels.
+type AppPermissionsDiscussions string
+
+// AppPermissionsEmailAddresses The level of permission to grant the access token to manage the email addresses belonging to a user.
+type AppPermissionsEmailAddresses string
+
+// AppPermissionsEnterpriseCustomPropertiesForOrganizations The level of permission to grant the access token for organization custom properties management at the enterprise level.
+type AppPermissionsEnterpriseCustomPropertiesForOrganizations string
+
+// AppPermissionsEnvironments The level of permission to grant the access token for managing repository environments.
+type AppPermissionsEnvironments string
+
+// AppPermissionsFollowers The level of permission to grant the access token to manage the followers belonging to a user.
+type AppPermissionsFollowers string
+
+// AppPermissionsGitSSHKeys The level of permission to grant the access token to manage git SSH keys.
+type AppPermissionsGitSSHKeys string
+
+// AppPermissionsGpgKeys The level of permission to grant the access token to view and manage GPG keys belonging to a user.
+type AppPermissionsGpgKeys string
+
+// AppPermissionsInteractionLimits The level of permission to grant the access token to view and manage interaction limits on a repository.
+type AppPermissionsInteractionLimits string
 
 // AppPermissionsIssues The level of permission to grant the access token for issues and related comments, assignees, labels, and milestones.
 type AppPermissionsIssues string
 
+// AppPermissionsMembers The level of permission to grant the access token for organization teams and members.
+type AppPermissionsMembers string
+
+// AppPermissionsMergeQueues The level of permission to grant the access token to manage the merge queues for a repository.
+type AppPermissionsMergeQueues string
+
 // AppPermissionsMetadata The level of permission to grant the access token to search repositories, list collaborators, and access repository metadata.
 type AppPermissionsMetadata string
+
+// AppPermissionsOrganizationAdministration The level of permission to grant the access token to manage access to an organization.
+type AppPermissionsOrganizationAdministration string
+
+// AppPermissionsOrganizationAnnouncementBanners The level of permission to grant the access token to view and manage announcement banners for an organization.
+type AppPermissionsOrganizationAnnouncementBanners string
+
+// AppPermissionsOrganizationCopilotAgentSettings The level of permission to grant the access token to view and manage Copilot cloud agent settings for an organization.
+type AppPermissionsOrganizationCopilotAgentSettings string
+
+// AppPermissionsOrganizationCopilotSeatManagement The level of permission to grant the access token for managing access to GitHub Copilot for members of an organization with a Copilot Business subscription. This property is in public preview and is subject to change.
+type AppPermissionsOrganizationCopilotSeatManagement string
+
+// AppPermissionsOrganizationCustomOrgRoles The level of permission to grant the access token for custom organization roles management.
+type AppPermissionsOrganizationCustomOrgRoles string
+
+// AppPermissionsOrganizationCustomProperties The level of permission to grant the access token for repository custom properties management at the organization level.
+type AppPermissionsOrganizationCustomProperties string
+
+// AppPermissionsOrganizationCustomRoles The level of permission to grant the access token for custom repository roles management.
+type AppPermissionsOrganizationCustomRoles string
+
+// AppPermissionsOrganizationEvents The level of permission to grant the access token to view events triggered by an activity in an organization.
+type AppPermissionsOrganizationEvents string
+
+// AppPermissionsOrganizationExternalPropertiesForRepos The level of permission to grant the access token for managing external custom properties for repositories in an organization.
+type AppPermissionsOrganizationExternalPropertiesForRepos string
+
+// AppPermissionsOrganizationHooks The level of permission to grant the access token to manage the post-receive hooks for an organization.
+type AppPermissionsOrganizationHooks string
+
+// AppPermissionsOrganizationPackages The level of permission to grant the access token for organization packages published to GitHub Packages.
+type AppPermissionsOrganizationPackages string
+
+// AppPermissionsOrganizationPersonalAccessTokenRequests The level of permission to grant the access token for viewing and managing fine-grained personal access tokens that have been approved by an organization.
+type AppPermissionsOrganizationPersonalAccessTokenRequests string
+
+// AppPermissionsOrganizationPersonalAccessTokens The level of permission to grant the access token for viewing and managing fine-grained personal access token requests to an organization.
+type AppPermissionsOrganizationPersonalAccessTokens string
+
+// AppPermissionsOrganizationPlan The level of permission to grant the access token for viewing an organization's plan.
+type AppPermissionsOrganizationPlan string
+
+// AppPermissionsOrganizationProjects The level of permission to grant the access token to manage organization projects and projects public preview (where available).
+type AppPermissionsOrganizationProjects string
+
+// AppPermissionsOrganizationSecrets The level of permission to grant the access token to manage organization secrets.
+type AppPermissionsOrganizationSecrets string
+
+// AppPermissionsOrganizationSelfHostedRunners The level of permission to grant the access token to view and manage GitHub Actions self-hosted runners available to an organization.
+type AppPermissionsOrganizationSelfHostedRunners string
+
+// AppPermissionsOrganizationUserBlocking The level of permission to grant the access token to view and manage users blocked by the organization.
+type AppPermissionsOrganizationUserBlocking string
 
 // AppPermissionsPackages The level of permission to grant the access token for packages published to GitHub Packages.
 type AppPermissionsPackages string
 
+// AppPermissionsPages The level of permission to grant the access token to retrieve Pages statuses, configuration, and builds, as well as create new builds.
+type AppPermissionsPages string
+
+// AppPermissionsProfile The level of permission to grant the access token to manage the profile settings belonging to a user.
+type AppPermissionsProfile string
+
 // AppPermissionsPullRequests The level of permission to grant the access token for pull requests and related comments, assignees, labels, milestones, and merges.
 type AppPermissionsPullRequests string
+
+// AppPermissionsRepositoryCustomProperties The level of permission to grant the access token to view and edit custom properties for a repository, when allowed by the property.
+type AppPermissionsRepositoryCustomProperties string
+
+// AppPermissionsRepositoryHooks The level of permission to grant the access token to manage the post-receive hooks for a repository.
+type AppPermissionsRepositoryHooks string
+
+// AppPermissionsRepositoryProjects The level of permission to grant the access token to manage repository projects, columns, and cards.
+type AppPermissionsRepositoryProjects string
 
 // AppPermissionsSecretScanningAlerts The level of permission to grant the access token to view and manage secret scanning alerts.
 type AppPermissionsSecretScanningAlerts string
 
+// AppPermissionsSecrets The level of permission to grant the access token to manage repository secrets.
+type AppPermissionsSecrets string
+
 // AppPermissionsSecurityEvents The level of permission to grant the access token to view and manage security events like code scanning alerts.
 type AppPermissionsSecurityEvents string
+
+// AppPermissionsSingleFile The level of permission to grant the access token to manage just a single file.
+type AppPermissionsSingleFile string
+
+// AppPermissionsStarring The level of permission to grant the access token to list and manage repositories a user is starring.
+type AppPermissionsStarring string
 
 // AppPermissionsStatuses The level of permission to grant the access token for commit statuses.
 type AppPermissionsStatuses string

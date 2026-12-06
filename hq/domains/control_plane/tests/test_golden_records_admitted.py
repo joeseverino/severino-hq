@@ -83,7 +83,8 @@ def _planted(value: Any, schema: dict[str, Any], definitions: dict[str, Any]) ->
     if isinstance(value, dict) and "properties" in schema:
         members = schema["properties"]
         planted = {name: _planted(each, members.get(name, {}), definitions) for name, each in value.items()}
-        return {**planted, UNNAMED: "example"}
+        # A map that names its known keys and admits any other names every member.
+        return planted if schema.get("additionalProperties") else {**planted, UNNAMED: "example"}
     if isinstance(value, list):
         return [_planted(each, schema.get("items", {}), definitions) for each in value]
     return value

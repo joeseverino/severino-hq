@@ -60,7 +60,7 @@ class PromptTests(TestCase):
             subject="example-subject",
             claim="Example",
             severity="serious",
-            explanation="Example.",
+            gist="Example.",
             # As resolution leaves it: its remedy the press that runs it.
             steps=(
                 Press(

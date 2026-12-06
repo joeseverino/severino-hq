@@ -9,14 +9,14 @@ The commands that decide or withdraw one are declared here too, on the same doma
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 
 from . import approval_review, approvals
 from .contracts import Effect
 from .describe import Describe
-from .held_answer import HELD, HeldRequest, applying
+from .held_answer import HELD, HeldRequest
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
 from .projection import page_of
 from .record_errors import RecordNotFound
@@ -26,9 +26,13 @@ from .resource_operations import serialize_operation
 from .resources import EmptyQuery
 from .security import Capability, Principal
 from .ui import ended
+lazy from .asks import DONE
 lazy from .doors import Attribution
 lazy from .history import asked_by
-lazy from .work_runs import UNENDED
+lazy from .work_runs import run_rows, standing_of
+
+if TYPE_CHECKING:
+    from .work_runs import WorkRun
 
 
 class HeldRequestItem(HeldRequest):
@@ -65,11 +69,12 @@ class HeldRequestRecord(HeldRequestItem):
 @dataclass(frozen=True, slots=True)
 class HoldStanding:
     """Where a held request stands: the call's answer once it is done, the
-    sentence saying so, and the operation its approved call queued, if any."""
+    sentence saying so, and the work its approved call queued, if any, as
+    every list of work says it."""
 
     answer: dict[str, Any] | None
     said: str
-    operation: OperationRequest | None = None
+    run: WorkRun | None = None
 
 
 def standing(held: ApprovalRequest) -> HoldStanding:
@@ -80,32 +85,38 @@ def standing(held: ApprovalRequest) -> HoldStanding:
     if settled is None:
         return HoldStanding(None, ended(f"It waits for approval in HQ, at {review_url}"))
     if held.state != ApprovalRequest.State.APPROVED:
-        return HoldStanding(settled, refusal_of(settled).message)
-    queued = applying(held)
-    if queued is None:
+        return HoldStanding(settled, refusal_of(settled).said)
+    operation = held.queued
+    if operation is None:
         return HoldStanding(settled, "It was approved in HQ, and it is done.")
-    field, operation = queued
-    answered = ran(settled, field, operation, failed=_APPLY_FAILED)
+    (run,) = run_rows((operation,))
+    answered = ran(settled, operation, run, failed=_APPLY_FAILED)
     if answered is None:
-        return HoldStanding(None, f"It was approved in HQ, at {review_url}, and HQ is applying it now.", operation)
-    if operation.state == OperationRequest.State.SUCCEEDED:
-        return HoldStanding(answered, "It was approved in HQ, and it is applied.", operation)
-    return HoldStanding(answered, "It was approved in HQ, but applying it failed.", operation)
+        return HoldStanding(None, f"It was approved in HQ, at {review_url}, and HQ is applying it now.", run)
+    if standing_of(run).state == DONE:
+        return HoldStanding(answered, "It was approved in HQ, and it is applied.", run)
+    return HoldStanding(answered, "It was approved in HQ, but applying it failed.", run)
 
 
 _APPLY_FAILED = "This change was approved in HQ, but applying it failed. `details` holds the operation."
 
 
-def ran(answer: Mapping[str, Any], field: str, operation: OperationRequest, *, failed: str) -> dict[str, Any] | None:
-    """What a call that queued ``operation`` answers once that has ended: its
-    own answer carrying the operation as it ended, or else a refusal coded
-    ``operation_failed`` saying ``failed``, with that answer as its details.
-    None while the operation is still to end, so the call is not yet done."""
+def ran(answer: Mapping[str, Any], operation: OperationRequest, run: WorkRun, *, failed: str) -> dict[str, Any] | None:
+    """What a call that queued ``operation``, standing as ``run``, answers
+    once that has ended: its own answer carrying the operation as it ended,
+    where it names it by its id, or else a refusal coded ``operation_failed``
+    saying ``failed``, with that answer as its details. None while the
+    operation is still to end, so the call is not yet done."""
 
-    if operation.state in UNENDED:
+    standing = standing_of(run)
+    if standing.live:
         return None
-    answered = {**answer, field: serialize_operation(operation)}
-    if operation.state == OperationRequest.State.SUCCEEDED:
+    ended = serialize_operation(operation, run)
+    answered = {
+        name: ended if isinstance(value, dict) and value.get("id") == ended["id"] else value
+        for name, value in answer.items()
+    }
+    if standing.state == DONE:
         return answered
     return refuse(Code.OPERATION_FAILED, failed, answered)
 
@@ -128,13 +139,13 @@ def get_held(approval_id: str, *, principal: Principal) -> dict[str, Any]:
     held = approvals.own_held_request(approval_id, principal=principal)
     if held is None:
         # The same answer for another caller's request as for none at all.
-        raise RecordNotFound("No held request of yours has that id.")
+        raise RecordNotFound(approvals.NOT_YOURS)
     now = standing(held)
     return {
         **_item(held),
         "said": now.said,
         "done": now.answer is not None,
-        "operation": str(now.operation.pk) if now.operation is not None else "",
+        "operation": now.run.id if now.run is not None else "",
         "answer": now.answer or {},
     }
 

@@ -95,9 +95,10 @@ class SourceTests(TestCase):
             "registry.digest", [attested("docker.io/example/web@sha256:web", source="git@github.com:example/web.git")]
         )
 
-        standing = item("web").standing
+        found = item("web")
+        standing = found.standing
         self.assertEqual((standing.upstream, standing.source_from), ("example/web", PROVENANCE))
-        self.assertEqual(standing.commit_url, "https://github.com/example/web/commit/abc1234")
+        self.assertEqual(found.commit_url, "https://github.com/example/web/commit/abc1234")
         self.assertEqual(standing.built_on, ("alpine:3.23",))
 
     def test_what_only_its_publisher_can_attach_is_a_fact_and_never_a_failed_check(self):
@@ -456,6 +457,29 @@ class ContainerJoinTests(TestCase):
         (network,) = found.group("On network").items
         self.assertEqual((network.entity.label, network.entity.detail), ("shop_default", "bridge\xa0· 172.20.0.0/16"))
         self.assertEqual(found.labels("Talks to"), ("app",))
+
+    def test_a_machine_runs_each_container_once(self):
+        from hq.platform.core.testing import declare
+
+        from ..relationships import relationships_for
+
+        estate()
+        declare("example-box", "machine", {"name": "example-box", "addresses": ["192.0.2.10"]})
+        container("web")
+        inventory(
+            "portainer.runtime",
+            [
+                {"connection_ref": "example-portainer", "host": "example-box", "container": name}
+                for name in ("web", "kuma")
+            ],
+        )
+
+        runs = relationships_for("machine:example-box", principal=cli_principal()).group("Runs").items
+
+        # The declared container once, by its own page; one nothing declares, by its reading.
+        self.assertCountEqual(
+            [(item.entity.label, bool(item.entity.url)) for item in runs], [("web", True), ("kuma", False)]
+        )
 
     def test_the_container_page_shows_what_it_does_not_say_elsewhere(self):
         estate()

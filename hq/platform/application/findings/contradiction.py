@@ -22,7 +22,7 @@ from ..exposure import FRONT_DOOR_PORTS, front_door_names, listening_ports, publ
 from ..references import Kind
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..tone import Tone
-from ..ui import agreed, counted
+from ..ui import agreed, counted, ended
 from .model import (
     CANNOT_EDIT_COMPOSE,
     Finding,
@@ -32,7 +32,7 @@ from .model import (
     fact_values,
     opens,
 )
-from .steps import Advice, ByHand, Do, Does, Why
+from .steps import Advice, ByHand, Do, Does, Why, Yours
 lazy from .. import exposure, zones
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import inventory_records
@@ -115,7 +115,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                     **_about(estate, name, last.name),
                     claim="Leads nowhere",
                     severity=Tone.ATTENTION,
-                    explanation=f"Nothing on {last.name} serves it.",
+                    gist=f"Nothing on {last.name} serves it.",
                     evidence=(
                         ("Name", entity_link("service", name)),
                         ("Path", route.line),
@@ -126,7 +126,8 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                         *(_update(key, intent="Change where it points") for key in keys),
                         Do(
                             f"Remove the public record for {name} if nothing should answer "
-                            f"there, or add the proxy route on {last.name} that serves it."
+                            f"there, or add the proxy route on {last.name} that serves it.",
+                            label="Remove the record, or add a route",
                         ),
                     ),
                 )
@@ -176,7 +177,7 @@ def _start(machine: str, container: str) -> tuple[Advice, ...]:
     watcher = container_watchers().get((machine, container), ("", False))[0]
     if watcher:
         return (Does("infrastructure.resource.start", watcher, by_hand=next(iter(by_hand), None)),)
-    return by_hand or (Do(f"Start {container} on {machine}"),)
+    return by_hand or (Do(f"Start {container} on {machine}", label="Start the container"),)
 
 
 def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -188,12 +189,10 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                 proxies = _declared(name, (kind for kind, provider in PROVIDERS.items() if provider.facet == "proxy"))
                 if container:
                     claim = f"Leads to {container} on {machine}, which is {_said(state)}"
-                    said = f"Requests fail until {container} runs again."
                     shown = ("Container", _said(state))
                     steps: tuple[Advice, ...] = _start(machine, container)
                 else:
                     claim = f"Forwards to an unpublished port on {machine}"
-                    said = "Requests fail unless something outside Docker answers there."
                     shown, steps = ("Forwards to", state), ()
                 found.append(
                     Finding(
@@ -201,7 +200,6 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                         **_about(estate, name, machine),
                         claim=claim,
                         severity=Tone.SERIOUS if container else Tone.ATTENTION,
-                        explanation=said,
                         evidence=(("Name", entity_link("service", name)), ("Path", route.line), shown),
                         fixes=(*(_update(key, intent="Change where it points") for key in proxies), *steps),
                     )
@@ -234,9 +232,15 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
                         claim="Has an access rule but no DNS record",
                         part_label=name,
                         severity=Tone.NEUTRAL,
-                        explanation="Published again, it would get this rule unreviewed.",
+                        gist=ended(f"Named by {spec.label} {title}"),
                         evidence=(("Access rule", f"{spec.label} {title}"), ("Name", entity_link("service", name))),
-                        fixes=(Do(f"Remove {name} from {title}", notes=((console,) if console else ())),),
+                        fixes=(
+                            Do(
+                                f"Remove {name} from {title}",
+                                notes=((console,) if console else ()),
+                                label="Remove the name",
+                            ),
+                        ),
                     )
                 )
     return distinct(found)
@@ -284,12 +288,14 @@ def _split_horizon_finding(
         **_about(estate, name, min(public)),
         claim=f"Goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home",
         severity=Tone.ATTENTION,
-        explanation="Unless meant, one record is out of date.",
         evidence=tuple(("Path", route.line) for route in routes),
         fixes=(
             *(_update(key, intent="Change the internal record") for key in _declared(name, _dns_kinds(public=False))),
             *(_update(key, intent="Change the public record") for key in _declared(name, _dns_kinds(public=True))),
-            Do(f"Point the internal record for {name} at the machine the public one reaches, or the other way round."),
+            Do(
+                f"Point the internal record for {name} at the machine the public one reaches, or the other way round.",
+                label="Point both records at one machine",
+            ),
         ),
     )
 
@@ -321,7 +327,7 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=f"Open to the internet on {agreed(len(open_ports), 'port')} "
                 f"{', '.join(str(port) for port in open_ports)}",
                 severity=Tone.SERIOUS,
-                explanation="No proxy is in front of it.",
+                gist=ended(f"Published as {item.running.published}"),
                 evidence=(
                     ("Container", item.link),
                     ("Published", item.running.published),
@@ -332,6 +338,7 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                         f"Bind {item.running.name}'s ports to 127.0.0.1 in its compose file, "
                         "or put a proxy route in front of it.",
                         notes=(f"{item.running.name}'s page shows the exact change.",),
+                        label="Bind its ports to 127.0.0.1",
                     ),
                 ),
             )
@@ -364,7 +371,6 @@ def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
                 **held.placed,
                 claim=f"{names} serves another certificate",
                 severity=Tone.SERIOUS,
-                explanation="Visitors will not get HQ's renewals.",
                 evidence=tuple(
                     (
                         str(item.get("consumer") or item.get("domain") or ""),
@@ -405,16 +411,14 @@ def wiring_incomplete(hostname: str, faults: tuple[str, ...], *, url: str = "") 
     """What is not set up right for ``hostname``, as its finding says it
     wherever it is drawn: the queue, and the service's own page."""
 
-    claim, explanation = _fault_said(faults)
-    # A fault said in one sentence leaves what it means for the name to say.
-    explanation = explanation or "It is not served as HQ declares it."
+    claim, rest = _fault_said(faults)
     return Finding(
         rule="service-wiring-incomplete",
         subject=_subject(hostname),
         severity=Tone.ATTENTION,
         claim=claim,
         part_label=hostname,
-        explanation=explanation,
+        gist=rest,
         evidence=tuple(("Also", fault) for fault in faults[1:]),
         primary=opens("Open service", url) if url else None,
     )
@@ -427,8 +431,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _served_not_held,
         gathered=True,
-        operator_action="Install HQ's certificate again, or point the site at it.",
-        no_help_reason="HQ cannot tell why the site serves another certificate.",
+        remedy=Yours(
+            Do("Install HQ's certificate again, or point the site at it.", label="Install HQ's certificate again"),
+            "HQ cannot tell why the site serves another certificate.",
+        ),
         bars={Tone.SERIOUS: "a site serves a certificate HQ does not hold for it"},
     ),
     FindingRule(
@@ -437,8 +443,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _answered_by_nothing,
         gathered=True,
-        operator_action="Remove the public record, or add the proxy route that serves the name.",
-        no_help_reason="HQ cannot tell whether the name should still exist.",
+        remedy=Yours(
+            Do(
+                "Remove the public record, or add the proxy route that serves the name.",
+                label="Remove the public record",
+            ),
+            "HQ cannot tell whether the name should still exist.",
+        ),
         bars={Tone.ATTENTION: "a public name has no proxy route behind it"},
     ),
     FindingRule(
@@ -447,8 +458,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _routed_to_stopped,
         gathered=True,
-        operator_action="Start what it leads to, or point the proxy route at what replaced it.",
-        no_help_reason="HQ cannot start containers.",
+        remedy=Yours(
+            Do(
+                "Start the container the route leads to, or point the route at what replaced it.",
+                label="Start the container",
+            ),
+            "HQ starts a container only through the connection that watches it, and none watches this one.",
+        ),
         bars={
             Tone.SERIOUS: "a proxy route leads to a stopped container",
             Tone.ATTENTION: "a proxy route forwards to a port no container publishes",
@@ -460,8 +476,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _gates_guarding_nothing,
         gathered=True,
-        operator_action="Remove the name from the rule.",
-        no_help_reason="HQ cannot edit Access applications or access lists.",
+        remedy=Yours(
+            Do("Remove the name from the rule.", label="Remove the name from the rule"),
+            "HQ cannot edit Access applications or access lists.",
+        ),
         bars={Tone.NEUTRAL: "an access rule names a name that no longer exists"},
     ),
     FindingRule(
@@ -470,8 +488,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _split_horizon,
         gathered=True,
-        operator_action="Point the internal and public records at the same machine.",
-        no_help_reason="HQ cannot tell which one is right.",
+        remedy=Yours(
+            Do("Point the internal and public records at the same machine.", label="Point both records at one machine"),
+            "HQ cannot tell which one is right.",
+        ),
         bars={Tone.ATTENTION: "a name's internal and public records point at different machines"},
     ),
     FindingRule(
@@ -480,8 +500,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _unfronted_ports,
         gathered=True,
-        operator_action="Bind the published ports to 127.0.0.1, or put a proxy route in front of them.",
-        no_help_reason=CANNOT_EDIT_COMPOSE,
+        remedy=Yours(
+            Do(
+                "Bind the published ports to 127.0.0.1, or put a proxy route in front of them.",
+                label="Bind the ports to 127.0.0.1",
+            ),
+            CANNOT_EDIT_COMPOSE,
+        ),
         bars={Tone.SERIOUS: "a container's port is open to the internet with no proxy in front"},
     ),
     FindingRule(
@@ -489,8 +514,10 @@ RULES: tuple[FindingRule, ...] = (
         "Service not fully set up",
         Tone.ATTENTION,
         _wiring_incomplete,
-        operator_action="Change the service's records on its page so they agree.",
-        no_help_reason="HQ cannot tell which of the records is meant.",
+        remedy=Yours(
+            Do("Change the service's records on its page so they agree.", label="Make the records agree"),
+            "HQ cannot tell which of the records is meant.",
+        ),
         bars={Tone.ATTENTION: "a service's records disagree about how it is reached"},
     ),
 )

@@ -29,6 +29,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     SourceProposal,
 )
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
@@ -37,8 +38,8 @@ from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDAT
 from hq.platform.application.approvals import APPROVE, is_held
 from hq.platform.application.automation_adoption import ADOPT, catch_up
 from hq.platform.application.automation_manifest import OperationManifest
-from hq.platform.application.automation_runs import capability_name, operation_registry
-from hq.platform.application.automation_sources import SCAN, queue_scan
+from hq.platform.application.automation_runs import capability_name, operation_registry, resource_key
+from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN, preview_heads, queue_scan
 from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbeat, note_automation
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
@@ -46,6 +47,7 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
+from hq.platform.application.run_evidence import RunEvent, TaskOutcome
 from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import (
     MCP_INTERFACE,
@@ -55,14 +57,15 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.tokens import token_principal
-from hq.platform.application.work_runs import RunEvent, TaskOutcome
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading
 
 from . import doors
-from .agents import CLAIMS, ruled
+from .agents import CLAIMS, assistant_claims, ruled
 from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
+from .preview import PREVIEW
+from .sweep import amend
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -72,6 +75,7 @@ CLAIMS_SCANS = ((SOURCE_KIND, "scan"),)
 _RUNS = uuid5(NAMESPACE_URL, "https://example.com/runs")
 _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
 _FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
+_APPROVED = uuid5(NAMESPACE_URL, "https://example.com/approved")
 
 CACHE_FLUSH = "homelab.cache_flush"
 DISK_REPORT = "homelab.disk_report"
@@ -104,7 +108,9 @@ PROCEDURES = (
             "timeout_seconds": 300,
             "retry": "observe_first",
             # An author's placeholder, which reads as markup.
-            "recovery": ["The cache refills as it is read; journalctl -u cache@<name>.service says why not."],
+            "recovery": [
+                "The cache refills as it is read. If it stays empty, journalctl -u cache@<name>.service says why."
+            ],
         },
         title="Empty a cache",
         preconditions=["The cache's service is running on the machine."],
@@ -154,7 +160,7 @@ PROCEDURES = (
         },
         title="Upgrade packages",
         preconditions=["The machine's package index is reachable."],
-        verification=["No upgradable package asked for is left."],
+        verification=["Every package asked for is upgraded."],
         argument_spec={
             "short_description": "Upgrade the machine's packages",
             "options": {
@@ -356,31 +362,48 @@ APPS_APPLY = "homelab.apps_apply"
 APPLY_REVISION = _commit("Apply each app's Compose pins.")
 
 
+def _at_commit(name: str, playbook: str, hosts: tuple[str, ...], **declared: Any) -> dict[str, Any]:
+    """A procedure that applies one commit of the default branch on ``hosts``:
+    ``declared`` holds what sets it apart (its id, recovery, readings, title,
+    verification and words), and the rest is what every such procedure says."""
+
+    title, verification, words = declared.pop("title"), declared.pop("verification"), declared.pop("words")
+    return _procedure(
+        name,
+        playbook,
+        {
+            "effect": "infrastructure_change",
+            "timeout_seconds": 900,
+            "retry": "observe_first",
+            **declared,
+            "hosts": list(hosts),
+            "inputs": {"revision": {"pattern": "^[0-9a-f]{40}$", "max_length": 40}},
+        },
+        title=title,
+        preconditions=["The commit is on the default branch."],
+        verification=verification,
+        argument_spec={
+            "short_description": words,
+            "options": {"revision": {"type": "str", "required": True, "description": "The commit to apply."}},
+        },
+    )
+
+
 def _apply(hosts: tuple[str, ...]) -> dict[str, Any]:
     """The procedure that applies a merged app update: it fixes an image
     update and takes the commit to apply, written for ``hosts``."""
 
-    return _procedure(
+    return _at_commit(
         "apps_apply",
         "apps",
-        {
-            "id": APPS_APPLY,
-            "effect": "infrastructure_change",
-            "timeout_seconds": 900,
-            "retry": "observe_first",
-            "recovery": ["Run it again; each app converges to its pins."],
-            "fixes": ["container-image-update"],
-            "readings": ["apps.pull", "apps.receipt"],
-            "hosts": list(hosts),
-            "inputs": {"revision": {"pattern": "^[0-9a-f]{40}$", "max_length": 40}},
-        },
+        hosts,
+        id=APPS_APPLY,
+        recovery=["Run it again; each app converges to its pins."],
+        fixes=["container-image-update"],
+        readings=["apps.pull", "apps.receipt"],
         title="Apply the apps' pins",
-        preconditions=["The commit is on the default branch."],
         verification=["Each app runs the image its Compose file pins."],
-        argument_spec={
-            "short_description": "Apply the apps at one commit",
-            "options": {"revision": {"type": "str", "required": True, "description": "The commit to apply."}},
-        },
+        words="Apply the apps at one commit",
     )
 
 
@@ -399,10 +422,7 @@ def _applying(person: Principal, host: str) -> None:
     working and waiting runs there ended, which applied its commit; nothing
     holds the applier after it, so each update it applies is offered its press."""
 
-    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.CLAIMED):
-        _reported(DONE)(held.operation)
-    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.QUEUED):
-        finished(held.operation)
+    _freed(host)
     applier = operation_registry()[APPS_APPLY]
     _asked(
         applier,
@@ -413,6 +433,100 @@ def _applying(person: Principal, host: str) -> None:
         approver=person,
         parameters={"revision": APPLY_REVISION},
     )
+
+
+def _freed(host: str) -> None:
+    """The estate's working and waiting runs on ``host`` ended, so the next one asked there is its worker's next claim."""
+
+    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.CLAIMED):
+        _reported(DONE)(held.operation)
+    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.QUEUED):
+        finished(held.operation)
+
+
+HOST_APPLY = "homelab.host_apply"
+HOST_REVISION = _commit("Preview host.yml at each head of main.")
+# The head of the example repository before its newest, and its newest.
+EARLIER_HEAD = hexed("playbooks", "earlier head", length=40)
+NEWEST_HEAD = hexed("playbooks", "newest head", length=40)
+_HEADS = uuid5(NAMESPACE_URL, "https://example.com/heads")
+
+
+def _host_apply(hosts: tuple[str, ...]) -> dict[str, Any]:
+    """The procedure HQ previews at each head of its branch, written for ``hosts``."""
+
+    return _at_commit(
+        "host_apply",
+        "host",
+        hosts,
+        id=HOST_APPLY,
+        recovery=["Run it again at the same commit; each task converges."],
+        readings=["host.recap"],
+        previews_head=True,
+        title="Apply host.yml at a commit",
+        verification=["host.yml ends with no task failed."],
+        words="Apply host.yml at one commit",
+    )
+
+
+def head_superseded(person: Principal) -> None:
+    """The procedure HQ previews at each head adopted by ``person`` on the
+    server: HQ's own preview failed at the head before the newest and again
+    at the newest, and ``person``'s preview at the newest passed since,
+    saying nothing would change."""
+
+    found = catalog((*PROCEDURES, _host_apply((MACHINE,))), HOST_REVISION)
+    _adopt(_scanned("example-scan-host-apply", found, "Read the playbooks.", timedelta(days=1)), person)
+    _freed(MACHINE)
+    known = next(record for record in amend(REPOSITORY_KIND) if record["repository"] == "example/homelab")
+    amend(REPOSITORY_KIND, {**known, "repository": SOURCE_REPOSITORY, "url": f"https://github.com/{SOURCE_REPOSITORY}"})
+    hq = internal_principal(doors.CONTROLLER)
+    with numbered(_HEADS):
+        for head, ago in ((EARLIER_HEAD, timedelta(hours=6)), (NEWEST_HEAD, timedelta(hours=3))):
+            amend(REPOSITORY_KIND, change={"head": {"sha": head}}, repository=SOURCE_REPOSITORY)
+            at = back(ago, HOST_APPLY, head)
+            with (
+                stamped(lambda *_, at=at: {"created_at": at}),
+                doors.controller("sweep"),
+                bindings.audit_operation(operation=PREVIEW_HEAD, principal=hq),
+            ):
+                preview_heads(principal=hq)
+            run = OperationRequest.objects.get(
+                resource__key=resource_key(HOST_APPLY), state=OperationRequest.State.QUEUED
+            )
+            OperationRequest.objects.filter(pk=run.pk).update(created_at=at, updated_at=at)
+            _carry_out(run, at, _reported(HOST_PREVIEW_FAILED))
+        _asked(
+            operation_registry()[HOST_APPLY],
+            MACHINE,
+            person,
+            timedelta(hours=1),
+            _reported(HOST_IN_SYNC),
+            approver=person,
+            parameters={"revision": NEWEST_HEAD},
+            check=True,
+        )
+
+
+def approved_held(owner, ended: str) -> None:
+    """The package upgrade on the edge machine that ``owner``'s assistant
+    asked for them once the runs there ended, waiting for ``owner`` while
+    ``ended`` is "asked", else approved by them and under way while it is
+    "running", failed while "failed", else done: an approval whose work its
+    entry and its card follow, by a person approving their own agent's ask."""
+
+    person = web_principal(owner)
+    # A set planted beside another, rolled back, reads the estate's own adoption again.
+    upgrade = operation_registry(catch_up())[PACKAGE_UPGRADE]
+    _freed(EDGE)
+    upgrading = (*UPGRADED.events[:1], ("Upgrade the security packages", "started", ""))
+    carried_out = _reported(UPGRADE_FAILED if ended == "failed" else UPGRADED)
+    if ended == "running":
+        carried_out = _working(upgrading)
+    agent = token_principal(assistant_claims(), MCP_INTERFACE)
+    approver = None if ended == "asked" else person
+    with numbered(_APPROVED):
+        _asked(upgrade, EDGE, agent, timedelta(minutes=2), carried_out, approver=approver)
 
 
 def asks_to_approve(update: dict[str, Any], repository: str) -> None:
@@ -537,6 +651,8 @@ class Ended:
     events: tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...] = ()
     # The readings its playbook stated on its machine, by kind (``RunStated``).
     readings: dict[str, list[dict[str, Any]]] | None = None
+    # What its playbook wrote of what it changes on its machine (``RunPreview``).
+    preview: str = ""
 
 
 def _events(
@@ -558,7 +674,8 @@ DONE = Ended(
         ("Check the cache is empty", "ok", ""),
     ),
 )
-# A preview of it on the server, whose read warned that it could not examine two paths.
+# A preview of it on the server, whose read warned that it could not examine
+# two paths, and which wrote what it would change.
 PREVIEWED = Ended(
     Ending.SUCCEEDED,
     events=(
@@ -574,6 +691,7 @@ PREVIEWED = Ended(
         ("Empty the cache", "changed", ""),
         ("Check the cache is empty", "skipped", ""),
     ),
+    preview=PREVIEW,
 )
 FAILED = Ended(
     Ending.TASK_FAILED,
@@ -668,8 +786,32 @@ UPGRADED = Ended(
         ("Check no upgrade asked for is left", "ok", ""),
     ),
 )
+# The upgrade stopped by a package its mirror no longer serves.
+UPGRADE_FAILED = Ended(
+    Ending.TASK_FAILED,
+    events=(
+        ("Refresh the package index", "ok", ""),
+        ("Upgrade the security packages", "failed", "The mirror did not serve openssl."),
+    ),
+)
 # How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.
 ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED}
+# HQ's preview of the host playbook, stopped as it read the recap, and one that says nothing would change.
+HOST_PREVIEW_FAILED = Ended(
+    Ending.TASK_FAILED,
+    events=(
+        ("Start the host unit for the revision and wait for it to end", "ok", ""),
+        ("State what host.yml said for HQ", "failed", "The recap could not be read."),
+    ),
+)
+HOST_IN_SYNC = Ended(
+    Ending.SUCCEEDED,
+    events=(
+        ("Start the host unit for the revision and wait for it to end", "ok", ""),
+        ("State what host.yml said for HQ", "ok", ""),
+    ),
+    readings={"host.recap": [{"host": MACHINE, "ok": 40, "changed": 0, "unreachable": 0, "failed": 0}]},
+)
 
 
 def procedures() -> list[OperationManifest]:
@@ -895,6 +1037,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
                 message=ended.message,
             ),
             stated={"readings": {host: ended.readings}} if ended.readings else MISSING,
+            preview={host: ended.preview} if ended.preview else MISSING,
         )
         with doors.controller("report"):
             report_operation(str(run.pk), report, controller_id=WORKER)

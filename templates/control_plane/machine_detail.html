@@ -120,12 +120,10 @@ last done to it is read before its parts.
     {% comment %}
     Each port the policy lets someone in at, as its one fact says it
     (tailnet_ports.Port): what serves it, then who is let in, or that it is
-    bound only to loopback and so reaches nothing. The label is the port
-    alone, so it fits its column beside the answer.
+    bound only to loopback and so reaches nothing. One fact, each port beside
+    its answer, as the addresses are.
     {% endcomment %}
-    {% for opening, who in opening_links %}
-      {% with port_text=opening.port|stringformat:"s" %}{% fact "Port "|add:port_text %}{% list kind="dots" %}{% if opening.serves %}<li>{{ opening.serves }}</li>{% endif %}<li>{% if opening.open %}{% include "control_plane/_policy_names.html" with names=who %}{% else %}Loopback only{% endif %}</li>{% endlist %}{% endfact %}{% endwith %}
-    {% endfor %}
+    {% if opening_links %}{% fact "Ports" %}{% list kind="labeled" %}{% for opening, who in opening_links %}<li><span>{{ opening.port }}</span> {% list kind="dots" %}{% if opening.serves %}<li>{{ opening.serves }}</li>{% endif %}<li>{% if opening.open %}{% include "control_plane/_policy_names.html" with names=who %}{% else %}Loopback only{% endif %}</li>{% endlist %}</li>{% endfor %}{% endlist %}{% endfact %}{% endif %}
   {% endfacts %}
 {% aside %}
   {% comment %}

@@ -7,6 +7,7 @@ one row's columns with each other or with constants; one about other rows is a
 unique constraint or a query.
 """
 
+from collections.abc import Collection
 from typing import Any, override
 
 from django.core.exceptions import ValidationError
@@ -36,7 +37,13 @@ class Rule(models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's C
         self.pattern = pattern
 
     @override
-    def validate(self, model, instance, exclude=None, using=DEFAULT_DB_ALIAS) -> None:
+    def validate(
+        self,
+        model: type[models.Model],
+        instance: models.Model,
+        exclude: Collection[str] | None = None,
+        using: str = DEFAULT_DB_ALIAS,
+    ) -> None:
         try:
             super().validate(model, instance, exclude=exclude, using=using)
         except ValidationError as error:
@@ -46,8 +53,10 @@ class Rule(models.CheckConstraint):  # noqa: PLW1641 - unhashable, as Django's C
             raise ValidationError({self.field: error.error_list}) from None
 
     @override
-    def deconstruct(self):
-        path, args, kwargs = super().deconstruct()
+    def deconstruct(self) -> tuple[str, tuple[Any, ...], dict[str, Any]]:
+        _path, args, kwargs = super().deconstruct()
+        # Named by its public home, so an extension's migration imports only hq_sdk.
+        path = "hq_sdk.rules.Rule"
         # Every rule's code, so no migration states it.
         if kwargs.get("violation_error_code") == RULE:
             del kwargs["violation_error_code"]

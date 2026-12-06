@@ -1,14 +1,15 @@
 """AdGuard: the internal DNS rewrites HQ declares. The controller reads and writes them."""
 
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import Field
 
 from hq.platform.application.command_fields import RequiredText
+from hq.platform.application.describe import Describe
 
 from ..connection_shapes import LOGIN
 from ..observations import adguard as readings
-from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, applies
+from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, applies
 
 
 def _answers(spec: dict[str, Any]) -> tuple[str, ...]:
@@ -26,8 +27,8 @@ def _family(spec: dict[str, Any]) -> str:
     return "AAAA" if ":" in str(spec.get("answer", "")) else "A"
 
 
-def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    return (("Answers with", spec.get("answer", ""), status.get("answer", "")),)
+def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
+    return (ReadoutRow("Answers with", spec.get("answer", ""), status.get("answer", ""), ("answer",)),)
 
 
 def _origin(spec: dict[str, Any]) -> str:
@@ -46,10 +47,9 @@ def _seed(context: Any) -> dict[str, Any]:
 class AdGuardRewriteSpec(ProviderModel):
     """A name AdGuard answers on your network with an address of HQ's choosing."""
 
-    domain: RequiredText = Field(
+    domain: Annotated[RequiredText, Describe(api="The name that should resolve on your network.")] = Field(
         max_length=253,
         title="Hostname",
-        description="The name that should resolve on your network.",
     )
     answer: RequiredText = Field(
         max_length=253,

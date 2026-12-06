@@ -10,4 +10,5 @@ urlpatterns = [
     # a row in `EXPORTS` rather than a view, a route and a filename convention
     # that have to be kept agreeing with each other.
     *(path(export.path, views.ExportView.as_view(export=export), name=export.name) for export in views.EXPORTS),
+    path("export/year-summary", views.YearSummaryView.as_view(), name="year_summary"),
 ]

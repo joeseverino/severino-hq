@@ -319,7 +319,7 @@ class HeldTaskTests(TestCase):
         self.assertEqual(ApprovalRequest.objects.get().state, "withdrawn")
         self.assertFalse(OperationRequest.objects.exists())
 
-    def test_a_cancel_of_a_decided_hold_changes_nothing(self):
+    def test_a_cancel_of_a_decided_hold_cancels_the_controller_s_work_it_queued_until_that_starts(self):
         created, _ = self._held_task()
         approve(ApproveCommand(created.task_id), principal=self.person)
 
@@ -330,7 +330,8 @@ class HeldTaskTests(TestCase):
         cancelled, read = self._session(steps)
 
         self.assertEqual(cancelled.keys() - {"resultType", "_meta"}, set())
-        self.assertEqual(read["status"], "working")
+        self.assertEqual(read["status"], "cancelled")
+        self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.CANCELLED)
         self.assertEqual(ApprovalRequest.objects.get().state, ApprovalRequest.State.APPROVED)
 
     def test_another_agent_cannot_cancel_the_task(self):

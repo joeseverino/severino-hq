@@ -9,22 +9,17 @@ groups are mapped to (``SEVERINO_OIDC_ROLE_GROUPS``).
 from collections.abc import Iterable
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import models, transaction
+from django.db import transaction
 from django.utils import timezone
 
 lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import PersonRole
 
+from .role_choices import Role
 lazy from . import agent_registry
 lazy from .linked_accounts import SIGN_IN
 lazy from .plugins import plugin_capabilities
 lazy from .security import Capability, operator_capabilities
-
-
-class Role(models.TextChoices):
-    # Declared lowest first: a person several groups name holds the last.
-    VIEWER = "viewer", "Viewer"
-    OPERATOR = "operator", "Operator"
 
 
 def grants(role: str) -> frozenset[Capability | str]:

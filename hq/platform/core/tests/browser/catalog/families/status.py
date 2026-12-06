@@ -1,5 +1,7 @@
 """The catalog's statuses: a status in each form it takes."""
 
+from hq.platform.application.display_words import Code
+from hq.platform.application.tone import Phrase
 from hq.platform.core.template_parts import Example
 
 ENTRIES = {
@@ -24,9 +26,10 @@ ENTRIES = {
     "status/icon": Example(
         '{% section "Example standings" %}'
         '<p>{% status "1 serious" tone="serious" icon="shield" tip="An example advisory" %}</p>'
-        '<p>{% status "v2.10.0-example-build-with-a-long-name" tone="attention" icon="deploy" %}</p>'
+        '<p>{% status version icon="deploy" %}</p>'
         '<p>{% status "Up to date" tone="good" icon="check-circle" ink="context" %}</p>'
-        "{% endsection %}"
+        "{% endsection %}",
+        context=lambda: {"version": Phrase(Code("v2.10.0-example-build-with-a-long-name"), "attention")},
     ),
     # A mark alone after the name it stands for, its words said aloud, as a
     # hop's certificate is: confirmed, then only declared.
@@ -38,10 +41,13 @@ ENTRIES = {
         ' shown=False tip="Not confirmed yet" %}</p>'
         "{% endsection %}"
     ),
-    # The names a record carries, as chips beside its name: each as written.
+    # The names a record carries, as chips beside its name: each as written,
+    # a long name wrapped at its words and a digest at its seams inside its paint.
     "status/chip": Example(
         '{% section "Example project" %}<p><strong>example-app</strong> {% status "django" chip=True %}'
-        '{% status "example.com" chip=True %}{% status "Reverse proxy" chip=True title="An example role" %}</p>'
+        '{% status "example.com" chip=True %}{% status "Reverse proxy" chip=True title="An example role" %}'
+        '{% status "An example technology named at length, longer than a phone line" chip=True %}'
+        '{% status "0123456789abcdef0123456789abcdef01234567" chip=True %}</p>'
         "{% endsection %}"
     ),
 }

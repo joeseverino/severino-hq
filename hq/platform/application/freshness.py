@@ -22,7 +22,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, operator_label
 
 from .absence import Absent, NotRead
-from .derivations import reached
+from .answer_clock import reached
 from .labels import dotted
 from .moments import Reworded, Span, when
 from .pieces import Partial
@@ -43,11 +43,12 @@ LAST_READ = "Last read"
 OUT_OF_DATE = "Out of date"
 # What every page calls a reading whose last try failed.
 COULD_NOT_READ = "Could not be read"
+# What every control that asks for a reading again now says.
+READ_AGAIN = "Refresh"
 
 
 def last_read(at: datetime | str) -> str:
-    """When a reading was taken, as a sentence in plain text, worded as of
-    its reading (``moments.Reworded``)."""
+    """When a reading was taken, worded as of its reading (``moments.Reworded``)."""
 
     return Reworded(_last_read, at)
 
@@ -403,8 +404,12 @@ def freshness(
 _BEHIND = timedelta(hours=1)
 
 
-def behind(observed: datetime | None, newest: datetime | None) -> bool:
-    """Whether a record last seen at ``observed`` was left behind by its
-    kind's newest reading, taken at ``newest``."""
+def behind(observed: datetime | None, newest: datetime | None, by: timedelta = _BEHIND) -> bool:
+    """Whether ``observed`` was more than ``by`` before ``newest``: a record
+    left behind by its kind's newest reading, or a stamp a reading carries
+    that was already old when it was read."""
 
-    return observed is not None and newest is not None and newest - observed > _BEHIND
+    # Judged as of the reading, never now: while HQ is not in use the
+    # controller reads hours apart, and what ran every hour since is not
+    # behind for that. A reading too old to judge is its unread finding's.
+    return observed is not None and newest is not None and newest - observed > by

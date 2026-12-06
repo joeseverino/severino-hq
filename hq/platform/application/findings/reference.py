@@ -15,11 +15,12 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, read_record
 
 from ..entity_links import entity_link
+from ..labels import capfirst
 from ..tone import Tone
 from ..topology_model import TopologyNode
-from ..ui import counted
+from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, Held
-from .steps import Does
+from .steps import Do, Does, Yours
 lazy from ..facts import snapshots_of
 lazy from ..infrastructure import declared_resources
 
@@ -83,7 +84,7 @@ def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
         **held.placed,
         claim="Uses a connection no controller has",
         severity=Tone.ATTENTION,
-        explanation="Nothing reads it or applies its settings.",
+        gist=ended(f"Names {ref}; the controllers have {counted(len(reported), 'connection')}"),
         evidence=(
             ("Connection it names", entity_link("connection", ref)),
             ("Connections the controllers have", counted(len(reported), "connection")),
@@ -93,14 +94,12 @@ def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
 
 
 def _no_parent(held: Held, kind: str, missing: str) -> Finding:
-    what = PROVIDERS[kind].label.lower()
     return Finding(
         rule=RULE,
         **held.placed,
         claim=f"In {missing}, which HQ does not have",
         severity=Tone.ATTENTION,
-        explanation="It cannot be applied anywhere.",
-        evidence=((f"{what.capitalize()} it names", missing),),
+        evidence=((f"{capfirst(PROVIDERS[kind].label)} it names", missing),),
         fixes=_edit(held.record),
     )
 
@@ -134,8 +133,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _names_nothing,
         gathered=True,
-        operator_action="Name a connection or domain HQ has, or add the one it names.",
-        no_help_reason="HQ cannot tell which one was meant.",
+        remedy=Yours(
+            Do(
+                "Change the record to name a connection or domain HQ has, or add the missing one.",
+                label="Change the record",
+            ),
+            "HQ cannot tell which one was meant.",
+        ),
         bars={Tone.ATTENTION: "a record names a connection or domain HQ does not have"},
     ),
 )

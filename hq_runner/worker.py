@@ -7,7 +7,7 @@ past the timeout, ansible-runner stops it.
 
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from . import logins, tracing
@@ -25,11 +25,8 @@ from .claim import (
     claimed,
 )
 from .events import (
-    ELSEWHERE,
     LOGIN_REFUSED,
     MESSAGE_LIMIT,
-    MISSHAPEN,
-    PAST_BOUNDS,
     STARTED,
     Event,
     Stated,
@@ -43,6 +40,7 @@ from .events import (
     struck_all,
 )
 from .journal import Journal
+from .preview import Preview, kept
 
 # The lease a claim asks for, and how often a running run renews it: three
 # renewals fit in one lease, so one lost renewal never lets it lapse.
@@ -87,16 +85,25 @@ class Bridge(Protocol):
         """Send how a claimed run or scan ended."""
 
 
+@dataclass(frozen=True, slots=True)
+class Ran:
+    """How a run ended: ansible-runner's final status (``successful``,
+    ``failed``, ``timeout``, ``canceled``), and each file its playbook wrote
+    of what it changes (``preview.handed``)."""
+
+    status: str
+    preview: Mapping[str, bytes | None] = field(default_factory=dict)
+
+
 class Runner(Protocol):
     """Runs one bound run, passing each Ansible event to ``on_event`` and asking
     ``should_stop`` as it goes, and stopping it once its procedure's timeout
-    passes; answers ansible-runner's final status (``successful``, ``failed``,
-    ``timeout``, ``canceled``)."""
+    passes."""
 
     def __call__(
         self, run: Run, *, on_event: Callable[[Mapping[str, Any]], None], should_stop: Callable[[], bool]
-    ) -> str:
-        """Run ``run`` and answer its final status."""
+    ) -> Ran:
+        """Run ``run`` and answer how it ended."""
 
 
 # Reads the source at the tip of its default branch and answers its catalog
@@ -176,9 +183,15 @@ def _scanned(generation: int, *, message: str, reason: str = "") -> dict[str, An
 
 
 def _ran(
-    generation: int, outcome: dict[str, str], *, left_out: str = "", stated: Mapping[str, Any] | None = None
+    generation: int,
+    outcome: dict[str, str],
+    *,
+    left_out: str = "",
+    stated: Mapping[str, Any] | None = None,
+    preview: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """A run's report: how it ended, what the report leaves out, and what its playbook stated."""
+    """A run's report: how it ended, what the report leaves out, what its
+    playbook stated and what it wrote of each machine's changes."""
 
     report: dict[str, Any] = {
         "success": outcome["ending"] == SUCCEEDED,
@@ -188,18 +201,19 @@ def _ran(
     }
     if stated:
         report["stated"] = dict(stated)
+    if preview:
+        report["preview"] = dict(preview)
     return report
 
 
-def _left_out(stated: Stated) -> str:
-    """What a run's report says of the parts of what its playbook stated that it leaves out."""
+def _left_out(left_out: Mapping[str, int], one: str, many: str) -> str:
+    """What a run's report says of the parts it leaves out, each ``one`` part or ``many``, and why."""
 
-    counts = [(stated.left_out[why], why) for why in (ELSEWHERE, PAST_BOUNDS, MISSHAPEN) if stated.left_out.get(why)]
-    if not counts:
+    if not left_out:
         return ""
-    total = sum(count for count, _ in counts)
-    said = ", ".join(f"{count} {why}" for count, why in counts)
-    parts = "1 part of what the playbook stated is" if total == 1 else f"{total} parts of what the playbook stated are"
+    total = sum(left_out.values())
+    said = ", ".join(f"{count} {why}" for why, count in left_out.items())
+    parts = f"1 {one} is" if total == 1 else f"{total} {many} are"
     return f"{parts} not reported: {said}."
 
 
@@ -234,7 +248,9 @@ def _ended(run: Run, status: str, result: str | None, events: Sequence[Event], s
     return ending(ERRORED, message=stopped or f"ansible-runner ended it as {status}.")
 
 
-def _finish(run: Run, status: str, hold: _Hold, said: Stated | None, stopped: str | None) -> dict[str, Any]:
+def _finish(
+    run: Run, status: str, hold: _Hold, said: Stated | None, stopped: str | None, preview: Preview
+) -> dict[str, Any]:
     hold.told()
     events = hold.tasks.every
     unlisted = bounded(events)[1]
@@ -243,11 +259,19 @@ def _finish(run: Run, status: str, hold: _Hold, said: Stated | None, stopped: st
         line
         for line in (
             f"{unlisted} task outcomes that were fine or skipped are not listed." if unlisted else "",
-            _left_out(said) if said is not None else "",
+            _left_out(said.left_out, *_STATED_PARTS) if said is not None else "",
+            _left_out(preview.left_out, *_PREVIEW_PARTS),
         )
         if line
     )
-    return _ran(run.generation, outcome, left_out=left_out, stated=said.as_report() if said else None)
+    return _ran(
+        run.generation, outcome, left_out=left_out, stated=said.as_report() if said else None, preview=preview.texts
+    )
+
+
+# What a part left out of a report is, one and many.
+_STATED_PARTS = ("part of what the playbook stated", "parts of what the playbook stated")
+_PREVIEW_PARTS = ("file of what the playbook changes", "files of what the playbook changes")
 
 
 def run_claimed(
@@ -260,7 +284,8 @@ def run_claimed(
 ) -> dict[str, Any]:
     """Run ``run`` under its held lease and answer the report it ends with,
     struck of ``secrets``, of its secret parameters and of its key paths, and
-    stating only about ``run``'s own machines (``events.stated``)."""
+    stating and handing over what it wrote only about ``run``'s own machines
+    (``events.stated``, ``preview.kept``)."""
 
     secrets = learned(run.parameters) | frozenset(secrets) | {str(target.identity) for target in run.logins.values()}
     hold = _Hold(bridge, controller_id, run, clock, secrets)
@@ -281,9 +306,10 @@ def run_claimed(
 
     with tracing.span("ansible-runner", **{"hq.procedure": run.procedure_id, "hq.hosts": len(run.hosts)}) as ran:
         hold.span = ran
-        status = runner(run, on_event=on_event, should_stop=hold.should_stop)
-        tracing.note(**{"ansible.status": status})
-    report = _finish(run, status, hold, said[-1] if said else None, stopped.message)
+        ran = runner(run, on_event=on_event, should_stop=hold.should_stop)
+        tracing.note(**{"ansible.status": ran.status})
+    preview = kept(ran.preview, run.hosts, secrets)
+    report = _finish(run, ran.status, hold, said[-1] if said else None, stopped.message, preview)
     if hold.stopped is not None:
         tracing.note(**{"hq.stopped": hold.stopped["ending"]})
     return report

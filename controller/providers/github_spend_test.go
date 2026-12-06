@@ -186,8 +186,8 @@ func TestARoundWhereEveryRepositoryIsDueFitsItsCeiling(t *testing.T) {
 }
 
 // limitReason is the words a read refused for the allowance says: until when,
-// and that the last reading stands.
-const limitReason = "rate limited until 18:06 UTC, the last reading stands"
+// and that the last reading is kept.
+const limitReason = "rate limited until 18:06 UTC, the last reading is kept"
 
 func TestTheFuseStopsReadsUnderTheFloorAndSaysUntilWhen(t *testing.T) {
 	h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})
@@ -227,7 +227,7 @@ func TestTheFuseStopsASweepAtItsCeiling(t *testing.T) {
 	}
 	stopped := 0
 	for _, refused := range report.RefusedParts {
-		if strings.Contains(refused.Reason, "the most HQ spends on one") && strings.Contains(refused.Reason, "the last reading stands") {
+		if strings.Contains(refused.Reason, "HQ's limit for one round") && strings.Contains(refused.Reason, "the last reading is kept") {
 			stopped++
 		}
 	}
@@ -281,7 +281,7 @@ func TestARefusalForTheRateLimitIsNamedAsTheLimit(t *testing.T) {
 		{"primary", 403, map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": strconv.Itoa(githubFakeReset)},
 			`{"message":"API rate limit exceeded for installation ID 7."}`, "GitHub's hourly allowance for the app's installation is spent: " + limitReason},
 		{"secondary", 429, map[string]string{"Retry-After": "60"},
-			`{"message":"You have exceeded a secondary rate limit."}`, "rate limited until 17:47 UTC, the last reading stands"},
+			`{"message":"You have exceeded a secondary rate limit."}`, "rate limited until 17:47 UTC, the last reading is kept"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})

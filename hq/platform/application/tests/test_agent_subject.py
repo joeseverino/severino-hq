@@ -9,6 +9,7 @@ from django.conf import settings
 from django.test import TestCase
 
 from hq.domains.projects.models import Project
+from hq.platform.application.role_choices import Role
 from hq.platform.core.testing import operator
 
 from .. import roles
@@ -28,7 +29,7 @@ class OneSubjectPerAgentAndPersonTests(TestCase):
     def test_bens_retry_of_annas_key_runs_as_ben_rather_than_replaying_annas_answer(self):
         for username, subject in (("anna", "example-anna-subject"), ("ben", "example-ben-subject")):
             user = operator(username=username)
-            roles.assign(user, roles.Role.OPERATOR)
+            roles.assign(user, Role.OPERATOR)
             bind_sign_in(user, sign_in_subject(settings.OIDC_ISSUER, subject))
         payload = {"name": "Shared", "idempotency_key": "example-key"}
 

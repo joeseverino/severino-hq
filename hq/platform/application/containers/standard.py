@@ -13,8 +13,10 @@ from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
+from ..findings.steps import Do
 from ..standards import Check, Measurement, Reading, measure
 lazy from ..exposure import listening_ports
+lazy from ..hq_self import own_container
 lazy from ..infrastructure import enabled_resources
 lazy from ..projection import read_once
 lazy from ..ui import ended
@@ -128,13 +130,15 @@ def _no_powerful_capability(runtime: Mapping[str, Any]) -> bool:
 
 
 def _health_checked(container: Any) -> Reading:
-    """Its own health check, or a name it serves that HQ requests: either
-    says whether it works. An image with no shell cannot run the first."""
+    """Its own health check, a name it serves that HQ requests, or a
+    connection HQ calls that answers for it: each says whether it works. An
+    image with no shell cannot run the first."""
 
     runtime = _runtime(container)
     if runtime is None:
         return Reading.unavailable(RUNTIME_UNREAD)
-    return Reading.judged(bool(runtime.get("healthcheck")) or bool(container.running.check) or bool(container.serves))
+    checked = runtime.get("healthcheck") or container.running.check
+    return Reading.judged(bool(checked or container.serves or container.calls))
 
 
 def _bound_to_an_address(runtime: Mapping[str, Any]) -> bool:
@@ -154,7 +158,7 @@ STANDARD: tuple[Check, ...] = (
         "Not privileged",
         _on(lambda runtime: not runtime.get("privileged")),
         "A privileged container is root on its machine: every device and every kernel capability.",
-        "Remove privileged mode and add only the capability it needs.",
+        Do("Remove privileged mode and add only the capability it needs.", label="Remove privileged mode"),
         serious=True,
         raised_by=HARDENING,
         unmet="Runs privileged",
@@ -165,7 +169,10 @@ STANDARD: tuple[Check, ...] = (
         "No Docker socket",
         _socket_held,
         "The Docker socket can start a root container with any mount, even mounted read-only.",
-        "Put a socket proxy that allows only the calls it needs between it and the socket.",
+        Do(
+            "Put a socket proxy that allows only the calls it needs between it and the socket.",
+            label="Put a socket proxy in front",
+        ),
         serious=True,
         raised_by=HARDENING,
         unmet="Holds the Docker socket",
@@ -176,7 +183,7 @@ STANDARD: tuple[Check, ...] = (
         "Does not share the host's process list",
         _on(lambda runtime: runtime.get("pid_mode") != "host"),
         "Sharing the host's process namespace lets it see and signal every process on the machine.",
-        "Remove the host PID mode.",
+        Do("Remove the host PID mode.", label="Remove the host PID mode"),
         serious=True,
         raised_by=HARDENING,
         unmet="Shares the host's process list",
@@ -187,7 +194,7 @@ STANDARD: tuple[Check, ...] = (
         "Confined by seccomp and AppArmor",
         _on(_confined),
         "An unconfined container can make any system call the kernel offers.",
-        "Remove the unconfined security option.",
+        Do("Remove the unconfined security option.", label="Remove the unconfined option"),
         serious=True,
         raised_by=HARDENING,
         unmet="Not confined by seccomp and AppArmor",
@@ -198,7 +205,7 @@ STANDARD: tuple[Check, ...] = (
         "No system path writable",
         _system_path_kept,
         "A writable mount of a system path is a way to change the machine from inside the container.",
-        "Mount it read-only, or mount only the one file it needs.",
+        Do("Mount it read-only, or mount only the one file it needs.", label="Mount it read-only"),
         serious=True,
         raised_by=HARDENING,
         unmet="Can write a system path",
@@ -217,7 +224,7 @@ STANDARD: tuple[Check, ...] = (
         "No extra kernel capabilities",
         _on(_no_powerful_capability),
         "Some capabilities (SYS_ADMIN, NET_ADMIN, SYS_PTRACE and the like) give it nearly everything root on the machine has.",
-        "Drop the capability, or narrow it to the one operation it needs.",
+        Do("Drop the capability, or narrow it to the one operation it needs.", label="Drop the capability"),
         serious=True,
         raised_by=HARDENING,
         unmet="Has an extra kernel capability",
@@ -228,7 +235,7 @@ STANDARD: tuple[Check, ...] = (
         "Runs as a user other than root",
         _on(lambda runtime: str(runtime.get("user", "")) not in ROOT_USERS),
         "A process running as root inside a container becomes root on the machine if it escapes.",
-        "Set a non-root user in the compose file, or use an image that runs as one.",
+        Do("Set a non-root user in the compose file, or use an image that runs as one.", label="Set a non-root user"),
         unmet="Runs as root",
         breaks=({"user": "root"}, {"user": ""}),
     ),
@@ -242,7 +249,7 @@ STANDARD: tuple[Check, ...] = (
             )
         ),
         "Without it, a setuid program inside the container can gain more privileges.",
-        "Add no-new-privileges:true to its security options.",
+        Do("Add no-new-privileges:true to its security options.", label="Add no-new-privileges"),
         unmet="Can gain privileges",
         breaks=({"security_opt": []}, {"security_opt": ["no-new-privileges:false"]}),
     ),
@@ -251,7 +258,7 @@ STANDARD: tuple[Check, ...] = (
         "No host devices",
         _on(lambda runtime: not runtime.get("devices")),
         "A passed-through device is direct access to that hardware.",
-        "Remove the device unless the service cannot work without it.",
+        Do("Remove the device unless the service cannot work without it.", label="Remove the device"),
         unmet="Has a host device",
         breaks=({"devices": ["/dev/ttyUSB0"]},),
     ),
@@ -260,7 +267,7 @@ STANDARD: tuple[Check, ...] = (
         "Not on the host network",
         _on(lambda runtime: runtime.get("network_mode") != "host"),
         "On the host network, every port it opens is the machine's, on every interface.",
-        "Give it a bridge network and publish only the ports it serves.",
+        Do("Give it a bridge network and publish only the ports it serves.", label="Give it a bridge network"),
         unmet="On the host network",
         breaks=({"network_mode": "host"},),
     ),
@@ -269,7 +276,10 @@ STANDARD: tuple[Check, ...] = (
         "Ports bound to an address",
         _on(_bound_to_an_address),
         "A port published on every interface is reachable from every network the machine is on.",
-        "Publish it on the address it is meant to be reached at, 127.0.0.1 behind a proxy.",
+        Do(
+            "Publish it on the address it is meant to be reached at, 127.0.0.1 behind a proxy.",
+            label="Bind its ports to an address",
+        ),
         unmet="Publishes a port on every interface",
         breaks=({"port_bindings": [{"container_port": "80/tcp", "host_ip": "", "host_port": "8080"}]},),
     ),
@@ -278,7 +288,7 @@ STANDARD: tuple[Check, ...] = (
         "Memory limited",
         _on(lambda runtime: bool(runtime.get("memory_limit"))),
         "Without a limit, one runaway container can take the machine's memory from every other.",
-        "Set a memory limit in the compose file.",
+        Do("Set a memory limit in the compose file.", label="Set a memory limit"),
         unmet="No memory limit",
         breaks=({"memory_limit": 0},),
     ),
@@ -287,11 +297,12 @@ STANDARD: tuple[Check, ...] = (
         "Has a health check",
         _health_checked,
         "Without a check, HQ can only see that it is running, and cannot tell whether an upgrade worked.",
-        "Add a health check to the compose file, or serve it under a name HQ checks.",
+        Do("Add a health check to the compose file, or serve it under a name HQ checks.", label="Add a health check"),
         unmet="No health check",
         breaks=({"healthcheck": False},),
-        # An image with no shell cannot run a check; a name HQ requests still says.
-        keeps=({"healthcheck": False, "serves": ["admin.example.com"]},),
+        # An image with no shell cannot run a check; a name HQ requests, or a
+        # connection HQ calls, still says.
+        keeps=({"healthcheck": False, "serves": ["admin.example.com"]}, {"healthcheck": False, "calls": ["example"]}),
     ),
 )
 
@@ -311,13 +322,17 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
     """The checks its job requires it to fail, each with why.
 
     The host network, for a port a role of its machine is reached on, since
-    there it answers at the machine's own address and sees each client's. And
-    root, for a port under 1024 it binds there under no-new-privileges, held
-    with no capability but the one that binds it (``ROOT_POSTURE``).
+    there it answers at the machine's own address and sees each client's, and
+    for HQ's own, whose request path judges each caller by its socket peer.
+    And root, for a port under 1024 it binds there under no-new-privileges,
+    held with no capability but the one that binds it (``ROOT_POSTURE``).
     """
 
     required = {}
-    answered = set(listening_ports(container)) if container.running.network_mode == "host" else set()
+    on_host = container.running.network_mode == "host"
+    if on_host and _is_hq(container):
+        required["own-network"] = "HQ answers on the host's network, so each request's socket peer is its caller."
+    answered = set(listening_ports(container)) if on_host else set()
     for role in container.machine.roles:
         if owned := [str(port) for port in role.ports if port in answered]:
             required["own-network"] = ended(f"{role.detail.removesuffix('.')} on port {get_text_list(owned, 'and')}")
@@ -329,6 +344,11 @@ def _required(container: Any, declared: Mapping[str, str]) -> dict[str, str]:
             "root does, and holds no capability but NET_BIND_SERVICE"
         )
     return required
+
+
+def _is_hq(container: Any) -> bool:
+    own = own_container()
+    return own is not None and (own.machine.name, own.running.name) == (container.machine.name, container.running.name)
 
 
 # The strongest posture a service that must run as root still works under:

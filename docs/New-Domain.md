@@ -2,7 +2,8 @@
 
 A new host domain is its own Django app (such as `hq/domains/expenses/`) plus one
 `DomainDescriptor` in `HOST_DOMAINS` (`hq/platform/application/host_sections.py`), the one
-platform file it needs. The descriptor carries:
+platform file it touches: its finding rules, dashboard figures and specs live in
+the app. The descriptor carries:
 
 - `apps` and `mounts`: `hq/config/settings.py` installs the apps and `hq/config/urls.py`
   mounts each urlconf at its prefix.
@@ -10,7 +11,9 @@ platform file it needs. The descriptor carries:
   names the page it opens from in its view's `page_trail`; HQ refuses to start
   with a page neither reaches (`hq.E120`).
 - `integration`: providers for its resources (`<app>/specs.py`), other commands,
-  attention items, dashboard cards, connections and calendars.
+  finding rules (`<app>/findings.py`, as an extension declares them,
+  [Findings](Plugins.md#the-integration)), dashboard cards (`<app>/dashboard.py`),
+  connections and calendars.
 - `records`, for a plain record domain: one model created, updated and deleted
   by command ([Records](#records)), the command and its save in
   `<app>/services.py`, which the descriptor names by string, so the platform

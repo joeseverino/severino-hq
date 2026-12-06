@@ -5,20 +5,21 @@ from functools import cached_property
 from typing import Any, override
 
 from django.core.exceptions import ValidationError
+from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import DetailView, TemplateView
 
 from hq.platform.application import approval_review, approvals, history
 from hq.platform.application.audit_specs import audit_rows
 from hq.platform.application.doors import door_words
-from hq.platform.application.entity_links import entity_link
+from hq.platform.application.entity_links import entity_link, record_label
 from hq.platform.application.labels import dotted
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import day_span, projection_scope
-from hq.platform.application.references import Kind
+from hq.platform.application.references import Kind, resolve
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import TableColumn
@@ -28,7 +29,7 @@ lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.automation_adoption import procedures as adopted_procedures
 lazy from hq.platform.application.automation_sources import adopted_revision, decisions, of_audit_entry, playbook_table
 
-from .audit import audited_labels, audited_subjects, subject_of
+from .audit import audited_labels, audited_subjects, subject_of, subject_reference, who
 from .audit_words import change_rows, words_of
 from .models import AuditLog
 
@@ -184,7 +185,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
         """The record the log is narrowed to, by the name it stands for; "" for none."""
 
         about = self._about()
-        return entity_link(Kind.RESOURCE, about).label if about else ""
+        return subject_words(about, web_principal(self.request.user)) if about else ""
 
     def _awaiting(self) -> bool:
         """The log narrowed to requests still waiting for a person."""
@@ -251,6 +252,17 @@ def _subject(event: AuditLog) -> str:
     return ""
 
 
+def subject_words(subject: str, principal: Any) -> str:
+    """What the thing an event is about (``subject_reference``) is called: a
+    declaration by its record's name, anything else by the thing it names."""
+
+    about = subject_reference(subject)
+    if about.kind == Kind.RESOURCE:
+        return record_label(about.identity)
+    found = resolve(subject, principal=principal)
+    return found.label if found is not None else subject
+
+
 def about_url(key: str) -> str:
     """The log narrowed to one record's whole story (``?about=``)."""
 
@@ -290,7 +302,11 @@ class AuditLogDetailView(PageMixin, DetailView):
 
     @override
     def get_page_title(self):
-        return "Approval" if self.held_approval is not None else "Audit entry"
+        if self.held_approval is not None:
+            return "Approval"
+        # What happened, and to what kind of thing.
+        event = self.object
+        return dotted(event.get_action_display(), event.object_type and event.type_label)
 
     @override
     def get_page_actions(self):
@@ -305,8 +321,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         event = self.object
 
         metadata = event.metadata or {}
-        # What happened, and to what kind of thing, as the event's heading.
-        context["event_heading"] = dotted(event.get_action_display(), event.object_type and event.type_label)
+        context["who"] = who(event)
         context["changes"] = approval_review.ChangePreview(
             label="Changes", rows=change_rows(metadata.get("changes")), lines=(), made=True
         )
@@ -315,7 +330,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         # A row about the operation itself has its id as its object's, already said there.
         context["operation_id"] = event.operation_id if event.operation_id != event.object_id else ""
         if subject := _subject(event):
-            context["about"] = (entity_link(Kind.RESOURCE, subject).label, about_url(subject))
+            context["about"] = (subject_words(subject, web_principal(self.request.user)), about_url(subject))
         # Everything else in the metadata, minus what those rows already say.
         context["extra"] = metadata_rows(metadata)
 
@@ -334,20 +349,20 @@ class AuditLogDetailView(PageMixin, DetailView):
                 # Each playbook it changes, with Adopt and Reject while it waits.
                 scan_rows=playbook_table(adopted_procedures(), scan, web_principal(self.request.user), every=False),
             )
-        context["other_entries"] = self._other_entries(event, with_chain=approval is None)
+        # An approval's card says what its chain and its own rows would: who
+        # asked, who decided and when, and how its work stands.
+        context["other_entries"] = self._other_entries(event) if approval is None else []
         return context
 
-    def _other_entries(self, event: AuditLog, *, with_chain: bool) -> list[history.HistoryGroup]:
-        """The other entries beside this one, one group each, as lines of the
-        history: the chain it is part of, each of its operations a line with
-        what it changed beneath it, then everything else to its object, which
-        folds away under the first. An approval's card already says what it
-        covers."""
+    def _other_entries(self, event: AuditLog) -> list[history.HistoryGroup]:
+        """The entries beside this one, one group each, as lines of the
+        history: the rest of the chain it is part of, each of its operations a
+        line with what it changed beneath it, then everything else to its
+        object, which folds away under the first."""
 
         others = AuditLog.objects.exclude(pk=event.pk).select_related("user")
         groups = []
-        if with_chain and event.trace:
-            steps = history.chain(event.trace)
+        if event.trace and (steps := history.chain(event.trace, others)):
             groups.append(history.HistoryGroup(steps, history.ENTRIES))
             others = others.exclude(trace=event.trace)
         if event.object_type and event.object_id:
@@ -361,3 +376,22 @@ class AuditLogDetailView(PageMixin, DetailView):
                     )
                 )
         return groups
+
+
+class ApprovalEntryView(AuditLogDetailView):
+    """A held request's audit entry at the request's own address, the one
+    every link to it and its card's refresh name.
+
+    Read under the audit log's capability, so whether an entry exists is
+    told only to somebody who may read the entry.
+    """
+
+    @override
+    def get(self, request, *args, **kwargs):
+        if approvals.entry_event(kwargs["approval_id"]) is None:
+            return redirect(f"{reverse('core:audit_list')}?awaiting=1")
+        return super().get(request, *args, **kwargs)
+
+    @override
+    def get_object(self, queryset=None):
+        return approvals.entry_event(self.kwargs["approval_id"])

@@ -2,16 +2,17 @@ import json
 from collections.abc import Iterable
 from dataclasses import replace
 from functools import cached_property
-from typing import Any, override
+from typing import Any, ClassVar, override
 
-from django.http import HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.core.serializers.json import DjangoJSONEncoder
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, render
 from django.utils.text import Truncator
 from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application import fragments
-from hq.platform.application.asks import asked_answer
+from hq.platform.application.asks import AskMixin
 from hq.platform.application.capabilities import capability_words, command_spec
 from hq.platform.application.certificates import UPLOAD as CERTIFICATE_UPLOAD
 from hq.platform.application.command_forms import command_form_class
@@ -59,28 +60,21 @@ from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
-from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CommandPress, attachment
 lazy from hq.platform.application.derivations import every_revision
 lazy from hq.platform.application.page_relations import for_container
 lazy from hq.platform.application.projection import iso
 
 from .cells import run
 from .models import ApprovalRequest, ManagedResource, OperationRequest
+from .names import LEADS_TO
 from .observations.portainer import CONTAINER_KIND
 from .provider_adapters.tls import CERTIFICATE_KIND
+from .provider_spec import ReadoutRow
 from .providers import PROVIDERS, describe_providers, read_spec, readout_rows, shown_spec
 lazy from .container_views import container_detail
-
-
-def _web_operation(request, resource, action) -> dict[str, Any]:
-    """Ask for ``action`` on ``resource`` through its capability, as the operator."""
-
-    return execute_posted(
-        request, ACTION_CAPABILITY[action], {"reason": request.POST.get("reason", "").strip()}, target=resource.key
-    )
 
 
 def _removal_reason():
@@ -100,39 +94,27 @@ def _json(value: Any) -> str:
 
 
 def _spec_rows(
-    kind: str, key: str, spec: dict[str, Any], rows: Iterable[tuple[str, str, str]], *, beside_readout: bool = False
+    kind: str, key: str, spec: dict[str, Any], readout: Iterable[ReadoutRow] | None = None
 ) -> dict[str, tuple[tuple[str, str], ...]]:
     """A spec as an operator reads it before a destructive action, split the way
     the form splits it: fields by their model titles, an unset optional left out
     rather than shown as "None", and fields the provider declares routine folded.
 
-    ``beside_readout`` is the record's own page, where the readout and the page's
-    name stand above this: a value they already show is not repeated. ``rows``
-    is its readout, ``(label, desired, observed)``.
+    ``readout`` is what the record's own page draws above this, under its name:
+    a field a row covers, or the name the page is titled by, is not said again.
     """
 
     provider = PROVIDERS[kind]
     fields = provider.spec_type.model_fields
-    # What the readout above already printed. On anything with a handful of
-    # fields the readout *is* the spec, and the disclosure would repeat it
-    # whole.
-    rows = tuple(rows)
-    shown = {str(label).strip().casefold() for label, _, _ in rows}
-    # A value the readout or the page's own name already shows is not said
-    # again under a second label.
-    said: set[str] = set()
-    if beside_readout:
-        said = {str(value) for _, desired, observed in rows for value in (desired, observed) if value}
-        said.update(service_hostnames(kind, spec))
+    covered = {name for row in readout for name in row.covers} if readout is not None else set()
+    titled = set(service_hostnames(kind, spec)) if readout is not None else set()
     primary: list[tuple[str, str]] = []
     advanced: list[tuple[str, str]] = []
     for name, value in shown_spec(kind, spec).items():
         # A reported field's setting is the fixed goal its readout already states.
-        if value is None or name in provider.reported_fields:
+        if value is None or name in provider.reported_fields or name in covered:
             continue
         label = field_label(name, fields[name].title) if name in fields else name
-        if label.strip().casefold() in shown:
-            continue
         rendered = value_words(value)
         # And not the thing the page is already titled. A machine's name is its
         # identifier here, so the last row left after the readout would be the
@@ -141,20 +123,24 @@ def _spec_rows(
         # Only when they are the same string: a declaration whose name differs
         # from its filing is telling you something, and that is the case worth
         # showing.
-        if rendered == key or (rendered in said and not isinstance(value, bool)):
+        if rendered == key or rendered in titled:
             continue
         row = (label, rendered)
         (advanced if name in provider.advanced_fields else primary).append(row)
     return {"primary": tuple(primary), "advanced": tuple(advanced)}
 
 
-def _readout(record) -> tuple[tuple[str, str, str], ...]:
-    """A record's readout as ``(label, desired, observed)``."""
+def _titled(row: ReadoutRow, title: str) -> bool:
+    """Whether the page's title already says all a readout row does: its one
+    value is the title, or where the title's name leads ("app at 192.0.2.10")."""
 
-    return tuple((row["label"], row["desired"], row["observed"]) for row in record["readout"])
+    value = row.observed or row.desired
+    if not value or (row.observed and row.desired and row.observed != row.desired):
+        return False
+    return title == value or title.endswith(f"{LEADS_TO}{value}")
 
 
-def _linked_readout(record, relationships) -> tuple[tuple[str, str, str, tuple], ...]:
+def _linked_readout(record, readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
     """The readout, with each value that names a related entity, by its name
     or what addresses it, as its link.
 
@@ -175,7 +161,7 @@ def _linked_readout(record, relationships) -> tuple[tuple[str, str, str, tuple],
     field = PROVIDERS[record["kind"]].spec_type.model_fields.get("connection_ref")
     connection_label = (field.title or "") if field is not None else ""
     rows = []
-    for label, desired, observed in _readout(record):
+    for label, desired, observed, _covers in readout:
         value = str(observed or desired or "")
         if value in related:
             links = (related[value],)
@@ -198,8 +184,8 @@ def _removal_note(resource) -> str:
     return read_spec(resource.kind, resource.spec, note) or ""
 
 
-class ResourceRemoveView(View):
-    """Ask first, then queue removal of the record itself.
+class ResourceRemoveView(CommandPress):
+    """Ask first, then queue removal of the record itself, with why.
 
     Not a row delete. What this describes lives at a provider, so dropping the
     declaration alone would leave the rewrite or proxy host in place with
@@ -208,7 +194,10 @@ class ResourceRemoveView(View):
     """
 
     template_name = "control_plane/resource_confirm_remove.html"
-    runs = (REMOVAL_CAPABILITY,)
+    http_method_names: ClassVar[list[str]] = ["get", "post"]
+    submits = REMOVAL_CAPABILITY
+    target_argument = "key"
+    success_url_name = "control_plane:detail"
 
     def get(self, request, key):
         resource = get_object_or_404(ManagedResource, key=key)
@@ -230,7 +219,7 @@ class ResourceRemoveView(View):
                 # housekeeping, and removing the last MX record stops the
                 # domain receiving mail.
                 "removal_note": _removal_note(resource),
-                "spec_rows": _spec_rows(resource.kind, resource.key, resource.spec, readout_rows(resource)),
+                "spec_rows": _spec_rows(resource.kind, resource.key, resource.spec),
                 "forget": forget,
                 "holds_records": bool(PROVIDERS[resource.kind].contains),
                 # The reason travels with the press, so it is asked only beside it.
@@ -239,21 +228,16 @@ class ResourceRemoveView(View):
                     "action": removal,
                     "cancel_url": resource.get_absolute_url(),
                 },
-                **page_context(
-                    f"{capabilities.removal_words}: {named}?",
-                    kind_label(resource.kind),
-                ),
+                **page_context(f"{capabilities.removal_words}: {named}?"),
             },
         )
 
-    def post(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        result = _web_operation(request, resource, OperationRequest.Action.DELETE)
-        if refused(request, result):
-            return redirect(page_url(Kind.RESOURCE, key))
-        if "forgotten" in result:
-            return redirect("control_plane:list")
-        return redirect(page_url(Kind.RESOURCE, key))
+    def went_to(self, answer):
+        # Its confirmation is where it was pressed: it goes to the record, or
+        # to the list once the record is forgotten.
+        if answer["ok"] and "forgotten" in answer:
+            return reverse("control_plane:list")
+        return page_url(Kind.RESOURCE, self.kwargs["key"])
 
 
 class InfrastructureListView(RecordListMixin, TemplateView):
@@ -349,10 +333,8 @@ def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
     )
 
 
-# The parts of a record's page drawn alone while they move: a container's
-# Upgrade card, and the way of a record a workflow is the subject of.
+# The part of a record's page drawn alone while it moves: a container's Upgrade card.
 UPGRADE = "upgrade"
-SEQUENCE = "sequence"
 
 
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
@@ -362,7 +344,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get(self, request, *args, **kwargs):
-        if fragments.requested(request) not in (UPGRADE, SEQUENCE):
+        if fragments.requested(request) != UPGRADE:
             return super().get(request, *args, **kwargs)
 
         def drawn():
@@ -484,7 +466,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             actions.append(PageAction(gap.needs, gap.setup_url, title=gap.reason))
         if edit := capabilities.offered.edit(key, next=self.request.get_full_path()):
             actions.append(edit)
-        if provider.material_form:
+        if provider.material_capability:
             replaces = "replace" if record["status"].get("certificate_available") else ""
             actions.append(PageAction.command(CERTIFICATE_UPLOAD, key, variant=replaces, primary=True))
         if capabilities.offered.removes:
@@ -505,8 +487,9 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # A running container is summarized by what it runs, in its own band.
         if not (self.container and self.container["standing"]):
             context["page_aside"] = "control_plane/_record_status.html"
-        # What this resource does, said by its own provider.
-        context["label"] = kind_label(kind)
+        # What this resource does, said by its own provider, under its kind
+        # unless that is the page's title.
+        context["label"] = "" if kind_label(kind) == self.get_page_title() else kind_label(kind)
         # Relationships names the service it is for; the head says it only when
         # that section does not.
         relations = {group.phrase for group in self.relationships.groups}
@@ -517,12 +500,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         # A DNS record answers with an address; a proxy sends requests on.
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
-        context["managing_connections"] = tuple(
-            item.entity
-            for group in self.relationships.groups
-            for item in group.items
-            if item.entity.kind == "connection"
-        )
         if self.container is not None:
             context["container"] = self.container
         # A change a credential asked for that nobody has answered, said on the
@@ -533,7 +510,11 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         context["awaiting_approval"] = tuple(asked.get(str(item.pk), NOBODY).words for item in held)
         # Nothing for a container: its panel is the sweep's answer and a
         # container declares identity and nothing else.
-        context["readout_rows"] = () if kind == CONTAINER_KIND else _linked_readout(record, self.relationships)
+        readout = () if kind == CONTAINER_KIND else readout_rows(self.row)
+        title = self.get_page_title()
+        context["readout_rows"] = _linked_readout(
+            record, tuple(row for row in readout if not _titled(row, title)), self.relationships
+        )
         # The readout row that says where it sends traffic names the machine
         # there, in place of a line of its own saying the same.
         context["origin_row"] = (
@@ -544,13 +525,17 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # The readings joined to it are raw data beside its own, in one fold.
         # Where a certificate is installed is its own panel, with the names checked there.
         installs = RELATIONS["installs"].phrase
-        context["relationships"] = replace(self.relationships.without(installs), readouts=())
+        # The service it belongs to is its trail's, and its title's name.
+        own = (self.home.label,) if self.home and self.home.kind == "service" else ()
+        context["relationships"] = replace(self.relationships.without(installs, said=own), readouts=())
         context["readouts"] = self.relationships.readouts
-        context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], _readout(record), beside_readout=True)
+        context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], readout)
         history = operation_history([run for run, _operation in history_runs(self.row)])
         context["history"] = (history,) if history else ()
         context["spec_json"] = _json(record["spec"])
-        context["diagnostic_status"] = _json(record["status"])
+        # The last reading, only where it says something HQ's config does not.
+        reading = _json(record["status"])
+        context["diagnostic_status"] = "" if reading == context["spec_json"] else reading
         checked = {entity_link("connection", ref).url: names for ref, names in (record.get("checked") or {}).items()}
         places = self.relationships.group(installs)
         context["installed"] = DataTable.of(
@@ -608,15 +593,15 @@ def verb_action(
     it is not ``allowed``. A destructive one opens its confirmation, named,
     which comes back to ``origin``; the rest post at once."""
 
-    refusal = "" if allowed.enabled else allowed.reason
     back = {"next": origin} if is_destructive(verb) else None
     return PageAction.command(
-        ACTION_CAPABILITY[verb], key, variant=variant, primary=primary, query=back, refused=refusal
+        ACTION_CAPABILITY[verb], key, variant=variant, primary=primary, query=back, refused=allowed.refused
     )
 
 
-class OperationView(View):
-    """Ask the controller for one action on one resource.
+class OperationView(AskMixin, View):
+    """Ask the controller for one action on one resource, answered as every
+    ask is, back where the verb was pressed (`next`).
 
     The action comes from the URL rather than from the class, so adding a verb
     is a route and a phrase rather than another view that does what this one
@@ -624,10 +609,26 @@ class OperationView(View):
     """
 
     action = OperationRequest.Action.RECONCILE
+    # Which of them a verb answers is its route's (``__init__``).
+    http_method_names: ClassVar[list[str]] = ["get", "post", "options"]
 
     @property
-    def runs(self) -> tuple[str, ...]:
-        return (ACTION_CAPABILITY[self.action],)
+    def capability(self) -> str:  # type: ignore[override]  # AskMixin's is a class attribute; the route's verb names this one
+        return ACTION_CAPABILITY[self.action]
+
+    # Every control for the verb reaches this route, not only its ask's.
+    @property
+    def runs(self) -> tuple[str, ...]:  # type: ignore[override]  # an ask's mode, which no control for the verb names
+        return (self.capability,)
+
+    def back(self) -> str:
+        return page_url(Kind.RESOURCE, self.kwargs["key"])
+
+    def payload(self) -> dict[str, Any]:
+        return {"reason": self.request.POST.get("reason", "").strip()}
+
+    def target(self) -> str:
+        return get_object_or_404(ManagedResource, key=self.kwargs["key"]).key
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -657,16 +658,9 @@ class OperationView(View):
                     ),
                     "cancel_url": safe_next(request, fallback=resource.get_absolute_url()),
                 },
-                **page_context(f"{label}?", kind_label(resource.kind)),
+                **page_context(f"{label}?"),
             },
         )
-
-    def post(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        # Answered as every ask is, back where the verb was pressed (`next`).
-        payload = {"reason": request.POST.get("reason", "").strip()}
-        capability = ACTION_CAPABILITY[self.action]
-        return asked_answer(request, capability, payload, resource.key, page_url(Kind.RESOURCE, key))
 
 
 class CertificateDownloadView(View):
@@ -678,9 +672,7 @@ class CertificateDownloadView(View):
         if "PRIVATE KEY-----" in certificate_pem:
             # HQ stored something it should never have: its fault, never the asker's.
             return refusal_response(refuse(Code.OPERATION_FAILED, "The certificate file contains a private key."))
-        response = HttpResponse(certificate_pem, content_type="application/x-pem-file")
-        response["Content-Disposition"] = f'attachment; filename="{resource.key}-public.pem"'
-        return response
+        return attachment(certificate_pem, f"{resource.key}-public.pem")
 
 
 class ResourceReportDownloadView(View):
@@ -700,9 +692,7 @@ class ResourceReportDownloadView(View):
                 for operation in resource.operations.all()[:50]
             ],
         }
-        response = JsonResponse(payload, json_dumps_params={"indent": 2})
-        response["Content-Disposition"] = f'attachment; filename="{resource.key}-status.json"'
-        return response
+        return attachment(json.dumps(payload, cls=DjangoJSONEncoder, indent=2), f"{resource.key}-status.json")
 
 
 class ProviderSchemaView(View):

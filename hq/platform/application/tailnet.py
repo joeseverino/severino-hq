@@ -73,6 +73,14 @@ class Device:
     observed_at: datetime | None = None
 
     @property
+    def key(self) -> str:
+        """What tells it apart from every other device: Tailscale's id, else
+        its name where a reading carries no id. A join keys on this, never on
+        a name two devices may share."""
+
+        return self.node_id or self.name
+
+    @property
     def label(self) -> str:
         """The name worth showing a person for this device.
 
@@ -389,9 +397,7 @@ class Policy:
             rows.append(
                 (
                     FUNNEL,
-                    f"Allowed for {', '.join(self.funnel)}"
-                    if self.funnel
-                    else "Off: no node holds the funnel attribute",
+                    f"Allowed for {', '.join(self.funnel)}" if self.funnel else "Off: no node has the funnel attribute",
                 )
             )
         # Only when the reading exists. A tailnet whose daemon never answered

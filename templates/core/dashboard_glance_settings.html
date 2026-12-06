@@ -1,5 +1,0 @@
-{% extends "page.html" %}
-{% block page %}
-{% url 'dashboard' as cancel_url %}
-{% include "partials/_form.html" with form=form verb="Save" cancel_url=cancel_url %}
-{% endblock %}

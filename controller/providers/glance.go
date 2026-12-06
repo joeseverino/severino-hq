@@ -218,7 +218,7 @@ func (r *Registry) infrastructureGlance(ctx context.Context, targets []runtime.G
 
 func (r *Registry) hostGlance(ctx context.Context, key, ref string) (runtime.GlanceObservationMachine, error) {
 	output, err := timedStep("call", "host reading", func() ([]byte, error) {
-		return r.commands().SSH(ctx, ref, "python3 -", []byte(hostGlanceScript))
+		return r.Commands.SSH(ctx, ref, "python3 -", []byte(hostGlanceScript))
 	})
 	if err != nil {
 		return runtime.GlanceObservationMachine{}, err
@@ -263,9 +263,6 @@ func (r *Registry) portainerGlance(ctx context.Context, wanted map[string]bool) 
 	refs := r.Supplied.Refs(runtime.ConnectionProviderPortainer)
 	if len(refs) == 0 {
 		return nil, &ProviderError{Message: "no Portainer connection was supplied"}
-	}
-	if r.Portainer == nil {
-		return nil, &ProviderError{Message: "Portainer is not connected to HQ on this host"}
 	}
 	var mu sync.Mutex
 	machines := []runtime.GlanceObservationMachine{}

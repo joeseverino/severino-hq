@@ -8,10 +8,12 @@ lazy from datetime import timedelta
 from django import template
 
 from hq.platform.application.describe import Describe
-from hq.platform.core.part_examples import DRAWN_AT
+from hq.platform.core.part_examples import DRAWN_AT, tags
 from hq.platform.core.template_parts import Example, Part, slotted
-lazy from hq.platform.application import history
+lazy from hq.platform.application import history, security
+lazy from hq.platform.application.records.timeline import row_timeline
 lazy from hq.platform.application.routes import reverse
+lazy from hq.platform.application.service_context import recent_changes
 lazy from hq.platform.core.models import AuditLog
 
 register = template.Library()
@@ -125,3 +127,39 @@ HISTORY_TABLE = Part(
     states={"chain": Example('{% history_table "Example events" groups %}', _chain)},
 )
 slotted(HISTORY_TABLE, library=register)
+
+
+# How many of a record's latest changes its page shows; the audit log holds the rest.
+RECORD_CHANGES = 8
+
+
+def record_history(
+    context: Any,
+    row: Annotated[Any, Describe("The record, a row of a model its `register_audit` audits.")],
+) -> dict[str, Any]:
+    """A record's latest changes on its page (``RECORD_HISTORY``'s rules)."""
+
+    request = context.get("request")
+    principal = security.web_principal(request.user) if request is not None else None
+    changes = recent_changes(row_timeline(row), limit=RECORD_CHANGES, principal=principal)
+    # The request names the page, whose own record a line's title does not link to.
+    return {"sections": (changes,) if changes else (), "request": request}
+
+
+RECORD_HISTORY = Part(
+    name="record_history",
+    about="A record's latest changes, from the audit log, on the record's own page.",
+    rules="""
+    A record's page, a host record's or an extension's, says what last changed on it with
+    `{% record_history row %}`: the newest audit events about the row, its own and each whose
+    subject names it, as the band of Recent changes a service's and a machine's page draw
+    (`service_context.recent_changes`), each line drawn by `{% history_table %}`. Who did each is
+    left out for a reader who may not read the audit log. Nothing is drawn for a record with no
+    event.
+    """,
+    partial="partials/_record_history.html",
+    function=record_history,
+    public=True,
+    example=tags.RECORD_HISTORY,
+)
+slotted(RECORD_HISTORY, library=register)

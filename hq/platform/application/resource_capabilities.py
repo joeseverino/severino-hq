@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 lazy from django.conf import settings
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.provider_spec import ControllerActionPolicy
 from hq.domains.control_plane.providers import (
@@ -42,6 +42,8 @@ REMOVAL_CAPABILITY = "infrastructure.resource.remove"
 UPDATE_CAPABILITY = "infrastructure.resource.update"
 # The update's mode on a domain's mail page: a policy composed from its choices.
 MAIL_POLICY = "mail_policy"
+# Why a record HQ holds no declaration of offers no verb.
+NOT_DECLARED = "HQ holds no declaration of it that takes this."
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -49,6 +51,12 @@ class Allowed:
     enabled: bool
     reason: str = ""
     automatic: bool = False
+
+    @property
+    def refused(self) -> str:
+        """Why its press is drawn unusable, or "" while it is offered: an offered renewal's reason is a note."""
+
+        return "" if self.enabled else self.reason
 
 
 class Offered(NamedTuple):
@@ -194,18 +202,18 @@ def resource_capabilities(
     )
 
 
-def offers(key: str, verb: str) -> bool:
-    """Whether the declaration ``key`` can be asked for ``verb`` now, as its
-    own page would offer it: the one test any control that asks a record's
-    verb from elsewhere (a finding's press) passes."""
+def refused(key: str, verb: str) -> str:
+    """Why the declaration ``key`` cannot be asked for ``verb`` now, as its
+    own page would draw it, or "" where it can: the one test any control that
+    asks a record's verb from elsewhere (a finding's press) passes."""
 
     # Read once for every press a page derives: a record switched off offers nothing.
     resource = next((each for each in enabled_resources() if each.key == key), None)
     if resource is None:
-        return False
+        return NOT_DECLARED
     manages = read_once("resource_capabilities.manages", manages_through)
     allowed = resource_capabilities(resource, manages=manages).actions.get(verb)
-    return allowed is not None and allowed.enabled
+    return allowed.refused if allowed is not None else NOT_DECLARED
 
 
 def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, ...]:
@@ -278,7 +286,7 @@ def removals_pending() -> frozenset[str]:
         lambda: frozenset(
             OperationRequest.objects.filter(
                 action=OperationRequest.Action.DELETE,
-                state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
+                state__in=UNENDED,
             ).values_list("resource__key", flat=True)
         ),
     )

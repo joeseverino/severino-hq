@@ -18,7 +18,7 @@ from django.core.exceptions import ImproperlyConfigured
 from . import host_sections
 from .composed_providers import DERIVED_PROVIDERS, answered_by
 from .derivations import derivation
-from .derived_inputs import DASHBOARD_READS, QUEUE_READS, composed_variant, estate_variant
+from .derived_inputs import DASHBOARD_READS, QUEUE_READS, composed_variant
 from .host_sections import HOST_ORDER_MACHINERY, Viewed
 from .plugins import (
     NavigationGroup,
@@ -27,7 +27,6 @@ from .plugins import (
     gather_attention,
     gather_cards,
     installed_integrations,
-    ordered_attention,
     source_cards,
 )
 from .records.declaration import Records
@@ -217,12 +216,20 @@ def composition() -> tuple[tuple[str, str, str], ...]:
     composed by other providers are another answer.
     """
 
-    return tuple(
-        (domain.id, field, answered_by(provider))
-        for domain in all_domains()
-        if domain.origin != "host"
-        for field in DERIVED_PROVIDERS
-        if (provider := getattr(domain.integration, field)) is not None
+    extensions = [domain for domain in all_domains() if domain.origin != "host"]
+    return (
+        *(
+            (domain.id, field, answered_by(provider))
+            for domain in extensions
+            for field in DERIVED_PROVIDERS
+            if (provider := getattr(domain.integration, field)) is not None
+        ),
+        *(
+            (domain.id, rule.name, answered_by(rule.detect))
+            for domain in extensions
+            if domain.integration.findings is not None
+            for rule in domain.integration.findings()
+        ),
     )
 
 
@@ -284,28 +291,27 @@ def page_title(route: str) -> str:
     return getattr(next(views, None), "page_title", "")
 
 
+@derivation("attention.queue", reads=QUEUE_READS, vary=composed_variant)
 def domain_attention_items() -> tuple[dict[str, Any], ...]:
     """Everything, anywhere in HQ, that needs a decision: most urgent first.
 
-    The composed queue, host sections and extensions alike, each entry
-    attributed to its source and carrying its own url (``gather_attention``).
-    A domain emits only what is outstanding, never a zero for a reader to
-    filter.
+    The composed queue, derived once per change of what it reads: each
+    domain's finding rules' findings, host sections and extensions alike,
+    raised under the domain (``FindingRule.domain``), and the held requests,
+    each entry attributed to its source and carrying its own url
+    (``gather_attention``).
     """
 
-    # Each extension's provider is a derivation of its own (``plugins``), so
-    # this gathers stored answers and orders them.
-    extensions = gather_attention(
-        (domain.id, domain.label, domain.integration.attention, domain.read_capabilities)
+    raising = attention.raising_domains()
+    return gather_attention(
+        (domain.id, domain.label, _queue_of(domain.id), domain.read_capabilities)
         for domain in all_domains()
-        if domain.origin != "host"
+        if domain.id in raising
     )
-    # One order for both: an extension's entries are merged in by the same key.
-    return ordered_attention((*host_attention(), *extensions))
 
 
 def attention_urls() -> dict[str, str]:
-    """Each domain that declares one, by id: the page its attention items are decided on together."""
+    """Each domain that declares one, by id: the page its queue items are decided on together."""
 
     return {
         domain.id: domain.integration.attention_url()
@@ -324,28 +330,13 @@ def queue_sources() -> tuple[str, ...]:
     """Every domain that raises items on the queue, by id."""
 
     raising = attention.raising_domains()
-    return tuple(
-        domain.id for domain in all_domains() if domain.id in raising or domain.integration.attention is not None
-    )
+    return tuple(domain.id for domain in all_domains() if domain.id in raising)
 
 
-def _host_queue(domain: str) -> Callable[[], tuple[Any, ...]]:
+def _queue_of(domain: str) -> Callable[[], tuple[Any, ...]]:
     if domain == attention.APPROVALS:
         return attention.waiting_for_approval
     return partial(attention.raised, domain)
-
-
-@derivation("attention.queue", reads=QUEUE_READS, vary=estate_variant)
-def host_attention() -> tuple[dict[str, Any], ...]:
-    """What the host's own sections report, derived once per change of the
-    estate: their finding rules' findings, and the held requests."""
-
-    raising = attention.raising_domains()
-    return gather_attention(
-        (domain.id, domain.label, _host_queue(domain.id), domain.read_capabilities)
-        for domain in host_domains()
-        if domain.id in raising
-    )
 
 
 def domain_dashboard_cards(principal: Principal) -> tuple[dict[str, Any], ...]:
@@ -377,7 +368,7 @@ def domain_dashboard_sections(principal: Principal) -> tuple[dict[str, Any], ...
             continue
         dashboard = domain.integration.dashboard
         home = reverse(domain.navigation[0].route) if domain.navigation else ""
-        cards = source_cards(domain.id, domain.label, home, partial(provided, dashboard, principal))
+        cards = source_cards(domain.id, domain.label, home, partial(provided, dashboard, principal), principal)
         if cards:
             sections.append({"id": domain.id, "label": domain.label, "cards": cards})
     # One validation still catches collisions across contributors.

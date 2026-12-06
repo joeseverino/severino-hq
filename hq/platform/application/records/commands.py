@@ -10,14 +10,12 @@ through its capability, which ends in the model's own ``full_clean``.
 from collections.abc import Callable
 from typing import Any
 
-from django.utils.text import capfirst
-
 from ..contracts import Effect
 from ..deletion import DeleteCommand, RecordDeleted, delete_record
 from ..domains import host_records, records_of
 from ..host_sections import load
 from ..integration_specs import TARGET_KINDS, CapabilitySpec
-from ..labels import adding, one
+from ..labels import adding, capfirst, one
 from ..security import Principal
 from ..ui import ended
 from .declaration import Records

@@ -6,11 +6,12 @@ from typing import Annotated, Any
 from pydantic import Field
 
 from hq.platform.application.command_fields import RequiredText
+from hq.platform.application.describe import Describe
 
 from ..certificate_authorities import authority_name
 from ..connection_shapes import BlankOrConnectionRef
 from ..names import normalized_hostname
-from ..provider_spec import ProviderModel, ProviderSpec, SharedValue, applies
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 from .contracts import ServedCertificate
 
 CADDY_ROUTE_KIND = "caddy.route"
@@ -96,16 +97,16 @@ def _resolve(authored: dict[str, Any], context: Any) -> dict[str, Any]:
 class CaddyRouteSpec(ProviderModel):
     """One name Caddy serves, and where it hands each request off to."""
 
-    connection_ref: BlankOrConnectionRef = Field(
+    connection_ref: Annotated[
+        BlankOrConnectionRef, Describe(api="The connection to the host that serves this route.")
+    ] = Field(
         default="",
         title="Caddy",
-        description=("The connection to the host that serves this route."),
     )
-    domain: RequiredText = Field(
+    domain: Annotated[RequiredText, Describe(api="The hostname this route serves.")] = Field(
         max_length=253,
         pattern=DOMAIN,
         title="Hostname",
-        description="The name this route answers for.",
     )
     upstream: str = Field(
         default="",
@@ -165,15 +166,17 @@ DEFINITION = ProviderSpec(
     },
     key_hint=lambda spec: f"{normalized_hostname(str(spec.get('domain', '') or ''))}-caddy",
     readout=lambda spec, _status: (
-        (
+        ReadoutRow(
             "Served by",
             "",
             f"caddy on {spec.get('connection_ref', '') or 'the edge'}",
+            ("connection_ref",),
         ),
-        (
+        ReadoutRow(
             "Hands off to",
             "",
             _hands_off_to(str(spec.get("upstream", "") or "").strip()),
+            ("upstream", "to_requested_host"),
         ),
     ),
     sample_record={

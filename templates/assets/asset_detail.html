@@ -1,5 +1,6 @@
 {% extends "page.html" %}
 {% block page %}
+{% open_problems %}
 {% layout %}
 {% card label="Asset" %}{% facts %}
   {% if thing %}{% fact "This is" %}{{ thing.kind_label }} {% entity thing %}{% endfact %}{% endif %}
@@ -19,5 +20,6 @@
 {% endfacts %}{% endcard %}
 {% if asset.notes %}{% section "Notes" %}{% include "partials/_linked_text.html" with parts=asset.notes|named_links only %}{% endsection %}{% endif %}
 {% include "partials/_related.html" with groups=related %}
+{% record_history view.stored %}
 {% endlayout %}
 {% endblock %}

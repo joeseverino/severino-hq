@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
-lazy from django.utils.text import capfirst, slugify
+lazy from django.utils.text import slugify
 
 from hq.domains.control_plane.names import LEADS_TO, names_a_host, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -21,11 +21,11 @@ lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.platform.core.models import AgentDevice
 
 from .command_fields import Describe
-from .labels import human_label
+from .labels import capfirst, human_label
 from .references import Kind
-lazy from .action_links import command_url
 lazy from .agent_devices import device_anchor
 lazy from .capabilities import capability_title
+lazy from .command_routes import command_url
 lazy from .connections.reachable import connection_names
 lazy from .infrastructure import enabled_resources
 lazy from .outbound_work import job_names, reader_of
@@ -157,6 +157,7 @@ NODE_KINDS: Mapping[str, NodeKind] = {
     Kind.DEVICE: NodeKind("device", "devices", _device_page),
     Kind.PROVIDER: NodeKind("provider", "providers"),
     Kind.REFUSAL: NodeKind("refusal", "refusals"),
+    Kind.SECTION: NodeKind("section", "sections"),
 }
 
 
@@ -231,7 +232,9 @@ def node_name(node: Any) -> str:
     return node.name or node.label
 
 
-def _record_label(key: str) -> str:
+def record_label(key: str) -> str:
+    """What a person calls the record filed as ``key``; the key itself for one HQ does not track."""
+
     return record_names().get(key, key) if key else key
 
 
@@ -243,7 +246,7 @@ def kind_label(kind: str) -> str:
     """What a kind is called in a sentence. Never the identifier itself."""
 
     if kind in NODE_KINDS:
-        return NODE_KINDS[kind].noun.capitalize()
+        return capfirst(NODE_KINDS[kind].noun)
     # A reading only HQ's own work takes is called what that work is.
     if kind not in PROVIDERS and kind not in OBSERVATIONS and (reader := reader_of(kind)):
         return job_names()[reader]
@@ -261,7 +264,7 @@ def provider_label(provider: str) -> str:
 
 # A kind whose identity is HQ's filing of it, by what a person calls it instead.
 _NAMED: Mapping[str, Callable[[str], str]] = {
-    Kind.RESOURCE: _record_label,
+    Kind.RESOURCE: record_label,
     Kind.CONNECTION: _connection_label,
     Kind.CAPABILITY: _command_label,
     Kind.DEVICE: _device_label,
@@ -362,7 +365,7 @@ def entity_link(
     if provider is not None:
         if record is None:
             # A declaration: its page in HQ.
-            named = _record_label(identity)
+            named = record_label(identity)
             return EntityLink(
                 label=label or named,
                 url=page_url(Kind.RESOURCE, identity),

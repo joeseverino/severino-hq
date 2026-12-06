@@ -8,8 +8,6 @@ A record that only says why a part was unreadable is left to the facts.
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
     ENVIRONMENT_KIND,
@@ -25,7 +23,7 @@ from .docker_estate import IMAGE_BEHIND, image_names, image_verdicts, kept_names
 from .entity_links import entity_link
 from .facts import emptied_through, readings
 from .freshness import freshness, last_read
-from .labels import human_bytes, lower_first
+from .labels import capfirst, human_bytes, lower_first
 from .moments import moment, when_day
 from .service_context import Cell, ServiceSection
 from .tone import Phrase, Tone

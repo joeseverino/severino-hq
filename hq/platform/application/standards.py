@@ -8,7 +8,7 @@ requires it to fail, declared or derived with the reason, is "by design" and nev
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from .labels import dotted
 from .tone import Phrase, Tone, Toned
@@ -17,6 +17,9 @@ lazy from . import dashboard
 lazy from .cadence import ControllerSweepCommand
 lazy from .findings.model import Finding
 lazy from .findings.standard import worded
+
+if TYPE_CHECKING:
+    from .findings.steps import Do
 
 
 class Standing(Toned):
@@ -56,7 +59,10 @@ class Reading:
     ``unavailable``, so each carries only what its standing can mean."""
 
     standing: Standing
+    # What it read, as values a reader can check (a host, a key, a count).
     evidence: str = ""
+    # Why an unavailable check could not be read, in words.
+    unread: str = ""
     # Met, with a limit the reader should see: a login whose service offers
     # nothing narrower is the best it can be, not a clean pass.
     limited: bool = False
@@ -107,10 +113,23 @@ class Reading:
 
     @classmethod
     def unavailable(
-        cls, cause: str, *, fix: str = "", fix_url: str = "", detail: str = "", counts: tuple[Counted, ...] = ()
+        cls,
+        unread: str = "",
+        *,
+        evidence: str = "",
+        fix: str = "",
+        fix_url: str = "",
+        detail: str = "",
+        counts: tuple[Counted, ...] = (),
     ) -> Self:
         return cls(
-            standing=Standing.UNAVAILABLE, evidence=cause, fix=fix, fix_url=fix_url, detail=detail, counts=counts
+            standing=Standing.UNAVAILABLE,
+            evidence=evidence,
+            unread=unread,
+            fix=fix,
+            fix_url=fix_url,
+            detail=detail,
+            counts=counts,
         )
 
     @classmethod
@@ -135,7 +154,8 @@ class Check:
     label: str
     test: Callable[[Any], Reading]
     why: str
-    fix: str
+    # What a person does to meet it; None where nothing they do settles it.
+    fix: Do | None
     # Someone or something gaining reach, rather than a setting drifting.
     serious: bool = False
     # The rule that raises it on the queue, where one does: its subject's
@@ -282,11 +302,11 @@ class Measurement:
 
     @property
     def tone(self) -> Tone:
-        """The tone of ``met`` of ``measured``: good only when nothing falls short."""
+        """The tone of ``met`` of ``measured``: good only when nothing falls
+        short, else the tone of its worst shortfall, so a count under its total
+        never reads as one at it."""
 
-        if self.unmet:
-            return Tone.SERIOUS
-        return Tone.NEUTRAL if self.short else Tone.GOOD
+        return Tone.worst(result.tone for result in self.short)
 
     @property
     def count_line(self) -> str:
@@ -308,9 +328,10 @@ class Measurement:
 
     @property
     def passing(self) -> Phrase:
-        """How many checks pass, in ``tone``."""
+        """How many checks pass, those failed by design among them and named, in ``tone``."""
 
-        return Phrase(f"{self.met} of {counted(self.measured, 'check passes', 'checks pass')}", self.tone)
+        said = f"{self.met + len(self.intended)} of {counted(self.measured, 'check passes', 'checks pass')}"
+        return Phrase(f"{said}, {len(self.intended)} by design" if self.intended else said, self.tone)
 
     @property
     def summary(self) -> str:
@@ -365,7 +386,7 @@ class Measurement:
                 subject="",
                 claim=f"{result.check.unmet} by design",
                 severity=Tone.GOOD,
-                explanation=result.reason,
+                gist=result.reason,
             )
             for result in self.intended
         )

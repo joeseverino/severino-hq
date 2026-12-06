@@ -27,6 +27,7 @@ from ..provider_spec import (
     Observes,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     SignatureScheme,
     applies,
@@ -172,7 +173,7 @@ class CloudflareDNSRecordSpec(ProviderModel):
         title="Hostname",
         description="The full name, e.g. app.example.com.",
     )
-    record_type: Annotated[DNSRecordTypeId, Describe("", api="The record's DNS type.")] = Field(title="Record type")
+    record_type: Annotated[DNSRecordTypeId, Describe(api="The record's DNS type.")] = Field(title="Record type")
     content: RequiredText = Field(
         max_length=2048,
         title="Value",
@@ -192,7 +193,7 @@ class CloudflareDNSRecordSpec(ProviderModel):
         default=False,
         title="Proxy through Cloudflare",
         description=(
-            "A, AAAA and CNAME only. On: Cloudflare answers, hides your address "
+            "A, AAAA and CNAME only. On: traffic goes through Cloudflare, which hides your address "
             "and adds caching, WAF and its certificate. Off: visitors reach "
             "your address directly."
         ),
@@ -301,9 +302,8 @@ class CloudflareZoneSpec(ProviderModel):
         title="Domain",
         description="The domain itself, e.g. example.com.",
     )
-    connection_ref: ConnectionRef = Field(
+    connection_ref: Annotated[ConnectionRef, Describe(api="The connection that manages this zone.")] = Field(
         title="Served by",
-        description="The connection that holds this zone.",
     )
 
 
@@ -358,16 +358,16 @@ def _dns_record_value(spec: dict[str, Any]) -> str:
     return " ".join(part for part in parts if part)
 
 
-def _dns_record_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _dns_record_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     # Both sides through the same formatter, so desired and read-back values
     # compare equal.
     observed = _dns_record_value(status) if status.get("content") else ""
-    rows = [("Record", _dns_record_value(spec), observed)]
+    rows = [ReadoutRow("Record", _dns_record_value(spec), observed, ("record_type", "priority", "content"))]
     if spec.get("proxied"):
         # Worth its own row: a proxied record resolves to Cloudflare rather than
         # to the address authored here, so an operator comparing this page
         # against `dig` sees two different answers and needs to know why.
-        rows.append(("Proxied", "Through Cloudflare", ""))
+        rows.append(ReadoutRow("Proxied", "Through Cloudflare", "", ("proxied",)))
     return tuple(rows)
 
 
@@ -520,7 +520,7 @@ def _zone_key_hint(spec: dict[str, Any]) -> str:
     return normalized_hostname(spec.get("zone", ""))
 
 
-def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What HQ holds about this domain that is not said better elsewhere.
 
     Record summaries (MX, SPF, DMARC, CAA) come from
@@ -529,7 +529,7 @@ def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[s
 
     # Blank, so the record's page fills it with the connection named, linked.
     del spec, status
-    return (("Served by", "", ""),)
+    return (ReadoutRow("Served by", "", "", ("connection_ref",)),)
 
 
 def _zone_from_record(record: dict[str, Any]) -> dict[str, Any]:
@@ -550,7 +550,7 @@ def _public_dns_applies(context: NameContext) -> str:
 
     if not context.swept or context.public_zone:
         return ""
-    return "No connected DNS account holds a zone for this name."
+    return "No connected DNS account manages this name's zone."
 
 
 def _dns_record_seed(context: NameContext) -> dict[str, Any]:
@@ -685,11 +685,11 @@ class ContactInboxSpec(ProviderModel):
     )
 
 
-def _contact_inbox_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _contact_inbox_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     del status
     return (
-        ("Reviews waiting", str(len(spec.get("reviews") or ())), ""),
-        ("Deletions waiting", str(len(spec.get("deletions") or ())), ""),
+        ReadoutRow("Reviews waiting", str(len(spec.get("reviews") or ())), "", ("reviews",)),
+        ReadoutRow("Deletions waiting", str(len(spec.get("deletions") or ())), "", ("deletions",)),
     )
 
 
@@ -706,7 +706,7 @@ CONTACT_INBOX = ProviderSpec(
     name=lambda _spec: "Contact inbox",
     key_hint=lambda _spec: "contact-inbox",
     created_from="contacts",
-    unobserved_reason="The messages are read on Messages. This holds only your changes to them.",
+    unobserved_reason="Messages shows the messages. This record holds only your changes to them.",
     removal_gap="Changes to messages are made on Messages.",
     # Reviews carry the operator's notes on what people sent; only Messages,
     # under the contacts capability, shows them.

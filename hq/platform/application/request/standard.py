@@ -14,11 +14,10 @@ from typing import Any
 from django.conf import settings
 from django.utils import timezone
 from django.utils.csp import CSP
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.names import is_hostname
-from hq.platform.application.labels import dotted
-from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
+from hq.platform.application.labels import capfirst, dotted
+from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port, trusted_as_proxy_by
 lazy from hq.domains.control_plane.providers import PROVIDERS, operator_label
 
 from .. import tailnet
@@ -94,6 +93,8 @@ class RequestFacts:
     lock: dict[str, Any] = field(default_factory=dict)
     # What HQ was told about its machines.
     declared: tuple = ()
+    # The machine catalog's name for each device here, by its key (``Device.key``).
+    names: Mapping[str, str] = field(default_factory=dict)
     # The proxy's reading for HQ's name, and the host firewall's for its port
     # (``connections.security``); None where nothing asked for them.
     edge: Reading | None = None
@@ -108,6 +109,14 @@ class RequestFacts:
     @property
     def forwarded(self) -> bool:
         return self.forwarding.forwarded
+
+    def named(self, device: tailnet.Device | None) -> str:
+        """A device as the machine catalog names it, else as the tailnet labels
+        it, so one computer reads as one name across the page."""
+
+        if device is None:
+            return ""
+        return self.names.get(device.key) or device.label
 
     @property
     def untrusted_forwarding(self) -> bool:
@@ -153,7 +162,7 @@ def _name(facts: RequestFacts) -> Reading:
 
     host, _port = split_host_port(facts.host)
     if not is_hostname(host):
-        return Reading.unavailable(host, detail=ADDRESS_HOST)
+        return Reading.unavailable(evidence=host, detail=ADDRESS_HOST)
     if facts.public_answers:
         return Reading.unmet(
             f"{host} resolves to {', '.join(facts.public_answers)}", detail="A public DNS record exists for this name."
@@ -183,32 +192,34 @@ def _policy(facts: RequestFacts) -> Reading:
     on the port they dialed."""
 
     port = _scheme_port(facts) if facts.forwarded else _port_of(facts)
-    return _may_reach(facts.device, facts.serves, port, facts.known)
+    return _may_reach(facts, facts.device, facts.serves, port)
 
 
 def _edge_policy(facts: RequestFacts) -> Reading:
-    return _may_reach(facts.device, facts.forwarder, _scheme_port(facts), facts.known)
+    return _may_reach(facts, facts.device, facts.forwarder, _scheme_port(facts))
 
 
 def _service_policy(facts: RequestFacts) -> Reading:
-    return _may_reach(facts.forwarder, facts.serves, _server_port(facts), facts.known)
+    return _may_reach(facts, facts.forwarder, facts.serves, _server_port(facts))
 
 
-def _may_reach(
-    source: tailnet.Device | None, target: tailnet.Device | None, port: int, known: dict[str, tailnet.Device]
-) -> Reading:
+def _may_reach(facts: RequestFacts, source: tailnet.Device | None, target: tailnet.Device | None, port: int) -> Reading:
     if source is None or target is None:
         missing = "your device" if source is None else "HQ's machine"
         return Reading.unavailable(
-            dotted(f"port {port}", f"{missing} not found"), detail=f"{capfirst(missing)} is not on the tailnet HQ read."
+            f"{capfirst(missing)} not found",
+            evidence=f"port {port}",
+            detail=f"{capfirst(missing)} is not on the tailnet HQ read.",
         )
-    # Names for the lookup, labels for the sentence: the policy is keyed on the
-    # node's registered name, but a person reads the MagicDNS label, and two
-    # phones registered as "localhost" are indistinguishable in the other one.
+    # Names for the lookup, the page's names for the sentence: the policy is
+    # keyed on the node's registered name, and two phones registered as
+    # "localhost" are indistinguishable by it.
+    known = facts.known
     verdict = tailnet.may_reach(source.name, target.name, port, known)
     owners = tailnet.alias_owners(known)
     if not verdict.known:
-        return Reading.unavailable(f"{source.label} to {target.label} on {port}", detail=verdict.detail)
+        said = f"{facts.named(source)} to {facts.named(target)} on {port}"
+        return Reading.unavailable(evidence=said, detail=verdict.detail)
     # The grant itself: the rule is what an operator would go and change.
     rules = tuple(
         f"{', '.join(tailnet.as_devices(rule.get('who') or ['?'], owners))} to "
@@ -243,22 +254,24 @@ def _device(facts: RequestFacts) -> Reading:
 
     device = facts.device
     if device is None and not facts.known:
-        return Reading.unavailable("", detail="HQ has not read the tailnet.")
+        return Reading.unavailable(detail="HQ has not read the tailnet.")
     if device is None and not facts.tailnet_current:
         # A device that joined or changed address since an old reading is
         # missing from it, which is no disagreement.
-        return Reading.unavailable("", detail="The last tailnet read has no device at this address.")
+        return Reading.unavailable(detail="The last tailnet read has no device at this address.")
     if device is None:
         return Reading.unmet(detail="No device on the tailnet has this address.")
-    named = device.dns_name or device.name
+    named = facts.named(device)
     if not device.authorized:
-        return Reading.unmet(named, detail=f"{device.label} is on the tailnet but has not been approved.")
+        return Reading.unmet(named, detail=f"{facts.named(device)} is on the tailnet but has not been approved.")
     expiry = (
         ended(f" Its node key {_expiry_phrase(device.key_expires)}")
         if device.key_expires
         else " Its node key does not expire."
     )
-    return Reading.met(named, detail=f"{device.label} is on the tailnet, {owned_by(device)}, and approved.{expiry}")
+    return Reading.met(
+        named, detail=f"{facts.named(device)} is on the tailnet, {owned_by(device)}, and approved.{expiry}"
+    )
 
 
 def _locked(facts: RequestFacts) -> bool:
@@ -281,13 +294,13 @@ def _lock(facts: RequestFacts) -> Reading:
     if device.lock_error:
         return Reading.unmet(
             "Unsigned",
-            detail=f"{device.label} has no valid tailnet lock signature, so other devices ignore it. {device.lock_error}",
+            detail=f"{facts.named(device)} has no valid tailnet lock signature, so other devices ignore it. {device.lock_error}",
         )
     if not lock.get("enabled"):
         return Reading.unavailable("Lock off", detail="Tailnet lock is off, so node keys are not signed.")
     return Reading.met(
         dotted("Signed", counted(len(lock.get("signers") or ()), "signing key", "signing keys")),
-        detail=f"Tailnet lock is on and {device.label}'s node key has a valid signature.",
+        detail=f"Tailnet lock is on and {facts.named(device)}'s node key has a valid signature.",
     )
 
 
@@ -318,13 +331,13 @@ def _agent_device(facts: RequestFacts) -> Reading:
     identity = facts.identity
     standing, detail = _AGENT_DEVICE[identity.device_standing]
     evidence = dotted(
-        identity.device_standing.capitalize(),
+        capfirst(identity.device_standing),
         f"device owner {identity.tailnet_user}" if identity.tailnet_user else "",
         approved_words(identity.approved_by),
     )
     said = detail.format(agent=identity.agent, approver=identity.approved_by or "An operator")
     if standing is Standing.UNAVAILABLE:
-        return Reading.unavailable(evidence, detail=said)
+        return Reading.unavailable(evidence=evidence, detail=said)
     return Reading.judged(standing is Standing.MET, evidence=evidence, detail=said)
 
 
@@ -338,7 +351,7 @@ def _owner(facts: RequestFacts) -> Reading:
     paired = f"{identity.tailnet_user} ↔ {session_principal}"
     if not identity.corroborated and not identity.conflicted:
         return Reading.unavailable(
-            paired, detail="Single sign-on did not link this device's tailnet owner to your HQ account."
+            evidence=paired, detail="Single sign-on did not link this device's tailnet owner to your HQ account."
         )
     if identity.agreement_basis == SSO_LINK:
         return Reading.met(
@@ -365,12 +378,10 @@ def _forwarder(facts: RequestFacts) -> Reading:
     device = facts.forwarder
     if not facts.forwarding.trusted:
         return Reading.unmet(facts.peer, detail=UNTRUSTED_FORWARDER)
+    trusted = f"in {trusted_as_proxy_by(facts.peer)}, a network on HQ's list of trusted proxies"
     if device is None:
-        return Reading.met(facts.peer, detail="A trusted proxy.")
-    return Reading.met(
-        device.dns_name or device.name,
-        detail=f"{device.label} holds this address, which is on HQ's list of trusted proxies.",
-    )
+        return Reading.met(facts.peer, detail=ended(f"This address is {trusted}"))
+    return Reading.met(facts.named(device), detail=ended(f"{facts.named(device)} holds this address, {trusted}"))
 
 
 def _forwarding_spec():
@@ -420,19 +431,20 @@ def _observer(facts: RequestFacts) -> Reading:
 
     observer, serving = facts.observer, facts.serving
     if observer is None:
-        return Reading.unavailable("", detail="The tailnet reading does not say which machine measured this link.")
+        return Reading.unavailable(detail="The tailnet reading does not say which machine measured this link.")
     if not serving.verified:
         return Reading.unavailable(
-            dotted(f"Measured by {observer.label}", "HQ's machine not found"),
+            "HQ's machine not found",
+            evidence=facts.named(observer),
             detail="HQ could not find its own tailnet machine.",
         )
     if serving.device and observer.name == serving.device.name:
         return Reading.met(
-            dotted(observer.label, serving.basis),
+            facts.named(observer),
             detail="The machine that measured this link is the machine HQ runs on.",
         )
     return Reading.unmet(
-        dotted(f"Measured by {observer.label}", f"HQ runs on {serving.device.label}"),
+        dotted(f"Measured by {facts.named(observer)}", f"HQ runs on {facts.named(serving.device)}"),
         detail="A different machine measured this link.",
     )
 
@@ -561,7 +573,7 @@ GATE = Check(
     "Other networks are refused",
     _gate,
     "HQ answering the internet",
-    "",
+    None,
     unmet="Other networks are not refused",
     hop="hq",
     boundary="Application edge",
@@ -573,7 +585,7 @@ TRANSPORT = Check(
     "The connection is encrypted",
     _transport,
     "",
-    "",
+    None,
     unmet="The connection is not encrypted",
     hop="network",
     boundary="Transport",
@@ -588,7 +600,7 @@ FORWARDER = Check(
     "HQ trusts the proxy that forwarded this",
     _forwarder,
     "",
-    "",
+    None,
     applies=_forwarding,
     unmet="An untrusted proxy forwarded this",
     hop="ingress",
@@ -608,7 +620,7 @@ PROXY_HEADERS = Check(
     "The proxy's headers agree",
     _proxy_headers,
     "",
-    "",
+    None,
     applies=_proxy_headers_apply,
     unmet="The proxy's headers disagree",
     hop="ingress",
@@ -628,7 +640,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "The name is not in public DNS",
         _name,
         "",
-        "",
+        None,
         unmet="The name is in public DNS",
         hop="dns",
         boundary="Exposure",
@@ -641,7 +653,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "The address is on the tailnet",
         _channel,
         "",
-        "",
+        None,
         unmet="The address is not on the tailnet",
         hop="network",
         boundary="Network",
@@ -661,7 +673,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "The tailnet policy allows this device",
         _policy,
         "",
-        "",
+        None,
         applies=lambda facts: not _proxied(facts),
         unmet="The tailnet policy does not allow this device",
         hop="network",
@@ -677,7 +689,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "The tailnet policy allows you to reach the proxy",
         _edge_policy,
         "",
-        "",
+        None,
         applies=_proxied,
         unmet="The tailnet policy does not allow you to reach the proxy",
         hop="network",
@@ -691,7 +703,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "The tailnet policy allows the proxy to reach HQ",
         _service_policy,
         "",
-        "",
+        None,
         applies=_proxied,
         unmet="The tailnet policy does not allow the proxy to reach HQ",
         hop="ingress",
@@ -705,7 +717,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "The tailnet knows this device",
         _device,
         "",
-        "",
+        None,
         unmet="The tailnet does not admit this device",
         hop="device",
         boundary="Device identity",
@@ -723,7 +735,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "Node key signed by tailnet lock",
         _lock,
         "",
-        "",
+        None,
         applies=_locked,
         unmet="The node key is not signed by tailnet lock",
         hop="device",
@@ -744,7 +756,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "You own this device",
         _owner,
         "",
-        "",
+        None,
         applies=_is_person,
         unmet="A different tailnet account owns this device",
         hop="device",
@@ -768,7 +780,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "This device is approved for the agent",
         _agent_device,
         "",
-        "",
+        None,
         applies=_is_agent,
         unmet="This device is not approved for the agent",
         hop="device",
@@ -795,7 +807,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "HQ's own machine measured this link",
         _observer,
         "",
-        "",
+        None,
         unmet="Another machine measured this link",
         hop="network",
         boundary="Transport attestation",
@@ -809,7 +821,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "Session cookie is locked to this site",
         _session,
         "a cookie stolen or set by another host",
-        "",
+        None,
         unmet="The session cookie is missing a protection",
         hop="hq",
         boundary="Session",
@@ -825,7 +837,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "HTTPS only",
         _canonical,
         "a downgrade to plain HTTP",
-        "",
+        None,
         unmet="Plain HTTP is a way in",
         hop="hq",
         boundary="Transport",
@@ -837,7 +849,7 @@ REQUEST_STANDARD: tuple[Check, ...] = (
         "Scripts only from HQ",
         _browser,
         "injected script",
-        "",
+        None,
         unmet="The content security policy is missing a rule",
         hop="hq",
         boundary="Browser boundary",

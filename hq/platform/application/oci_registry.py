@@ -42,6 +42,11 @@ class RegistryPrivate(RegistryReadError):
     about the image, not an outage, so it is kept as the image's reading
     rather than retried as a failure."""
 
+    @classmethod
+    def of(cls, image: ImageRef) -> RegistryPrivate:
+        # The fact alone: the refusal's status adds nothing a reader acts on.
+        return cls(f"The registry keeps {image.name} private")
+
 
 # Named here so a test can stand in for resolution at the one place it is asked.
 _public_host = public_host
@@ -55,7 +60,7 @@ def _checked(request: httpx2.Request) -> None:
     if not https_url(str(request.url)):
         raise RegistryReadError("A registry pointed somewhere other than an HTTPS address.")
     if not _public_host(request.url.host):
-        raise RegistryReadError(f"{request.url.host} is not a public address, so HQ does not read it.")
+        raise RegistryReadError(f"HQ does not read {request.url.host}, which is not a public address.")
 
 
 def tags(image: ImageRef) -> list[str]:
@@ -171,7 +176,7 @@ def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
         if predicate not in SBOM_PREDICATES + PROVENANCE_PREDICATES:
             continue
         if int(layer.get("size") or 0) > MAX_STATEMENT_BYTES:
-            raise RegistryReadError(f"{image.name}: an attestation is larger than HQ reads.")
+            raise RegistryReadError(f"An attestation of {image.name} is larger than HQ reads.")
         body, _response, token = _get(
             host, f"/v2/{image.repository}/blobs/{layer.get('digest', '')}", image, token, limit=MAX_STATEMENT_BYTES
         )
@@ -209,7 +214,7 @@ def _get(
         token = _anonymous_token(challenge, image)
         response, body = _request(f"https://{host}{path}", token, accept, method, limit)
     if not response.is_success:
-        raise RegistryReadError(f"{image.name}: the registry returned HTTP {response.status_code}.")
+        raise RegistryReadError(f"The registry returned HTTP {response.status_code} for {image.name}.")
     return ({} if method == "HEAD" else _json(body, limit)), response, token
 
 
@@ -235,13 +240,13 @@ def _request(
 
 def _json(body: bytes, limit: int) -> dict[str, Any]:
     if len(body) > limit:
-        raise RegistryReadError("The registry answered with more than HQ reads for this.")
+        raise RegistryReadError("The registry's answer was too large.")
     try:
         found = json.loads(body)
     except ValueError as exc:
-        raise RegistryReadError("The registry answered with something other than JSON.") from exc
+        raise RegistryReadError("The registry's answer was not JSON.") from exc
     if not isinstance(found, dict):
-        raise RegistryReadError("The registry answered with something other than an object.")
+        raise RegistryReadError("The registry's answer was not a JSON object.")
     return found
 
 
@@ -249,17 +254,14 @@ def _anonymous_token(challenge: str, image: ImageRef) -> str:
     fields = dict(_CHALLENGE.findall(challenge))
     realm = fields.get("realm", "")
     if not https_url(realm):
-        raise RegistryReadError(f"{image.name}: the registry offers no anonymous access.")
+        raise RegistryReadError(f"The registry offers no anonymous access to {image.name}.")
     query = {"service": fields.get("service", ""), "scope": f"repository:{image.repository}:pull"}
     url = with_query(realm, {key: value for key, value in query.items() if value})
     response, raw = _request(url, "")
     if not response.is_success:
-        raise RegistryPrivate(
-            f"{image.name}: the registry refused an anonymous read (HTTP {response.status_code}); "
-            "the image may be private."
-        )
+        raise RegistryPrivate.of(image)
     body = _json(raw, MAX_RESPONSE_BYTES)
     token = str(body.get("token") or body.get("access_token") or "")
     if not token:
-        raise RegistryReadError(f"{image.name}: the registry gave no anonymous token.")
+        raise RegistryReadError(f"The registry gave no anonymous token for {image.name}.")
     return token

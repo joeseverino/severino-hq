@@ -9,7 +9,6 @@
 {% layout %}
 {% section "Message" %}
   {% facts %}
-    {% fact "Name" value=submission.name %}
     {% fact "Email" %}<a href="{{ reply_href }}">{{ submission.email }}</a>{% endfact %}
   {% endfacts %}
   {% include "partials/_linked_text.html" with parts=submission.message|named_links only %}
@@ -18,9 +17,7 @@
 
 {% section "Delivery" %}
   {% facts %}
-    {% fact "Number" %}#{{ submission.id }}{% endfact %}
     {% fact "Bot check" %}{{ submission.turnstile|or_empty }}{% endfact %}
-    {% fact "Sent" %}{{ submission.created_at|when }}{% endfact %}
     {% fact "Updated" %}{{ submission.updated_at|when }}{% endfact %}
     {% fact "IP address" %}{{ submission.ip_address|or_empty }}{% endfact %}
     {% fact "Browser" %}{{ submission.browser|or_empty }}{% endfact %}

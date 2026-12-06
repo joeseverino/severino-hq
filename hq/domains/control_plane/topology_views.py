@@ -7,14 +7,13 @@ from typing import Any, override
 
 from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404
-from django.utils.text import capfirst
 from django.views.generic import TemplateView
 
 from hq.platform.application.action_links import topology_url
 from hq.platform.application.domains import HOST_TRAFFIC_DAYS
 from hq.platform.application.drawings import LegendKey
 from hq.platform.application.entity_links import NODE_KINDS, node_link
-from hq.platform.application.labels import lower_first
+from hq.platform.application.labels import capfirst, lower_first, restates
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.references import Kind
@@ -51,8 +50,6 @@ from .providers import PROVIDERS
 # where the node kind registry's words are not what the map says.
 _LANE_NOUNS: dict[str, tuple[str, str, str]] = {
     "ability": ("What HQ can read", "thing HQ can read", "things HQ can read"),
-    "registry": ("Lookups", "lookup", "lookups"),
-    "target": ("Accounts and items", "account or item", "accounts and items"),
     "dependency": ("Not in HQ", "thing not in HQ", "things not in HQ"),
 }
 
@@ -67,7 +64,7 @@ _RECORD_LANES: dict[str, str] = {
 _LANES: dict[str, tuple[str, str, str]] = {
     **{
         kind: _LANE_NOUNS.get(kind)
-        or (NODE_KINDS[kind].plural.capitalize(), NODE_KINDS[kind].noun, NODE_KINDS[kind].plural)
+        or (capfirst(NODE_KINDS[kind].plural), NODE_KINDS[kind].noun, NODE_KINDS[kind].plural)
         for kind in NODE_KIND_ORDER
         if kind != Kind.RESOURCE
     },
@@ -421,7 +418,7 @@ class TopologyView(PageMixin, TemplateView):
                     # heading names, says nothing under it.
                     "subtitle": (
                         ""
-                        if node.subtitle.casefold() in {str(link.label).casefold(), _LANES[lane][1].casefold()}
+                        if any(restates(node.subtitle, said) for said in (str(link.label), _LANES[lane][1]))
                         else node.subtitle
                     ),
                     "neighbors": " ".join(sorted(neighbors[node.id])),

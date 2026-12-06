@@ -19,9 +19,11 @@ from django.urls import reverse_lazy
 
 from hq_sdk import (
     audit,
+    calendar,
     capabilities,
     connections,
     demo,
+    findings,
     jobs,
     migrations,
     money,
@@ -31,6 +33,7 @@ from hq_sdk import (
     reads,
     references,
     resources,
+    rules,
     tables,
     testing,
     ui,
@@ -223,7 +226,7 @@ class Note(models.Model):
 class Noting:
     # A field says what it is, which records it names, or which choices it takes.
     note: Annotated[str, capabilities.Describe("What to write down.")]
-    project: Annotated[str, capabilities.Names("example.projects"), capabilities.Describe("The project it is for.")]
+    project: Annotated[str, capabilities.Names("example.projects"), capabilities.Describe(api="The project's slug.")]
     owner: Annotated[str, capabilities.Names("example.people", key="email")]
     tone: Annotated[str, capabilities.Choices((("plain", "Plain"), ("loud", "Loud")))]
     about: Annotated[str, capabilities.Refers(Note, "about")]
@@ -244,7 +247,6 @@ def a_command_that_starts_somewhere() -> None:
         about=lambda _principal: "Notes",  # type: ignore[arg-type, return-value]
     )
 
-    capabilities.Describe()  # type: ignore[call-arg]
     capabilities.Describe("The project it is for.", api=None)  # type: ignore[arg-type]
     capabilities.Names(resource=1)  # type: ignore[arg-type]
     capabilities.Choices(("plain", "loud"))  # type: ignore[arg-type]
@@ -330,6 +332,27 @@ class Unnamed(writes.CapabilityCommandMixin):
     submits = 3  # type: ignore[assignment]
 
 
+class WronglyPressed(writes.CommandPress):
+    # A press answers as one of the declared answers, and the values its route fixes are text.
+    submits = "example.things.archive"
+    success_url_name = "example_notes:list"
+    answers = "back"  # type: ignore[assignment]
+    fixed = {"state": 1}  # type: ignore[dict-item]
+
+
+class WronglyOrderedForm(writes.CommandFormPage):
+    # A form's order names its fields one by one, and Cancel leads to a route by its name.
+    field_order = "title, notes"  # type: ignore[assignment]
+    listed_route = None  # type: ignore[assignment]
+
+
+def a_row_rule() -> None:
+    # A rule says what it requires, and its field and the choices it holds to are named, never listed.
+    rules.has_text("title", "example_title_has_text")  # type: ignore[call-arg]
+    rules.one_of("tone", ("plain", "loud"), "example_tone_one_of")  # type: ignore[arg-type]
+    rules.Rule(field=("title",), condition=models.Q(), name="example", violation_error_message="Ends.")  # type: ignore[arg-type]
+
+
 def a_manifest() -> None:
     item = plugin.NavigationItem("Notes", "example_notes:list", "example_notes", 40, "Example")
     group = plugin.NavigationGroup("Example", "Notes kept to show how a group is declared.")
@@ -354,7 +377,7 @@ def a_manifest() -> None:
 
 
 def an_attention_url() -> None:
-    plugin.PluginIntegration(attention=tuple, attention_url="/x/")  # type: ignore[arg-type]
+    plugin.PluginIntegration(findings=tuple, attention_url="/x/")  # type: ignore[arg-type]
 
 
 def a_demo() -> None:
@@ -362,8 +385,41 @@ def a_demo() -> None:
 
 
 def a_finding_on_the_queue() -> None:
-    plugin.Finding(rule="example", subject="", severity="urgent", claim="Example", explanation="")  # type: ignore[arg-type]
-    plugin.Finding(rule="example", subject="", severity=ui.Tone.SERIOUS, claim="Example")  # type: ignore[call-arg]
+    findings.Finding(rule="example", subject="", severity="urgent", claim="Example", gist="")  # type: ignore[arg-type]
+
+
+def a_finding_rule() -> None:
+    def detect(estate: findings.FindingEstate) -> tuple[findings.Finding, ...]:
+        return ()
+
+    def unasked() -> tuple[findings.Finding, ...]:
+        return ()
+
+    remedy = findings.Yours(findings.Do("Example.", label="Example"), "Example.")
+    plugin.PluginIntegration(findings=(findings.FindingRule("example", "Example", "attention", detect, remedy=remedy),))  # type: ignore[arg-type]
+    findings.FindingRule("example", "Example", "attention", unasked, remedy=remedy)  # type: ignore[arg-type]
+
+
+def a_finding_about_a_record(note: Note) -> None:
+    # What a finding is about is the record's reference, built from the row, never its address typed out.
+    findings.Finding(rule="example", subject="", claim="Overdue", severity=ui.Tone.ATTENTION, about="note:1")  # type: ignore[arg-type]
+    references.reference_to("example.note:1")  # type: ignore[arg-type]
+
+
+def a_subscribed_calendars_events(note: Note) -> None:
+    # A kind names the row an event is about by its identity, as text, and
+    # reads the events of its rows back by the rows themselves, many at once.
+    references.Referable(in_feeds=lambda event: event.title.startswith("[EX"))  # type: ignore[arg-type,return-value]
+    calendar.events_about(["note:1"])  # type: ignore[type-var]
+    calendar.events_about(note)  # type: ignore[arg-type]
+    # A source that starts unchecked says so with a flag, never a word.
+    calendar.CalendarSource("example.courses", "Courses", lambda first, last: (), shown="no")  # type: ignore[arg-type]
+
+
+def a_finding_press() -> None:
+    # A press names a command HQ has and the record it runs on by its identity; no command line is handed out.
+    findings.Does("example.grade.record", target=3)  # type: ignore[arg-type]
+    findings.Does("example.grade.record", by_hand="example-cli grade")  # type: ignore[arg-type]
 
 
 def a_section(hosts: int) -> None:

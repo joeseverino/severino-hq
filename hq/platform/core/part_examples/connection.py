@@ -49,7 +49,7 @@ def _connection(channel=TAILNET_CHANNEL, *, path="direct", held=True, linked=Tru
         if failing
         else Reading.met(detail=detail)
         if held
-        else Reading.unavailable("", detail=detail)
+        else Reading.unavailable(detail=detail)
     )
     check = Check("example-check", "Example check", lambda _facts: reading, "", "", unmet="")
     return Connection(
@@ -65,7 +65,7 @@ def _posture(met, *, advanced=True):
     met, not met, or ``None`` for not read."""
 
     def check(index, held):
-        reading = Reading.unavailable("") if held is None else Reading.judged(held)
+        reading = Reading.unavailable() if held is None else Reading.judged(held)
         return Check(f"example-{index}", f"Example check {index}", lambda _subject: reading, "", "", unmet="")
 
     return measure(None, tuple(check(index, held) for index, held in enumerate(met, 1)), enforced=advanced)

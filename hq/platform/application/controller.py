@@ -16,10 +16,14 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 lazy from django.conf import settings
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
-from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationHost, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.automation import AutomationLoginRecord
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
+from hq.domains.control_plane.provider_adapters.tls import (
+    CERTIFICATE_KIND,
+    UPLOADED_CERTIFICATE_KIND,
+    certificate_expiry,
+)
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
     PROVIDERS,
@@ -44,20 +48,30 @@ from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, Prepared, answering, enqueue, follow, serialize_operation
-from .run_outcome import LEFT_OUT, OUTCOME, STATED_BYTES, Ending, RunOutcome, RunStated, ended_as
+from .run_outcome import (
+    LEFT_OUT,
+    OUTCOME,
+    PREVIEW_BYTES,
+    STATED_BYTES,
+    Ending,
+    RunOutcome,
+    RunPreview,
+    RunStated,
+    ended_as,
+)
+lazy from . import host_sections
 lazy from .automation_logins import LoginsInput, record_logins
 lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .dependency_updates import plan as dependency_updates
-lazy from .expiry import certificate_expiry
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
+lazy from .run_evidence import RUN_EVENTS, RunEvent, run_said
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
-lazy from .work_runs import RUN_EVENTS, RunEvent, run_said
 
 
 @pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))
@@ -75,6 +89,8 @@ class ControllerReport:
     """What a scan of an automation source found; an operation other than a scan reports none."""
     stated: Annotated[RunStated | MISSING, POINTER] = MISSING
     """What a run's playbook stated beside its result; an operation other than a run reports none."""
+    preview: Annotated[RunPreview | MISSING, POINTER] = MISSING
+    """What a run's playbook wrote of what it changes on each machine; an operation other than a run reports none."""
     outcome: Annotated[RunOutcome | MISSING, POINTER] = MISSING
     """How a run ended; HQ refuses a run's report without one, and any other operation's with one."""
     logins: Annotated[list[AutomationLoginRecord] | MISSING, Field(max_length=1000)] = MISSING
@@ -437,9 +453,9 @@ def _holds(capabilities: tuple[tuple[str, str], ...]) -> tuple[tuple[Q, str], ..
     return (
         # The pause and a block stop what an agent already asked for, not only
         # what it asks next. Left queued, so lifting the brake resumes it.
-        (agent_access.held_askers(), "Held while its asker is paused or blocked."),
-        (_awaiting_read(), "Waits for a read of its record."),
-        (_awaiting_round(), "Waits for the next round, past a rate limit."),
+        (agent_access.held_askers(), "Waiting: the agent that asked is paused or blocked."),
+        (_awaiting_read(), "Waiting for a fresh read of its record."),
+        (_awaiting_round(), "Rate limited. Waiting to retry."),
         (~_performs(capabilities), "No controller does this work."),
     )
 
@@ -708,6 +724,10 @@ def report_operation(
         if not run:
             raise ValueError("Only a run reports what its playbook stated.")
         _hold_stated(operation, report.stated)
+    if report.preview is not MISSING:
+        if not run:
+            raise ValueError("Only a run reports what its playbook changes.")
+        _hold_preview(operation, report.preview)
     scan = operation.action == OperationRequest.Action.SCAN
     tries = operation.action == OperationRequest.Action.TRY_LOGINS
     if report.catalog is not MISSING and not scan:
@@ -772,6 +792,17 @@ def _hold_stated(operation: OperationRequest, stated: RunStated) -> None:
         raise ValueError("What the run's playbook stated is larger than the bridge accepts.")
 
 
+def _hold_preview(operation: OperationRequest, preview: RunPreview) -> None:
+    """Refuse what a run's playbook wrote of what it changes unless it names
+    only the run's own machines and fits ``PreviewText``, for the reason
+    ``_hold_stated`` gives."""
+
+    if set(preview) - set((operation.input or {}).get("hosts") or ()):
+        raise ValueError("A run hands over only what it changes on the machines it was run on.")
+    if sum(len(text.encode()) for text in preview.values()) > PREVIEW_BYTES:
+        raise ValueError("What the run's playbook wrote is larger than the bridge accepts.")
+
+
 def _stated_bytes(stated: RunStated) -> int:
     """How many bytes ``stated`` is as ``StatedBytes`` measures it: compact JSON in UTF-8."""
 
@@ -781,10 +812,12 @@ def _stated_bytes(stated: RunStated) -> int:
 def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
     """Record how a run ended, as evidence on the run, struck of secrets,
     beside the tasks its renewals held (``renew_operation``), and keep each
-    reading it stated that a run reads (``inventory.keep_stated``).
+    reading it stated that a run reads (``inventory.keep_stated``), and what
+    it wrote of each machine's changes on that machine's row of the run
+    (``OperationHost.preview``).
 
-    What its playbook stated is struck again here, so one built outside a
-    request holds no secret either.
+    What its playbook stated and wrote is struck again here, so one built
+    outside a request holds no secret either.
     """
 
     held = operation.result or {}
@@ -794,6 +827,10 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
     if report.stated is not MISSING:
         result["stated"] = struck(report.stated, declared_names())[0]
         keep_stated(result["stated"].get("readings") or {}, read_at=timezone.now())
+    if report.preview is not MISSING:
+        # Each text struck alone, so no machine's name reads as a secret's.
+        for host, text in report.preview.items():
+            OperationHost.objects.filter(operation=operation, host=host).update(preview=struck(text)[0])
     ending = report.outcome["ending"]
     # Ended as a run whose lease lapsed is (``_fail_lapsed_runs``).
     if ending == Ending.UNKNOWN:
@@ -927,4 +964,9 @@ def controller_registry() -> dict[str, Any]:
         "github_profiles": github_profiles(),
         "github_repositories": github_repositories(),
         "dependency_updates": dependency_updates(),
+        **{
+            key: host_sections.load(answer)()
+            for descriptor in host_sections.HOST_DOMAINS
+            for key, answer in descriptor.registry
+        },
     }

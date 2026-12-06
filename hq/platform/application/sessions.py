@@ -15,7 +15,6 @@ from hq.platform.core.models import AuditLog
 
 from .command_fields import Describe
 from .linked_accounts import SIGN_IN, sign_in_subject
-from .security import Principal
 from .ui import counted
 
 # The capability the identity provider's back-channel logout runs.
@@ -34,13 +33,12 @@ class SessionsEnded(TypedDict):
     sessions: Annotated[int, Describe("How many sessions the call ended.")]
 
 
-def sign_out(command: SignOutCommand, *, principal: Principal) -> SessionsEnded:
+def sign_out(command: SignOutCommand) -> SessionsEnded:
     """End every session of the person the identity provider signed out, by its subject.
 
     A subject no sign-in names has no session here to end, so nothing is done.
     """
 
-    del principal
     key = sign_in_subject(settings.OIDC_ISSUER, command.subject.strip())
     users = get_user_model()._default_manager
     found = users.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()

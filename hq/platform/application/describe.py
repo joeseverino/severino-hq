@@ -22,9 +22,11 @@ if TYPE_CHECKING:
 class Describe:
     """What a field is, in a sentence a person reads beside it, and what a
     client reading JSON needs besides:
-    ``ended_on: Annotated[date | None, Describe("When it ended.", api="Null while it runs.")]``."""
+    ``ended_on: Annotated[date | None, Describe("When it ended.", api="Null while it runs.")]``.
+    A field whose label already says what it is has words for a client only:
+    ``Describe(api="The term's id; null for none.")``."""
 
-    text: str
+    text: str = ""
     api: str = ""
     examples: tuple[Any, ...] = ()
 

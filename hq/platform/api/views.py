@@ -112,7 +112,7 @@ class Ok[T](TypedDict):
     """Every success: ``ok``, and what the operation answers under ``data``."""
 
     ok: Annotated[Outcome, Pinned(value=True)]
-    data: Annotated[T, Field(description="What the operation answers, in the shape its response names.")]
+    data: Annotated[T, Field(description="The operation's result, in its response schema.")]
 
 
 # The success envelope, under the name the document's schema carries; each
@@ -160,7 +160,7 @@ class RootData(TypedDict):
         int, Describe("The version of the API's contract this host serves, the number after `v` in each path.")
     ]
     resource: Annotated[str, Describe("The audience a token must be issued for to be accepted here.")]
-    actor: Annotated[str, Describe("Who the presented credential acts as, by the name HQ records its calls under.")]
+    actor: Annotated[str, Describe("Who the credential acts as, by the name HQ's audit log records.")]
     granted: Annotated[list[str], Describe("The permissions the credential holds, sorted.")]
     # Typed by the URLconf, read once this module and it are both loaded.
     links: Annotated[dict[str, str], GetPydanticSchema(lambda _source, handler: handler(root_links()))]
@@ -507,14 +507,14 @@ def capability_query() -> QueryFields:
             "type": "string",
             "pattern": DOTTED_NAME.pattern,
             "description": (
-                "A capability's name, or a prefix of whole dotted segments: `infrastructure` keeps every "
+                "A capability's name, or a prefix of whole dotted segments: `infrastructure` matches every "
                 "`infrastructure.*`. Absent, every capability."
             ),
         },
         "resource": {
             "type": "string",
             "enum": sorted(resource_registry()),
-            "description": "Only the capabilities that act on this resource, as /resources/ names it.",
+            "description": "Only the capabilities that act on this resource, by its name in /resources/.",
         },
     }
 
@@ -563,7 +563,7 @@ def _one_named(names: Iterable[str], description: str) -> QueryFields:
 
 def resource_query() -> QueryFields:
     return _one_named(
-        resource_registry(), "One resource, answered with its list's whole query schema. Absent, every resource."
+        resource_registry(), "Only this resource, with its list's full query schema. Absent, every resource."
     )
 
 
@@ -687,11 +687,11 @@ topology: View = _projection(
     "topology",
     "get_topology",
     "Read the topology",
-    """The live infrastructure graph you may read, with each node's safe actions.
+    """The live infrastructure graph your token may read, with each node's safe actions.
 
-    `?lens=` narrows it to one standing question. `?focus=`, with `direction`
+    `?lens=` narrows it to one predefined view. `?focus=`, with `direction`
     and a bounded `depth`, traces the dependencies around one node. With
-    neither a lens nor a focus, it returns the counts and the lenses.
+    neither, it returns the counts and the lenses.
     """,
     "control_plane:topology",
     # A focus no node on the map has.
@@ -705,21 +705,22 @@ findings: View = _projection(
     "findings",
     "get_findings",
     "List findings",
-    """The open problems HQ found, with the evidence and a remedy for each.
+    """The open problems HQ found that your token can read, each with its evidence and a remedy.
 
-    A finding names only what your token can already read, and each remedy
-    is an existing capability. `?severity=` is a floor, and `?limit=` caps
-    how many come back, most severe first. The summary still counts every
-    finding.
+    Each remedy is an existing capability. `?severity=` sets the lowest
+    severity, and `?limit=` caps how many come back, most severe first. The
+    summary still counts every finding.
     """,
     "control_plane:findings",
+    # A rule no rule of the composition has.
+    (Code.INVALID_INPUT, Code.NOT_FOUND),
 )
 
 
 def connection_query() -> QueryFields:
     return _one_named(
         held_graph().connections,
-        "One type of connection, answered with what each ability needs and acts on. Absent, every type.",
+        "Only this connection type, with what each of its actions needs and acts on. Absent, every type.",
     )
 
 
@@ -779,7 +780,7 @@ def resource_list(request: APIRequest, name: str) -> HttpResponse:
 # What the generic read of one answers; each resource's own route names its record's shape.
 type ResourceRecordAnswer = Annotated[
     dict[str, Any],
-    Field(description="One record, in the shape its resource's own route in this document gives."),
+    Field(description="One record, in the schema of its resource's own route in this document."),
 ]
 
 
@@ -885,7 +886,7 @@ def _without_outcome(kind: Any) -> Any:
 # names.
 type CommandAnswer = Annotated[
     dict[str, Any],
-    Field(description="What the command answers, in the shape its capability's own route in this document gives."),
+    Field(description="The command's result, in the schema of its capability's own route in this document."),
 ]
 
 

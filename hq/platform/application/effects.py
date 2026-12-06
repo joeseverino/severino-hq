@@ -19,7 +19,7 @@ class Effect(StrEnum):
     meaning: str
     tone: Tone
 
-    READ = "read", "Reads only", "Reads and answers; changes nothing.", Tone.NEUTRAL
+    READ = "read", "Reads only", "Changes nothing.", Tone.NEUTRAL
     # Its act is filed as a read request, which the audit log leaves out until asked.
     READ_REQUEST = (
         "read_request",
@@ -30,7 +30,7 @@ class Effect(StrEnum):
     REMOTE_WRITE = (
         "remote_write",
         "Changes HQ",
-        "Changes a record, in HQ or through a connection HQ holds.",
+        "Changes a record in HQ or in a connected service.",
         Tone.NEUTRAL,
     )
     INFRASTRUCTURE_CHANGE = (

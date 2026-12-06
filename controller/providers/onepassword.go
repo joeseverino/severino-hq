@@ -131,7 +131,7 @@ func (r *Registry) onePasswordToken(ref string) (secret.Value, error) {
 }
 
 func (r *Registry) onePasswordCurrent(ctx context.Context, publication OnePasswordPublication, token secret.Value) (map[string]writtenField, []string, map[string]bool, error) {
-	raw, err := r.commands().Run(ctx,
+	raw, err := r.Commands.Run(ctx,
 		[]string{"op", "item", "get", publication.Item, "--vault", publication.Vault, "--format", "json"},
 		nil, "1Password read for "+publication.Name, "", opEnvironment(token))
 	if err != nil {
@@ -246,7 +246,7 @@ func (r *Registry) publishFacts(ctx context.Context, publication OnePasswordPubl
 		union[tag] = true
 	}
 	argv := append([]string{"op", "item", "edit", publication.Item, "--vault", publication.Vault, "--tags", strings.Join(sortedKeys(union), ",")}, assignments...)
-	if _, err := r.commands().Run(ctx, argv, nil, "1Password write for "+publication.Name, "", opEnvironment(token)); err != nil {
+	if _, err := r.Commands.Run(ctx, argv, nil, "1Password write for "+publication.Name, "", opEnvironment(token)); err != nil {
 		return PublishedFact{}, err
 	}
 	written := "current"
@@ -262,7 +262,7 @@ func (r *Registry) probeOnePassword(ctx context.Context, ref string) (ProbeResul
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	raw, err := r.commands().Run(ctx, []string{"op", "vault", "list", "--format", "json"},
+	raw, err := r.Commands.Run(ctx, []string{"op", "vault", "list", "--format", "json"},
 		nil, "1Password preflight for "+ref, "", opEnvironment(token))
 	if err != nil {
 		return ProbeResult{}, err

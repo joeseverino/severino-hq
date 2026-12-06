@@ -161,7 +161,7 @@ func checkRunRepositories(owner string, repositories []string) error {
 // the read fails.
 func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.DependencyUpdatesPlan) ([]GitHubDependencyRunRecord, error) {
 	if r.Env.Out == "" {
-		r.commands().logger().Warn("a dependency update run is due, but this pass was given no HQ_CONTROLLER_OUT to hand it to root through",
+		r.Commands.logger().Warn("a dependency update run is due, but this pass was given no HQ_CONTROLLER_OUT to hand it to root through",
 			slog.String("event", "controller.dependency_run.skipped"))
 		return nil, nil
 	}

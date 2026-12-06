@@ -672,7 +672,7 @@ def _faults(
         # tells apart. Two of the same kind in the same slot is a contradiction:
         # only one can win, and which one is decided by whichever reconciled last.
         faults.extend(
-            f"Two {plural(lower_first(registry_label(kind)))} are set up for this name. Remove one."
+            f"Two {plural(lower_first(registry_label(kind)))} are set up for this name."
             for kind in sorted({kind for kind, slot in slots if slots.count((kind, slot)) > 1})
         )
 
@@ -712,7 +712,7 @@ def _points_nowhere(origin: Origin | None, dns: ServiceFacet | None = None) -> s
 
     address = split_endpoint(origin.address)[0] or origin.address
     if is_documentation(address):
-        return f"Resolves to {address}, a documentation address. Nothing answers there."
+        return f"Resolves to {address}, which is reserved for documentation."
     if address in {"0.0.0.0", "::"}:  # noqa: S104 - an address read from a record, never bound
         return f"Resolves to {address}, which is not a reachable address."
     return ""

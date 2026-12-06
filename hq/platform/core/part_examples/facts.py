@@ -52,7 +52,7 @@ _GLANCE = (
     '{% detail %}{% list kind="dots" %}<li>Example Mostly Cloudy</li><li>71–86°</li>{% endlist %}'
     "<small>Last read an example 3 days ago{% dot %}out of date</small>"
     "{% heading %}<strong>Example weather</strong>"
-    "{% panel %}<p>The last reading failed (ExampleError). This is the one before it.</p>"
+    "{% panel %}<p>The last reading failed (ExampleError). These figures are from the one before.</p>"
     '{% facts layout="band" size="small" items=hours label="Example hours ahead" %}'
     '{% foot %}<span><a href="/example/settings/">Settings</a></span>{% endfact %}'
     "{% endfacts %}</div>"
@@ -93,6 +93,31 @@ def _hours():
         Kpi(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
         for hour in range(1, 13)
     )
+
+
+# Headline figures, the first a whole drawn as its parts in the tones of done,
+# under way and not started, its legend under it, beside a figure with a line
+# in its tone and a value of two words.
+def _standing():
+    return {
+        "items": [
+            Kpi(
+                "Example credits",
+                "12 of 32",
+                url="/example/program/",
+                drawing=AllocationBar(
+                    "Example credits toward the whole",
+                    (
+                        Share("Completed", 12, Tone.GOOD, detail="12 credits"),
+                        Share("In progress", 6, Tone.ATTENTION, detail="6 credits"),
+                        Share("Left", 14, Tone.NEUTRAL, detail="14 credits"),
+                    ),
+                ),
+            ),
+            Kpi("Example GPA", "3.50", Phrase("Clears the 3.00 minimum", Tone.GOOD)),
+            Kpi("Example finish", "Summer 2028", "5 more terms"),
+        ]
+    }
 
 
 # Each value that fits on one line of its own.
@@ -185,6 +210,19 @@ FACTS_STATES = {
         },
         premise=(_WHOLE, ".fact"),
     ),
+    # Headline figures (`_standing`): a phone's band gives way column by
+    # column before a value or a legend's entry breaks, at the headline size
+    # and led by the first, as the dashboard's card draws them.
+    "figure-parts-large": Example(
+        '{% section "Example standing" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
+        _standing,
+        premise=(_WHOLE, ".fact"),
+    ),
+    "figure-parts-lead": Example(
+        '{% section "Example standing" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
+        _standing,
+        premise=(_WHOLE, ".fact"),
+    ),
     # Figures in a row of their own, as a report's year draws them: a line
     # that counts records leading to them, a figure that is its page's link,
     # one at zero, and a mark before a label.
@@ -219,7 +257,7 @@ FACTS_STATES = {
             "phrased": Answer.of("3 of 3 running", Phrase("1 vulnerable", Tone.ATTENTION), "All up to date"),
             "waiting": Answer(
                 Phrase("Waiting", Tone.ATTENTION),
-                ("Example playbook worker has not taken it yet.", "asked an example minute ago"),
+                ("asked an example minute ago",),
             ),
             "unchecked": Answer(
                 Phrase("Can't check", Tone.ATTENTION), ("example-builds/example-app publishes no package list",)

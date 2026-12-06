@@ -79,15 +79,13 @@ class RemovalVerbTests(TestCase):
             AuditLog.objects.filter(object_id=str(operation.pk), metadata__actor="operator").exists(),
         )
 
-    def test_the_reason_is_a_field_posted_with_the_confirmation_and_described_by_its_help(self):
+    def test_the_reason_is_a_field_posted_with_the_confirmation(self):
         page = self.client.get(reverse("control_plane:remove", kwargs={"key": "example-dns"}))
 
         (reason,) = select(page, "name", "reason")
         self.assertEqual(reason.attrs["form"], "hq-post")
         (label,) = select(page, "for", reason.attrs["id"])
         self.assertIn("Why", label.text)
-        (help_,) = select(page, "id", reason.attrs["aria-describedby"])
-        self.assertTrue(help_.text.strip())
 
 
 class AgentStopTests(TestCase):

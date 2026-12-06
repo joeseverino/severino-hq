@@ -20,6 +20,7 @@ import uvicorn
 lazy from uvicorn.config import STARTUP_FAILURE
 
 from hq.platform.core import unix_server
+from hq_bridge.protocol import peer_uid
 
 # Where HQ's image serves, and what HQ knows of its own listener.
 LISTENS_AT = ("127.0.0.1", 8000)
@@ -175,7 +176,7 @@ class Server(uvicorn.Server):
             while True:
                 connection, _ = await loop.sock_accept(waiting)
                 with connection:
-                    peer = unix_server.peer_uid(connection)
+                    peer = peer_uid(connection)
                     if peer != HANDED_BY:
                         logger.warning("serve.handoff_refused uid=%s", "unknown" if peer is None else peer)
                         continue

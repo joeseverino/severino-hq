@@ -100,6 +100,8 @@ def released_fork(root: Path = ROOT) -> tuple[str, str] | None:
 # keeps when it is re-signed, empty or naming the machine the run was on. The agent hooks read it to hold a brief's
 # base to a pass.
 PASSES = ("severino", "fast-passes")
+# What a pass CI proved names as where it ran.
+ON_GITHUB = "CI on GitHub"
 
 
 def passes(root: Path = ROOT) -> Path:
@@ -107,8 +109,8 @@ def passes(root: Path = ROOT) -> Path:
     return Path(common).joinpath(*PASSES)
 
 
-def tree_of(commit: str) -> str:
-    return git("rev-parse", f"{commit}^{{tree}}")[0]
+def tree_of(commit: str, root: Path = ROOT) -> str:
+    return git("rev-parse", f"{commit}^{{tree}}", root=root)[0]
 
 
 def record_pass(tree: str | None, base: str, *, whole: bool) -> None:
@@ -127,12 +129,11 @@ def record_pass(tree: str | None, base: str, *, whole: bool) -> None:
     if unproven:
         said = f"not recorded as passed: its base's tree has no pass here, and {unproven}"
     else:
-        folder.mkdir(parents=True, exist_ok=True)
         if not whole and not (folder / base_tree).is_file():
             # Recorded first, so the next run reads its base's pass from here.
-            (folder / base_tree).touch()
+            record(base_tree, ON_GITHUB)
             print(f"[fast] base {base[:9]} passed CI on GitHub, so its tree {base_tree[:9]} is recorded as passed")
-        (folder / tree).touch()
+        record(tree)
         said = "recorded as passed"
     print(f"[fast] tree {tree[:9]} {said}", flush=True)
 
@@ -145,10 +146,17 @@ def record_elsewhere(tree: str, verdict: str, where: str) -> bool:
 
     if verdict.splitlines()[:1] != [TREE_LINE.format(tree)]:
         return False
+    record(tree, where)
+    return True
+
+
+def record(tree: str, where: str = "") -> None:
+    """Record ``tree`` as passed: the one write to the chain, empty for a run
+    here, else naming where the run that proved it was."""
+
     folder = passes()
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / tree).write_text(f"{where}\n")
-    return True
+    (folder / tree).write_text(f"{where}\n" if where else "")
 
 
 # The workflow whose run on a push to main runs each gate or finds them proven

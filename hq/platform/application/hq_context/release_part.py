@@ -10,6 +10,7 @@ from django.conf import settings
 
 from ..absence import Absent, NotRead, Unreadable
 from ..card_items import Answer, Kpi
+from ..labels import short_commit
 from ..projection import iso
 from ..tone import Phrase, Tone
 lazy from ..entity_links import web_url
@@ -28,10 +29,6 @@ class Release:
     image: str = ""
     digest: str = ""
     built: datetime | None = None
-    # Whether the GitHub App reads a signature on the digest that runs; None
-    # where nothing was read about the digest, and ``signed_unread`` says why.
-    signed: bool | None = None
-    signed_unread: Absent | None = None
     vulnerabilities: str = ""
     vulnerabilities_note: str = ""
     # Why nothing is known against the image, where nothing was read: "none
@@ -44,16 +41,18 @@ class Release:
 
     @property
     def commit(self) -> str:
-        """The release's commit: the one production's deployment records, which
-        every page about production names, unless this process is shown to
-        run another image; then the one its image names, which for a release
-        promoted from its pull request is that head."""
+        """The release's commit, as ``Repository.commit_of`` names it."""
 
-        return self.deployed if self.deployed and self.runs_deployed is not False else self.revision
+        return self.repository.commit_of(self.digest, self.revision) if self.repository is not None else self.revision
 
     @property
-    def short(self) -> str:
-        return self.commit[:7]
+    def verification(self) -> Phrase:
+        """What production's deploy verified before deploying, in the words its
+        container says it (``Repository.verification_said``)."""
+
+        if self.repository is None or not self.repository.production:
+            return Phrase("No deploy recorded")
+        return self.repository.verification_said or Phrase("No verification recorded")
 
     @property
     def head(self) -> str:
@@ -65,7 +64,7 @@ class Release:
 
     @property
     def deployed(self) -> str:
-        return str(self.production.get("sha", ""))
+        return self.repository.deployed_sha if self.repository is not None else ""
 
     @property
     def behind(self) -> bool | None:
@@ -75,9 +74,10 @@ class Release:
 
     @property
     def runs_deployed(self) -> bool | None:
-        """Whether this process runs the image production last deployed, by digest."""
+        """Whether this process runs the image of the release production runs, by digest."""
 
-        _, _, deployed = str(self.production.get("image", "")).partition("@")
+        running = (self.repository.running if self.repository is not None else None) or {}
+        _, _, deployed = str(running.get("image", "")).partition("@")
         if not self.digest or not deployed:
             return None
         return self.digest == deployed
@@ -87,7 +87,7 @@ class Release:
         """Where the release stands, in a few words and their tone; empty while HQ cannot tell."""
 
         if self.runs_deployed is False:
-            return Phrase("Not what production last deployed", Tone.SERIOUS)
+            return Phrase("Not the deployed release", Tone.SERIOUS)
         if self.behind:
             return Phrase(f"{self.repository.default_branch or 'Its branch'} is ahead", Tone.ATTENTION)
         if self.behind is False:
@@ -124,7 +124,6 @@ def _vulnerabilities_read(standing: Any) -> bool:
 
 def release(container: Any) -> Release:
     standing = container.standing if container is not None else None
-    build = standing.build if standing is not None else None
     read = _vulnerabilities_read(standing)
     return Release(
         revision=settings.SEVERINO_HQ_REVISION,
@@ -132,8 +131,6 @@ def release(container: Any) -> Release:
         image=container.running.image if container is not None else "",
         digest=standing.digest if standing is not None else "",
         built=standing.built if standing is not None else None,
-        signed=bool(build.get("signed")) if build is not None else None,
-        signed_unread=None if build is not None else _unread(standing),
         vulnerabilities=standing.vulnerabilities if read else "",
         vulnerabilities_note=standing.vulnerabilities_note if read else "",
         vulnerabilities_unread=None if read else _unread(standing),
@@ -144,7 +141,7 @@ def release(container: Any) -> Release:
 
 def release_tile(release: Release) -> Kpi:
     said = (
-        Answer.of(release.short or "Not stamped", release.standing)
+        Answer.of(f"Runs {short_commit(release.commit)}", release.standing)
         if release.commit
         else Answer("Not stamped", ("This build does not say which commit it is.",))
     )
@@ -168,8 +165,7 @@ def release_json(release: Release) -> dict[str, Any]:
         "image": release.image,
         "digest": release.digest,
         "built": iso(release.built),
-        "signed": release.signed,
-        "signed_unread": str(release.signed_unread or "") or None,
+        "verification": release.verification,
         "vulnerabilities": release.vulnerabilities,
         "vulnerabilities_unread": str(release.vulnerabilities_unread or "") or None,
         "repository": repository.name if repository is not None else None,

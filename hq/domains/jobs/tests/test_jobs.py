@@ -475,18 +475,19 @@ class JobsListRunsTests(TestCase):
         self.assertContains(page, reverse("control_plane:machine", kwargs={"name": MACHINE}))
 
     def test_a_run_s_evidence_is_in_its_row_s_open_line(self):
-        from django.db.models import Q
-
+        from hq.domains.control_plane.models import OperationRequest
+        from hq.platform.application.history import asked_by
         from hq.platform.core.example_estate.automation import CORRELATION, WORKER
 
         page = self.listed(sort="-created_at")
         body = page.content.decode()
-        approver = self.runs().exclude(Q(input__approved_by="") | Q(input__approved_by__isnull=True)).first()
+        approved = self.runs().filter(approval__isnull=False).first()
+        approver = asked_by(OperationRequest, (approved,))[str(approved.pk)].approved_by
         task = next(event["task"] for run in self.runs(state="failed") for event in run.result.get("events", ()))
 
         for label in ("Machines", "Correlation", "Claimed by", "Tasks"):
             with self.subTest(label=label):
                 self.assertIn(f'data-label="{label}"', body)
-        for said in (CORRELATION, WORKER, approver.input["approved_by"], task):
+        for said in (CORRELATION, WORKER, approver, task):
             with self.subTest(said=said):
                 self.assertIn(said, text(page))

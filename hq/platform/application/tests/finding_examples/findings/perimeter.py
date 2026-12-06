@@ -6,7 +6,7 @@ from hq.platform.core.testing import connection
 from ....connections.reachable import ConnectionInstance, ConnectionLink, ConnectionSpec
 from ....plugin_testing import offering
 from ....security import Capability
-from .. import AT, Example, Examples, Says, on
+from .. import AT, Example, Examples, Raised, Says, on
 
 PERIMETER = "host.perimeter"
 
@@ -93,7 +93,12 @@ EXAMPLES = (
     ),
     Examples(
         "firewall-stopped",
-        fires=(perimeter(firewall_unit="inactive", raises=(on("SSH", "Its firewall is not running"),)),),
+        fires=(
+            perimeter(
+                firewall_unit="inactive",
+                raises=(Raised(on("SSH", "Its firewall is not running"), presses=("Start the firewall",)),),
+            ),
+        ),
         quiet=(perimeter(),),
     ),
     Examples(

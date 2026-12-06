@@ -3,8 +3,10 @@ Demo footer: a saved copy of HQ (the public demo) says what it is from the
 corner of every page (base.html). The control comes after the content in the
 tab order, and its footer is the room the page ends with, so nothing stays
 under it. Without script it is a link to the demo's README, so no page is
-made for the copy alone.
+made for the copy alone; with script it opens the dialog drawn beside it, so
+a page that ends without this footer draws neither.
 {% endcomment %}
 <footer class="demo-foot">
   {% outside_link url=HQ_REPOSITORY|add:"/blob/main/demo/README.md" css="demo-about" modal="demo-about" %}<span class="swatch demo-about-dot" aria-hidden="true"></span>About the demo{% endoutside_link %}
 </footer>
+{% include "partials/_modal.html" with id="demo-about" title="About the demo" body_template="partials/_demo_about.html" %}

@@ -48,11 +48,10 @@ _FALLBACK_GRACE = 30.0
 _INTERRUPT = signal.SIGALRM
 
 # The folder where the measurer running the gate (tools/lib/measured) reads
-# each test process's last mark, a file named for its pid, and the signal on
-# which a process that wrote one dumps every stack, so a run that stops
-# outside any watch is ended naming the test it hung in.
+# each test process's last mark, a file named for its pid, so a run that stops
+# outside any watch is ended naming the test it hung in, after it signals the
+# process to dump every stack.
 MARKS = "HQ_TEST_MARKS"
-_DUMP = signal.SIGUSR1
 
 
 class Stalled(Exception):
@@ -183,7 +182,6 @@ class StallWatch:
         self.stream = stream
         self.grace = grace
         self.marks_folder = marks_folder
-        self._dumps = False
         self.evidence: list = []
         # A parallel worker's share of the run's worker counter: negative, it
         # stops Django's parent (ParallelTestSuite.run).
@@ -220,10 +218,6 @@ class StallWatch:
             self._watching += 1
             if self._watching == 1:
                 self._take_interrupt()
-            if self.marks_folder and not self._dumps:
-                # Kept for the life of the process: a hang on its way out comes after the watch.
-                faulthandler.register(_DUMP, file=sys.__stderr__, all_threads=True)
-                self._dumps = True
             if self._thread is None:
                 self._thread = threading.Thread(target=self._wait, name="stall-watch", daemon=True)
                 self._thread.start()
@@ -393,6 +387,10 @@ class StallWatch:
 
 
 stall_watch = StallWatch.from_environment()
+# Every test process, the run's and each worker's, imports this as it starts, so
+# each dumps every stack on SIGUSR1 for the measurer or a person
+# (`pkill -USR1 -f 'manage.py test'`) for the rest of its life, gate or not.
+faulthandler.register(signal.SIGUSR1, file=sys.__stderr__, all_threads=True)
 
 
 class StallMarks:

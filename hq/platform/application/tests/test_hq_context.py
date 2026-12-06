@@ -3,7 +3,7 @@
 from datetime import UTC, timedelta
 from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -11,8 +11,9 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
+from ..app_updates import update_said
 from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
-from ..hq_context import hq_context
+from ..hq_context import counts, hq_context
 from ..inventory_testing import store
 
 DIGEST = "sha256:" + "a" * 64
@@ -86,7 +87,16 @@ def repository(name: str = "example/hq", **fields) -> dict:
     }  # fmt: skip
 
 
-def estate(*, containers: int = 0, timers: int = 1, deployed: str = HEAD, head: str = HEAD) -> None:
+def deployment(sha: str, digest: str = DIGEST, *, outcome: str = "live", state: str = "success") -> dict:
+    """A production deployment of ``digest`` as GitHub's reading reports it, with the outcome its deploy reported."""
+
+    image = f"ghcr.io/example/hq/composition@{digest}"
+    return {"environment": "production", "sha": sha, "image": image, "state": state, "outcome": outcome}
+
+
+def estate(
+    *, containers: int = 0, timers: int = 1, deployed: str = HEAD, head: str = HEAD, deployments: list | None = None
+) -> None:
     declare("example-box", "machine", {"name": "example-box", "addresses": ["192.0.2.44"]})
     store(
         "portainer.container",
@@ -112,7 +122,7 @@ def estate(*, containers: int = 0, timers: int = 1, deployed: str = HEAD, head: 
     )  # fmt: skip
     store(
         "github.repository",
-        repository(head={"sha": head}, deployments=[{"environment": "production", "sha": deployed, "image": IMAGE}]),
+        repository(head={"sha": head}, deployments=deployments or [deployment(deployed)]),
     )
     store(UNIT_KIND, *units(timers))
     store(
@@ -138,9 +148,17 @@ class ProjectionTests(TestCase):
 
         self.assertTrue(found.release.behind)
         self.assertEqual(found.container.standing.update_state, UPDATE_AVAILABLE)
-        # Each names the branch that is ahead.
+        # Each names the branch that is ahead, its row in attention, as the count of updates counts it.
+        said = update_said(found.container)
         self.assertIn("main", found.release.standing)
-        self.assertIn("main", found.container.standing.update)
+        self.assertEqual((said.tone, "Main" in said), ("attention", True))
+
+
+class CountTests(SimpleTestCase):
+    def test_each_count_of_problems_agrees_with_its_number(self):
+        problems = [{"status": "serious"}, {"status": "attention"}, {"status": "attention"}]
+
+        self.assertEqual([words for _, words in counts(problems)], ["1 urgent", "2 need attention"])
 
 
 @SITE
@@ -184,7 +202,7 @@ class PageTests(TestCase):
 
         response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
-        self.assertEqual(response.context["standings"]["app"].update_state, UP_TO_DATE)
+        self.assertEqual(response.context["items"]["app"].standing.update_state, UP_TO_DATE)
 
 
 @SITE
@@ -207,3 +225,20 @@ class ResourceTests(TestCase):
             self.assertEqual((found["count"], found["status"]), (0, "good"))
             self.assertFalse(found["release"]["behind"])
             self.assertEqual(found["where"]["container"], "example-box:app")
+
+    def test_every_answer_names_the_release_production_runs_after_a_deploy_that_failed(self):
+        from ..resources import get_resource, list_resource
+        from ..security import cli_principal
+
+        older = "e" * 40
+        # The newest deploy, of the head, failed and put back the image that ran before it.
+        estate(deployments=[deployment(HEAD, PREVIOUS, outcome="not-deployed", state="failure"), deployment(older)])
+        first, second = own("192.0.2.44")
+        with first, second:
+            release = list_resource("hq", {}, principal=cli_principal())["release"]
+            container = get_resource("containers", "example-box:app", principal=cli_principal())
+
+        self.assertEqual((release["revision"], release["deployed"], container["repository"]["deployed"]), (older,) * 3)
+        # It runs the release production runs, so only the branch ahead of it is said.
+        self.assertEqual((release["behind"], release["runs_deployed"]), (True, True))
+        self.assertIn("main", release["standing"])

@@ -22,18 +22,11 @@ HANDLERS: tuple[Callable[..., Any], ...] = (
     services.get_findings,
     services.list_resource,
     services.get_resource,
-    services.audit_registry,
-    services.export_year_summary,
-    services.system_health,
-    services.dashboard_snapshot,
 )
 
 # The one tool that can change anything: it runs a capability, and a capability
 # may write or reach a provider. Every other tool reads what HQ already holds.
 CHANGES = frozenset({services.execute_capability})
-# The tools that read and record that they read: an export is written to the
-# audit log, so a call adds a row and changes nothing else.
-RECORDS = frozenset({services.export_year_summary})
 
 
 def hints(handler: Callable[..., Any]) -> dict[str, bool]:
@@ -49,9 +42,6 @@ def hints(handler: Callable[..., Any]) -> dict[str, bool]:
         # anything carries a retry key, and a repeat with that key returns
         # the first answer.
         return {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": True}
-    if handler in RECORDS:
-        # Asking again adds another row of the same export and touches nothing else.
-        return {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
     return {"readOnlyHint": True, "openWorldHint": False}
 
 

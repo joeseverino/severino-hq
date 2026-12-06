@@ -9,6 +9,7 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
 from hq.platform.application.labels import lower_first
 from hq.platform.application.machine_context import (
@@ -159,8 +160,9 @@ def _route_approval(device: ManagedResource | None) -> PageAction | None:
     )
     if allowed is None:
         return None
-    refusal = "" if allowed.enabled else allowed.reason
-    return PageAction.command(ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key, refused=refusal)
+    return PageAction.command(
+        ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key, refused=allowed.refused
+    )
 
 
 # The policy test's dialog, which the tailnet page's head and a machine's page open.
@@ -413,6 +415,11 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         if record["declaration"]:
             # The machine's declaration is edited from its own page.
             actions: list[PageAction | None] = [*declaration_actions(self.declarations.get(record["declaration"]))]
+            # Whether the dashboard's header shows its telemetry, said by where it stands.
+            shown = dashboard_machine_selected(record["declaration"])
+            actions.append(
+                PageAction.command(DASHBOARD_MACHINE, record["declaration"], variant="off" if shown else "on")
+            )
         else:
             # Seeded with the name and addresses HQ knows, and back here after
             # saving. A machine the tailnet device declaration already names
@@ -446,8 +453,10 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         if not self.playbooks_here:
             return ()
         if len(self.playbooks_here) == 1:
-            hosts = (normalized_hostname(self.record["name"]),)
-            only = PageAction.command(self.playbooks_here[0].capability, variant=HERE, query={"hosts": hosts})
+            here, hosts = self.playbooks_here[0], (normalized_hostname(self.record["name"]),)
+            # A run already in its way draws the press refused, rather than refusing its form.
+            refused = here.in_way.sentence if here.in_way else ""
+            only = PageAction.command(here.capability, variant=HERE, query={"hosts": hosts}, refused=refused)
             return (only,) if only is not None else ()
         dialog = PageDialog("run-playbook", RUN_HERE, "control_plane/_run_playbook.html")
         return (PageAction(RUN_HERE, reverse("control_plane:playbooks"), modal=dialog),)
@@ -492,9 +501,8 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         # Whether what each container runs is current and safe, as the
         # containers page says it, and what the machine keeps that nothing runs.
         context.update(held := on_machine(found))
-        standings, uptimes = held["standings"], held["uptimes"]
-        context["shown_table"] = machine_containers("Shown containers", held["shown_containers"], standings, uptimes)
-        context["folded_table"] = machine_containers("Hidden containers", held["folded_containers"], standings, uptimes)
+        context["shown_table"] = machine_containers("Shown containers", held["shown_containers"], held["items"])
+        context["folded_table"] = machine_containers("Hidden containers", held["folded_containers"], held["items"])
         # Each line under the part it is about, as HQ's own page draws them.
         context["problems_in"] = grouped(problems_by_part(problem_parts(record), principal))
         # The same panel as the tailnet page, started on this machine. Asked

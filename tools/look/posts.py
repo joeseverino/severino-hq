@@ -84,6 +84,15 @@ def _a_project_held() -> Mapping[str, Any]:
     return {"name": "Example taken address", "slug": held.slug}
 
 
+def _a_project_renamed() -> Mapping[str, Any]:
+    """The first project the estate holds, renamed from its own form."""
+
+    held = Project.objects.order_by("pk").first()
+    if held is None:
+        raise AssertionError("post:project-update-answered needs a seed that holds a project")
+    return {"__target": held.slug, "name": f"{held.name} renamed"}
+
+
 POSTS = {
     # A command's form sent with nothing in it: each required field's error.
     "project-create-blank": Posted("command", ("project.create",), dict),
@@ -99,6 +108,9 @@ POSTS = {
     "name-read": Posted(
         "command", ("lookup.name.read",), lambda: {"name": ZONE}, status=200, within=_resolver_answering
     ),
+    # A change to one record answered: the record's own page, what the
+    # command did said over it.
+    "project-update-answered": Posted("command", ("project.update",), _a_project_renamed, status=200),
     # A record its type's own rule refuses: the rule's declared reason over the form.
     "target-vault-on-proxy": Posted(
         "command",

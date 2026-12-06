@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from functools import cache
 from logging import getLogger
 from typing import Any, Literal, overload
 from uuid import UUID
@@ -22,6 +23,7 @@ from django.db import transaction
 from django.db.models.signals import post_delete, post_init, post_save
 from django.dispatch import receiver
 from django.utils.text import Truncator
+lazy from django.apps import apps
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.db.models import Max, Model, Q, QuerySet
 lazy from django.utils import timezone
@@ -29,30 +31,23 @@ lazy from django.utils import timezone
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.doors import Attribution
+lazy from hq.platform.application.labels import capfirst, plural
+lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.request.identity import signed_in
 
 from . import speculation, tracing
 from .attribution import OperationContext, bound
 from .audit_words import REDACTED, changes_said
 from .facets import Facet, Timing, as_metadata as facet_metadata
-from .models import AuditLog
+from .models import AuditLog, object_type_label
 
 logger = getLogger("severino.audit")
 
 _AUDITED_MODELS: dict[type[Model], str] = {}
 
 
-@dataclass(frozen=True, slots=True)
-class Subject:
-    """What a registered model's rows are about, where that is not the row
-    itself: the key ``key`` reads off the row's record, and ``kind``, the
-    ``entity_links`` kind of record that key names, whose page a row opens."""
-
-    key: Callable[[Any], str]
-    kind: str
-
-
-_SUBJECTS: dict[type[Model], Subject] = {}
+# What each registered model's rows are about, where that is not the row itself.
+_SUBJECTS: dict[type[Model], Callable[[Any], Reference]] = {}
 # What a person calls an instance of a registered model, where its str() is a key.
 _NAMES: dict[type[Model], Callable[[Any], str]] = {}
 # The connection a registered model's rows went through, where it names one.
@@ -250,6 +245,38 @@ def audited_labels() -> dict[type[Model], str]:
     return dict(_AUDITED_MODELS)
 
 
+@cache
+def _model_plurals() -> dict[str, str]:
+    """The plural a model declares, by its class name and by its audit label.
+
+    Only a declared one: Django's default is the singular with an "s", which
+    is the guess ``labels.plural`` exists to replace.
+    """
+
+    declared = {
+        model: capfirst(str(model._meta.verbose_name_plural))
+        for model in reversed(apps.get_models())
+        if "verbose_name_plural" in model._meta.original_attrs
+    }
+    return {
+        **{model.__name__: many for model, many in declared.items()},
+        **{_AUDITED_MODELS[model]: many for model, many in declared.items() if model in _AUDITED_MODELS},
+    }
+
+
+def object_type_plural(stored: str) -> str:
+    """Many of an audit row's object type: "Calendar entries", "Managed resources".
+
+    The model's own ``verbose_name_plural`` where it declares one, and
+    otherwise the label as ``labels.plural`` spells many of it. The one place
+    a type's plural comes from, so no page appends an "s" to a label.
+    """
+
+    if not stored:
+        return ""
+    return _model_plurals().get(stored) or plural(object_type_label(stored))
+
+
 def audited_subjects() -> frozenset[type[Model]]:
     """The registered models whose rows name the record they are about (``subject``)."""
 
@@ -314,7 +341,7 @@ def register_audit(
     observation: Iterable[str] = (),
     connection: Callable[[Any], str] | None = None,
     redact_for: Callable[[Any], Iterable[str]] | None = None,
-    subject: Subject | None = None,
+    subject: Callable[[Any], Reference] | None = None,
     named: Callable[[Any], str] | None = None,
     required: bool = False,
 ) -> None:
@@ -322,7 +349,7 @@ def register_audit(
 
     `redact` names fields whose values never reach the log, `redact_for` more
     for one instance. `connection` gives an instance's connection_ref,
-    `observation` the fields that only record HQ looking, `subject` the record
+    `observation` the fields that only record HQ looking, `subject` the thing
     a row is about, `named` what a person calls an instance whose own name is
     a key they do not know it by. `required` fails the save with its row, for
     a change that must not commit unrecorded.
@@ -330,9 +357,6 @@ def register_audit(
 
     if model in _AUDITED_MODELS:
         return
-    # A row names its model by its label alone, so one label's rows are about one kind.
-    if subject is not None and (other := _labeled(type_label)) is not None and other.kind != subject.kind:
-        raise ValueError(f"The audit label {type_label!r} is about a {other.kind}, not a {subject.kind}.")
     _AUDITED_MODELS[model] = type_label
     if subject is not None:
         _SUBJECTS[model] = subject
@@ -416,21 +440,9 @@ def _connection_of(extract: Callable[[Any], str] | None, instance) -> str:
         return ""
 
 
-def subject_kind(type_label: str) -> str | None:
-    """The kind of record the rows filed under ``type_label`` are about, as
-    their model declared it (``Subject.kind``), or None."""
-
-    subject = _labeled(type_label)
-    return subject.kind if subject is not None else None
-
-
-def _labeled(type_label: str) -> Subject | None:
-    return next((subject for model, subject in _SUBJECTS.items() if _AUDITED_MODELS[model] == type_label), None)
-
-
 def subject_of(obj: Model | None) -> str | None:
-    """The key of the record a row about ``obj`` is about, in the words its
-    model registered (``register_audit``'s ``subject``), or None."""
+    """What a row about ``obj`` is about, as its model registered it
+    (``register_audit``'s ``subject``) and ``subject_reference`` reads it back, or None."""
 
     if obj is None:
         return None
@@ -438,10 +450,35 @@ def subject_of(obj: Model | None) -> str | None:
     if subject is None:
         return None
     try:
-        return str(subject.key(obj) or "") or None
+        about = subject(obj)
     except Exception:  # attribution never blocks the event
         logger.exception("Could not name the subject of an audited %s", type(obj))
         return None
+    # A declaration is stored by its key alone, so its own rows and every row
+    # about it share one ``?about=`` story.
+    return (about.identity if about.kind == Kind.RESOURCE else str(about)) if about.identity else None
+
+
+def name_of(obj: Model) -> str:
+    """What a person calls ``obj``: its model's registered ``named`` (a record
+    stored by its key named by what it stands for), else its own ``str``."""
+
+    named = _NAMES.get(type(obj))
+    try:
+        if named is not None and (name := named(obj)):
+            return name
+    except Exception:  # attribution never blocks the event
+        logger.exception("Could not name an audited %s", type(obj))
+    try:
+        return str(obj)
+    except Exception:  # noqa: BLE001 - an object's own __str__ may raise
+        return ""
+
+
+def subject_reference(stored: str) -> Reference:
+    """The thing a row's stored ``subject`` names, as ``subject_of`` stored it."""
+
+    return Reference.parse(stored) or Reference(Kind.RESOURCE, stored)
 
 
 def audit_events() -> QuerySet[AuditLog]:
@@ -522,20 +559,8 @@ def record_event(
     object_type = type_label or (obj.__class__.__name__ if obj is not None else "")
     object_id = str(obj.pk) if obj is not None else ""
     # What a person called it then, kept with the row as its one record, so no
-    # reader names it again from records that have moved since: a record
-    # stored by its key by the name it stands for (``named``, ``name``).
-    if not name and (named := _NAMES.get(type(obj))) is not None:
-        try:
-            name = named(obj)
-        except Exception:  # attribution never blocks the event
-            logger.exception("Could not name an audited %s", type(obj))
-    object_repr = name
-    if obj is not None and not object_repr:
-        try:
-            object_repr = str(obj)
-        except Exception:  # noqa: BLE001 - an object's own __str__ may raise
-            object_repr = ""
-    object_repr = object_repr[:200]
+    # reader names it again from records that have moved since.
+    object_repr = (name or (name_of(obj) if obj is not None else ""))[:200]
 
     stamp = _stamp_context.get()
     stamps = (stamp(obj, action, object_type) if stamp is not None else None) or {}
@@ -676,15 +701,29 @@ def _signed_in(context: OperationContext) -> Any:
     return signed_in(request_context.current()) or (context.person() if context.person else None)
 
 
+def who(event: AuditLog) -> Attribution:
+    """Who did ``event``, through which door or agent, and who approved it."""
+
+    metadata = event.metadata or {}
+    return Attribution(
+        event.actor_label,
+        # The metadata ``interface`` is generated from, so a row not yet saved says it too.
+        str(metadata.get("interface") or ""),
+        through=str(metadata.get("actor") or ""),
+        approved_by=str(metadata.get("approved_by") or ""),
+        approval=str(metadata.get("approval") or ""),
+    )
+
+
 def bound_who() -> Attribution:
-    """Who a row written now names (``AuditLog.who``), before one is: a
-    sentence a row carries (``say_on_save``) names its actor as the row does."""
+    """Who a row written now names (``who``), before one is: a sentence a
+    row carries (``say_on_save``) names its actor as the row does."""
 
     context = attributed("Who acts was asked")
     user = _signed_in(context)
     user = user if user is not None and user.is_authenticated else None
     metadata = {"interface": context.interface, "actor": _actor(context, user, stamped_user=False)}
-    return AuditLog(user=user, metadata=metadata).who
+    return who(AuditLog(user=user, metadata=metadata))
 
 
 def _actor(context: OperationContext, user: AbstractBaseUser | None, *, stamped_user: bool) -> str:

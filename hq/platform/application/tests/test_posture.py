@@ -51,6 +51,6 @@ class ReadingTests(TestCase):
                 found = standing("tailnet-policy").reading
 
                 self.assertEqual(found.standing, Standing.UNAVAILABLE)
-                said[cause] = found.evidence
+                said[cause] = found.unread
         self.assertEqual(len(set(said.values())), len(cases), said)
         self.assertIn("Tailscale refused the token", said["the last read failed"])

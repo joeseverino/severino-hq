@@ -10,7 +10,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.domains.projects.services import hq_sections, refresh_summary
-from hq.platform.application.absence import DoesNotApply
+from hq.platform.application.absence import DoesNotApply, NotRead
 from hq.platform.application.markup_testing import elements, hrefs, links, select, text, texts, with_class
 from hq.platform.application.plugin_testing import ComposedPluginTestCase, sibling
 from hq.platform.application.plugins import NavigationItem
@@ -242,8 +242,9 @@ class ProjectListTests(SignedInTestCase):
             rows[cells[headings.index("Name")]] = dict(zip(headings, cells, strict=True))
         # A repository column says only what the repository says.
         self.assertEqual(rows["Example"]["Repository"], DoesNotApply().words)
-        # One no reading holds says what reads it, and when.
-        self.assertEqual(rows["Example Tool tool"]["Repository"], "Not read yet · read by GitHub when asked")
+        # One nothing reads on a schedule says why, never that a read is due.
+        self.assertNotIn(NotRead.HEAD, rows["Example Tool tool"]["Repository"])
+        self.assertIn("GitHub App", rows["Example Tool tool"]["Repository"])
 
 
 class PostureProjectTests(TestCase):

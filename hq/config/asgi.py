@@ -17,17 +17,13 @@ lazy from starlette.middleware import Middleware
 lazy from starlette.routing import Mount, Route
 
 from hq.config.imports import lazily
-lazy from hq.domains.control_plane.bridge_application import (
-    application as bridge_application,
-    events_application as events_bridge_application,
-    worker_application as worker_bridge_application,
-)
+lazy from hq.domains.control_plane import bridge_application
 lazy from hq.platform.application import agent_admission, cadence, host_work, outbound_work, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
 lazy from hq.platform.core import unix_server
 lazy from hq.platform.core.ahead import keeping
-lazy from hq.platform.core.attribution import BoundDoor
 lazy from hq.platform.core.compression import Compressed
+lazy from hq.platform.core.doorway import BoundDoor
 lazy from hq.platform.core.network import ForwardedCaller, TrustedNetworkASGI
 lazy from hq.platform.core.static import CachedStaticFiles
 lazy from hq.platform.mcp.security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_url
@@ -153,9 +149,9 @@ async def bridge_serving():
 
     async with contextlib.AsyncExitStack() as listening:
         for served, path in (
-            (bridge_application, settings.SEVERINO_BRIDGE_SOCKET),
-            (worker_bridge_application, settings.SEVERINO_AUTOMATION_BRIDGE_SOCKET),
-            (events_bridge_application, settings.SEVERINO_EVENTS_BRIDGE_SOCKET),
+            (bridge_application.application, settings.SEVERINO_BRIDGE_SOCKET),
+            (bridge_application.worker_application, settings.SEVERINO_AUTOMATION_BRIDGE_SOCKET),
+            (bridge_application.events_application, settings.SEVERINO_EVENTS_BRIDGE_SOCKET),
         ):
             if path:
                 await listening.enter_async_context(unix_server.serving(served, path))

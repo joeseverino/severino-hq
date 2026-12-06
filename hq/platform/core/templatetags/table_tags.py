@@ -196,7 +196,8 @@ ROW_GROUP = Part(
     rules="""
     Rows that belong to sections share one table as a `tbody` per group, headed by
     its `Group`'s label and count, which spans every column the headings declare. They are never
-    two tables kept aligned by hand.
+    two tables kept aligned by hand. A table's only group is headed only where its heading says more
+    than its rows (`Group.says_more`): uncounted, or with a link, a weight or a fold.
 
     Rows that belong under one row name it (`data-folded`) and show while it is open
     (`data-folds`, its toggle in the same gutter as the row toggle); with no script they all show.
@@ -261,7 +262,9 @@ DATA_TABLE = Part(
     Primer's DataTable sizes its own (`auto` beside `grow`): each column starts at the least its cells
     can wrap to, every column grows alike toward its values whole, and the room left past every
     column's values goes to the column that names the rows, which is `auto` where every other is
-    `fit-content(100%)` (tables.css). The grid has a track for each of `table_layout.TRACKS` columns
+    `fit-content(100%)` (tables.css). A table of a few short values read beside their names (a
+    change's fields) is `DataTable(packed=True)`: its naming column is as wide as its values too, and
+    that room goes to a last track no cell stands in, which each row's rule still crosses. The grid has a track for each of `table_layout.TRACKS` columns
     after a row's tick-box, a row's controls among them, and a table that declares more is refused,
     so no column is drawn over another. A value that keeps its line (a status, a figure, a row's
     controls, a date) starts whole. A short value (`cell-short`, `table_layout.SHORT`: an address and
@@ -496,8 +499,9 @@ DATA_TABLE = Part(
     What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
     `note`, said once beneath its rows and never repeated in each row's open line. A state every row
     of two or more says alike (a column of states, or of pills, past the one naming the row, each
-    cell the same one word or pill) is said once above the rows by its heading, its column gone
-    (`DataTable.shared`), so no column repeats one word down the table.
+    cell the same one word or pill) is said once above the rows, as true of every row ("Both" or
+    "All 6" before the value), its column gone (`DataTable.shared`), so no column repeats one
+    word down the table and the line never reads as a state of the table itself.
     """,
     partial="partials/_data_table.html",
     function=data_table,
@@ -531,9 +535,9 @@ ROW_TOGGLE = Part(
     narrow box, or a fold. A wide box clamps nothing, so a row owes no toggle there for a long
     value.
 
-    The toggle stands in a gutter that every row of the table keeps while any row opens, so names
-    share one edge whether or not a given row opens. The gutter follows from the server's markup and
-    the box's width alone.
+    The toggle stands in a gutter every table keeps before its first column, whether or not a row of
+    it opens, so the names of every table in a region share one edge. The gutter follows from the
+    server's markup and the box's width alone.
     """,
     classes=("row-expand",),
     about="The toggle that opens a row to all it holds, last in the cell that names it, in a table with no headings.",

@@ -34,6 +34,7 @@ from hq.platform.application.capability_policy import SET_POLICY, set_rule
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.own_devices import SET_OWN_DEVICE
 from hq.platform.application.refusal_codes import Code
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
     API_INTERFACE,
     MCP_INTERFACE,
@@ -57,7 +58,7 @@ from .network import POLICY, POLICY_KEY
 AGENT = "ops-agent"
 # What its token carries: reading HQ, mirroring the documentation index, and
 # keeping the infrastructure records.
-CLAIMS = {"client_id": AGENT, "scope": "read sync_documentation manage_infrastructure"}
+CLAIMS = {"client_id": AGENT, "sub": f"client-{AGENT}", "scope": "read sync_documentation manage_infrastructure"}
 # What the operator decided for it: it stops a container without asking first,
 # a record it changes asks them first, and the tailnet policy is off.
 RULES = (
@@ -213,7 +214,7 @@ def lately(owner=None):
     if owner is not None:
         # From the owner's laptop, which they have not approved for it yet.
         with _on(first_seen), _first_call(MCP_INTERFACE):
-            _observe_from(token_principal(_assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
+            _observe_from(token_principal(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
         AgentDevice.objects.filter(identity__client_id=ASSISTANT).update(
             first_seen=first_seen, last_seen=now() - timedelta(minutes=12)
         )
@@ -225,9 +226,7 @@ def lately(owner=None):
         _viewer(joined)
         with _on(joined), _first_call(MCP_INTERFACE):
             _observe_from(token_principal(READER_CLAIMS, MCP_INTERFACE), PHONE_NAME)
-            _observe_from(
-                token_principal(_assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME
-            )
+            _observe_from(token_principal(assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME)
         AgentIdentity.objects.filter(person__username=VIEWER_USERNAME).update(first_seen=joined)
         AgentDevice.objects.filter(identity__client_id__in=(READER, VIEWER_ASSISTANT)).update(
             first_seen=joined, last_seen=now() - timedelta(hours=3)
@@ -242,11 +241,11 @@ def lately(owner=None):
     if owner is not None:
         # Stopped at its admission: the tailnet placed it on no device.
         unplaced = agent_access.unplaced(Code.DEVICE_UNKNOWN)
-        stopped = agent_admission.Stopped(token_principal(_assistant_claims(), MCP_INTERFACE), unplaced)
+        stopped = agent_admission.Stopped(token_principal(assistant_claims(), MCP_INTERFACE), unplaced)
         with _on(now() - timedelta(minutes=30)), doors.mcp():
             refused = agent_admission.refused(stopped, source=UNPLACED_AT)
         _expect(refused, refused is not None, "refused")
-        _listen(token_principal(_assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
+        _listen(token_principal(assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
     if owner is not None:
         # Pressed in the browser, whose form sends a retry key.
         with _on(blocked_at), doors.page("agent_block"):
@@ -275,7 +274,7 @@ def lately(owner=None):
     OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
 
 
-def _assistant_claims(person=PERSON, client=ASSISTANT):
+def assistant_claims(person=PERSON, client=ASSISTANT):
     """An assistant's token as ``person`` signed it in: every permission HQ
     offers an agent, as a sign-in asks for them all, but ``NOT_CARRIED``."""
 
@@ -325,7 +324,7 @@ def _decide_device(owner, client_id, capability, field):
     """The owner's press of ``capability`` on the one device ``client_id`` has called from, in the browser."""
 
     device = AgentDevice.objects.get(identity__client_id=client_id)
-    with doors.page("agent_device"):
+    with doors.page("agent_device_approval" if capability == APPROVE_AGENT_DEVICE else "agent_device_block"):
         decided = run_capability(
             capability,
             {field: True},
@@ -364,7 +363,7 @@ def _viewer(moment):
 
     viewer = get_user_model().objects.create_user(username=VIEWER_USERNAME, password=None)
     with _on(moment), doors.page(doors.SIGN_IN), signing_in(viewer.get_username()):
-        roles.assign(viewer, roles.Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER)
         linked_accounts.bind_sign_in(viewer, sign_in_subject(settings.OIDC_ISSUER, VIEWER_PERSON))
     LinkedAccount.objects.filter(user=viewer, provider=linked_accounts.SIGN_IN).update(updated_at=moment)
     PersonRole.objects.filter(user=viewer).update(resolved_at=moment)

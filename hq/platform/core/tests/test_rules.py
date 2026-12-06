@@ -34,7 +34,7 @@ class RuleTests(TestCase):
             ({"ends_at": time(10)}, "ends_at", "An end time needs a start time."),
             ({"starts_at": time(10), "ends_at": time(9)}, "ends_at", "It cannot end before it starts."),
             ({"repeat": "daily", "interval": 0}, "interval", "Repeat every 1 to 366."),
-            ({"weekdays": "1"}, "weekdays", "Only a weekly entry names its days."),
+            ({"weekdays": "1"}, "weekdays", "Choose days only for a weekly entry."),
             ({"repeat_until": date(2026, 12, 1)}, "repeat_until", "Only a repeating entry has an end."),
             (
                 {"repeat": "daily", "repeat_until": date(2026, 9, 1)},

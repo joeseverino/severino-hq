@@ -586,9 +586,11 @@ slotted(
         sit inline; `danger` in red text on the same surface as its neighbors, loud only in its
         confirmation; `compact` for one that stands in a row, a list or a head, a line tall; `glyph` for a
         square that holds a glyph or an `icon` alone (a row's order and mark, a page's links on a queue
-        row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `menu`
-        for a row of a menu; `bar` for a control of the site header's bar, on the bar's ground. `link` and
-        `menu` draw no box, so `button_classes` drops a look that paints one beside them, and a
+        row with `ghost`), its words heard and unseen; `link` for one among words, drawn as a link; `quiet`
+        for one among words in their muted voice, a section head's link onward or an inline edit, a page
+        action's through `_page_action.html` with `extra="quiet"` so a refused one keeps its reason; `menu`
+        for a row of a menu; `bar` for a control of the site header's bar, on the bar's ground. `link`,
+        `quiet` and `menu` draw no box, so `button_classes` drops a look that paints one beside them, and a
         destructive row keeps only its red.
 
         Every control that looks like a button is `{% button label url look="primary compact" %}`, the
@@ -623,6 +625,7 @@ slotted(
         refuses=(_one_look, _one_way, _outside, _sent),
         public=True,
         example=tags.BUTTON,
+        states=tags.BUTTON_STATES,
     ),
     library=register,
 )

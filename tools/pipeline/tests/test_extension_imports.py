@@ -13,7 +13,7 @@ from pathlib import Path
 
 from django.test import SimpleTestCase, tag
 
-from hq.platform.application.tests.tree import SUITE
+from hq.platform.application.tests.tree import packages
 
 ROOT = Path(__file__).resolve().parents[3]
 CONFIG = ROOT / "tools" / "pipeline" / "extension-imports.toml"
@@ -70,4 +70,4 @@ class ExtensionImportTests(SimpleTestCase):
 
     def test_the_banned_packages_are_the_packages_of_the_host_tree(self):
         banned = tomllib.loads(CONFIG.read_text(encoding="utf-8"))["lint"]["flake8-tidy-imports"]["banned-api"]
-        self.assertEqual({name for name in banned if "." not in name}, set(SUITE) - {"hq_sdk"})
+        self.assertEqual({name for name in banned if "." not in name}, set(packages(ROOT)) - {"hq_sdk"})

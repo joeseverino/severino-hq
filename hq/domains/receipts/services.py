@@ -57,18 +57,18 @@ _RECEIPT = Held("That receipt was not found.", "That receipt changed after it wa
 type ReceiptExpense = Annotated[
     RecordId | None,
     Names("expenses", key="id"),
-    Describe("The expense this receipt proves.", api="Its id; null for none."),
+    Describe(api="The expense this receipt proves. Its id; null for none."),
 ]
 type ReceiptAsset = Annotated[
-    str | None, Names("assets"), Describe("The asset this receipt is for.", api="Its slug; null for none.")
+    str | None, Names("assets"), Describe(api="The asset this receipt is for. Its slug; null for none.")
 ]
 
 
 @dataclass(frozen=True, slots=True)
 class ReceiptMetadataCommand:
-    vendor: Annotated[str, Describe("Who issued the receipt.")] = ""
-    date: Annotated[Day | None, Describe("The date on the receipt.")] = None
-    amount: Annotated[Decimal, Describe("The amount it shows.")] = Decimal("0.00")
+    vendor: Annotated[str, Describe(api="Who issued the receipt.")] = ""
+    date: Annotated[Day | None, Describe(api="The date on the receipt.")] = None
+    amount: Annotated[Decimal, Describe(api="The amount it shows.")] = Decimal("0.00")
     notes: Notes = ""
     related_expense: Annotated[ReceiptExpense, Field(title="Expense")] = None
     related_asset: Annotated[ReceiptAsset, Field(title="Asset")] = None
@@ -282,14 +282,12 @@ def update_receipt(
 def replace_receipt(
     command: ReceiptUploadCommand,
     *,
-    principal: Principal,
     current_id: int,
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ReceiptUploaded:
     """The ``receipt.replace`` capability, which authorizes it."""
 
-    del principal
     upload, sha256 = _received(command.file)
     receipt = _save(command, current_id=current_id, expected_updated_at=expected_updated_at, sent=sent, upload=upload)
     return {
@@ -302,10 +300,9 @@ def replace_receipt(
 
 
 @transaction.atomic
-def upload_receipt(command: ReceiptUploadCommand, *, principal: Principal) -> ReceiptUploaded:
+def upload_receipt(command: ReceiptUploadCommand) -> ReceiptUploaded:
     """The ``receipt.upload`` capability, which authorizes it."""
 
-    del principal
     upload, sha256 = _received(command.file)
     expense, asset = _relations(command)
     receipt = Receipt(
@@ -351,13 +348,13 @@ class ReceiptRow(TypedDict):
     original_filename: Annotated[str, Describe("The file's name as it was uploaded; empty when it had none.")]
     content_type: Annotated[str, Describe(ended(f"The file's media type: {listed(FILE_TYPE_LABELS)}"))]
     size_bytes: Annotated[int, Describe("How big the file is, in bytes.")]
-    vendor: Annotated[str, Describe("Who was paid, as the receipt names them; empty when not recorded.")]
+    vendor: Annotated[str, Describe("Payee named on the receipt. Empty when not recorded.")]
     date: Annotated[str | None, Describe("The day on the receipt, an ISO 8601 date; null when not recorded.")]
     amount: Annotated[
         str, Describe("The amount on the receipt, a decimal string with two places.", examples=("12.50",))
     ]
     notes: Notes
-    label: Annotated[str, Describe("What the receipt is called wherever it is named: who it is from, else its file.")]
+    label: Annotated[str, Describe("Receipt label: who it is from, else its file name.")]
     related_expense: ReceiptExpense
     expense_item: Annotated[str, Describe("What the expense it proves paid for; empty for none.")]
     related_asset: ReceiptAsset

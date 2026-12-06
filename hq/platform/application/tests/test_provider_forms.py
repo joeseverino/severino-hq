@@ -17,7 +17,7 @@ from pydantic import TypeAdapter
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
-from hq.platform.application.markup_testing import text, with_class
+from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import declare, operator
 
@@ -179,8 +179,7 @@ class ResourceFormViewTests(TestCase):
             ),
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "This field is required")
+        self.assertContains(response, "This field is required", status_code=400)
         self.assertFalse(ManagedResource.objects.exists())
 
     def test_a_taken_name_is_worked_around_rather_than_refused(self):
@@ -290,38 +289,22 @@ class ResourceFormViewTests(TestCase):
             form_keyed({**REWRITE}),
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, gap.refusal)
+        self.assertGreaterEqual(response.status_code, 400)
+        self.assertContains(response, gap.refusal, status_code=response.status_code)
         self.assertFalse(ManagedResource.objects.exists())
 
-    def test_material_that_cannot_be_stored_sends_the_operator_to_upload_it(self):
-        """The declaration landed and the material did not, so it says which."""
-
-        from django.test import override_settings
-
-        from .test_certificates import SEAL_PUBLIC_KEY
-
+    def test_creating_a_kind_that_needs_material_goes_on_to_upload_it(self):
         declare(
             "example-npm-target",
             "tls.delivery_target",
             {"kind": "npm", "connection_ref": "example-npm", "name": "example-proxy"},
         )
-        # Pasted into the wrong boxes: no certificate and no key.
-        material = {"fullchain": "not a certificate", "private_key": "not a key"}
-        with override_settings(SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY):
-            response = self.client.post(
-                reverse("control_plane:create") + "?kind=tls.uploaded_certificate",
-                form_keyed(
-                    {
-                        "certificate_name": "app.example.com",
-                        "install_on": ["example-npm"],
-                        **material,
-                    }
-                ),
-                follow=True,
-            )
+        response = self.client.post(
+            reverse("control_plane:create") + "?kind=tls.uploaded_certificate",
+            form_keyed({"certificate_name": "app.example.com", "install_on": ["example-npm"]}),
+        )
 
         key = ManagedResource.objects.get(kind="tls.uploaded_certificate").key
-        self.assertRedirects(response, reverse("control_plane:upload_certificate", kwargs={"key": key}))
-        (said,) = with_class(response, "notice-error")
-        self.assertIn("fullchain.pem", said.text)
+        self.assertRedirects(
+            response, reverse("control_plane:upload_certificate", kwargs={"key": key}), fetch_redirect_response=False
+        )

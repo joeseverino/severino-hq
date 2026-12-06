@@ -41,6 +41,8 @@ ROOT = chain.ROOT
 SETTING = "HQ_GATE_REMOTE"
 # The status that has the task run here (EX_TEMPFAIL).
 HERE = 75
+# Set, a run stays on this machine and asks no other.
+KEEP = "HQ_GATE_HERE"
 # Set, a run waits for its turn there rather than run here, and runs nowhere when no machine takes it.
 THERE = "HQ_GATE_THERE"
 # Flags whose run acts on this machine (its browser, tracked files, Docker), so it stays here.
@@ -58,7 +60,7 @@ CARRIED = (
 LEFT = {
     "a gate sets it for what it runs, there as here": (
         "HQ_TEST_WEIGHED",
-        *("HQ_EXTENSIONS_SAID", "HQ_FAST_BASE", "HQ_FAST_SOURCE", "HQ_GATE_DETAIL", "HQ_GATE_HERE"),
+        *("HQ_EXTENSIONS_SAID", "HQ_FAST_BASE", "HQ_FAST_SOURCE", "HQ_GATE_DETAIL", "HQ_GATE_SAID"),
         *("HQ_GATE_RERUN", "HQ_GATE_TREE", "HQ_GATE_VERDICTS", "HQ_LOOK_SHARE", "HQ_LOOK_SHARES", "HQ_MEASURED"),
         *("HQ_MEASURED_PEAK", "HQ_TEST_MARKS", "HQ_TEST_REPORTS", "HQ_TURN_SHARE", "MCP_PROBE_DEFER_BUILD"),
         *("MEMORY_AFTER", "MEMORY_PAGES", "MEMORY_SEED", "MEMORY_SESSION", "MEMORY_TIMED", "PERF_HOST_ALONE_BECAUSE"),
@@ -66,7 +68,7 @@ LEFT = {
         *("SEVERINO_HQ_PLUGINS", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON"),
     ),
     "remote-host.sh names it to the run there": ("HQ_GATE_SENT",),
-    "it keeps a run off this machine, so only a run here reads it": (THERE,),
+    "it picks the machine, so only a run here reads it": (KEEP, THERE),
     "a run sent there is handed it, and one here reserves its own": (runs.RUN,),
     "mise, or mise.toml's env, sets it for the task that reads it": (
         *("HQ_DEV_ACCOUNT", "MISE_CONFIG_ROOT", "MISE_STATE_DIR", "MISE_TASK_LOCKS", "MISE_TASK_LOCK_TIMEOUT"),
@@ -381,6 +383,23 @@ def need(demand: int | None, room: Room) -> int:
     return room.capacity if demand is None else min(demand, room.capacity)
 
 
+def said(room: Room) -> str:
+    return f"{room.free} of {room.capacity} tokens free"
+
+
+def takes_said(demand: int | None) -> str:
+    return "every token" if demand is None else f"{demand} token{'s' * (demand != 1)}"
+
+
+def runs_here(task: str, why: str, demand: int | None, here: Room) -> int:
+    """Say that the run stays on this machine, why, and the room its turn here has now; then HERE."""
+
+    print(
+        f"[{task}] runs here: {why}; it takes {takes_said(demand)}, and this machine has {said(here)}", file=sys.stderr
+    )
+    return HERE
+
+
 def choose(
     task: str, host: str, demand: int | None, here: Room, there: Room, *, only_there: bool = False
 ) -> tuple[bool, str]:
@@ -388,10 +407,7 @@ def choose(
     when it has room for the run now, else here when this machine does, else it waits on the machine that
     lacks the fewest tokens, there on a tie. A run ``only_there`` waits there."""
 
-    def said(room: Room) -> str:
-        return f"{room.free} of {room.capacity} tokens free"
-
-    takes = "every token" if demand is None else f"{demand} token{'s' * (demand != 1)}"
+    takes = takes_said(demand)
     if there.free >= need(demand, there):
         return True, ""
     if only_there:
@@ -467,20 +483,31 @@ class Claim:
 
 def main() -> int:
     task = os.environ["MISE_TASK_NAME"]
-    host, _, checkout = os.environ[SETTING].partition(":")
+    host, _, checkout = os.environ.get(SETTING, "").partition(":")
     only_there = bool(os.environ.get(THERE))
-    stays = "" if only_there else ", so this runs here"
     values = dict(Usage.from_environment().values)
-    if inside() or any(values.get(name) == "true" for name in STAYS):
-        return HERE
+    here = Room(*room.room(ROOT, gate_held=GATE in held_locks())[:2])
+    demand = demanded(sys.argv[1] if len(sys.argv) > 1 else ALL, here)
+
+    def stays(why: str) -> int:
+        if not only_there:
+            return runs_here(task, why, demand, here)
+        print(f"[{task}] runs only on a second machine, and {why}, so nothing runs", file=sys.stderr, flush=True)
+        return 0
+
+    if os.environ.get(KEEP):
+        return runs_here(task, f"{KEEP} is set", demand, here)
+    if not host:
+        return stays("no second machine is set (git config hq.gateRemote)")
+    if inside():
+        return runs_here(task, "it runs inside a turn here", demand, here)
+    if flags := sorted(name for name in STAYS if values.get(name) == "true"):
+        return runs_here(task, f"--{flags[0]} acts on this machine", demand, here)
     with choosing():
         there = asked(host, checkout)
         if there is None:
-            print(f"[{task}] {host} does not answer{stays}", file=sys.stderr, flush=True)
-            return HERE
+            return stays(f"{host} does not answer")
         there = there._replace(free=max(there.free - claimed(host, there.holders), 0))
-        here = Room(*room.room(ROOT, gate_held=GATE in held_locks())[:2])
-        demand = demanded(sys.argv[1] if len(sys.argv) > 1 else ALL, here)
         goes, why = choose(task, host, demand, here, there, only_there=only_there)
         if why:
             print(why, file=sys.stderr, flush=True)
@@ -490,8 +517,7 @@ def main() -> int:
     try:
         return run_there(task, host, checkout, values, claim.took)
     except (RefError, ValueError, OSError) as error:
-        print(f"[{task}] {host} could not take the run{stays}: {error}", file=sys.stderr, flush=True)
-        return HERE
+        return stays(f"{host} could not take the run: {error}")
     finally:
         claim.close()
 

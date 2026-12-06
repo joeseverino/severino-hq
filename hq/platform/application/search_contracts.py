@@ -6,6 +6,8 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Self
 lazy from datetime import date
 
+lazy from django.core.exceptions import ValidationError
+
 from .labels import field_label
 
 if TYPE_CHECKING:
@@ -133,6 +135,36 @@ class SearchDefinition:
     def url(self, instance: Model) -> str:
         # Django leaves get_absolute_url for a model to define or not.
         return instance.get_absolute_url() if hasattr(instance, "get_absolute_url") else ""
+
+    def records(self, object_ids: list[str]) -> dict[str, Model]:
+        """Each record filed under one of ``object_ids``, by it, read in the
+        identifier field's own type; one no longer there is left out."""
+
+        model_field = (
+            self.model._meta.pk if self.identifier_field == "pk" else self.model._meta.get_field(self.identifier_field)
+        )
+        typed_ids = [model_field.to_python(object_id) for object_id in object_ids]
+        found = (
+            self.model._default_manager.in_bulk(typed_ids)
+            if self.identifier_field == "pk"
+            else self.model._default_manager.in_bulk(typed_ids, field_name=self.identifier_field)
+        )
+        return {
+            object_id: found[typed_id]
+            for object_id, typed_id in zip(object_ids, typed_ids, strict=True)
+            if typed_id in found
+        }
+
+    def page(self, object_id: str) -> str:
+        """The page of the record filed under ``object_id``, or "" for one
+        with none, or no longer there; a value its identifier cannot hold
+        names none."""
+
+        try:
+            record = self.records([object_id]).get(object_id)
+        except ValidationError:
+            return ""
+        return self.url(record) if record is not None else ""
 
 
 def _lines(instance: Model, lookups: tuple[str, ...]) -> str:

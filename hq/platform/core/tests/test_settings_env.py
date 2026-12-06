@@ -17,6 +17,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase, tag
 
+from hq.platform.application.code_identity import HOST
 from hq.platform.application.tests.facts import TOP, Found, grouped, imports, package_of, scan
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -130,7 +131,6 @@ class EnvIntTests(SimpleTestCase):
 
 # ----- The configuration table ------------------------------------------------
 
-SOURCE_ROOTS = ("hq", "hq_sdk")
 SETTINGS = REPO_ROOT / "hq" / "config" / "settings.py"
 TABLE = REPO_ROOT / "docs" / "Deployment.md"
 TABLE_SECTION = "## Configuration"
@@ -377,7 +377,7 @@ class ConfigurationTableTests(SimpleTestCase):
     def test_the_table_lists_exactly_what_hq_reads(self):
         rows = table_rows(TABLE.read_text(encoding="utf-8"))
         listed = [name for name, _ in rows]
-        read, unnamed = environment_reads(*(REPO_ROOT / root for root in SOURCE_ROOTS))
+        read, unnamed = environment_reads(*(REPO_ROOT / root for root in HOST))
 
         self.assertIn("DJANGO_SECRET_KEY", read)
         self.assertEqual([f"{each.path}:{each.line} {each.text}" for each in unnamed], [])

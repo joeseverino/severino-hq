@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tools.gate import chain
 from tools.gate.verdict import Gate, Step, run
 from tools.pipeline.ci_timings import API, CI, Job, Typical, job
 from tools.task import RefError, git, usage
@@ -164,6 +165,25 @@ class GitHub:
         self.grown = [line for item in self.timed.values() if (line := typical.grown(item))]
         return typical
 
+    def judged_tree(self) -> bool:
+        """Whether CI's run built this commit's own tree: a push of it, or a
+        pull request whose head holds the base it was merged with, which
+        leaves the merge GitHub built the head's tree."""
+
+        ci = self.ci()
+        if ci is None:
+            return False
+        if ci["event"] == "push":
+            return True
+        bases = [pull["base"]["sha"] for pull in ci.get("pull_requests") or []]
+        try:
+            for base in bases:
+                # Exits 1 when the head lacks the base, which git() raises.
+                git("merge-base", "--is-ancestor", base, self.sha, root=ROOT)
+        except RefError:
+            return False
+        return bool(bases)
+
     def passed(self) -> bool:
         # CI concludes success only when its verdict job (Ready, or Release on main)
         # passed, and on main the Compose it starts must pass too.
@@ -224,6 +244,11 @@ def github_gates(notes: list[str]) -> bool:
         print(f"GitHub could not be read: {error.stderr or error}", file=sys.stderr)
         return False
     notes.extend(f"grown: {line}" for line in github.grown)
+    if ok and github.judged_tree():
+        # CI ran every gate fast runs, so fast reads its change from this tree.
+        tree = chain.tree_of(sha, ROOT)
+        chain.record(tree, chain.ON_GITHUB)
+        print(f"CI passed this commit's tree {tree[:9]}, so fast records it as passed.")
     return ok
 
 

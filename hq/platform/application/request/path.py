@@ -11,19 +11,19 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from django.utils.text import capfirst
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
 from ..entity_links import entity_link
 from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
 from ..paths import hq_path, why_unread
 from ..reach import NETWORKS, network_of
-from ..standards import CheckResult, Standing
+from ..standards import Check, CheckResult, Reading, Standing
 from ..tone import Phrase, Tone
 from ..ui import ended
 from .addresses import Address, addresses_of, addresses_of_hq
@@ -87,7 +87,7 @@ def caller_hop(found: Connection) -> Hop:
     """The device that made the request, as the tailnet reading names it."""
 
     device = found.caller_device
-    name = found.machine_name or _catalogd(device.addresses if device is not None else ())
+    name = found.machine_name
     link = entity_link("machine", name) if name else None
     if device is None:
         return Hop(
@@ -104,20 +104,7 @@ def caller_hop(found: Connection) -> Hop:
         presence.connection_ref if presence is not None else "",
         device.observed_at,
     )
-    # Named as the machine catalog names it, so one computer reads as one name.
-    return Hop("device", "Device", name or device.label, link, detail=_whose(found), source=source)
-
-
-def _catalogd(addresses) -> str:
-    """The machine the catalog knows at these addresses.
-
-    The catalog, not only declarations: the path's machine hop is named from
-    it, so a caller on an undeclared machine (a laptop running HQ) is the same
-    computer in both places.
-    """
-
-    wanted = set(addresses)
-    return next((machine.name for machine in machines.machines_once() if wanted & set(machine.addresses)), "")
+    return Hop("device", "Device", found.device_name, link, detail=_whose(found), source=source)
 
 
 def _proxy_hop(found: Connection) -> Hop | None:
@@ -149,7 +136,7 @@ def _device_gap(found: Connection) -> str:
         return f"not read: {label}, because an untrusted proxy forwarded this request"
     if found.channel.id != "tailnet":
         return ""
-    return why_unread(TAILNET_KIND) or (f"not read: {label}, because no device there holds {found.address}")
+    return why_unread(TAILNET_KIND) or (f"not read: {label}, because no device there has {found.address}")
 
 
 # ----- Joining the request to the walked path ----------------------------------
@@ -222,6 +209,9 @@ def _joined_hop(hop: Hop, context: _Context, checks: tuple[CheckResult, ...]) ->
     if judge is None:
         return hop
     evidence, check = judge(hop, context)
+    if isinstance(check, CheckResult):
+        # A check of the hop's own, drawn and counted with the standard's there.
+        return replace(hop, evidence=evidence, checks=(check, *hop.checks))
     return replace(_with_leg(hop, context.found), evidence=evidence, check=check)
 
 
@@ -258,13 +248,15 @@ def _device_check(found: Connection) -> HopCheck:
         return HopCheck(
             Standing.UNMET,
             f"{found.address} forwarded this request and is not a trusted proxy.",
-            "If it is your proxy, add it to HQ's trusted proxies.",
+            Do("If it is your proxy, add it to HQ's trusted proxies.", label="Add it to the trusted proxies"),
         )
     if channel == "opaque":
         return HopCheck(
             Standing.UNMET,
             "Every hop is a trusted proxy, so HQ has no address for you.",
-            "Have the proxy pass the client's address in X-Forwarded-For.",
+            Do(
+                "Have the proxy pass the client's address in X-Forwarded-For.", label="Have the proxy pass your address"
+            ),
         )
     if channel == "tailnet":
         return _tailnet_device_check(found)
@@ -276,12 +268,15 @@ def _device_check(found: Connection) -> HopCheck:
             )
         return HopCheck(
             Standing.UNAVAILABLE,
-            f"No reading names the device at {ended(found.address)}",
+            f"HQ knows no device at {ended(found.address)}",
         )
     return HopCheck(
         Standing.UNMET,
         f"{found.address} is in none of the ranges HQ accepts.",
-        "Turn on the trusted-network check in HQ's settings so HQ refuses other networks.",
+        Do(
+            "Turn on the trusted-network check in HQ's settings so HQ refuses other networks.",
+            label="Turn on the trusted-network check",
+        ),
     )
 
 
@@ -290,7 +285,7 @@ def _tailnet_device_check(found: Connection) -> HopCheck:
     if device is not None:
         return HopCheck(
             Standing.MET,
-            f"The tailnet lists {device.label} at {found.address}, the address this request came from.",
+            f"The tailnet lists {found.device_name} at {found.address}, the address this request came from.",
         )
     gap = why_unread(TAILNET_KIND)
     if gap:
@@ -304,8 +299,8 @@ def _tailnet_device_check(found: Connection) -> HopCheck:
         )
     return HopCheck(
         Standing.UNMET,
-        f"No tailnet device holds {ended(found.address)}",
-        "Refresh the tailnet. A device shared in from another tailnet never appears.",
+        f"No tailnet device has {ended(found.address)}",
+        Do("Refresh the tailnet. A device shared in from another tailnet never appears.", label="Refresh the tailnet"),
     )
 
 
@@ -340,7 +335,10 @@ def _network(hop: Hop, context: _Context):
         ended(
             f"The name points to {hop.detail} on the {here}, but this request came from {found.address} on the {came}"
         ),
-        ended(f"Check which DNS server the device uses for {context.host}, and that the device is on the {here}"),
+        Do(
+            ended(f"Check which DNS server the device uses for {context.host}, and that the device is on the {here}"),
+            label="Check the device's DNS server",
+        ),
     )
 
 
@@ -357,12 +355,15 @@ def _machine(hop: Hop, context: _Context):
         else ()
     )
     if own and hop.name == own:
-        return evidence, HopCheck(Standing.MET, ended(f"HQ answered this request on {own}"))
+        return evidence, HopCheck(Standing.MET, ended(f"This request reached HQ on {own}"))
     if own and hop.name == context.last_machine:
         return evidence, HopCheck(
             Standing.UNMET,
-            ended(f"HQ's records put it behind {hop.name}, but HQ answered this request on {own}"),
-            "Correct the proxy host's forward address, or the machine HQ is recorded on.",
+            ended(f"HQ's records put it behind {hop.name}, but this request reached HQ on {own}"),
+            Do(
+                "Correct the proxy host's forward address, or the machine HQ is recorded on.",
+                label="Correct the forward address",
+            ),
         )
     if own:
         return evidence, HopCheck(
@@ -370,7 +371,7 @@ def _machine(hop: Hop, context: _Context):
         )
     return evidence, HopCheck(
         Standing.UNAVAILABLE,
-        "No known machine holds the address HQ answered on.",
+        "No known machine has the address this request reached.",
     )
 
 
@@ -386,13 +387,16 @@ def _ingress(hop: Hop, context: _Context):
         return evidence, HopCheck(
             Standing.UNMET,
             ended(f"{proxy} is in front of {context.host}, but this request reached HQ straight from {peer}"),
-            "Bind HQ to an address only the proxy can reach.",
+            Do("Bind HQ to an address only the proxy can reach.", label="Bind HQ to a private address"),
         )
     if not forwarding.trusted:
         return evidence, HopCheck(
             Standing.UNMET,
             f"{peer} forwarded this request but is not on HQ's list of trusted proxies.",
-            f"If {peer} is {proxy}, add it to the trusted proxies in HQ's settings.",
+            Do(
+                f"If {peer} is {proxy}, add it to the trusted proxies in HQ's settings.",
+                label="Add it to the trusted proxies",
+            ),
         )
     return evidence, _forwarder_check(hop, context, peer, proxy)
 
@@ -411,7 +415,7 @@ def _forwarder_check(hop: Hop, context: _Context, peer: str, proxy: str) -> HopC
         return HopCheck(
             Standing.UNMET,
             f"{proxy}'s own headers differ from the address HQ used.",
-            "Check the proxy host's forwarding settings.",
+            Do("Check the proxy host's forwarding settings.", label="Check the forwarding settings"),
         )
     return HopCheck(
         Standing.MET,
@@ -447,7 +451,10 @@ def _edge(_hop: Hop, context: _Context):
         return evidence, HopCheck(
             Standing.UNMET,
             f"Access protects {context.host}, and this request has no Access header.",
-            "Check that the name is proxied through the edge and that HQ cannot be reached around it.",
+            Do(
+                "Check that the name is proxied through the edge and that HQ cannot be reached around it.",
+                label="Check the name is proxied",
+            ),
         )
     return evidence, HopCheck(
         Standing.UNAVAILABLE,
@@ -481,30 +488,49 @@ def own_container_id() -> str:
     return found.group(1)[:12] if found else ""
 
 
-def _container(hop: Hop, _context: _Context):
-    """Which container answered, from the one thing a process knows about its
-    own: the container Docker started it in."""
+def _answered(hop: Hop) -> Reading:
+    """Whether HQ answered from the container its path reaches, by the one
+    thing a process knows about its own: the container Docker started it in."""
 
-    known = {
-        running.id
-        # The container's name, not the hop's label ("Container"), which
-        # matches nothing.
-        for machine in machines.machines_once()
-        for running in machine.containers
-        if running.name == hop.name and running.id
-    }
+    known = tuple(
+        dict.fromkeys(
+            running.id
+            # The container's name, not the hop's label ("Container"), which
+            # matches nothing.
+            for machine in machines.machines_once()
+            for running in machine.containers
+            if running.name == hop.name and running.id
+        )
+    )
     if not known:
-        return (), HopCheck(Standing.UNAVAILABLE, "No container ID to compare with.")
+        return Reading.unavailable("No container ID to compare with")
     here = own_container_id()
     if not here:
-        return (), HopCheck(Standing.UNAVAILABLE, "HQ is not running in a container it can name.")
-    evidence = (Evidence("Answered by", here, "Read from HQ's own mounts."),)
+        return Reading.unavailable("HQ is not running in a container it can name")
+    # Where and when the IDs were read is the step's own line.
     if here in known:
-        return evidence, HopCheck(Standing.MET, ended(f"HQ answered this request from inside {hop.name}"))
-    return evidence, HopCheck(
-        Standing.UNAVAILABLE,
-        f"The last container read lists another container as {ended(hop.name)}",
-    )
+        return Reading.met(here, detail=ended(f"The container read lists this ID for {hop.name}"))
+    listed = ended(f"The container read lists {get_text_list(known, 'and')} for {hop.name}")
+    return Reading.unavailable(evidence=here, detail=listed)
+
+
+ANSWERED = Check(
+    "answered",
+    "HQ answered from this container",
+    _answered,
+    "",
+    None,
+    unmet="HQ answered from another container",
+    hop="container",
+    boundary="Workload identity",
+    mechanism="Docker's container ID",
+    # Another ID than the reading's is the reading's age until a current one says so.
+    breaks=(),
+)
+
+
+def _container(hop: Hop, _context: _Context):
+    return (), CheckResult(ANSWERED, ANSWERED.test(hop))
 
 
 def _hq(_hop: Hop, context: _Context):
@@ -594,8 +620,8 @@ class RequestPath:
                     part=hop.step,
                     severity=Tone.ATTENTION,
                     claim=hop.label,
-                    explanation=hop.check.detail,
-                    fixes=(Do(hop.check.step),) if hop.check.step else (),
+                    gist=hop.check.detail,
+                    fixes=(hop.check.step,) if hop.check.step else (),
                 )
                 for hop in self.findings
             ),
@@ -605,8 +631,8 @@ class RequestPath:
     def confirmed(self) -> str:
         """How many of its checked steps this request confirms."""
 
-        checked = [hop for hop in self.hops if hop.check is not None]
-        proven = sum(hop.check.state is Standing.MET for hop in checked)
+        checked = [hop for hop in self.hops if hop.check is not None or hop.checks]
+        proven = sum(hop.standing is Standing.MET for hop in checked)
         if checked and proven == len(checked):
             return f"All {len(checked)} steps confirmed by this request"
         return f"{proven} of {len(checked)} steps confirmed by this request"
@@ -646,7 +672,12 @@ def serialize_request_path(found: RequestPath) -> dict[str, Any]:
         "hostname": found.path.hostname,
         "proof": found.proof,
         "findings": [
-            {"step": hop.step, "label": hop.label, "detail": hop.check.detail, "fix": hop.check.step}
+            {
+                "step": hop.step,
+                "label": hop.label,
+                "detail": hop.check.detail,
+                "fix": hop.check.step.text if hop.check.step else "",
+            }
             for hop in found.findings
         ],
         "unread": list(found.path.gaps),

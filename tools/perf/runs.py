@@ -17,7 +17,7 @@ Report = dict[str, Any]
 # How a report's numbers are computed from what it measured. A kept report is taken
 # only under the same, so a number never stands beside one computed another way:
 # raise it when a computation changes.
-FORMAT = 4
+FORMAT = 5
 # What `manage.py page_costs` counts of each page, each a key of its `server` numbers.
 QUERIES = ("queries", "repeated_queries")
 # How far apart, in one-minute load average, a kept report's load and this run's may be for it to

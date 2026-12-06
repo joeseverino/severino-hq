@@ -343,6 +343,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         title=lambda record: str(record.get("container", "")),
         relation="Runs",
         containers=_users("container"),
+        is_container=True,
         from_last=with_cpu_share,
     ),
     ObservationSpec(

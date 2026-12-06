@@ -10,7 +10,11 @@ page uses it is docs/Derived-Facts.md#facts-about-a-subject.
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import reduce
+from operator import or_
 from typing import TYPE_CHECKING, Any
+
+lazy from django.db.models import Q
 
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
@@ -156,7 +160,7 @@ class Joined:
 
     @property
     def expiry(self) -> str:
-        """The expiry as a person reads it: the date and the days left."""
+        """The expiry as a person reads it (``expiry_phrase``)."""
 
         return expiry_phrase(self.expires) if self.expires else ""
 
@@ -740,28 +744,33 @@ def emptied_through(kind: str, connection_ref: str) -> tuple[Emptied, ...]:
 
 
 def _emptied() -> tuple[Emptied, ...]:
-    found = []
+    listings = {}
     for kind, provider in PROVIDERS.items():
         part = provider.listed_whole
         row = stored_snapshot(kind) if part is not None else None
         if part is None or row is None or not (row.connected and row.reachable) or row.observed_at is None:
             continue
         specs = [spec for record in row.records if (spec := record_spec(kind, record)) is not None]
-        listed = {(str(spec.get("connection_ref", "")), part(spec)) for spec in specs}
-        held: dict[tuple[str, str], list[ManagedResource]] = {}
-        before = models.ManagedResource.objects.filter(enabled=True, kind=kind, last_observed_at__lt=row.observed_at)
-        for resource in before:
-            if (within := part(resource.spec)) is not None:
-                held.setdefault((resource.connection_ref, within), []).append(resource)
-        found += [
-            Emptied(
-                kind,
-                ref,
-                within,
-                tuple(sorted(resources, key=lambda resource: resource.key)),
-                max(resource.last_observed_at for resource in resources if resource.last_observed_at),
-            )
-            for (ref, within), resources in sorted(held.items())
-            if (ref, within) not in listed
-        ]
-    return tuple(found)
+        listings[kind] = (part, row.observed_at, {(str(spec.get("connection_ref", "")), part(spec)) for spec in specs})
+    if not listings:
+        return ()
+    # The declarations each listing last saw before it, read in one query for every kind.
+    held: dict[tuple[str, str, str], list[ManagedResource]] = {}
+    before = models.ManagedResource.objects.filter(
+        reduce(or_, (Q(kind=kind, last_observed_at__lt=at) for kind, (_part, at, _listed) in listings.items())),
+        enabled=True,
+    )
+    for resource in before:
+        if (within := listings[resource.kind][0](resource.spec)) is not None:
+            held.setdefault((resource.kind, resource.connection_ref, within), []).append(resource)
+    return tuple(
+        Emptied(
+            kind,
+            ref,
+            within,
+            tuple(sorted(resources, key=lambda resource: resource.key)),
+            max(resource.last_observed_at for resource in resources if resource.last_observed_at),
+        )
+        for (kind, ref, within), resources in sorted(held.items())
+        if (ref, within) not in listings[kind][2]
+    )

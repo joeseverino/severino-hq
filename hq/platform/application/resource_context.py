@@ -16,6 +16,7 @@ from django.utils.text import Truncator
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.domains.control_plane.provider_spec import ReadoutRow
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
 
 from .asks import APPLIES_SHORTLY
@@ -31,6 +32,7 @@ from .infrastructure import (
     resource_health,
     serialize_resource,
 )
+from .quoted import Quoted
 from .record_errors import RecordNotFound
 from .resource_capabilities import ResourceCapabilities, kind_converges, resource_capabilities
 from .resource_operations import resource_history
@@ -104,7 +106,7 @@ def record_summary(resource, shown_name: str) -> str:
 
     if not (rows := readout_rows(resource)):
         return ""
-    label, desired, observed = rows[0]
+    label, desired, observed, _ = rows[0]
     # Said with its label, as the record's search line says it: a bare "1" is a count of nothing.
     said = value_summary(desired or observed, shown_name)
     return f"{label}: {said}" if said else ""
@@ -172,10 +174,11 @@ def _fault_status(resource, health: dict[str, str]) -> RecordStatus | None:
             read_at,
         )
     if state in (ResourceState.UNDER_WAY, ResourceState.DEGRADED):
+        # What its reader reported, in its own words.
         return RecordStatus(
             RecordState(state),
             health["label"],
-            health["message"],
+            Quoted(health["message"]),
             held_since(resource.conditions, DEGRADED),
             read_at,
         )
@@ -206,13 +209,7 @@ def record_status(resource, *, health: dict[str, str] | None = None) -> RecordSt
     if state in (ResourceState.UNSEEN, ResourceState.STALE):
         return RecordStatus(RecordState(state), health["label"], health["message"], None, read_at)
     if state is ResourceState.HEALTHY:
-        return RecordStatus(
-            RecordState.WORKING,
-            health["label"],
-            "Matches HQ's config." if applies else "",
-            None,
-            read_at,
-        )
+        return RecordStatus(RecordState.WORKING, health["label"], "", None, read_at)
     if not applies:
         return RecordStatus(
             RecordState.RECORDED, "Recorded only", "HQ only records this. Nothing is applied.", None, read_at
@@ -289,7 +286,7 @@ class ResourceContext:
     capabilities: ResourceCapabilities
     provider_machine: dict[str, Any] | None
     service_links: tuple[tuple[str, str], ...]
-    readout_rows: tuple[tuple[str, str, str], ...]
+    readout_rows: tuple[ReadoutRow, ...]
     awaiting_approval: tuple[Any, ...]
     resolved_spec: dict[str, Any] | None
     checked: dict[str, list[str]]
@@ -316,8 +313,7 @@ class ResourceContext:
             "provider_machine": {"name": provider["name"], "url": provider["url"]} if provider else None,
             "services": [{"hostname": hostname, "url": url} for hostname, url in self.service_links],
             "readout": [
-                {"label": label, "desired": desired, "observed": observed}
-                for label, desired, observed in self.readout_rows
+                {"label": row.label, "desired": row.desired, "observed": row.observed} for row in self.readout_rows
             ],
             "awaiting_approval": len(self.awaiting_approval),
             "certificate": (

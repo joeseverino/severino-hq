@@ -14,7 +14,7 @@ from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from hq.domains.jobs.models import Job
-from hq.platform.application import derivations
+from hq.platform.application import answer_clock, derivations
 from hq.platform.application.cadence import recently_used
 from hq.platform.application.demo import demo_scope, showing_demo
 from hq.platform.application.derivation_testing import frozen, uncached
@@ -218,8 +218,8 @@ class AskedAgainTests(Remembering):
             declared("test.ahead.soon", reads=(READING,)) as (register_soon, _),
             declared("test.ahead.later", reads=(READING,)) as (register_later, _calls),
         ):
-            first = register_soon(lambda: derivations.reached(soon))
-            second = register_later(lambda: derivations.reached(later))
+            first = register_soon(lambda: answer_clock.reached(soon))
+            second = register_later(lambda: answer_clock.reached(later))
             self.assertIsNone(derivations.next_due())
             with projection_scope():
                 first()
@@ -262,7 +262,7 @@ class AskedTwiceTests(Remembering):
             declared("test.twice.part", reads=(READING,), learns=True) as (register_part, _),
             declared("test.twice.whole", reads=(READING,)) as (register, _calls),
         ):
-            part = register_part(lambda: (derivations.reached(MOMENT + timedelta(minutes=1)), _readings())[1])
+            part = register_part(lambda: (answer_clock.reached(MOMENT + timedelta(minutes=1)), _readings())[1])
             whole = register(lambda: part() + 1)
             with projection_scope():
                 part()
@@ -430,8 +430,8 @@ class KeeperThreadTests(TransactionTestCase):
 
         derivations.forget()
         armed, registered, settled, answered = (threading.Event() for _ in range(4))
-        reads = frozenset() if asked else frozenset({UpstreamReading._meta.db_table})
-        duty = Duty(lambda: reads, lambda: settled.set() if armed.is_set() else None)
+        reads = () if asked else (UpstreamReading._meta.label,)
+        duty = Duty(reads, lambda: settled.set() if armed.is_set() else None)
         seen: list[bool] = []
 
         def request() -> None:

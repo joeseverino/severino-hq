@@ -23,8 +23,6 @@ from ..server import mcp
 WRITES = ("insert", "update", "delete", "replace")
 # An agent holding every grant, an extension's too, so each kind is read rather than refused.
 READER = Principal("example-reader", "mcp", operator_capabilities())
-# What a tool with a required argument is called with; one missing here is refused, and so never answers.
-ARGUMENTS = {"export_year_summary": {"year": 2026}}
 
 
 def _calls(slug):
@@ -40,7 +38,7 @@ def _calls(slug):
             yield from ((name, {"name": kind.name, "identifier": "example-absent"}) for kind in contract.addressable)
             yield name, {"name": "projects", "identifier": slug}
         else:
-            yield name, ARGUMENTS.get(name, {})
+            yield name, {}
 
 
 def _cache_tables():

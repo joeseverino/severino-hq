@@ -40,6 +40,7 @@ from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.security import host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
+from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.tests.shards import runs_here
@@ -222,11 +223,17 @@ def drawn_by_name(case) -> bool:
     )
 
 
-@override_settings(OIDC_ISSUER=ISSUER, OIDC_RP_SIGN_ALGO="RS256", SEVERINO_API_RESOURCE=RESOURCE)
+@override_settings(
+    OIDC_ISSUER=ISSUER,
+    OIDC_RP_SIGN_ALGO="RS256",
+    SEVERINO_API_RESOURCE=RESOURCE,
+    SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY,
+)
 class APIProperties(InProcessAPITestCase):
     """Each generated operation reaches middleware and the authenticated adapter.
 
-    The showcase estate gives reads and targets records to find. Each example
+    HQ holds the controller's sealing key, as a deployment that takes a secret
+    does. The showcase estate gives reads and targets records to find. Each example
     rolls back what it wrote, and every effect outside the database waits for
     a commit that never comes, so a generated write reaches nothing.
     """
@@ -303,6 +310,8 @@ class APIPropertyTests(APIProperties):
             "example.write",
             ExampleCommand,
             handler,
+            # Homed on a page a domain holds, since every operation stands in one's section.
+            home="api_reference:reference",
         )
         graph = compile_integration_graph(capabilities=(spec,), resources=(), connections=())
         with (

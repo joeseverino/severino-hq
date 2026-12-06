@@ -4,7 +4,7 @@ base.html draws on a saved copy (SEVERINO_RENDERED_COPY) and nowhere else.
 `saved_copy` is the moment the copy was rendered, which is when it was saved.
 Each thing to try is a fact band's cell that leads to the page it names.
 {% endcomment %}
-<p class="modal-lede">HQ is the app one person runs a homelab from, shown here with sample data. Its own pages are saved as static files, so nothing you do here saves beyond this browser.</p>
+<p class="modal-lede">HQ is the app one person runs a homelab from, shown here with sample data. Nothing you do here is saved beyond this browser.</p>
 {% section "Things to try" %}
   {% facts layout="band" %}
     {% url 'control_plane:playbooks' as playbooks_url %}

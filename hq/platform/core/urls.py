@@ -1,7 +1,6 @@
 from django.urls import path
 
-from .audit_views import AuditLogDetailView, AuditLogListView
-from .views import ApprovalEntryView
+from .audit_views import ApprovalEntryView, AuditLogDetailView, AuditLogListView
 
 app_name = "core"
 

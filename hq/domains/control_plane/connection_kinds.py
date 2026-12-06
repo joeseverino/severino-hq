@@ -1,11 +1,16 @@
-"""What each kind of connection is called, and how its credential can be held."""
+"""What each kind of connection is called, how its credential can be held,
+and the renderer's registry of the shapes they arrive in."""
 
 from collections.abc import Mapping
+from typing import Any, get_args
+
+from django.conf import settings
 
 from hq.platform.application.connections.contracts import UNKNOWN_CREDENTIAL
 
+from .connection_shapes import RegistryVersion
 from .provider_adapters import CONNECTIONS
-from .provider_spec import ConnectionKind, ConnectionShape
+from .provider_spec import ConnectionKind, ConnectionShape, Setting
 
 # Every connection provider, declared by the provider module that uses it and
 # gathered from the admitted set, so a provider cannot be admitted without one.
@@ -38,3 +43,51 @@ def connection_credential(provider: str) -> str:
     HQ does not model, whose credential it still holds."""
 
     return CONNECTION_CREDENTIALS.get(provider, UNKNOWN_CREDENTIAL)
+
+
+def _entry(setting: Setting) -> dict[str, Any]:
+    entry: dict[str, Any]
+    if setting.url is not None:
+        entry = {"source": "url", "index": setting.url}
+    elif setting.item_field:
+        entry = {"source": "field", "id": setting.item_field}
+    else:
+        entry = {"source": "field", "label": setting.label}
+    if setting.optional:
+        entry["optional"] = True
+    return entry
+
+
+def _projection(shape: ConnectionShape) -> dict[str, dict[str, Any]]:
+    provider: dict[str, Any] = {"source": "field", "label": "provider", "optional": True}
+    if shape.default_provider:
+        provider["default"] = shape.default_provider
+    entries: dict[str, dict[str, Any]] = {
+        "CONNECTION_REF": {"source": "connection_ref"},
+        "MANAGES": {"source": "field", "label": "manages", "optional": True},
+        "PROVIDER": provider,
+        **{setting.name: _entry(setting) for setting in shape.settings},
+    }
+    return dict(sorted(entries.items()))
+
+
+def projections() -> dict[str, dict[str, dict[str, Any]]]:
+    """Every shape as the renderer's registry states it: each variable and
+    where on the vault item it comes from."""
+
+    return {name: _projection(shape) for name, shape in SHAPES.items()}
+
+
+def renderer_registry() -> dict[str, Any]:
+    """``hq/config/controller-connections.json``, which the renderer reads.
+
+    It also carries the application variables production cannot run without,
+    as the settings declare them, so the renderer refuses an item that lacks
+    one rather than install it under a container that will not serve.
+    """
+
+    return {
+        "schema_version": get_args(RegistryVersion)[0],
+        "projections": projections(),
+        "required_app_variables": sorted(settings.REQUIRED_APP_VARIABLES),
+    }

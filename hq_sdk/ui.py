@@ -26,7 +26,7 @@ from hq.platform.application.card_items import (
     Timeline,
     TimelineItem,
 )
-from hq.platform.application.drawings import SERIES_SLOTS, AllocationBar, SeriesSlot, Share, Trend
+from hq.platform.application.drawings import SERIES_SLOTS, AllocationBar, SeriesColor, SeriesSlot, Share, Trend
 from hq.platform.application.labels import dotted
 from hq.platform.application.moments import (
     Span,
@@ -91,6 +91,7 @@ __all__ = [
     "PlannedDay",
     "RowTitle",
     "SectionPart",
+    "SeriesColor",
     "SeriesSlot",
     "Share",
     "Span",

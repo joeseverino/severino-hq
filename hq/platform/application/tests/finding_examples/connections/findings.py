@@ -76,7 +76,12 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("SSH", "Not answering"),
-                        steps=(Do("Check that 192.0.2.9 is up and the controller can reach it"),),
+                        steps=(
+                            Do(
+                                "Check that 192.0.2.9 is up and the controller can reach it",
+                                label="Check the service is up",
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -85,7 +90,12 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("Nginx Proxy Manager", "Not answering"),
-                        steps=(Do("Check that proxy.example.com is up and the controller can reach it"),),
+                        steps=(
+                            Do(
+                                "Check that proxy.example.com is up and the controller can reach it",
+                                label="Check the service is up",
+                            ),
+                        ),
                     ),
                 ),
             ),

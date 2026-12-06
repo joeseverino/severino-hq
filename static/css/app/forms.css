@@ -126,6 +126,9 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    (`.content`, page.css). Its hidden fields take no place in the stack. */
 .content > form:not([class]) > :not([type=hidden]) ~ * { margin-block-start: var(--stack-gap); }
 .form-actions-note { font-size: var(--text-xs); }
+/* A form whose changes reach a field that declares what it will cause
+   (`data-change-effect`, app.js) says so on the button that causes it. */
+.form.has-change-effect .form-actions button[type="submit"] { background: var(--accent-2); border-color: var(--accent-2); }
 /* A row's editor ({% row_editor %}), in the line beneath its row: one panel
    on the name's edge, as the row's other parts are (tables.css opens it with
    no script). */
@@ -332,11 +335,14 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 
 .list-rows .row-empty { color: var(--muted); }
 
-/* Wrapped, a tag sits on its first line: an inline block's baseline is its
-   last, which a row aligned on baselines (an opened row's panel) would lift
-   over the rows above, as base.css does for an identifier, and where an
-   engine has no `baseline-source` it sits on its last line's baseline. */
-.tag { display: inline-block; padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); baseline-source: first; }
+/* A chip is a record's name, any length. Each of its words is a box of its
+   own (status_pill), laid out by the widths the chip was sized by, so it
+   holds them on one line while its line has room, where a box sized to a run
+   of words can break off its last by a fraction of a pixel (WebKit), and
+   wraps between them where not, a word longer than its line breaking at its
+   seams. Wrapped, it sits on its first line, a flex box's baseline. */
+.tag { display: inline-flex; flex-wrap: wrap; column-gap: .25em; padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); }
+.tag > * { min-inline-size: 0; }
 /* The margin parts a chip from the next; the last has none to part, so it takes the whole of its line, and a value in it is cut only past its cell's edge. */
 .tag:last-child { margin-inline-end: 0; }
 
@@ -454,5 +460,94 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 /* What the filter bar currently shows, at its far end. */
 .filter-bar-summary { margin: 0 0 0 auto; align-self: center; color: var(--muted); font-size: var(--text-sm); }
 .filter-bar-summary strong { color: var(--ink); }
+/* In a dialog the bar asks the question whose answer stands under it. */
+.modal .filter-bar { margin-bottom: var(--space-2); }
+
+/* ── Ask ─────────────────────────────────────────────────────────── */
+
+/* What a page says while its own readings are being read, and once they are
+   in: one quiet line, never a banner. A region that fills itself (a dialog's
+   panel) says it at its top, in room held whether or not it says anything,
+   so saying it moves nothing. */
+.ask.ask-quiet {
+  --head-room: calc(var(--stack-gap) + var(--space-4));
+  display: flex; align-items: center; justify-content: flex-start;
+  min-block-size: var(--head-room);
+}
+.ask.ask-quiet[hidden] { display: none; }
+/* The dot's size, which a page's note keeps room for beside its words (cuts.css). */
+.visit-status, .visit-slot { --mark-size: 6px; }
+.visit-status { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; overflow-wrap: anywhere; }
+/* A dot before what it says, in the tone its note carries (ask.js): moving
+   while it is read, the way a live reading does (connection.css). A page's
+   note stands apart from its ask, so it reads whether the read is under way
+   off the form it names. */
+.visit-status:not(:empty)::before {
+  content: "" / ""; margin-inline-end: var(--space-4); vertical-align: .1em;
+  background: var(--muted-2);
+}
+.visit-status:is(.tone-good, .tone-attention, .tone-serious)::before { background: var(--tone-mark); }
+.visit-status:is(.ask[aria-busy="true"] > *, :root:has(.ask[aria-busy="true"] > #page-visit) [form="page-visit"])::before { background: var(--accent); animation: conn-pulse 1.8s ease-in-out infinite; }
+/* An ask: a button and how the work it asked for stands (partials/_ask.html).
+   It lays nothing out of its own, so its button stands wherever a button
+   does. What it says takes a line under the row the button stands in, as
+   wide as that row and adding nothing to its width, and reserved before
+   anything is said, so pressing moves nothing. In a table's row it is heard
+   alone (cadence.css): the button says the state and the open line the
+   sentence, so the row keeps no line for it. */
+.ask { display: contents; }
+.ask-said {
+  display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--space-3); order: 1; grid-column: 1 / -1;
+  contain: inline-size; min-block-size: 1lh;
+  color: var(--muted); font-size: var(--text-xs); white-space: normal;
+}
+/* Beside a page's title (`stands="head"`) and in its head's menu
+   (`stands="menu"`), an ask says something only once there is something to
+   say; in the menu, at the menu's own inset. */
+:is(.ask-in-head, .ask-in-menu) > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
+.ask-in-menu > .ask-said { padding: 0 var(--space-5); }
+/* Beside the title its note stands on one line in the gap the head keeps
+   beneath it, at its end (the head is its containing block, page.css): drawn
+   over nothing and taking no room, so a press moves nothing. A long one is cut
+   (cuts.css). A head with a reading line says it there instead, and the note
+   is heard alone (`heard`). */
+.ask-in-head > .ask-said {
+  position: absolute; inset-block-start: 100%; inset-inline-end: 0; contain: none;
+  flex-wrap: nowrap; max-inline-size: 100%; block-size: var(--stack-gap); min-block-size: 0;
+  line-height: var(--stack-gap); white-space: nowrap;
+}
+.ask-note { overflow-wrap: anywhere; }
+/* A note says its state's word and its sentence (_ask.html): the sentence
+   where the line is the row's, the word alone in a table's cell, where it is
+   heard and not seen. There the sentence is the button's title, and the
+   clock is left to the open row. */
+.ask-word { display: none; }
+@container style(--cell: line) {
+  .ask-note > .ask-word { display: inline; }
+  :is(.ask-note > .ask-sentence, .ask-elapsed) { display: none; }
+}
+.ask-note:empty, .ask-elapsed:empty { display: none; }
+/* The word and the sentence again, for a row's open line alone, since
+   everywhere else the note says both. */
+.ask-why { display: none; }
+@container style(--cell: open) {
+  .ask-why { display: inline; overflow-wrap: anywhere; }
+}
+.ask-elapsed { font-variant-numeric: tabular-nums; }
+/* A note that says the work went wrong is in its tone; one that went well
+   stays quiet. Its button says so too, in its own box, so a reader sees it
+   with no title to hover and no row opened, and nothing moves: edged in the
+   tone, with a dot at its corner, as a badge marks what needs looking at. */
+.ask-note:is(.tone-attention, .tone-serious) { color: var(--tone-mark); }
+.ask:is(.tone-attention, .tone-serious) > [data-ask-button] {
+  position: relative; border-color: var(--tone-mark);
+  &::after {
+    content: "" / ""; position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
+    inline-size: 7px; block-size: 7px; border-radius: var(--radius-pill); background: var(--tone-mark); outline: 1.5px solid var(--surface);
+  }
+}
+/* Busy keeps the button focusable, so it is marked rather than disabled. */
+.ask [aria-disabled="true"],
+form[aria-busy="true"] button[aria-disabled="true"] { cursor: progress; opacity: .6; }
 
 }

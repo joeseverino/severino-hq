@@ -15,7 +15,7 @@ from typing import Any
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource
-from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     INSTALLATION_KIND,
@@ -34,8 +34,9 @@ from .action_links import ActionLink
 from .entity_links import web_url
 from .facts import records_for_connection
 from .findings.model import Finding, FindingEstate, FindingRule, opens
-from .findings.steps import ByHand, Do, Why
+from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
+from .labels import capfirst, lower_first
 from .moments import moment, when, when_at
 from .plugins import installed_plugins
 from .tone import Tone
@@ -50,14 +51,15 @@ FINGERPRINT_COMMAND = "openssl rsa -in PATH_TO_PEM_FILE -pubout -outform DER | o
 
 STEPS = (
     Do(
-        "Open the App's settings on GitHub and count the keys under Private keys. Each one listed can sign for the App."
+        "Open the App's settings on GitHub and count the keys under Private keys. Each one listed can sign for the App.",
+        label="Count the App's keys",
     ),
     ByHand(
-        "Take the fingerprint of the key HQ holds, and compare it with the ones GitHub lists.",
+        "Compute the fingerprint of HQ's key, and compare it with the ones GitHub lists.",
         FINGERPRINT_COMMAND,
         Why.OTHER_MACHINE,
         notes=(
-            "The GitHub App connection in HQ shows the same fingerprint beside the App's name.",
+            "HQ's GitHub App connection page shows this fingerprint beside the App's name.",
             "GitHub lists no key through its API, so only its settings page can say how many there are.",
         ),
     ),
@@ -65,6 +67,7 @@ STEPS = (
         "Delete every key that is not HQ's. Then rotate HQ's: generate a new key, store it with "
         "mise run wire-github-app, and delete the old one.",
         notes=("A token issued under the old key lasts up to an hour after the key is deleted.",),
+        label="Delete the other keys",
     ),
 )
 
@@ -119,7 +122,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                     part=account,
                     claim=f"Something besides HQ spent {spent} GitHub requests{on}",
                     severity=Tone.ATTENTION,
-                    explanation="Check whether its key or a token leaked.",
+                    gist=f"{capfirst(between)}; usually at most {OTHERS_SPENT_ATTENTION:,} an hour.",
                     evidence=(
                         ("Requests", spent),
                         ("When", between),
@@ -145,6 +148,15 @@ def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
     if not record.get("deliveries") and not subscribed & set(TAKEN):
         return ()
     return tuple(event for event in TAKEN if event not in subscribed)
+
+
+def _last_delivery(record: Mapping[str, Any]) -> str:
+    """How the newest failed delivery was answered, for what event, and when."""
+
+    newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
+    answer = f"{newest.status_code or ''} {newest.status}".strip()
+    said = f"The last delivery returned {answer}" if answer else "The last delivery got no response"
+    return ended(f"{said} for {newest.event}, {when(newest.delivered_at)}" if newest.event else said)
 
 
 def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
@@ -173,12 +185,25 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
         part=str(record.get("app", "")),
         claim=claim,
         severity=Tone.ATTENTION,
-        explanation="Changes on GitHub show only once HQ next reads them.",
+        gist=_last_delivery(record) if failing else "",
         evidence=tuple(facts),
         primary=opens("Open the App's settings", settings) if settings else None,
         fixes=(
-            *((Do(f"Tick {events} under Subscribe to events, then save."),) if missing else ()),
-            *((Do("Read the failed delivery's answer under Advanced, in Recent Deliveries."),) if failing else ()),
+            *(
+                (Do(f"Tick {events} under Subscribe to events, then save.", label="Tick the missing events"),)
+                if missing
+                else ()
+            ),
+            *(
+                (
+                    Do(
+                        "Read the failed delivery's response under Advanced, in Recent Deliveries.",
+                        label="Read the failed delivery",
+                    ),
+                )
+                if failing
+                else ()
+            ),
         ),
     )
 
@@ -256,10 +281,10 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
                     part=key,
                     claim=f"Cannot reach {name}",
                     severity=Tone.ATTENTION,
-                    explanation="GitHub refuses each read and token for it.",
+                    gist=ended(f"Named by {lower_first(by)}"),
                     evidence=(("Repository", name), ("Named by", by)),
                     primary=primary,
-                    fixes=(Do(ended(f"Choose {name} {where}")),),
+                    fixes=(Do(ended(f"Choose {name} {where}"), label="Choose the repository"),),
                 )
             )
     return tuple(found)
@@ -272,8 +297,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         others_spent,
         gathered=True,
-        operator_action="Delete every App key on GitHub that is not HQ's, then rotate HQ's.",
-        no_help_reason="GitHub lists the App's keys only on its settings page.",
+        remedy=Yours(
+            Do("Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete the other App keys"),
+            "GitHub lists the App's keys only on its settings page.",
+        ),
         bars={Tone.ATTENTION: "something besides HQ spends the App's requests in an hour"},
     ),
     FindingRule(
@@ -282,8 +309,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         webhook,
         gathered=True,
-        operator_action="Fix what the failed delivery's answer names, and tick each event HQ takes, in the App's settings.",
-        no_help_reason="HQ reads the App's settings and never changes them.",
+        remedy=Yours(
+            Do(
+                "Fix the error the failed delivery returned, and tick each event HQ takes in the App's settings.",
+                label="Fix the failed delivery",
+            ),
+            "HQ reads the App's settings and never changes them.",
+        ),
         bars={Tone.ATTENTION: "the App's newest webhook deliveries failed, or it is not sent an event HQ takes"},
         clears="a delivery succeeds and the App is subscribed to every event HQ takes",
     ),
@@ -293,8 +325,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         unreached,
         gathered=True,
-        operator_action="Choose the repository in the App's installation settings, or install the App on its account.",
-        no_help_reason="Only the account's owner chooses what an installation covers, on GitHub.",
+        remedy=Yours(
+            Do(
+                "Choose the repository in the App's installation settings, or install the App on its account.",
+                label="Choose the repository",
+            ),
+            "Only the account's owner can choose which repositories an installation covers.",
+        ),
         bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
         clears="an installation of the App covers every repository HQ acts on",
     ),

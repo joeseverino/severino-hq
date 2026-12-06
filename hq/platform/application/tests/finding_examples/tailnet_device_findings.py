@@ -141,13 +141,13 @@ EXAMPLES = (
             devices(
                 {"name": "example-host", "update_available": True, "client_version": "1.102.3-t0abc"},
                 {"name": "example-laptop", "client_version": "1.102.4-t0def"},
-                raises=(on("example-host", "Tailscale update available"),),
+                raises=(Raised(on("example-host", "Tailscale update available"), presses=("Run tailscale update",)),),
             ),
             # A device the tailnet calls by its owner's label is the machine HQ lists under its own name.
             devices(
                 {"name": "Someone’s Laptop", "addresses": ["100.64.0.5"], "update_available": True},
                 given=a_ready_laptop,
-                raises=(on("example-laptop", "Tailscale update available"),),
+                raises=(Raised(on("example-laptop", "Tailscale update available"), presses=("Run tailscale update",)),),
             ),
         ),
         quiet=(SOUND,),

@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.hq import ARRIVAL_KIND, ArrivalRecord
 from hq.platform.core.write_bounds import Bound
 lazy from hq.platform.core.network import client_ip
 
-from .derivations import reached
+from .answer_clock import reached
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
 lazy from .facts import loaded, stored_snapshot

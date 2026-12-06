@@ -76,14 +76,16 @@ class BuiltTests(TestCase):
 
     def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
         """Every set built once: each stored value loads through its declared
-        shape, and each workflow example's subject stands at its step. The
-        scaled set is planted at a tenth, where every variant it cycles
-        through is still stored."""
+        shape, and each workflow example's subject stands at its step, offering
+        the person the press it says. The scaled set is planted at a tenth,
+        where every variant it cycles through is still stored."""
 
         examples: dict[str, list] = {}
         for spec in declared():
             for name, example in spec.examples.items():
                 examples.setdefault(example.seed, []).append((spec, name, example))
+        # A seed no set is named for would leave its examples unwalked.
+        self.assertEqual(examples.keys() - seeds.SEEDS.keys(), set())
 
         def holds(seed):
             with self.subTest(seed=seed):
@@ -91,10 +93,13 @@ class BuiltTests(TestCase):
             for spec, name, example in examples.get(seed, ()):
                 with self.subTest(spec.name, seed=seed, example=name), projection_scope():
                     sequence = spec.read(example.key)
-                    at = sequence.at
+                    at, yours = sequence.at, sequence.yours
                     self.assertEqual(
-                        (at.title, at.standing.state) if at else ("", ""),
-                        (example.at.title if example.at else "", example.state),
+                        ((at.title, at.standing.state) if at else ("", ""), yours.title if yours else ""),
+                        (
+                            (example.at.title if example.at else "", example.state),
+                            example.yours.title if example.yours else "",
+                        ),
                         f"{name}: {[(step.title, step.standing.label) for step in sequence.steps]}",
                     )
 

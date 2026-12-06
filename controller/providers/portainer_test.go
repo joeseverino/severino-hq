@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -41,18 +40,18 @@ func TestAnAddressResolvesNamesAndKeepsAddresses(t *testing.T) {
 }
 
 func TestPortainerCoverage(t *testing.T) {
-	coverage := New(runtime.Environment{}, supplied(), &fakeHTTP{}).Coverage()
-	want := map[string][]string{
-		"actions": {"portainer.container:restart", "portainer.container:start", "portainer.container:stop"},
-		"readers": {"portainer.compose_project", "portainer.container", "portainer.environment", "portainer.image", "portainer.network", "portainer.runtime", "portainer.volume"},
-		"probes":  {"portainer"},
-	}
-	have := map[string][]string{"actions": coverage.Actions, "readers": coverage.Readers, "probes": coverage.Probes}
-	for group, names := range want {
-		for _, name := range names {
-			if !slices.Contains(have[group], name) {
-				t.Errorf("coverage %s is missing %s", group, name)
-			}
+	r := New(runtime.Environment{}, supplied(), &fakeHTTP{})
+	for _, action := range []string{"restart", "start", "stop"} {
+		if r.actions[actionKey{runtime.ResourceKindPortainerContainer, action}] == nil {
+			t.Errorf("no portainer.container:%s action", action)
 		}
+	}
+	for _, kind := range []string{"portainer.compose_project", "portainer.container", "portainer.environment", "portainer.image", "portainer.network", "portainer.runtime", "portainer.volume"} {
+		if r.readers[kind] == nil {
+			t.Errorf("no %s reader", kind)
+		}
+	}
+	if r.probes[runtime.ConnectionProviderPortainer] == nil {
+		t.Error("no portainer probe")
 	}
 }

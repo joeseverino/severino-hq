@@ -21,6 +21,7 @@ from ..provider_spec import (
     ProviderModel,
     ProviderResolutionContext,
     ProviderSpec,
+    ReadoutRow,
     applies,
 )
 from .contracts import IngressPolicy, ServedCertificate
@@ -103,29 +104,31 @@ class NPMProxyHostSpec(ProviderModel):
         title="Hostnames",
         description="One per line.",
     )
-    forward_scheme: Literal["http", "https"] = Field(
-        title="Reach it over",
-        description="How the proxy connects to your service.",
+    forward_scheme: Annotated[Literal["http", "https"], Describe(api="How the proxy connects to your service.")] = (
+        Field(
+            title="Reach it over",
+        )
     )
     forward_host: RequiredText = Field(
         max_length=255,
         title="Send traffic to",
         description="The service's address, usually an internal IP.",
     )
-    forward_port: Annotated[int, Describe("", api="The port the service listens on at that address.")] = Field(
+    forward_port: Annotated[int, Describe(api="The port the service listens on at that address.")] = Field(
         ge=1, le=65535, title="Port"
     )
-    certificate_resource: str = Field(
+    certificate_resource: Annotated[
+        str, Describe("Required when Force HTTPS is on.", api="The certificate for these names.")
+    ] = Field(
         default="",
         title="Certificate",
-        description="Secures these names. Required when Force HTTPS is on.",
     )
     force_ssl: bool = Field(
         default=True,
         title="Force HTTPS",
         description="Redirect HTTP to HTTPS.",
     )
-    http2: Annotated[bool, Describe("", api="Whether the proxy serves these names over HTTP/2.")] = Field(
+    http2: Annotated[bool, Describe(api="Whether the proxy serves these names over HTTP/2.")] = Field(
         default=True, title="HTTP/2"
     )
     websocket: bool = Field(
@@ -133,7 +136,7 @@ class NPMProxyHostSpec(ProviderModel):
         title="Allow websockets",
         description="Needed for live updates, terminals and chat.",
     )
-    caching_enabled: Annotated[bool, Describe("", api="Whether the proxy caches static assets.")] = Field(
+    caching_enabled: Annotated[bool, Describe(api="Whether the proxy caches static assets.")] = Field(
         default=False, title="Cache assets"
     )
     block_exploits: bool = Field(
@@ -168,12 +171,12 @@ class NPMProxyHostSpec(ProviderModel):
         title="Largest request",
         description="In MB, 0 for any size. Blank keeps Nginx Proxy Manager's own limit.",
     )
-    hsts_enabled: Annotated[bool, Describe("", api="Whether the proxy sends Strict-Transport-Security.")] = False
-    hsts_subdomains: Annotated[bool, Describe("", api="Whether that header covers every subdomain.")] = False
+    hsts_enabled: Annotated[bool, Describe(api="Whether the proxy sends Strict-Transport-Security.")] = False
+    hsts_subdomains: Annotated[bool, Describe(api="Whether that header covers every subdomain.")] = False
     trust_forwarded_proto: Annotated[
-        bool, Describe("", api="Whether the proxy trusts the X-Forwarded-Proto header sent to it.")
+        bool, Describe(api="Whether the proxy trusts the X-Forwarded-Proto header sent to it.")
     ] = False
-    serving: Annotated[bool, Describe("", api="Whether Nginx Proxy Manager has the host switched on.")] = True
+    serving: Annotated[bool, Describe(api="Whether Nginx Proxy Manager has the host switched on.")] = True
 
 
 class ResolvedNPMProxyHostSpec(NPMProxyHostSpec):
@@ -286,8 +289,13 @@ DEFINITION = ProviderSpec(
         "enabled": True,
     },
     readout=lambda spec, status: (
-        ("Forwards to", _forward(spec), _forward(status) if status else ""),
-        ("TLS", "forced" if spec.get("force_ssl") else "optional", ""),
+        ReadoutRow(
+            "Forwards to",
+            _forward(spec),
+            _forward(status) if status else "",
+            ("forward_scheme", "forward_host", "forward_port"),
+        ),
+        ReadoutRow("TLS", "forced" if spec.get("force_ssl") else "optional", "", ("force_ssl",)),
     ),
 )
 DEFINITIONS = (DEFINITION,)

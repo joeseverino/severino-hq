@@ -5,6 +5,7 @@ it, and ``demo/all`` each page the demo's own check loads
 served as ``browser:demo`` serves it (``demo.serve``), so the probes judge
 what a visitor of the published demo is drawn."""
 
+import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,6 +18,11 @@ DEMO = "demo"
 ALL = f"{DEMO}/all"
 # The seeds demo:build saves a site for.
 BUILT = ("showcase", "standard", "empty")
+# Until the page is the document a visitor stays on: demo-theme.js opens the
+# saved copy of an address with a query in its place before anything is drawn
+# (``hqDemo.leaving``), and the load of the address can end before the copy's
+# begins. An address with no query, or a query it holds no copy of, stays.
+LANDED = "() => window.hqDemo?.leaving === false"
 
 
 def is_demo(name: str) -> bool:
@@ -45,7 +51,10 @@ def demo_pages(asked: tuple[str, ...], seed: str) -> list[str]:
     pages: list[str] = []
     for name in asked:
         if name == ALL:
-            pages += (estate_name(address, DEMO) for address in sample(root))
+            # A saved copy of a page with a query is asked at that address, as a visitor reaches it.
+            copies = json.loads((root / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"]
+            asked_at = {target: key for key, target in copies.items()}
+            pages += (estate_name(asked_at.get(address, address), DEMO) for address in sample(root))
             continue
         path = urlsplit(demo_address(name)).path
         if not (root / path.lstrip("/") / "index.html").is_file():

@@ -60,6 +60,8 @@ class Release:
     # container's own reading.
     memory_mb: int = 72
     failed: tuple[str, ...] = ()
+    # False for one replaced before HQ read production's figures of it.
+    read_live: bool = True
     # Each page it changed, by its place in the listed pages, and how.
     changes: tuple[tuple[int, str], ...] = ()
     # The release whose commit it deployed again, by its name.
@@ -105,7 +107,15 @@ RELEASES = (
     Release("redeploy", "Name each container's network", 277, 8.1, again="networks"),
     Release("networks", "Name each container's network", 277, 9.3),
     Release("filters", "Keep the audit log's filters in the address", 274, 12.8, memory_mb=74, changes=((6, QUERIES),)),
-    Release("tailnet", "Keep the tailnet policy between reads", 270, 16.6, memory_mb=73, changes=((8, FEWER),)),
+    Release(
+        "tailnet",
+        "Keep the tailnet policy between reads",
+        270,
+        16.6,
+        memory_mb=73,
+        changes=((8, FEWER),),
+        read_live=False,
+    ),
     Release("index", "Drop the unused search index", None, 21.4),
     Release("issuers", "Show each certificate's issuer", 259, 25.9, memory_mb=85, changes=((7, ROWS),)),
     Release("registrars", "Group the domain list by registrar", 255, 30.7, memory_mb=83),

@@ -164,7 +164,7 @@ def _urgent_dashboard():
         subject=str(held),
         severity="serious",
         claim="example-agent wants to change the expected answer of photos.example.com from 192.0.2.10 to 198.51.100.20",
-        explanation="DNS rewrite photos-example: answer from 192.0.2.10 to 198.51.100.20, and 2 more fields.",
+        gist="DNS rewrite photos-example: answer from 192.0.2.10 to 198.51.100.20, and 2 more fields.",
         primary=opens("", reverse("core:approval_entry", kwargs={"approval_id": held})),
         held=True,
     )
@@ -173,7 +173,7 @@ def _urgent_dashboard():
         subject="wildcard-example-com",
         severity="serious",
         claim="wildcard-example-com expires in 4 days",
-        explanation="Expires in 4 days. Renewal opens at 30 days; renew it or check why renewal did not run, since a "
+        gist="Expires in 4 days. Renewal opens at 30 days; renew it or check why renewal did not run, since a "
         "certificate that lapses takes every name it covers down with it.",
     )
     # Each row with what its reader is offered: a held request's decisions
@@ -213,7 +213,7 @@ def _rechecks():
         ("Edge certificate example.com expires in 19 days", "Visitors get a certificate error once it expires."),
     )
     found = tuple(
-        Finding(rule="example-recheck", subject=str(place), severity="serious", claim=title, explanation=detail)
+        Finding(rule="example-recheck", subject=str(place), severity="serious", claim=title, gist=detail)
         for place, (title, detail) in enumerate(titles)
     )
     queue = [

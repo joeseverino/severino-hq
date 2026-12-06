@@ -11,8 +11,7 @@ from typing import Any
 
 from django.utils import timezone
 
-from .derivations import reached
-from .moments import moment
+from .answer_clock import reached
 
 DEFAULT_RENEWAL_WINDOW_DAYS = 30
 
@@ -49,9 +48,3 @@ def renewal_window(spec: Mapping[str, Any]) -> int:
 
 def renewal_opens_at(expires: datetime, window_days: int) -> datetime:
     return expires - timedelta(days=window_days)
-
-
-def certificate_expiry(status: Mapping[str, Any] | None) -> datetime | None:
-    """The reported ``not_after``, parsed, or None when absent or unreadable."""
-
-    return moment(str((status or {}).get("not_after") or ""))

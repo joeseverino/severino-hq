@@ -116,8 +116,11 @@
    same reason; the section's own foot stays the foot's distance. */
 .section-body > .form + :not(.section-foot) { margin-block-start: var(--stack-gap); }
 /* A heading takes the row's width its words need, before what sits beside
-   it does, and no more. */
-.section-head :is(h2, h3, h4, h5, h6) { margin: 0; flex: 0 1 auto; }
+   it does, and no more. A long one shares its row with what sits beside it
+   while it keeps 20rem there, its words wrapping in what is left, so the
+   aside takes a line of its own only when the two cannot share one. */
+.section-head :is(h2, h3, h4, h5, h6) { margin: 0; }
+.section-head > :is(h2, h3, h4, h5, h6) { flex: 999 1 20rem; max-inline-size: max-content; }
 /* A heading with a line under it holds what sits beside it to its first line. */
 .section-head:has(> hgroup) { align-items: flex-start; }
 /* The heading's words size its group; the line under it takes no room of
@@ -130,7 +133,7 @@
    line's lines are as even as its words allow, so none is left with one. */
 .section-head :is(.count, .section-aside) { font-size: var(--text-2xs); color: var(--muted-2); font-weight: 500; font-variant-numeric: tabular-nums; text-wrap: balance; }
 /* A link in that line is set at the size of its link to the rest
-   (`.subtle-link`), which tells it from the words beside it (WCAG 1.4.1)
+   (`.btn.quiet`), which tells it from the words beside it (WCAG 1.4.1)
    with no underline, so it reads the same alone or among them. A link with
    a class of its own is a control and sizes itself. */
 :where(.section-aside) a:where(:not([class]), .external-link) { font-size: var(--text-xs); }
@@ -401,15 +404,6 @@
 .prose-list li:last-child { margin-bottom: 0; }
 .prose-list li::marker { color: var(--muted); }
 .prose-list strong { font-weight: 650; }
-/* A quiet link: a section head's trailing "All →", an inline "Edit". One class
-   for both. */
-.subtle-link {
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-.subtle-link:hover { color: var(--accent); }
-
 /* The line under a section's body that says how to read it ({% foot %}), and
    the page's own last line (what it is built from): quieter than the body,
    one step after it. */
@@ -455,6 +449,13 @@
    label held to its value by the narrow gap. */
 .facts-list > .fact { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; gap: var(--space-1) var(--space-6); }
 .facts-list .fact-detail { color: var(--muted); }
+/* A value whose identifier stays a wrapped inline block (in a cell, where
+   figures.css leaves it a box) has its baseline on that block's last line
+   where an engine has no `baseline-source`, which would lift it over the
+   facts above, so there its pair lines up by its top. */
+@supports not (baseline-source: first) {
+  .facts-list > .fact:has(> .fact-value code) { align-items: start; }
+}
 /* On the page, a list lays as many pairs to a row as keep each a short label
    and a short value wide, as a description list does at width (Ant Design's
    Descriptions, Tailwind's description lists), so a few short facts fill a
@@ -467,11 +468,12 @@
    width, so no query or script measures it; narrower than two it is one pair
    to a row. Pairs stand apart by more than the gap that holds a label to its
    value. Opened to read more (a disclosure, a popover, a dialog), set above
-   what a form changes, or a table row's small print, a list is a few short
-   pairs under what it serves and keeps one pair to a row. A folded section
+   what a form changes, a table row's small print, or in a section that fits
+   what it holds, a list is a few short pairs under what
+   it serves and keeps one pair to a row. A folded section
    on the page is a part of the page, so its list is the page's; one folded
    inside a frame (a resource's other settings) is opened to read more. */
-.facts-list:not(:where(tbody, details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) *) {
+.facts-list:not(:where(tbody, details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) *):not(.section-fit *) {
   /* Contained, the list asks its frame for no width of its own, so it grows
      into its row as every member of a flow does. */
   container-type: inline-size; column-gap: var(--space-16);
@@ -493,16 +495,20 @@
 .facts-group > .facts-list { margin: var(--space-2) 0 0; }
 /* In a table's row, facts are the row's small print. */
 td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }
+/* In an opened check rung, facts read at the size of the checks beside them,
+   apart from them by the rung's own gap. */
+.ladder-body > .facts-list { margin: 0; font-size: var(--text-xs); }
 /* Opened to read more or set above what a form changes, its pairs sit closer,
    and it ends where what holds it ends. Where only, so a table's row in any
    of them keeps its own small print. */
 :where(details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) .facts-list { row-gap: var(--space-2); }
 :where(details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) .facts-list:last-child { margin-bottom: 0; }
 /* Addresses, one to a line, each beside its network: the networks in one
-   column and the addresses in the next. */
+   column and the addresses in the next. Its own items only, so a value that
+   is a run of its own (a port's service and who is let in) keeps its run. */
 .address-list { display: grid; grid-template-columns: max-content minmax(0, max-content); gap: var(--space-1) var(--space-3); align-items: baseline; }
-.address-list li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
-.address-list span { color: var(--muted); }
+.address-list > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
+.address-list > li > :first-child { color: var(--muted); }
 /* The kicker, the one voice in capitals: over a heading or a group of facts,
    a timeline's month, a calendar's weekdays, Command Center's group heads.
    Where it stands is its part's rule. */

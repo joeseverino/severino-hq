@@ -3,20 +3,16 @@
 from typing import override
 
 from django import forms
-from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
+from hq.platform.application.capabilities import run_capability
 from hq.platform.application.lookup import LOOK_UP_ADDRESS, LOOK_UP_NAME, answers_table
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin
-from hq.platform.application.routes import reverse
-from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application import security
 lazy from hq.platform.application.capabilities import command_spec
 lazy from hq.platform.application.command_forms import command_form_class
 lazy from hq.platform.application.toolkit import tab_named, tabs_for
-lazy from hq.platform.application.url_query import with_query
 
 
 class ToolsView(PageMixin, TemplateView):
@@ -30,9 +26,7 @@ class ToolsView(PageMixin, TemplateView):
 
     template_name = "control_plane/tools.html"
     page_title = "Tools"
-    page_lede = "Answers from the public internet, not AdGuard."
-    # A stored answer is read again by a post of its address here.
-    runs = (LOOK_UP_ADDRESS,)
+    page_lede = "Looked up on public DNS, not AdGuard."
 
     @override
     def get_context_data(self, **kwargs):
@@ -52,7 +46,7 @@ class ToolsView(PageMixin, TemplateView):
             name: self._lookup(name, field, current.id, asked[name]) for name, field in current.capabilities.items()
         }
         context["results"] = {
-            name: execute_posted(self.request, name, {current.capabilities[name]: value})
+            name: run_capability(name, {current.capabilities[name]: value}, principal=principal).answer
             for name, value in asked.items()
             if value
         }
@@ -67,12 +61,11 @@ class ToolsView(PageMixin, TemplateView):
         name = context["results"].get(LOOK_UP_NAME)
         if isinstance(name, dict) and name.get("ok"):
             context["answers"] = answers_table(name["answers"])
-        # A stored answer is read again by a POST of its own, beside the moment it was read.
+        # A stored answer is read again by a press of its own, beside the
+        # moment it was read, which comes back to this page.
         address = context["results"].get(LOOK_UP_ADDRESS)
         if isinstance(address, dict) and address.get("observed_at"):
-            context["reread"] = PageAction.post(
-                LOOK_UP_ADDRESS, sends={"tab": current.id, "address": asked[LOOK_UP_ADDRESS]}
-            )
+            context["reread"] = PageAction.post(LOOK_UP_ADDRESS, sends={"address": asked[LOOK_UP_ADDRESS]})
         return context
 
     @staticmethod
@@ -85,17 +78,3 @@ class ToolsView(PageMixin, TemplateView):
         )
         form.fields["tab"] = forms.CharField(widget=forms.HiddenInput, initial=tab)
         return form
-
-    def post(self, request, *args, **kwargs):
-        """Re-read an address's stored answer, then show it.
-
-        Replacing a stored answer is a POST, which redirects back to the result, so a
-        typed lookup stays a GET whose result is a URL.
-        """
-
-        address = request.POST.get("address", "").strip()
-        if address:
-            refused(request, execute_posted(request, LOOK_UP_ADDRESS, {"address": address, "refresh": True}))
-        return redirect(
-            with_query(reverse("control_plane:tools"), {"tab": request.POST.get("tab", ""), "address": address})
-        )

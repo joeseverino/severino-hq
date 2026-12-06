@@ -16,6 +16,10 @@ lazy from .ui import measured
 # A color of the series palette, which charts, allocations and their legends share.
 type SeriesSlot = Literal[1, 2, 3, 4, 5]
 SERIES_SLOTS: tuple[SeriesSlot, ...] = get_args(SeriesSlot.__value__)
+# A series' color: a slot of the palette, or where each series is a state (done,
+# under way, not started) the tone that state's words are drawn in, so a chart
+# of states and the words beside it share their colors (``.series-<tone>``).
+type SeriesColor = SeriesSlot | Tone
 
 
 @display(kw_only=True)
@@ -64,6 +68,9 @@ class Dots:
     # Drawn in the order given, as a history is, oldest first; otherwise the
     # filled ones lead, as a part of a whole reads.
     ordered: bool = False
+    # How many the figure counts, where only some have a dot (the services HQ
+    # checks among all it knows); the rest are counted after the dots.
+    whole: int | None = None
 
     kind: ClassVar[str] = "dots"
     # As many as hold one line; the figure beside them says the whole.
@@ -86,6 +93,14 @@ class Dots:
             return self.dots[-self.LIMIT :]
         chosen = sorted(self.dots, key=lambda dot: dot.filled)[: self.LIMIT]
         return tuple(sorted(chosen, key=lambda dot: not dot.filled))
+
+    @property
+    def more(self) -> int:
+        """How many of the whole the drawn dots leave out, which a mark after
+        them says, so a reader never counts the dots against the figure; a
+        history draws its latest and leaves nothing out of a whole."""
+
+        return 0 if self.ordered else max(self.whole or 0, len(self.dots)) - len(self.shown)
 
     @property
     def links(self) -> bool:
@@ -171,7 +186,7 @@ class Share:
 
     label: str
     value: float
-    slot: SeriesSlot
+    slot: SeriesColor
     url: str = ""
     detail: str = ""
     tone: Tone | Literal[""] = ""

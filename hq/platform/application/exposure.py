@@ -8,8 +8,9 @@ docs/Derived-Facts.md#exposure.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from ipaddress import ip_address
 
-from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.names import access_covers, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
@@ -21,6 +22,7 @@ from .projection import read_once
 from .reach import LOCAL_NETWORK, PUBLIC, UNKNOWN as UNKNOWN_REACH, Reach, narrowed, network_of, reach_of
 from .tone import Tone, TonedChoices
 lazy from . import paths
+lazy from .containers.running import containers
 lazy from .paths import path_to, routed_names
 
 
@@ -140,7 +142,8 @@ class Exposure:
 
         worst = self.worst
         if worst is None:
-            return self.label
+            # Said of the thing itself, so it stands alone as a finding's reason.
+            return "No route reaches it" if self.level == UNROUTED else self.label
         gate = f" ({'; '.join(worst.gates)})" if worst.gates else ""
         partial = f"; login only at {', '.join(worst.path_gates)}" if worst.path_gates else ""
         return f"{worst.label} as {worst.hostname}{gate}{partial}"
@@ -182,31 +185,34 @@ def path_gates_of(hostname: str) -> tuple[str, ...]:
 def _gates(hostname: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     subject = Subject.of(hostnames=(hostname,))
     return tuple(
-        (f"{joined.relation}: {joined.title}".rstrip(": "), _gated_paths(joined.record, hostname))
+        # A gate that states no scope for the name (an access list on a proxy
+        # host) covers the host it is attached to.
+        (f"{joined.relation}: {joined.title}".rstrip(": "), gated_paths(joined.record, hostname) or ())
         for joined in readings().about(subject)
         if joined.spec.restricts and joined.hostnames
     )
 
 
-def _gated_paths(record, hostname: str) -> tuple[str, ...]:
-    """The paths a gate covers on ``hostname``, or () when it covers all of it.
+def gated_paths(record, hostname: str) -> tuple[str, ...] | None:
+    """The paths a gate's scopes cover on ``hostname``, () when one covers all
+    of it, or None when none names it.
 
     A gate scoped as ``host/wp-admin*`` protects that path, not the name: the
     rest of the site answers anyone. Only a bare host, ``host/`` or ``host/*``
-    stands in front of everything. A gate that states no scope (an access
-    list on a proxy host) covers the host it is attached to.
+    stands in front of everything. A scope's host names ``hostname`` as
+    Cloudflare Access matches it, wildcards included.
     """
 
     scopes = [str(item) for item in (record.get("domain"), *(record.get("domains") or ())) if item]
     paths = []
     for scope in scopes:
         host, _, path = scope.partition("/")
-        if normalized_hostname(host) != hostname:
+        if not access_covers(host, hostname):
             continue
         if path in ("", "*"):
             return ()
         paths.append(f"/{path}")
-    return tuple(paths)
+    return tuple(paths) or None
 
 
 def public_name(route: Route) -> bool:
@@ -341,11 +347,58 @@ def _routed_containers() -> dict[tuple[str, str], frozenset[str]]:
 def listening_ports(item) -> tuple[int, ...]:
     """The host ports a container answers on: what it publishes, or, on the
     host's own network, what its image exposes, since there it binds them
-    directly."""
+    directly. An exposed port is the image's guess, and a port Docker
+    publishes on every address for another container on the machine is held
+    by that one, so the guess yields to it."""
 
-    if item.running.network_mode != "host":
+    if not _on_host_network(item):
         return item.running.ports
-    return tuple(int(port) for port in (item.runtime or {}).get("exposed_ports") or ())
+    taken = published_ports().get(item.machine.name, frozenset())
+    return tuple(
+        port for port in (int(port) for port in (item.runtime or {}).get("exposed_ports") or ()) if port not in taken
+    )
+
+
+def _on_host_network(item) -> bool:
+    return ((item.runtime or {}).get("network_mode") or item.running.network_mode) == "host"
+
+
+def _binds_every_address(host_ip: str) -> bool:
+    """Whether a binding's address is none, or the unspecified one, which binds every address."""
+
+    if not host_ip:
+        return True
+    try:
+        return ip_address(host_ip).is_unspecified
+    except ValueError:
+        return False
+
+
+def published_ports() -> dict[str, frozenset[int]]:
+    """``{machine: ports}``: what Docker publishes on every address of each
+    machine for its containers; without a runtime read, every port it lists."""
+
+    return read_once("exposure.published_ports", _published_ports)
+
+
+def _published_ports() -> dict[str, frozenset[int]]:
+    found: dict[str, set[int]] = {}
+    for item in containers():
+        if _on_host_network(item):
+            continue
+        runtime = item.runtime
+        ports = (
+            item.running.ports
+            if runtime is None
+            else (
+                int(binding["host_port"])
+                for binding in runtime.get("port_bindings") or ()
+                if _binds_every_address(str(binding.get("host_ip", "") or ""))
+                and str(binding.get("host_port", "")).isdigit()
+            )
+        )
+        found.setdefault(item.machine.name, set()).update(ports)
+    return {machine: frozenset(ports) for machine, ports in found.items()}
 
 
 def front_door_names(item) -> frozenset[str]:

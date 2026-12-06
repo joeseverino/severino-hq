@@ -47,7 +47,16 @@ def _unresolvable(command: ExampleCommand, *, principal) -> ExampleMissing:  # t
 
 
 def _spec(name: str, handler, effect: str = "remote_write") -> CapabilitySpec:
-    return CapabilitySpec(name, "Exercise an example answer.", effect, "example.write", ExampleCommand, handler)
+    # Homed on a page a domain holds, since every operation stands in one's section.
+    return CapabilitySpec(
+        name,
+        "Exercise an example answer.",
+        effect,
+        "example.write",
+        ExampleCommand,
+        handler,
+        home="api_reference:reference",
+    )
 
 
 def _data(document: dict, name: str) -> dict:

@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import tempfile
+from itertools import cycle
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -123,25 +124,30 @@ class AuthGateTests(TestCase):
         # A W3C trace id: 32 lowercase hex digits.
         self.assertRegex(response.wsgi_request.request_id, r"^[0-9a-f]{32}$")
 
+    def _taking(self, ms: float):
+        """The request middleware's clock read as each request taking ``ms``,
+        so which log a request writes never rests on the machine's load."""
+
+        from hq.platform.core import middleware
+
+        clock = cycle((100.0, 100.0 + ms / 1000))
+        return patch.object(middleware, "monotonic", lambda: next(clock))
+
     def test_every_response_says_how_long_the_application_took(self):
-        with self.assertLogs("severino.request", "INFO") as logged:
+        with self._taking(12.5), self.assertLogs("severino.request", "INFO") as logged:
             response = self.client.get("/accounts/login/")
         self.assertRegex(response["Server-Timing"], r"^app;dur=\d+(\.\d+)?$")
         [record] = [record for record in logged.records if getattr(record, "event", "") == "http.request"]
         # One measurement: the header and the access log cannot disagree.
         self.assertEqual(response["Server-Timing"], f"app;dur={record.duration_ms}")
         self.assertEqual((record.levelname, record.getMessage()), ("INFO", "request completed"))
-        self.assertIn("Server-Timing", self.client.get("/health/live/"))
+        with self._taking(12.5):
+            self.assertIn("Server-Timing", self.client.get("/health/live/"))
 
     def test_a_slow_request_is_logged_as_a_warning(self):
         from hq.platform.core import middleware
 
-        # Two readings of the clock, a threshold apart: the request's start and its end.
-        clock = iter((100.0, 100.0 + middleware.SLOW_REQUEST_MS / 1000))
-        with (
-            patch.object(middleware, "monotonic", lambda: next(clock)),
-            self.assertLogs("severino.request", "WARNING") as logged,
-        ):
+        with self._taking(middleware.SLOW_REQUEST_MS), self.assertLogs("severino.request", "WARNING") as logged:
             response = self.client.get("/health/live/")
         [record] = logged.records
         self.assertEqual((record.levelname, record.getMessage()), ("WARNING", "slow request"))
@@ -149,7 +155,7 @@ class AuthGateTests(TestCase):
         self.assertEqual(response["Server-Timing"], f"app;dur={float(middleware.SLOW_REQUEST_MS)}")
 
     def test_a_probe_answered_in_time_is_not_logged(self):
-        with self.assertNoLogs("severino.request", "INFO"):
+        with self._taking(12.5), self.assertNoLogs("severino.request", "INFO"):
             self.client.get("/health/live/")
 
     def test_style_attributes_are_the_only_relaxation_in_the_policy(self):

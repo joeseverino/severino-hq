@@ -22,6 +22,7 @@ lazy from hq.platform.application.request.channel import TAILNET_CHANNEL
 lazy from hq.platform.application.service_context import ServiceSection
 lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 lazy from hq.platform.application.ui import PageNavigation, PageSection, button_classes
+lazy from hq.platform.core import source
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
@@ -299,8 +300,9 @@ ERROR_PAGE_STATES = {
 DEMO_ABOUT = Example(context=lambda: {"saved_copy": DRAWN_AT})
 
 
-# A saved copy's footer, which says from the page's corner what it is.
-DEMO_FOOT = Example(frame="after")
+# A saved copy's footer, which says from the page's corner what it is, and
+# the About dialog its control opens.
+DEMO_FOOT = Example(frame="after", context=lambda: {"HQ_REPOSITORY": source.REPOSITORY, "saved_copy": DRAWN_AT})
 
 
 # Command Center's palette as its dialog opens on it, waiting for its
@@ -533,7 +535,7 @@ READING_AGE_STATES = {
         '{% fact "Example unread" %}{% include "partials/_reading_age.html" with unread=unread only %}{% endfact %}'
         "{% endfacts %}{% endsection %}",
         lambda: {
-            "unread": Unreadable("the registry refused an anonymous read (HTTP 401); the image may be private"),
+            "unread": Unreadable("The registry keeps ghcr.io/example/app private"),
             "never": Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"),
             "heartbeat": Freshness(
                 CURRENT,

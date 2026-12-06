@@ -189,7 +189,7 @@ def agents_paused() -> bool:
 class AgentAccessCommand:
     """Whether every agent is paused."""
 
-    paused: Annotated[bool, Describe("Whether every agent is paused.")]
+    paused: Annotated[bool, Describe(api="Whether every agent is paused.")]
 
 
 class AgentsPaused(TypedDict):
@@ -220,7 +220,7 @@ def set_agents_paused(command: AgentAccessCommand, *, principal: Principal) -> A
 class AgentBlockCommand:
     """Whether this one agent is blocked."""
 
-    blocked: Annotated[bool, Describe("Whether the agent is blocked.")]
+    blocked: Annotated[bool, Describe(api="Whether the agent is blocked.")]
 
 
 class AgentBlocked(TypedDict):
@@ -336,7 +336,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 "Refuse a client HQ has never seen.",
                 "Refuse a blocked agent, so removing it never lifts its block.",
-                "Keep the audit log and what it asked for; a client that signs in again is a new agent.",
+                "Keeps its audit log and requests. A client that signs in again becomes a new agent.",
             ),
             label="Remove an agent",
             verb="Remove",

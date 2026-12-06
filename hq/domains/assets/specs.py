@@ -3,10 +3,11 @@
 from decimal import Decimal
 from typing import Annotated, TypedDict
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from hq.domains.assets import services as assets
 from hq.domains.assets.services import AssetRow
+from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses import services as expenses
 from hq.platform.application.answer_fields import (
     LinkedContent,
@@ -70,10 +71,28 @@ UNPRICED = ListToggle(
 )
 
 
+def _documented() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """An asset no document names, kept; one a document names, left out."""
+
+    bare = Asset.objects.create(item_name="Example switch")
+    named = Asset.objects.create(item_name="Example router")
+    DocumentationRecord.objects.create(doc_id="rb-example", title="Example runbook").related_assets.add(named)
+    return (bare.slug,), (named.slug,)
+
+
+NO_DOCS = ListToggle(
+    "no_docs",
+    "No documents",
+    "True for only the assets no document names.",
+    Q(~Exists(Asset.documentation_records.through.objects.filter(asset=OuterRef("pk")))),
+    _documented,
+)
+
+
 class AssetLinks(TypedDict):
     """The records an asset is linked to."""
 
-    projects: Annotated[list[str], Describe("The slugs of the projects this asset serves, sorted.")]
+    projects: Annotated[list[str], Describe("Slugs of the projects that use this asset, sorted.")]
     content: LinkedContent
     documentation: LinkedDocs
     expense_ids: LinkedExpenses
@@ -98,7 +117,7 @@ def resources() -> tuple[ResourceSpec, ...]:
                 AssetRow,
                 sorts=SORTS,
                 filters=FILTERS,
-                toggles=(UNPRICED,),
+                toggles=(UNPRICED, NO_DOCS),
                 totals=expenses.list_totals,
             ),
             detail=DetailRead(assets.get_asset, AssetRecord),

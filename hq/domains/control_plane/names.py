@@ -68,6 +68,30 @@ def certificate_covers(domain: str, names: AbstractSet[str]) -> bool:
     return bool(separator and f"*.{parent}" in names)
 
 
+def access_covers(pattern: str, name: str) -> bool:
+    """Whether a Cloudflare Access hostname covers every name ``name`` stands for.
+
+    Access matches label by label: a ``*`` matches any text within its one
+    label, never the parent or the apex, and a label holds at most one
+    (developers.cloudflare.com/cloudflare-one/policies/access/app-paths/#wildcards).
+    A ``*`` in ``name`` stands for any text there too, as a Worker's Preview
+    URLs are ``<version or alias>-<worker>.<subdomain>.workers.dev``.
+    """
+
+    wanted, given = normalized_hostname(pattern).split("."), normalized_hostname(name).split(".")
+    return len(wanted) == len(given) and all(map(_label_covers, wanted, given, strict=True))
+
+
+def _label_covers(pattern: str, label: str) -> bool:
+    head, star, tail = pattern.partition("*")
+    if not star:
+        return pattern == label
+    if "*" in label:
+        before, _, after = label.partition("*")
+        return before.startswith(head) and after.endswith(tail)
+    return len(label) >= len(head) + len(tail) and label.startswith(head) and label.endswith(tail)
+
+
 def names_a_host(name: str) -> bool:
     """Whether a DNS name could ever be something that answers.
 

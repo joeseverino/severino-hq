@@ -71,8 +71,8 @@ def measured_by[Handler: Callable[..., Any]](
     (``approval_review.ChangePreview``), from the baseline ``subject`` measured,
     and ``said`` as what it wants done, the words after "wants to" that say
     the whole change (``approval_review.asked``). ``ends`` says what waiting
-    elsewhere would move what it is measured against, and so end it once
-    done ("adopting the waiting playbooks"), or "" when nothing waits.
+    elsewhere would move what it is measured against, and so end it
+    ("the waiting playbook changes are adopted"), or "" when nothing waits.
     """
 
     def declare(handler: Handler) -> Handler:

@@ -17,10 +17,10 @@ lazy from django.contrib.auth.base_user import AbstractBaseUser
 
 lazy from hq.platform.application.security import person_of
 
+from . import bound_operation
 lazy from . import audit
 lazy from .attribution import OperationContext
 
-OPERATION: ContextVar[OperationContext | None] = ContextVar("hq_operation_context", default=None)
 # True only while own_operation opens a held approval's binding.
 REBINDING: ContextVar[bool] = ContextVar("hq_rebinding", default=False)
 
@@ -52,10 +52,15 @@ def operation_context(
     rows as someone else's, but a held approval's (``own_operation``).
     """
 
-    outer = None if not actor else OPERATION.get()
+    outer = bound_operation.OPERATION.get()
+    if not actor and (outer is None or outer.actor):
+        raise audit.Unattributed(
+            f"{operation!r} binds nobody outside a door. Only a door, where a request or a process "
+            "first arrives, binds nobody yet (hq.platform.core.doorway): bind who acts."
+        )
     if outer is not None and outer.actor and not REBINDING.get() and actor != outer.actor:
         raise Rebound(
-            f"{operation!r} binds {interface}/{actor or '(nobody)'} inside {outer.operation!r}, "
+            f"{operation!r} binds {interface}/{actor} inside {outer.operation!r}, "
             f"which {outer.interface}/{outer.actor} started. An operation's rows are its starter's: "
             "run the inner work under the binding in force."
         )
@@ -71,10 +76,10 @@ def operation_context(
     # placed, and the consent the outer one carried.
     same_caller = outer is not None and outer.actor == actor
     device = device or (outer.device if same_caller else "")
-    if not approved_by and same_caller:
+    if not approval and same_caller:
         approved_by, approval = outer.approved_by, outer.approval
     person = person or (outer.person if same_caller else None)
-    with OPERATION.set(
+    with bound_operation.OPERATION.set(
         OperationContext(
             interface=interface,
             actor=actor,
@@ -83,7 +88,7 @@ def operation_context(
             device=device,
             cause=cause,
             approved_by=approved_by,
-            approval=approval if approved_by else "",
+            approval=approval,
             person=person,
             trace=trace,
         )
@@ -109,7 +114,9 @@ def audit_operation(
     """
 
     # A plugin hands whatever principal it holds, or none.
-    outer = audit.attributed(f"The operation {operation!r} began") if principal is None else OPERATION.get()
+    outer = (
+        audit.attributed(f"The operation {operation!r} began") if principal is None else bound_operation.OPERATION.get()
+    )
     with operation_context(
         interface=getattr(principal, "interface", None) or (outer.interface if outer else ""),
         actor=getattr(principal, "actor", None) or (outer.actor if outer else ""),

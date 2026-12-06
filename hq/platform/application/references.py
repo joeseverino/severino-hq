@@ -21,7 +21,6 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Value
 from django.db.models.functions import Cast
-from django.utils.text import capfirst
 
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
@@ -31,8 +30,9 @@ lazy from . import entity_links
 lazy from .card_items import ListRow
 lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
-lazy from .findings.model import Finding, opens
-lazy from .labels import plural
+lazy from .findings.model import Finding, FindingEstate, FindingRule, opens
+lazy from .findings.steps import Do, Yours
+lazy from .labels import capfirst, plural
 lazy from .projection import read_once
 lazy from .security import Principal, cli_principal
 lazy from .topology import derive_topology
@@ -40,6 +40,7 @@ lazy from .topology import derive_topology
 # Named for annotations alone: a class's annotations can be read as it is made
 # (a dataclass's are), which would load a lazy import at once.
 if TYPE_CHECKING:
+    from .calendar import SubscribedEvent
     from .entity_links import EntityLink
 
 
@@ -75,6 +76,8 @@ class Kind(StrEnum):
     DEVICE = "device"
     PROVIDER = "provider"
     REFUSAL = "refusal"
+    # A section of HQ, a host one or an extension, by its id.
+    SECTION = "section"
 
     def of(self, identity: str) -> str:
         """The reference to the thing of this kind named ``identity``."""
@@ -131,6 +134,10 @@ class Referable:
     requires: str = ""
     # Offered in a form's list. A kind with thousands of rows is referred to by hand.
     pickable: bool = True
+    # From an event of a subscribed calendar, the identity (the ``key``
+    # field's value) of the row it is about, or "" for none: the host stores
+    # the event's link to that row, so the row's page lists its events.
+    in_feeds: Callable[[SubscribedEvent], str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,7 +426,7 @@ def _found(references: Iterable[Reference], *, principal: Principal) -> dict[Ref
                     label=target.name_of(row),
                     url=entity_links.page_of(row),
                     kind=kind,
-                    kind_label=target.noun.capitalize(),
+                    kind_label=capfirst(target.noun),
                     identity=identity,
                 )
             )
@@ -448,7 +455,7 @@ def _keys(target: Target, identities: Iterable[str]) -> list[Any]:
 
 def _noun(kind: str) -> str:
     target = targets().get(kind)
-    return target.noun.capitalize() if target is not None else kind_label(kind)
+    return capfirst(target.noun) if target is not None else kind_label(kind)
 
 
 def resolve_many(stored: Sequence[tuple[str, str]], *, principal: Principal) -> list[EntityLink | None]:
@@ -637,7 +644,7 @@ def _record_groups(field: ReferenceField, principal: Principal) -> list[_Group]:
     rows = _rows([(target.model, target.columns, Q()) for target in picked])
     return [
         (
-            target.plural.capitalize(),
+            capfirst(target.plural),
             _by_name(
                 (str(Reference(target.kind, str(getattr(row, target.declared.key)))), target.name_of(row))
                 for row in found
@@ -709,7 +716,7 @@ def referenced_by(kind: str, identity: str, *, principal: Principal) -> tuple[Me
                         label=known[field.model].name_of(row) if field.model in known else str(row),
                         url=entity_links.page_of(row),
                         kind=field.model._meta.label_lower,
-                        kind_label=str(field.model._meta.verbose_name).capitalize(),
+                        kind_label=capfirst(field.model._meta.verbose_name),
                     ),
                     str(getattr(row, field.note) or "") if field.note else "",
                 )
@@ -717,13 +724,20 @@ def referenced_by(kind: str, identity: str, *, principal: Principal) -> tuple[Me
     return tuple(Mentions(heading, tuple(items)) for heading, items in groups.items())
 
 
-def referenced_by_row(row: models.Model, *, principal: Principal) -> tuple[Mentions, ...]:
-    """``referenced_by`` for a row of a model that declares ``referable``."""
+def reference_to(row: models.Model) -> Reference:
+    """The reference that names ``row``, a row of a model that declares ``referable``."""
 
     for target in targets().values():
         if isinstance(row, target.model):
-            return referenced_by(target.kind, str(getattr(row, target.declared.key)), principal=principal)
+            return Reference(target.kind, str(getattr(row, target.declared.key)))
     raise LookupError(f"{type(row).__name__} does not declare that it can be referred to.")
+
+
+def referenced_by_row(row: models.Model, *, principal: Principal) -> tuple[Mentions, ...]:
+    """``referenced_by`` for a row of a model that declares ``referable``."""
+
+    named = reference_to(row)
+    return referenced_by(named.kind, named.identity, principal=principal)
 
 
 # ----- A reference that names nothing ---------------------------------------------
@@ -737,12 +751,12 @@ class Dangling:
     url: str
     # What it is about, for as long as it is the same matter: the row and its column.
     key: str
+    # The row, where its model declares ``referable``: its title then names
+    # only what it links to, since the row's own name leads it.
+    about: Reference | None = None
 
 
 # What to do about a row whose reference names nothing.
-UNLINK = "Choose something else for it, or clear the link."
-
-
 def naming_nothing(
     *models_: type[models.Model],
     principal: Principal | None = None,
@@ -768,7 +782,7 @@ def naming_nothing(
     parts = [
         (
             field.model,
-            _unique(("pk", field.attname, field.name_attname, *field.shows)),
+            _unique(("pk", field.attname, field.name_attname, *field.shows, *_keys_of(field.model))),
             Q(**{f"{field.attname}__in": values}),
         )
         for field, values in gone
@@ -778,14 +792,37 @@ def naming_nothing(
     )
 
 
-def dangling(
-    *models_: type[models.Model],
-    principal: Principal | None = None,
-    source: Callable[[models.Model], str] = str,
-) -> tuple[Finding, ...]:
-    """``naming_nothing`` as an extension's queue items, one per row."""
+def links_to_nothing(
+    name: str, *models_: type[models.Model], source: Callable[[models.Model], str] = str
+) -> FindingRule:
+    """The finding rule of a domain whose rows may link to something HQ no
+    longer has (``naming_nothing``): one finding per row, told to its reader."""
 
-    return tuple(_dangling_item(found) for found in naming_nothing(*models_, principal=principal, source=source))
+    def detect(estate: FindingEstate) -> tuple[Finding, ...]:
+        return tuple(
+            Finding(
+                rule=name,
+                subject="",
+                part=found.key,
+                claim=found.title,
+                severity=Tone.ATTENTION,
+                primary=opens("Open record", found.url),
+                about=found.about,
+            )
+            for found in naming_nothing(*models_, principal=estate.principal, source=source)
+        )
+
+    return FindingRule(
+        name,
+        "Links to nothing",
+        Tone.ATTENTION,
+        detect,
+        remedy=Yours(
+            Do("Choose something else for the link, or clear it.", label="Choose something else"),
+            "HQ cannot tell what the link was meant to point to.",
+        ),
+        bars={Tone.ATTENTION: "a record links to something HQ no longer has"},
+    )
 
 
 def _naming_nothing(held: list[set[str]], principal: Principal) -> list[set[str]]:
@@ -810,31 +847,19 @@ def _names_nothing(reference: Reference | None, named: Mapping[Reference, Entity
 
 def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models.Model], str]) -> Dangling:
     name = getattr(row, field.name_attname) or getattr(row, field.attname)
+    about = reference_to(row) if _keys_of(field.model) else None
     return Dangling(
-        title=f"{source(row)} links to {name}, which HQ does not have",
+        title=f"{'Links' if about else f'{source(row)} links'} to {name}, which HQ does not have",
         url=entity_links.page_of(row),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",
+        about=about,
     )
 
 
-# What an extension's row that links to nothing is raised under.
-LINKS_TO_NOTHING = "links-to-nothing"
+def _keys_of(model: type[models.Model]) -> tuple[str, ...]:
+    """The field a referable model's rows are named by, or nothing for a model that is not."""
 
-
-def _dangling_item(found: Dangling) -> Finding:
-    """The queue's item for one row whose reference names nothing."""
-
-    return Finding(
-        rule=LINKS_TO_NOTHING,
-        subject="",
-        part=found.key,
-        severity=Tone.ATTENTION,
-        claim=found.title,
-        explanation=UNLINK,
-        why="HQ's records hold a link to something it no longer has, so the record points nowhere.",
-        primary=opens("Open record", found.url),
-        family="Links to nothing",
-    )
+    return tuple(target.declared.key for target in targets().values() if target.model is model)
 
 
 def _held(fields: Sequence[ReferenceField]) -> list[set[str]]:

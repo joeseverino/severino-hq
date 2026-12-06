@@ -40,15 +40,13 @@ def _repository(repo: Any) -> RepositoryPart | None:
 
     if repo is None:
         return None
-    deploy = repo.production or {}
     head = repo.head or {}
     return {
         "name": repo.name,
         "url": repo.url,
         "default_branch": repo.default_branch,
         "head": head.get("sha", ""),
-        "deployed": deploy.get("sha", ""),
-        "undeployed": bool(repo.undeployed),
+        "deployed": repo.deployed_sha,
         "verified": repo.production_verified,
         "open_pull_requests": [
             {
@@ -62,10 +60,11 @@ def _repository(repo: Any) -> RepositoryPart | None:
     }
 
 
-def _supply_chain(standing: Any) -> dict[str, Any]:
+def _supply_chain(item: Any) -> dict[str, Any]:
     """What its publisher attached to the digest that runs, and what OSV knows
     against those packages, fixed versions included."""
 
+    standing = item.standing
     provenance = standing.provenance or {}
     return {
         "source": standing.upstream,
@@ -75,7 +74,7 @@ def _supply_chain(standing: Any) -> dict[str, Any]:
             | {
                 "built_at": iso(standing.built_at),
                 "built_on": list(standing.built_on),
-                "commit_url": standing.commit_url,
+                "commit_url": item.commit_url,
             }
             if provenance
             else None
@@ -167,7 +166,7 @@ def serialize_container(item: Any) -> ContainerRecord:
         "runtime": dict(item.runtime) if item.runtime is not None else None,
         "usage": _usage(item.usage),
         "posture": serialize_measurement(item.posture),
-        "supply_chain": _supply_chain(standing) | {"standard": serialize_measurement(item.supply_chain)},
+        "supply_chain": _supply_chain(item) | {"standard": serialize_measurement(item.supply_chain)},
     }
 
 
@@ -242,10 +241,6 @@ def _key(update: Any) -> str:
     return f"{update.repository.replace('/', ':')}:{update.number}:{update.app}"
 
 
-def _image(image: Any) -> str:
-    return f"{image.name}:{image.tag}" if image.tag else image.name
-
-
 def serialize_app_update(update: Any) -> AppUpdateRecord:
     # Each container it moves stands on the one pull request, so the first names the way of all.
     return row(
@@ -256,8 +251,8 @@ def serialize_app_update(update: Any) -> AppUpdateRecord:
         pins=[
             {
                 "service": pin.service,
-                "before": _image(pin.before) if pin.before else None,
-                "after": _image(pin.after),
+                "before": pin.before.tagged if pin.before else None,
+                "after": pin.after.tagged,
                 "digest": pin.digest,
                 "scanned": pin.scanned,
             }

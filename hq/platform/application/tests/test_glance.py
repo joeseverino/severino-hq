@@ -28,6 +28,7 @@ from hq_sdk.testing import plain
 
 from ..asks import REFRESHING
 from ..capabilities import execute_capability
+from ..command_routes import command_url
 from ..freshness import cadence
 from ..glance import (
     DASHBOARD_MACHINE,
@@ -331,13 +332,12 @@ class DashboardGlanceTests(TestCase):
         self.assertEqual(plan["panels"], [])
         self.assertEqual(plan["targets"]["infrastructure"], [])
 
-    def test_the_machine_form_chooses_it_audited_under_the_operator(self):
+    def test_the_machine_command_chooses_it_audited_under_the_operator(self):
         operator(self.client)
         other = declare("other-machine", "machine", {"name": "other-machine"})
 
         response = self.client.post(
-            reverse("control_plane:edit", kwargs={"key": other.key}),
-            form_keyed({"name": "other-machine", "enabled": "on", "selected": "on"}),
+            command_url(DASHBOARD_MACHINE, other.key), form_keyed({"__target": other.key, "selected": "on"})
         )
 
         self.assertEqual(response.status_code, 302)
@@ -480,8 +480,7 @@ class GlanceRenderingTests(TestCase):
         machine = panels[f"machine-{self.machine.pk}"]
 
         # "Clear" is the Weather Service's word for a clear night.
-        self.assertEqual((weather["icon"], weather["head_labels"]), ("moon", False))
-        self.assertEqual((machine["icon"], machine["head_labels"]), ("server", True))
+        self.assertEqual((weather["icon"], machine["icon"]), ("moon", "server"))
         self.assertEqual(machine["label"], "Example lab")
         # An hour with no temperature says none, rather than a mark for it.
         self.assertEqual(
@@ -513,9 +512,11 @@ class GlanceRenderingTests(TestCase):
 
         self.assertEqual((weather["lead"]["value"], weather["alert"]), ("83°F", "Heat Advisory"))
         self.assertEqual(weather["alert"].tone, "serious")
-        # The hour rain comes is the reading's instant on HQ's clock.
+        # The hour rain comes is the reading's instant on HQ's clock, and each
+        # reading is led by its name but the conditions, whose words say it.
         self.assertLessEqual(
-            {"Mostly Cloudy", "4:00\xa0PM\xa0· 60%", "71.5–86°"}, {m["value"] for m in weather["caption"]}
+            {("", "Mostly Cloudy"), ("Rain", "4:00\xa0PM\xa0· 60%"), ("Range", "71.5–86°")},
+            {(m["unit"], m["value"]) for m in weather["caption"]},
         )
         self.assertIn("Example Town, EX", text(html))
         # Each hour by its time, and a chance of rain said only when there is one.
@@ -607,10 +608,9 @@ class GlanceEndpointTests(TestCase):
     def test_a_stale_post_requests_the_stale_panels_unsaid(self):
         with doorbells() as rung:
             with self.captureOnCommitCallbacks(execute=True):
-                response = self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+                response = self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
             self.assertIn("glance-doorbell", rung())
-        self.assertEqual(response.status_code, 202)
         self.assertEqual(
             list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True)),
             [f"machine-{self.machine.pk}"],
@@ -630,7 +630,7 @@ class GlanceEndpointTests(TestCase):
                     panel_id=panel, defaults={"requested_at": asked, "completed_at": None}
                 )
 
-                self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+                self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
                 self.assertEqual(DashboardRefreshRequest.objects.get(panel_id=panel).requested_at > asked, asked_again)
 
@@ -649,7 +649,7 @@ class GlanceEndpointTests(TestCase):
         DashboardConfiguration.objects.create(weather_point="41.0000,-87.0000")
         keep_machine(reported_machine("app-server", host=HOST))
 
-        response = self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+        response = self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
         self.assertEqual(list(DashboardRefreshRequest.objects.values_list("panel_id", flat=True)), ["weather"])
         # With no reading to keep, it shows its empty state.
@@ -658,7 +658,6 @@ class GlanceEndpointTests(TestCase):
 
     def test_a_stale_post_with_nothing_stale_requests_nothing(self):
         keep_machine(reported_machine("app-server", host=HOST))
-        response = self.client.post(reverse("dashboard_glance"), form_keyed({"scope": "stale"}))
+        self.client.post(reverse("dashboard_glance_stale"), form_keyed(), follow=True)
 
-        self.assertEqual(response.status_code, 200)
         self.assertFalse(DashboardRefreshRequest.objects.exists())

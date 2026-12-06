@@ -9,19 +9,20 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.jobs.models import JobState
 
-from .action_links import command_url
 from .automation_findings import worker_problems
 from .automation_runs import operation_registry
 from .capabilities import capability_spec
+from .command_routes import command_url
 from .doors import NOBODY
 from .history import ENTRIES, HistoryGroup, asked_by, chain_made, chain_url
 from .moments import moment
 from .pages import offered
 from .playbook_about import reading_words
 from .routes import reverse
+from .run_preview import MachinePreview
 from .run_reads import evidence_of
 from .security import web_principal
-from .sequences import of_operation
+from .sequences import ways_of_operation
 from .work_runs import NOT_STARTED
 
 
@@ -45,10 +46,11 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
         "playbook_url": command_url(capability) if capability_spec(capability) else "",
         "problems": worker_problems(web_principal(user)) if record["state_label"] == NOT_STARTED else (),
         "evidence": evidence_of(record),
+        "preview": tuple(MachinePreview(each["host"], tuple(each["lines"])) for each in record["preview"]),
         "reading": _declared_reading(record),
         "duration": _duration(record),
-        # The workflow it is a step of, while it still is one.
-        "sequence": of_operation(OperationRequest(pk=operation)),
+        # Each workflow it is a step of, while it still is one.
+        "sequences": ways_of_operation(OperationRequest(pk=operation)),
     }
 
 

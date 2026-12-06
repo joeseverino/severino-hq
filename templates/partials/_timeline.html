@@ -1,6 +1,6 @@
 {% comment %}
-Chronological planning horizon. Plugins emit application.ui.TimelineItem values;
-HQ owns the one visual and responsive implementation.
+Chronological planning horizon. Plugins emit application.ui.TimelineItem values,
+counted as the timeline's `noun`; HQ owns the one visual and responsive implementation.
 
 A horizon with nothing on it draws nothing: an empty card that says so is a
 band of page spent on the absence of news.
@@ -19,6 +19,6 @@ band of page spent on the absence of news.
         </li>
       {% endfor %}
     </ol>
-{% aside %}{{ timeline.items|length|counted:"event" }}
+{% aside %}{{ timeline.counted }}
 {% endsection %}
 {% endif %}

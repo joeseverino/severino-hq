@@ -49,8 +49,8 @@ from hq.platform.core.run_report import (
 )
 from hq.platform.core.stalls import stall_watch
 lazy from hq.platform.application import plugins, roles
-lazy from hq.platform.core import append_only
-lazy from hq.platform.core.attribution import bind_this_thread, bound, command_operation, from_the_shell
+lazy from hq.platform.core import append_only, doorway
+lazy from hq.platform.core.attribution import bound, command_operation, from_the_shell
 lazy from hq.platform.core.tests import shards
 
 
@@ -102,9 +102,8 @@ def default_people_to_operator() -> None:
     post_save.connect(_operator_by_default, dispatch_uid="hq.tests.operator_by_default")
 
 
-# The interface of what a test writes outside every door. Named only here and in
-# tests, so no product code can take a test's binding for a door's
-# (tools/lint/ast-grep/rules/test-interface-bound-only-in-tests.yml).
+# The interface of what a test writes outside every door. Only tests import this
+# module (lint:imports), so no product code can take a test's binding for a door's.
 TEST_INTERFACE = "test"
 
 
@@ -117,7 +116,7 @@ def bind_test_arrangement() -> None:
     none of it, so a door that does not bind is still refused there.
     """
 
-    bind_this_thread(interface=TEST_INTERFACE, actor="", operation="test")
+    doorway.hold_thread(interface=TEST_INTERFACE, operation="test")
 
 
 def flush_through_the_audit_guard() -> None:

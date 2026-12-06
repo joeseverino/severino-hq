@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
@@ -29,12 +29,17 @@ from hq.domains.control_plane.provider_adapters.github import KIND
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
+from .findings.steps import Yours
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
+from .labels import short_commit
 from .moments import Span, moment
-from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
+from .sequences import UNLESS_STALLED, Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
+
+if TYPE_CHECKING:
+    from .workflow_contracts import ActionLink
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
@@ -42,10 +47,6 @@ STALLED_AFTER = timedelta(minutes=30)
 _STARTING, _RUNNING, _WAITING = "not_started", "running", "waiting"
 WAITING = Read(Standing(IDLE))
 _REVIEWED = "Waiting on a reviewer"
-
-
-def _short(sha: object) -> str:
-    return str(sha or "")[:7]
 
 
 @dataclass(frozen=True)
@@ -128,14 +129,18 @@ def _merged(deploy: Deploy) -> Read:
         parts = tuple(
             Step(
                 str(item.get("plugin", "")),
-                Standing(DONE, f"Runs {_short(item.get('running'))}", word=f"{_short(item.get('admitted'))} admitted"),
+                Standing(
+                    DONE,
+                    f"Runs {short_commit(item.get('running'))}",
+                    word=f"{short_commit(item.get('admitted'))} admitted",
+                ),
                 by=GITHUB,
             )
             for item in deploy.behind
         )
         return Read(Standing(DONE, word=counted(len(parts), "extension", "extensions")), parts)
     said = deploy.held or deploy.release or {}
-    return Read(Standing(DONE, said.get("subject", ""), word=_short(said.get("sha")) or "Merged"))
+    return Read(Standing(DONE, said.get("subject", ""), word=short_commit(said.get("sha")) or "Merged"))
 
 
 def _compose(deploy: Deploy) -> Read | None:
@@ -258,11 +263,10 @@ def _carried(deploy: Deploy) -> str:
 ON_ITS_WAY = Finds(
     "deploy-running",
     "Deploys on their way",
-    operator_action="Nothing, unless it stalls: then open its run on GitHub and read why.",
-    no_help_reason="It finishes on its own.",
+    remedy=Yours(UNLESS_STALLED, "It finishes on its own."),
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",
-    failed=f"a run failed, or stood past {Span(STALLED_AFTER)}",
+    failed=f"a run failed or took longer than {Span(STALLED_AFTER)}",
     notice=_carried,
 )
 
@@ -314,7 +318,7 @@ def failed_on(estate: FindingEstate, head: str, runs: tuple[str, ...]) -> tuple[
     records = estate.by_key()
     causes = []
     for key, deploy in DEPLOYS.now().items():
-        lines = DEPLOYS.raised(deploy)
+        lines = DEPLOYS.raised(key, deploy)
         if lines is None or not lines.failed or not isinstance(lines.finds, Finds) or key not in records:
             continue
         said = (*deploy.behind, deploy.release or {})
@@ -330,3 +334,11 @@ def sequences() -> tuple[SequenceSpec, ...]:
     """The workflows HQ's infrastructure declares."""
 
     return (DEPLOYS,)
+
+
+def deploy_from(repository: str) -> ActionLink | None:
+    """Where the deploy from ``repository`` stands, as its finding leads
+    with it (``SequenceSpec.leads``); None where no deploy HQ reads is from it."""
+
+    found = (key for key, deploy in DEPLOYS.now().items() if deploy.repository and deploy.repository.name == repository)
+    return DEPLOYS.leads(key) if (key := next(found, None)) else None

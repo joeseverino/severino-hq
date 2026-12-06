@@ -55,16 +55,17 @@ class DashboardRefreshTests(TestCase):
         DashboardMachine.objects.create(machine=machine)
         keep_machine({"key": machine.key, "host": HOST}, at=timezone.now() - timedelta(hours=1))
 
-    def refresh(self, **fields):
+    def refresh(self, route="dashboard_glance"):
         with patch("hq.platform.application.cadence._ring"):
-            return self.client.post(
-                reverse("dashboard_glance"), form_keyed(fields), headers={"X-Requested-With": "XMLHttpRequest"}
-            )
+            return self.client.post(reverse(route), form_keyed(), headers={"X-Requested-With": "XMLHttpRequest"})
 
     def test_an_operator_without_the_grant_is_refused_and_asks_for_nothing(self):
-        for name, fields in ((DASHBOARD_REFRESH, {}), (DASHBOARD_REFRESH_STALE, {"scope": "stale"})):
+        for name, route in (
+            (DASHBOARD_REFRESH, "dashboard_glance"),
+            (DASHBOARD_REFRESH_STALE, "dashboard_glance_stale"),
+        ):
             with self.subTest(name=name), without("op", Capability.MANAGE_INFRASTRUCTURE):
-                self.refresh(**fields)
+                self.refresh(route)
 
                 self.assertEqual(denials(name), 1)
         self.assertFalse(DashboardRefreshRequest.objects.exists())

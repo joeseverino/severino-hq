@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable, Iterable, Mapping
+from functools import partial
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import (
@@ -23,7 +24,7 @@ from .integration_specs import PAGE_FIELD, SEARCH_FIELD, SORT_FIELD, ResourceSpe
 from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
-from .projection import MAX_PAGE_SIZE, PageScope, Search, answering, paging
+from .projection import MAX_PAGE_SIZE, PageScope, answering, paging
 from .record_errors import HostRefusal, RecordNotFound
 from .refusal_status import next_call
 from .resource_refusals import (
@@ -37,6 +38,7 @@ from .resource_refusals import (
 )
 from .search_contracts import SearchDefinition
 from .security import Capability, Principal
+lazy from .search import apply_search
 
 
 class ResourceQuery(Closed):
@@ -47,7 +49,7 @@ def limit_words(most: int, *, paged: bool) -> str:
     """What a list query's ``limit`` says, its bound from the value it is checked by."""
 
     return (
-        f"How many records a page holds, 1 to {most}; `page` reads the ones after."
+        f"Records per page, 1 to {most}; `page` reads the next ones."
         if paged
         else f"How many records to return, 1 to {most}, first by the list's own ranking."
     )
@@ -61,9 +63,7 @@ type PageLimit = Annotated[int, Field(ge=1, le=MAX_PAGE_SIZE, description=limit_
 # A list its handler derives whole takes the same bound, and without it is answered whole.
 type WholeLimit = Annotated[
     int,
-    Field(
-        ge=1, le=MAX_PAGE_SIZE, description=f"How many records a page holds, 1 to {MAX_PAGE_SIZE}; absent, every one."
-    ),
+    Field(ge=1, le=MAX_PAGE_SIZE, description=f"Records per page, 1 to {MAX_PAGE_SIZE}. Absent, every one."),
 ]
 # A page past any list HQ holds is still one whose first row a database can count to.
 type PageNumber = Annotated[
@@ -276,13 +276,13 @@ class ResourceDescription(TypedDict):
     name: Annotated[str, Describe("The resource's name, which `list_resource` and `get_resource` take.")]
     label: Annotated[str, Describe("The name a page gives the resource.")]
     summary: Annotated[str, Describe("What the resource holds, in a sentence.")]
-    required_capabilities: RequiredPermissions
+    required_capabilities: NotRequired[RequiredPermissions]
     operations: ResourceOperations
     permitted: NotRequired[Permitted]
 
 
 # The shape describe_resources answers in; it moves when that shape does.
-RESOURCES_SCHEMA_VERSION = 5
+RESOURCES_SCHEMA_VERSION = 6
 
 
 class ResourceCatalog(TypedDict):
@@ -294,8 +294,8 @@ class ResourceCatalog(TypedDict):
 
 def describe_resources(*, principal: Principal | None = None, name: str | None = None) -> ResourceCatalog:
     """Every resource HQ serves and its operations, each list by the fields it
-    narrows by; or, given ``name``, that one resource with its list's whole
-    query schema. Given ``principal``, each entry says whether it is
+    narrows by; or, given ``name``, that one resource with the permissions it
+    requires and its list's whole query schema. Given ``principal``, each entry says whether it is
     ``permitted``, by the rule its read refuses by."""
 
     if name is not None:
@@ -340,13 +340,14 @@ def _described(spec: ResourceSpec, principal: Principal | None, *, whole: bool) 
         "name": spec.name,
         "label": spec.label,
         "summary": spec.summary,
-        "required_capabilities": list(required_capability_names(spec)),
         "operations": {
             "list": _listing(spec, whole=whole),
             "get": _getting(spec, whole=whole),
             "search": ({"scope": spec.search.scope} if spec.search else None),
         },
     }
+    if whole:
+        entry["required_capabilities"] = list(required_capability_names(spec))
     if principal is not None:
         entry["permitted"] = readable(spec, principal)
     return entry
@@ -395,7 +396,11 @@ def list_resource(
     around = {field: asked.pop(field, None) for field in spec.read_around}
     # A searched kind's text is its search scope's, which ranks what it finds.
     text = around.get(SEARCH_FIELD)
-    searched = Search(spec.search.scope, text, principal) if spec.search and text else None
+    searched = (
+        partial(apply_search, scope=spec.search.scope, query=text, principal=principal)
+        if spec.search and text
+        else None
+    )
     scope = PageScope(
         around[PAGE_FIELD] or 1,
         searched,

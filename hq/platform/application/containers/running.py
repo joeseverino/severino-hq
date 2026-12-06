@@ -15,8 +15,6 @@ from functools import partial
 from types import SimpleNamespace as Row
 from typing import Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
     IMAGE_KIND as PULLED_KIND,
@@ -31,7 +29,7 @@ from hq.domains.control_plane.observations.public_registry import (
     VULNERABILITY_KIND,
 )
 
-from ..display_words import as_members
+from ..display_words import Code, as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
 from ..moments import Age, moment, when
@@ -46,7 +44,7 @@ from .words import UP_TO_DATE, ImageStandingWords
 lazy from .. import domains, machines
 lazy from ..app_updates import builds
 lazy from ..attestations import github_source, module_repository
-lazy from ..entity_links import EntityLink, container_link, entity_link
+lazy from ..entity_links import EntityLink, container_link, entity_link, web_url
 lazy from ..facts import inventory_records
 lazy from ..freshness import Freshness, freshness
 lazy from ..github_estate import build_of, repositories
@@ -70,6 +68,8 @@ LABEL = "label"
 PROVENANCE = "provenance"
 SBOM = "sbom"
 REGISTRY = "registry"
+# The packages that put a shell in an image, by the name a package URL gives them.
+SHELLS = frozenset({"ash", "bash", "busybox", "busybox-binsh", "dash", "mksh", "toybox", "zsh"})
 # What an image built on the machine that runs it reads as, wherever its standing is said.
 BUILT_HERE = "Built on its host"
 _KNOWN_BY = {
@@ -135,6 +135,10 @@ class Running:
     # The systemd unit its label names, which runs it: its stop, start and
     # restart go through that unit, never Docker.
     unit: str = ""
+    # The commit and repository its image's labels name (``Container.commit``
+    # says which commit a page names).
+    revision: str = ""
+    source: str = ""
 
     @classmethod
     def of(
@@ -162,6 +166,8 @@ class Running:
             hidden=(watchers or {}).get((host, name), ("", False))[1],
             id=str(record.get("id", "")),
             unit=str(record.get("unit", "")),
+            revision=str(record.get("revision", "") or ""),
+            source=str(record.get("source", "") or "").rstrip("/"),
         )
 
     @classmethod
@@ -340,13 +346,6 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         return len((self.attested or {}).get("packages") or ())
 
     @property
-    def commit_url(self) -> str:
-        """The commit its provenance names, on its source, when both are known."""
-
-        revision = str((self.provenance or {}).get("revision", "") or "")
-        return f"{self.source}/commit/{revision}" if self.source and re.fullmatch(r"[0-9a-f]{7,40}", revision) else ""
-
-    @property
     def built_on(self) -> tuple[str, ...]:
         """The images its provenance says it was built on, as ``name:tag``."""
 
@@ -356,6 +355,18 @@ class ImageStanding(ImageStandingWords, ImageFindings):
             name, _, tag = reference.rpartition("@")
             found.append(f"{name}:{tag}" if name else reference)
         return tuple(dict.fromkeys(found))
+
+    @property
+    def shell_free(self) -> bool:
+        """Whether its image holds no shell, so nothing can run a command
+        inside it: its provenance names a distroless base, or its package list
+        was read and names no shell."""
+
+        if any("distroless" in base for base in self.built_on):
+            return True
+        packages = (self.attested or {}).get("packages") or ()
+        named = {str(purl).partition("?")[0].partition("@")[0].rpartition("/")[2] for purl in packages}
+        return bool(packages) and not named & SHELLS
 
     @property
     def state(self) -> str:
@@ -408,18 +419,19 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
     @property
     def update_said(self) -> Phrase:
-        """Whether a newer version is out, in its band's words: in attention
-        where it is one worth moving to, good once it is known to be the newest."""
+        """Whether a registry publishes a newer version, in its row's and its
+        band's words: in attention exactly where it is one worth moving to
+        (``update_state``), good once it is known to be the newest. An image
+        a repository HQ reads deploys says its update's words
+        (``app_updates.update_said``)."""
 
         if self.newer:
             return Phrase(self.latest, Tone.ATTENTION if self.recommended else "")
-        if self.built_here:
-            return Phrase(capfirst(self.update))
         return Phrase("Up to date", Tone.GOOD) if self.update_state == UP_TO_DATE else Phrase("Unknown")
 
     @property
     def latest(self) -> str:
-        return self.newer[0] if self.newer else ""
+        return Code(self.newer[0]) if self.newer else ""
 
     @property
     def label(self) -> str:
@@ -437,7 +449,7 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         if state == BEHIND:
             return f"{self.latest} available"
         if state == CURRENT and self.repository is not None:
-            return "Verified before deploying" if self.repository.production_verified else "Deployed"
+            return self.repository.verification_said or "Deployed"
         if state == CURRENT and self.built_here:
             return BUILT_HERE
         if state == CURRENT:
@@ -455,6 +467,9 @@ class Container:
     # The names it serves where its maker states them (``example``); None
     # reads them from where every name runs, only when asked.
     named: tuple[str, ...] | None = None
+    # The connections HQ calls that answer for it, where its maker states
+    # them (``example``); None reads them, only when asked.
+    called: tuple[str, ...] | None = None
 
     @property
     def serves(self) -> tuple[str, ...]:
@@ -463,8 +478,45 @@ class Container:
         return served_by().get((self.machine.name, self.running.name), Serving()).names
 
     @property
+    def calls(self) -> tuple[str, ...]:
+        """The connections HQ calls whose answer says whether it works: one
+        whose address is it, and for an image with no shell, which Docker
+        cannot check from inside, one into any container of its compose
+        project, whose answer stands for the project's."""
+
+        if self.called is not None:
+            return self.called
+        machine, inside = self.machine.name, machines.connections_inside()
+        project = self.running.stack if self.standing.shell_free else ""
+        keys = [key for key, stack in stacks().items() if key[0] == machine and stack == project] if project else []
+        return tuple(
+            dict.fromkeys(
+                row.connection_ref for key in (*keys, (machine, self.running.name)) for row in inside.get(key, ())
+            )
+        )
+
+    @property
     def uptime(self) -> str:
         return up_for(self.running.status, (self.runtime or {}).get("started_at"), running=self.running.state.running)
+
+    @property
+    def commit(self) -> str:
+        """The commit it runs: the release ``Repository.commit_of`` names for a
+        repository HQ reads, else the one its image's label or provenance names."""
+
+        standing = self.standing
+        built = self.running.revision or str((standing.provenance or {}).get("revision", "") or "")
+        repository = standing.repository
+        return repository.commit_of(standing.digest, built) if repository is not None else built
+
+    @property
+    def commit_url(self) -> str:
+        """That commit on its source, when both are known."""
+
+        standing = self.standing
+        source = standing.source or self.running.source or (standing.repository.url if standing.repository else "")
+        commit = self.commit
+        return web_url(f"{source}/commit/{commit}") if source and re.fullmatch(r"[0-9a-f]{7,40}", commit) else ""
 
     @property
     def address(self) -> str:
@@ -880,14 +932,18 @@ def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
 
     record = dict(runtime or {})
     serves = tuple(record.pop("serves", ()))
+    calls = tuple(record.pop("calls", ()))
     return Container(
-        running=Row(name="web", check=None, watcher="", network_mode=record.get("network_mode", ""), ports=()),
+        running=Row(
+            name="web", stack="", check=None, watcher="", network_mode=record.get("network_mode", ""), ports=()
+        ),
         machine=Row(name="example-box", roles=()),
         standing=ImageStanding(
             **{"image": ImageRef("ghcr.io", "example/web", "1.0"), "tag": "1.0", "pinned": True, **standing}
         ),
         runtime=record or None,
         named=serves,
+        called=calls,
     )
 
 

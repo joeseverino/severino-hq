@@ -1,4 +1,4 @@
-"""Links that carry a query: what they ask, or where they were followed from."""
+"""Links that carry a query, and one value out of a mapping by a key the template holds."""
 
 from typing import Annotated, Any
 
@@ -35,19 +35,6 @@ slotted(
     ),
     library=register,
 )
-
-
-@register.filter
-def returning_to(url: str, origin: str) -> str:
-    """Append the page being left, so the form can come back to it.
-
-    Carried explicitly rather than inferred from Referer: a form reached from a
-    service, a domain and a list should return to whichever of those it was,
-    and only the link knows. The value is checked again server-side before any
-    redirect uses it: a query parameter is not evidence of anything.
-    """
-
-    return with_query(url, {"next": str(origin)}) if origin else url
 
 
 @register.filter

@@ -14,15 +14,16 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
 
-from hq.domains.control_plane.observations.contract import ObservationRecord, stored_record
+from hq.domains.control_plane.observations import ObservationRecord, stored_record
 
-from .findings.model import Finding, FindingEstate, LookInto, cannot_run_commands
-from .findings.steps import Advice, read_again
+from .findings.model import Finding, FindingEstate, LookInto
+from .findings.steps import Advice, Remedy, read_again
 from .freshness import LAST_READ, freshness
 from .moments import when
 from .references import Kind
 from .tone import Tone
 from .topology_model import TopologyNode, derived_id
+from .ui import ended
 lazy from .connections.credential_sight import standing
 lazy from .facts import snapshots_of
 lazy from .refused_reports import READINGS_ACTION, open_refusals
@@ -194,10 +195,12 @@ class OnEachMachine[R: ReadingRow]:
     picked: Callable[[R], bool]
     severity: Callable[[tuple[R, ...]], str]
     claim: Callable[[tuple[R, ...]], str]
-    explanation: Callable[[tuple[R, ...]], str]
+    gist: Callable[[tuple[R, ...]], str]
     evidence: Callable[[R], Iterable[tuple[str, str]]]
     fixes: Callable[[TopologyNode, R], Iterable[Advice]] = field(default=lambda _node, _row: ())
     look_into: Callable[[R], LookInto] | None = None
+    # How its finding is settled where its rows say otherwise than its rule's remedy; None for the rule's.
+    remedy: Callable[[tuple[R, ...]], Remedy | None] = field(default=lambda _rows: None)
 
     def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
         found = []
@@ -213,13 +216,13 @@ class OnEachMachine[R: ReadingRow]:
                     scope=self.row.KIND,
                     claim=self.claim(picked),
                     severity=self.severity(picked),
-                    explanation=self.explanation(picked),
+                    gist=self.gist(picked),
                     evidence=tuple(item for row in picked for item in self.evidence(row)),
                     fixes=tuple(step for row in picked for step in self.fixes(node, row)),
-                    no_help_reason=cannot_run_commands(node.label),
                     observed_at=reading.taken,
                     reads=self.row.KIND,
                     look_into=self.look_into(picked[0]) if self.look_into and len(picked) == 1 else LookInto(),
+                    remedy=self.remedy(picked),
                 )
             )
         return tuple(found)
@@ -235,8 +238,11 @@ class Unjudged:
     refusal: RefusedReport | None
 
     @property
-    def explanation(self) -> str:
-        return "HQ refuses the reports it arrives in." if self.refusal else "The last reading is too old to judge."
+    def gist(self) -> str:
+        """When it was last read, and what refused it since, where something did."""
+
+        read = f"Last read {when(self.taken)}"
+        return ended(f"{read}; HQ refuses its reports: {self.refusal.detail}" if self.refusal else read)
 
     @property
     def evidence(self) -> tuple[tuple[str, str], ...]:
@@ -255,7 +261,7 @@ class Unjudged:
             scope=scope,
             claim=claim,
             severity=Tone.ATTENTION,
-            explanation=self.explanation,
+            gist=self.gist,
             evidence=self.evidence,
             fixes=() if self.refusal else (read_again(),),
         )

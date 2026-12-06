@@ -10,7 +10,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Container, Iterable
+from collections.abc import Container, Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -107,42 +107,157 @@ def loaded(files: list[Path]) -> dict[str, set[str]]:
 @functools.cache
 def _loaded(root: Path, files: tuple[Path, ...]) -> dict[str, set[str]]:
     """grimp's graph of the packages ``files`` lie in (import-linter's), held to the imports that run as
-    the importing module loads: at its top level, in a class body or a block there, never in a function, a
-    ``lazy`` import or one under TYPE_CHECKING. Every test that loads a module runs them, so the walk
+    the importing module loads (``load_lines``): at its top level, in a class body or a block there, never in a
+    function or under TYPE_CHECKING, and a ``lazy`` one only when the module reads its name as it loads. Every test that loads a module runs them, so the walk
     along them goes all the way. A module's import also runs the package ``__init__`` files above it."""
 
     modules = {module_name(p) for p in files}
-    tops = sorted({p.parts[0] for p in files if len(p.parts) > 1 and (root / p.parts[0] / "__init__.py").is_file()})
-    graph = grimp.build_graph(*tops, cache_dir=None)
+    graph = grimp_graph(root, files)
     reverse: dict[str, set[str]] = {m: set() for m in modules}
     paths = {module_name(p): p for p in files}
     for importer in graph.modules & paths.keys():
         lines = load_lines(ast.parse((root / paths[importer]).read_text(encoding="utf-8")))
         for imported in graph.find_modules_directly_imported_by(importer):
             details = graph.get_import_details(importer=importer, imported=imported)
-            if any(not d["is_lazy"] and d["line_number"] in lines for d in details):
+            if any(d["line_number"] in lines for d in details):
                 for module in packages(imported, modules) - {importer}:
                     reverse[module].add(importer)
     return reverse
 
 
+@functools.cache
+def grimp_graph(root: Path, files: tuple[Path, ...]) -> grimp.ImportGraph:
+    """grimp's graph of every import, in a function or ``lazy`` too, of the packages ``files`` lie in."""
+
+    tops = sorted({p.parts[0] for p in files if len(p.parts) > 1 and (root / p.parts[0] / "__init__.py").is_file()})
+    return grimp.build_graph(*tops, cache_dir=None)
+
+
+def starting(files: list[Path]) -> set[str]:
+    """The modules starting HQ loads, read once per tree and file list."""
+
+    return _starting(chain.ROOT, tuple(files))
+
+
+@functools.cache
+def _starting(root: Path, files: tuple[Path, ...]) -> set[str]:
+    """What a process loads as Django starts: the settings (the module that names ``ROOT_URLCONF``) and the
+    modules they name by a dotted string, the module the web process starts from (one that calls
+    ``WEB_STARTS``), each app config's module, its app's models and every import its ``ready()`` makes, and
+    all those import as they load (``_loaded``), all the way. Imports are read as written, so the set holds
+    what a process that makes every import lazy (``hq/config/imports.py``) loads. A URL module loads on a first
+    request, never at start, and the imports a function the settings call makes are not followed."""
+
+    paths = {module_name(p): p for p in files}
+    roots: set[str] = set()
+    for module, path in paths.items():
+        text = (root / path).read_text(encoding="utf-8")
+        if path.name != "apps.py" and not any(word in text for word in (ROOT_URLCONF, *WEB_STARTS)):
+            continue
+        tree = ast.parse(text)
+        urlconf = {
+            node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and any(isinstance(target, ast.Name) and target.id == ROOT_URLCONF for target in node.targets)
+        }
+        if urlconf:
+            urls = urlconf | {route.urls for route in routes(root, files)}
+            named = import_graph([path], "--detect-string-imports", "--min-dots", "1").values()
+            roots |= {module} | {module_name(Path(target)) for targets in named for target in targets} - urls
+        if any(isinstance(n, ast.Call) and call_name(n.func) in WEB_STARTS for n in ast.walk(tree)):
+            roots.add(module)
+        if path.name == "apps.py" and module in grimp_graph(root, files).modules:
+            configs = {f"{name.replace('/', '.')}.models" for name in app_configs(tree)}
+            roots |= {module} | configs | readied(module, tree, root, files)
+    forward: dict[str, set[str]] = {}
+    for imported, importers in _loaded(root, files).items():
+        for importer in importers:
+            forward.setdefault(importer, set()).add(imported)
+    return import_reach({package for name in roots for package in packages(name, set(paths))}, forward, None)
+
+
+def readied(module: str, tree: ast.Module, root: Path, files: tuple[Path, ...]) -> set[str]:
+    """The modules an app config's ``ready()`` imports, ``lazy`` or in a function too: ``ready()`` runs them
+    as Django starts."""
+
+    graph = grimp_graph(root, files)
+    lines = {
+        node.lineno
+        for config in tree.body
+        if isinstance(config, ast.ClassDef)
+        for ready in config.body
+        if isinstance(ready, ast.FunctionDef) and ready.name == "ready"
+        for node in ast.walk(ready)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+    }
+    return {
+        imported
+        for imported in graph.find_modules_directly_imported_by(module)
+        if any(d["line_number"] in lines for d in graph.get_import_details(importer=module, imported=imported))
+    }
+
+
 def load_lines(tree: ast.Module) -> set[int]:
-    """The lines of the import statements a module runs as it loads (``_loaded``)."""
+    """The lines of the import statements a module runs as it loads (``_loaded``): each eager one, and each
+    ``lazy`` one whose name a statement reads as the module loads, which loads its module then."""
 
     found: set[int] = set()
+    deferred: dict[int, set[str]] = {}
+    reads: set[str] = set()
     blocks = [tree.body]
     while blocks:
         for node in blocks.pop():
             if isinstance(node, ast.Import | ast.ImportFrom):
-                found.add(node.lineno)
+                if node.is_lazy:
+                    deferred[node.lineno] = {bound_name(alias, node) for alias in node.names}
+                else:
+                    found.add(node.lineno)
             elif isinstance(node, ast.If):
                 if "TYPE_CHECKING" not in ast.unparse(node.test):
                     blocks.append(node.body)
                 blocks.append(node.orelse)
+                reads |= read_at_load(node.test)
             elif isinstance(node, ast.Try | ast.TryStar):
                 blocks += [node.body, node.orelse, node.finalbody, *(handler.body for handler in node.handlers)]
             elif isinstance(node, ast.With | ast.ClassDef):
                 blocks.append(node.body)
+                heads = (
+                    node.items if isinstance(node, ast.With) else [*node.bases, *node.keywords, *node.decorator_list]
+                )
+                reads |= {name for head in heads for name in read_at_load(head)}
+            else:
+                reads |= read_at_load(node)
+    return found | {line for line, bound in deferred.items() if bound & reads}
+
+
+def bound_name(alias: ast.alias, node: ast.Import | ast.ImportFrom) -> str:
+    """The name an import binds: ``import a.b`` binds ``a``."""
+
+    return alias.asname or (alias.name.partition(".")[0] if isinstance(node, ast.Import) else alias.name)
+
+
+def read_at_load(node: ast.AST) -> set[str]:
+    """The names a statement or expression reads as it runs: a function's decorators and defaults, never its
+    body or a lambda's, and an annotation never, which Python evaluates only when it is asked for."""
+
+    found: set[str] = set()
+    pending = [node]
+    while pending:
+        here = pending.pop()
+        if isinstance(here, ast.Name) and isinstance(here.ctx, ast.Load):
+            found.add(here.id)
+        elif isinstance(here, ast.FunctionDef | ast.AsyncFunctionDef):
+            pending += [*here.decorator_list, *here.args.defaults, *(d for d in here.args.kw_defaults if d)]
+        elif isinstance(here, ast.Lambda):
+            pending += [*here.args.defaults, *(d for d in here.args.kw_defaults if d)]
+        elif isinstance(here, ast.ClassDef):
+            pending += [*here.bases, *here.keywords, *here.decorator_list, *here.body]
+        elif isinstance(here, ast.AnnAssign):
+            pending += [here.target, *([here.value] if here.value else [])]
+        else:
+            pending += ast.iter_child_nodes(here)
     return found
 
 
@@ -211,9 +326,13 @@ def affected(changed: list[str], deleted: list[str], files: list[Path], base: st
     started = seeds(paths)
     every = routes(chain.ROOT, tuple(files))
     names, loading = reached(started, changed, deleted, files, base, {route.urls for route in every})
-    read = reading(paths, files)
+    # A route name gone since the base reaches what still reverses it: a template as a change to it would, and a
+    # module with what imports it, one hop out, as a module that names a changed file does.
+    gone = gone_routes(changed, deleted, every, base)
+    drawn = [*paths, *spelling(gone, chain.ROOT)]
+    read = reading(drawn, files)
     index = named(chain.ROOT, tuple(files))
-    shown = [path for path in rendering(paths) if not path.endswith(".py")]
+    shown = [path for path in rendering(drawn) if not path.endswith(".py")]
     # A module that names a page a change reaches reaches the routes of the views in it that name the page.
     readers = {
         module_name(Path(path)): path for parts in (Path(p).parts for p in shown) for path in Naming(index).file(parts)
@@ -229,9 +348,22 @@ def affected(changed: list[str], deleted: list[str], files: list[Path], base: st
     }
     near = set(names) | loading | read
     by_name = {path for route in hit for path in Naming(index)((route.name,))}
+    callers = {module_name(Path(path)) for name in gone for path in Naming(index)((name,))}
     by_path = {path for parts, paths in requested(index, every).items() if parts in hit for path in paths}
     touched = {label for prefix, label in django_apps(files).items() if f"{prefix.replace('/', '.')}.models" in near}
-    return near | {module_name(Path(path)) for path in by_name | by_path}, touched
+    timed = started_tests(files) if started and started & starting(files) else set()
+    reversing = import_reach(callers, importers(files), 1)
+    return near | timed | reversing | {module_name(Path(path)) for path in by_name | by_path}, touched
+
+
+def started_tests(files: list[Path]) -> set[str]:
+    """The test modules tagged ``STARTUP``."""
+
+    return {
+        module_name(path)
+        for path in files
+        if is_test(path) and f'@tag("{STARTUP}"' in (chain.ROOT / path).read_text(encoding="utf-8")
+    }
 
 
 def reached(
@@ -338,6 +470,11 @@ MIGRATIONS = "migrations"
 # The functions a URL module declares a route with, and the setting that names the root one.
 ROUTE_CALLS = ("path", "re_path")
 ROOT_URLCONF = "ROOT_URLCONF"
+# The calls that start Django for a web server, which the module it imports makes as it loads.
+WEB_STARTS = ("get_asgi_application", "get_wsgi_application")
+# A test that measures what a fresh process loads as HQ starts, which it imports nothing of: a change to a module
+# starting HQ loads (``starting``) selects it.
+STARTUP = "startup"
 
 
 class Route(NamedTuple):
@@ -367,31 +504,75 @@ def routes(root: Path, files: tuple[Path, ...]) -> tuple[Route, ...]:
     for path, tree in trees.items():
         urls = module_name(path)
         bound = imported_names(tree, urls, path.name == "__init__.py")
-        namespace = next(
-            (
-                str(node.value.value)
-                for node in tree.body
-                if isinstance(node, ast.Assign)
-                and any(isinstance(t, ast.Name) and t.id == "app_name" for t in node.targets)
-                and isinstance(node.value, ast.Constant)
-            ),
-            None,
-        )
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and call_name(node.func) in ROUTE_CALLS and len(node.args) > 1):
-                continue
-            name = next(
-                (k.value.value for k in node.keywords if k.arg == "name" and isinstance(k.value, ast.Constant)), None
-            )
-            if not isinstance(name, str):
-                continue
+        for name, node in declared(tree):
             pattern = node.args[0]
             shape = None
             if urls in mounts and call_name(node.func) == "path" and isinstance(pattern, ast.Constant):
                 shape = segments(mounts[urls] + str(pattern.value))
             view, definition = defining_module(node.args[1], bound, modules, urls)
-            found.append(Route(f"{namespace}:{name}" if namespace else name, urls, view, definition, shape))
+            found.append(Route(name, urls, view, definition, shape))
     return tuple(found)
+
+
+def declared(tree: ast.Module) -> Iterator[tuple[str, ast.Call]]:
+    """Each route a URL module declares by name, by its name as a caller reverses it ("namespace:name")."""
+
+    namespace = next(
+        (
+            str(node.value.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "app_name" for t in node.targets)
+            and isinstance(node.value, ast.Constant)
+        ),
+        None,
+    )
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and call_name(node.func) in ROUTE_CALLS and len(node.args) > 1):
+            continue
+        name = next(
+            (k.value.value for k in node.keywords if k.arg == "name" and isinstance(k.value, ast.Constant)), None
+        )
+        if isinstance(name, str):
+            yield (f"{namespace}:{name}" if namespace else name), node
+
+
+def gone_routes(changed: list[str], deleted: list[str], every: tuple[Route, ...], base: str) -> set[str]:
+    """The route names declared at ``base`` by the URL modules a change touched (one that declares a route now,
+    or one it deleted) that no route of this tree declares now: a removed or renamed route, which every caller
+    that still reverses it fails on."""
+
+    urls = {route.urls for route in every}
+    declares = [path for path in changed if module_name(Path(path)) in urls] + [
+        path for path in deleted if path.endswith(".py")
+    ]
+    now = {route.name for route in every}
+    return {
+        name
+        for text in at_base(base, declares).values()
+        if any(word in text for word in ROUTE_CALLS)
+        for name, _ in declared(ast.parse(text))
+    } - now
+
+
+def spelling(words: set[str], root: Path) -> list[str]:
+    """The templates that spell one of ``words`` as a string (``{% url "name" %}``)."""
+
+    if not words:
+        return []
+    either = "|".join(map(re.escape, sorted(words)))
+    quoted = re.compile(rf"""["'](?:{either})["']""")
+    try:
+        listed = names("ls-files", "--cached", "--others", "--exclude-standard", "*.html", "*.txt", "*.xml", root=root)
+    except RefError:
+        return []
+    return sorted(
+        path
+        for path in listed
+        if TEMPLATES in Path(path).parts[:-1]
+        and (root / path).is_file()
+        and quoted.search((root / path).read_text(encoding="utf-8"))
+    )
 
 
 def mounted(trees: Iterable[ast.Module], modules: set[str]) -> dict[str, str]:

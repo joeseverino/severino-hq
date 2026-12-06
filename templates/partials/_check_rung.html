@@ -4,24 +4,25 @@ One rung of a {% check_ladder %} (partials/_check_ladder.html), drawn by
 stop of a route as {% check_rung state="met" kind="Device" %}example-laptop{% body %}Why{% endcheck_rung %}.
 Its tick says how it stands (on a route, a stop no check reads draws its
 `icon` there, untoned), then its kind, the statement with any `detail` part
-after it and a result's evidence, and its `more` part, which says what
-opening it shows. A result opens to why it stands so, what would let HQ read it,
+and a result's reason it went unread after it, muted, then a result's evidence
+values as code, and its `more` part, which says what
+opening it shows, drawn only where opening it shows something. A result opens to why it stands so, what would let HQ read it,
 what each of its counts names and the rules behind it; a stop to its
-`body` part, after the `page` part, a link to the thing the rung is about:
-there rather than in the summary, since a link inside the control that opens
-the rung is a control inside a control. Its options are its Part's (ladder_tags).
+`body` part, which holds any link to the thing the rung is about, since a link
+inside the control that opens the rung is a control inside a control. Its
+options are its Part's (ladder_tags).
 {% endcomment %}<li class="ladder-rung {{ tone }}"{% if state %} data-state="{{ state }}"{% endif %}>
   <details{{ attributes }}>
     <summary>
       <span class="ladder-mark" aria-hidden="true">{% if not state %}{% include "partials/_icon.html" with name=icon only %}{% elif state == "met" %}&check;{% elif state == "unmet" %}&times;{% else %}?{% endif %}</span>
       {% if kind %}<span class="ladder-kind">{{ kind }}</span>{% endif %}
-      <span class="ladder-check"><span class="ladder-statement dot-list"><span>{% if result %}{{ result.check.label }}{% else %}{{ content|safe }}{% endif %}</span>{% if detail %}<span class="ladder-detail">{{ detail|safe }}</span>{% endif %}</span>{% if result.reading.evidence %} <code class="ladder-evidence">{{ result.reading.evidence }}</code>{% endif %}</span>
-      {% if more %}<span class="ladder-more">{{ more|safe }}</span>{% endif %}
+      <span class="ladder-check"><span class="ladder-statement dot-list"><span>{% if result %}{{ result.check.label }}{% else %}{{ content|safe }}{% endif %}</span>{% if detail %}<span class="ladder-detail">{{ detail|safe }}</span>{% endif %}{% if result.reading.unread %}<span class="ladder-detail">{{ result.reading.unread }}</span>{% endif %}</span>{% if result.reading.evidence %} <code class="ladder-evidence">{{ result.reading.evidence }}</code>{% endif %}</span>
+      {% if more and result or more and body %}<span class="ladder-more">{{ more|safe }}</span>{% endif %}
     </summary>
     {% if result %}{% with reading=result.reading %}<div class="ladder-body">
       {% muted element="p" %}{% if reading.detail %}{{ reading.detail }} {% endif %}{% if reading.fix %}{% if reading.fix_url %}<a href="{{ reading.fix_url }}">{{ reading.fix|capfirst }}.</a>{% else %}{{ reading.fix|capfirst }}.{% endif %} {% endif %}{{ result.check.why_said }}{% endmuted %}
       {% for each in reading.counts %}<p>{{ each.said|capfirst }}: {% listed each.names kind="words" of=each.of counted=each.of mark="." %}</p>{% endfor %}
       {% if reading.rules %}{% listed reading.rules kind="codes" %}{% endif %}
-    </div>{% endwith %}{% elif page or body %}<div class="ladder-body">{% if page %}<div class="ladder-page">{{ page|safe }}</div>{% endif %}{{ body|safe }}</div>{% endif %}
+    </div>{% endwith %}{% elif body %}<div class="ladder-body">{{ body|safe }}</div>{% endif %}
   </details>
 </li>

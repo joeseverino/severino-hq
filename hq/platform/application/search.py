@@ -68,26 +68,6 @@ def _no_matches(queryset: QuerySet) -> QuerySet:
     return queryset.none().annotate(_search_rank=Value(0, output_field=IntegerField()))
 
 
-def _fetch_records(definition: SearchDefinition, object_ids: list[str]) -> dict:
-    """Map object_id -> instance, preserving typed-lookup semantics."""
-    model_field = (
-        definition.model._meta.pk
-        if definition.identifier_field == "pk"
-        else definition.model._meta.get_field(definition.identifier_field)
-    )
-    typed_ids = [model_field.to_python(object_id) for object_id in object_ids]
-    records = (
-        definition.model._default_manager.in_bulk(typed_ids)
-        if definition.identifier_field == "pk"
-        else definition.model._default_manager.in_bulk(typed_ids, field_name=definition.identifier_field)
-    )
-    return {
-        object_id: records[typed_id]
-        for object_id, typed_id in zip(object_ids, typed_ids, strict=True)
-        if typed_id in records
-    }
-
-
 def global_search(
     query: str, *, principal: Principal, limit_per_scope: int = 8, found: frozenset[str] = frozenset()
 ) -> dict:
@@ -138,7 +118,7 @@ def _global_items(
 ) -> list[dict]:
     if not hits:
         return []
-    records = _fetch_records(definition, [object_id for object_id, _ in hits])
+    records = definition.records([object_id for object_id, _ in hits])
     found = [
         {
             "id": object_id,

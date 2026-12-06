@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from hq.platform.application.markup_testing import with_class, within
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.role_choices import Role
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
 
@@ -230,7 +231,7 @@ class DoorTests(TestCase):
         from hq.platform.application import roles
 
         viewer = operator(username="viewer")
-        roles.assign(viewer, roles.Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER)
         self.client.force_login(viewer)
 
         self.client.post(reverse("demo_mode"), form_keyed())

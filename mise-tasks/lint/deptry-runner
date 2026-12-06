@@ -2,7 +2,7 @@
 #MISE description="The automation worker imports only the standard library and what the runner group installs, its image's whole environment"
 #MISE hide=true
 #MISE tags=["fast"]
-#MISE sources=["hq_runner/**/*.py", "mise-tasks/lint/deptry-runner", "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env"]
+#MISE sources=["hq_runner/**/*.py", "hq_bridge/**/*.py", "mise-tasks/lint/deptry-runner", "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env"]
 #MISE outputs=[]
 
 # lint:deptry holds hq_runner to every runtime dependency, which the worker's
@@ -20,5 +20,5 @@ uv export --locked --quiet --only-group runner --no-hashes --no-header --no-anno
 # its place. An unused one is no finding here: lint:deptry judges what the
 # project declares. opentelemetry is loaded by hq_runner/tracing.py only while
 # OTEL_EXPORTER_OTLP_ENDPOINT is set, which development alone sets.
-uv run deptry hq_runner --config /dev/null --requirements-files "${scratch}/runner.txt" \
+uv run deptry hq_runner hq_bridge --config /dev/null --known-first-party hq_bridge --requirements-files "${scratch}/runner.txt" \
     --extend-exclude 'hq_runner/tests/' --ignore DEP002 --per-rule-ignores DEP003=opentelemetry

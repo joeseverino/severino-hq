@@ -82,7 +82,7 @@ CHECK_RUNG = Part(
     example=tags.CHECK_RUNG,
     classes=(
         *("ladder-body", "ladder-check", "ladder-detail", "ladder-evidence", "ladder-kind", "ladder-mark"),
-        *("ladder-more", "ladder-page", "ladder-rung", "ladder-statement"),
+        *("ladder-more", "ladder-rung", "ladder-statement"),
     ),
     partial="partials/_check_rung.html",
     # The statement and its detail are the list's dot run, as spans.
@@ -90,9 +90,9 @@ CHECK_RUNG = Part(
     about=(
         "One rung of a `{% check_ladder %}`: a check's result, its tick, its check and evidence, opening to "
         "why it stands so; or a stop, its tick, its statement with any `detail` part and its `more` part, "
-        "opening to its `body` part after the `page` part's link to what it is about."
+        "opening to its `body` part, which holds any link to what it is about."
     ),
-    parts=("content", "detail", "more", "page", "body"),
+    parts=("content", "detail", "more", "body"),
     options={
         "result": Option(about="A check's result (`standards.CheckResult`), which the rung says whole."),
         "state": Option(choices=("", *Standing), about="How a stop stands, unavailable when not read."),

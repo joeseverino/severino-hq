@@ -237,8 +237,7 @@ class CertificateFindingTests(TestCase):
         (finding,) = self.found()
 
         self.assertEqual(finding["severity"], "attention")
-        self.assertIn("serves no name", finding["explanation"])
-        self.assertIn("delete it", finding["explanation"])
+        self.assertIn("serves no name", finding["gist"])
 
     def test_one_a_proxy_host_also_names_is_raised_once(self):
         expires = in_days(5)

@@ -188,7 +188,8 @@ class ApproveUpdateTests(TestCase):
 
         operator(self.client)
         page = self.client.get(run_url(str(preview.pk)))
-        self.assertEqual(page.context["sequence"].at.title, "Preview")
+        (way,) = page.context["sequences"]
+        self.assertEqual(way.at.title, "Preview")
 
     def test_a_preview_that_fails_merges_nothing_and_the_update_says_where_it_stopped(self):
         from ..app_update_approval import approval_of
@@ -252,7 +253,9 @@ class ApproveUpdateTests(TestCase):
 
         self.assertFalse(approve.disabled, approve.title)
         # Beside it, what the press does.
-        self.assertEqual(page.context["container"]["state"].said, f"Merges #7 and applies its merge commit on {APP}.")
+        self.assertEqual(
+            page.context["container"]["state"].approval.said, f"Merges #7 and applies its merge commit on {APP}."
+        )
         self.assertContains(page, "/approve/?next=")
         self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.preview().input["parameters"], {"revision": HEAD})
@@ -308,20 +311,26 @@ class ApproveUpdateTests(TestCase):
         # The press says so before it is made.
         operator(self.client)
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
-        self.assertIn("Interrupts resolving 1 name", page.context["container"]["state"].said)
+        self.assertIn("Interrupts resolving 1 name", page.context["container"]["state"].approval.said)
 
     def test_an_approved_agents_call_previews_and_merges_as_approved(self):
         from django.contrib.auth import get_user_model
 
+        from ..history import asked_by
         from ..security import web_principal
 
         self.press(principal=AGENT)
         approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
-        approve(ApproveCommand(str(ApprovalRequest.objects.get().pk)), principal=web_principal(approver))
+        held = ApprovalRequest.objects.get()
+        approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
 
-        self.assertEqual(self.preview().input["approved_by"], APPROVER)
         self.worked()
-        self.assertEqual(self.merge().input["approved_by"], APPROVER)
+        steps = (self.preview(), self.merge())
+        who = asked_by(OperationRequest, steps)
+        for step in steps:
+            with self.subTest(step=step.action):
+                self.assertEqual(step.approval, held)
+                self.assertEqual(who[str(step.pk)].approved_by, APPROVER)
 
     def test_a_head_that_moves_while_it_waits_stales_the_approval(self):
         from django.contrib.auth import get_user_model
@@ -495,7 +504,7 @@ class ApproveUpdateTests(TestCase):
                 page = self.container_page()
                 # Drawn unusable, saying why, rather than refused once pressed.
                 act, state = page.context["container"]["act"], page.context["container"]["state"]
-                self.assertEqual((act.disabled, act.title), (True, state.reason))
+                self.assertEqual((act.disabled, act.title), (True, state.approval.held))
                 transaction.set_rollback(True)
 
     def built_after(self, *commits):
@@ -512,10 +521,19 @@ class ApproveUpdateTests(TestCase):
         built(head={"sha": commits[0]}, builds=[{"app": "thumb", "commits": list(commits)}])
         return self.container_page("thumb").context["container"]
 
+    def update_said(self, container):
+        """The tone its band and its Containers row say its update in, "" for none."""
+
+        from hq.domains.control_plane.container_tables import standing_cells
+
+        _known, row = standing_cells(container["item"])
+        return container["update"].tone, row.status.parts[0].tone if row.status else ""
+
     def test_an_app_built_on_its_host_changed_since_its_machine_released_it_is_applied_at_main(self):
         container = self.built_after("d" * 40, "e" * 40)
 
         self.assertEqual(container["state"].kind, "merged")
+        self.assertEqual(self.update_said(container), ("attention", "attention"))
         self.assertEqual(self.client.post(container["act"].url, {"__retry_key": "example-apply"}).status_code, 302)
         again = self.applies().last()
         self.assertEqual((again.input["parameters"], again.input["hosts"]), ({"revision": "d" * 40}, [APP]))
@@ -524,6 +542,7 @@ class ApproveUpdateTests(TestCase):
         container = self.built_after("d" * 40, MERGED, "e" * 40)
 
         self.assertEqual((container["state"], container["act"]), (None, None))
+        self.assertEqual(self.update_said(container), ("good", "good"))
 
     def test_run_again_of_a_preview_fills_no_run_that_acts(self):
         from ..findings.runs import run_again
@@ -685,15 +704,16 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("Rolled back", standing.words)
 
     def test_a_preview_says_the_machines_last_pull_as_attempted_and_an_unchanged_app_as_left_alone(self):
-        from ..work_runs import run_row
+        from ..labels import short_commit
+        from ..work_runs import run_rows
 
         self.press()
         # The machine's last pull was of another commit, which did not release every app.
         preview = self.worked(stated=receipt(HEAD, last="7" * 40, ok=False))
 
-        (pull,) = run_row(preview).evidence.readings
+        (pull,) = run_rows((preview,))[0].evidence.readings
         ((_title, said, tone),) = pull.records
-        self.assertIn("7" * 12, said)
+        self.assertIn(short_commit("7" * 40), said)
         self.assertNotIn("Applied", said)
         self.assertNotIn(tone, ("good", "serious"))
         # An app the merge's pull left as it ran says so, beside one it replaced.
@@ -706,7 +726,7 @@ class ApproveUpdateTests(TestCase):
             {"project": "web", "service": "proxy", "result": "ok", "changed": False},
         ]
         applied = self.worked(stated=receipt(apps=apps))
-        words = {reading.kind: reading.records for reading in run_row(applied).evidence.readings}
+        words = {reading.kind: reading.records for reading in run_rows((applied,))[0].evidence.readings}
         self.assertEqual(
             [said for _title, said, _tone in words["apps.pull"]], ["Left as it was", "Released", "Left as it was"]
         )
@@ -716,14 +736,16 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(words["apps.receipt"][0][1:], ("Applied", "good"))
 
     def test_an_applied_runs_result_says_what_it_released_and_leaves_the_revision_to_its_detail(self):
-        from ..work_runs import run_row
+        from ..labels import short_commit
+        from ..work_runs import run_rows
 
         self.merged()
         released = {"project": "web", "image": "example/web:1.2", "result": "ok", "health": "healthy", "changed": True}
-        result = run_row(self.worked(stated=receipt(apps=[released]))).note
+        (run,) = run_rows((self.worked(stated=receipt(apps=[released])),))
+        result = run.note
         self.assertTrue(result.startswith("Released web 1.2"), result)
         self.assertIn("healthy", result)
-        self.assertNotIn(MERGED[:12], result)
+        self.assertNotIn(short_commit(MERGED), result)
 
     def test_a_container_read_running_an_older_pin_after_it_applied_is_applied_again(self):
         from django.utils import timezone

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,34 +61,23 @@ type Transport interface {
 // decodes once, here at the boundary.
 type Action func(context.Context, Object, Object, bool) (Result, error)
 
-type actConfig struct {
-	invalid         string
-	ignoresSpecPlan bool
-}
-
-type actOption func(*actConfig)
-
-// invalidSpec words the refusal for a spec that does not decode; without it the
-// decoder's own error is the refusal.
-func invalidSpec(message string) actOption { return func(c *actConfig) { c.invalid = message } } //nolint:unparam // each kind words its own refusal, though only TLS words one
-
-// ignoresSpecInPlan is for an action whose plan answers without reading the
-// spec: a spec that does not decode is refused only when applying.
-func ignoresSpecInPlan() actOption { return func(c *actConfig) { c.ignoresSpecPlan = true } }
-
 // act registers handler for kind and name. The spec decodes into S and the
 // observed payload into O (a payload that does not decode is read as far as it
-// goes, as an unobserved resource is).
-func act[S, O any](r *Registry, kind runtime.ResourceKind, name string, handler func(context.Context, S, O, bool) (Result, error), options ...actOption) {
-	var config actConfig
-	for _, option := range options {
-		option(&config)
-	}
+// goes, as an unobserved resource is). A spec that does not decode is refused
+// with the decoder's own error.
+func act[S, O any](r *Registry, kind runtime.ResourceKind, name string, handler func(context.Context, S, O, bool) (Result, error)) {
+	actRefusing(r, kind, name, handler, "", false)
+}
+
+// actRefusing is act with a spec that does not decode refused in invalid's
+// words, and, when planReadsNoSpec, refused only when applying, for an action
+// whose plan answers without reading the spec.
+func actRefusing[S, O any](r *Registry, kind runtime.ResourceKind, name string, handler func(context.Context, S, O, bool) (Result, error), invalid string, planReadsNoSpec bool) {
 	r.action(kind, name, func(ctx context.Context, rawSpec, rawObserved Object, apply bool) (Result, error) {
 		spec, err := decodePayload[S](rawSpec)
-		if err != nil && (apply || !config.ignoresSpecPlan) {
-			if config.invalid != "" {
-				return Result{}, &ProviderError{Message: config.invalid}
+		if err != nil && (apply || !planReadsNoSpec) {
+			if invalid != "" {
+				return Result{}, &ProviderError{Message: invalid}
 			}
 			return Result{}, err
 		}
@@ -106,12 +94,6 @@ type ProbeResult struct {
 	Detail    string   `json:"detail"`
 	Reaches   []string `json:"reaches"`
 	ExpiresAt *string  `json:"expires_at,omitempty"` // credential expiry, where the probe reads one
-}
-
-type Coverage struct {
-	Actions []string `json:"actions"`
-	Readers []string `json:"readers"`
-	Probes  []string `json:"probes"`
 }
 
 type actionKey struct {
@@ -152,6 +134,14 @@ type Registry struct {
 	// Updates is which repositories a dependency update run covers and whether
 	// one is due, from HQ's registry.
 	Updates runtime.DependencyUpdatesPlan
+	// Feeds is each subscribed calendar, its address sealed, and whether
+	// their read is due, from HQ's registry.
+	Feeds runtime.CalendarFeedsPlan
+	// Opener opens what HQ sealed to this controller; nil opens nothing.
+	Opener runtime.Unsealer
+	// FeedFetch GETs a calendar feed of at most limit bytes; nil reaches
+	// public addresses alone (fetchFeed).
+	FeedFetch func(ctx context.Context, address string, limit int64) ([]byte, error)
 	// subjects is what of each kind a sweep reads only in part was asked
 	// for (runtime.SweepRead), handed to Inventory.
 	subjects map[string][]string
@@ -202,14 +192,8 @@ func New(env runtime.Environment, held runtime.Connections, transport Transport)
 	r.admitGitHubProfile()
 	r.admitGitHubDependencyRun()
 	r.admitR2()
+	r.admitCalendarFeeds()
 	return r
-}
-
-func (r *Registry) commands() *Commands {
-	if r.Commands == nil {
-		r.Commands = &Commands{Env: r.Env, Supplied: r.Supplied}
-	}
-	return r.Commands
 }
 
 func (r *Registry) action(kind runtime.ResourceKind, action string, handler Action) {
@@ -284,27 +268,6 @@ func (r *Registry) probe(provider runtime.ConnectionProvider, handler Probe) {
 		panic("duplicate native controller probe: " + string(provider))
 	}
 	r.probes[provider] = handler
-}
-
-// Coverage is deliberately separate from admission: unsupported work must never
-// disappear silently when migrating from the host's declared controller set.
-func (r *Registry) Coverage() Coverage {
-	actions := []string{}
-	readers := []string{}
-	probes := []string{}
-	for key := range r.actions {
-		actions = append(actions, string(key.kind)+":"+key.action)
-	}
-	for kind := range r.readers {
-		readers = append(readers, kind)
-	}
-	for provider := range r.probes {
-		probes = append(probes, string(provider))
-	}
-	slices.Sort(actions)
-	slices.Sort(readers)
-	slices.Sort(probes)
-	return Coverage{Actions: actions, Readers: readers, Probes: probes}
 }
 
 // BeginSnapshot starts a sweep: what is read through the context it returns

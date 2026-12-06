@@ -55,22 +55,22 @@ AUDIT_LABEL = "Pin"
 
 @dataclass(frozen=True, slots=True)
 class PinCommand:
-    kind: Annotated[_KIND, Describe("What type of thing to pin.")]
-    key: Annotated[str, _NAMED, Describe("The one to pin or unpin.")]
+    kind: Annotated[_KIND, Describe(api="What type of thing to pin.")]
+    key: Annotated[str, _NAMED, Describe(api="The one to pin or unpin.")]
 
 
 @dataclass(frozen=True, slots=True)
 class MoveCommand:
-    kind: Annotated[_KIND, Describe("What type of pin to move.")]
-    key: Annotated[str, _NAMED, Describe("Which pin.")]
+    kind: Annotated[_KIND, Describe(api="What type of pin to move.")]
+    key: Annotated[str, _NAMED, Describe(api="Which pin.")]
     up: Annotated[bool, Describe("Move it up; otherwise down.")] = False
 
 
 @dataclass(frozen=True, slots=True)
 class ChooseCommand:
-    kind: Annotated[_KIND, Describe("What type of pins to set.")]
+    kind: Annotated[_KIND, Describe(api="What type of pins to set.")]
     keys: Annotated[
-        list[Annotated[str, _KEY]], Field(title="Pinned"), Describe("", api="Every pin of that type, in order.")
+        list[Annotated[str, _KEY]], Field(title="Pinned"), Describe(api="Every pin of that type, in order.")
     ] = field(default_factory=list)
 
 

@@ -1613,6 +1613,104 @@
         "type": "object",
         "description": "One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token: a hostname (a wildcard allowed) and an upstream as host:port or scheme://host:port. HQ validates a declaration with these patterns and the controller checks them again on the line that writes the file."
       },
+      "CalendarFeed": {
+        "additionalProperties": false,
+        "description": "One subscribed calendar: its record's key, and its feed's address sealed to the controller for that record.",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "address": {
+            "pattern": "^hq2\\.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "address"
+        ],
+        "type": "object"
+      },
+      "CalendarFeedEvents": {
+        "maximum": 1000,
+        "minimum": 0,
+        "type": "integer",
+        "description": "How many events one read keeps of one subscribed calendar's feed, the nearest first."
+      },
+      "CalendarFeedRecord": {
+        "description": "One event of one subscribed feed, or one occurrence of a repeating one.",
+        "properties": {
+          "subscription": {
+            "description": "The subscription's record key.",
+            "maxLength": 180,
+            "type": "string"
+          },
+          "uid": {
+            "description": "The event's UID in the feed.",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "occurrence": {
+            "default": "",
+            "description": "For one occurrence of a repeating event, when it starts as the feed wrote it; else empty.",
+            "pattern": "^$|\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "starts": {
+            "description": "A day for an all-day event, else a moment.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$",
+            "type": "string"
+          },
+          "ends": {
+            "default": "",
+            "description": "Exclusive, in the terms starts takes.",
+            "pattern": "^$|\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}Z?)?$",
+            "type": "string"
+          },
+          "location": {
+            "default": "",
+            "maxLength": 300,
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "description": "The event's own link, http(s) or empty.",
+            "maxLength": 2048,
+            "type": "string"
+          }
+        },
+        "required": [
+          "subscription",
+          "uid",
+          "starts"
+        ],
+        "type": "object"
+      },
+      "CalendarFeedsPlan": {
+        "additionalProperties": false,
+        "description": "The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.",
+        "properties": {
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarFeed"
+            },
+            "type": "array"
+          },
+          "due": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "feeds",
+          "due"
+        ],
+        "type": "object"
+      },
       "Capability": {
         "additionalProperties": false,
         "properties": {
@@ -2622,6 +2720,9 @@
           },
           "dependency_updates": {
             "$ref": "#/components/schemas/DependencyUpdatesPlan"
+          },
+          "calendar_feeds": {
+            "$ref": "#/components/schemas/CalendarFeedsPlan"
           }
         },
         "required": [
@@ -2637,7 +2738,8 @@
           "extensions",
           "github_profiles",
           "github_repositories",
-          "dependency_updates"
+          "dependency_updates",
+          "calendar_feeds"
         ],
         "type": "object"
       },
@@ -2680,6 +2782,11 @@
           "stated": {
             "$ref": "#/components/schemas/RunStated",
             "description": "What a run's playbook stated beside its result; an operation other than a run reports none.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "preview": {
+            "$ref": "#/components/schemas/RunPreview",
+            "description": "What a run's playbook wrote of what it changes on each machine; an operation other than a run reports none.",
             "x-go-type-skip-optional-pointer": false
           },
           "outcome": {
@@ -3086,7 +3193,181 @@
               "type": "string"
             },
             "default": {},
-            "type": "object"
+            "properties": {
+              "actions": {
+                "type": "string"
+              },
+              "actions_variables": {
+                "type": "string"
+              },
+              "administration": {
+                "type": "string"
+              },
+              "artifact_metadata": {
+                "type": "string"
+              },
+              "attestations": {
+                "type": "string"
+              },
+              "checks": {
+                "type": "string"
+              },
+              "code_quality": {
+                "type": "string"
+              },
+              "codespaces": {
+                "type": "string"
+              },
+              "contents": {
+                "type": "string"
+              },
+              "custom_properties_for_organizations": {
+                "type": "string"
+              },
+              "dependabot_secrets": {
+                "type": "string"
+              },
+              "deployments": {
+                "type": "string"
+              },
+              "discussions": {
+                "type": "string"
+              },
+              "email_addresses": {
+                "type": "string"
+              },
+              "enterprise_custom_properties_for_organizations": {
+                "type": "string"
+              },
+              "environments": {
+                "type": "string"
+              },
+              "followers": {
+                "type": "string"
+              },
+              "git_ssh_keys": {
+                "type": "string"
+              },
+              "gpg_keys": {
+                "type": "string"
+              },
+              "interaction_limits": {
+                "type": "string"
+              },
+              "issues": {
+                "type": "string"
+              },
+              "members": {
+                "type": "string"
+              },
+              "merge_queues": {
+                "type": "string"
+              },
+              "metadata": {
+                "type": "string"
+              },
+              "organization_administration": {
+                "type": "string"
+              },
+              "organization_announcement_banners": {
+                "type": "string"
+              },
+              "organization_copilot_agent_settings": {
+                "type": "string"
+              },
+              "organization_copilot_seat_management": {
+                "type": "string"
+              },
+              "organization_custom_org_roles": {
+                "type": "string"
+              },
+              "organization_custom_properties": {
+                "type": "string"
+              },
+              "organization_custom_roles": {
+                "type": "string"
+              },
+              "organization_events": {
+                "type": "string"
+              },
+              "organization_external_properties_for_repos": {
+                "type": "string"
+              },
+              "organization_hooks": {
+                "type": "string"
+              },
+              "organization_packages": {
+                "type": "string"
+              },
+              "organization_personal_access_token_requests": {
+                "type": "string"
+              },
+              "organization_personal_access_tokens": {
+                "type": "string"
+              },
+              "organization_plan": {
+                "type": "string"
+              },
+              "organization_projects": {
+                "type": "string"
+              },
+              "organization_secrets": {
+                "type": "string"
+              },
+              "organization_self_hosted_runners": {
+                "type": "string"
+              },
+              "organization_user_blocking": {
+                "type": "string"
+              },
+              "packages": {
+                "type": "string"
+              },
+              "pages": {
+                "type": "string"
+              },
+              "profile": {
+                "type": "string"
+              },
+              "pull_requests": {
+                "type": "string"
+              },
+              "repository_custom_properties": {
+                "type": "string"
+              },
+              "repository_hooks": {
+                "type": "string"
+              },
+              "repository_projects": {
+                "type": "string"
+              },
+              "secret_scanning_alerts": {
+                "type": "string"
+              },
+              "secrets": {
+                "type": "string"
+              },
+              "security_events": {
+                "type": "string"
+              },
+              "single_file": {
+                "type": "string"
+              },
+              "starring": {
+                "type": "string"
+              },
+              "statuses": {
+                "type": "string"
+              },
+              "vulnerability_alerts": {
+                "type": "string"
+              },
+              "workflows": {
+                "type": "string"
+              }
+            },
+            "type": "object",
+            "x-go-type": "map[string]string"
           }
         },
         "required": [
@@ -7071,6 +7352,11 @@
         "type": "object",
         "description": "One portainer.volume record: Volumes and mounts."
       },
+      "PreviewText": {
+        "description": "Ansible's output of what the run's playbook changes on one machine, or would change in check mode. With every other machine's in the run, at most maxLength bytes of UTF-8.",
+        "maxLength": 4194304,
+        "type": "string"
+      },
       "PrivilegeProfile": {
         "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$",
         "type": "string",
@@ -7438,6 +7724,8 @@
           "automation.operation",
           "automation.source",
           "caddy.route",
+          "calendar.feed",
+          "calendar.subscription",
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
@@ -7516,6 +7804,8 @@
           "ResourceKindAutomationOperation",
           "ResourceKindAutomationSource",
           "ResourceKindCaddyRoute",
+          "ResourceKindCalendarFeed",
+          "ResourceKindCalendarSubscription",
           "ResourceKindCloudflareAccessApp",
           "ResourceKindCloudflareAccessServiceToken",
           "ResourceKindCloudflareAlert",
@@ -7673,10 +7963,6 @@
             "description": "The asker's own id for finding it later; empty for none.",
             "type": "string"
           },
-          "approved_by": {
-            "description": "The person who approved a held run; absent for one nobody held.",
-            "type": "string"
-          },
           "check": {
             "description": "Whether the run is a preview, run in Ansible's check mode; absent for a run that acts.",
             "type": "boolean"
@@ -7737,12 +8023,23 @@
         ],
         "type": "object"
       },
+      "RunPreview": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/PreviewText"
+        },
+        "description": "Each machine's file its playbook wrote in the worker's preview directory, keyed by the machines of its run alone, each whole.",
+        "propertyNames": {
+          "$ref": "#/components/schemas/StatedMachine"
+        },
+        "type": "object",
+        "x-go-type": "map[string]string"
+      },
       "RunProgress": {
         "additionalProperties": false,
         "description": "What a claimant says of its work as it renews the lease: a run's tasks so far.",
         "properties": {
           "events": {
-            "description": "A run's tasks so far, in the order they started, replacing what HQ held of them; left out, what HQ holds stands. An operation other than a run sends none.",
+            "description": "A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. An operation other than a run sends none.",
             "items": {
               "$ref": "#/components/schemas/RunEvent"
             },
@@ -7776,21 +8073,6 @@
             },
             "type": "object",
             "x-go-type": "map[string]map[string][]map[string]any"
-          },
-          "preview": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/StatedText"
-              },
-              "maxItems": 200,
-              "type": "array"
-            },
-            "description": "Each machine's lines of what a change would do.",
-            "propertyNames": {
-              "$ref": "#/components/schemas/StatedMachine"
-            },
-            "type": "object",
-            "x-go-type": "map[string][]string"
           }
         },
         "type": "object"
@@ -8037,7 +8319,7 @@
         "x-go-type": "map[string]any"
       },
       "StatedText": {
-        "description": "One text a playbook stated: a member's name or value in a record, or a line of a preview.",
+        "description": "One text a playbook stated: a member's name or value in a record.",
         "maxLength": 500,
         "type": "string"
       },
@@ -8213,6 +8495,7 @@
           "adguard.query_summary",
           "adguard.rewrite",
           "caddy.route",
+          "calendar.feed",
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
@@ -8268,6 +8551,7 @@
           "SweptAdGuardQuerySummary",
           "SweptAdGuardRewrite",
           "SweptCaddyRoute",
+          "SweptCalendarFeed",
           "SweptCloudflareAccessApp",
           "SweptCloudflareAccessServiceToken",
           "SweptCloudflareAlert",

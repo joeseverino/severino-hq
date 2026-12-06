@@ -10,16 +10,17 @@ once for them all with each beneath it (``one_per_cause``).
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
-
-from django.utils.text import capfirst
+from urllib.parse import parse_qs, urlsplit
 
 from ..entity_links import NODE_KINDS, EntityLink
+from ..labels import capfirst
 from ..references import Reference
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Fact, Finding, FindingRule, matter_key
-from .steps import Do
-lazy from .rules import rule_for
+from .steps import Do, Plays, Press, Step
+lazy from ..action_links import command_action
+lazy from ..command_routes import command_url
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
@@ -29,7 +30,8 @@ WHY = "Why"
 def finding_key(finding: Finding) -> str:
     """What a finding is about, as its item in the queue is keyed."""
 
-    return matter_key(finding.rule, finding.subject or finding.scope, finding.part)
+    about = finding.subject or finding.scope or (str(finding.about) if finding.about else "")
+    return matter_key(finding.rule, about, finding.part)
 
 
 def finding_scopes(finding: Finding) -> tuple[str, ...]:
@@ -115,18 +117,25 @@ def _with(cause: Finding, consequences: Iterable[Finding]) -> Finding:
 def said_beneath(consequence: Finding, cause: Finding) -> tuple[Fact, ...]:
     """A consequence as its cause's evidence says it: what it is, linked to
     the page that offers its own remedy, and why. One of the things a cause
-    is said of (``one_per_cause``) is named under its kind, with its reason
-    where that is its own."""
+    is said of (``one_per_cause``) is named under its kind, with what was
+    read of it where that is its own."""
 
     page = consequence.primary or consequence.subject_link
     url = page.url if page else ""
     if (kind := _kind(consequence)) and (consequence.rule, consequence.claim) == (cause.rule, cause.claim):
-        name = consequence.subject_link.label if consequence.subject_link else consequence.subject
-        own = consequence.explanation != cause.explanation
+        own = consequence.gist and consequence.gist != cause.gist
         return (
-            (capfirst(NODE_KINDS[kind].noun), EntityLink(f"{name}: {consequence.explanation}" if own else name, url)),
+            (
+                capfirst(NODE_KINDS[kind].noun),
+                EntityLink(f"{_name(consequence)}: {consequence.gist}" if own else _name(consequence), url),
+            ),
         )
-    return (CAUSES, EntityLink(consequence.said, url)), (WHY, consequence.explanation)
+    read = ((WHY, consequence.gist),) if consequence.gist else ()
+    return ((CAUSES, EntityLink(consequence.said, url)), *read)
+
+
+def _name(finding: Finding) -> str:
+    return finding.subject_link.label if finding.subject_link else finding.subject
 
 
 def one_per_cause(findings: Iterable[Finding]) -> tuple[Finding, ...]:
@@ -166,13 +175,9 @@ def _one(members: list[Finding]) -> Finding:
     if len(members) == 1:
         return first
     named = NODE_KINDS[_kind(first)]
-    reasons = {member.explanation for member in members}
-    rule = rule_for(first.rule)
-    bar = rule.bars.get(first.severity, "") if rule is not None else ""
+    gists = {member.gist for member in members}
     seen = [member.observed_at for member in members if member.observed_at is not None]
     since = [member.since for member in members if member.since is not None]
-    steps = {member.steps for member in members}
-    same = steps.pop() if len(steps) == 1 else ()
     cause = Finding(
         rule=first.rule,
         subject="",
@@ -182,16 +187,42 @@ def _one(members: list[Finding]) -> Finding:
         part_label=counted(len(members), named.noun, named.plural),
         claim=first.claim,
         severity=first.severity,
-        explanation=first.explanation if len(reasons) == 1 or not bar else ended(capfirst(bar)),
+        # What was read of each: the one gist they share, else the first's and how many more.
+        gist=first.gist
+        if len(gists) == 1
+        else ended(f"{_name(first)}: {first.gist.removesuffix('.')}, and {len(members) - 1} more")
+        if first.gist
+        else "",
         count=len(members),
-        # Each thing's own step where they differ, its rule's for them all.
-        steps=same,
-        fixes=() if same or rule is None else (Do(rule.operator_action),),
-        no_help_reason=first.no_help_reason,
+        remedy=first.remedy,
+        # The page they all lead with, where it is one.
+        primary=first.primary if all(member.primary == first.primary for member in members) else None,
         since=min(since) if since else None,
         observed_at=min(seen) if seen else None,
         reads=first.reads,
         notice=first.notice,
         read_capabilities=first.read_capabilities,
     )
-    return _with(cause, members)
+    return _with(replace(cause, steps=_steps(members, named.noun, finding_key(cause))), members)
+
+
+def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
+    """What one cause says to do for all its ``members``: their step where it
+    is the same; one run over every member's machine where their rule's
+    playbook (``Plays``) runs the same one on each; else that each has its
+    own, which its row offers."""
+
+    steps = {member.steps for member in members}
+    if len(steps) == 1:
+        return steps.pop()
+    presses = [link for member in members for link in member.presses if not link.refusal]
+    capabilities = {link.capability for link in presses}
+    if isinstance(members[0].remedy, Plays) and len(capabilities) == 1 and all(member.one_press for member in members):
+        (capability,) = capabilities
+        hosts = tuple(
+            dict.fromkeys(host for link in presses for host in parse_qs(urlsplit(link.url).query).get("hosts", ()))
+        )
+        if hosts:
+            url = command_url(capability, hosts=hosts, finding=key)
+            return (Press(command_action("remedy", capability, url, method="GET", recommended=True)),)
+    return (Do(f"Each {noun} has its own step.", label=f"Open each {noun}"),)

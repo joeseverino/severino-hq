@@ -204,6 +204,10 @@ const primitives = [
   { name: "stat", classes: String.raw`kpi(?:-[\w-]+)?`, sheets: ["cards", "surfaces"] },
   { name: "notice", classes: String.raw`notice(?:-(?:attention|error|info|success|warning))?`, sheets: ["routes", "surfaces"] },
   { name: "card", classes: "card", sheets: ["layout", "surfaces"] },
+  { name: "filter-bar", classes: String.raw`filter-bar(?:-[\w-]+)?`, sheets: ["forms", "surfaces"] },
+  { name: "form-actions", classes: String.raw`form-actions(?:-note)?`, sheets: ["forms"] },
+  { name: "modal", classes: String.raw`modal(?:-[\w-]+)?`, sheets: ["forms", "surfaces"] },
+  { name: "ask", classes: String.raw`ask(?:-[\w-]+)?`, sheets: ["forms"] },
 ];
 const [table] = primitives;
 const tablePrimitive = table.sheets.map(sheet);

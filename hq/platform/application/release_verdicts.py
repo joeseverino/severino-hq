@@ -6,9 +6,10 @@ and whether anything is worse: the one verdict the releases' pages, the
 from dataclasses import dataclass
 from typing import Annotated, Any, TypedDict
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from .describe import Describe
+from .labels import capfirst, short_commit
 from .release_measures import Testbed
 from .release_pages import Moved, page_moves
 from .release_snapshots import KeptRelease
@@ -91,7 +92,7 @@ class Verdict:
         if not self.went_live:
             return ""
         if self.redeploy:
-            return f"Redeploy of {self.redeploy[:7]}"
+            return f"Redeploy of {short_commit(self.redeploy)}"
         parts = self._words(worse=True) or self._words(worse=False)
         if parts:
             return capfirst(", ".join(parts))
@@ -107,12 +108,12 @@ class Verdict:
     def sentence(self) -> str:
         """The verdict as the release's page opens with it."""
 
-        before = f"release {self.compared_with[:7]}"
+        before = f"release {short_commit(self.compared_with)}"
         said = capfirst(get_text_list(self.parts, "and"))
         if not self.went_live:
             return ended(f"Production stayed on {before}") if self.compared_with else ""
         if self.redeploy:
-            return ended(f"Redeploy of release {self.redeploy[:7]}")
+            return ended(f"Redeploy of release {short_commit(self.redeploy)}")
         if not self.compared_with:
             return ended(said) if said else ""
         return ended(f"{said or 'Nothing moved'} since {before}")
@@ -156,9 +157,9 @@ def verdict(
 
 
 def _moves(taken: KeptRelease, before: KeptRelease) -> tuple[tuple[str, Moved], ...]:
+    pages = tuple((PAGE, change) for change in page_moves(taken, before))
+    if not (taken.read_live and before.read_live):
+        return pages
     failing = [Moved(unit, f"{unit} failing", True) for unit in taken.failed if unit not in before.failed]
     recovered = [Moved(unit, f"{unit} no longer failing", False) for unit in before.failed if unit not in taken.failed]
-    return (
-        *((PAGE, change) for change in page_moves(taken, before)),
-        *((UNIT, change) for change in (*failing, *recovered)),
-    )
+    return (*pages, *((UNIT, change) for change in (*failing, *recovered)))

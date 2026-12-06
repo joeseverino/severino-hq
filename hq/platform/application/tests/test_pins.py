@@ -119,9 +119,7 @@ class PinCapabilityTests(TestCase):
         self.client.post(reverse("zones:pin", args=["example.com"]), form_keyed())
         self.client.post(reverse("control_plane:service_pin", args=["one.example.test"]), form_keyed())
         self.client.post(reverse("control_plane:service_pin", args=["two.example.test"]), form_keyed())
-        self.client.post(
-            reverse("control_plane:service_move", args=["two.example.test"]), form_keyed({"direction": "up"})
-        )
+        self.client.post(reverse("control_plane:service_move", args=["two.example.test"]), form_keyed({"up": "true"}))
         self.client.post(reverse("dashboard_links"), form_keyed({"keys": []}))
 
         self.assertEqual(list(ordered(self.user, DOMAIN)), ["example.com"])

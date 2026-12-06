@@ -6,6 +6,7 @@ from django.test import RequestFactory, TestCase
 from django.views.generic import View
 
 from hq.platform.application import roles
+from hq.platform.application.role_choices import Role
 from hq.platform.core.middleware import LoginRequiredMiddleware
 from hq.platform.core.testing import person
 from hq_sdk.web import CapabilityRequiredMixin
@@ -39,4 +40,4 @@ class ExtensionViewTests(TestCase):
 
     def test_a_mixin_view_that_names_no_capability_is_never_served(self):
         with self.assertRaises(ImproperlyConfigured):
-            _gate(_person("operator", roles.Role.OPERATOR), _Unnamed.as_view())
+            _gate(_person("operator", Role.OPERATOR), _Unnamed.as_view())

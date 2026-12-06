@@ -342,7 +342,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("example-wildcard", "Not saved to example-vault"),
-                        explanation=f"{NOT_SAVED}.",
+                        gist=f"{NOT_SAVED}.",
                         presses=(RECONCILE,),
                     ),
                 ),

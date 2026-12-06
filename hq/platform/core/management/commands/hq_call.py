@@ -160,4 +160,4 @@ class Command(BaseCommand):
             answer = answered_as(sys.stdin.read(), principal)
         self.stdout.write(json.dumps(answer, separators=(",", ":")))
         if isinstance(answer, dict) and answer.get("ok") is False:
-            raise CommandError(refusal_of(answer).message)
+            raise CommandError(refusal_of(answer).said)

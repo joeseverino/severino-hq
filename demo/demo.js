@@ -83,7 +83,7 @@
   // Its address may be a region's own too (a panel's Refresh posts to the
   // strip), whose saved copy is no answer to an ask. The copy is marked as
   // text: only fragment.js may parse markup (its Trusted Types policy).
-  const READ_AGAIN = "The demo can't read it again: this is as it was saved.";
+  const READ_AGAIN = "The demo can't read this again. It shows what was saved.";
   const asking = (control, url, askers) =>
     [...control.querySelectorAll(askers)].some((asker) => (asker.formAction || asker.action) === url.href);
   const asksAt = (url) => [...document.querySelectorAll("[data-ask][id]")]
@@ -95,6 +95,7 @@
     });
     return new Response(page, { headers: { "Content-Type": "text/html" } });
   };
+  const regionPosts = (url) => [...document.querySelectorAll("form[data-fragment-target]")].some((form) => form.action === url.href);
   window.fetch = async (input, init = {}) => {
     // A request is asked by a string, a URL (the command center's) or a Request.
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
@@ -124,7 +125,9 @@
       if (word) unsearched = demo.nearest(asked, found) === found.nothing ? { asked, nothing: found.nothing } : null;
       if (near) return plainFetch(near);
       // The page itself: the file it was served from, with the headers HQ sent.
-      if (demo.key(url, found) === demo.key(shownAt, found)) {
+      // A region's own post (the dashboard asking for its due readings) is
+      // answered with it too, its regions drawn as they stand.
+      if (demo.key(url, found) === demo.key(shownAt, found) || (method !== "GET" && regionPosts(url))) {
         return new Response(await (await plainFetch(demo.served)).text(), { headers: await sent() });
       }
       // Another address with a query: its saved copy, a whole page the
@@ -161,7 +164,7 @@
   // page under the reader's hands. Enter still asks, and is answered as any
   // query with no saved copy. The search page's box searches everything, and
   // is answered as the command center is.
-  const SEARCHING_A_LIST = "Searching within a list isn't saved in the demo. Find anything, at the top of the page, searches everything.";
+  const SEARCHING_A_LIST = "The demo can't search within a list. Find anything, at the top of the page, searches everything.";
   window.addEventListener("input", (event) => {
     const box = event.target.closest?.("[data-table-toolbar] input[type=search]");
     if (!box || new URL(box.form.action, location.href).pathname === "/search/") return;
@@ -176,9 +179,9 @@
   // days around today, and no search within a list.
   const unanswered = () => {
     const kind = demo.unanswered;
-    if (kind === "sort") say("Sorting isn't saved in the demo, so the list is shown in its usual order.");
-    else if (kind === "page") say("Only the first pages of a list are saved in the demo, so this shows the first.");
-    else if (kind === "day") say("Only the days around today are saved in the demo, so this is shown without the one asked for.");
+    if (kind === "sort") say("The demo can't sort, so the list is in its usual order.");
+    else if (kind === "page") say("The demo has only a list's first pages, so this shows page 1.");
+    else if (kind === "day") say("The demo has only the days around today, so this shows those instead.");
     else if (kind === "search") say(SEARCHING_A_LIST);
     else say("This filter isn't in the demo, so the page is shown without it.");
   };
@@ -284,7 +287,7 @@
     }
     const [saved, found] = await Promise.all([answers(), demo.routes()]);
     if (Object.keys(saved).some((address) => address.split(/[?|]/)[0] === action)) say(READ_AGAIN);
-    else if (found.reads.includes(action)) say("The demo can't run a read: it holds only the answers saved with it.");
+    else if (found.reads.includes(action)) say("The demo can't run a lookup. It has only the answers saved with it.");
     else say("Demo only: nothing was saved.");
   });
 })();

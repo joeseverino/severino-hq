@@ -7,7 +7,7 @@ from django.db.models import Q, QuerySet
 from pydantic import Field
 
 from hq.platform.core.models import AuditLog
-lazy from hq.platform.core.audit import ROUTINE_EVENTS
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, who
 
 from . import history
 from .answer_fields import PageUrl
@@ -58,7 +58,7 @@ class AuditItem(AuditChange):
     """One row of the log, or with ``events`` one operation's line: what was
     done to what, by whom, where, and what else it changed."""
 
-    title: Annotated[str, Describe("What it was, as the log titles it: its record, else its operation.")]
+    title: Annotated[str, Describe("The entry's title: its record's name, else its operation.")]
     by: Annotated[str, Describe("Who started it, through which door, and who approved it, as the log says it.")]
     changed: Annotated[list[AuditChange], Describe("With `events`, the newest rows its operation changed; else none.")]
     more: Annotated[int, Describe("How many rows it changed past those in `changed`, which its page lists.")]
@@ -84,7 +84,7 @@ def _change(event: AuditLog) -> AuditChange:
         "object_id": event.object_id,
         "object_repr": event.object_repr,
         "message": event.message,
-        "actor": event.who.actor,
+        "actor": who(event).actor,
     }
 
 

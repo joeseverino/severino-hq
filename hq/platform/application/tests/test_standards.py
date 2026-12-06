@@ -1,12 +1,13 @@
 from django.test import SimpleTestCase, TestCase
 
+from ..findings.steps import Do, Yours
 from ..standards import Check, CheckResult, Measurement, Reading, Standing, measure
 from ..tone import Tone
 
 
 def _check(label, unmet, reading=None):
     found = reading or Reading.unavailable("Not read")
-    return Check(id=label, label=label, test=lambda _subject: found, why="", fix="", unmet=unmet)
+    return Check(id=label, label=label, test=lambda _subject: found, why="", fix=None, unmet=unmet)
 
 
 class SummaryTests(SimpleTestCase):
@@ -54,6 +55,22 @@ class MeasureTests(SimpleTestCase):
         (quiet,) = measure(None, standard, enforced=False).results
 
         self.assertEqual((enforced.tone, quiet.tone), ("attention", "neutral"))
+
+    def test_a_count_under_its_total_reads_in_its_worst_shortfalls_tone(self):
+        from dataclasses import replace
+
+        alerts = _check("Alerts on", "Alerts are off", Reading.unmet())
+        port = _check("Port kept", "A host port is open", Reading.unmet())
+        met = _check("Main protected", "Main is unprotected", Reading.met())
+
+        def tone(*standard, **intended):
+            return measure(None, standard, intended).tone
+
+        self.assertEqual(
+            (tone(alerts, met), tone(replace(alerts, serious=True), met), tone(port, met, **{"Port kept": "DNS."})),
+            ("attention", "serious", "neutral"),
+        )
+        self.assertEqual(tone(met), "good")
 
 
 class GapTests(SimpleTestCase):
@@ -120,8 +137,7 @@ class RaisesTests(SimpleTestCase):
                 checks=held,
                 subjects=lambda _estate: measured,
                 raises=raises,
-                operator_action="Meet the check.",
-                no_help_reason="HQ does not change it.",
+                remedy=Yours(Do("Meet the check.", label="Meet the check"), "HQ does not change it."),
                 bars={Tone.ATTENTION: "a check is not met"},
             ).rule()
             self.assertTrue(rule.gathered, "its rule reads beyond the projection")
@@ -218,7 +234,9 @@ class UnmetCheckRowTests(SimpleTestCase):
     def test_its_fix_is_the_rows_step_and_it_links_to_no_findings_page(self):
         from dataclasses import replace
 
-        check = replace(_check("Alerts on", "Alerts are off"), fix="Turn the alerts on.")
+        check = replace(
+            _check("Alerts on", "Alerts are off"), fix=Do("Turn the alerts on.", label="Turn the alerts on")
+        )
         measurement = Measurement(subject=None, results=(CheckResult(check, Reading.unmet()),))
 
         (row,) = measurement.notes()

@@ -13,8 +13,8 @@ from mcp import types
 from mcp.shared.exceptions import MCPError
 from pydantic import TypeAdapter
 
-from hq.platform.application import read_models
 from hq.platform.application.access import Access
+from hq.platform.application.resources import list_resource
 from hq.platform.application.security import Principal
 from hq.platform.application.tone import Tone
 
@@ -42,7 +42,7 @@ def _status(principal: Principal) -> dict[str, Any]:
     problems = agent_findings(principal=principal, severity=Tone.ATTENTION, limit=BRIEF_FINDINGS)
     return {
         "hq": hq_itself(principal),
-        "health": read_models.system_health(),
+        "health": list_resource("health", None, principal=principal),
         "problems": {"summary": problems["summary"], "findings": problems["findings"]},
     }
 

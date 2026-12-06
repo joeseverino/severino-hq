@@ -117,11 +117,13 @@ MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
 "$python" "$hq_root/manage.py" makemigrations --check --dry-run "$django_app"
 # The template checks read every template Django loads, so they hold the
 # plugin's wording and markup as they hold the host's; the view checks read
-# every routed view's source, the plugin's included. A package keeps no copy
+# every routed view's source, the plugin's included, and the POST walk holds
+# each routed view that takes a post to the shared write views. A package keeps no copy
 # of any of them. Its pages and routes are read where it reaches the host's
 # (installed_pages), the host's own crawl being the host suite's.
 "$python" "$hq_root/manage.py" test "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
     hq.platform.application.tests.test_action_words.DeclaredWordsTests \
+    hq.platform.application.tests.test_architecture_pages.PageReadCapabilityTests.test_a_page_that_takes_a_post_names_the_commands_it_runs \
     hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests \
     hq.platform.application.tests.test_action_words.CallSiteWordsTests \
     hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \

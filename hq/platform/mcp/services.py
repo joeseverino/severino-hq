@@ -1,16 +1,9 @@
 """Thin MCP adapters over HQ's canonical application services and safe queries."""
 
-from datetime import MAXYEAR, MINYEAR
 from typing import Annotated, Any, cast
 
 from pydantic import Field, SkipValidation
 
-from hq.domains.reports.services import (
-    ExportFormat,
-    YearSummary,
-    export_year_summary as export_application_year_summary,
-)
-from hq.platform.application import read_models
 from hq.platform.application.access import ANYONE, READS_A_LIST, READS_A_RECORD, RUNS_A_CAPABILITY, holding
 from hq.platform.application.capabilities import (
     Performed,
@@ -21,14 +14,13 @@ from hq.platform.application.connections.reachable import (
     describe_connections as describe_application_connections,
 )
 from hq.platform.application.contracts import effect_glossary
+from hq.platform.application.dashboard_reads import ACTION_ITEMS_PAGE
 from hq.platform.application.findings.derived import FindingsQuery
 from hq.platform.application.held_answer import HeldCall
 from hq.platform.application.input_errors import unknown_field_errors
 from hq.platform.application.integration_specs import FIELD_MASK, PAGE_FIELD
 from hq.platform.application.projection import MAX_PAGE_SIZE
-from hq.platform.application.read_models import SystemHealth
 from hq.platform.application.records.fields import MOST_INTEGER, RecordId
-from hq.platform.application.registry import RegistryAudit, audit_registry as audit_application_registry
 from hq.platform.application.resources import (
     PAGING,
     InvalidResourceInput,
@@ -43,7 +35,6 @@ from hq.platform.application.security import Capability
 from hq.platform.application.topology import TopologyQuery, topology as application_topology
 from hq.platform.application.topology_answer import TopologyAnswer
 from hq.platform.mcp.capability_answer import CapabilityDetail, CapabilityIndex, agent_capabilities
-from hq.platform.mcp.dashboard_answer import ACTION_ITEMS_PAGE, AgentSnapshot, agent_snapshot
 from hq.platform.mcp.finding_actions import AgentFindings, agent_findings
 from hq.platform.mcp.identity import current_principal
 from hq.platform.mcp.shapes import Budget, tool
@@ -68,9 +59,9 @@ type PageSize = Annotated[
 @tool("Capability catalog", requires=ANYONE, budget=Budget(15_800))
 def describe_capabilities(name: str | None = None, resource: str | None = None) -> CapabilityIndex | CapabilityDetail:
     """The capabilities `execute_capability` runs. With no argument, an
-    index without schemas. Narrowed by `name` or `resource`, each capability
-    in full with its `input_schema`, whose `#/$defs/<name>` refer to the
-    answer's root `$defs`.
+    index without summaries or schemas. Narrowed by `name` or `resource`,
+    each capability in full with its `input_schema`, whose `#/$defs/<name>`
+    refer to the answer's root `$defs`.
 
     `name` is a capability's name or a prefix of whole dotted segments:
     `infrastructure` returns every `infrastructure.*`. `resource` keeps the
@@ -128,10 +119,10 @@ def execute_capability(
 def describe_resources(name: str | None = None) -> ResourceCatalog:
     """Every resource HQ can read, the operations each supports, and whether you may use each.
 
-    Each list names the `filters` it takes. Pass a kind as `name` to get its
-    `fields`, the `all_fields` a list and a record hold, its `query_schema`
-    (each filter's type and values) and its `paging`: the largest `limit`,
-    and `page` where the list pages.
+    Each list names the `filters` it takes. Pass a kind as `name` to get the
+    `required_capabilities` it takes, its `fields`, the `all_fields` a list and
+    a record hold, its `query_schema` (each filter's type and values) and its
+    `paging`: the largest `limit`, and `page` where the list pages.
     """
 
     return describe_application_resources(principal=current_principal(), name=name)
@@ -154,8 +145,8 @@ def describe_connections(name: str | None = None) -> ConnectionCatalog:
 def get_findings(**narrowing: Any) -> AgentFindings:
     """The open problems HQ found, most severe first, each with its evidence and what to do about it.
 
-    `system_health` says only whether HQ answers. The `status-brief` prompt
-    returns health and problems together.
+    `list_resource` of `health` says only whether HQ answers. The
+    `status-brief` prompt returns health and problems together.
 
     Every action a finding carries (a press, its check, an offer, an
     investigation) is a tool call: send its `arguments` to its `tool`. A
@@ -237,57 +228,3 @@ def get_resource(
     """
 
     return get_application_resource(name, identifier, principal=current_principal(), strict=True, fields=fields)
-
-
-@tool("Undocumented projects and assets", requires=holding(Capability.READ), budget=Budget(120))
-def audit_registry() -> RegistryAudit:
-    """The projects and assets that no doc covers yet.
-
-    `list_resource` with the name `documentation` lists the docs that exist.
-    """
-
-    return audit_application_registry()
-
-
-@tool("Export a year summary", requires=holding(Capability.READ), budget=Budget(4_700))
-def export_year_summary(
-    year: Annotated[int, Field(ge=MINYEAR, le=MAXYEAR, examples=[2026])], format: ExportFormat = "md"
-) -> YearSummary:
-    """One year's summary, as Markdown or JSON: its expenses, projects,
-    writeups, docs and the assets bought.
-
-    It suits a report to keep or file, and each export is recorded in the
-    audit log. `dashboard_snapshot` reads HQ's live state.
-    """
-
-    return export_application_year_summary(year, format, principal=current_principal())
-
-
-@tool("HQ health check", requires=holding(Capability.READ), budget=Budget(200))
-def system_health() -> SystemHealth:
-    """Whether HQ and its database answer, with the record count of each domain.
-
-    `get_findings` reads what is wrong, and `dashboard_snapshot` what needs
-    doing. The `status-brief` prompt returns health and open problems
-    together.
-    """
-    return read_models.system_health()
-
-
-@tool("HQ at a glance", requires=holding(Capability.READ), budget=Budget(8_200))
-def dashboard_snapshot() -> AgentSnapshot:
-    """What needs doing in HQ: its figures and the most urgent items in the queue.
-
-    Call it first for what needs doing. `system_health` says whether HQ
-    answers, and `get_findings` what is wrong. The `status-brief` prompt
-    returns both together.
-
-    `priority` is the queue's first page, and `priority_count` counts the
-    whole queue. Each queue item's `steps` are the plan that resolves it,
-    in order. `lists` names the call for each of HQ's other lists (the
-    whole queue, recent activity, active projects, draft and published
-    content): send its `arguments` to its `tool`. `unread` names each part
-    you may not read.
-    """
-
-    return agent_snapshot(principal=current_principal())

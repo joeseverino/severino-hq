@@ -29,6 +29,7 @@ from ..findings.derived import _estate, estate_findings, finding_key, read_gate,
 from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
 from ..findings.steps import Press
+from ..host_sections import HOST_DOMAINS
 from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
 from ..plugin_testing import installed
@@ -44,7 +45,18 @@ ESTATE = "hq.infrastructure"
 LOOPBACK = ("127.0.0.1", "::1")
 
 
+def rule_modules() -> tuple[Any, ...]:
+    """Every module that declares rules: the platform's, then each host section's its descriptor names."""
+
+    sections = (descriptor for descriptor in HOST_DOMAINS if descriptor.integration.findings is not None)
+    return (*RULE_MODULES, *(import_module(f"{descriptor.apps[0]}.findings") for descriptor in sections))
+
+
 def examples_of(module: Any) -> tuple[Examples, ...]:
+    """A platform rule module's examples beside the rest under ``finding_examples``, a section's in its own tests."""
+
+    if not module.__name__.startswith("hq.platform.application."):
+        return import_module(f"{module.__package__}.tests.finding_examples").EXAMPLES
     path = module.__name__.removeprefix("hq.platform.application.")
     return import_module(f"hq.platform.application.tests.finding_examples.{path}").EXAMPLES
 
@@ -107,8 +119,10 @@ def _raises(rule: FindingRule, error: Exception) -> AbstractContextManager[objec
     def detect(_estate: object) -> tuple[Finding, ...]:
         raise error
 
-    held = tuple(replace(each, detect=detect) if each is rule else each for each in rules.RULES)
-    return mock.patch.object(rules, "RULES", held)
+    composed = rules._composed()
+    held = tuple(replace(each, detect=detect) if each.name == rule.name else each for each in composed.rules)
+    raising = replace(composed, rules=held, by_name={each.name: each for each in held}, origins={})
+    return mock.patch.object(rules, "_COMPOSED", [raising])
 
 
 def _entered(held: object) -> AbstractContextManager[object]:
@@ -122,18 +136,19 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
     reason, evidence, steps and lead only where ``raised`` names them."""
 
     told = tuple(step for step in finding.steps if not isinstance(step, Press))
-    presses = tuple(press.capability for press in finding.presses)
+    presses = tuple(press.capability or press.label for press in finding.presses)
     return (
         finding.said,
         finding.said_here,
         finding.severity,
-        str(finding.explanation) if raised is None or raised.explanation is not None else None,
+        str(finding.gist) if raised is None or raised.gist is not None else None,
         presses,
         # A fact that links its record is stated by its words.
         tuple((label, str(value)) for label, value in finding.evidence)
         if raised is None or raised.evidence is not None
         else None,
         told if raised is None or raised.steps is not None else None,
+        finding.no_help_reason if raised is None or raised.reason is not None else None,
         (finding.primary.label, finding.primary.url) if finding.primary and raised and raised.primary else None,
         finding.subject_link.url if finding.subject_link and raised and raised.opens else None,
         finding.look_into if raised and raised.look_into else None,
@@ -148,10 +163,11 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
         raised.said,
         raised.here,
         raised.severity or rule.severity,
-        raised.explanation,
+        raised.gist,
         raised.presses,
         raised.evidence,
         raised.steps,
+        raised.reason,
         raised.primary,
         raised.opens,
         raised.look_into,
@@ -174,7 +190,7 @@ class EveryRuleTests(TestCase):
         self.enterContext(installed(alone=True))
 
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
-        for module in RULE_MODULES:
+        for module in rule_modules():
             with self.subTest(module=module.__name__):
                 self.assertEqual(
                     [examples.rule for examples in examples_of(module)], [rule.name for rule in module.RULES]
@@ -182,8 +198,9 @@ class EveryRuleTests(TestCase):
 
     def test_every_example_of_every_rule(self):
         walked_beside = False
-        for module in RULE_MODULES:
-            rules = {rule.name: rule for rule in module.RULES}
+        for module in rule_modules():
+            # As HQ composes it: raised under the section that declares it.
+            rules = {rule.name: rule_for(rule.name) for rule in module.RULES}
             for examples in examples_of(module):
                 rule = rules[examples.rule]
                 # What it raises of a reading that failed, where that is what it is about.
@@ -263,7 +280,7 @@ class EveryRuleTests(TestCase):
         causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
         for finding in found:
             self.assertIn(finding.severity, rule.bars)
-            self.assertIn(rule.bars[finding.severity], finding_why(finding, rule))
+            self.assertIn(rule.bars[finding.severity].lower(), finding_why(finding, rule).lower())
             self.assertTrue(finding.steps, "it leaves a step to take")
             self.assertTrue(
                 finding.presses or finding.subject or finding.subject_link or finding.primary,
@@ -334,7 +351,7 @@ def _as_example(rule: FindingRule, finding: Finding) -> str:
     parts = [f"said={finding.said!r}, here={finding.said_here!r}"]
     if finding.severity != rule.severity:
         parts.append(f"severity=Tone.{Tone(finding.severity).name}")
-    if presses := tuple(press.capability for press in finding.presses):
+    if presses := tuple(press.capability or press.label for press in finding.presses):
         parts.append(f"presses={presses!r}")
     if finding.notice:
         parts.append(f"notice={finding.notice.written!r}")

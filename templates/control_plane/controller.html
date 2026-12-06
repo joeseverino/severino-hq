@@ -26,7 +26,7 @@ changes, and each reading's row is where a link to that reading leads
   {% fact "Reading" icon="eye" %}
     {% if controller.swept_at %}{% status sight.said %}{% else %}{% include "partials/_reading_age.html" with at=controller.swept_at only %}{% endif %}
   {% detail %}
-    {% if controller.swept_at %}<small>{{ sight.sees }}{% dot %}{% include "partials/_reading_age.html" with at=controller.swept_at only %}</small>{% endif %}
+    {% if controller.swept_at %}<small>{% include "partials/_reading_age.html" with at=controller.swept_at only %}</small>{% endif %}
   {% endfact %}
   {% fact "Next read" icon="clock" %}
     {% if not standing.known %}After the first run{% elif controller.overdue %}{% status controller.overdue_said %}{% elif controller.sweep_due %}Shortly{% elif controller.next_sweep_at %}In {{ controller.next_sweep_at|when:"length" }}{% else %}After the first run{% endif %}

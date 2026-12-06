@@ -153,7 +153,7 @@ func (r *Registry) contactInboxReconcile(ctx context.Context, spec CloudflareCon
 		return result(given > 0, CloudflareContactInboxStatus{Given: given}, "Planned", fmt.Sprintf("%d changes to apply.", given), ""), nil
 	}
 	if spec.ConnectionRef == "" || spec.AccountID == "" || spec.DatabaseID == "" {
-		return Result{}, &ProviderError{Message: "the contact inbox names no database"}
+		return Result{}, &ProviderError{Message: "no database is set for the contact inbox"}
 	}
 	changed := 0
 	for _, review := range spec.Reviews {

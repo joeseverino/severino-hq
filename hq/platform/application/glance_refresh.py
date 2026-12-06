@@ -33,7 +33,6 @@ from .glance import (
     panel_specs,
 )
 from .moments import moment
-from .security import Principal
 lazy from .capabilities import capability_words, command_spec
 lazy from .facts import kept_by, record_read_at
 lazy from .inventory import keep
@@ -98,10 +97,9 @@ def _ask_for(ids: list[str], *, why: str, message: str = "", pressed: bool = Fal
 
 
 @transaction.atomic
-def request_dashboard_refresh(_command: DashboardRefreshCommand, *, principal: Principal) -> PanelsRefreshRequested:
+def request_dashboard_refresh(_command: DashboardRefreshCommand) -> PanelsRefreshRequested:
     """Ask for a fresh reading of every panel a controller can read."""
 
-    del principal
     configuration = dashboard_configuration()
     machines = chosen_machines()
     routes = machine_routes(machines) if machines else {}
@@ -114,7 +112,7 @@ def request_dashboard_refresh(_command: DashboardRefreshCommand, *, principal: P
 
 
 @transaction.atomic
-def request_stale_panel_refresh(_command: DashboardRefreshCommand, *, principal: Principal) -> PanelsRefreshRequested:
+def request_stale_panel_refresh(_command: DashboardRefreshCommand) -> PanelsRefreshRequested:
     """Ask for the panels whose reading is due again.
 
     The dashboard posts this when it opens on a due reading. Only panels that
@@ -123,7 +121,6 @@ def request_stale_panel_refresh(_command: DashboardRefreshCommand, *, principal:
     asked again, so a refresh that never reached a reader is not the last.
     """
 
-    del principal
     wanted = [
         str(panel["id"])
         for panel in dashboard_panels()

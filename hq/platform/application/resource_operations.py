@@ -18,7 +18,7 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy
 lazy from hq.platform.core.attribution import own_operation
@@ -31,13 +31,13 @@ from .adoption import (
     observes_only,
     require_writable,
 )
+from .answer_clock import reached
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
 from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
-from .derivations import reached
 from .expiry import days_until
 from .infrastructure import (
     ManagedResourceCommand,
@@ -56,20 +56,20 @@ lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
 lazy from .entity_links import record_name
-lazy from .history import Acts, asking, who_did_each
+lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .integration_specs import requested
 lazy from .machines import container_context
 lazy from .moments import when_day
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .sequences import Flow, follow_on
-lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
+lazy from .sequences import Flow, file_in, follow_on
+lazy from .work_runs import WorkRun, run_rows, seen_as_runs, shown_result, standing_of
 
 
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
-    reason: Annotated[str, Field(title="Why"), Describe("Why it is done, kept with the operation it queues.")] = ""
+    reason: Annotated[str, Field(title="Why"), Describe(api="Why it is done, kept with the operation it queues.")] = ""
 
 
 # The reconcile a save queues, which every answer built on a save carries.
@@ -116,7 +116,7 @@ def operation_asked(
     says it (``work_runs.standing_of``) unless the caller words it, read from
     ``run`` where the caller read it."""
 
-    run = run or run_row(operation)
+    run = run or run_rows((operation,))[0]
     asked = Asked(standing or standing_of(run), message).answer()
     return {**asked, "queued": queued, "operation": serialize_operation(operation, run)}
 
@@ -150,12 +150,11 @@ def serialize_operation(operation: OperationRequest, run: WorkRun | None = None)
     """``operation`` as every answer says it: its row of work (``work_runs.run_rows``),
     which ``run`` is where a caller read it, and what only an operation has."""
 
-    run = run or run_row(operation)
+    run = run or run_rows((operation,))[0]
     result = operation.result or {}
     return {
         **work_item(run),
         "action": operation.action,
-        "playbook": operation_of(run.kind),
         "reason": operation.reason,
         "requested_actor": run.by.actor,
         "requested_interface": run.by.interface,
@@ -263,8 +262,6 @@ type Prepared = tuple[ManagedResource, dict[str, Any]]
 # An ask to queue: its record (None before it is known), its action, and the
 # key it is queued once for.
 type Ask = tuple[ManagedResource | None, str, str]
-# The states of an operation that waits on its record.
-_WAITS = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 
 
 def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
@@ -278,10 +275,10 @@ def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
     match = Q(idempotency_key__in=[key for _resource, _action, key in asked])
     for resource, action, _key in asked:
         if resource is not None:
-            match |= Q(resource=resource, action=action, state__in=_WAITS)
+            match |= Q(resource=resource, action=action, state__in=UNENDED)
     found = list(OperationRequest.objects.filter(match)) if asked else []
     once = {operation.idempotency_key: operation for operation in found}
-    waits = {(operation.resource_id, operation.action): operation for operation in found if operation.state in _WAITS}
+    waits = {(operation.resource_id, operation.action): operation for operation in found if operation.state in UNENDED}
     return {
         key: answer for resource, action, key in asked if (answer := once.get(key) or _answers(waits, resource, action))
     }
@@ -306,11 +303,11 @@ def enqueue(
     prepare: Callable[[], Prepared],
     *,
     once: str = "",
-    flow: Flow | None = None,
+    flows: Iterable[Flow] = (),
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits that answers it (``answering``), and once for ``once``, filed as a step of ``flow`` where
-    one is given. Returns it and whether this call queued it.
+    while one waits that answers it (``answering``), and once for ``once``, filed as a step of each of
+    ``flows``. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
     ``prepare`` checks anything. A caller's retry key is the capability
@@ -327,8 +324,8 @@ def enqueue(
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
-    if created and flow is not None:
-        flow.file(operation)
+    if created:
+        file_in(operation, flows)
     return operation, created
 
 
@@ -364,7 +361,8 @@ def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str
         "requested_device": principal.device,
         "requested_person_key": principal.person_key,
         "reason": reason,
-        "input": {**asked, **({"approved_by": principal.approved_by} if principal.approved_by else {})},
+        "approval_id": principal.approval or None,
+        "input": asked,
     }
 
 
@@ -429,13 +427,16 @@ def _prepared(
 
 
 def acting_for(asked: OperationRequest) -> Principal:
-    """Who the step ``asked`` carries acts as: its requester, and its approver."""
+    """Who the step ``asked`` carries acts as: its requester, and its
+    approval and approver, as the audit row that queued it says them."""
 
+    who = asked_by(OperationRequest, (asked,)).get(str(asked.pk))
     return Principal(
         asked.requested_actor,
         asked.requested_interface,
         frozenset(),
-        approved_by=str((asked.input or {}).get("approved_by") or ""),
+        approved_by=who.approved_by if who else "",
+        approval=str(asked.approval_id or ""),
         person_key=asked.requested_person_key,
         device=asked.requested_device,
     )
@@ -461,7 +462,7 @@ def queue_carried(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
             once=once,
-            flow=flow,
+            flows=(flow,) if flow is not None else (),
         )
     if queued:
         ask()

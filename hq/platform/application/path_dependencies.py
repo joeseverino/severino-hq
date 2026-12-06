@@ -13,7 +13,7 @@ _CONSEQUENCES = {
     # The address a record answers with: move it and the record still points
     # at the old one.
     "network": "If the machine's address changes, this name stops working.",
-    "upstream": "If nothing listens there, you get 502 Bad Gateway.",
+    "upstream": "If nothing listens there, the proxy answers 502 Bad Gateway.",
     "container": "The service stops answering.",
     "hq": "HQ stops answering at this name.",
 }

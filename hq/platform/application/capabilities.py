@@ -33,9 +33,6 @@ from .integration_specs import (
     capability_schema,
     command_adapter,
     kept_by,
-    takes_consent,
-    takes_sent_fields,
-    takes_stale_write_token,
 )
 from .integrations import held_graph
 from .labels import human_label
@@ -97,13 +94,10 @@ def capability_registry() -> tuple[CapabilitySpec, ...]:
 
 
 class CapabilitySummary(TypedDict):
-    """One command as an index names it: what it does, without its schema."""
+    """One command as an index names it, without its summary or schema."""
 
     name: Annotated[str, Describe("The command's dotted name, which you run it by.", examples=("asset.update",))]
     label: Annotated[str, Describe("The command's name, as HQ's pages show it.")]
-    summary: Annotated[
-        str, Describe("What the command does beyond what its label says, in a sentence; empty for none.")
-    ]
     effect: Effect
     resource: Annotated[
         str | None,
@@ -114,6 +108,9 @@ class CapabilitySummary(TypedDict):
 class CapabilityDescription(CapabilitySummary):
     """One registry entry as every adapter describes it."""
 
+    summary: Annotated[
+        str, Describe("What the command does beyond what its label says, in a sentence; empty for none.")
+    ]
     permitted: Permitted
     verb: Annotated[str, Describe("What its button says.")]
     variants: Annotated[
@@ -185,7 +182,6 @@ def _summarized(spec: CapabilitySpec) -> CapabilitySummary:
     return {
         "name": spec.name,
         "label": spec.title,
-        "summary": spec.summary,
         "effect": spec.effect,
         "resource": spec.subject_resource,
     }
@@ -202,6 +198,7 @@ def describe_capabilities(
     described: list[CapabilityDescription] = [
         {
             **_summarized(spec),
+            "summary": spec.summary,
             "verb": spec.words(),
             "variants": dict(spec.variants),
             "required_capabilities": [
@@ -519,15 +516,15 @@ def _target_refusal(
 def validate_command(spec: CapabilitySpec, payload: dict[str, Any], target: str | int | None = None) -> Any:
     """The command ``payload`` becomes: what runs, and so what policy judges.
 
-    A write that keeps what it is not sent of the record ``target`` names
-    (``Kept``) is that record with ``payload`` laid over it, validated whole,
-    so a rule that reads two fields reads them as the record will hold them.
+    A write that keeps what it is not sent of its record (``Kept``), the one
+    ``target`` names or a single-row record's, is that record with
+    ``payload`` laid over it, validated whole, so a rule that reads two
+    fields reads them as the record will hold them.
     """
 
-    kept = kept_by(spec) if target is not None else None
-    if kept is not None:
-        (current,) = _target_keyword(spec, target).values()
-        payload = {**kept.read(current), **payload}
+    kept = kept_by(spec)
+    if kept is not None and (target is not None or not spec.target_kind):
+        payload = {**kept.read(*_target_keyword(spec, target).values()), **payload}
     # Read as JSON in strict mode, the form every door's payload holds: the
     # published schema's types are the only ones taken, so ``0`` is never
     # false nor ``"3"`` a number, and a day or a UUID is its text.
@@ -645,23 +642,19 @@ def _run(
     """Bind the target and run the handler, in one place.
 
     Every audit event the handler records names the caller and the capability,
-    and a command that names a connection attributes them to it too. The
-    stale-write token, and the names of the fields the payload held, go only
-    to a handler that declares them.
+    and a command that names a connection attributes them to it too. What
+    the runner hands beside the command goes only to a handler that declares
+    it (``CapabilitySpec.takes``).
     """
 
     principal = consent(consented).principal
-    arguments = _target_keyword(spec, target)
-    # A handler that writes a declaration takes the consent, and is handed no
-    # principal beside it.
-    if takes_consent(spec.handler):
-        arguments[CONSENT_KEYWORD] = consented
-    else:
-        arguments["principal"] = principal
-    if takes_stale_write_token(spec.handler):
-        arguments[STALE_WRITE_KEYWORD] = expected_updated_at
-    if takes_sent_fields(spec.handler):
-        arguments[SENT_KEYWORD] = sent
+    given = {
+        "principal": principal,
+        CONSENT_KEYWORD: consented,
+        STALE_WRITE_KEYWORD: expected_updated_at,
+        SENT_KEYWORD: sent,
+    }
+    arguments = _target_keyword(spec, target) | {keyword: given[keyword] for keyword in spec.takes}
     with (
         bindings.audit_operation(operation=spec.name, principal=principal),
         audit_connection(getattr(command, "connection_ref", "") or ""),

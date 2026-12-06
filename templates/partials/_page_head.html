@@ -21,7 +21,7 @@ and what needs you.
     {% if page.trail or page_dateline or page_visit %}<div class="page-trail-row">{% if page.trail %}<div class="page-trail">{% for label, url in page.trail %}<span><a href="{{ url }}">{{ label }}</a></span>{% endfor %}</div>{% elif page_dateline %}<p class="eyebrow">{{ page_dateline|when:"dateline" }}</p>{% endif %}{% if page_visit %}{% include "partials/_visit_refresh.html#note" %}{% endif %}</div>{% endif %}
     <div class="page-name"><h1>{{ page.title }}</h1>{% for badge in page_badges %}{% status badge.state tone=badge.tone title=badge.title %}{% endfor %}</div>
     {% if page_aside and not page_facts %}{% include page_aside %}{% endif %}
-    {% if page.lede %}<p class="page-lede">{{ page.lede|ended }}</p>{% endif %}
+    {% if page.lede %}<p class="page-lede">{{ page.lede }}</p>{% endif %}
     {% if page_facts %}<p class="page-facts">{{ page_facts }}</p>{% endif %}
   </div>
   {% if page_aside and page_facts %}{% include page_aside %}{% endif %}
@@ -36,13 +36,13 @@ and what needs you.
     {% endcomment %}
     {% head_split page.actions as split %}
     <div class="page-actions"{% if split.0|length > 2 %} data-many{% endif %}>
-      {% for action in split.0 %}{% include "partials/_page_action.html" with extra="" heard=True %}{% endfor %}
+      {% for action in split.0 %}{% include "partials/_page_action.html" with extra="" heard=True stands="head" %}{% endfor %}
       {% if split.1 or split.2 %}
         <div class="overflow-menu" data-menu>
           {% button "" icon="more" popovertarget="page-actions-more" heard="More actions" %}
           <div class="overflow-menu-panel" id="page-actions-more" popover>
-            {% if split.1 %}<div class="overflow-menu-copies">{% for action in split.1 %}{% include "partials/_page_action.html" with extra="menu" %}{% endfor %}</div>{% endif %}
-            {% for action in split.2 %}{% include "partials/_page_action.html" with extra="menu" %}{% endfor %}
+            {% if split.1 %}<div class="overflow-menu-copies">{% for action in split.1 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}</div>{% endif %}
+            {% for action in split.2 %}{% include "partials/_page_action.html" with extra="menu" stands="menu" %}{% endfor %}
           </div>
         </div>
       {% endif %}

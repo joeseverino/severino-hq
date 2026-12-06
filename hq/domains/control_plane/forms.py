@@ -7,9 +7,7 @@ from typing import ClassVar
 from django import forms
 
 from hq.platform.application.asks import APPLIES_SHORTLY
-from hq.platform.application.command_forms import command_fields
 from hq.platform.application.forms import ChoiceCards, ListField, ReadAt, SuffixedInput
-from hq.platform.application.glance import DashboardMachineCommand
 from hq.platform.application.mail_policy import (
     DMARC_TAGS,
     SPF_DEFAULTS,
@@ -21,7 +19,6 @@ from hq.platform.application.mail_policy import (
     compose_spf,
     parse_spf,
 )
-from hq.platform.application.provider_forms import ResourceIdentityForm
 from hq.platform.application.ui import counted
 from hq.platform.core.held_values import format_html
 from hq.platform.core.templatetags.value_tags import breakable
@@ -34,7 +31,6 @@ class ServiceStartForm(forms.Form):
 
     hostname = forms.CharField(
         label="Hostname",
-        help_text="The name people will use.",
         widget=forms.TextInput(attrs={"spellcheck": "false", "autofocus": True, "placeholder": "app.example.com"}),
     )
 
@@ -98,9 +94,8 @@ class MailSendersForm(MailPolicyForm):
             breakable(policy.lookups),
             breakable(SPF_LOOKUP_LIMIT),
         )
-        # The qualifier on the record's `all` term decides everyone unlisted.
-        defaults = [term.qualifier for term in policy.terms if term.mechanism == "all"]
-        self.fields["default"].initial = defaults[-1] if defaults else "-"
+        # Drawn as it is published, so the form never says what the record does not.
+        self.fields["default"].initial = policy.unlisted
 
     def published(self) -> str:
         senders = parse_spf(" ".join([compose_spf(()), *self.cleaned_data["rule"]])).terms
@@ -148,9 +143,3 @@ class MailFailuresForm(MailPolicyForm):
         return compose_dmarc(
             {**self.record_tags, **{key: "" if value is None else str(value) for key, value in given.items()}}
         )
-
-
-# A machine's identity, and whether the dashboard header shows it.
-MachineIdentityForm = type(
-    "MachineIdentityForm", (ResourceIdentityForm,), command_fields(DashboardMachineCommand, "selected")
-)

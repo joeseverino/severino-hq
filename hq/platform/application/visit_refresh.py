@@ -30,7 +30,6 @@ from .freshness import PAGE_VISIT, freshness
 from .pages import PageVisit
 from .read_requests import forced_reads
 from .record_errors import RecordNotFound
-from .security import Principal
 lazy from . import machines
 lazy from .connections.credential_sight import fed_kinds
 lazy from .connections.security import ingress_kinds
@@ -217,12 +216,12 @@ FOLLOWS = "estate"
 class VisitRefreshCommand:
     """The page that was opened: what it is about, and which one."""
 
-    subject: Annotated[str, Describe("What type of page was opened.")]
+    subject: Annotated[str, Describe(api="What type of page was opened.")]
     # A hostname is the longest thing a page is named by.
-    name: Annotated[str, Field(max_length=HOSTNAME_LENGTH), Describe("Which one.")]
+    name: Annotated[str, Field(max_length=HOSTNAME_LENGTH), Describe(api="Which one.")]
 
 
-def request_visit_refresh(command: VisitRefreshCommand, *, principal: Principal) -> VisitRefreshed:
+def request_visit_refresh(command: VisitRefreshCommand) -> VisitRefreshed:
     """Ask for the readings behind one page that are due.
 
     Asks for nothing, and promises nothing, while no controller is arriving to
@@ -230,7 +229,6 @@ def request_visit_refresh(command: VisitRefreshCommand, *, principal: Principal)
     that has long been closed.
     """
 
-    del principal
     reads = reads_of(command.subject, command.name)
     if reads is None:
         raise RecordNotFound("HQ has no such page.")

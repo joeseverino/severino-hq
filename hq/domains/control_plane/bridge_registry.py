@@ -11,12 +11,12 @@ from collections.abc import Collection, Iterable, Mapping
 from types import GenericAlias
 from typing import Any
 
-from django.utils.text import capfirst
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.config import JsonDict
 from pydantic.json_schema import JsonSchemaMode
 
 from hq.platform.application.json_schemas import json_schema, json_schemas
+from hq.platform.application.labels import capfirst
 from hq.platform.application.ui import ended
 lazy from hq.domains.jobs.models import ANSWERED_STATES
 lazy from hq.platform.application.cadence import swept

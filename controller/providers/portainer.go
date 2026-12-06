@@ -109,15 +109,7 @@ func (r *Registry) admitPortainer() {
 	r.reader(runtime.ResourceKindPortainerRuntime, r.portainerEach("container inspect", r.portainerRuntime))
 	r.reader(runtime.ResourceKindPortainerComposeProject, r.portainerEach("stack list", r.portainerStacksReading))
 	r.probe(runtime.ConnectionProviderPortainer, r.portainerProbe)
-	if r.Portainer == nil {
-		r.Portainer = registryPortainer{r}
-	}
-	if r.PublishedContainers == nil {
-		r.PublishedContainers = r.portainerPublished
-	}
-	if r.Units == nil {
-		r.Units = r.unitControl()
-	}
+	r.Portainer, r.PublishedContainers = registryPortainer{r}, r.portainerPublished
 }
 
 // registryPortainer is the glance's view of this registry's Portainer access.
