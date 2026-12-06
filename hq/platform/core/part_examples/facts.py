@@ -27,7 +27,7 @@ class _Drawn:
 
 
 # A page head's band of facts, as the dashboard's glance draws it, in each
-# form a fact there takes: one leading to a dialog with a note of a problem,
+# form a fact there takes: one leading to a dialog with a run of problems,
 # one whose line needs attention, and a region holding facts that open a
 # panel, one needing attention, its note a run longer than a phone's line,
 # and one past its time.
@@ -35,7 +35,7 @@ _GLANCE = (
     '<div data-example-region>{% facts layout="band" label="Example glance" %}'
     '{% fact "Example connection" icon="network" url="/example/" modal="example" %}'
     '{% status "Example" tone="good" dot=True ink="context" %}'
-    '{% detail %}<small>Example TLS 1.3</small><small>{% status "An example check failed" tone="attention" %}</small>'
+    "{% detail %}<small>Example TLS 1.3</small>{% listed checks %}"
     "{% endfact %}"
     '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
     '{% status "Silent" tone="attention" dot=True ink="context" %}'
@@ -667,7 +667,13 @@ FACTS_STATES = {
     # A band of facts beside a page's title, as the dashboard's glance draws it.
     "band-glance": Example(
         '{% include "partials/_page_head.html" %}{% section "Example section" %}<p>An example line.</p>{% endsection %}',
-        lambda: {"page": Page(title="Example glance"), "page_aside": _Drawn(_GLANCE), "hours": _hours()},
+        lambda: {
+            "page": Page(title="Example glance"),
+            "page_aside": _Drawn(_GLANCE),
+            "hours": _hours(),
+            # The connection's checks as its fact says them, a run in the tone that asks.
+            "checks": Phrase(dotted("1 example check failed", "2 not confirmed"), Tone.ATTENTION),
+        },
         premise=(_WHOLE, ".fact"),
         heads_the_page=True,
     ),
