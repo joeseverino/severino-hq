@@ -29,6 +29,7 @@ from .display_words import Code, display, refused
 from .drawings import LegendKey, SeriesColor, SeriesSlot
 from .figured import UNITS, Figure
 from .labels import dotted, plural
+from .moments import rewords
 from .money import signed_number
 from .quoted import Quoted
 from .tone import Phrase, Tone
@@ -174,6 +175,7 @@ def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
     return one, many
 
 
+@rewords
 def ended(text: str) -> str:
     """``text`` as a sentence: a full stop added unless it already ends in one.
 

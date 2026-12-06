@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, op
 from .absence import Absent, NotRead
 from .answer_clock import reached
 from .labels import dotted
-from .moments import Reworded, Span, when
+from .moments import Reworded, Span, aged, when
 from .pieces import Partial
 from .process_caches import kept
 from .tone import Phrase, Tone
@@ -106,7 +106,7 @@ def age_of(
     ``unread`` why there is none."""
 
     if reading is not None:
-        failed = f"tried {when(tried)}" if tried else ""
+        failed = aged("tried ", when(tried)) if tried else ""
         if reading.observed_at is None:
             return Age(reading.state, note=failed, absent=reading.absent)
         wrong = COULD_NOT_READ if failed else OUT_OF_DATE * reading.stale

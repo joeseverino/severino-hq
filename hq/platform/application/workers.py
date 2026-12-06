@@ -13,7 +13,7 @@ lazy from hq.domains.control_plane.observations import stored_record
 from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer, Kpi
 from .labels import dotted
-from .moments import when
+from .moments import aged, when
 from .projection import read_once
 from .tables import Cell
 from .tone import Phrase, Tone
@@ -64,7 +64,7 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
         _fact(
             "Version",
             dotted(*(version.number for version in deployment.versions)) if deployment else NoneHeld("deployment"),
-            *((f"Deployed {when(deployment.created_on)}",) if deployment and deployment.created_on else ()),
+            *((aged("Deployed ", when(deployment.created_on)),) if deployment and deployment.created_on else ()),
         ),
         _fact("Requests this month", REFUSED if worker.requests is None else f"{worker.requests:,}"),
         _fact("Errors this month", REFUSED if worker.errors is None else f"{worker.errors:,}"),

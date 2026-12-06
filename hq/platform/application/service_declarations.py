@@ -332,7 +332,7 @@ def _readings(provider: Any, resource: ManagedResource) -> tuple[ResourceFact, .
     except KeyError, TypeError, ValueError:
         return ()
     return tuple(
-        ResourceFact(label=row.label, desired=str(row.desired or ""), observed=str(row.observed or ""))
+        ResourceFact(label=row.label, desired=row.desired or "", observed=row.observed or "")
         for row in rows
         if row.desired or row.observed
     )

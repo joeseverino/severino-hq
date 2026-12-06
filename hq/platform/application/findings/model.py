@@ -14,7 +14,7 @@ from ..action_links import ActionLink, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
 from ..entity_links import EntityLink, link_url
-from ..moments import moment
+from ..moments import aged, moment
 from ..non_empty import RequiredText, holds_something
 from ..references import Kind, Reference
 from ..tone import Tone, Urgency
@@ -272,7 +272,7 @@ class Finding:
         """Its line on every page but that of what it is about: that thing's name, then its claim."""
 
         about = self.part_label or (self.subject_link.label if self.subject_link else "")
-        return f"{about}: {self.claim}" if about else self.claim
+        return aged(about, ": ", self.claim) if about else self.claim
 
     @property
     def said_here(self) -> str:

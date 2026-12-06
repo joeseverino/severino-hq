@@ -467,8 +467,9 @@ class ClockTests(SimpleTestCase):
         self.assertEqual(self._held(lambda: answer_clock.reached(later)), (False, later))
         self.assertEqual(self._held(lambda: answer_clock.reached(MOMENT)), (True, None))
 
-    def test_a_stored_age_is_worded_as_of_its_reading_and_holds_only_text_made_from_it(self):
-        from ..moments import Reworded, when
+    def test_a_stored_age_is_worded_as_of_its_reading_and_refuses_to_be_fixed_in_text(self):
+        from ..labels import dotted
+        from ..moments import FixedWords, Reworded, when
 
         seen = MOMENT - timedelta(minutes=5, seconds=20)
         kept, until = self._held(lambda: (when(seen),))
@@ -477,10 +478,17 @@ class ClockTests(SimpleTestCase):
         self.assertIsNone(until)
         with frozen(MOMENT + timedelta(hours=2)):
             self.assertEqual(pickle.loads(pickle.dumps(kept)), ("2\xa0hours ago",))
-        # Written into other text, its words are fixed there, which holds until they change.
-        self.assertEqual(
-            self._held(lambda: f"Seen {when(seen)}"), ("Seen 5\xa0minutes ago", seen + timedelta(minutes=6))
-        )
+        # Written into other text a derivation keeps, its words would be stored stale, so it refuses.
+        # So does text that quotes it, and both are quoted by a Reworded instead.
+        for fresh in (partial(when, seen), partial(Reworded, _seen, seen)):
+            for written in (lambda f=fresh: f"Seen {f()}", lambda f=fresh: "Seen " + f()):
+                with self.assertRaises(FixedWords):
+                    self._held(written)
+            # A text helper handed it answers a Reworded of its own.
+            joined, until = self._held(partial(lambda f: dotted("Seen", f()), fresh))
+            self.assertIsNone(until)
+            with frozen(MOMENT + timedelta(hours=2)):
+                self.assertIn("2\xa0hours ago", pickle.loads(pickle.dumps(joined)))
         # Quoted in a Reworded, it holds nothing, and the text reads as of its reading too.
         quoted_text, until = self._held(lambda: Reworded(_seen, seen))
         self.assertEqual((quoted_text, until), ("Seen 5\xa0minutes ago", None))

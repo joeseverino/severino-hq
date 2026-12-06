@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 
+from .moments import rewords
 lazy from .display_words import Code
 lazy from .quoted import Quoted
 
@@ -72,6 +73,7 @@ def _as_written(text: str) -> bool:
     return isinstance(text, Code | Quoted) or getattr(text, "as_written", False) or text[1:2].isupper()
 
 
+@rewords
 def capfirst(text: object) -> str:
     """Text as it opens a sentence or a state, its first letter raised:
     "exited" reads "Exited", the rest as written. A value whose case is its
@@ -84,6 +86,7 @@ def capfirst(text: object) -> str:
     return said[0].upper() + said[1:]
 
 
+@rewords
 def lower_first(text: str) -> str:
     """A label as it reads mid-sentence: "Proxy host" belongs lowercase after
     "Add". A value whose case is its own (``_as_written``) keeps it: lowering
@@ -162,6 +165,7 @@ class _OpensAsWritten(str):
     as_written = True
 
 
+@rewords
 def dotted(*parts: object) -> str:
     """Parts of one line of text joined by ``DOT``, leaving out an empty one.
     A line that opens on a value whose case is its own (``_as_written``)

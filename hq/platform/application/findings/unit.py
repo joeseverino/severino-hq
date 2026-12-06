@@ -295,8 +295,8 @@ def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
 
     last = max(failed, key=lambda unit: moment(unit.ended_at) or datetime.min.replace(tzinfo=UTC))
     if len(failed) == 1:
-        return ended(f"Ended {_ended(last)}, {_failed_when(machine, last)}")
-    return ended(f"None has run since the last of them failed {_failed_when(machine, last)}")
+        return ended(aged("Ended ", _ended(last), ", ", _failed_when(machine, last)))
+    return ended(aged("None has run since the last of them failed ", _failed_when(machine, last)))
 
 
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:

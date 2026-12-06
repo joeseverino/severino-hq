@@ -23,7 +23,7 @@ from ..answer_clock import reached
 from ..entity_links import web_url
 from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours
-from ..moments import moment, when_day
+from ..moments import aged, moment, when_day
 from ..tone import Tone
 from ..ui import counted, ended
 from ..workflow_contracts import ActionLink
@@ -191,7 +191,7 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="credential-expiring",
                 subject=node.id,
-                claim=f"Its token {expiry_words(when)}",
+                claim=aged("Its token ", expiry_words(when)),
                 severity=Tone.SERIOUS if expired else Tone.ATTENTION,
                 gist=ended(f"{'Expired' if expired else 'Expires'} {when_day(when)}"),
                 evidence=(("Expiry", expiry_phrase(stamp)),),

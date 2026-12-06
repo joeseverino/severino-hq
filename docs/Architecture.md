@@ -489,9 +489,13 @@ time, with no write. An age `when`, `since_when`, `length` or a container's
 uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
 and why, `last_read`, `expiry_words`) is a `moments.Reworded`, a finding's
 built by `moments.aged`: each is worded again each time a stored answer
-holding it is read back, so it holds nothing. Words copied out of an age into
-plain text hold the answer until they next change, which across several
-findings is seconds, too short for the answer to be stored.
+holding it is read back, so it holds nothing. Both are a `moments.Fresh`,
+which inside a derivation refuses to be copied into plain text (an f-string,
+`+`, `str()`) and raises `moments.FixedWords`, since words fixed there would
+be stored stale. The text helpers (`dotted`, `ended`, `capfirst`,
+`lower_first`, through `moments.rewords`) answer a `Reworded` of themselves
+instead. A served page, where `SEVERINO_STRICT_PRINT` is off, logs the copy
+and leaves that answer unstored.
 Ages a template prints (`|when`) are rendered per request from the stored
 timestamp.
 
@@ -514,7 +518,7 @@ how long it stands passes to whatever asks it, on every call.
 bench estate, and writes a row every way Django can to show the revision moves.
 It also holds each host derivation to reading the clock only through a
 function that holds what it reads: `reached`, `as_of` (the instant, held until
-the first of some rows lapses), `today`, an `Age` or `Elapsed`, and
+the first of some rows lapses), `today`, a `Fresh` or `Elapsed`, and
 `expiry.days_until`.
 
 **An extension's part.** What an extension contributes to a shared composition

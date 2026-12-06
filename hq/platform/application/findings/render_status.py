@@ -283,7 +283,7 @@ def _stale_claim(stale: tuple[Rendering, ...]) -> str:
     since = moment(stamp)
     if since is None:
         return f"Has never {did}"
-    return f"Has not {did} {since_when(since)}"
+    return aged(f"Has not {did} ", since_when(since))
 
 
 def _stale(estate: FindingEstate) -> tuple[Finding, ...]:

@@ -64,7 +64,7 @@ from .steps import Do, Yours
 lazy from .. import cadence
 lazy from ..domains import all_domains
 lazy from ..estate import estate_reading
-lazy from ..moments import when
+lazy from ..moments import aged, when
 lazy from ..plugins import composition
 lazy from ..references import resolve_many
 lazy from ..routes import reverse
@@ -256,9 +256,11 @@ class Coverage:
 
     @property
     def sentence(self) -> str:
-        return (
+        return aged(
             f"{counted(self.rules, 'check')} over {counted(self.machines, 'machine')} and "
-            f"{counted(self.services, 'service')}, from readings {when(self.read_at)}."
+            f"{counted(self.services, 'service')}, from readings ",
+            when(self.read_at),
+            ".",
         )
 
 

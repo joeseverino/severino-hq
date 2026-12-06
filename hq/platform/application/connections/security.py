@@ -37,7 +37,7 @@ from ..ui import counted, ended
 from .lifecycle import Lifecycle
 lazy from .. import tailnet
 lazy from ..facts import stored_snapshots
-lazy from ..moments import when
+lazy from ..moments import aged, when
 lazy from .catalog import ConnectionView, connection_authority
 
 # ----- The readings ------------------------------------------------------------------
@@ -226,7 +226,7 @@ def _freshness(inputs: Inputs) -> Reading:
     if not read and not owed:
         return Reading.unavailable("Nothing read yet")
     oldest = min(read, key=lambda connection: connection.instance.observed_at, default=None)
-    evidence = f"Oldest reading {when(oldest.instance.observed_at)}" if oldest is not None else "Nothing read yet"
+    evidence = aged("Oldest reading ", when(oldest.instance.observed_at)) if oldest is not None else "Nothing read yet"
     if unread := sum(not connection.instance.observed_at for connection in owed):
         return Reading.unmet(evidence, detail=f"{counted(unread, 'connection has', 'connections have')} no reading.")
     if stale := sum(connection.lifecycle == Lifecycle.STALE for connection in read):

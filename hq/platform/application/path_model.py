@@ -22,7 +22,7 @@ from .labels import DOT, capfirst, dotted, lower_first
 from .standards import Standing
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
-lazy from .moments import when
+lazy from .moments import aged, when
 lazy from .ui import ended
 
 if TYPE_CHECKING:
@@ -150,7 +150,7 @@ class Certificate:
             return ""
 
         confirmed = self.source.observed_at if self.source else None
-        return f"confirmed on this site {when(confirmed)}" if confirmed else "confirmed on this site"
+        return aged("confirmed on this site ", when(confirmed)) if confirmed else "confirmed on this site"
 
     @property
     def confirmed_on(self) -> str:

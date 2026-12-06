@@ -698,7 +698,7 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim="The controller reports no connections",
                 severity=Tone.SERIOUS,
-                gist=ended(f"None since {since}"),
+                gist=ended(aged("None since ", since)),
                 evidence=(
                     *(("Last reported", node_link(each)) for each in sorted(connections, key=lambda each: each.label)),
                     ("None since", since),

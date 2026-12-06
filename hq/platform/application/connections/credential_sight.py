@@ -23,7 +23,7 @@ from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, p
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
 from ..labels import capfirst, lower_first
-from ..moments import since_when
+from ..moments import aged, since_when
 from ..projection import projection_scope, read_once
 from ..tone import Tally, Tone, TonedChoices
 lazy from ..facts import emptied_through, records_through, stored_snapshots
@@ -135,7 +135,7 @@ class Sight:
         if self.state == EMPTIED:
             parts = get_text_list([found.part for found in self.emptied if found.part], "and")
             since = max(found.listed_at for found in self.emptied)
-            return f"{self.label}: none listed{f' on {parts}' if parts else ''} {since_when(since)}"
+            return aged(f"{self.label}: none listed{f' on {parts}' if parts else ''} ", since_when(since))
         return f"{self.label}: {lower_first(self.error) if self.error else 'could not be read'}"
 
     @property

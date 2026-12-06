@@ -5,19 +5,23 @@ the same way. A bad stamp reads as ``None``; a caller for whom that is an error
 raises its own.
 """
 
-import math
+import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from functools import wraps
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
+lazy from django.conf import settings
 lazy from django.utils import dateformat, timezone
 
 from .figured import UNITS, Figure
-lazy from .answer_clock import holding_nothing, reached
+lazy from .answer_clock import FRAME, holding_nothing, reached, unstored
 lazy from .expiry import days_until
 
 if TYPE_CHECKING:
     from .record_errors import Sentence
+
+logger = logging.getLogger("severino.derivations")
 
 # How a stamp without an offset is read: "utc" is what every provider that
 # omits one means; "keep" leaves it naive, for a caller comparing it only with
@@ -154,31 +158,23 @@ def when(value: date | str | None) -> str:
     return Age("when", found)
 
 
-class Age(Figure):
-    """Words that count from a moment ("5 minutes ago", "Up 3 hours", "since
-    9:29 AM"), worded afresh each time a stored answer that holds them is read
-    back, so a derived answer keeping one stands until a table it reads is
-    written, never only until its words next change. Words copied out of it
-    into other text are fixed there, so turning it into text holds the
-    derivation in progress until they next change; a ``Reworded`` holds nothing."""
-
-    at: datetime
-    form: str
-
-    def __new__(cls, form: str, at: datetime) -> Self:
-        words, figure, _changes = _AGED[form](at, timezone.now())
-        said = super().__new__(cls, words, figure)
-        said.at, said.form = at, form
-        return said
-
-    # Pickled as its moment and form, so a cached answer is worded as of its reading.
-    def __reduce__(self):
-        return (Age, (self.form, self.at))
+class Fresh(str):
+    """Words worded afresh each time a stored answer that holds them is read
+    back (an ``Age``, a ``Reworded``), so a derived answer keeping them stands
+    until a table it reads is written, never only until its words next change.
+    Inside a derivation they refuse to be copied into other text, where they
+    would be fixed and stored stale (``FixedWords``): text that quotes them is
+    a ``Reworded``, which ``aged`` builds, and the text helpers (``rewords``)
+    answer one. On a served page (``SEVERINO_STRICT_PRINT`` off) a copy leaves
+    the answer unstored and is logged, so a site no walk reached costs speed,
+    never the page."""
 
     def _held(self) -> str:
-        changes = _AGED[self.form](self.at, timezone.now())[2]
-        if changes is not None:
-            reached(changes)
+        if FRAME.get() is not None:
+            if settings.SEVERINO_STRICT_PRINT:
+                raise FixedWords(self)
+            logger.error("%s", FixedWords(self), stack_info=True)
+            unstored()
         return str.__str__(self)
 
     def __str__(self) -> str:
@@ -197,11 +193,33 @@ class Age(Figure):
         return self._held()[index]
 
 
-class Reworded(str):
-    """Text that quotes ages, worded afresh each time a stored answer that
-    holds it is read back, as an ``Age`` is, so wording it holds nothing.
+class FixedWords(Exception):
+    """``Fresh`` words copied into other text inside a derivation."""
 
-    ``words`` is a module-level function of picklable ``args``."""
+    def __init__(self, words: Fresh) -> None:
+        super().__init__(f"{str.__str__(words)!r} is copied into text a derivation keeps; quote it with moments.aged.")
+
+
+class Age(Fresh, Figure):
+    """Words that count from a moment ("5 minutes ago", "Up 3 hours", "since 9:29 AM")."""
+
+    at: datetime
+    form: str
+
+    def __new__(cls, form: str, at: datetime) -> Self:
+        words, figure = _AGED[form](at, timezone.now())
+        said = super().__new__(cls, words, figure)
+        said.at, said.form = at, form
+        return said
+
+    # Pickled as its moment and form, so a cached answer is worded as of its reading.
+    def __reduce__(self):
+        return (Age, (self.form, self.at))
+
+
+class Reworded(Fresh):
+    """Text that quotes ``Fresh`` words, ``words`` a module-level function of
+    picklable ``args``, run where the clock it reads holds nothing."""
 
     words: Callable[..., str]
     args: tuple[Any, ...]
@@ -216,12 +234,23 @@ class Reworded(str):
         return (Reworded, (self.words, *self.args))
 
 
+def rewords[**P](words: Callable[P, str]) -> Callable[P, str]:
+    """A text helper (``dotted``, ``ended``, ``capfirst``) that, handed
+    ``Fresh`` words inside a derivation, answers a ``Reworded`` of itself, so
+    the text it makes of them is worded afresh as well."""
+
+    @wraps(words)
+    def said(*args: P.args, **kwargs: P.kwargs) -> str:
+        if not kwargs and FRAME.get() is not None and any(isinstance(arg, Fresh) for arg in args):
+            return Reworded(said, *args)
+        return words(*args, **kwargs)
+
+    return said
+
+
 def aged(*parts: str) -> Reworded:
     """Words with ages among them (``when``, ``length``, ``since_when``), as a
-    ``Reworded``: the one way text a derived answer keeps quotes an age. An
-    age formatted into an f-string fixes its words there and holds the answer
-    until they next change, which a finding quoting several ages makes a few
-    seconds, too short for the answer to be stored at all."""
+    ``Reworded``: the one way text a derived answer keeps quotes an age."""
 
     return Reworded(_joined, *parts)
 
@@ -231,51 +260,39 @@ def _joined(*parts: str) -> str:
     return "".join(parts)
 
 
-# Each form's words as of ``current``, its figure, and the moment its words next change.
-type Aged = tuple[str, float, datetime | None]
-
-
-def _next_unit(at: datetime, current: datetime) -> datetime:
-    """When an age counted from ``at`` next reads one unit on: the next whole
-    minute inside the hour, the next whole hour after it."""
-
-    age = current - at
-    unit = _MINUTE if abs(age) < timedelta(hours=1) else timedelta(hours=1)
-    return at + (math.floor(age / unit) + 1) * unit
+# Each form's words as of ``current``, and its figure.
+type Aged = tuple[str, float]
 
 
 def _aged_when(found: datetime, current: datetime) -> Aged:
-    if found + NEAR <= current:
-        return when_at(found), epoch(found), None
-    if found - NEAR > current:
-        return when_at(found), epoch(found), found - NEAR
+    if found + NEAR <= current or found - NEAR > current:
+        return when_at(found), epoch(found)
     age = current - found
     if abs(age) < _MINUTE:
         words = "just now" if age >= timedelta(0) else "in under a minute"
     else:
         words = f"{Span(abs(age))} ago" if age >= timedelta(0) else f"in {Span(abs(age))}"
-    return words, epoch(found), _next_unit(found, current)
+    return words, epoch(found)
 
 
 def _aged_up(started: datetime, current: datetime) -> Aged:
     up = current - started
     # Under a minute, a length of time reads "0 minutes".
     words = "Just started" if up < _MINUTE else f"Up {Span(up)}"
-    return words, up.total_seconds(), _next_unit(started, current)
+    return words, up.total_seconds()
 
 
 def _aged_since(value: datetime, current: datetime) -> Aged:
-    local = _local(current)
-    if _local(value).date() == local.date():
-        return f"since {clock(value)}", epoch(value), midnight_after(local)
-    return f"since {when_day(value)}", epoch(value), None
+    if _local(value).date() == _local(current).date():
+        return f"since {clock(value)}", epoch(value)
+    return f"since {when_day(value)}", epoch(value)
 
 
 def _aged_length(at: datetime, current: datetime) -> Aged:
     age = abs(current - at)
     # An age never counts in seconds.
     words = "under a minute" if age < _MINUTE else str(Span(age))
-    return words, age.total_seconds(), _next_unit(at, current)
+    return words, age.total_seconds()
 
 
 _AGED = {"when": _aged_when, "up": _aged_up, "since": _aged_since, "length": _aged_length}

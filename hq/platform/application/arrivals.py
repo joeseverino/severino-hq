@@ -26,7 +26,7 @@ from .reach import NETWORKS, network_of
 lazy from . import tailnet
 lazy from .facts import loaded, stored_snapshot
 lazy from .inventory import record_inventory
-lazy from .moments import moment, when
+lazy from .moments import aged, moment, when
 lazy from .request.channel import forwarding_of
 lazy from .tailnet_presence import tailnet_presence
 
@@ -223,7 +223,7 @@ class Arrival:
     def phrase(self) -> str:
         """ "3 hours ago, directly over the tailnet"."""
 
-        return f"{when(self.last_seen)}, {self.how}"
+        return aged(when(self.last_seen), ", ", self.how)
 
 
 def arrivals(snapshots=()) -> dict[str, Arrival]:
