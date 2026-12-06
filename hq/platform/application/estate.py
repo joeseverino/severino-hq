@@ -274,7 +274,7 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                             first.subject,
                             first.source,
                             expiry_words(first.expires) if first.lapsed else "",
-                            "not renewed by its issuer" if missed else "",
+                            "not auto-renewed" if missed else "",
                         ),
                         Tone.ATTENTION if missed else "",
                     ),
