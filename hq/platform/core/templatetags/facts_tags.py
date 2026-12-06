@@ -14,7 +14,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.labels import DOT, capfirst
 from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.tone import Phrase, words_and_tone
+from hq.platform.application.tone import words_and_tone
 from hq.platform.core.link_words import among_words
 from hq.platform.core.part_examples import facts
 from hq.platform.core.template_parts import Option, Part, SlotsNode
@@ -136,21 +136,20 @@ class Line(NamedTuple):
     text: str = ""
     code: bool = False
     links: tuple = ()
-    parts: tuple = ()
+    parts: str = ""
 
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
     """Each line as drawn, words after a finished sentence raised to start
-    their own, and a dotted one a run, each part in the line's tone, so where
-    it wraps no line starts or ends with a dot or breaks inside a part."""
+    their own, and a dotted one a run of its parts (``listed``), so where it
+    wraps no line starts or ends with a dot or breaks inside a part."""
 
     drawn: list[Line] = []
     for line in given:
         if isinstance(line, Code):
             drawn.append(Line(line, code=True))
         elif isinstance(line, str) and not hasattr(line, "__html__") and DOT in line:
-            tone = words_and_tone(line)[1]
-            drawn.append(Line(parts=tuple(Phrase(part, tone) for part in line.split(DOT))))
+            drawn.append(Line(parts=line))
         elif isinstance(line, str):
             follows = bool(drawn) and drawn[-1].text.rstrip().endswith((".", "!", "?"))
             drawn.append(Line(capfirst(line) if follows else line))
