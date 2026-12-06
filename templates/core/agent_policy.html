@@ -129,7 +129,7 @@ change. Asked for when opened: asking takes the server's SDK into the process.
     {% partial mcp_endpoint %}
   {% else %}
     <div id="mcp-endpoint" data-fragment="" data-fragment-name="mcp_endpoint" data-fragment-load data-fragment-failure="HQ could not reach its MCP server." data-fragment-fallback="?endpoint=1#mcp">
-      {% muted element="p" %}<a href="?endpoint=1#mcp">Ask HQ's MCP server</a>{% endmuted %}
+      <a href="?endpoint=1#mcp">Ask HQ's MCP server</a>
     </div>
   {% endif %}
 {% endsection %}

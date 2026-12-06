@@ -13,7 +13,7 @@ changed rules, and a rule not posted is left as it holds.
       {% include "core/_every_rule.html" %}
     {% else %}
       <div id="every-rule" data-fragment="" data-fragment-name="every_rule" data-fragment-load data-fragment-failure="HQ could not load these rules." data-fragment-fallback="?all=1#every-action">
-        {% muted element="p" %}<a href="?all=1#every-action">Show the defaults</a>{% endmuted %}
+        <a href="?all=1#every-action">Show the defaults</a>
       </div>
     {% endif %}
   {% endsection %}
