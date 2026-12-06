@@ -690,7 +690,10 @@ def _faults(
     if serves and not certificate.present and not served_with:
         faults.append("Served without TLS. No certificate in HQ covers this name, and the proxy host uses none.")
     if serves and origin is not None and not origin.known:
-        faults.append(f"The proxy forwards to {origin.address}, which matches no known machine.")
+        faults.append(
+            f"The proxy forwards to {origin.address}, which matches no known machine."
+            " If it belongs to one, add it to that machine's addresses."
+        )
     return tuple(faults)
 
 

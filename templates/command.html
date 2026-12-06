@@ -33,7 +33,7 @@ that work stands in its own row.
 
 {% block form %}
   {% if finding_changed %}
-    {% notice tone="info" %}<p>This finding has changed.</p>{% endnotice %}
+    {% notice tone="info" %}<p>This finding has changed. Open Needs you to see it as it is now and what you can do.</p>{% endnotice %}
     {% url 'action_items' as needs_you_url %}{% button "Open Needs you" needs_you_url look="primary" %}
   {% else %}
   {% comment %}

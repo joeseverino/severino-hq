@@ -48,7 +48,7 @@ is there, so a call no device sent is refused; or, with no socket, nowhere,
 and the client is the finest unit (agent_devices.placement_posture).
 {% endcomment %}
 {% if not placement %}
-  {% muted element="p" data_placement="none" %}Calls aren't tied to a device: HQ cannot reach tailscaled.{% endmuted %}
+  {% muted element="p" data_placement="none" %}Calls aren't tied to a device: no tailscaled socket is set (<code>SEVERINO_TAILSCALED_SOCKET</code>).{% endmuted %}
 {% endif %}
 {% endsection %}
 {% endwith %}{% endwith %}
