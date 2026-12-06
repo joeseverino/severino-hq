@@ -135,12 +135,12 @@ def _estate():
             )
         )
 
-    def card(at, title, width):
+    def card(at, title, width, machines):
         return {
             "title": title,
             "width": width,
             "estate": [
-                Kpi("Machines", str(10 + at), url="/example/machines/", icon="server", drawing=linked(10 + at)),
+                Kpi("Machines", str(machines), url="/example/machines/", icon="server", drawing=linked(machines)),
                 Kpi("Services", str(24 + at), url="/example/services/", icon="layers", drawing=linked(24 + at)),
                 Kpi("Domains", str(3 + at), url="/example/domains/"),
                 Kpi("Renewal", f"{6 + at} months", dotted(f"example{at}.net", f"May {27 - at}, 2027")),
@@ -160,20 +160,27 @@ def _estate():
             ],
         }
 
+    # The two-column card's machines are a run that fits beside its value,
+    # beside services' run that does not.
     widths = (
-        ("a phone's", "290px"),
-        ("a narrow window's", "370px"),
-        ("a Mac window's", "575px"),
-        ("the page's", "100%"),
+        ("a phone's", "290px", 10),
+        ("a narrow window's", "370px", 11),
+        ("a two-column", "464px", 6),
+        ("a Mac window's", "575px", 12),
+        ("the page's", "100%", 13),
     )
     return {
-        "cards": tuple(card(at, f"Example estate in {where} card", width) for at, (where, width) in enumerate(widths))
+        "cards": tuple(
+            card(at, f"Example estate in {where} card", width, machines)
+            for at, (where, width, machines) in enumerate(widths)
+        )
     }
 
 
 # Each band's cells stand in even rows on columns every row shares, nothing
 # overflows it, and each label, value, detail line and legend entry holds one
-# line, as does each run of dots.
+# line, as does each run of dots; in a headline band each drawing stands under
+# its value, inside its cell.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
   const width = Math.round(band.getBoundingClientRect().width), found = [];
@@ -193,6 +200,14 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
   for (const run of band.querySelectorAll('.figure-dots')) {
     const boxes = [...run.children].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
     if (boxes.some((box) => box.top >= boxes[0].bottom - 1)) found.push('a run of dots takes two lines');
+  }
+  for (const figure of band.matches('.is-large, .is-lead') ? band.querySelectorAll('.fact-figure') : []) {
+    const value = figure.querySelector(':scope > .fact-shown').getBoundingClientRect(), cell = figure.closest('.fact').getBoundingClientRect();
+    for (const drawing of [...figure.children].filter((child) => !child.matches('.fact-shown'))) {
+      const box = drawing.getBoundingClientRect(), label = figure.closest('.fact').querySelector('.fact-label').textContent.trim();
+      if (box.top < value.bottom - 1) found.push(`${label}'s drawing stands beside its value`);
+      if (box.right > cell.right + 1 || [...drawing.children].some((part) => part.getBoundingClientRect().right > cell.right + 1)) found.push(`${label}'s drawing runs past its cell`);
+    }
   }
   return found.map((said) => `${name} at ${width}px: ${said}`);
 })"""
