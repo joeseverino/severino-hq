@@ -20,6 +20,7 @@ from hq.platform.application.command_fields import (
     Reason,
     Refers,
     RequiredText,
+    Summary,
     Upload,
     checked,
 )
@@ -60,6 +61,7 @@ __all__ = [
     "RecordNotFound",
     "Refers",
     "RequiredText",
+    "Summary",
     "Upload",
     "as_sent",
     "checked",
