@@ -20,7 +20,7 @@ lazy from hq.platform.application.ui import (
 WEEK = date(2026, 1, 5)
 
 
-def readings(title, lede, *names, unit="min", marks=(), days=7):
+def readings(title, lede, *names, unit="min/km", marks=(), days=7):
     """A line chart of a run of daily readings, a week unless ``days`` says, one line for each name."""
 
     return line_chart(

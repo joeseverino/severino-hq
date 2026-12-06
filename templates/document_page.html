@@ -4,12 +4,13 @@ A page that is one document under the site header, such as the API reference
 or the Design page's gallery: no page head and no footer, its title spoken
 alone, and the document filling the view edge to edge, scrolled as the page
 scrolls (`[data-document-page]`, page.css). The document brings its own gutters.
-The view supplies `page` (application.pages) for its title, and the page
+The view supplies `page` (application.pages) for its title and any lede,
+drawn over the document in the column a page's content takes, and the page
 fills only `{% block document %}`.
 {% endcomment %}
 {% block title %}{{ page.title }}{% endblock %}
 {% block content %}
 <h1 class="visually-hidden">{{ page.title }}</h1>
-<div data-document-page>{% block document %}{% endblock %}</div>
+<div data-document-page>{% if page.lede %}<p class="page-lede">{{ page.lede }}</p>{% endif %}{% block document %}{% endblock %}</div>
 {% endblock %}
 {% block site_footer %}{% endblock %}

@@ -15,7 +15,9 @@ from django.template.loader import render_to_string
 from django.utils.html import escape
 
 from hq.domains.control_plane import inbound_worker
+from hq.platform.application.labels import capfirst
 from hq.platform.application.ui import PageNavigation, PageSection
+from hq.platform.core.held_values import format_html
 from hq.platform.core.template_contract import parts
 from hq.platform.core.template_parts import Example, Part
 from hq.platform.core.templatetags.stylesheet_tags import stylesheets
@@ -104,6 +106,13 @@ def _inert(tag: re.Match) -> str:
     return FORM.sub('<form method="dialog"', kept)
 
 
+def words_of(name) -> str:
+    """An entry's name as a reader says it: ``part/allocation-legend`` is
+    "Allocation legend"."""
+
+    return capfirst(name.partition("/")[2].replace("-", " "))
+
+
 def gallery_body() -> str:
     """Every entry but the frame's own, in the catalog's order, each in a
     region named for it under its name, after a map that opens each family at
@@ -129,7 +138,9 @@ def gallery_body() -> str:
         if (family := name.partition("/")[0]) not in families:
             families.append(family)
             anchor = f"design-{family}"
-        heading = render_to_string(NAME, {"heading": escape(name)})
+        heading = render_to_string(
+            NAME, {"heading": escape(words_of(name)), "aside": format_html("<code>{}</code>", name)}
+        )
         markup = TAG.sub(_inert, OWN_LINK.sub(rf"\g<1>{NOWHERE}\g<2>", alone(entry, name)))
         part = COLUMN.format(AUTOFOCUS.sub(r"\1", markup))
         drawn.append(
@@ -137,7 +148,9 @@ def gallery_body() -> str:
             f'<div class="specimen-name">{heading}</div>'
             f'<div class="specimen"><template shadowrootmode="open">{sheets}{part}</template></div></div>'
         )
-    navigation = PageNavigation(tuple(PageSection(f"design-{family}", family) for family in families), label="Families")
+    navigation = PageNavigation(
+        tuple(PageSection(f"design-{family}", capfirst(family)) for family in families), label="Families"
+    )
     return (
         f'<div class="design-gallery">{render_to_string(NAVIGATION, {"navigation": navigation})}{"".join(drawn)}</div>'
     )
