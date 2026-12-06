@@ -26,7 +26,7 @@ from .drawings import Dot, Dots
 from .entity_links import entity_link
 from .expiry import days_until
 from .integration_specs import ListRead, ResourceSpec
-from .moments import expiry_words, moment, span, when_day
+from .moments import moment, span, when_day
 from .projection import read_once
 from .resources import EmptyQuery
 from .security import Capability, Principal
@@ -278,7 +278,7 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                         dotted(
                             first.subject,
                             first.source,
-                            expiry_words(first.expires) if first.lapsed else "",
+                            when_day(first.expires) if first.lapsed else "",
                             "not auto-renewed" if missed else "",
                         ),
                         Tone.ATTENTION if missed else "",
@@ -373,9 +373,8 @@ def overview(*, principal: Principal):
     ):
         if expiries and expiries[0] not in estate.missed:
             first = expiries[0]
-            notes[card_id] = dotted(
-                first.subject, expiry_words(first.expires) if first.lapsed else when_day(first.expires)
-            )
+            # The value says it lapsed, so the note gives the day alone.
+            notes[card_id] = dotted(first.subject, when_day(first.expires))
         if expiries and expiries[0].covers:
             tips[card_id] = f"Covers {get_text_list(list(expiries[0].covers), 'and')}"
     icons = {
