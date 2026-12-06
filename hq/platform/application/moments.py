@@ -458,6 +458,14 @@ def span(days: int) -> str:
     return Figure(f"{said} overdue" if days < 0 else said, days)
 
 
+def days_away(days: int) -> str:
+    """How far a day lies from today, counted ahead: "in 12 days", "tomorrow", "today", "yesterday", "3 days ago"."""
+
+    near = {1: "tomorrow", 0: "today", -1: "yesterday"}
+    said = Span(timedelta(days=abs(days)))
+    return Figure(near.get(days) or (f"in {said}" if days > 0 else f"{said} ago"), days)
+
+
 def expiry_words(when: datetime | int) -> str:
     """When something runs out, from today: "expires in 3 days", "expires today", "expired 4 days ago".
 

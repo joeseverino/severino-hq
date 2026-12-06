@@ -6,7 +6,6 @@ from hq.platform.application.connections.reachable import (
     ConnectionInstance,
     ConnectionLink,
     ConnectionSpec,
-    describe_connections,
 )
 
 __all__ = [
@@ -15,5 +14,4 @@ __all__ = [
     "ConnectionInstance",
     "ConnectionLink",
     "ConnectionSpec",
-    "describe_connections",
 ]

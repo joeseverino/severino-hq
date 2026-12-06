@@ -15,7 +15,7 @@ from hq.platform.application.entity_links import declared_link, entity_link, web
 from hq.platform.application.figured import Figure
 from hq.platform.application.labels import capfirst
 from hq.platform.application.moments import when
-from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
 
@@ -94,7 +94,7 @@ def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any
             else Cell(container.image_label, readout=True)
         )
         return (
-            replace(name, lines=(Cell(stack, muted=True),) if stack else ()),
+            replace(name, lines=quiet(stack)),
             image,
             *(standing_cells(item) if item else (Cell(), Cell())),
             Cell(container.published),

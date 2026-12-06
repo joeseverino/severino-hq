@@ -206,7 +206,7 @@ requires before it calls the handler. A row written with nothing bound is
 refused, as `record_event` is, so a row nobody bound is a door's defect and
 fails where it runs. A model whose rows are about another record (an operation on a
 declaration, a decision on one) passes `register_audit(..., subject=about)`:
-`about` returns the `Reference` (from `hq_sdk.references`) to that thing, its
+`about` returns the reference to that thing (`hq_sdk.references.reference_to`), its
 kind the `entity_links` kind whose page it opens, so one indexed read of the
 log's `subject` is the thing's whole story. A change to a row is written by its model's
 registration alone: the code saving it calls `say_on_save(row, sentence)`
@@ -847,7 +847,6 @@ class NoteCommand:
     note: Annotated[str, Describe("What to write down.")]
     project: Annotated[str, Names("example.projects"), Describe(api="The project's slug.")]
     tone: Annotated[str, Choices(Note.Tone.choices)]
-    about: Annotated[str, Refers(Note, "about"), Describe("What it is about, as type:identity.")]
 ```
 
 - `Describe(text, api="")` is the field's help on the form (`text`) and its
@@ -860,10 +859,6 @@ class NoteCommand:
 - `Choices(options)` offers a fixed set of `(value, words)` pairs. The form
   offers only these, and the command refuses any other value as it is
   validated, before a person is asked to approve it or the handler runs.
-- `Refers(model, field)` makes the field a reference the model's
-  `ReferenceField` of that name holds ([References](#references)), offered
-  as the grouped picker the record's own form shows, with what this caller
-  may name.
 - `Checked(check, Reason(kind, words))` holds the field to a rule of its own:
   `check` returns the value or raises `ValueError`, and the refusal says the
   reason's `words` after the field's name (`must be a host name`), never what
@@ -973,9 +968,8 @@ registry and handlers are not exported.
 
 **Connections.** Emit a `ConnectionSpec` for every external API, token, consent
 or keyless gateway the package uses, and map each useful operation to its
-registered capability or resource. Import the contracts and
-`describe_connections` from `hq_sdk.connections`; given `principal=`, it and
-`hq_sdk.resources.describe_resources` say whether each entry is `permitted`.
+registered capability or resource. Import the contracts from
+`hq_sdk.connections`.
 
 Each spec names a family, its abilities and provider scopes, the capability
 needed to inspect it, and a zero-argument provider of cached
@@ -1122,7 +1116,9 @@ holds (`TableColumn(kind=)`: `prose`, `identifier`, `numeric`, `status` or
 `key-col` never leave. A cell says what it holds (a link, an entity, a
 moment, an amount, a state), what follows it on its line (`parts`, each after
 a space or its `dot`) and its lines beneath (`lines`); `shows="more"` keeps a
-part for the row's open line. Where a row holds anything back, the table
+part for the row's open line. A muted note after a value or beneath it is
+`hq_sdk.tables.quiet(text)`, which is no cell at all where the text is empty.
+Where a row holds anything back, the table
 draws its toggle. `region` says what it draws with no rows (`empty`) and the
 box it fits; a table's `rows` or its `groups` of rows stand under its headings.
 
@@ -1177,7 +1173,7 @@ None: its row says where that work stands and links to its page. A finding
 offers no Compose deployment of its own. A `NotRead` value says when its first
 read comes in `due`, where that is known. A `CadenceWeek`'s `state` is
 `"hit"`, `"miss"` or `"no-data"`. A chart of events whose order is the
-question passes `line_chart` its `steps`, each event's name by the instant its
+question passes `line_chart`, which returns a `hq_sdk.ui.LineChart`, its `steps`, each event's name by the instant its
 readings are dated by, and draws each one step after the one before. A read
 takes the one clock its derivation is made at, which a test holds with
 `derivation_testing.frozen`; an age is worded where it is drawn
@@ -1227,10 +1223,9 @@ A form that posts carries `{% write_token %}` where Django's own form carries
 the form. A view runs its write one way, through `hq_sdk.writes`: a page that
 posts its form is `CapabilityCommandMixin` with Django's `FormView`, naming
 the command it `submits`, a record's create or edit page is
-`CapabilityFormMixin` or `CommandFormPage`, and a control's press on a route
-with no page of its own is `CommandPress`, which takes a POST alone, names
-the page it goes back to (`success_url_name`) and answers as its `answers`
-(`hq_sdk.writes.Answer`) says. The plugin check refuses any other routed view
+`CommandFormPage`, and a control's press on a route with no page of its own is
+`CommandPress`, which takes a POST alone, names the page it goes back to
+(`success_url_name`) and answers as its `answers` says. The plugin check refuses any other routed view
 that takes a POST, naming each by its route and class
 (`test_architecture_pages`, as it holds the host's). Each acts as the signed-in person
 under that key, so the form sent twice acts once; HQ refuses a change from the
@@ -1289,7 +1284,7 @@ An extension's test asserts what it composed from them
 which reads the host's no-break spaces as spaces. It never writes the host's
 words or markup out itself: what a page says and links to is read through the
 host's markup reader in `hq_sdk.testing` (`text`, `texts`, `links`, `hrefs`,
-`elements`, `select`, `within`, `with_class` and `all_elements`), which
+`elements`, `select` and `within`), which
 reads a page as a browser does.
 
 An amount is written by `{{ amount|money }}` in a template and
@@ -1311,12 +1306,6 @@ half away from zero; a negative count gives them only to a figure that is not
 whole. Left out, the figure is written as it came. Zero is a figure, and only
 None and the empty string are the missing mark. The sign is the host's, so
 `plus=True` signs a change and a figure that rounds to zero is never negative.
-
-A figure whose magnitude is not a number and a unit (a pace, "1:15/mi") takes
-its sign through `hq_sdk.money.signed_number(value, figure, plus=...)`.
-`figure` writes the magnitude in its own units, and the host puts the sign
-before it by the rule an amount follows. So a value that writes as zero is
-never negative.
 
 An overview says what it is built from by putting
 `hq_sdk.pages.built_from(plugin.id)`, a link to the project that names the
@@ -1347,7 +1336,8 @@ or a length of time, a mapping, a list, bytes, a plain enum member, a model
 instance or any other object.
 
 The view or projection says it in words first: `when` or `when_day` for a
-moment, the missing mark for nothing, a count, a name. The same holds for
+moment, `hq_sdk.ui.days_away(days)` for how far a day lies from today ("in 12
+days", "yesterday"), the missing mark for nothing, a count, a name. The same holds for
 `{% firstof %}`, `{% cycle %}`, the translation tags and a `simple_tag`'s
 result. Text always prints as it is, even text that looks like a date.
 
@@ -1622,8 +1612,7 @@ class Note(models.Model):
   one statement. `shows` are the columns a line is built from: its link is
   `str(row)` to `row.get_absolute_url()`, and `note` an attribute that says a
   few words beside it.
-- **Writing one.** A command field marked `Refers` is the shared picker. A
-  save through `full_clean` stores the name and
+- **Writing one.** A save through `full_clean` stores the name and
   refuses a new reference that names nothing. A sync that copies records in
   stores what `as_stored(text)` answers, which keeps one that names nothing.
 - **Naming a row in Python.** `reference_to(row)` is the reference to a row

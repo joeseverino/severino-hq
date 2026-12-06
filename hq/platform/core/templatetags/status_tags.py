@@ -17,7 +17,7 @@ from hq.platform.application.tone import Phrase, Toned, Urgency, tone_of
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
-lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, TableColumn, quiet
 lazy from hq.platform.application.ui import ended
 
 register = template.Library()
@@ -106,7 +106,7 @@ def _state_in_a_cell() -> DataTable:
     state = TableColumn(
         "State",
         kind="status",
-        cell=lambda each: replace(Cell.state(each), lines=(Cell(notes[each], muted=True),) if notes[each] else ()),
+        cell=lambda each: replace(Cell.state(each), lines=quiet(notes[each])),
     )
     return DataTable.of(
         "Example states",
@@ -119,7 +119,7 @@ slotted(
     Part(
         name="status",
         rules="""
-        **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
+        **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`status_pill`
         from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
         Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
         `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as

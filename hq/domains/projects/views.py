@@ -38,7 +38,7 @@ from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
@@ -341,7 +341,7 @@ def _starred(repo) -> Cell:
         repo["name"],
         repo["url"],
         external=True,
-        lines=(Cell(description, muted=True),) if description else (),
+        lines=quiet(description),
     )
 
 

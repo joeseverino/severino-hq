@@ -57,7 +57,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.sequences import of_record
 from hq.platform.application.service_context import operation_history
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.work_runs import WorkRun, run_rows
@@ -560,7 +560,7 @@ def _saved(publication: dict) -> Cell:
         *(("certificate", "key") if publication.get("material") == "written" else ()),
         *(field.lower() for field in publication.get("fields") or ()),
     ]
-    return replace(Cell.toned("Saved", "good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
+    return replace(Cell.toned("Saved", "good"), lines=quiet(", ".join(fields)))
 
 
 # Each ``(connection, names checked there)`` a certificate is installed through.

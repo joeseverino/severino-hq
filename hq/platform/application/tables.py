@@ -392,6 +392,12 @@ class Cell:
         return "" if words else next((said for each in (*self.parts, *self.lines) if (said := each.sort_value)), "")
 
 
+def quiet(text: str) -> tuple[Cell, ...]:
+    """A muted note after a value or beneath it, a cell's ``parts`` or ``lines``, or none where it says nothing."""
+
+    return (Cell(text, muted=True),) if text else ()
+
+
 @display
 class RowEditor:
     """A row's editor (``{% row_editor %}``): the form the view declares for the

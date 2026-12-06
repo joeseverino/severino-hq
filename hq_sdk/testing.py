@@ -9,14 +9,12 @@ from hq.domains.jobs.testing import held_jobs
 from hq.platform.application.demo import demo_scope
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.markup_testing import (
-    all_elements,
     elements,
     hrefs,
     links,
     select,
     text,
     texts,
-    with_class,
     within,
 )
 from hq.platform.application.plugin_testing import (
@@ -80,7 +78,6 @@ def plain(text: str | bytes) -> str:
 __all__ = [
     "ComposedPluginTestCase",
     "OutboundInRequest",
-    "all_elements",
     "audit_writer",
     "demo_scope",
     "elements",
@@ -98,6 +95,5 @@ __all__ = [
     "sibling",
     "text",
     "texts",
-    "with_class",
     "within",
 ]

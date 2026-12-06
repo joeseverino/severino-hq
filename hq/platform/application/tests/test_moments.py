@@ -124,6 +124,14 @@ class PhrasingTests(SimpleTestCase):
         self.assertEqual(length(now + timedelta(seconds=20)), "under a minute")
         self.assertEqual(length(date(2019, 10, 3)), "Oct\xa03,\xa02019")
 
+    def test_a_day_away_is_counted_from_today_with_its_near_days_named(self):
+        from ..moments import days_away
+
+        self.assertEqual(
+            [days_away(days) for days in (12, 1, 0, -1, -3)],
+            ["in 12\xa0days", "tomorrow", "today", "yesterday", "3\xa0days ago"],
+        )
+
     def test_a_date_printed_bare_reads_the_same_way(self):
         """Django's own formats are the owner's, so a template that forgot the filter agrees."""
 

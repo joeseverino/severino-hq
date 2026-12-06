@@ -11,7 +11,7 @@ from hq.platform.application.freshness import never_read, reading_age
 from hq.platform.application.labels import capfirst
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
 from hq.platform.core.templatetags.status_tags import drift_tip
 
 from .cells import run
@@ -116,7 +116,7 @@ def _runs_on(service: Any) -> Cell:
     if service.origin:
         runtime = next((facet for facet in service.facets if facet.id == RUNTIME_FACET), None)
         url = runtime.claims[0].url if runtime and runtime.claims else ""
-        qualifier = (Cell(service.origin.qualifier, muted=True),) if service.origin.qualifier else ()
+        qualifier = quiet(service.origin.qualifier)
         return Cell(service.origin.headline, url, cut=True, parts=qualifier)
     if service.served_by:
         return Cell(lines=tuple(Cell(name, cut=True) for name in service.served_by))
@@ -236,7 +236,7 @@ def _part_name(part: Any) -> Cell:
         *((Cell(part.detail, muted=True, shows="narrow-more"),) if part.detail and named else ()),
         *((Cell(certificate.line, muted=True),) if certificate is not None and certificate.unread else ()),
         *(Cell(relation, muted=True, parts=(Cell.of(link),)) for relation, link in hop.overlays),
-        *((Cell(capfirst(hop.unread), muted=True),) if hop.unread else ()),
+        *quiet(capfirst(hop.unread)),
     )
     return replace(value, parts=marks, lines=lines)
 

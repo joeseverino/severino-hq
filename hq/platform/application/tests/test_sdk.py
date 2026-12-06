@@ -108,8 +108,9 @@ class SdkContractTests(SimpleTestCase):
         from typing import Annotated
 
         from hq.domains.calendars.models import Entry
+        from hq.platform.application.command_fields import Refers
         from hq.platform.application.integration_specs import command_schema
-        from hq_sdk.capabilities import Choices, Describe, Names, Refers
+        from hq_sdk.capabilities import Choices, Describe, Names
 
         @dataclass(frozen=True, slots=True)
         class ExampleCommand:

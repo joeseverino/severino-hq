@@ -1,7 +1,8 @@
 """For what an extension can do: declare its capabilities and their commands, and run a write.
 
 A command is a frozen dataclass or a TypedDict: HQ closes it to the fields it names.
-A field's rule is ``Checked`` with a ``Reason``, the one way a value is refused.
+A field's rule is ``Checked`` with a ``Reason``, the one way a value is refused, which the
+refusal of any other validator names, so it stays exported with no extension importing it.
 A field that is a file, or a list's items that are, carries ``Upload``.
 """
 
@@ -18,7 +19,6 @@ from hq.platform.application.command_fields import (
     Names,
     NonEmpty,
     Reason,
-    Refers,
     RequiredText,
     Summary,
     Upload,
@@ -30,7 +30,6 @@ from hq.platform.application.record_errors import InputError, RecordNotFound
 from hq.platform.application.records.commands import KEPT
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.records.saves import as_sent, written
-from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.security import (
     AuthorizationError,
     Capability,
@@ -40,7 +39,6 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.web_writes import execute_posted
-from hq.platform.core.web_refusals import refused
 
 __all__ = [
     "KEPT",
@@ -59,7 +57,6 @@ __all__ = [
     "Reason",
     "RecordId",
     "RecordNotFound",
-    "Refers",
     "RequiredText",
     "Summary",
     "Upload",
@@ -72,8 +69,6 @@ __all__ = [
     "execute_posted",
     "keeps",
     "mcp_principal",
-    "refusal_response",
-    "refused",
     "web_principal",
     "written",
 ]

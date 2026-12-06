@@ -31,7 +31,7 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import RUNS_SECTION
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
@@ -123,7 +123,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
     presence = item.get("presence") or {}
     since = moment(presence.get("last_seen")) if presence and not presence.get("online") else None
     return (
-        replace(name, parts=roles, lines=(Cell(item["role"], muted=True),) if item["role"] else ()),
+        replace(name, parts=roles, lines=quiet(item["role"])),
         Cell(
             lines=tuple(
                 replace(

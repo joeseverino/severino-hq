@@ -1849,7 +1849,7 @@ it, and a template meets that only as it renders. A heading that names a moment 
 `moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
 words, quieter than them (`{% section day.name moment=day.day when="day" %}`), or as the whole
 heading when it has none (`{% section moment=month when="month" %}`). A page built in code builds
-the same part as `hq_sdk.ui.SectionPart`, its body drawn from `template` and `context`, and writes
+the same part as `page_parts.SectionPart`, its body drawn from `template` and `context`, and writes
 `{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
 content and never the spacing, the frame or the count's look.
 
@@ -1871,7 +1871,7 @@ only from `every=`.
 
 ### status
 
-**A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
+**A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`status_pill`
 from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
 Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
 `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
