@@ -4,7 +4,9 @@ fails, unless ``PLUGIN_API_VERSION`` moves with it.
 Griffe's ``find_breaking_changes`` judges it. Its ``check`` command would
 compare names alone, since the exports are re-exported from ``hq``, and it
 checks the base out on a branch two worktrees cannot both create. A break is
-admitted by a version other than the base's or the released extensions'.
+admitted by a version other than the base's or the released extensions'. A
+branch moves the version once, to main's next, so every break a release makes
+asks each extension to move once.
 """
 
 import io
@@ -127,11 +129,19 @@ def main(argv: list[str]) -> int:
     base = merge_base(argv[0] if argv and argv[0] else None)
     print(f"lint:sdk-breaking: {PACKAGE} against {base[:9]}", flush=True)
     found, at_base = breakages(base, ROOT)
-    current = plugin_api_version(ROOT)
+    current, on_main = plugin_api_version(ROOT), released(ROOT)
+    if on_main is not None and int(current) not in {int(on_main), int(on_main) + 1}:
+        print(
+            f"lint:sdk-breaking: PLUGIN_API_VERSION is {current}, and main speaks {on_main}, so this branch"
+            f" already moved it: a release moves it once, to {int(on_main) + 1}. Set it to that in"
+            " hq/platform/application/plugins.py and in every extension's declared api_version.",
+            file=sys.stderr,
+        )
+        return 1
     if not found:
         return 0
     print("\n".join(found), flush=True)
-    moved = [version for version in (at_base, released(ROOT)) if version is not None and version != current]
+    moved = [version for version in (at_base, on_main) if version is not None and version != current]
     if moved:
         print(f"lint:sdk-breaking: {len(found)} breaks above, admitted by PLUGIN_API_VERSION {moved[0]} -> {current}")
         return 0

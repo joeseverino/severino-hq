@@ -151,8 +151,7 @@ by the host's source check (`hq.platform.core.plugin_validation`):
 | A test that asserts on, or searches a page for, a literal holding a tag or a `class=` attribute | a shared part's markup changes though the page says the same thing | read the page through `hq_sdk.testing`'s reader (`text`, `texts`, `links`, `hrefs`, `elements`, `select`, `within`), or its `data-` hook |
 | A page sentence that closes on a value with a period written by hand (`f"Renews through {registrar}."`) | a value HQ did not write can end in its own period | close it through `hq_sdk.ui.ended(f"... {value}")`, which adds the full stop only when the text has none |
 
-The host's own code is held to the same rule, and an extension to the refusal
-from `PLUGIN_API_VERSION` 6.
+The host's own code is held to the same rule.
 
 The same source check holds each of the package's templates, stylesheets and
 scripts to the rules the host's own keep one file at a time
@@ -166,7 +165,9 @@ extension's binding to a renamed field or a new required parameter is a change
 this repository's suite cannot otherwise see, so `lint:sdk-breaking` reads the
 SDK at the change's base and here with Griffe and fails on each change that
 breaks a caller, named by file and line, unless `PLUGIN_API_VERSION` differs
-from the base's or from main's, the one released extensions speak. An addition passes with nothing to regenerate. Types, a
+from the base's or from main's, the one released extensions speak. A branch
+moves it once, to main's next, so a release asks each extension to move once
+whatever it breaks, and a second move fails the gate. An addition passes with nothing to regenerate. Types, a
 pydantic field turning required, a class attribute's default type and a name
 dropped from `__all__` while still importable are not held by it; the
 composed suite runs every extension against the host.
@@ -197,7 +198,7 @@ records one summary with `record_operation`. Who acted and which operation a
 row belongs to are the door's: the capability runner names every row a
 handler writes by its capability and its caller, and the job runner every row
 a job writes by its job and its requester. An extension binds neither, and
-`hq_sdk.audit` exports no binding (`PLUGIN_API_VERSION` 15). A write a command
+`hq_sdk.audit` exports no binding. A write a command
 line makes runs its capability through `execute_capability` with
 `cli_principal()`, so it is authorized, named and recorded as any door's is.
 A handler leaves its authority to the runner, which checks what the spec
@@ -952,8 +953,7 @@ A search projection that belongs to no resource comes from
 `PluginIntegration.search`. A `SearchDefinition` names a record's title
 (`title_field`), what finds it and never shows under it (`identifiers`: a
 slug, a path, an account's digits) and the words a result's snippet is cut
-from (`fields`), each its own column of the index, from `PLUGIN_API_VERSION`
-33. A list's query subclasses
+from (`fields`), each its own column of the index. A list's query subclasses
 `hq_sdk.resources.BoundedQuery` rather than declaring `limit` and `page`
 itself, so its schema carries the deployment's maximum and a larger ask is
 refused. A searched list types its `query` by `hq_sdk.resources.SearchText`,
@@ -1011,7 +1011,7 @@ Each instance says its `credential_model`, a required keyword: one of the same
 words, or `unknown` for one whose kind cannot be told. An instance that leaves it out, or says anything
 else, is refused as it is made. One that holds a credential (any model but
 `none`) belongs to a spec that names its `secret_store`, and the Connections
-page says "Secrets in" that store or "No key needed" (`PLUGIN_API_VERSION` 11).
+page says "Secrets in" that store or "No key needed".
 HQ derives one evidence state per ability and instance:
 
 | Evidence | The ability |
@@ -1096,7 +1096,7 @@ the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`. A
 record's page adds its own crumb after them by naming it in
 `trail_label(record)`, never a `get_page_trail` that returns a fixed trail.
 One crumb written bare is refused where the view is
-declared. `page_trail` holds the trail's crumbs from `PLUGIN_API_VERSION` 7.
+declared. `page_trail` holds the trail's crumbs.
 
 A block a frame does not list is the host's. An override of it is refused,
 rather than silently ignored the day the frame stops rendering it.
@@ -1146,9 +1146,6 @@ tone="attention" %}`) or the tone of the value the words are read from
 (`{% status verdict.label tone=verdict.tone %}`); the tag refuses any other.
 Neither is written by hand: the pill and tone classes are not public.
 
-`PLUGIN_API_VERSION` 10 retires the `|sortable` filter and the `num-col`,
-`pill*` and `worth*` classes, each derived or drawn by the host.
-
 No template draws by hand what a shared part draws. The table at the end of
 this section names each such shape (a `<section>`, a heading, a fold, a form
 that writes, a notice and the rest) beside the part to write instead. HQ's
@@ -1159,112 +1156,32 @@ tag refuses (a `counted` phrase without its plural, a `when` form, an icon the
 sheet lacks, a value outside an option's choices) fails the same way as its
 template loads, read by the function its parameter declares
 (`hq/platform/core/template_literals.py`).
-`PLUGIN_API_VERSION` 11 retires `{% section_head %}`, whose head
-`{% section %}` draws, and publishes `partials/_icon.html`.
-`PLUGIN_API_VERSION` 12 retires the classes a page drew by hand before the
-shared parts drew it: `chart-card`, `danger-link`, `domain-head`,
-`domain-head-copy`, `domain-stack`, `field-row`, `figure-hero`,
-`figure-hero-note`, `figure-stats`, `finding-evidence`, `pie-chart`, `pie-row`
-and `section-period`.
-`PLUGIN_API_VERSION` 13 retires `{% title_meta %}`'s `element` option: its
-parts are always `<li>` elements.
-`PLUGIN_API_VERSION` 14 retires `partials/_line_chart.html` and
-`partials/_stacked_bar_chart.html`: `partials/_chart.html` draws either chart.
-`PLUGIN_API_VERSION` 15 retires `hq_sdk.audit`'s `audit_operation` and
-`operation_context`: the runner that runs a capability or a job binds its rows.
-It also retires `hq_sdk.capabilities.StrictCommand`: a command is a frozen
-dataclass or a TypedDict, and a bound on a field (a length, a range) is an
-`Annotated[..., Field(...)]` HQ applies as it validates.
-`PLUGIN_API_VERSION` 16 retires `{% post_button %}` and the `btn` class:
-`{% button %}` draws every control that looks like a button.
-It also retires a region's `room=` and a list's `table_room`: the browser
-sizes every column. And it retires `Principal.require`'s `capability=`
-keyword: it takes any number of capabilities, by position.
-`PLUGIN_API_VERSION` 18 exports `NonEmpty` and `RequiredText` from
-`hq_sdk.capabilities`: a field that must hold something says so through them,
-never `min_length=1`, and its schema says `minLength` (`minItems`).
-It also retires `ResourceSpec`'s `row_type`: a list declares `item_type`, the
-TypedDict one item is whole, and answers no key beside it; `list_fields`
-names the ones a list keeps by default, every key of the item where it names
-none. And it retires `ResourceSpec`'s `list_handler`, `list_query_type`,
-`item_type` and `list_fields`: a list read is one `listing=ListRead(reader,
-query, item, fields=...)`, so none of them can be declared without the
-others. It also exports `with_query` from `hq_sdk.web`, the one way an
-address gets a query, and `{% with_query url name=value as named %}` is its
-template form: `hq plugin check` refuses a query added by hand. It retires
-`{% table_heading %}`'s `gutter` option too: the region keeps the gutter in
-the column that names each row wherever a row can hold anything back.
-`PLUGIN_API_VERSION` 20 retires `{% stack_list %}`, `{% dot_list %}`,
-`{% prose_list %}`, `{% link_chips %}` and `{% title_meta %}`: `{% list
-kind=... %}` draws every list, and the classes `code-list` and `address-list`
-are its `codes` and `labeled` kinds.
-`PLUGIN_API_VERSION` 21 retires `hq_sdk.capabilities.capability_registry`:
-one command is `command_spec(name)`. It also retires
-`hq_sdk.testing.unclosed_template_comments`: the host refuses a template with
-a comment left open as it loads. It keeps only the exports an extension
-imports, so `hq_sdk.site` goes, and so do `audit.Steps` and `Timing`,
-`capabilities.ON_ITS_PAGE`, `CommandAbout`, `CommandFact` and
-`capability_spec`, `pages.Ask` and `Page`, `plugin.Do` and `Run`,
-`reads.passed`, `present` and `since`, `references.Mention`, `Mentions`,
-`ReferencePickerMixin` and `referenced_by`, `resources.ResourceQuery`,
-`tables.TableQuery`, `testing.Element` and `undefined_style_classes`,
-`ui.Dot`, `Dots`, `PageNavigation`, `PageSection` and `ago`, and
-`writes.CapabilityDeleteMixin`.
-`PLUGIN_API_VERSION` 22 retires the queryset table mixin of `hq_sdk.tables`,
-with its own filter, sort and toggle declarations and its projected rows, and
-`hq_sdk.resources`' ranked query and its text and status filters: a list page is
-`hq_sdk.tables.ListPageMixin`, drawing one page of its resource's list read,
-whose sorts, filters, toggles and search the `ResourceSpec` declares once.
-`PLUGIN_API_VERSION` 23 retires `Kpi`'s `singular` and its int value: a figure
-that counts takes a `hq_sdk.ui.Counted` as its label, as a dashboard card does.
-`PLUGIN_API_VERSION` 24 retires `{% table_region %}`, `{% table_heading %}`,
-`{% row_group %}`, `{% row_actions %}` and `{% row_toggle %}`: a table is
-`{% data_table table %}` of a `DataTable`, which draws every heading, group,
-row and control, and `hq plugin check` refuses a `<td>` or `<th>` written by
-hand.
-`PLUGIN_API_VERSION` 25 retires `hq_sdk.plugin.Finding`'s `compose_target`,
-`compose_targets`, `deployment`, `deployments`, `update_targets` and
-`reviewed_updates`: a finding offers no Compose deployment of its own.
-`PLUGIN_API_VERSION` 26 makes `Finding`'s `under_way` the `Standing` of the
-work under way on it, or None, in place of a bool: its row says where that
-work stands and links to its page.
-`PLUGIN_API_VERSION` 35 retires `Kpi`'s `tone` and `detail_tone`, `Answer`'s
-`tone`, a dashboard card's `status`, `{% fact %}`'s `tone` and
-`status_pill`'s `tone`: words in a tone are a `hq_sdk.ui.Phrase`, the words
-and their tone as one value, so a fact or a state is drawn only in the tone
-of the words it leads with.
-`PLUGIN_API_VERSION` 36 retires `line_chart`'s `in_order`: a chart of events
-whose order is the question passes `steps`, each event's name by the instant
-its readings are dated by, and draws each one step after the one before.
-`PLUGIN_API_VERSION` 37 retires the `now` of `reached`, `whole`,
-`freshness` and `when`: each reads the one clock a derivation is made at,
-which a test holds with `derivation_testing.frozen`.
-`PLUGIN_API_VERSION` 38 retires `NotRead`'s `after`: a value never read
-says when its first read comes in `due`, where that is known.
-`PLUGIN_API_VERSION` 39 retires `hq_sdk.reads.whole`: an age is worded
-where it is drawn (`hq_sdk.ui.when`), and a threshold is asked of `reached`.
-It also retires `CadenceWeek`'s `hit` and `no_data` for one `state`,
-`"hit"`, `"miss"` or `"no-data"`, so a period cannot be both.
-`PLUGIN_API_VERSION` 40 retires `hq_sdk.audit.Subject`: `register_audit`'s
-`subject` returns a `Reference`, which carries its own kind. It also
-renames `Finding`'s `explanation` to `gist`, what was read of this one
-(its row's line under the title), and retires `PageAction`'s `to_row` and
-`opens_row`: a row's control is a press or a link to another page.
-`PLUGIN_API_VERSION` 42 retires `PluginIntegration.attention` for
-`findings`, the domain's `FindingRule`s, and moves `Finding`, `Notice` and
-`opens` from `hq_sdk.plugin` to `hq_sdk.findings`. `hq_sdk.references.dangling`
-becomes the rule `links_to_nothing`.
-`PLUGIN_API_VERSION` 43 gives a record's pieces the host's own:
-`hq_sdk.writes.CommandFormPage` for its create and edit page,
-`hq_sdk.rules` for its row rules, `hq_sdk.findings.Does` for a finding's
-press, `Finding.about` with `hq_sdk.references.reference_to` for the record a
-finding is about, and `{% open_problems %}` and `{% record_history %}` for a
-record's page.
-`PLUGIN_API_VERSION` 45 makes `hq_sdk.calendar.events_about` read many rows
-at once, answering each with its events, and adds `hq_sdk.calendar.plant_calendar`
-for a demo and `hq_sdk.capabilities.RecordId` for a row's id.
-`PLUGIN_API_VERSION` 46 adds `hq_sdk.writes.CommandPress` and its `Answer`,
-and the plugin check refuses a view that takes a POST outside `hq_sdk.writes`.
+
+`partials/_icon.html` is public, and `partials/_chart.html` draws a line or a
+stacked bar chart. `{% button %}` draws every control that looks like a button,
+and `{% list kind=... %}` every list, the code and address lists as its `codes`
+and `labeled` kinds. The browser sizes every column. A row's control is a
+press or a link to another page. The host refuses a template with a comment
+left open as it loads.
+
+A field that must hold something says so through `hq_sdk.capabilities`'
+`NonEmpty` or `RequiredText`, never `min_length=1`, and its schema says
+`minLength` (`minItems`). One command is `command_spec(name)`, and
+`Principal.require` takes any number of capabilities, by position. An address
+gets a query only through `hq_sdk.web.with_query`, or its template form
+`{% with_query url name=value as named %}`: `hq plugin check` refuses a query
+added by hand.
+
+A `Finding`'s `under_way` is the `Standing` of the work under way on it, or
+None: its row says where that work stands and links to its page. A finding
+offers no Compose deployment of its own. A `NotRead` value says when its first
+read comes in `due`, where that is known. A `CadenceWeek`'s `state` is
+`"hit"`, `"miss"` or `"no-data"`. A chart of events whose order is the
+question passes `line_chart` its `steps`, each event's name by the instant its
+readings are dated by, and draws each one step after the one before. A read
+takes the one clock its derivation is made at, which a test holds with
+`derivation_testing.frozen`; an age is worded where it is drawn
+(`hq_sdk.ui.when`), and a threshold is asked of `reached`.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1316,15 +1233,14 @@ under that key, so the form sent twice acts once; HQ refuses a change from the
 browser that posts no key. What a write that ran says is its answer's
 `message`, which the handler words once and every door carries: the view puts
 it on the next page's messages and says nothing of its own
-(`PLUGIN_API_VERSION` 15 retires `WriteMessages` and `CommandFormMixin`'s
-`success_message`). A refused answer is drawn on the form again, each detail
+A refused answer is drawn on the form again, each detail
 beside its field, at the refusal's status, and a form sent with what it
 refuses answers 400.
 A service refuses in words the person reads by raising
 `hq_sdk.capabilities.InputError(sentence)`, a sentence the extension wrote
-(`PLUGIN_API_VERSION` 13), and a record the call names that is not there by
-raising `hq_sdk.capabilities.RecordNotFound(sentence)`, answered `not_found`
-(`PLUGIN_API_VERSION` 20). Neither sentence names what the caller sent. Any
+and a record the call names that is not there by
+raising `hq_sdk.capabilities.RecordNotFound(sentence)`, answered `not_found`.
+Neither sentence names what the caller sent. Any
 other exception's text stays in the log, and the person reads that the
 capability could not be executed.
 A test that posts a form without opening its page first sends
@@ -1436,8 +1352,7 @@ and line, so an extension's suite finds it. In production the page prints the
 missing mark and logs the value's type and place.
 
 The host holds only its own and its extensions' templates, so Django's widgets
-and other third-party templates print as they always have. The rule arrives
-with `PLUGIN_API_VERSION` 5.
+and other third-party templates print as they always have.
 
 ## Outbound work
 

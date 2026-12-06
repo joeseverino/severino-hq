@@ -106,6 +106,14 @@ class VerdictTests(SimpleTestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("lookup(limit)", said)
 
+    def test_a_second_move_on_one_branch_fails(self):
+        """A release moves the version once, to main's next, whatever its changes break."""
+
+        code, said = self.judge(shapes=SHAPES.replace(", *, limit: int = 10", ""), version=3, stacked_on=2)
+
+        self.assertEqual(code, 1)
+        self.assertIn("already moved", said)
+
     def test_an_addition_passes(self):
         added = SHAPES.replace("limit: int = 10", "limit: int = 10, page: int = 1") + "\n\ndef more() -> None: ...\n"
         code, said = self.judge(
