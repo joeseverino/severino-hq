@@ -370,7 +370,8 @@ LISTED = Part(
     a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
     them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
     "a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
-    name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
+    name). `of="service"` makes each name a link to its page. A name that is a `Phrase` is drawn in
+    its tone, as written. Items each drawn with markup of their
     own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
     `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
 

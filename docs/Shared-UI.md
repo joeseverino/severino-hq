@@ -774,7 +774,9 @@ warning. A value in markup takes the tone of the words it opens with: a `{% stat
 A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
 A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-or a `detail=` given as a list. What a fact holds past its lines (its record list, a disclosure
+or a `detail=` given as a list. A line of parts joined by `dotted(...)` is a run of whole parts,
+toned or not, wrapping only between them, each part in the tone of the line's words (a `Phrase`)
+and as written. What a fact holds past its lines (its record list, a disclosure
 of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
 never a grid of its own. A line naming something longer than its cell (an image's path) is its
 `cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than
@@ -1029,7 +1031,8 @@ A run of things or names a view hands over whole (a container's hostnames, a nod
 a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
 them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
 "a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
-name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
+name). `of="service"` makes each name a link to its page. A name that is a `Phrase` is drawn in
+its tone, as written. Items each drawn with markup of their
 own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
 `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
 

@@ -323,7 +323,9 @@ FACT = FactTakes(
     A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
     A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-    or a `detail=` given as a list. What a fact holds past its lines (its record list, a disclosure
+    or a `detail=` given as a list. A line of parts joined by `dotted(...)` is a run of whole parts,
+    toned or not, wrapping only between them, each part in the tone of the line's words (a `Phrase`)
+    and as written. What a fact holds past its lines (its record list, a disclosure
     of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
     never a grid of its own. A line naming something longer than its cell (an image's path) is its
     `cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than
