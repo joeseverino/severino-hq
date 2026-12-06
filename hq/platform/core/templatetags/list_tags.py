@@ -26,7 +26,8 @@ lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
-lazy from hq.platform.application.tone import Severity
+lazy from hq.platform.application.status_pill import tone_class
+lazy from hq.platform.application.tone import Phrase, Severity
 lazy from hq.platform.application.ui import counted as ui_counted, counted_forms
 
 register = template.Library()
@@ -345,12 +346,17 @@ def _rest(context, rest: list[Any], counted: str, *, code: bool) -> str:
 
 def _item(context, link: Any, *, code: bool, mark: str = "") -> str:
     """One item: a thing's link as ``entity`` names it, or a name as
-    ``breakable`` draws it."""
+    ``breakable`` draws it, in its tone where it is a ``Phrase`` that carries
+    one, its case as written since it stands among the run's parts."""
 
     if isinstance(link, (EntityLink, Mapping)):
         return entity(context, link, code=code, mark=mark)
     drawn = breakable(link, mark)
-    return format_html("<code>{}</code>", drawn) if code else drawn
+    if code:
+        drawn = format_html("<code>{}</code>", drawn)
+    if isinstance(link, Phrase) and link.tone:
+        return format_html('<span class="toned {}">{}</span>', tone_class(link.tone), drawn)
+    return drawn
 
 
 LISTED = Part(

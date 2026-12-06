@@ -144,7 +144,15 @@ def _estate():
                 Kpi("Services", str(24 + at), url="/example/services/", icon="layers", drawing=linked(24 + at)),
                 Kpi("Domains", str(3 + at), url="/example/domains/"),
                 Kpi("Renewal", f"{6 + at} months", dotted(f"example{at}.net", f"May {27 - at}, 2027")),
-                Kpi("Certificate", f"{24 + at} days", dotted("example-com", f"Dec {30 - at}"), icon="lock"),
+                # An edge certificate its issuer did not renew, its line in the tone that asks.
+                Kpi(
+                    "Certificate",
+                    f"{24 + at} days",
+                    Phrase(
+                        dotted(Code(f"example{at}.org"), "Edge", f"Nov {5 + at}", "not auto-renewed"), Tone.ATTENTION
+                    ),
+                    icon="lock",
+                ),
                 Kpi("Connections", str(19 + at), dotted(f"{15 + at} added", "4 built in"), icon="network"),
             ],
             "finance": [
@@ -178,8 +186,9 @@ def _estate():
 
 
 # Each band's cells stand in even rows on columns every row shares, nothing
-# overflows it, and each label, value, detail line and legend entry holds one
-# line, as does each run of dots; in a headline band each drawing stands under
+# overflows it, and each label, value, detail line, part of a detail's run
+# (which wraps between its parts) and legend entry holds one line, as does
+# each run of dots; in a headline band each drawing stands under
 # its value, inside its cell.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
@@ -193,7 +202,7 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
   if (new Set(counts).size > 1) found.push(`its cells stand ${counts.join(' over ')}`);
   else if (new Set([...rows.values()].map((lefts) => lefts.join())).size > 1) found.push('its rows share no columns');
   if (band.scrollWidth > band.clientWidth + 1) found.push(`it overflows by ${band.scrollWidth - band.clientWidth}px`);
-  for (const phrase of band.querySelectorAll('.fact-label, .fact-shown, .fact-detail > *, .chart-legend > *')) {
+  for (const phrase of band.querySelectorAll('.fact-label, .fact-shown, .fact-detail > :not(.dot-list), .fact-detail > .dot-list > *, .chart-legend > *')) {
     const style = getComputedStyle(phrase), line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
     if (phrase.getBoundingClientRect().height >= 1.5 * line) found.push(`"${phrase.textContent.trim().replace(/\\s+/g, ' ')}" breaks`);
   }
