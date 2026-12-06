@@ -21,6 +21,7 @@ from .action_links import read_link
 from .card_items import Counted, Kpi
 from .certificate_expiry import WARN_DAYS, serving
 from .connections.lifecycle import UNREADABLE, Lifecycle
+from .display_words import Code
 from .drawings import Dot, Dots
 from .entity_links import entity_link
 from .expiry import days_until
@@ -68,6 +69,10 @@ class Expiry:
     auto_renew: bool | None = None
     # The names a certificate covers, where it is known by a name of its own.
     covers: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # A hostname, said as written wherever it opens a line.
+        object.__setattr__(self, "subject", Code(self.subject))
 
     @property
     def days(self) -> int:

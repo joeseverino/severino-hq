@@ -23,18 +23,24 @@ class CaseTests(SimpleTestCase):
         from django.template import Context, Template
 
         from ..display_words import Code
-        from ..labels import capfirst, lower_first
+        from ..labels import capfirst, dotted, lower_first
         from ..markup_testing import text as said
         from ..quoted import Quoted
         from ..status_pill import status_pill
 
         drawn = Template("{{ value|capfirst }}")
-        for value in (Code("example-pull on example-host"), Quoted("ghcr.io/example/app is private"), "iOS example"):
+        for value in (
+            Code("example-pull on example-host"),
+            Quoted("ghcr.io/example/app is private"),
+            "iOS example",
+            dotted(Code("example.com"), "Example CA"),
+        ):
             with self.subTest(value=value):
                 self.assertEqual(capfirst(value), value)
                 self.assertEqual(lower_first(value), value)
                 self.assertEqual(drawn.render(Context({"value": value})), value)
-                self.assertEqual(said(status_pill(value)), value)
+                # A page's text is read as it is heard, a no-break space as a space.
+                self.assertEqual(said(status_pill(value)), value.replace("\xa0", " "))
         # Words are raised where they open.
         self.assertEqual(drawn.render(Context({"value": "exited"})), "Exited")
         self.assertEqual(said(status_pill("exited")), "Exited")
