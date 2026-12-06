@@ -101,7 +101,7 @@ class FactTakes(Part):
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
         plain = isinstance(detail, str) and not hasattr(detail, "__html__")
-        if plain and DOT in detail and not (given.get("detail_url") or given.get("detail_tone")):
+        if plain and DOT in detail and not given.get("detail_url"):
             return {**given, "detail": "", "lines": _lines((detail,))}
         return given
 
@@ -136,20 +136,20 @@ class Line(NamedTuple):
     text: str = ""
     code: bool = False
     links: tuple = ()
-    parts: tuple = ()
+    parts: str = ""
 
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
     """Each line as drawn, words after a finished sentence raised to start
-    their own, and a dotted one a run, so where it wraps no line starts or
-    ends with a dot."""
+    their own, and a dotted one a run of its parts (``listed``), so where it
+    wraps no line starts or ends with a dot or breaks inside a part."""
 
     drawn: list[Line] = []
     for line in given:
         if isinstance(line, Code):
             drawn.append(Line(line, code=True))
         elif isinstance(line, str) and not hasattr(line, "__html__") and DOT in line:
-            drawn.append(Line(parts=tuple(line.split(DOT))))
+            drawn.append(Line(parts=line))
         elif isinstance(line, str):
             follows = bool(drawn) and drawn[-1].text.rstrip().endswith((".", "!", "?"))
             drawn.append(Line(capfirst(line) if follows else line))
@@ -166,9 +166,9 @@ FACTS = Part(
     A band of facts (`layout="band"`) is every run of small labeled figures: a page's status facts,
     its headline figures, a forecast's hours, the dashboard's glance. It is the few facts that sum up
     a page or a part, each a cell with its label and mark over its value over its detail. Its cells
-    are sized by what they hold: a wrapping row where each cell starts at its own widest line, a
-    row's cells share the room left over, and a cell takes the next row only when the band has no
-    room for it. So a label wraps only in a band too narrow for it on one line. A band holding an
+    are counted into whole even rows on columns every row shares: four stand four across, two over
+    two or one to a row, never three over one, and N stand in a row once the band holds N of its
+    floor and the gaps between them. A band holding an
     identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
     to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
     on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
@@ -188,11 +188,12 @@ FACTS = Part(
     value beside its label; a value holding an identifier stays there only while it fits whole, and
     takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
     row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
-    needs). Headline figures (`large` and `lead`) stand as many to a row as fit at
-    the least width each takes whole, its label, value, each legend entry, each detail line and a run
-    of dots never broken inside, the row's cells sharing what is left, and take further rows below
-    that: no floor is written for them, so the columns give way before anything a figure holds does,
-    and every `large` value is one size. A figure alone on a row narrower than it wraps at its words.
+    needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
+    needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
+    dots with the rest counted after it is seven targets wide, a legend's entry or a line of parts
+    as wide as an identifier, anything else a short figure's. Of four led by the first, the other
+    three stand three across under it. Every `large` value is one size, and a figure alone on a row
+    narrower than it wraps at its words.
 
     **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
     figure the same size, in its contributor's order. Values, context and links render once from the
@@ -321,7 +322,9 @@ FACT = FactTakes(
     A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
     A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-    or a `detail=` given as a list. What a fact holds past its lines (its record list, a disclosure
+    or a `detail=` given as a list. A line of parts joined by `dotted(...)` is a run of whole parts,
+    toned or not, wrapping only between them, each part in the tone of the line's words (a `Phrase`)
+    and as written. What a fact holds past its lines (its record list, a disclosure
     of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
     never a grid of its own. A line naming something longer than its cell (an image's path) is its
     `cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than

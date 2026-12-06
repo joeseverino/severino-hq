@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 from ..action_links import ActionLink
 from ..freshness import behind
 from ..labels import capfirst
-from ..moments import Span, moment, when
+from ..moments import Span, aged, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
 from ..security import Capability
@@ -270,7 +270,7 @@ def stopped_reporting(
         read_capabilities=WORKER_READ,
         claim=claim,
         severity=severity,
-        gist=ended(f"Last seen {when(seen_at)}"),
+        gist=aged("Last seen ", when(seen_at), "."),
         evidence=(("Last seen", when(seen_at)),),
         fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start the worker"),
         primary=primary,
@@ -373,7 +373,7 @@ _failed_by_name = OnEachMachine(
         if len(rows[0].failed) == 1
         else f"{counted(len(rows[0].failed), 'unit')} failed"
     ),
-    gist=lambda rows: ended(f"Failed when read {when(rows[0].read_at)}"),
+    gist=lambda rows: aged("Failed when read ", when(rows[0].read_at), "."),
     evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
     fixes=lambda node, row: tuple(
         step

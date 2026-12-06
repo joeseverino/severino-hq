@@ -37,7 +37,7 @@ from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
 from .labels import capfirst, lower_first
-from .moments import moment, when, when_at
+from .moments import aged, moment, when, when_at
 from .plugins import installed_plugins
 from .tone import Tone
 from .ui import counted, ended
@@ -156,7 +156,7 @@ def _last_delivery(record: Mapping[str, Any]) -> str:
     newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
     answer = f"{newest.status_code or ''} {newest.status}".strip()
     said = f"The last delivery returned {answer}" if answer else "The last delivery got no response"
-    return ended(f"{said} for {newest.event}, {when(newest.delivered_at)}" if newest.event else said)
+    return aged(said, f" for {newest.event}, ", when(newest.delivered_at), ".") if newest.event else ended(said)
 
 
 def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:

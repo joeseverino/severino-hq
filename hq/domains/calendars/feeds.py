@@ -43,6 +43,7 @@ from hq.platform.application.deletion import DeleteCommand, RecordDeleted, delet
 from hq.platform.application.derivations import reached
 from hq.platform.application.entity_links import web_url
 from hq.platform.application.moments import moment, stamp_day
+from hq.platform.application.projection import read_once
 from hq.platform.application.record_errors import PolicyError
 from hq.platform.application.records.saves import Held, held
 from hq.platform.application.routes import reverse
@@ -437,10 +438,21 @@ def sources() -> tuple[CalendarSource, ...]:
 
 def _events_of(subscription: Any):
     def events(first: date, last: date) -> tuple[CalendarEvent, ...]:
-        rows = FeedEvent.objects.filter(subscription_id=subscription, starts_on__lte=last, last_on__gte=first)
-        return tuple(_event(row) for row in rows)
+        return _held_in(first, last).get(subscription, ())
 
     return events
+
+
+def _held_in(first: date, last: date) -> dict[Any, tuple[CalendarEvent, ...]]:
+    """Every subscription's events in the window, by subscription, read once for all of them."""
+
+    def load() -> dict[Any, tuple[CalendarEvent, ...]]:
+        found: dict[Any, list[CalendarEvent]] = {}
+        for row in FeedEvent.objects.filter(starts_on__lte=last, last_on__gte=first):
+            found.setdefault(row.subscription_id, []).append(_event(row))
+        return {subscription: tuple(events) for subscription, events in found.items()}
+
+    return read_once(f"calendars.feed_events:{first}:{last}", load)
 
 
 def _event(row: FeedEvent) -> CalendarEvent:

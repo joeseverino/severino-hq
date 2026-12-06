@@ -8,7 +8,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, NotRead
 lazy from hq.platform.application.card_items import Answer, Counted, Kpi
 lazy from hq.platform.application.display_words import Code
-lazy from hq.platform.application.drawings import AllocationBar, Share, Trend
+lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.labels import dotted
 lazy from hq.platform.application.pages import Page, PageVisit
@@ -27,7 +27,7 @@ class _Drawn:
 
 
 # A page head's band of facts, as the dashboard's glance draws it, in each
-# form a fact there takes: one leading to a dialog with a note of a problem,
+# form a fact there takes: one leading to a dialog with a run of problems,
 # one whose line needs attention, and a region holding facts that open a
 # panel, one needing attention, its note a run longer than a phone's line,
 # and one past its time.
@@ -35,7 +35,7 @@ _GLANCE = (
     '<div data-example-region>{% facts layout="band" label="Example glance" %}'
     '{% fact "Example connection" icon="network" url="/example/" modal="example" %}'
     '{% status "Example" tone="good" dot=True ink="context" %}'
-    '{% detail %}<small>Example TLS 1.3</small><small>{% status "An example check failed" tone="attention" %}</small>'
+    "{% detail %}<small>Example TLS 1.3</small>{% listed checks %}"
     "{% endfact %}"
     '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
     '{% status "Silent" tone="attention" dot=True ink="context" %}'
@@ -120,6 +120,107 @@ def _standing():
     }
 
 
+# A domain's overview as the dashboard's third card of a row draws it, in a
+# phone's card, a narrow window's, a Mac window's and the page's width: six
+# headline figures, two of them runs of dots past their limit with the rest
+# counted after them, and detail lines as long as a domain's renewal says;
+# beside it a lead of four with a six-figure amount. Each card's values are
+# its own, so no value repeats down the page.
+def _estate():
+    def linked(count):
+        return Dots(
+            tuple(
+                Dot(filled=index % 5 != 0, tip=f"example-{index:02}", url=f"/example/{index}/")
+                for index in range(1, count + 1)
+            )
+        )
+
+    def card(at, title, width, machines):
+        return {
+            "title": title,
+            "width": width,
+            "estate": [
+                Kpi("Machines", str(machines), url="/example/machines/", icon="server", drawing=linked(machines)),
+                Kpi("Services", str(24 + at), url="/example/services/", icon="layers", drawing=linked(24 + at)),
+                Kpi("Domains", str(3 + at), url="/example/domains/"),
+                Kpi("Renewal", f"{6 + at} months", dotted(f"example{at}.net", f"May {27 - at}, 2027")),
+                # An edge certificate its issuer did not renew, its line in the tone that asks.
+                Kpi(
+                    "Certificate",
+                    f"{24 + at} days",
+                    Phrase(
+                        dotted(Code(f"example{at}.org"), "Edge", f"Nov {5 + at}", "not auto-renewed"), Tone.ATTENTION
+                    ),
+                    icon="lock",
+                ),
+                Kpi("Connections", str(19 + at), dotted(f"{15 + at} added", "4 built in"), icon="network"),
+            ],
+            "finance": [
+                Kpi(
+                    "Net worth",
+                    f"${113 + at},971",
+                    "Across every example account",
+                    drawing=Trend((98.0, 104.0, 101.0, 114.0 + at)),
+                ),
+                Kpi("Income", f"$8,4{at}0"),
+                Kpi("Spending", f"$5,3{at}6"),
+                Kpi("Saved", f"3{at}%"),
+            ],
+        }
+
+    # The two-column card's machines are a run that fits beside its value,
+    # beside services' run that does not.
+    widths = (
+        ("a phone's", "290px", 10),
+        ("a narrow window's", "370px", 11),
+        ("a two-column", "464px", 6),
+        ("a Mac window's", "575px", 12),
+        ("the page's", "100%", 13),
+    )
+    return {
+        "cards": tuple(
+            card(at, f"Example estate in {where} card", width, machines)
+            for at, (where, width, machines) in enumerate(widths)
+        )
+    }
+
+
+# Each band's cells stand in even rows on columns every row shares, nothing
+# overflows it, and each label, value, detail line, part of a detail's run
+# (which wraps between its parts) and legend entry holds one line, as does
+# each run of dots; in a headline band each drawing stands under
+# its value, inside its cell.
+_EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
+  const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
+  const width = Math.round(band.getBoundingClientRect().width), found = [];
+  const rows = new Map();
+  for (const cell of [...band.children].filter((c) => getComputedStyle(c).gridColumnEnd !== '-1')) {
+    const box = cell.getBoundingClientRect(), top = Math.round(box.top);
+    rows.set(top, [...(rows.get(top) ?? []), Math.round(box.left)]);
+  }
+  const counts = [...rows.values()].map((lefts) => lefts.length);
+  if (new Set(counts).size > 1) found.push(`its cells stand ${counts.join(' over ')}`);
+  else if (new Set([...rows.values()].map((lefts) => lefts.join())).size > 1) found.push('its rows share no columns');
+  if (band.scrollWidth > band.clientWidth + 1) found.push(`it overflows by ${band.scrollWidth - band.clientWidth}px`);
+  for (const phrase of band.querySelectorAll('.fact-label, .fact-shown, .fact-detail > :not(.dot-list), .fact-detail > .dot-list > *, .chart-legend > *')) {
+    const style = getComputedStyle(phrase), line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+    if (phrase.getBoundingClientRect().height >= 1.5 * line) found.push(`"${phrase.textContent.trim().replace(/\\s+/g, ' ')}" breaks`);
+  }
+  for (const run of band.querySelectorAll('.figure-dots')) {
+    const boxes = [...run.children].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
+    if (boxes.some((box) => box.top >= boxes[0].bottom - 1)) found.push('a run of dots takes two lines');
+  }
+  for (const figure of band.matches('.is-large, .is-lead') ? band.querySelectorAll('.fact-figure') : []) {
+    const value = figure.querySelector(':scope > .fact-shown').getBoundingClientRect(), cell = figure.closest('.fact').getBoundingClientRect();
+    for (const drawing of [...figure.children].filter((child) => !child.matches('.fact-shown'))) {
+      const box = drawing.getBoundingClientRect(), label = figure.closest('.fact').querySelector('.fact-label').textContent.trim();
+      if (box.top < value.bottom - 1) found.push(`${label}'s drawing stands beside its value`);
+      if (box.right > cell.right + 1 || [...drawing.children].some((part) => part.getBoundingClientRect().right > cell.right + 1)) found.push(`${label}'s drawing runs past its cell`);
+    }
+  }
+  return found.map((said) => `${name} at ${width}px: ${said}`);
+})"""
+
 # Each value that fits on one line of its own.
 _ONE_LINE = """(values) => [...document.querySelectorAll(values)]
   .filter((value) => Math.round(value.getBoundingClientRect().height / parseFloat(getComputedStyle(value).lineHeight)) < 2)
@@ -142,6 +243,9 @@ _WHOLE = """(facts) => [...document.querySelectorAll(facts)].flatMap((fact) => {
     .map(([target, at]) => `${label.textContent.trim()}: a press on ${at === label ? 'its label' : target.textContent.trim()} misses it`);
 })"""
 
+
+# A press lands on each target, and each band stands even and whole (both above).
+_WHOLE_AND_EVEN = f"(facts) => [...({_WHOLE})(facts), ...({_EVEN_AND_WHOLE})('.facts-band')]"
 
 FACTS_STATES = {
     # One thing kept as two records: what they agree on said once, what one
@@ -216,12 +320,21 @@ FACTS_STATES = {
     "figure-parts-large": Example(
         '{% section "Example standing" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
         _standing,
-        premise=(_WHOLE, ".fact"),
+        premise=(_WHOLE_AND_EVEN, ".fact"),
     ),
     "figure-parts-lead": Example(
         '{% section "Example standing" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
         _standing,
-        premise=(_WHOLE, ".fact"),
+        premise=(_WHOLE_AND_EVEN, ".fact"),
+    ),
+    # A domain's overview in the dashboard's cards of each width (`_estate`).
+    "figure-estate": Example(
+        '{% for card in cards %}<div style="inline-size: {{ card.width }}; max-inline-size: 100%">{% section card.title %}'
+        '{% facts layout="band" size="lead" items=card.estate %}{% endsection %}'
+        '{% section card.title|add:", its finance" %}{% facts layout="band" size="lead" items=card.finance %}'
+        "{% endsection %}</div>{% endfor %}",
+        _estate,
+        premise=(_EVEN_AND_WHOLE, ".facts-band"),
     ),
     # Figures in a row of their own, as a report's year draws them: a line
     # that counts records leading to them, a figure that is its page's link,
@@ -554,7 +667,13 @@ FACTS_STATES = {
     # A band of facts beside a page's title, as the dashboard's glance draws it.
     "band-glance": Example(
         '{% include "partials/_page_head.html" %}{% section "Example section" %}<p>An example line.</p>{% endsection %}',
-        lambda: {"page": Page(title="Example glance"), "page_aside": _Drawn(_GLANCE), "hours": _hours()},
+        lambda: {
+            "page": Page(title="Example glance"),
+            "page_aside": _Drawn(_GLANCE),
+            "hours": _hours(),
+            # The connection's checks as its fact says them, a run in the tone that asks.
+            "checks": Phrase(dotted("1 example check failed", "2 not confirmed"), Tone.ATTENTION),
+        },
         premise=(_WHOLE, ".fact"),
         heads_the_page=True,
     ),

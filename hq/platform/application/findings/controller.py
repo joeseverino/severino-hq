@@ -3,7 +3,7 @@
 import re
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date
 
 lazy from django.utils.text import get_text_list
 
@@ -19,7 +19,7 @@ from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import field_label, lower_first, plural
-from ..moments import Reworded, Span, length, when
+from ..moments import Span, aged, length, when
 from ..reading_facts import refusals
 from ..references import Kind
 from ..tone import Tone
@@ -46,10 +46,6 @@ lazy from ..moments import moment
 lazy from ..sequences import spoken_for
 lazy from ..topology_estate import machine_nodes
 lazy from .steps import on_unit
-
-
-def _unread_for(many: str, newest: datetime) -> str:
-    return f"{many} have not been read for {length(newest)}"
 
 
 def _many(kind_key: str) -> str:
@@ -95,10 +91,12 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
                 **held.placed,
                 claim="Missing from HQ's last read",
                 severity=Tone.SERIOUS,
-                gist=ended(
-                    f"Last seen {_when('', node.observed_at)[1]}; others read {when(newest)}"
-                    if others
-                    else f"Last seen {_when('', node.observed_at)[1]}; last read {when(newest)}"
+                gist=aged(
+                    "Last seen ",
+                    _when("", node.observed_at)[1],
+                    "; others read " if others else "; last read ",
+                    when(newest),
+                    ".",
                 ),
                 evidence=(
                     _when("Last seen", node.observed_at),
@@ -212,7 +210,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     else "Portainer lists no containers"
                 ),
                 severity=Tone.SERIOUS,
-                gist=ended(f"Listed {counted(len(containers), 'container')} until {when(emptied.listed_at)}"),
+                gist=aged(f"Listed {counted(len(containers), 'container')} until ", when(emptied.listed_at), "."),
                 evidence=(
                     ("Environment", name or machine),
                     *((("Status", str(environment["status"])),) if environment.get("status") else ()),
@@ -268,8 +266,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="kind-never-swept",
                 subject="",
                 scope=kind_key,
-                # Reworded, so the age it quotes never holds the findings.
-                claim=Reworded(_unread_for, _many(kind_key), newest),
+                claim=aged(_many(kind_key), " have not been read for ", length(newest)),
                 severity=Tone.SERIOUS,
                 evidence=(
                     _when(LAST_READ, newest),
@@ -329,16 +326,13 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
     """One card for a controller that has stopped reading several types of record."""
 
     last = max((estate.latest_by_kind[kind] for kind in kinds if kind in estate.latest_by_kind), default=None)
+    read = get_text_list(sorted(_many(kind) for kind in kinds), "and")
     return Finding(
         rule="controller-sweep-stale",
         subject=controller,
         claim="The controller stopped reading",
         severity=Tone.SERIOUS,
-        gist=ended(
-            f"{get_text_list(sorted(_many(kind) for kind in kinds), 'and')} last read {when(last)}"
-            if last
-            else f"{get_text_list(sorted(_many(kind) for kind in kinds), 'and')} never read"
-        ),
+        gist=aged(read, " last read ", when(last), ".") if last else ended(f"{read} never read"),
         evidence=(
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
             *((_when(LAST_READ, last),) if last else ()),
@@ -550,7 +544,7 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim="Never found",
             severity=Tone.ATTENTION,
-            gist=ended(f"Others of its kind read {when(estate.latest_by_kind[node.kind_key])}"),
+            gist=aged("Others of its kind read ", when(estate.latest_by_kind[node.kind_key]), "."),
             evidence=(_when("Last seen", None), _when("Others read", estate.latest_by_kind[node.kind_key])),
             fixes=reconcile_remedy(node),
         )
@@ -578,7 +572,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim="Could not be checked",
             severity=Tone.ATTENTION,
-            gist=ended(f"Last read {when(node.observed_at)}" if node.observed_at else "Never read")
+            gist=(aged(f"{LAST_READ} ", when(node.observed_at), ".") if node.observed_at else "Never read.")
             if node.status_label == OUT_OF_DATE
             else "Its reading reports no state of its own.",
             evidence=(_when(LAST_READ, node.observed_at or None),),

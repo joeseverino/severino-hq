@@ -14,6 +14,7 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
+from hq.platform.application.labels import DOT
 from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
@@ -26,7 +27,8 @@ lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
-lazy from hq.platform.application.tone import Severity
+lazy from hq.platform.application.status_pill import tone_class
+lazy from hq.platform.application.tone import Phrase, Severity, words_and_tone
 lazy from hq.platform.application.ui import counted as ui_counted, counted_forms
 
 register = template.Library()
@@ -257,7 +259,7 @@ LINE_LEAD = 3
 
 def listed(
     context,
-    items: Annotated[Any, Describe("The items: each a thing's link, or a name.")],
+    items: Annotated[Any, Describe("The items: each a thing's link, or a name; or one line of parts `dotted` joined.")],
     kind: Annotated[
         Run,
         Describe(
@@ -282,6 +284,10 @@ def listed(
     says, the part owning what stands between them."""
 
     _own(kind=kind, muted=muted, last=last, mark=mark, counted=counted)
+    if isinstance(items, str):
+        # A line of parts: each part whole, in the line's own tone.
+        tone = words_and_tone(items)[1]
+        items = [Phrase(part, tone) for part in items.split(DOT)]
     links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
     if not links:
         return ""
@@ -345,12 +351,17 @@ def _rest(context, rest: list[Any], counted: str, *, code: bool) -> str:
 
 def _item(context, link: Any, *, code: bool, mark: str = "") -> str:
     """One item: a thing's link as ``entity`` names it, or a name as
-    ``breakable`` draws it."""
+    ``breakable`` draws it, in its tone where it is a ``Phrase`` that carries
+    one, its case as written since it stands among the run's parts."""
 
     if isinstance(link, (EntityLink, Mapping)):
         return entity(context, link, code=code, mark=mark)
     drawn = breakable(link, mark)
-    return format_html("<code>{}</code>", drawn) if code else drawn
+    if code:
+        drawn = format_html("<code>{}</code>", drawn)
+    if isinstance(link, Phrase) and link.tone:
+        return format_html('<span class="toned {}">{}</span>', tone_class(link.tone), drawn)
+    return drawn
 
 
 LISTED = Part(
@@ -364,7 +375,8 @@ LISTED = Part(
     a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
     them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
     "a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
-    name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
+    name). `of="service"` makes each name a link to its page. A name that is a `Phrase` is drawn in
+    its tone, as written. Items each drawn with markup of their
     own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
     `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
 

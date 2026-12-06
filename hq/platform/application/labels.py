@@ -155,10 +155,22 @@ def _drawn(part: object) -> bool:
     return part is not None and part != ""
 
 
-def dotted(*parts: object) -> str:
-    """Parts of one line of text joined by ``DOT``, leaving out an empty one."""
+class _OpensAsWritten(str):
+    """A line that opens on a value whose case is its own, so it keeps it."""
 
-    return DOT.join(str(part) for part in parts if _drawn(part))
+    __slots__ = ()
+    as_written = True
+
+
+def dotted(*parts: object) -> str:
+    """Parts of one line of text joined by ``DOT``, leaving out an empty one.
+    A line that opens on a value whose case is its own (``_as_written``)
+    keeps that kind, so a sentence or a state it opens never raises it."""
+
+    drawn = [part for part in parts if _drawn(part)]
+    line = DOT.join(map(str, drawn))
+    opens = drawn[0] if drawn else ""
+    return _OpensAsWritten(line) if isinstance(opens, str) and opens and _as_written(opens) else line
 
 
 def dotted_html(*parts: object) -> SafeString:

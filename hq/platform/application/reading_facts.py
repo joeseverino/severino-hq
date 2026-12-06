@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations import ObservationRecord, stored_reco
 from .findings.model import Finding, FindingEstate, LookInto
 from .findings.steps import Advice, Remedy, read_again
 from .freshness import LAST_READ, freshness
-from .moments import when
+from .moments import aged, when
 from .references import Kind
 from .tone import Tone
 from .topology_model import TopologyNode, derived_id
@@ -241,8 +241,8 @@ class Unjudged:
     def gist(self) -> str:
         """When it was last read, and what refused it since, where something did."""
 
-        read = f"Last read {when(self.taken)}"
-        return ended(f"{read}; HQ refuses its reports: {self.refusal.detail}" if self.refusal else read)
+        refused = ended(f"; HQ refuses its reports: {self.refusal.detail}") if self.refusal else "."
+        return aged(f"{LAST_READ} ", when(self.taken), refused)
 
     @property
     def evidence(self) -> tuple[tuple[str, str], ...]:
