@@ -165,7 +165,7 @@ and those that hold across parts in [Design](Design.md).
 | `list` | `muted` | `False` | `False`, `True` | A `dots` run said quietly. |
 | `list` | `numbered` | `False` | `False`, `True` | `prose` items read in order, each numbered. |
 | `list` | `data_*` | | | Each a `data-` attribute. |
-| `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name. |
+| `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name; or one line of parts `dotted` joined. |
 | `listed` | `code` | `False` |  | Each name drawn as code, as `codes` draws every one. |
 | `listed` | `counted` |  |  | What the items are, as `counted` words them: past the first few, a sentence says the rest as their count, which opens them. |
 | `listed` | `kind` | `"dots"` |  | `dots`, a run on one line, a dot between each; `codes`, names in code; `words`, names in a sentence, as "a, b and c". |
