@@ -122,8 +122,8 @@
      so dots that lead somewhere are set a square apart. */
   .figure-dots:has(> a) { gap: calc(var(--target-min) - 10px); }
   a.figure-dot:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
-  /* The rest of a whole the dots leave out, counted after them in the figure's quiet ink. */
-  .figure-dots-more { align-self: center; font-size: var(--text-2xs); line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* The rest of a whole the dots leave out, counted after them in the figure's quiet ink, in a box at least a target wide, so a band can count the run's width (figures.css). */
+  .figure-dots-more { min-inline-size: var(--target-min); align-self: center; font-size: var(--text-2xs); line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
   .figure-trend { flex: 1 1 6rem; min-width: 0; max-width: 260px; height: 28px; margin-left: auto; overflow: visible; }
   .figure-trend polyline { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
   .figure-trend-hit { fill: transparent; }
@@ -228,7 +228,7 @@
      whole row. Asked of the band's own width, so a band in a narrow card
      reads the same as one on a phone. Small figures keep their grid, which
      holds a dozen across at any width, headline figures (`is-large`,
-     `is-lead`) lay out their own way (figures.css), and the readings beside
+     `is-lead`) keep their counted rows, each a stack, and the readings beside
      a page's title, each a word or a number, keep their counted rows, two to
      a row where four no longer fit. */
   @container band (width < 24rem) {

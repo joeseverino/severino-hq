@@ -166,9 +166,9 @@ FACTS = Part(
     A band of facts (`layout="band"`) is every run of small labeled figures: a page's status facts,
     its headline figures, a forecast's hours, the dashboard's glance. It is the few facts that sum up
     a page or a part, each a cell with its label and mark over its value over its detail. Its cells
-    are sized by what they hold: a wrapping row where each cell starts at its own widest line, a
-    row's cells share the room left over, and a cell takes the next row only when the band has no
-    room for it. So a label wraps only in a band too narrow for it on one line. A band holding an
+    are counted into whole even rows on columns every row shares: four stand four across, two over
+    two or one to a row, never three over one, and N stand in a row once the band holds N of its
+    floor and the gaps between them. A band holding an
     identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
     to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
     on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
@@ -188,11 +188,12 @@ FACTS = Part(
     value beside its label; a value holding an identifier stays there only while it fits whole, and
     takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
     row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
-    needs). Headline figures (`large` and `lead`) stand as many to a row as fit at
-    the least width each takes whole, its label, value, each legend entry, each detail line and a run
-    of dots never broken inside, the row's cells sharing what is left, and take further rows below
-    that: no floor is written for them, so the columns give way before anything a figure holds does,
-    and every `large` value is one size. A figure alone on a row narrower than it wraps at its words.
+    needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
+    needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
+    dots with the rest counted after it is seven targets wide, a legend's entry or a line of parts
+    as wide as an identifier, anything else a short figure's. Of four led by the first, the other
+    three stand three across under it. Every `large` value is one size, and a figure alone on a row
+    narrower than it wraps at its words.
 
     **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
     figure the same size, in its contributor's order. Values, context and links render once from the
