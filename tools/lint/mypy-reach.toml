@@ -7,7 +7,7 @@
 # annotated or not, and nothing demands an annotation; the strict seams stay
 # pyproject.toml's.
 [tool.mypy]
-files = ["hq", "hq_sdk", "hq_runner", "tools", "demo", "manage.py"]
+files = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tools", "demo", "manage.py"]
 exclude = "(^|/)(tests/|tests\\.py|test_[^/]*\\.py|migrations/)"
 follow_imports = "silent"
 # The seams pass's plugin; a path here is read from this file's directory.

@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 from pydantic import ConfigDict, Field, create_model, with_config
 
 from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, observed
+from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -41,6 +42,7 @@ from ..integration_validation import required_capability_names
 from ..integrations import held_graph
 from ..non_empty import RequiredText
 from ..projection import MAX_PAGE_SIZE, QUERY, projection_scope
+from ..record_errors import RecordNotFound
 from ..security import Principal
 from ..tone import Tally, Tone
 from ..topology import derive_topology
@@ -65,9 +67,9 @@ from .model import (
     records_by_part,
     written_fact,
 )
-from .steps import ByHand, Do, Does, Press, Step, WrittenReason, WrittenSteps
-lazy from .. import automation_runs, cadence, capabilities, resource_capabilities
-lazy from ..domains import resources_of
+from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
+lazy from .. import automation_runs, cadence, capabilities, references, resource_capabilities
+lazy from ..domains import composition, resources_of
 lazy from ..records.saves import row
 lazy from ..resource_operations import ASKED_ACTION
 lazy from .gathered import gather_findings
@@ -199,14 +201,16 @@ def _playbooks(
 def _press(
     fix: Does, principal: Principal, subject: TopologyNode | None, reads: cadence.ControllerSweepCommand | None
 ) -> Press | None:
-    """The press that runs ``fix`` for this principal, or None for one who may
-    not run it, or where its command is not mounted.
+    """The press that runs ``fix`` for this principal, drawn refused where its
+    record will not take it now; None for one who may not run it, or where
+    its command is not mounted.
 
-    Absent rather than disabled: an offer that cannot work is worse than no
-    offer. The effect is the capability registry's, so a command that becomes
-    destructive tomorrow is never offered tomorrow without anyone editing a rule.
-    Reading again reads what the finding rests on (``reads``), posted at once,
-    so a fix with nothing to read offers nothing, never the command's form.
+    Absent for a reader not granted it, since a projection never advertises
+    authority its reader lacks. The effect is the capability registry's, so a
+    command that becomes destructive tomorrow is never offered tomorrow without
+    anyone editing a rule. Reading again reads what the finding rests on
+    (``reads``), posted at once, so a fix with nothing to read offers nothing,
+    never the command's form.
     """
 
     allowed, effect = _permitted(fix.capability, principal)
@@ -216,15 +220,11 @@ def _press(
         read = read_now_link(principal, **asdict(reads), name="remedy", recommended=True) if reads else None
         return Press(read) if read else None
     # A record's verb is pressed only where the record's own page would offer
-    # it now: its kind acts through something, its connection manages, its
-    # state allows the verb. A fix pressed on a route of its own (``url``)
-    # leads to the page that offers it.
-    if (
-        not fix.url
-        and (verb := ASKED_ACTION.get(fix.capability))
-        and not resource_capabilities.offers(fix.target, verb)
-    ):
-        return None
+    # it now (its kind acts through something, its connection manages, its
+    # state allows the verb), and drawn with that page's refusal otherwise. A
+    # fix pressed on a route of its own (``url``) leads to the page that offers it.
+    verb = "" if fix.url else ASKED_ACTION.get(fix.capability, "")
+    refused = fix.refused or (resource_capabilities.refused(fix.target, verb) if verb else "")
     action = next(
         (
             candidate
@@ -246,6 +246,7 @@ def _press(
             variant=fix.variant,
             intent=fix.intent,
             recommended=True,
+            refused=refused,
         )
     )
 
@@ -253,17 +254,46 @@ def _press(
 def _steps(
     finding: Finding,
     adopted: Iterable[Does],
+    remedy: Remedy | None,
     principal: Principal,
     subject: TopologyNode | None,
     reads: cadence.ControllerSweepCommand | None,
 ) -> tuple[Step, ...]:
     """What this principal is shown to do about ``finding``: its fixes as
-    ``offered``; else, where nothing is left, its rule's ``operator_action`` in words."""
+    ``offered``, its remedy's command first where no fix names it; for a
+    playbook's remedy, its press, refused where none is adopted, with the
+    command to run by hand only while no press is offered; else, where
+    nothing is left, its remedy's step in words."""
 
-    if steps := offered((*finding.fixes, *adopted), principal, subject, reads):
+    fixes: tuple[Does | ByHand | Do, ...] = finding.fixes
+    if isinstance(remedy, Runs) and not any(
+        isinstance(fix, Does) and fix.capability == remedy.capability for fix in fixes
+    ):
+        target = remedy.target or (subject.label if subject else "")
+        fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
+    steps = offered((*fixes, *adopted), principal, subject, reads)
+    if isinstance(remedy, Plays):
+        if not adopted:
+            refused = read_link(
+                "remedy", remedy.step.label, reverse("control_plane:playbooks"), refused=Why.NO_PLAYBOOK
+            )
+            return (Press(refused), *steps)
+        if any(isinstance(step, Press) for step in steps):
+            return tuple(step for step in steps if not isinstance(step, ByHand))
+    if steps:
         return steps
-    found = rules.rule_for(finding.rule)
-    return (Do(found.operator_action),) if found else ()
+    return (remedy.step,) if isinstance(remedy, Outside | Yours | Plays) else ()
+
+
+def _remedy(finding: Finding) -> Remedy | None:
+    """How ``finding`` is settled: by the command it names where it names
+    one, so nothing beside that command says HQ cannot; else its own remedy,
+    else its rule's."""
+
+    if command := next((fix for fix in finding.fixes if isinstance(fix, Does)), None):
+        return Runs(command.capability, command.target, intent=command.intent, variant=command.variant)
+    declared = rules.rule_for(finding.rule)
+    return finding.remedy or (declared.remedy if declared else None)
 
 
 def offered(
@@ -298,6 +328,7 @@ def _resolved(
     runs that as a node of its own (a watched container on its machine)."""
 
     adopted, diagnostics = _playbooks(finding, subject, principal)
+    remedy = _remedy(finding)
     about = part or subject
     subject_reads = tuple(
         action
@@ -312,8 +343,9 @@ def _resolved(
         fixes=(),
         offers=(*finding.offers, *diagnostics, *subject_reads),
         investigations=investigations,
-        steps=_steps(finding, adopted, principal, subject, wanted),
-        no_help_reason=_no_help_reason(finding),
+        steps=_steps(finding, adopted, remedy, principal, subject, wanted),
+        remedy=remedy,
+        primary=remedy.page(finding, subject) if isinstance(remedy, Outside) else finding.primary,
         subject_link=read_link("subject", node_name(about), about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),
         read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,
@@ -335,20 +367,22 @@ def read_gate(finding: Finding, subject: TopologyNode | None) -> tuple[str, ...]
     """What a reader must hold to be told ``finding``; None when it cannot be derived.
 
     The union of its subject node's gate, each scope's, its rule's section's
-    and ``read_through``'s, and what its detector carried for the evidence it
-    names. A subject that names no node, a scope no resource reads, or a claim
-    about nothing that carries no gate leaves it underivable.
+    and ``read_through``'s, what the record it is ``about`` is named under,
+    and what its detector carried for the evidence it names. A subject that
+    names no node, a scope no resource reads, or a claim about nothing that
+    carries no gate leaves it underivable.
     """
 
     scopes = finding_scopes(finding)
     declared = rules.rule_for(finding.rule)
     section, through = (declared.domain, declared.read_through) if declared is not None else ("", "")
     if (finding.subject and subject is None) or not (
-        subject or scopes or finding.read_capabilities or section or through
+        subject or scopes or finding.read_capabilities or section or through or finding.about
     ):
         return None
     read = (*resources_of(section), *([through] if through else []))
-    gates = [finding.read_capabilities, *(_resource_gate(name) for name in read)]
+    named = references.targets()[finding.about.kind].declared.requires if finding.about else ""
+    gates = [finding.read_capabilities, (named,) if named else (), *(_resource_gate(name) for name in read)]
     if subject is not None:
         gates += [_resource_gate(NODE_READ), subject.read_capabilities]
     for scope in scopes:
@@ -374,19 +408,6 @@ def _scope_resource(scope: str) -> str | None:
 
 def _resource_gate(name: str) -> tuple[str, ...]:
     return required_capability_names(held_graph().resources[name])
-
-
-def _no_help_reason(finding: Finding) -> str:
-    """The finding's own reason, else its rule's, when it has no remedy to
-    offer and no exact command to name. Judged before a principal's remedies
-    are filtered: a remedy this reader may not run is still a remedy."""
-
-    if any(not isinstance(fix, Do) or fix.value for fix in finding.fixes):
-        return ""
-    found = rules.rule_for(finding.rule)
-    reason = finding.no_help_reason or (found.no_help_reason if found else "")
-    # A reason its step already says is said once, as the step.
-    return "" if any(isinstance(fix, Do) and fix.text == reason for fix in finding.fixes) else reason
 
 
 def _read_subject(finding: Finding, subject: TopologyNode | None) -> cadence.ControllerSweepCommand | None:
@@ -417,12 +438,13 @@ def derive_findings(
     wanted = rules.rule_for(rule) if rule else None
     raised: dict[str, tuple[Finding, ...]] = {}
     found = gathered or {}
-    for declared in rules.RULES:
+    every = rules.finding_rules()
+    for declared in every:
         raised[declared.name] = found.get(declared.name, ()) if declared.gathered else rules.ran(declared, estate)
 
     # A rule that fired takes its subsumed rules off the same subject, and off
     # the whole kind when it speaks for one.
-    subsumed = Subsumed(rules.RULES, raised)
+    subsumed = Subsumed(every, raised)
     by_id = {node.id: node for node in topology.nodes}
     # What a subject runs and the records it holds, by the name a finding
     # names it by as its part.
@@ -435,7 +457,7 @@ def derive_findings(
         **records_by_part(topology),
     }
     findings = []
-    for declared in rules.RULES:
+    for declared in every:
         for finding in raised[declared.name]:
             # A rule asked for answers with its own findings, or with its check that could not run.
             if wanted is not None and wanted.name not in (declared.name, finding.rule):
@@ -460,7 +482,7 @@ def estate_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
 @derivation(
     "estate.findings",
     reads=FINDINGS_READS,
-    vary=lambda principal, rule: (estate_variant(principal), rule),
+    vary=lambda principal, rule: (estate_variant(principal), rule, composition()),
 )
 def _estate_findings(principal: Principal, rule: str) -> tuple[Any, ...]:
     topology = derive_topology(principal=principal)
@@ -512,7 +534,10 @@ class FindingFacts(TypedDict):
     affected_scopes: Annotated[list[str], Describe("Other record types or reading types it bears on.")]
     title: Annotated[str, Describe("The problem, in a line.")]
     severity: Annotated[str, Describe(f"How serious it is: {listed(Tone)}, most severe first.")]
-    explanation: Annotated[RequiredText, Describe("Why it matters and what it rests on, in sentences.")]
+    gist: Annotated[
+        str,
+        Describe("What was read of this one, in a short sentence under its title. Empty where the title says it all."),
+    ]
     evidence: Annotated[list[FindingEvidence], Describe("What it rests on, a labeled line each.")]
     no_help_reason: WrittenReason
     since: Annotated[
@@ -549,8 +574,8 @@ def serialize_finding(finding: Finding) -> SerializedFinding:
 
 
 # Built from the declarations, so a type checker reads each as a value.
-_RULE: Any = Literal[tuple(rule.name for rule in rules.RULES)]
 _SEVERITY: Any = Literal[tuple(tone.value for tone in Tone)]
+
 
 # The API's query and get_findings' arguments are both this model, so the two
 # doors publish one schema and refuse one input in one sentence.
@@ -558,7 +583,10 @@ FindingsQuery = create_model(
     "FindingsQuery",
     __config__=QUERY,
     __doc__="What a read of the open problems is narrowed by.",
-    rule=(_RULE | None, Field(None, description="Only this rule's problems; absent, every rule's.")),
+    rule=(
+        RequiredText | None,
+        Field(None, description="Only this rule's problems, by its name; absent, every rule's."),
+    ),
     severity=(
         _SEVERITY | None,
         Field(None, description="The least severe finding to return: `attention` also returns `serious`."),
@@ -643,6 +671,8 @@ def narrowed_findings(*, principal: Principal, **narrowing: object) -> NarrowedF
 
     query = FindingsQuery.model_validate(narrowing).model_dump()
     rule: str = query["rule"] or ""
+    if rule and rules.rule_for(rule) is None:
+        raise RecordNotFound("No finding rule has that name; the findings page lists each rule by its name.")
     limit: int | None = query["limit"]
     floor = Tone(query["severity"]).rank if query["severity"] else len(Tone)
     raised = estate_findings(principal=principal, rule=rule)

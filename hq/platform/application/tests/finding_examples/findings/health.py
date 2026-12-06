@@ -43,11 +43,11 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on(EDGE, "Package source example-agent.sources disabled"),
-                        explanation="Its packages no longer update.",
+                        gist="",
                         evidence=(("Source", "example-agent.sources.disabled"),),
                         steps=(
                             ByHand(
-                                "Read what example-agent.sources.disabled served",
+                                "Read the disabled source",
                                 f'ssh {EDGE} "sudo cat /etc/apt/sources.list.d/example-agent.sources.disabled"',
                                 Why.NOT_GRANTED,
                                 EDGE,
@@ -84,7 +84,8 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on(EDGE, "3 security upgrades waiting"),
-                        evidence=(("Upgrades waiting", "12"),),
+                        presses=("Install the waiting upgrades",),
+                        evidence=(("All upgrades waiting", "12"),),
                         steps=(
                             ByHand(
                                 "Install the waiting upgrades",

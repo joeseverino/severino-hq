@@ -11,18 +11,14 @@ from hq.platform.application.plugins import (
     plugin_dashboard_sections,
     plugin_overviews,
 )
-lazy from hq.platform.application.findings.model import Finding, Notice, opens
 
 __all__ = [
     "PLUGIN_API_VERSION",
-    "Finding",
     "NavigationGroup",
     "NavigationItem",
-    "Notice",
     "PluginIntegration",
     "PluginManifest",
     "installed_plugins",
-    "opens",
     "plugin_attention_items",
     "plugin_dashboard_sections",
     "plugin_overviews",

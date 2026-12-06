@@ -22,39 +22,29 @@ REFERENCE = "api/docs"
 
 REFERENCE_DARK = "api/docs/dark"
 
-_REFERENCE_MOUNTED = "() => document.querySelector('main main h1') !== null"
-
-
-def wait_for_reference(page):
-    """Until the viewer has drawn the reference."""
-
-    page.wait_for_function(_REFERENCE_MOUNTED)
-
-
 # The viewer draws an entry once it nears the view and holds the place of one
 # not drawn yet with a blank box (`data-placeholder` on its Lazy wrapper), so a
-# shot of the whole page shows blank bands where no reader ever sees one. Each
-# is brought into view until none is left, then the page goes back to its top;
-# how many were left is the answer, 0 once the whole reference is drawn.
-_DRAW_WHOLE = """async (root) => {
-  const viewer = document.querySelector(root);
-  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-  for (let round = 0; round < 1000; round += 1) {
-    const blank = viewer.querySelector('[data-placeholder="true"]');
-    if (!blank) break;
+# shot of the whole page shows blank bands where no reader ever sees one. Once
+# the viewer has mounted (its own heading drawn), each blank is brought into
+# view a frame at a time until none is left, then the page goes back to its top.
+_DRAWN_WHOLE = """(root) => {
+  if (!document.querySelector('main main h1')) return false;
+  const blank = document.querySelector(root).querySelector('[data-placeholder="true"]');
+  if (blank) {
     blank.scrollIntoView({block: 'center'});
-    await frame();
+    return false;
   }
   window.scrollTo(0, 0);
-  await frame();
-  return viewer.querySelectorAll('[data-placeholder="true"]').length;
+  return true;
 }"""
 
 
 def draw_whole_reference(page):
-    """Every entry of the reference drawn, as a reader scrolling through it sees each."""
+    """Every entry of the reference drawn, as a reader scrolling through it
+    sees each, within the page's own wait for anything it asks (the
+    context's default timeout), whose failure names the wait."""
 
-    return page.evaluate(_DRAW_WHOLE, css(page, SELECTORS["reference"]))
+    page.wait_for_function(_DRAWN_WHOLE, arg=css(page, SELECTORS["reference"]))
 
 
 # The label of the viewer's button that shows the rest of a group or a tag

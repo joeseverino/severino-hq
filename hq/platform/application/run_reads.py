@@ -32,14 +32,13 @@ from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
 from .resources import BoundedQuery, SearchText
+from .run_evidence import RunEvidence, TaskOutcome
 from .security import Capability
 from .tone import Tone
 from .ui import ended
 from .work_runs import (
     READ,
-    RunEvidence,
     Source,
-    TaskOutcome,
     WorkRun,
     asked_with,
     hydrated,
@@ -75,8 +74,8 @@ class RunTask(TypedDict):
     outcome: Annotated[
         str, Describe(ended(f"How it ended, or `{TaskOutcome.STARTED}` while it is under way: {listed(TaskOutcome)}"))
     ]
-    message: Annotated[str, Describe("What the task said in words; empty when it said nothing or data.")]
-    data: Annotated[str, Describe("What the task said as data, as JSON; empty when it said words or nothing.")]
+    message: Annotated[str, Describe("The task's message as text. Empty when it gave none or gave data.")]
+    data: Annotated[str, Describe("The task's output as JSON data. Empty when it gave text or nothing.")]
     warnings: Annotated[
         list[str], Describe("Each warning Ansible gave of the task, each in one line; empty when it gave none.")
     ]
@@ -100,16 +99,16 @@ class StatedReading(TypedDict):
 
 
 class StatedPreview(TypedDict):
-    """What a run's playbook said a change would do on one machine."""
+    """What a run's playbook wrote of what it changes on one machine, or would change in check mode."""
 
     host: Annotated[str, Describe("The machine.")]
-    lines: Annotated[list[str], Describe("What it said, line by line, as Ansible printed it.")]
+    lines: Annotated[list[str], Describe("What it wrote, whole, line by line, as Ansible printed it.")]
 
 
 class _Work(TypedDict):
     """What a piece of work says of itself, a job or a run."""
 
-    url: Annotated[str, Describe("Its page in HQ: a run's or a scan's; empty for a job or any other operation.")]
+    url: Annotated[str, Describe("Its page in HQ, for any operation; empty for a job.")]
     resource: Annotated[str, Describe("The key of the record an operation acts on; empty for a job.")]
     title: Annotated[str, Describe("What it is, in words.")]
     state: Annotated[
@@ -123,7 +122,7 @@ class _Work(TypedDict):
     tone: Annotated[str, Describe(ended(f"How that state is colored: {listed(Tone)}"))]
     headline: Annotated[str, Describe("What it is doing or how it ended, in a sentence.")]
     hosts: Annotated[list[str], Describe("The machines it acts on, each by its name in HQ.")]
-    by: Annotated[str, Describe("Who asked for it, through which door, and who approved it, as Runs names them.")]
+    by: Annotated[str, Describe("Who asked for it, through which interface, and who approved it, as Runs names them.")]
     approved_by: Annotated[str, Describe("Who approved it; empty for work that needed no approval.")]
     approval_url: Annotated[
         str, Describe("The page of the approval `approved_by` decided; empty where no held request was decided.")
@@ -138,10 +137,6 @@ class _Work(TypedDict):
         Describe("Each reading its playbook stated, by machine then kind; empty when it stated none."),
     ]
     check: Annotated[bool, Describe("Whether it is a preview: its playbook run in Ansible's check mode.")]
-    preview: Annotated[
-        list[StatedPreview],
-        Describe("What its playbook said a change would do, by machine; empty when it said nothing."),
-    ]
 
 
 class _Evidence(TypedDict):
@@ -168,7 +163,7 @@ class _Evidence(TypedDict):
         Describe("The SHA-256 fingerprint of the certificate it checked each name for; empty when it checked none."),
     ]
     affected: Annotated[list[ServedPart], Describe("Each name it found serving another certificate.")]
-    matched: Annotated[int, Describe("How many names it found serving the certificate it checked for.")]
+    matched: Annotated[int, Describe("How many hostnames it found serving the expected certificate.")]
 
 
 class WorkItem(_Work, _Evidence):
@@ -179,6 +174,7 @@ class WorkItem(_Work, _Evidence):
     kind: Annotated[
         str, Describe("What the `kind` filter names it by: a job's kind, or the command a run was asked through.")
     ]
+    playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for a job or any other operation.")]
 
 
 def _work(run: WorkRun) -> _Work:
@@ -202,7 +198,6 @@ def _work(run: WorkRun) -> _Work:
         "duration_seconds": run.duration if run.finished else None,
         "stated": list(run.evidence.stated),
         "check": run.preview,
-        "preview": list(run.evidence.preview),
     }
 
 
@@ -236,7 +231,6 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
         attempts=item["attempts"],
         events=tuple(item["events"]),
         stated=tuple(item["stated"]),
-        preview=tuple(item["preview"]),
         expected=item["expected"],
         consumers=(
             *({**served, "matches_expected": False} for served in item["affected"]),
@@ -249,7 +243,6 @@ class OperationItem(WorkItem):
     """One operation asked of a worker, as Runs says it, with what only an operation has."""
 
     action: OperationAction
-    playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for any other operation.")]
     reason: OperationReason
     requested_actor: RequestedActor
     requested_interface: RequestedInterface
@@ -257,6 +250,15 @@ class OperationItem(WorkItem):
     result: Annotated[
         dict[str, Any],
         Describe("What its worker reported of its run, leaving out a certificate's file; empty until then."),
+    ]
+
+
+class RunItem(OperationItem):
+    """One run, a playbook's, a scan or work the controller takes, with what only its own read carries."""
+
+    preview: Annotated[
+        list[StatedPreview],
+        Describe("Ansible's output of what its playbook changes, by machine. Empty when it wrote nothing."),
     ]
 
 
@@ -271,20 +273,25 @@ def work_item(run: WorkRun) -> WorkItem:
         "id": run.id,
         "source": run.source,
         "kind": run.kind,
+        "playbook": run.procedure,
     }
 
 
-def get_run(run_id: str) -> dict[str, Any]:
-    """One run or scan by its operation id."""
+def get_run(run_id: str) -> RunItem:
+    """One run by its operation id, with what a playbook wrote of each machine's changes."""
 
     try:
         found = run_of(str(uuid.UUID(run_id)))
     except ValueError, DjangoValidationError:
         found = None
     if found is None:
-        raise RecordNotFound("No run of a playbook or scan of its source has that id.")
+        raise RecordNotFound("No run has that id.")
     run, operation = found
-    return serialize_operation(operation, run)
+    written = operation.hosts.exclude(preview="").order_by("host").values_list("host", "preview")
+    return {
+        **serialize_operation(operation, run),
+        "preview": [{"host": host, "lines": text.splitlines()} for host, text in written],
+    }
 
 
 def list_work(*, query: str | None = None, limit: int = 50) -> dict[str, Any]:
@@ -386,11 +393,11 @@ def resources() -> tuple[ResourceSpec, ...]:
         ),
         ResourceSpec(
             RUNS,
-            "Playbook runs",
-            "Every run of a playbook, and every scan of their source: its machines, who asked and approved it, "
-            "its state and each task's outcome.",
+            "Runs",
+            "Every operation HQ queued, a playbook's run, a scan or work the controller takes: its machines, who "
+            "asked and approved it, its state and each task's outcome.",
             Capability.READ,
-            detail=DetailRead(get_run, OperationItem),
+            detail=DetailRead(get_run, RunItem),
             identifier="id",
             web_route="jobs:list",
         ),

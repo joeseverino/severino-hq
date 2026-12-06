@@ -7,14 +7,17 @@ everything on the machine, so this says both before either surprises anyone
 
 from dataclasses import dataclass, replace
 
+from django.utils.text import get_text_list
+
 from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, REBOOT_KIND
 
 from ..moments import moment, since_when, when_at
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
-from .model import Finding, FindingEstate, FindingRule, cannot_run_commands
-from .steps import ByHand, Why
+from ..ui import counted, ended
+from .model import Finding, FindingEstate, FindingRule
+from .steps import ByHand, Do, Plays, Why, Yours
 
 # What logind's scheduled action does, as a sentence says it.
 _ACTIONS = {"reboot": "restart", "poweroff": "power off", "halt": "halt"}
@@ -63,17 +66,22 @@ def _claim(rows: tuple[RebootState, ...]) -> str:
     if not row.pending:
         return f"Scheduled to {row.action} at {row.scheduled}"
     if row.scheduled:
-        return f"Waits on a restart, scheduled for {row.scheduled}"
-    return "Waits on a restart"
+        return f"Needs a restart, scheduled for {row.scheduled}"
+    return "Needs a restart"
 
 
-def _explanation(rows: tuple[RebootState, ...]) -> str:
+def _waiting(rows: tuple[RebootState, ...]) -> str:
+    """Since when it has waited, and what updated, where the reading says."""
+
     (row, *_) = rows
-    return (
-        "Everything on it stops until it is back."
-        if row.scheduled
-        else "What was updated runs its old version until it restarts."
+    since = moment(row.since)
+    waited = f"Waiting {since_when(since)}" if row.pending and since else ""
+    packages = (
+        f"for {get_text_list(list(row.packages[:3]) + ([counted(len(row.packages) - 3, 'more', 'more')] if len(row.packages) > 3 else []), 'and')}"
+        if row.packages
+        else ""
     )
+    return ended(" ".join(part for part in (waited, packages) if part)) if waited or packages else ""
 
 
 def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
@@ -98,6 +106,13 @@ def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
     )
 
 
+# A scheduled restart happens on its own, so nothing offers to schedule another.
+_SCHEDULED = Yours(
+    Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel the restart"),
+    "It restarts on its own at the time scheduled.",
+)
+
+
 # A machine that waits on a restart, or has one scheduled, when it was read.
 _waiting = OnEachMachine(
     rule="reboot-pending",
@@ -105,9 +120,10 @@ _waiting = OnEachMachine(
     picked=lambda row: row.pending or bool(row.scheduled),
     severity=lambda _rows: Tone.ATTENTION,
     claim=_claim,
-    explanation=_explanation,
+    gist=_waiting,
     evidence=_evidence,
     fixes=_steps,
+    remedy=lambda rows: _SCHEDULED if rows[0].scheduled else None,
 )
 # The same, of each edge.
 _edge_waiting = replace(_waiting, row=EdgeRebootState)
@@ -139,8 +155,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _restarts,
         gathered=True,
-        operator_action="Schedule the restart for a quiet hour.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Plays(Do("Schedule the restart for a quiet hour.", label="Schedule the restart")),
         bars={Tone.ATTENTION: "an update waits on a restart to take effect"},
     ),
 )

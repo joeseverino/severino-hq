@@ -15,11 +15,12 @@ from typing import Any
 
 lazy from django.conf import settings
 
-from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations import stored_record
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND, DeployKey, RepositoryAccess, RepositoryRecord
 from hq.domains.control_plane.secret_words import NAMED
 
-from .derivations import reached
+from .answer_clock import reached
+from .findings.steps import Do
 from .github_estate import Repository, repositories
 from .github_public import repository_key
 from .moments import Span
@@ -36,7 +37,7 @@ def _public(repo: Repository) -> bool:
     return not repo.private
 
 
-def Check(id: str, label: str, scope: str, test, why: str, fix: str, *, serious: bool = False, **said: Any) -> _Check:
+def Check(id: str, label: str, scope: str, test, why: str, fix: Do, *, serious: bool = False, **said: Any) -> _Check:
     """A repository check: every repository's, or a public one's besides."""
 
     return _Check(
@@ -146,7 +147,7 @@ STANDARD: tuple[_Check, ...] = (
         BOTH,
         _on_access(_only_you),
         "Anyone else with access can read private code or push to it.",
-        "Remove the collaborator in the repository's access settings.",
+        Do("Remove the collaborator in the repository's access settings.", label="Remove the collaborator"),
         serious=True,
         unmet="Others have access",
         breaks=({"access": {"collaborators": [_OWNER, {"login": "guest", "role": "write"}]}},),
@@ -157,7 +158,7 @@ STANDARD: tuple[_Check, ...] = (
         BOTH,
         _on_access(_keys_read_only),
         "A deploy key that can write can push to the repository without you.",
-        "Replace the key with a read-only one.",
+        Do("Replace the key with a read-only one.", label="Replace the key with a read-only one"),
         serious=True,
         unmet="A deploy key can write",
         breaks=({"access": {"deploy_keys": [{"title": "deploy", "read_only": False}]}},),
@@ -168,7 +169,7 @@ STANDARD: tuple[_Check, ...] = (
         BOTH,
         _on_access(_keys_in_use),
         f"A key unused for {Span(KEY_IDLE)} is access nothing needs.",
-        "Delete the key, or find what stopped using it.",
+        Do("Delete the key, or find what stopped using it.", label="Delete the unused key"),
         unmet=f"A deploy key has gone unused for {Span(KEY_IDLE)}",
         breaks=({"access": {"deploy_keys": [{"title": "deploy", "read_only": True, "last_used": "2000-01-01"}]}},),
     ),
@@ -178,7 +179,7 @@ STANDARD: tuple[_Check, ...] = (
         BOTH,
         _setting("token", expected="read"),
         "A writable default token lets any workflow change the repository.",
-        "Set workflow permissions to read in the Actions settings.",
+        Do("Set workflow permissions to read in the Actions settings.", label="Set workflow permissions to read"),
         unmet="The workflow token can write",
         breaks=({"access": {"token": "write"}},),
     ),
@@ -188,7 +189,7 @@ STANDARD: tuple[_Check, ...] = (
         BOTH,
         _setting("token_approves_reviews", expected=False),
         "A workflow that approves its own pull request skips review.",
-        "Turn off approving pull requests in the Actions settings.",
+        Do("Turn off approving pull requests in the Actions settings.", label="Turn off workflow approvals"),
         unmet="Workflows can approve pull requests",
         breaks=({"access": {"token_approves_reviews": True}},),
     ),
@@ -198,7 +199,10 @@ STANDARD: tuple[_Check, ...] = (
         BOTH,
         _setting("pinning_required", expected=True),
         "A tag can be moved to different code; a commit cannot.",
-        "Pin every action its workflows use to a commit, then require pinning in the Actions settings.",
+        Do(
+            "Pin every action its workflows use to a commit, then require pinning in the Actions settings.",
+            label="Pin every action to a commit",
+        ),
         unmet="Actions need not be pinned to a commit",
         breaks=({"access": {"pinning_required": False}},),
     ),
@@ -207,8 +211,8 @@ STANDARD: tuple[_Check, ...] = (
         "Vulnerability alerts are on",
         BOTH,
         _setting("vulnerability_alerts", expected=True),
-        "Renovate opens its security fixes from these alerts; without them a vulnerable dependency stays until you notice it.",
-        "Turn on Dependabot alerts in the security settings.",
+        "Renovate opens security fixes only from these alerts.",
+        Do("Turn on Dependabot alerts in the security settings.", label="Turn on Dependabot alerts"),
         unmet="Vulnerability alerts are off",
         breaks=({"access": {"vulnerability_alerts": False}},),
     ),
@@ -218,7 +222,10 @@ STANDARD: tuple[_Check, ...] = (
         BOTH,
         _no_secret_variables,
         "A variable's value is printed unmasked in workflow logs; a secret's is masked.",
-        "Copy it into a secret of the same name, then delete the variable once its workflows read the secret.",
+        Do(
+            "Copy it into a secret of the same name, then delete the variable once its workflows read the secret.",
+            label="Move it into a secret",
+        ),
         unmet="A secret is kept in an Actions variable",
         breaks=({"variables": ["DEPLOY_TOKEN"]}, {"variables": [APP_CLIENT_ID]}),
         keeps=({"variables": ["DEPLOY_TARGET", "PUBLIC_SITE_KEY"]},),
@@ -229,7 +236,7 @@ STANDARD: tuple[_Check, ...] = (
         PUBLIC,
         _rule("pull_request"),
         "A direct push to the default branch skips every check.",
-        "Require a pull request in the default branch's ruleset.",
+        Do("Require a pull request in the default branch's ruleset.", label="Require a pull request"),
         unmet="Changes can be pushed without a pull request",
         breaks=({"rules": {"pull_request": False}},),
     ),
@@ -239,7 +246,7 @@ STANDARD: tuple[_Check, ...] = (
         PUBLIC,
         _rule("blocks_force_push"),
         "A force push rewrites history others have already built on.",
-        "Block force pushes in the default branch's ruleset.",
+        Do("Block force pushes in the default branch's ruleset.", label="Block force pushes"),
         unmet="The default branch can be rewritten",
         breaks=({"rules": {"blocks_force_push": False}},),
     ),
@@ -249,7 +256,7 @@ STANDARD: tuple[_Check, ...] = (
         PUBLIC,
         _rule("blocks_deletion"),
         "Deleting the default branch takes every deploy with it.",
-        "Block deletion in the default branch's ruleset.",
+        Do("Block deletion in the default branch's ruleset.", label="Block deletion"),
         unmet="The default branch can be deleted",
         breaks=({"rules": {"blocks_deletion": False}},),
     ),
@@ -259,7 +266,7 @@ STANDARD: tuple[_Check, ...] = (
         PUBLIC,
         _security("secret_scanning"),
         "A credential committed to a public repository is found by others first.",
-        "Turn on secret scanning.",
+        Do("Turn on secret scanning.", label="Turn on secret scanning"),
         unmet="Leaked credentials are not scanned for",
         breaks=({"access": {"security": {"secret_scanning": "disabled"}}},),
     ),
@@ -269,7 +276,7 @@ STANDARD: tuple[_Check, ...] = (
         PUBLIC,
         _security("secret_scanning_push_protection"),
         "Scanning finds a leak after it is public; push protection stops it.",
-        "Turn on push protection.",
+        Do("Turn on push protection.", label="Turn on push protection"),
         unmet="Credentials are not stopped before they are pushed",
         breaks=({"access": {"security": {"secret_scanning_push_protection": "disabled"}}},),
     ),
@@ -279,7 +286,7 @@ STANDARD: tuple[_Check, ...] = (
         PUBLIC,
         _code_scanning,
         "Code scanning finds vulnerable patterns before a reviewer does.",
-        "Turn on code scanning.",
+        Do("Turn on code scanning.", label="Turn on code scanning"),
         unmet="Code is not scanned",
         breaks=(),
     ),
@@ -500,7 +507,8 @@ def left_out(check: _Check, missing: list[Repository]) -> str:
     if unresolved:
         parts.append(
             ended(
-                f"HQ could not read these tags, so pinning is not required yet. Pin them by hand: {'; '.join(unresolved)}"
+                f"HQ could not resolve these tags to commits, so pinning stays optional until you pin them by hand: "
+                f"{'; '.join(unresolved)}"
             )
         )
     if called:

@@ -69,7 +69,7 @@ def _source(id, events, **kwargs):
     return CalendarSource(id=id, label=id.split(".")[-1].title(), events=lambda first, last: events, **kwargs)
 
 
-class ContractTests(SimpleTestCase):
+class ContractTests(TestCase):
     def test_an_event_refuses_what_cannot_be_drawn(self):
         aware = datetime(2026, 10, 1, 9, tzinfo=timezone.get_current_timezone())
         for kwargs in (
@@ -518,9 +518,12 @@ class PageTests(SignedInTestCase):
             form_keyed({"shown": "1", "next": "https://evil.example/"}),
         )
         self.assertRedirects(response, reverse("calendar:month"), fetch_redirect_response=False)
-        self.assertEqual(
-            self.client.post(reverse("calendar:source", args=["no.such"]), form_keyed({"shown": "1"})).status_code, 404
+        unknown = self.client.post(
+            reverse("calendar:source", args=["no.such"]),
+            form_keyed({"shown": "1"}),
+            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
         )
+        self.assertEqual(unknown.status_code, 404)
 
     def test_the_form_writes_through_the_command(self):
         response = self.client.post(
@@ -533,7 +536,7 @@ class PageTests(SignedInTestCase):
             reverse("calendar:entry_new"),
             form_keyed({"title": "Bad", "starts_on": "2026-10-17", "weekdays": ["1"], "repeat": "", "interval": 1}),
         )
-        self.assertContains(response, "Only a weekly entry names its days.", status_code=400)
+        self.assertContains(response, "Choose days only for a weekly entry.", status_code=400)
 
     def test_a_day_of_history_opens_on_its_own(self):
         response = self.client.get(reverse("core:audit_list"), {"on": "2026-10-14"})

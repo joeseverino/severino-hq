@@ -48,7 +48,7 @@ is there, so a call no device sent is refused; or, with no socket, nowhere,
 and the client is the finest unit (agent_devices.placement_posture).
 {% endcomment %}
 {% if not placement %}
-  {% muted element="p" data_placement="none" %}Calls aren't tied to a device: HQ has no tailscaled socket.{% endmuted %}
+  {% muted element="p" data_placement="none" %}Calls aren't tied to a device: no tailscaled socket is set (<code>SEVERINO_TAILSCALED_SOCKET</code>).{% endmuted %}
 {% endif %}
 {% endsection %}
 {% endwith %}{% endwith %}
@@ -128,8 +128,8 @@ change. Asked for when opened: asking takes the server's SDK into the process.
   {% if endpoint_read %}
     {% partial mcp_endpoint %}
   {% else %}
-    <div id="mcp-endpoint" data-fragment="" data-fragment-name="mcp_endpoint" data-fragment-load data-fragment-failure="HQ could not ask its MCP server." data-fragment-fallback="?endpoint=1#mcp">
-      {% muted element="p" %}Asked of HQ's MCP server when you open this. <a href="?endpoint=1#mcp">Ask now</a>{% endmuted %}
+    <div id="mcp-endpoint" data-fragment="" data-fragment-name="mcp_endpoint" data-fragment-load data-fragment-failure="HQ could not reach its MCP server." data-fragment-fallback="?endpoint=1#mcp">
+      <a href="?endpoint=1#mcp">Ask HQ's MCP server</a>
     </div>
   {% endif %}
 {% endsection %}

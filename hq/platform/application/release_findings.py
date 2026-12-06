@@ -18,21 +18,19 @@ from django.utils.text import get_text_list
 from . import release_measures
 from .action_links import ActionLink, read_link
 from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.steps import Do, Yours
+from .labels import short_commit
 from .moments import moment, when
 from .routes import reverse
 from .tone import Tone
 from .ui import counted, ended
-lazy from . import deploy_outcomes, releases
+lazy from . import releases
 
 CHECK_FAILED = "release-check-failed"
 SERVER_ERRORS = "release-server-errors"
 HEAVIER = "release-pages-heavier"
 # How many failed pages a finding names, each with its count, before it counts the rest.
 MOST_NAMED = 4
-
-
-def _short(release: Mapping[str, Any]) -> str:
-    return str(release.get("sha") or "")[:7]
 
 
 def _page(release: Mapping[str, Any]) -> str:
@@ -42,14 +40,20 @@ def _page(release: Mapping[str, Any]) -> str:
 def _subject(release: Mapping[str, Any]) -> ActionLink:
     """The release a finding is about, which is no node of the topology."""
 
-    return read_link("subject", f"Release {_short(release)}", _page(release))
+    return read_link("subject", f"Release {short_commit(release.get('sha'))}", _page(release))
+
+
+def _failed_checks(release: Mapping[str, Any]) -> str:
+    """The checks its deploy ran that did not pass, by name, where the deploy recorded them."""
+
+    failed = [str(step.get("name")) for step in release.get("verified") or () if step.get("conclusion") != "success"]
+    return ended(f"Failed: {get_text_list(failed, 'and')}") if failed else ""
 
 
 def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None or not release.get("check_failed"):
         return ()
-    declared = deploy_outcomes.outcome(release) or {}
     return (
         Finding(
             rule=CHECK_FAILED,
@@ -58,7 +62,7 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="Went live with a check failed",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            explanation=ended(declared.get("description") or "A check its deploy ran failed"),
+            gist=_failed_checks(release),
             evidence=(("Went live", when(release.get("ended_at"))),),
             since=moment(release.get("ended_at")),
         ),
@@ -89,7 +93,13 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
             claim=f"{counted(total, 'server error', 'server errors')} since it went live",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            explanation=ended(f"{counted(len(pages), 'page')} answered with an unhandled error since it went live"),
+            gist=ended(
+                get_text_list(
+                    [f"{counted(page['errors'], 'error')} on {page['path'] or 'HQ'}" for page in named]
+                    + ([counted(others, "other page")] if others else []),
+                    "and",
+                )
+            ),
             evidence=(
                 *((page["path"] or "HQ", counted(page["errors"], "error")) for page in named),
                 *((("Other pages", counted(others, "page")),) if others else ()),
@@ -125,7 +135,9 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
             claim=f"{counted(len(heavier), 'page')} heavier than the release before",
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
-            explanation=ended("Its rehearsal on production's copy drew them with more queries or bytes"),
+            gist=ended(f"On {named[0][0]}: {named[0][1]}")
+            if len(heavier) == 1
+            else ended(f"On {get_text_list([page for page, _grew in named], 'and')}"),
             evidence=(*named, *((("Other pages", counted(others, "page")),) if others else ())),
             since=moment(release.get("ended_at")),
             count=len(heavier),
@@ -140,8 +152,13 @@ RULES: tuple[FindingRule, ...] = (
         "Releases live with a check failed",
         Tone.ATTENTION,
         _check_failed,
-        operator_action="Read the failed check in the Deploy run's log on GitHub, then fix what it names.",
-        no_help_reason="HQ reads that a check failed, not which.",
+        remedy=Yours(
+            Do(
+                "Read the failed check in the Deploy run's log on GitHub, then fix it.",
+                label="Read the Deploy run's log",
+            ),
+            "HQ reads that a check failed, not which.",
+        ),
         bars={Tone.ATTENTION: "the release production runs went live with a check failed"},
         clears="a release goes live with every check passing",
         domain="hq.self",
@@ -152,8 +169,10 @@ RULES: tuple[FindingRule, ...] = (
         "Server errors since a release",
         Tone.ATTENTION,
         _server_errors,
-        operator_action="Read each error's traceback in Errors, then fix what raised it.",
-        no_help_reason="HQ keeps what was raised, not why.",
+        remedy=Yours(
+            Do("Read each error's traceback in Errors, then fix its cause.", label="Read each error's traceback"),
+            "HQ records each error, not its cause.",
+        ),
         bars={Tone.ATTENTION: "a page answered with a server error since the release production runs went live"},
         clears="a release goes live and no page has answered with a server error since",
         domain="hq.errors",
@@ -164,17 +183,22 @@ RULES: tuple[FindingRule, ...] = (
         "Pages heavier than the release before",
         Tone.ATTENTION,
         _pages_heavier,
-        operator_action="Open the release's pages, then cut what each heavier page's new queries or bytes draw.",
-        no_help_reason="HQ measures what a page cost, not which change made it cost more.",
+        remedy=Yours(
+            Do(
+                "Open the release's heavier pages, then cut their new queries or bytes.",
+                label="Open the heavier pages",
+            ),
+            "HQ measures what a page cost, not which change made it cost more.",
+        ),
         bars={
             Tone.ATTENTION: (
-                "a page of the release production runs makes more queries in its rehearsal than in the release "
-                f"before's, or draws more than {release_measures.GROWTH} more bytes, once or per row"
+                "a page in the live release's rehearsal makes more queries than in the release before, "
+                f"or draws over {release_measures.GROWTH} more bytes, once or per row"
             )
         },
         clears=(
-            f"no page of the release production runs makes more queries or draws more than {release_measures.GROWTH} more bytes "
-            "than in the release before's rehearsal, or the release before had no page measured"
+            f"no page in the live release's rehearsal makes more queries or draws over {release_measures.GROWTH} "
+            "more bytes than in the release before, or the release before measured no page"
         ),
         domain="hq.self",
         gathered=True,

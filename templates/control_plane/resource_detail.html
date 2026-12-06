@@ -8,7 +8,7 @@ waiting for the same controller.
 {% endcomment %}
 {% if resource.removal.pending %}
   {% notice tone="warning" title="Removal in progress" %}
-    <p>HQ forgets this record once it is confirmed gone.</p>
+    <p>HQ deletes this record once the deletion is confirmed.</p>
   {% endnotice %}
 {% endif %}
 
@@ -25,12 +25,10 @@ held request writes nothing and queues nothing by design.
   {% endnotice %}
 {% endif %}
 
-{% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% problems_about as problems %}{% include "partials/_problems.html" %}{% endif %}
+{% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% open_problems %}{% endif %}
 
-{% comment %}The way of a record a workflow is the subject of (sequences.of_record), its steps drawn again alone while one moves.{% endcomment %}
-{% if sequence %}
-{% partialdef sequence inline %}{% section sequence.about id="sequence" %}{% steps of=sequence %}{% endsection %}{% endpartialdef %}
-{% endif %}
+{% comment %}The way of a record a workflow is the subject of (sequences.of_record).{% endcomment %}
+{% if sequence %}{% section sequence.about %}{% steps of=sequence %}{% endsection %}{% endif %}
 
 {% comment %}
 A running container is summarized by what it runs rather than by the
@@ -38,7 +36,7 @@ declaration's machinery: the controller's actions are the buttons above, and
 "declared" says nothing a container page is opened to learn.
 {% endcomment %}
 {% if container.standing %}
-  {% include "control_plane/_container_band.html" with standing=container.standing running=container.running machine=container.machine %}
+  {% include "control_plane/_container_band.html" with standing=container.standing update=container.update running=container.running machine=container.machine %}
   {% if container.running.unit %}{% muted element="p" data_run_by_unit=container.running.unit %}The systemd unit <code>{{ container.running.unit }}</code> runs it, and Start, Stop and Restart go through that unit.{% endmuted %}{% endif %}
   {% if container.item %}
   {% partialdef upgrade inline %}{% include "control_plane/_container_upgrade.html" with item=container.item plan=container.plan update=container.state.update state=container.state act=container.act %}{% endpartialdef %}
@@ -53,7 +51,7 @@ declaration's machinery: the controller's actions are the buttons above, and
       {% facts %}
         {% fact "Name" value=resource.certificate.certificate_name %}
         {% fact "Issuer" value=resource.status.issuer|default:"Not read yet" %}
-        {% fact "Expires" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}
+        {% fact "Expiry" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}
       {% endfacts %}
       {% section "Names" %}<p>{% for domain in resource.certificate.domains %}{% status domain chip=True %}{% endfor %}</p>{% endsection %}
     {% endsection %}
@@ -98,7 +96,7 @@ where it is saved and how it relates follow, short cards sharing rows.
   {% endcomment %}
   {% comment %}A running container says all of this in its Upgrade and Runtime sections.{% endcomment %}
   {% if not container.item and not resource.certificate %}
-  {% section label %}
+  {% partialdef says %}
     {% include "control_plane/_record_says.html" %}
     {% comment %}
     The names this serves, and the way through to them: the hostname, and the
@@ -112,7 +110,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     box over would carry the same two words for two different facts.
     {% endcomment %}
     {% if resource.provider_machine %}
-      {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% if managing_connections %} through {% listed managing_connections kind="words" %}{% endif %}{% endmuted %}
+      {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% endmuted %}
     {% endif %}
     {% if resource.origin_machine and not origin_row %}
       {% muted element="p" %}{{ origin_phrase }} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endmuted %}
@@ -178,7 +176,9 @@ where it is saved and how it relates follow, short cards sharing rows.
         {% endfacts %}
       {% endsection %}
     {% endif %}
-  {% endsection %}
+  {% endpartialdef %}
+  {% comment %}Its kind heads it, unless the page is titled by its kind.{% endcomment %}
+  {% if label %}{% section label %}{% partial says %}{% endsection %}{% else %}{% card %}{% partial says %}{% endcard %}{% endif %}
   {% endif %}
 
 {% layout %}
@@ -195,7 +195,7 @@ certificate, so the relation reads from both ends.
         {% facts %}{% fact "Not served" %}{% list kind="codes" %}{% for name in resource.unused_names %}<li><code>{{ name }}</code></li>{% endfor %}{% endlist %}{% endfact %}{% endfacts %}
       {% endif %}
     {% endif %}
-  {% empty %}No service is served with this certificate.
+  {% empty %}No service uses this certificate.
   {% endsection %}
 {% endif %}
   {% comment %}
@@ -214,7 +214,7 @@ certificate, so the relation reads from both ends.
 
 {% section "Raw data" fold=True %}
   {% section "HQ's config" %}<pre tabindex="0">{{ spec_json }}</pre>{% endsection %}
-  {% section "Last reading" %}<pre tabindex="0">{{ diagnostic_status }}</pre>{% endsection %}
+  {% if diagnostic_status %}{% section "Last reading" %}<pre tabindex="0">{{ diagnostic_status }}</pre>{% endsection %}{% endif %}
   {% include "partials/_relationships.html#readouts" %}
 {% endsection %}
 
@@ -225,7 +225,7 @@ one thing worth doing then is reading what it was. The certificate's link only w
 saying a thing cannot be done yet is a status report filed in the wrong place.
 {% endcomment %}
 {% muted element="p" %}
-  {% url 'core:audit_list' as audit_url %}<a class="subtle-link" href="{% with_query audit_url about=resource.key %}">Audit log</a>{% dot %}<a class="subtle-link" href="{% url 'control_plane:report_download' resource.key %}">Download JSON</a>{% if resource.status.certificate_available %}{% dot %}<a class="subtle-link" href="{% url 'control_plane:certificate_download' resource.key %}">Download PEM</a>
+  {% url 'core:audit_list' as audit_url %}{% with_query audit_url about=resource.key as audit_url %}{% button "Audit log" audit_url look="quiet" %}{% dot %}{% url 'control_plane:report_download' resource.key as report_url %}{% button "Download JSON" report_url look="quiet" %}{% if resource.status.certificate_available %}{% dot %}{% url 'control_plane:certificate_download' resource.key as pem_url %}{% button "Download PEM" pem_url look="quiet" %}
   {% endif %}
 {% endmuted %}
 

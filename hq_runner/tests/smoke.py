@@ -108,7 +108,9 @@ TEMPLATED_FILES = {
 
 
 # A preview of a playbook that writes a file: in check mode it ends well and
-# the file is never written.
+# the file is never written, and what it says it would change, a log on the
+# machine, reaches the report whole through the worker's preview directory,
+# handed over as the contract (``hq_runner.preview``) asks.
 PREVIEWED = "playbooks/previewed_write.yml"
 PREVIEWED_FILES = {
     PREVIEWED: """\
@@ -123,8 +125,18 @@ PREVIEWED_FILES = {
         dest: "{{ written }}"
         content: written
         mode: "0600"
+
+    - name: Hand HQ what it would change
+      ansible.builtin.fetch:
+        src: "{{ said }}"
+        dest: "{{ lookup('ansible.builtin.env', 'HQ_PREVIEW_DIR') }}/{{ inventory_hostname }}"
+        flat: true
+      check_mode: false
 """,
 }
+# What the previewed playbook hands over: more lines than a stat may hold,
+# indented, and one longer than a stated text.
+PREVIEW_SAID = "".join(f"TASK [Task {n}] ***\n  - before {n}\n  + after {n}\n" for n in range(300)) + "x" * 600 + "\n"
 
 
 # Two playbooks Ansible stops before their first task, which
@@ -473,7 +485,9 @@ def main() -> int:
         evaluated = root / "evaluated"
         templated["input"]["parameters"] = {"said": _templated(evaluated)}
         written = root / "written"
-        previewed["input"].update(parameters={"written": str(written)}, check=True)
+        said = root / "said.log"
+        said.write_text(PREVIEW_SAID, encoding="utf-8")
+        previewed["input"].update(parameters={"written": str(written), "said": str(said)}, check=True)
         config = Config.read(_environment(root, delegate_port))
         login = ansible.login(connections.runner_targets(config.connections, config.ssh_dir)["localhost", "read"])
         repointed["input"]["parameters"] = {
@@ -531,6 +545,8 @@ def main() -> int:
         wrong.append(f"a play that named a login the run does not carry got past it: {refused_tasks}")
     if shown.get("success") is not True:
         wrong.append(f"a preview of a playbook that writes a file did not succeed: {shown.get('outcome')}")
+    if shown.get("preview") != {"localhost": PREVIEW_SAID}:
+        wrong.append(f"a preview's file did not reach its report whole: {sorted(shown.get('preview') or {})}")
     for name, report in zip(STOPPED, stopped, strict=True):
         ended = report.get("outcome") or {}
         if ended.get("ending") != "errored" or ended.get("message") != _recorded_stop(name):

@@ -4,12 +4,12 @@ import json
 from collections.abc import Mapping
 from typing import Annotated, Any
 
-from django.utils.text import capfirst
 from pydantic import Field
 
 from hq.config.networks import TAILNET_RANGES
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
+from hq.platform.application.labels import capfirst
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import ended
 
@@ -25,6 +25,7 @@ from ..provider_spec import (
     InboundSpec,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     SharedValue,
     SignatureScheme,
     applies,
@@ -47,10 +48,11 @@ class TailnetDeviceSpec(ProviderModel):
     # daemon gave for free, which names no credential, and the reconciler
     # resolves the single Tailscale connection when this is blank. Required, it
     # made every device fail adoption on a field the record could never carry.
-    connection_ref: BlankOrConnectionRef = Field(
-        default="",
-        title="Tailscale",
-        description="The connection HQ uses to change this device.",
+    connection_ref: Annotated[BlankOrConnectionRef, Describe(api="The connection HQ uses to change this device.")] = (
+        Field(
+            default="",
+            title="Tailscale",
+        )
     )
     # Named as the tailnet names it, often not what HQ calls the machine: the
     # two join on the address they share, and HQ's name here would leave the
@@ -76,14 +78,13 @@ class TailnetPolicySpec(ProviderModel):
     """
 
     connection_ref: Annotated[
-        BlankOrConnectionRef, Describe("", api="The Tailscale connection the policy is read through.")
+        BlankOrConnectionRef, Describe(api="The Tailscale connection the policy is read through.")
     ] = Field(default="", title="Tailscale")
-    document: str = Field(
+    document: Annotated[str, Describe(api="The tailnet's access policy.")] = Field(
         default="",
         title="Policy",
         # What saving does is the provider's declared change effect, which the
         # form states under the field; saying it here too would print it twice.
-        description="The tailnet's access policy.",
         # Tailscale writes its policy file as JSON with comments.
         json_schema_extra={"contentMediaType": "application/hujson"},
     )
@@ -110,7 +111,7 @@ def _tailnet_device_key_hint(spec: dict[str, Any]) -> str:
     return f"{name}-{TAILNET_FACET}" if name else ""
 
 
-def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What HQ asked for about this device, beside what the tailnet reports."""
 
     wanted = "Never expires" if spec.get("key_expiry_disabled") else "Expires"
@@ -120,9 +121,9 @@ def _tailnet_device_readout(spec: dict[str, Any], status: dict[str, Any]) -> tup
             "Never expires" if status.get("key_expiry_disabled") else expiry_phrase(str(status.get("key_expires", "")))
         )
     return (
-        ("Device", "", str(spec.get("name", ""))),
-        ("Connection", "", str(spec.get("connection_ref", ""))),
-        ("Node key", wanted, observed),
+        ReadoutRow("Device", "", str(spec.get("name", "")), ("name",)),
+        ReadoutRow("Connection", "", str(spec.get("connection_ref", "")), ("connection_ref",)),
+        ReadoutRow("Node key", wanted, observed, ("key_expiry_disabled",)),
     )
 
 
@@ -196,9 +197,7 @@ DEVICE = ProviderSpec(
 )
 
 
-def _policy_readout(
-    spec: Mapping[str, Any] | None, status: Mapping[str, Any] | None
-) -> tuple[tuple[str, str, str], ...]:
+def _policy_readout(spec: Mapping[str, Any] | None, status: Mapping[str, Any] | None) -> tuple[ReadoutRow, ...]:
     """How many grants, groups and tests the policy holds, counted from the
     document itself: what was last read when there is one, else what is asked.
 
@@ -213,12 +212,12 @@ def _policy_readout(
     except ValueError:
         parsed = None
     if not isinstance(parsed, dict):
-        return (("Grants", "", ""), ("Groups", "", ""), ("Tests", "", ""))
+        return (ReadoutRow("Grants", "", ""), ReadoutRow("Groups", "", ""), ReadoutRow("Tests", "", ""))
     grants = [*(parsed.get("grants") or ()), *(parsed.get("acls") or ())]
     return (
-        ("Grants", "", str(len(grants))),
-        ("Groups", "", str(len(parsed.get("groups") or {}))),
-        ("Tests", "", str(len(parsed.get("tests") or ()))),
+        ReadoutRow("Grants", "", str(len(grants))),
+        ReadoutRow("Groups", "", str(len(parsed.get("groups") or {}))),
+        ReadoutRow("Tests", "", str(len(parsed.get("tests") or ()))),
     )
 
 

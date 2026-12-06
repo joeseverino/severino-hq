@@ -17,7 +17,7 @@ from hq.platform.application.sweep_verdict import sweep_due
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
 from hq.platform.core.example_estate.docker import UP_FOR
-from hq.platform.core.example_estate.names import HQ_REVISION, stamp
+from hq.platform.core.example_estate.names import HQ_PULL_HEAD, stamp
 from hq.platform.core.example_estate.sweep import store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
@@ -81,21 +81,22 @@ class SettleTests(TestCase):
 
         self.assertNotIn(CONTROLLER_UNIT, [each.subject for each in runs])
 
-    def test_a_release_is_kept_only_once_its_container_has_run_an_hour(self):
-        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+    def test_a_release_keeps_its_rehearsal_at_once_and_production_once_its_container_has_run_an_hour(self):
+        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
 
         self.up(timezone.now() - timedelta(minutes=59), timezone.now())
-        self.assertIsNone(self.settle())
+        self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL,))
 
         self.up(timezone.now() - timedelta(minutes=61), timezone.now())
-        self.assertIsNotNone(self.settle())
+        self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
 
     def test_a_pass_comes_due_as_the_container_settles_and_keeps_the_release(self):
-        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
         started = timezone.now() - SETTLE + timedelta(minutes=1)
         self.up(started, timezone.now())
         # Everything a sweep reads was read just now, so no sweep is due.
         ProviderInventory.objects.update(read_at=timezone.now(), observed_at=timezone.now())
+        self.assertIsNotNone(self.settle())
         settles = started + SETTLE
         self.assertEqual(cadence.next_due(), settles)
         self.assertFalse(sweep_due()["due"])
@@ -108,7 +109,7 @@ class SettleTests(TestCase):
             self.assertFalse(read["every_kind"])
             self.assertLessEqual({UNIT_KIND, RUNTIME_KIND, REHEARSAL_KIND}, set(read["kinds"]))
 
-        # The pass it starts reads them, and keeps the release at that uptime.
+        # The pass it starts reads them, and keeps production's figures at that uptime.
         with frozen(settles + timedelta(minutes=1)) as now:
             self.up(started, now)
             ProviderInventory.objects.filter(kind__in=read["kinds"]).update(read_at=now, observed_at=now)
@@ -135,25 +136,17 @@ class SettleTests(TestCase):
         self.assertTrue(verdict["due"])
         self.assertIn(RUNTIME_KIND, verdict["read"]["kinds"])
 
-    def test_a_rehearsal_read_before_the_container_settled_is_waited_for(self):
-        # Read before the estate's container had run an hour.
+    def test_a_rehearsal_read_before_the_release_went_live_is_waited_for(self):
         store(REHEARSAL_KIND, rehearsal("0" * 40), age=UP_FOR)
         self.assertIsNone(self.settle())
 
-        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
 
         self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
 
-    def test_a_release_whose_rehearsal_a_read_since_it_settled_lacks_is_kept_saying_so(self):
+    def test_a_release_whose_rehearsal_a_read_since_it_went_live_lacks_is_kept_saying_so(self):
         store(REHEARSAL_KIND, rehearsal("0" * 40))
         taken = self.settle()
 
         self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
         self.assertTrue(taken.pages_unread)
-
-    @override_settings(SEVERINO_HQ_REVISION="1" * 40)
-    def test_a_release_promoted_from_its_pull_request_keeps_the_rehearsal_of_its_image(self):
-        # A promoted image is stamped with its pull request's head, not the commit deployed.
-        store(REHEARSAL_KIND, rehearsal("1" * 40))
-
-        self.assertEqual(len(self.settle().pages(Testbed.REHEARSAL)), 1)

@@ -12,8 +12,8 @@ from hq.domains.calendars.models import Entry
 from hq.domains.projects.models import Project
 from hq.platform.core.testing import SignedInTestCase, operator
 
-from ..action_links import command_url
 from ..capabilities import execute_capability
+from ..command_routes import command_url
 from ..plugin_testing import form_keyed
 from ..security import OPERATOR_CAPABILITIES, Principal
 

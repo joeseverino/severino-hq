@@ -8,16 +8,17 @@ part, and a reading that could not be taken is said, never filled in.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Annotated, Any, TypedDict
 
 from hq.platform.application.labels import dotted
 
 from ..card_items import Answer, Kpi
+from ..describe import Describe
 from ..integration_specs import ListRead, ResourceSpec
 from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
-from ..tone import Phrase, Tone
-from ..ui import counted
+from ..tone import Phrase, Tally, Tone
+from ..ui import counted, urgencies
 from .release_part import Release, release, release_json, release_tile, repository as repository_of
 from .sight_part import KEYLESS, HqSight, sight, sight_json, sight_tile
 from .work_part import Renderer, Work, WorkUnit, work, work_json
@@ -29,6 +30,7 @@ lazy from ..findings import backup as backup_findings
 lazy from ..findings.derived import estate_findings, finding_key
 lazy from ..hq_self import hq_hostnames, own_machine, serving, site_label
 lazy from ..problems import About, grouped, problems_by_part
+lazy from ..records import commands as records
 lazy from ..request import context as request_context
 lazy from ..request.path import request_path
 lazy from ..security import Capability, Principal
@@ -53,6 +55,19 @@ class HQContext:
         """The problems about each part of the page, by part."""
 
         return grouped(zip(self.parts, self.problems, strict=True))
+
+    @property
+    def route(self) -> Any:
+        """How the request reached HQ, as its page draws it: the container's
+        step without its reading, since the band says its uptime and commit
+        and the release section its standing."""
+
+        if self.request_path is None:
+            return None
+        route = self.request_path.route
+        return replace(
+            route, hops=tuple(replace(hop, detail="") if hop.step == "container" else hop for hop in route.hops)
+        )
 
     @property
     def tiles(self) -> tuple[Kpi, ...]:
@@ -172,8 +187,7 @@ def counts(problems: Iterable[Mapping[str, Any]]) -> tuple[tuple[Tone, str], ...
     """How many open problems of each tone someone has to act on, worst first,
     each in its words: ``(Tone.SERIOUS, "1 urgent")``."""
 
-    tones = [tone for item in problems if (tone := Tone(item["status"])).acted_on]
-    return tuple((tone, f"{tones.count(tone)} {tone.urgency.lower()}") for tone in Tone if tone in tones)
+    return tuple((Tone(said.tone), said) for said in urgencies(Tally(item["status"] for item in problems).tones))
 
 
 def _worse(tile: Kpi, problems: Iterable[Mapping[str, Any]]) -> Kpi:
@@ -190,7 +204,11 @@ def _runs_tile(found: HQContext) -> Kpi | None:
     if found.machine is None:
         return None
     container = found.container
-    running = (container.running.state, container.running.name, container.uptime) if container is not None else ()
+    running: list[str] = []
+    if container is not None:
+        state = container.running.state
+        # A running container's uptime says it runs; any other state leads in its own tone.
+        running = [*([] if state.running else [state]), f"Container {container.running.name}", container.uptime]
     return Kpi("Runs on", Answer.of(found.machine.name, *running), url=found.machine.url, icon="server")
 
 
@@ -215,7 +233,6 @@ def _where_json(found: HQContext) -> dict[str, Any]:
         "health": runtime.get("health") or (check.said if (check := container.running.check) else ""),
         "restarts": runtime.get("restart_count"),
         "posture": {"met": posture.met, "measured": posture.measured},
-        "services": [job.unit for job in found.work.services],
     }
 
 
@@ -258,6 +275,20 @@ def read_hq(*, principal: Principal) -> dict[str, Any]:
     return serialize_hq(hq_context(request_context.current(), principal=principal))
 
 
+class RecordCount(TypedDict):
+    """How many records one domain holds."""
+
+    resource: Annotated[str, Describe("The resource whose records these are.")]
+    count: Annotated[int, Describe("How many records it holds that any reader may see.")]
+
+
+def read_health() -> dict[str, Any]:
+    """The ``health`` resource: each record domain's count, read from the
+    database, so an answer proves HQ and its database answer."""
+
+    return page_of([{"resource": name, "count": count} for name, count in records.counts().items()])
+
+
 __all__ = [
     "KEYLESS",
     "HQContext",
@@ -282,6 +313,13 @@ def resources() -> tuple[ResourceSpec, ...]:
             listing=ListRead(read_hq, EmptyQuery, Problem),
             web_route="hq_self",
             pass_principal=True,
+        ),
+        ResourceSpec(
+            "health",
+            "Health",
+            "Whether HQ and its database answer, with how many records each domain holds.",
+            Capability.READ,
+            listing=ListRead(read_health, EmptyQuery, RecordCount),
         ),
         *releases.resources(),
     )

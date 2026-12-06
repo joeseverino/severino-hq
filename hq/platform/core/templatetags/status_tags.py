@@ -11,6 +11,7 @@ from typing import Annotated, Any
 from django import template
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.display_words import Code
 from hq.platform.application.status_pill import Ink, refuse_mixed, status_pill, tone_class
 from hq.platform.application.tone import Phrase, Toned, Urgency, tone_of
 from hq.platform.core.template_literals import Reads
@@ -77,7 +78,7 @@ def status(
     ``icon`` and ``chip`` are ``status_pill``'s, and several parts are one label."""
 
     if tone and not isinstance(parts[0], Toned):
-        parts = (Phrase(str(parts[0]), str(tone)), *parts[1:])
+        parts = (Phrase(parts[0], str(tone)), *parts[1:])
     return status_pill(
         *parts,
         css=css,
@@ -119,7 +120,7 @@ slotted(
         name="status",
         rules="""
         **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
-        from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
+        from Python) says the state in sentence case (`labels.capfirst`), whatever its source wrote:
         Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
         `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
         `TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
@@ -134,13 +135,13 @@ slotted(
         a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
         tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
         its tone, as a headline or a line of text says a state. The sentence that says what a state means
-        takes the same tone beside it. A record's title line is "Working · Matches HQ's config.", both
-        green, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
+        takes the same tone beside it. A drifted record's title line is its state and what changed, both
+        in its tone, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
         wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
         leads those words in their tone. So a table cell says its state by its mark as well as its
         color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
         mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
-        to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
+        to a screen reader, as a certificate's check after the name it serves is. A first part that is `Code` (a key, a hostname, a version) or `Quoted` is said as written. A cell
         that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
         wraps between its words and never inside one. *Catalog:*
         `status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
@@ -160,7 +161,14 @@ slotted(
         ),
         public=True,
         example=Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION}),
-        states={"in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _state_in_a_cell()})},
+        states={
+            "in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _state_in_a_cell()}),
+            # States that open on a name and on an acronym, each said as written.
+            "as-written": Example(
+                "{% status key %} {% status device %}",
+                context=lambda: {"key": Code("example-pull on example-host"), "device": "iOS example device"},
+            ),
+        },
     ),
     library=register,
 )

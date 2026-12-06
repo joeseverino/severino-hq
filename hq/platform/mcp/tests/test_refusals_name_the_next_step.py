@@ -65,15 +65,6 @@ class NamedNextCallTests(TestCase):
         found = _call("get_resource", {"name": "projects", "identifier": values[0]})
         self.assertNotEqual(found.get("ok"), False, found)
 
-    def test_an_export_format_is_one_of_the_schemas_values_and_any_other_is_named_input(self):
-        schema = mcp.tools["export_year_summary"].input_schema["properties"]["format"]
-
-        refused = _call("export_year_summary", {"year": 2026, "format": "markdown"})
-
-        self.assertEqual(set(schema["enum"]), {"md", "json"})
-        self.assertEqual(refused["error"]["code"], "invalid_input")
-        self.assertIn("format", str(refused["error"]["details"]))
-
 
 class NamedFieldTests(TestCase):
     def setUp(self):

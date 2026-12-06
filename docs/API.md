@@ -583,9 +583,10 @@ Clients that need the underlying machine facts can request one declared
 | `summary.returned` | how many came back |
 | `summary.truncated` | whether the limit held any back |
 
-A severity off the ladder, a limit below one or a `rule` HQ does not declare
-is a 400 `invalid_input`; the last names every rule, which the document lists as
-`rule`'s enum.
+A severity off the ladder, a limit below one or an empty `rule` is a 400
+`invalid_input`. A `rule` no rule of this HQ has is a 404 `not_found`: an
+extension's rules are known only once it is composed, so the document cannot
+list them. The findings page lists each rule by its name.
 
 Remedies remain references to registered capabilities. Read-only "what HQ can
 do now" links come from the subject node's canonical actions, rather than a
@@ -595,7 +596,7 @@ Each serialized finding carries its help as `steps`, in order, each told
 apart by its `kind`: `press`, a canonical `ActionLink` to a registered
 capability the reader may run; `run`, a command the operator runs on their own
 machine; `do`, what to do in words. `no_help_reason` says why HQ offers no
-command, and `check` is the link that reads it again. A step is guidance, not a
+command, derived from how the finding is settled, and `check` is the link that reads it again. A step is guidance, not a
 second executor; every mutation still names and enters a registered capability.
 
 MCP's `get_findings` answers the same findings in a shape of its own
@@ -893,8 +894,9 @@ from each kind's query model (`list_filters` in
 `hq/platform/application/resources.py`), so an extension's kind is described as
 it declares itself. With no `name`, `describe_resources` lists every kind with
 the `filters` its list narrows by, leaving out `limit` and `page`, which page
-it. With one, as `/api/v2/resources/?name=` does, it answers that kind with its
-list's `query_schema`, the filters alone, and `all_fields`, every top-level
+it, and whether the caller is `permitted` without the permissions it names. With
+one, as `/api/v2/resources/?name=` does, it answers that kind with its
+`required_capabilities`, its list's `query_schema`, the filters alone, and `all_fields`, every top-level
 field its items and its one record hold, the names a field mask takes, read
 from the paths the mask is checked against. Beside it is `paging`, the schema of
 the `limit` and `page` the list takes. Those are `list_resource`'s own
@@ -930,14 +932,13 @@ internals, and an upgrade is held by the registration and validation tests.
 Each tool's entry carries a `title` for a person, declared beside its handler
 (`hq/platform/mcp/services.py`) and listed as the tool's own `title`, which a
 client shows before `annotations.title`, so the annotations carry the hints
-alone. Every tool but `execute_capability` and `export_year_summary` is
+alone. Every tool but `execute_capability` is
 `readOnlyHint` and closed-world (`openWorldHint: false`), which a client may
 use to call reads without asking or side by side, and a test calls each one and
-holds it to writing no row. `export_year_summary` records the export in the
-audit log and includes only public and internal documentation, including the
-document IDs linked from content. Browser downloads retain the complete
-documentation index. The export is closed-world, `idempotentHint` and not
-`destructiveHint`, and never `readOnlyHint`. `execute_capability` runs any
+holds it to writing no row. A year's summary is the capability
+`report.year_summary.export`, which records the export in the audit log and
+names only the documentation its caller may read, including the document IDs
+linked from content; the Reports page's download runs it too. `execute_capability` runs any
 capability, so it states the spec's worst case for a write (`destructiveHint`
 and `openWorldHint`). It also states `idempotentHint`, because every call that
 changes anything carries a retry key. A call without `idempotency_key` in its
@@ -954,25 +955,25 @@ broken by every refusal. The success is the handler's return annotation, the
 TypedDict the application returns (`hq/platform/mcp/services.py`). The API
 document's `data` for the same read is that type too, so the two doors describe
 one answer. The exceptions are the shapes that are MCP's own: `get_findings`
-(`finding_actions.AgentFindings`), `dashboard_snapshot`
-(`dashboard_answer.AgentSnapshot`) and `describe_capabilities`
+(`finding_actions.AgentFindings`) and `describe_capabilities`
 (`capability_answer`). `describe_capabilities` answers in two levels, as an API
 catalog is read. With no `name` and no `resource`, it is an index of each
-capability's name, label, effect and resource, and its summary where it says
-more than its label, without its schema,
+capability's name, label, effect and resource, without its summary or schema,
 and `refused` on one the caller lacks a permission for. Narrowed, it is each entry in full, as `/api/v2/capabilities/`
 answers it. The definitions the entries' `input_schema`s share are held once in
 the answer's root `$defs`, which each `#/$defs/<name>` there points to. The API
 answers every entry in full with each schema whole, since its readers index one
 entry's schema alone and its document and recorded examples hold that shape.
-`dashboard_snapshot` answers what needs doing: the figures, the cards, the
-priority queue's first page, with `priority_count` counting it whole. For the whole queue and each other list the page shows (the
-recent activity, the active projects, the draft and published content), its
-`lists` names the `list_resource` call that reads it, and
-leaves out one the caller may not read. Every domain, an extension's too,
-raises items into the queue, so `list_resource` answers `action_items` a page
-of `dashboard_answer.ACTION_ITEMS_PAGE` when no `limit` is sent, `next`
-reading the rest; the API's page is every list's default, since what an absent
+The `dashboard` resource answers what needs doing: a page of the queue,
+most urgent first, with `total` counting it whole, beside the figures and the
+cards. For each other list the page shows (the recent activity, the active
+projects, the draft and published content), its `lists` names the resource and
+filters that read it, and leaves out one the caller may not read. The
+`health` resource answers each record domain's count, which only a database
+that answers can give. Every domain, an extension's too,
+raises items into the queue, so `list_resource` answers `action_items`, and
+`dashboard` at either door, a page of `dashboard_reads.ACTION_ITEMS_PAGE` when no
+`limit` is sent, `next` reading the rest; the API's page of `action_items` is every list's default, since what an absent
 `limit` means is each door's own. `ok` is the door's own: the API wraps each
 answer in `Ok`, and a tool's answer is the type alone, its refusal saying `ok:
 false` beside `error`. A capability's result is its runner's answer, so
@@ -1094,7 +1095,7 @@ handlers, over HQ's registries (`hq/platform/mcp/prompts.py`,
 | Prompt | One message with |
 |---|---|
 | `needs-me` | the action queue (`action_items`), each item's status, source, label, detail, action and page |
-| `status-brief` | HQ itself (`hq`), `system_health`, and the open findings at `attention` or worse, ten at most, with the summary counting every one |
+| `status-brief` | HQ itself (`hq`), its `health`, and the open findings at `attention` or worse, ten at most, with the summary counting every one |
 | `held-requests` | every change waiting for a person, each with the sentence it is decided by and its review page |
 
 | Resource | Reads |
@@ -1204,7 +1205,7 @@ Security properties:
   with no result. A run nothing has started, the task's own or the one its
   approved hold queued, is cancelled through `automation.run.cancel`, under
   that command's rules and audit. Anything else (a hold already decided, a
-  run the runner started, work that is not a run) goes on as it was, since
+  run a worker started) goes on as it was, since
   cancellation is cooperative (tasks.extensions.modelcontextprotocol.io, specification,
   Cancellation); either way the answer is the empty result the specification
   requires.

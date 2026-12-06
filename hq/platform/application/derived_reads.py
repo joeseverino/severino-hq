@@ -291,10 +291,11 @@ def serialize_hop(hop: Any) -> HopRow:
     what the request showed there and the checks decided there."""
 
     overlays = [{"relation": relation, "link": as_written(link) if link else None} for relation, link in hop.overlays]
-    if hop.check is None:
+    if hop.check is None and not hop.checks:
         return row(hop, HopRow, overlays=overlays)
     layers = [serialize_check(result) for result in hop.checks]
-    return row(hop, HopRow, overlays=overlays, check=hop.check, evidence=hop.evidence, layers=layers)
+    checked = {"check": hop.check} if hop.check is not None else {}
+    return row(hop, HopRow, overlays=overlays, evidence=hop.evidence, layers=layers, **checked)
 
 
 def serialize_check(result: CheckResult) -> CheckPart:
@@ -309,8 +310,9 @@ def serialize_check(result: CheckResult) -> CheckPart:
         "serious": check.serious,
         "detail": result.reason or reading.detail,
         "evidence": reading.evidence,
+        "unread": reading.unread,
         "why": check.why_said,
-        "fix": check.fix,
+        "fix": check.fix.text if check.fix else "",
         "read_with": reading.fix,
         "read_with_url": reading.fix_url,
         "boundary": check.boundary,

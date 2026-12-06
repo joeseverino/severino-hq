@@ -1,21 +1,10 @@
-"""The connection page's tables: the addresses on each side, the headers
-each way, and what a hop's request carried."""
+"""The connection page's tables: the addresses on each side and the headers
+each way."""
 
 from typing import Any
 
 from ..pieces import Partial
 from ..tables import Cell, DataTable, Piece, Row, TableColumn
-
-
-def evidence(hop: Any) -> DataTable:
-    """What the request itself carried at ``hop``: its value, role and note."""
-
-    columns = (
-        TableColumn("Value", kind="identifier", cell=lambda item: Cell(item.value, readout=True)),
-        TableColumn("Role", kind="status", cell=lambda item: Cell.toned(item.role or item.label, item.tone)),
-        TableColumn("Note", drop=1, cell=lambda item: Cell(item.detail)),
-    )
-    return DataTable.of("Evidence", columns, hop.evidence)
 
 
 def addresses(label: str, found: Any, side: str, *, known: bool) -> DataTable:

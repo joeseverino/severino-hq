@@ -18,11 +18,10 @@ from typing import Any
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projections
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.connection_shapes import projections
-lazy from hq.domains.control_plane.credential_spec import Minter
+lazy from hq.domains.control_plane.credential_spec import Granted, Minter
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..findings.steps import ByHand, Do, Why, told
@@ -139,6 +138,8 @@ class CredentialFix:
     # What HQ could not derive, each as a sentence.
     gaps: tuple[str, ...] = ()
     by_hand: str = ""
+    # The provider's pages its step by hand is taken on, each its words and address.
+    pages: tuple[tuple[str, str], ...] = ()
 
     @property
     def expiring(self) -> bool:
@@ -159,6 +160,13 @@ class CredentialFix:
     @property
     def steps(self) -> tuple[Any, ...]:
         return fix_steps(self)
+
+    @property
+    def words(self) -> str:
+        """What the fix says on one line: the permissions it lacks, else its
+        steps; "" when it has nothing to say, so nothing draws it."""
+
+        return ", ".join(self.missing or tuple(step.label for step in self.steps))
 
 
 def _accounts(provider: str) -> tuple[str, ...]:
@@ -208,9 +216,7 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
         for flag, variable in minter.stores:
             arguments += [flag, _reference(vault, item, variable)]
     else:
-        blocking.append(
-            "The controller has not said which 1Password item holds this token. It will once it is up to date."
-        )
+        blocking.append("The controller has not reported which 1Password item holds this token. Update the controller.")
     prefix: list[str] = []
     bootstrap = _BOOTSTRAP.match(store.get("bootstrap", ""))
     if bootstrap:
@@ -221,32 +227,35 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
     else:
         names = " and ".join(name for name, _ in minter.bootstrap)
         notes.append(
-            f"The connection's 1Password item names no bootstrap item. Set {names} "
-            "first, or add a bootstrap field to the item holding the 1Password reference of the item that has them."
+            f"The connection's 1Password item has no bootstrap field. Set {names} "
+            "first, or add a bootstrap field to it with the 1Password reference of the item that holds them."
         )
     if blocking:
         return "", tuple(blocking + notes)
     return " ".join([*prefix, *(shlex.quote(part) for part in arguments)]), tuple(notes)
 
 
-def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...]) -> tuple[tuple[str, ...], str]:
+def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...]) -> tuple[tuple[str, ...], Granted]:
     """What a credential granted at its provider lacks of ``asked``, by what
     its grants state (``ConnectionKind.grants``), and the provider's step
-    that grants it."""
+    that grants it, with the pages it is taken on."""
 
     grants = kind.grants if kind else None
     if grants is None:
-        return (), ""
+        return (), Granted("")
     records = tuple(records_for_connection(grants.kind, connection_ref))
     missing = tuple(dict.fromkeys(name for record in records for name in grants.short(record, asked)))
-    return missing, grants.grant(records, missing) if missing else ""
+    if not missing:
+        return (), Granted("")
+    registered = tuple(records_for_connection(grants.registration, connection_ref)) if grants.registration else ()
+    return missing, grants.grant(records, registered, missing)
 
 
 def _fix(row: Any, sight: Any) -> CredentialFix:
     kind = CONNECTION_KINDS.get(row.provider)
     minter = kind.minter if kind else None
     permissions = credential_permissions(row.provider)
-    ungranted, by_hand = _ungranted(kind, row.connection_ref, permissions)
+    ungranted, granted = _ungranted(kind, row.connection_ref, permissions)
     fix = CredentialFix(
         connection_ref=row.connection_ref,
         provider=row.provider,
@@ -255,7 +264,8 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
         refused=sight.credential_refusal if sight else "",
         expires_at=row.expires_at,
         permissions=permissions,
-        by_hand=by_hand,
+        by_hand=granted.step,
+        pages=granted.pages,
     )
     if minter is None or not fix.needed:
         return fix
@@ -281,7 +291,7 @@ def operator_steps(
     task mints, or none when there is nothing to offer."""
 
     if not command and not notes:
-        return (Do(by_hand),) if by_hand else ()
+        return (Do(by_hand, label="Grant what it is missing"),) if by_hand else ()
     if by_hand:
         notes += (ended(f"Or by hand: {by_hand}" + (f", adding {', '.join(missing)}" if missing else "")),)
     return (told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),)

@@ -119,11 +119,11 @@ def _read(method: str, path: str, content: bytes | None = None) -> Any:
     if not response.is_success:
         raise OSVReadError(f"OSV returned HTTP {response.status_code}.")
     if len(body) > MAX_RESPONSE_BYTES:
-        raise OSVReadError("OSV answered with more than HQ reads.")
+        raise OSVReadError("OSV's answer was too large.")
     try:
         return json.loads(body)
     except ValueError as exc:
-        raise OSVReadError("OSV answered with something other than JSON.") from exc
+        raise OSVReadError("OSV's answer was not JSON.") from exc
 
 
 def _unordered(purl: str) -> bool:

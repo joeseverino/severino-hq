@@ -13,8 +13,6 @@ import logging
 import os
 import socket
 import stat
-import struct
-import sys
 import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -22,6 +20,8 @@ from typing import Any, override
 
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
+
+from hq_bridge.protocol import peer_uid
 
 # Lazily: the image's server is built on this module's listener and protocol.
 lazy from hq.config.serve import GRACEFUL_SHUTDOWN_SECONDS
@@ -34,36 +34,9 @@ START_SECONDS = 10.0
 # Calls in flight at once; the next is answered 503.
 CONCURRENT_CALLS = 32
 
-# <sys/un.h> on macOS, which the socket module does not export.
-_DARWIN_SOL_LOCAL = 0
-_DARWIN_LOCAL_PEERCRED = 1
-# struct xucred: version, uid, then the group list.
-_DARWIN_XUCRED = struct.Struct("IIh2x16I")
-# struct ucred: pid, uid, gid.
-_LINUX_UCRED = struct.Struct("3i")
-
 
 class SocketRefused(RuntimeError):
     """The socket's path cannot be served safely."""
-
-
-def peer_uid(connection: Any) -> int | None:
-    """The uid of the process on the other end, as the kernel recorded it at connect.
-
-    None when it cannot be read, which a caller treats as a stranger.
-    """
-
-    # One branch per platform, so the type checker reads the one it runs on.
-    if sys.platform == "linux":
-        level, option, credentials = socket.SOL_SOCKET, socket.SO_PEERCRED, _LINUX_UCRED
-    elif sys.platform == "darwin":
-        level, option, credentials = _DARWIN_SOL_LOCAL, _DARWIN_LOCAL_PEERCRED, _DARWIN_XUCRED
-    else:
-        return None
-    try:
-        return int(credentials.unpack(connection.getsockopt(level, option, credentials.size))[1])
-    except OSError, struct.error:
-        return None
 
 
 def private_listener(path: str, *, backlog: int = 64) -> tuple[socket.socket, tuple[int, int]]:

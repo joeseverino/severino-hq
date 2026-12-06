@@ -393,6 +393,7 @@ func run(ctx context.Context, args []string, env runtime.Environment, supplied r
 	} else {
 		worker.Opener = opener
 	}
+	registry.Opener = worker.Opener
 	var code int
 	if *glance {
 		code, err = worker.Glances(ctx)

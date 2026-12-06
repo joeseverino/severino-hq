@@ -132,12 +132,26 @@ def _reading(owner) -> None:
     apps.get_model("control_plane", "ProviderConnection").objects.update(manages=False)
 
 
+def _hq_as_run(owner) -> None:
+    """The example estate with HQ as production runs it (``work.hq_as_run``),
+    so its release and how it is run say what that leaves HQ to read."""
+
+    example_estate.work.hq_as_run()
+
+
 def _images_left(owner) -> None:
     """The example estate with images nothing runs on its machine, so the
     finding about those HQ can remove, and its silence about those it keeps,
     are drawn."""
 
     example_estate.docker.images_left()
+
+
+def _shell_free(owner) -> None:
+    """The example estate with a container whose image holds no shell and
+    runs no health check, so what HQ says Docker cannot check is drawn."""
+
+    example_estate.docker.shell_free()
 
 
 def _advised(owner) -> None:
@@ -197,6 +211,16 @@ def _held_run_moved(owner) -> None:
     example_estate.automation.moved_since_asked(owner)
 
 
+def _held_run_approved(ended: str) -> Callable[[Any], None]:
+    """The example estate with an agent's held run waiting for the owner, or
+    approved by them with its run left as ``ended`` says (``example_estate.automation.approved_held``)."""
+
+    def seed(owner) -> None:
+        example_estate.automation.approved_held(owner, ended)
+
+    return seed
+
+
 def _worker_image_missing(owner) -> None:
     """The example estate once a release stopped short on HQ's machine: the
     playbook worker's image is not there, so its unit failed and it stopped
@@ -225,7 +249,14 @@ def _neglected_domain(owner) -> None:
     """The example estate with its domain left to drift, so each finding
     about a domain is drawn on its page and its Email page."""
 
-    example_estate.network.neglected()
+    example_estate.infra.observe(example_estate.network.neglected())
+
+
+def _posture_short(owner) -> None:
+    """The example estate with a repository short of the rules it is held
+    to, so Repo rules draws a count under its total and the rules it fails."""
+
+    example_estate.work.posture_short()
 
 
 def _readings_aged(owner) -> None:
@@ -241,6 +272,14 @@ def _events_unread(owner) -> None:
     whose read never came, so each way an event stands in is drawn."""
 
     example_estate.events.unread()
+
+
+def _connection_aged(owner) -> None:
+    """The example estate with a connection nobody read for weeks, its token
+    run out, so the connections page draws a row out of date and an expiry
+    past."""
+
+    example_estate.infra.connection_aged()
 
 
 def _certificate(days: int) -> Callable[[Any], None]:
@@ -348,14 +387,15 @@ def _told_again(owner) -> None:
     ContentItem.objects.create(title="A second example draft", slug="example-second-draft")
 
 
-def _approved(ended: str) -> Callable[[Any], None]:
+def _approved(ended: str, *, paired: bool = False) -> Callable[[Any], None]:
     """The example estate with the playbook that applies app updates
     adopted, and its app update approved and ended as ``ended`` says, so its
-    container's Upgrade card draws that standing."""
+    container's Upgrade card draws that standing; given ``paired``, its pull
+    request moves a second app too."""
 
     def seed(owner) -> None:
         example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
-        update_steps.approval(owner, ended)
+        update_steps.approval(owner, ended, paired=paired)
 
     return seed
 
@@ -378,14 +418,24 @@ def _rehearsal_refused(owner) -> None:
     example_estate.work.rehearsal_refused()
 
 
-def _updates(owner, on: str = "") -> None:
+def _deploying_next(owner) -> None:
+    example_estate.work.deploying_next()
+
+
+def _updates_out(_owner=None) -> None:
     """The example estate with an update of each app in a state of its own
-    (``example_estate.work.update_states``), applied by a playbook written
-    for its machine, or, given ``on``, only for that other machine; the
-    agent's approval of the DNS server's update waits for a person."""
+    (``example_estate.work.update_states``): one open, one merged, one held."""
 
     example_estate.docker.updates_out()
     example_estate.work.update_states(example_estate.docker.UPDATES)
+
+
+def _updates(owner, on: str = "") -> None:
+    """The updates (``_updates_out``) applied by a playbook written for its
+    machine, or, given ``on``, only for that other machine; the agent's
+    approval of the DNS server's update waits for a person."""
+
+    _updates_out()
     example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
     update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
     example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
@@ -455,11 +505,14 @@ def _on_estate(plant: Callable[[Any], object], **settings: str) -> Seed:
 
 SEEDS: dict[str, Seed] = {
     "showcase": _on_estate(lambda _owner: None, SEVERINO_POSTURE="advanced"),
-    "standard": _on_estate(lambda _owner: None),
+    # With an app update open and one merged, so a walk over it pays what an update row costs.
+    "standard": _on_estate(_updates_out),
     "reading": _on_estate(_reading),
     "read-empty": _on_estate(_read_empty),
     "advised": _on_estate(_advised),
+    "shell-free": _on_estate(_shell_free),
     "images-left": _on_estate(_images_left),
+    "hq-as-run": _on_estate(_hq_as_run),
     "rescanned": _on_estate(_rescanned),
     "unadoptable": _on_estate(_unadoptable),
     "partly-adoptable": _on_estate(_partly_adoptable),
@@ -472,10 +525,13 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing": _on_estate(_worker_image_missing),
     "fix-from-finding": _on_estate(_fix_from_finding),
     "held-run-moved": _on_estate(_held_run_moved),
+    **{f"held-run-{ended}": _on_estate(_held_run_approved(ended)) for ended in ("asked", "running", "failed", "done")},
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),
     "readings-aged": _on_estate(_readings_aged),
+    "posture-short": _on_estate(_posture_short),
+    "connection-aged": _on_estate(_connection_aged),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
@@ -509,19 +565,27 @@ SEEDS: dict[str, Seed] = {
             "not-applied-merged-since",
             "applying",
             "applied",
+            "applied-behind",
+            "applying-beside-stale",
         )
     },
+    # One pull request moving two apps, applying: its run a step of each app's update.
+    "update-applying-paired": _on_estate(_approved("applying", paired=True)),
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": _on_estate(_unlisted),
     # The open app update on a machine that refuses the login its playbook runs as.
     "update-login-refused": _on_estate(_login_refused),
     "app-updates": _on_estate(_updates),
+    # HQ's preview of each head failed, then a person's preview of the newest passed.
+    "head-superseded": _on_estate(lambda owner: example_estate.automation.head_superseded(web_principal(owner))),
     **{
         f"deploy-{at}": _on_estate(_deploying(state))
         for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))
     },
     # HQ's newest deploy refused by its rehearsal on production's copy.
     "deploy-rehearsal-failed": _on_estate(_rehearsal_refused),
+    # HQ's next release deploying a minute after the running one went live.
+    "deploy-next": _on_estate(_deploying_next),
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),

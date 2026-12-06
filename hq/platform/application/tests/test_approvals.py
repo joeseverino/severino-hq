@@ -200,7 +200,7 @@ class SurfaceTests(TestCase):
         reject(RejectCommand(str(self.held.id)), principal=web_principal(self.user))
 
         response = self.client.post(
-            reverse("control_plane:approval_decide", kwargs={"approval_id": self.held.id, "decision": "approve"}),
+            reverse("control_plane:approval_approve", kwargs={"approval_id": self.held.id}),
             form_keyed({}),
         )
 

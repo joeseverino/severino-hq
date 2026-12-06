@@ -2,7 +2,7 @@
 #MISE description="fast's contract check of the example extension and each extension package this checkout composes, when a change touches what the template contract or plugin validation reads, or what picks the set it composes: mise run fast"
 #MISE hide=true
 #MISE tags=["fast", "heavy"]
-#MISE sources=["examples/extension/**/*", "templates/partials/**/*", "hq/platform/core/template_contract.py", "hq/platform/core/templatetags/**/*.py", "hq/platform/core/plugin_validation.py", "hq/platform/application/file_rules.py", "hq/platform/application/status_pill.py", "hq_sdk/**/*.py", "tools/pipeline/check-plugin.sh", "tools/pipeline/extension-imports.toml", "tools/lib/extension-set.sh", "tools/dev/extension_set.py", "tools/gate/landing.py", "pyproject.toml", "uv.lock", "mise.lock"]
+#MISE sources=["examples/extension/**/*", "templates/partials/**/*", "hq/platform/core/template_contract.py", "hq/platform/core/templatetags/**/*.py", "hq/platform/core/plugin_validation.py", "hq/platform/application/tests/test_architecture_pages.py", "hq/platform/core/writes.py", "hq/platform/application/file_rules.py", "hq/platform/application/status_pill.py", "hq_sdk/**/*.py", "tools/pipeline/check-plugin.sh", "tools/pipeline/extension-imports.toml", "tools/lib/extension-set.sh", "tools/dev/extension_set.py", "tools/gate/landing.py", "pyproject.toml", "uv.lock", "mise.lock"]
 #MISE outputs=[]
 
 # In fast's share of the heavy turn, beside its tests (tools/gate/fast.py,

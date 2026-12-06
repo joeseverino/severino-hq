@@ -20,7 +20,7 @@ from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import derivations, expiry, moments
+from hq.platform.application import answer_clock, derivations, expiry, moments
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
@@ -331,7 +331,7 @@ class DerivationTests(TestCase):
             declared("test.clock", reads=("core.UpstreamReading",)) as (register, calls),
             frozen(MOMENT),
         ):
-            due = register(lambda: derivations.reached(deadline))
+            due = register(lambda: answer_clock.reached(deadline))
 
             self.assertEqual((due(), due(), len(calls)), (False, False, 1))
             with frozen(deadline):
@@ -344,7 +344,7 @@ class DerivationTests(TestCase):
             declared("test.outer", reads=("core.UpstreamReading",)) as (outer, calls),
             frozen(MOMENT),
         ):
-            due = inner(lambda: derivations.reached(deadline))
+            due = inner(lambda: answer_clock.reached(deadline))
             both = outer(lambda: (due(),))
 
             self.assertEqual((both(), len(calls)), ((False,), 1))
@@ -443,7 +443,7 @@ class DerivationTests(TestCase):
             declared("test.unstored", reads=("core.UpstreamReading",)) as (register, calls),
             frozen(MOMENT),
         ):
-            gone = register(derivations.unstored)
+            gone = register(answer_clock.unstored)
 
             self.assertEqual((gone(), gone(), len(calls)), (None, None, 2))
 
@@ -457,15 +457,15 @@ def _seen(at: datetime) -> str:
 class ClockTests(SimpleTestCase):
     def _held(self, ask, now=MOMENT):
         with frozen(now):
-            frame = derivations._Frame(frozenset())
-            with derivations._FRAME.set(frame):
+            frame = answer_clock.Frame(frozenset())
+            with answer_clock.FRAME.set(frame):
                 return ask(), frame.until
 
     def test_a_threshold_holds_until_it_is_crossed(self):
         later = MOMENT + timedelta(hours=1)
 
-        self.assertEqual(self._held(lambda: derivations.reached(later)), (False, later))
-        self.assertEqual(self._held(lambda: derivations.reached(MOMENT)), (True, None))
+        self.assertEqual(self._held(lambda: answer_clock.reached(later)), (False, later))
+        self.assertEqual(self._held(lambda: answer_clock.reached(MOMENT)), (True, None))
 
     def test_a_stored_age_is_worded_as_of_its_reading_and_holds_only_text_made_from_it(self):
         from ..moments import Reworded, when
@@ -524,7 +524,7 @@ class ClockTests(SimpleTestCase):
                 self.assertNotEqual(self._held(partial(days_until, when), just_after)[0], days)
 
     def test_outside_a_derivation_the_clock_only_answers(self):
-        self.assertFalse(derivations.reached(timezone.now() + timedelta(days=1)))
+        self.assertFalse(answer_clock.reached(timezone.now() + timedelta(days=1)))
 
 
 # One call of every derivation the host declares, over the seeded estate.
@@ -533,7 +533,7 @@ SAMPLES = {
     "estate.relations": lambda s: _of("topology", "relation_graph")(principal=cli_principal()),
     "estate.findings": lambda s: _of("findings.derived", "estate_findings")(principal=web_principal(s.user)),
     "estate.services": lambda s: _of("services", "_service_catalog")(),
-    "attention.queue": lambda s: _of("domains", "host_attention")(),
+    "attention.queue": lambda s: _of("domains", "domain_attention_items")(),
     "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
     "attention.work": lambda s: _of("dashboard", "work_queue")(),
     "attention.count": lambda s: _of("dashboard", "waiting")(web_principal(s.user), s.user.pk),
@@ -596,7 +596,7 @@ class DeclaredDerivationTests(TestCase):
         """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""
 
         now, host = timezone.now, str(settings.BASE_DIR / "hq")
-        primitives, direct = (derivations.__file__, moments.__file__, expiry.__file__), set()
+        primitives, direct = (answer_clock.__file__, derivations.__file__, moments.__file__, expiry.__file__), set()
 
         def read():
             caller = sys._getframe(1)
@@ -605,7 +605,7 @@ class DeclaredDerivationTests(TestCase):
             where = caller.f_code.co_filename
             # A test's clock stands in for the cache's, which stamps what it stores.
             ours = where.startswith(host) and not where.endswith("testing.py")
-            if derivations._FRAME.get() is not None and ours and where not in primitives:
+            if answer_clock.FRAME.get() is not None and ours and where not in primitives:
                 direct.add(f"{where.removeprefix(host)}:{caller.f_lineno}")
             return now()
 
@@ -712,23 +712,11 @@ class ActionItemCountTests(TestCase):
         self.assertEqual(self.client.get(self.url, headers={"if-none-match": '"anything"'}).status_code, 200)
 
     def test_a_queue_an_extension_reports_work_to_carries_a_validator(self):
-        from hq.platform.application.composed_providers import provided
-        from hq.platform.application.domains import Domain, all_domains
         from hq.platform.application.findings.model import Finding
-        from hq.platform.application.plugins import PluginIntegration
+        from hq.platform.application.plugin_testing import installed, raising, sibling
 
-        item = Finding(rule="example", subject="", severity="attention", claim="Something waits", explanation="Body.")
-        extra = Domain(
-            "example.extension",
-            "Example",
-            "extension",
-            (),
-            PluginIntegration(attention=provided("extension.example.extension.attention", lambda: (item,))),
-        )
-        with mock.patch(
-            "hq.platform.application.domains.all_domains",
-            return_value=(*all_domains(), extra),
-        ):
+        item = Finding(rule="example", subject="", severity="attention", claim="Something waits", gist="Body.")
+        with installed(sibling(identifier="example.extension", findings=(raising("example", item),))):
             first = self.client.get(self.url)
             again = self.client.get(self.url, headers={"if-none-match": first.headers["ETag"]})
 

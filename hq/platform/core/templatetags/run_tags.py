@@ -22,7 +22,7 @@ def run_evidence(evidence, layout: Literal["below", "facts", "line"] = "below") 
 slotted(
     Part(
         name="run_evidence",
-        about="What a run of automation shows for itself, from a `work_runs.RunEvidence` or a run's record.",
+        about="What a run of automation shows for itself, from a `run_evidence.RunEvidence` or a run's record.",
         rules="""
         What a run of automation shows for itself is `{% run_evidence evidence %}` in a declared row's
         open line (`Row(evidence=)`). That is its machines, its correlation id, its lease while a worker holds it, and
@@ -32,7 +32,7 @@ slotted(
         `layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Runs
         (`service_context.recent_work`). A section's rows end with what may be done to each record
         through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
-        button (`automation_runs.cancel_action`); a section none of whose rows has one draws no column
+        button (`work_runs.cancel_action`); a section none of whose rows has one draws no column
         for them.
         """,
         partial="partials/_run_evidence.html",

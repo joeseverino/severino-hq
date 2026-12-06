@@ -2,15 +2,15 @@
 
 import re
 from datetime import timedelta
+from types import MappingProxyType
 from typing import Any, ClassVar, override
 
 from django import forms
 from django.conf import settings
 from django.contrib.auth.views import LoginView
-from django.http import Http404, HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect, render
-from django.utils.text import capfirst
-from django.views.generic import TemplateView, View
+from django.views.generic import FormView, TemplateView, View
 
 from hq.domains.contacts import inbox
 from hq.platform.application import (
@@ -29,24 +29,24 @@ from hq.platform.application.capabilities import command_spec
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_center import command_center
 from hq.platform.application.command_forms import command_form_class
-from hq.platform.application.demo import DEMO_SESSION_KEY, SET_DEMO
+from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.entity_links import entity_link
+from hq.platform.application.labels import capfirst
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
 from hq.platform.application.own_devices import SET_OWN_DEVICE, devices_of
 from hq.platform.application.pages import PageAction, PageMixin, runs_here
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.references import Kind
-from hq.platform.application.refusal_status import refusal_of, refusal_response
+from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
-from hq.platform.application.security import Capability, agent_grantable, safe_next, web_principal
+from hq.platform.application.security import agent_grantable, safe_next, web_principal
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
-from hq.platform.application.web_writes import execute_posted, run_posted
-from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.approvals import awaiting_ids, entry_event
+from hq.platform.application.web_writes import scripted
+lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.hq_context import hq_context
@@ -58,6 +58,7 @@ lazy from hq.platform.mcp import listing
 from . import agent_tables, design_gallery
 from .models import AuditLog
 from .write_bounds import Bound, RowCap, writes
+from .writes import Answer, CapabilityCommandMixin, CommandPress
 lazy from .network import client_ip
 lazy from .oidc import SSO_FAILURE_SESSION_KEY, sso_only
 lazy from .throttle import lockout
@@ -137,81 +138,53 @@ class ThrottledLoginView(LoginView):
         return self.render_to_response(self.get_context_data(form=form), status=429)
 
 
-class DemoModeView(View):
-    """Turn substituted values on or off for this browser.
+class DemoModeView(CommandPress):
+    """Turn substituted values on or off for this browser, from the menu's switch.
 
     POST because it changes what every number on every page means, and a thing
     that can be flipped by following a link can be flipped by an image tag on
-    another page. The menu's switch posts no state, so the view sends the
-    opposite of the one this browser holds.
+    another page.
     """
 
-    runs = (SET_DEMO,)
-
-    def post(self, request):
-        result = run_posted(request, SET_DEMO, {"showing": not request.session.get(DEMO_SESSION_KEY)}).answer
-        if not result["ok"]:
-            return refusal_response(result)
-        # No message. The switch shows its own state and the header carries a
-        # mark while it is on: a paragraph on every flip is a third telling
-        # of something already said twice.
-        return redirect(safe_next(request, fallback=reverse("dashboard")))
+    submits = SET_DEMO
+    flips = True
+    answers = Answer.QUIET
+    success_url_name = "dashboard"
 
 
-class AgentAccessView(View):
+class AgentAccessView(CommandPress):
     """Pause or resume every agent. The form sends a state, never a toggle."""
 
-    runs = (SET_AGENT_ACCESS,)
-
-    def post(self, request):
-        requested = request.POST.get("paused")
-        if requested not in {"0", "1"}:
-            return HttpResponseBadRequest("paused must be 0 or 1")
-        result = execute_posted(request, SET_AGENT_ACCESS, {"paused": requested == "1"})
-        if not result["ok"]:
-            return refusal_response(result)
-        return redirect(safe_next(request, fallback=reverse("dashboard")))
+    submits = SET_AGENT_ACCESS
+    success_url_name = "dashboard"
 
 
-class AgentBlockView(View):
-    """Block, allow or remove one agent's client. The form sends a state, never a toggle."""
+class AgentBlockView(CommandPress):
+    """Block or allow one agent's client. The form sends a state, never a toggle."""
 
-    runs = (SET_AGENT_BLOCK, REMOVE_AGENT)
-
-    def post(self, request):
-        client_id = request.POST.get("client_id", "")
-        if "removed" in request.POST:
-            if request.POST["removed"] != "1" or "blocked" in request.POST or not client_id:
-                return HttpResponseBadRequest("removed must be 1, for a client_id")
-            result = execute_posted(request, REMOVE_AGENT, {}, target=client_id)
-        else:
-            requested = request.POST.get("blocked")
-            if requested not in {"0", "1"} or not client_id:
-                return HttpResponseBadRequest("blocked must be 0 or 1, for a client_id")
-            result = execute_posted(request, SET_AGENT_BLOCK, {"blocked": requested == "1"}, target=client_id)
-        if not result["ok"]:
-            return refusal_response(result)
-        return redirect(safe_next(request, fallback=reverse("agent_policy")))
+    submits = SET_AGENT_BLOCK
+    success_url_name = "agent_policy"
 
 
-class AgentDeviceView(View):
-    """Approve or block one device an agent called from. The form sends a state, never a toggle."""
+class AgentRemoveView(CommandPress):
+    """Remove one agent's client and what it holds."""
 
-    runs = (APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE)
+    submits = REMOVE_AGENT
+    success_url_name = "agent_policy"
 
-    # Each control's field, and the command that sets it.
-    SETS: ClassVar[dict[str, str]] = {"approved": APPROVE_AGENT_DEVICE, "blocked": BLOCK_AGENT_DEVICE}
 
-    def post(self, request):
-        device = request.POST.get("device", "")
-        asked = [(field, request.POST[field]) for field in self.SETS if field in request.POST]
-        if len(asked) != 1 or asked[0][1] not in {"0", "1"} or not device:
-            return HttpResponseBadRequest("one of approved or blocked, 0 or 1, for a device")
-        ((field, requested),) = asked
-        result = execute_posted(request, self.SETS[field], {field: requested == "1"}, target=device)
-        if not result["ok"]:
-            return refusal_response(result)
-        return redirect(safe_next(request, fallback=reverse("agent_policy")))
+class AgentDeviceApprovalView(CommandPress):
+    """Approve one device an agent called from, or withdraw the approval."""
+
+    submits = APPROVE_AGENT_DEVICE
+    success_url_name = "agent_policy"
+
+
+class AgentDeviceBlockView(CommandPress):
+    """Block one device an agent called from, or let it back in."""
+
+    submits = BLOCK_AGENT_DEVICE
+    success_url_name = "agent_policy"
 
 
 def own_device_form(*args, **kwargs):
@@ -221,28 +194,19 @@ def own_device_form(*args, **kwargs):
     return command_form_class(command_spec(SET_OWN_DEVICE))(*args, auto_id="device-%s", **kwargs)
 
 
-class OwnDeviceView(View):
+class OwnDeviceView(CommandPress):
     """Register or remove one of the signed-in person's own devices. The form sends a state."""
 
-    runs = (SET_OWN_DEVICE,)
-
-    def post(self, request):
-        form = own_device_form(request.POST)
-        if not form.is_valid():
-            return HttpResponseBadRequest("registered must be true or false, for a client")
-        result = execute_posted(request, SET_OWN_DEVICE, form.command_payload, target=form.cleaned_data["__target"])
-        # Said beside the form it came from, which keeps what was typed.
-        refused(request, result)
-        return redirect(safe_next(request, fallback=reverse("agent_policy")))
+    submits = SET_OWN_DEVICE
+    success_url_name = "agent_policy"
 
 
-def _set(
-    command: str, state: str, target: dict[str, str], field: str, value: str, *, primary: bool = False
-) -> PageAction | None:
-    """A row's control that sets one ``field`` of the record ``target``
-    names, which travels in the body since its identifier may be any string."""
+def _set(command: str, state: str, target: dict[str, str], *sets: str, primary: bool = False) -> PageAction | None:
+    """A row's control that sets one field of the record ``target`` names to
+    ``sets``' value, the record traveling in the body since its identifier
+    may be any string."""
 
-    return PageAction.post(command, sends={field: value, **target}, variant=state, primary=primary)
+    return PageAction.post(command, sends={**dict([sets] if sets else []), **target}, variant=state, primary=primary)
 
 
 def _offered(*actions: PageAction | None) -> tuple[PageAction, ...]:
@@ -261,12 +225,12 @@ def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[Pa
     """What may be done to one agent from its row: let it back in, or block or
     remove it. Removal never lifts a block, so a blocked agent offers only that."""
 
-    target = {"client_id": standing.subject, "next": here}
+    target = {"__target": standing.subject, "next": here}
     if standing.identity.blocked_at:
         return _offered(_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True))
     return _offered(
         _set(SET_AGENT_BLOCK, "on", target, "blocked", "1"),
-        _set(REMOVE_AGENT, "", target, "removed", "1"),
+        _set(REMOVE_AGENT, "", target),
     )
 
 
@@ -280,7 +244,7 @@ def device_actions(device: agent_activity.DeviceRow, here: str) -> tuple[PageAct
     record = device.record
     if record is None:
         return ()
-    target = {"device": str(record.pk), "next": f"{here}#{device.anchor}"}
+    target = {"__target": str(record.pk), "next": f"{here}#{device.anchor}"}
     if record.blocked_at:
         return _offered(_set(BLOCK_AGENT_DEVICE, "off", target, "blocked", "0", primary=True))
     actions = []
@@ -300,16 +264,11 @@ def own_device_actions(device, here: str) -> tuple[PageAction, ...]:
     return _offered(_set(SET_OWN_DEVICE, "off", target, "registered", "false"))
 
 
-class ThemeView(View):
+class ThemeView(CommandPress):
     """Choose system, light or dark. The form sends a choice, never a toggle."""
 
-    runs = (SET_THEME,)
-
-    def post(self, request):
-        result = execute_posted(request, SET_THEME, {"theme": request.POST.get("theme", "")})
-        if not result["ok"]:
-            return refusal_response(result)
-        return redirect(safe_next(request, fallback=reverse("dashboard")))
+    submits = SET_THEME
+    success_url_name = "dashboard"
 
 
 class AvatarView(View):
@@ -333,12 +292,18 @@ class AvatarView(View):
         return response
 
 
-class AgentPolicyView(PageMixin, TemplateView):
-    """Capability policy. Reads from matrix(), writes through the ``agent.policy.set`` capability."""
+class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
+    """Capability policy. Reads from matrix(), writes through the ``agent.policy.set`` capability.
+
+    The rules post as the selects their cells draw, so the form holds no
+    field: it carries what was wrong with a save, said over the tables.
+    """
 
     template_name = "core/agent_policy.html"
     page_title = "Agents"
-    runs = (capability_policy.SET_POLICY,)
+    form_class = forms.Form
+    submits = capability_policy.SET_POLICY
+    success_url_name = "agent_policy"
     # The part that says what an agent finds at the MCP endpoint. Asking the
     # server takes its SDK into the process, so it is read only when somebody
     # opens it, or asks for it by address without script.
@@ -399,10 +364,6 @@ class AgentPolicyView(PageMixin, TemplateView):
         if runs_here(SET_OWN_DEVICE):
             context["device_form"] = own_device_form(initial={"next": here})
             context["device_choices"] = (("true", command_spec(SET_OWN_DEVICE).words("on")),)
-        if context["rules_settable"]:
-            # The rules post as the selects their cells draw, so the form holds
-            # no field: it carries what was wrong with a save, said over the tables.
-            context.setdefault("form", forms.Form())
         context["awaiting_count"] = len(awaiting_ids())
         return context
 
@@ -424,21 +385,21 @@ class AgentPolicyView(PageMixin, TemplateView):
             else None,
         }
 
-    def post(self, request):
-        form = forms.Form(request.POST)
-        form.is_valid()
-        result = execute_posted(
-            request, capability_policy.SET_POLICY, {"rules": capability_policy.submitted_rules(request.POST)}
-        )
-        if refusal := refused(request, result, form=form):
-            return self.render_to_response(self.get_context_data(form=form), status=refusal.status)
+    @override
+    def payload(self, form):
+        return {"rules": capability_policy.submitted_rules(self.request.POST)}
+
+    @override
+    def _replay(self, answer):
         # A rule that could not change is said over the tables, drawn as they
         # now hold, beside the ones that did.
-        if problems := result["problems"]:
-            for problem in problems:
-                form.add_error(None, problem)
-            return self.render_to_response(self.get_context_data(form=form), status=400)
-        return redirect("agent_policy")
+        if not answer.get("problems"):
+            return super()._replay(answer)
+        form = self.get_form()
+        form.is_valid()
+        for problem in answer["problems"]:
+            form.add_error(None, problem)
+        return self.render_to_response(self.get_context_data(form=form), status=400)
 
 
 # Each group of places a search finds, by its key, with its heading, in the
@@ -649,22 +610,6 @@ class SearchView(PageMixin, TemplateView):
         return ctx
 
 
-class ApprovalEntryView(View):
-    """A stable link to a held request's audit entry.
-
-    Read under the audit log's capability, so whether an entry exists is
-    told only to somebody who may read the entry.
-    """
-
-    required_capability = Capability.READ_AUDIT_LOG
-
-    def get(self, _request, approval_id):
-        event = entry_event(approval_id)
-        if event is None:
-            return redirect(f"{reverse('core:audit_list')}?awaiting=1")
-        return redirect("core:audit_detail", pk=event.pk)
-
-
 class ConnectionPageView(PageMixin, TemplateView):
     """Why this request was allowed to arrive, layer by layer.
 
@@ -676,7 +621,6 @@ class ConnectionPageView(PageMixin, TemplateView):
 
     template_name = "core/connection.html"
     page_title = "Your connection"
-    page_lede = "How this browser reaches HQ, and each check on the way."
 
     @override
     def get_context_data(self, **kwargs):
@@ -747,14 +691,10 @@ def lookup_action(address: str, reading: Any) -> dict[str, PageAction | None]:
 
 
 class PublicAddressView(View):
-    """What the public internet says about one address, as a fragment.
-
-    A GET serves what HQ already holds and asks no one. A POST runs the
-    `lookup.address.read` capability, which stores what it finds.
-    """
+    """What the public internet says about one address, as a fragment: what
+    HQ already holds, asking no one. Its press asks again (``AddressFragmentLookUpView``)."""
 
     template_name = "core/_public_address.html"
-    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))
 
     def get(self, request):
         address = request.GET.get("address", "")
@@ -764,15 +704,27 @@ class PublicAddressView(View):
             context["reading"] = stored_address(address, principal=principal)
         except Exception as error:  # noqa: BLE001 - every failure is said in the one refusal shape, a denial recorded
             recorded = principal if ADDRESS_DENIALS.admits(actor=principal.actor, capability=LOOK_UP_ADDRESS) else None
-            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).message
+            context["failure"] = refusal_of(error, name=LOOK_UP_ADDRESS, principal=recorded).said
         return render(request, self.template_name, context | lookup_action(address, context["reading"]))
 
-    def post(self, request):
-        if request.headers.get("X-Requested-With") != "XMLHttpRequest":
-            return redirect("connection")
-        address = request.POST.get("address", "")
-        result = execute_posted(request, LOOK_UP_ADDRESS, {"address": address, "refresh": True})
-        context = {"address": address, "reading": result if result["ok"] else None}
-        if not result["ok"]:
-            context["failure"] = refusal_of(result).message
-        return render(request, self.template_name, context | lookup_action(address, context["reading"]))
+
+class AddressLookUpView(CommandPress):
+    """Ask the public internet about one address again, storing what it says,
+    then back to the page it was asked from."""
+
+    submits = LOOK_UP_ADDRESS
+    fixed = MappingProxyType({"refresh": "true"})
+    success_url_name = "connection"
+
+
+class AddressFragmentLookUpView(AddressLookUpView):
+    """The public-address fragment's own look-up: its script is answered with
+    the fragment, which the page it was pressed on loads on its own."""
+
+    runs = ((LOOK_UP_ADDRESS, FIRST), (LOOK_UP_ADDRESS, AGAIN))  # type: ignore[assignment]
+
+    @override
+    def went_to(self, answer):
+        if scripted(self.request):
+            return with_query(reverse("tool_public_address"), {"address": self.request.POST.get("address", "")})
+        return super().went_to(answer)

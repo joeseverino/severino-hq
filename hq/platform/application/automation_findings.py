@@ -9,7 +9,7 @@ the host declined to start one.
 from typing import Any
 
 from .findings.model import Finding, FindingEstate, FindingRule, matter_key, opens
-from .findings.steps import ByHand, Do, Why
+from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import HQ_HOST, WORKER_READ, stopped_reporting, unit_causes
 from .security import Principal
 from .tone import Tone
@@ -31,9 +31,12 @@ _ENTRY = (
     Do(
         "Add this, naming the repository your playbooks are in and, for a private one, the grant that reads it",
         value='"automation": {"repository": "OWNER/REPOSITORY", "grant": "GRANT"}',
+        label="Add the automation entry",
     ),
 )
-_START = ByHand("Start the worker, which names anything still missing", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL)
+_START = ByHand(
+    "Start the worker, which reports any setup still missing", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL
+)
 
 
 def worker_problems(principal: Principal) -> tuple[dict[str, Any], ...]:
@@ -62,11 +65,6 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
     playbooks = opens("Open playbooks", reverse("control_plane:playbooks"))
     read = worker.profile == READ_PROFILE
     named = "Playbooks" if read else f"The {worker.profile} playbook worker"
-    explanation = (
-        "Playbook scans and runs are refused."
-        if read
-        else f"Playbook runs as the {worker.profile} profile are refused."
-    )
     if worker.standing.seen_at is None:
         return Finding(
             rule=RULE,
@@ -75,7 +73,6 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
             read_capabilities=WORKER_READ,
             claim="Playbooks are not set up" if read else f"{named} has never reported",
             severity=Tone.ATTENTION,
-            explanation=explanation,
             evidence=(("Last seen", "never"),),
             fixes=(*_ENTRY, _START) if read else (_START,),
             primary=playbooks,
@@ -88,7 +85,6 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
         unit=AUTOMATION_UNIT,
         part=worker.profile,
         claim=f"{named} stopped reporting",
-        explanation=explanation,
         severity=Tone.SERIOUS,
         primary=playbooks,
     )
@@ -102,8 +98,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _absent,
         gathered=True,
-        operator_action=f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
-        no_help_reason="HQ cannot change its own machine's setup.",
+        remedy=Yours(
+            Do(
+                f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
+                label="Add an automation entry",
+            ),
+            "HQ cannot change its own machine's setup.",
+        ),
         bars={
             Tone.SERIOUS: "playbooks stopped reporting, or one profile's worker did",
             Tone.ATTENTION: "playbooks are not set up, or one profile's worker has never reported",

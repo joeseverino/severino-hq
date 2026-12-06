@@ -21,10 +21,10 @@ from hq.platform.core.testing import AGENT
 from ..approvals import ApprovalError, ApproveCommand, approve
 from ..capabilities import execute_capability
 from ..controller import claim_next_operation
+from ..security import AGENT_SURFACES
 from .test_approvals import GATED_KIND, POLICY_KEY, an_operator, declare_policy, reconcile_payload
 
 HELPER = "hq.platform.application.agent_access.paused_interfaces"
-PAUSED = frozenset({"mcp", "api"})
 RUNNING = frozenset()
 
 
@@ -67,13 +67,13 @@ class OnePauseTests(TestCase):
 
     def test_the_helper_pausing_refuses_an_agent_on_every_surface(self):
         held = self._held("held")
-        with patch(HELPER, return_value=PAUSED):
+        with patch(HELPER, return_value=AGENT_SURFACES):
             self.assertFalse(_mcp_allowed())
             self.assertEqual(self._api_status(), (403, "agents_paused"))
             with self.assertRaises(ApprovalError):
                 approve(ApproveCommand(str(held.id)), principal=self.operator)
         approve(ApproveCommand(str(held.id)), principal=self.operator)
-        with patch(HELPER, return_value=PAUSED):
+        with patch(HELPER, return_value=AGENT_SURFACES):
             self.assertIsNone(self._claim())
         self.assertEqual(OperationRequest.objects.get().state, OperationRequest.State.QUEUED)
 
@@ -100,7 +100,7 @@ class OnePauseTests(TestCase):
         def claim():
             return claim_next_operation("example-worker", capabilities=(("automation.operation", "run"),))["operation"]
 
-        with patch(HELPER, return_value=PAUSED):
+        with patch(HELPER, return_value=AGENT_SURFACES):
             self.assertIsNone(claim())
         self.assertEqual(claim()["id"], answer["operation"]["id"])
 

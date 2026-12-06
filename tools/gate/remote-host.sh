@@ -112,7 +112,7 @@ case "$step" in
         # the sending machine prints them: with no terminal, mise here cuts
         # them at 80 columns.
         exec 3<&0
-        HQ_GATE_HERE=1 HQ_GATE_SENT=$sent MISE_TASK_SHOW_FULL_CMD=1 PYTHONUNBUFFERED=1 setsid "$@" </dev/null 9>&- &
+        HQ_GATE_SAID=1 HQ_GATE_SENT=$sent MISE_TASK_SHOW_FULL_CMD=1 PYTHONUNBUFFERED=1 setsid "$@" </dev/null 9>&- &
         run=$!
         { cat >/dev/null; kill -s TERM -- "-$run"; } <&3 >/dev/null 2>&1 9>&- &
         watcher=$!

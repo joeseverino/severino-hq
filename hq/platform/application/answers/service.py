@@ -16,7 +16,7 @@ from .path import PathRecord
 
 
 class ServiceRow(TypedDict):
-    hostname: Annotated[str, Describe("The service's hostname, which a read of one names it by.")]
+    hostname: Annotated[str, Describe("The service's hostname, the key to read one by.")]
     status: Annotated[
         str,
         Describe(

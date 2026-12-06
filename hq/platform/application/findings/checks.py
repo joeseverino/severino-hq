@@ -4,9 +4,10 @@ each raises its findings under, with its bars and how many it has open."""
 from collections import Counter
 from dataclasses import dataclass
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from ..attention import INFRASTRUCTURE, rated
+from ..labels import capfirst
 from ..routes import reverse
 from ..security import Principal
 from ..tables import Cell, DataTable, Group, Row, TableColumn
@@ -16,6 +17,8 @@ from ..url_query import with_query
 from .derived import estate_findings
 from .model import FindingRule
 from .rules import finding_rules
+from .steps import Plays, Remedy, Runs
+lazy from ..capabilities import capability_words
 lazy from ..domains import host_domains
 
 
@@ -42,6 +45,16 @@ def _lines(*said: str) -> Cell:
 
     first, *rest = said or ("",)
     return Cell(first, lines=tuple(Cell(line) for line in rest))
+
+
+def _to_resolve(remedy: Remedy) -> Cell:
+    """What settles a rule's findings: the command HQ runs, by its words;
+    else its step, with why it is a person's where it is."""
+
+    if isinstance(remedy, Runs):
+        return Cell(remedy.intent or capability_words(remedy.capability, remedy.variant))
+    why = () if isinstance(remedy, Plays) else (Cell(f"By hand: {remedy.why}", muted=True),)
+    return Cell(remedy.step.text, lines=why)
 
 
 def _open(check: Check) -> Cell:
@@ -75,9 +88,7 @@ COLUMNS = (
     TableColumn(
         "To resolve",
         drop=1,
-        cell=lambda check: Cell(
-            check.rule.operator_action, lines=(Cell(f"By hand: {check.rule.no_help_reason}", muted=True),)
-        ),
+        cell=lambda check: _to_resolve(check.rule.remedy),
     ),
     TableColumn("Open", kind="numeric", css="key-col", cell=_open),
 )

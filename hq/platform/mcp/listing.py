@@ -17,6 +17,7 @@ from asgiref.sync import async_to_sync
 from django.conf import settings
 from mcp import Client, types
 
+from hq.platform.application.labels import restates
 from hq.platform.application.security import DEVICE_INTERFACE, Principal, operator_capabilities
 
 from .identity import set_principal
@@ -76,15 +77,6 @@ def paragraphs(text: str) -> tuple[str, ...]:
     """``text`` split at its blank lines, each paragraph's lines joined as they read."""
 
     return tuple(" ".join(part.split()) for part in re.split(r"\n\s*\n", text) if part.strip())
-
-
-def _restates(name: str, title: str) -> bool:
-    """A title that is only the name's words, which a row already shows."""
-
-    def words(text: str) -> list[str]:
-        return re.findall(r"[a-z0-9]+", text.lower())
-
-    return words(title) == words(name)
 
 
 # Each list the protocol defines: its name, the capability a server declares
@@ -168,7 +160,7 @@ def _offered(item: Any) -> Offered:
     title = item.title or (hints.title if hints else None) or ""
     return Offered(
         name=item.name,
-        title="" if _restates(item.name, title) else title,
+        title="" if restates(title, item.name) else title,
         description=(item.description or "").strip(),
         reads_only=bool(hints and hints.read_only_hint),
     )

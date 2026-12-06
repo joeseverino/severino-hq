@@ -339,7 +339,8 @@ chip and the arrow out as one row, since a line may break after any box.
 
 **A dot is a swatch.** A dot for a state or a kind, and a key for a series
 or a category (`swatch-key`, square), is the `swatch` class, colored by its
-`series-N` slot or what its part sets, one size wherever it stands: a legend's
+`series-N` slot, a state's `series-<tone>`, or what its part sets, one size
+wherever it stands: a legend's
 key is the mark it keys, and no part writes a dot's size or shape of its own.
 A mark drawn as generated content joins the swatch's rule in figures.css. A
 smaller one in a dense calendar day, or the dots figure's larger one, sets
@@ -420,8 +421,9 @@ and the system's paint one page, and the survey, which paints each palette
 the same way, reads both.
 
 A state's color is its tone's. A part drawn in one carries the tone's class
-(`tone-good`, through `tone_class` or `{% status %}`) and reads a role the
-tone map in tokens.css sets for it: `--tone-mark` for a mark or words that
+(`tone-good`, through `tone_class` or `{% status %}`; a series that is a
+state, `series-good`, through its slot) and reads a role the tone map in
+tokens.css sets for it: `--tone-mark` for a mark or words that
 stand alone, `--tone-ink` for words on a fill, `--tone-bg`, `--tone-tint` and
 `--tone-wash` for fills, `--tone-line` for an edge. No other rule reads a
 tone's palette (`--ok`, `--tone-caution-ink`), so a state looks one way
@@ -501,7 +503,7 @@ again.
 | `data-fragment-load` | a placeholder, fetched when the page is up or when the disclosure or dialog around it opens |
 | `data-fragment-live="<set>"` | asked again when a change to that read set commits, for as long as the server keeps drawing the attribute |
 | `data-fragment-until="<seconds>"` | beside it: asked again once that many seconds pass, where it reads otherwise with no change to hear (a read nobody answered by the end of its wait) |
-| `data-fragment-part="<key>"` | inside a region: replaced one by one, and only when changed |
+| `data-fragment-part="<key>"` | inside a region: replaced one by one, and only when changed, while nothing around them changed; else the region is placed whole |
 | `data-fragment-links` | links and forms inside that lead to the region's own page are answered in place |
 | `data-fragment-history="replace"` | an in-place answer replaces the address; a region given another value is not answered in place, since nothing restores its entry on Back |
 | `data-fragment-failure`, `data-fragment-fallback` | what the region says when it cannot be had, and the page that answers the same thing |
@@ -512,7 +514,11 @@ template, so the page and the part are one definition. Any `PageMixin` view
 answers a request that names a part with the part alone
 (`hq.platform.application.fragments`). A view that does not know the name
 answers the page and the region is found in it by its id, so a region never
-depends on its server having been taught about it. A view may compose only
+depends on its server having been taught about it. A region a shared part
+draws on many pages (a work-queue row, a list's results, a workflow's steps)
+names no part, and its id comes from what it draws (`Sequence.anchor`), so
+two on one page are each found alone. A region with no id is found as the
+answer whole, so its address answers it alone. A view may compose only
 what the part shows (the dashboard does for its calendar and links). A part
 whose inputs are known by revision answers an unchanged question with 304.
 
@@ -596,7 +602,7 @@ its `::before` or `::after` hangs over the space beside it. A control drawn
 smaller asks for that area in its own partial with `data-hit` (`hit=True` on
 `{% button %}`), or with `data-hit="coarse"` where it is packed too close
 to its neighbors for one under a mouse; page.css hangs it, and the quiet link
-(`.subtle-link`) and a pill's link always have one. A run of names that links
+(`look="quiet"`) and a pill's link always have one. A run of names that links
 them (a `codes` list) wraps onto lines a target tall, as a value holding a
 pill's link does. A smaller target passes only through one of the criterion's
 exceptions:

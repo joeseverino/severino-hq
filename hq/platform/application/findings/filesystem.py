@@ -14,8 +14,9 @@ from ..labels import human_bytes
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..thresholds import Threshold
 from ..tone import Tone
-from ..ui import counted, measured
-from .model import FindingRule, LookInto, cannot_run_commands
+from ..ui import counted, ended, measured
+from .model import FindingRule, LookInto
+from .steps import Do, Yours
 
 GIB = 1 << 30
 MIB = 1 << 20
@@ -71,7 +72,13 @@ _nearly_full = OnEachMachine(
         if len(full) == 1
         else f"{counted(len(full), 'filesystem is', 'filesystems are')} nearly full"
     ),
-    explanation=lambda _full: "Writes fail once it fills.",
+    gist=lambda full: ended(
+        "; ".join(
+            f"{human_bytes(row.free_bytes)} free of {human_bytes(row.total_bytes)}"
+            + (f" on {row.mount}" if len(full) > 1 else "")
+            for row in full
+        )
+    ),
     # The mount stands in the label, so no value reads as a link's path.
     evidence=lambda row: (
         (f"Free on {row.mount}", f"{human_bytes(row.free_bytes)} of {human_bytes(row.total_bytes)} ({_share(row)})"),
@@ -88,8 +95,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _nearly_full,
         gathered=True,
-        operator_action="Free space on the mount.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do("Free space on the mount.", label="Free space on the mount"), "Which files to remove is yours to judge."
+        ),
         bars={
             Tone.SERIOUS: f"free space is under {SERIOUS_FREE} and {SERIOUS_SHARE} of the disk",
             Tone.ATTENTION: f"free space is under {ATTENTION_FREE} and {ATTENTION_SHARE} of the disk",

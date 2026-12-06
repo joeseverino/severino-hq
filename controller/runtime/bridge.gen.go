@@ -1044,6 +1044,8 @@ const (
 	ResourceKindAutomationOperation          ResourceKind = "automation.operation"
 	ResourceKindAutomationSource             ResourceKind = "automation.source"
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
+	ResourceKindCalendarFeed                 ResourceKind = "calendar.feed"
+	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
 	ResourceKindCloudflareAccessApp          ResourceKind = "cloudflare.access_app"
 	ResourceKindCloudflareAccessServiceToken ResourceKind = "cloudflare.access_service_token"
 	ResourceKindCloudflareAlert              ResourceKind = "cloudflare.alert"
@@ -1132,6 +1134,10 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindAutomationSource:
 		return true
 	case ResourceKindCaddyRoute:
+		return true
+	case ResourceKindCalendarFeed:
+		return true
+	case ResourceKindCalendarSubscription:
 		return true
 	case ResourceKindCloudflareAccessApp:
 		return true
@@ -1407,6 +1413,7 @@ const (
 	SweptAdGuardQuerySummary          SweptKind = "adguard.query_summary"
 	SweptAdGuardRewrite               SweptKind = "adguard.rewrite"
 	SweptCaddyRoute                   SweptKind = "caddy.route"
+	SweptCalendarFeed                 SweptKind = "calendar.feed"
 	SweptCloudflareAccessApp          SweptKind = "cloudflare.access_app"
 	SweptCloudflareAccessServiceToken SweptKind = "cloudflare.access_service_token"
 	SweptCloudflareAlert              SweptKind = "cloudflare.alert"
@@ -1469,6 +1476,8 @@ func (e SweptKind) Valid() bool {
 	case SweptAdGuardRewrite:
 		return true
 	case SweptCaddyRoute:
+		return true
+	case SweptCalendarFeed:
 		return true
 	case SweptCloudflareAccessApp:
 		return true
@@ -1880,6 +1889,44 @@ type CaddyRouteInFile struct {
 	Upstream string `json:"upstream"`
 }
 
+// CalendarFeed One subscribed calendar: its record's key, and its feed's address sealed to the controller for that record.
+type CalendarFeed struct {
+	Address string `json:"address"`
+	Key     string `json:"key"`
+}
+
+// CalendarFeedEvents How many events one read keeps of one subscribed calendar's feed, the nearest first.
+type CalendarFeedEvents = int
+
+// CalendarFeedRecord One event of one subscribed feed, or one occurrence of a repeating one.
+type CalendarFeedRecord struct {
+	// Ends Exclusive, in the terms starts takes.
+	Ends     string `json:"ends,omitempty"`
+	Location string `json:"location,omitempty"`
+
+	// Occurrence For one occurrence of a repeating event, when it starts as the feed wrote it; else empty.
+	Occurrence string `json:"occurrence,omitempty"`
+
+	// Starts A day for an all-day event, else a moment.
+	Starts string `json:"starts"`
+
+	// Subscription The subscription's record key.
+	Subscription string `json:"subscription"`
+	Title        string `json:"title,omitempty"`
+
+	// UID The event's UID in the feed.
+	UID string `json:"uid"`
+
+	// URL The event's own link, http(s) or empty.
+	URL string `json:"url,omitempty"`
+}
+
+// CalendarFeedsPlan The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
+type CalendarFeedsPlan struct {
+	Due   bool           `json:"due"`
+	Feeds []CalendarFeed `json:"feeds"`
+}
+
 // Capability defines model for Capability.
 type Capability struct {
 	Action string `json:"action"`
@@ -2151,6 +2198,9 @@ type Contract struct {
 
 // ControllerRegistry What the controller may do and where each kind is read, from HQ's provider declarations.
 type ControllerRegistry struct {
+	// CalendarFeeds The calendars the controller reads, and whether to read them now. Their feeds keep a clock of their own, which HQ holds: due says the reading is old enough, a calendar is new, or an operator asked.
+	CalendarFeeds CalendarFeedsPlan `json:"calendar_feeds"`
+
 	// Capabilities Actions the controller may apply.
 	Capabilities []Capability `json:"capabilities"`
 
@@ -2208,6 +2258,9 @@ type ControllerReport struct {
 
 	// Outcome How a run ended; HQ refuses a run's report without one, and any other operation's with one.
 	Outcome *RunOutcome `json:"outcome,omitempty"`
+
+	// Preview What a run's playbook wrote of what it changes on each machine; an operation other than a run reports none.
+	Preview *RunPreview `json:"preview,omitempty"`
 
 	// Stated What a run's playbook stated beside its result; an operation other than a run reports none.
 	Stated *RunStated `json:"stated,omitempty"`
@@ -3577,6 +3630,9 @@ type PortainerVolumeRecord struct {
 	UsedBy        []PortainerVolumeMountUser `json:"used_by,omitempty"`
 }
 
+// PreviewText Ansible's output of what the run's playbook changes on one machine, or would change in check mode. With every other machine's in the run, at most maxLength bytes of UTF-8.
+type PreviewText = string
+
 // PrivilegeProfile A runner transport's privilege profile, as a procedure names its privilege.
 type PrivilegeProfile = string
 
@@ -3708,9 +3764,6 @@ type RunEventOutcome string
 
 // RunInput What a claimed run binds to, as it was asked for and approved.
 type RunInput struct {
-	// ApprovedBy The person who approved a held run; absent for one nobody held.
-	ApprovedBy string `json:"approved_by,omitempty"`
-
 	// Check Whether the run is a preview, run in Ansible's check mode; absent for a run that acts.
 	Check bool `json:"check,omitempty"`
 
@@ -3751,17 +3804,17 @@ type RunOutcome struct {
 // RunOutcomeEnding How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; a machine refused the key of its login, which host and message name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
 type RunOutcomeEnding string
 
+// RunPreview Each machine's file its playbook wrote in the worker's preview directory, keyed by the machines of its run alone, each whole.
+type RunPreview = map[string]string
+
 // RunProgress What a claimant says of its work as it renews the lease: a run's tasks so far.
 type RunProgress struct {
-	// Events A run's tasks so far, in the order they started, replacing what HQ held of them; left out, what HQ holds stands. An operation other than a run sends none.
+	// Events A run's tasks so far, in start order, replacing those HQ holds; left out, HQ's stand. An operation other than a run sends none.
 	Events []RunEvent `json:"events,omitempty"`
 }
 
 // RunStated What a playbook stated with set_stats beside its result, keyed by the machines of its run alone. Its compact JSON is at most StatedBytes' maxLength bytes.
 type RunStated struct {
-	// Preview Each machine's lines of what a change would do.
-	Preview map[string][]string `json:"preview,omitempty"`
-
 	// Readings Each machine's readings by kind, each kind a list of records.
 	Readings map[string]map[string][]map[string]any `json:"readings,omitempty"`
 }
@@ -3838,7 +3891,7 @@ type StatedMachine = string
 // StatedRecord One record of a reading, its shape the kind's.
 type StatedRecord = map[string]any
 
-// StatedText One text a playbook stated: a member's name or value in a record, or a line of a preview.
+// StatedText One text a playbook stated: a member's name or value in a record.
 type StatedText = string
 
 // StatedValue A value in a stated record, at any depth.

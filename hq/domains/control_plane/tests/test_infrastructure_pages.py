@@ -11,13 +11,14 @@ from pydantic import ValidationError
 
 from hq.platform.application.action_links import read_link
 from hq.platform.application.command_center import command_center
+from hq.platform.application.command_routes import command_url
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.findings.derived import findings
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.rules import finding_rules
+from hq.platform.application.glance import DASHBOARD_MACHINE
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
 from hq.platform.application.markup_testing import actions, hrefs, select, text
-from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.resources import get_resource
 from hq.platform.application.security import cli_principal, web_principal
@@ -25,7 +26,7 @@ from hq.platform.application.tests.consent import consented
 from hq.platform.application.topology_model import TopologyNode
 from hq.platform.core.testing import READER, connection, declare, managing_everything, operator
 
-from ..models import DashboardMachine, ManagedResource, OperationRequest
+from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.cloudflare import _dns_record_readout
 from ..providers import validate_spec
 from .certificate_cases import certificate_spec, declare_targets
@@ -46,28 +47,17 @@ class InfrastructureWebTests(TestCase):
         )
         self.resource = ManagedResource.objects.get(key="example-wildcard")
 
-    def test_machine_edit_can_choose_the_dashboard_telemetry_owner(self):
+    def test_a_machines_page_offers_its_place_on_the_dashboard(self):
         machine = declare(
             "example-host",
             "machine",
             {"name": "example-host", "role": "Infrastructure host", "addresses": ["100.64.0.9"]},
         )
-        edit_url = reverse("control_plane:edit", kwargs={"key": machine.key})
 
-        response = self.client.post(
-            edit_url,
-            {
-                "name": "example-host",
-                "role": "Infrastructure host",
-                "addresses": "100.64.0.9",
-                "enabled": "on",
-                "selected": "on",
-                **form_keyed(),
-            },
-        )
+        page = self.client.get(reverse("control_plane:machine", kwargs={"name": "example-host"}))
 
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(DashboardMachine.objects.get().machine, machine)
+        offered = command_url(DASHBOARD_MACHINE, machine.key)
+        self.assertTrue(any(href.startswith(offered) for href in hrefs(page)), hrefs(page))
 
     def test_a_certificate_is_offered_as_a_download_never_printed(self):
         managing_everything()
@@ -137,7 +127,7 @@ class InfrastructureWebTests(TestCase):
             )
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Content-Type"], "application/x-pem-file")
+        self.assertEqual(response["Content-Type"], "application/x-pem-file; charset=utf-8")
         self.assertIn("example-wildcard-public.pem", response["Content-Disposition"])
 
 
@@ -334,13 +324,13 @@ class DnsRecordReadoutTests(TestCase):
             ("another priority", mx, {**mx, "priority": 20}, True),
         ):
             with self.subTest(case):
-                _, desired, observed = _dns_record_readout(spec, status)[0]
+                _, desired, observed, _ = _dns_record_readout(spec, status)[0]
                 self.assertEqual(desired != observed, drifts)
 
     def test_an_unobserved_record_reports_nothing_rather_than_drift(self):
-        _, desired, observed = _dns_record_readout({"record_type": "A", "content": "192.0.2.1", "priority": None}, {})[
-            0
-        ]
+        _, desired, observed, _ = _dns_record_readout(
+            {"record_type": "A", "content": "192.0.2.1", "priority": None}, {}
+        )[0]
         self.assertEqual(observed, "")
         self.assertTrue(desired)
 

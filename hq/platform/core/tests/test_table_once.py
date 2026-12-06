@@ -1,5 +1,7 @@
-"""The bytes a declared table's row and a page with no rows draw hold to
-their budgets (``data_table``'s rules, Opening a row moves no column)."""
+"""A declared table draws each thing once: the bytes its row and a page with
+no rows draw hold to their budgets (``data_table``'s rules, Opening a row
+moves no column), and a lone group's heading stands only where it says more
+than its rows."""
 
 import re
 from dataclasses import replace
@@ -11,7 +13,7 @@ from django.urls import reverse
 from hq.platform.application.machines import MachineState
 from hq.platform.application.markup_testing import with_class
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
 from hq.platform.core.testing import SignedInTestCase
 
 # The bytes a row of `test_a_rows_bytes_hold_to_their_budget`'s table
@@ -90,3 +92,20 @@ class EmptyListBytesTests(SignedInTestCase):
 
         self.assertEqual(with_class(page, "data-table"), [])
         self.assertLessEqual(len(chrome.encode()), CHROME_BYTES)
+
+
+class LoneGroupTests(SimpleTestCase):
+    def test_a_lone_groups_heading_stands_only_where_it_says_more_than_its_rows(self):
+        rows = (Row((Cell("example-01"),)), Row((Cell("example-02"),)))
+        columns = (TableColumn("Name"),)
+        drawn = {
+            name: len(with_class(_drawn(DataTable("Things", columns, groups=groups)), "row-group"))
+            for name, groups in {
+                "counted": (Group("Example", rows, counted=True),),
+                "linked": (Group("Example", rows, counted=True, href="/example/"),),
+                "named": (Group("Example", rows),),
+                "two": (Group("Example", rows, counted=True), Group("Other", rows, counted=True)),
+            }.items()
+        }
+
+        self.assertEqual(drawn, {"counted": 0, "linked": 1, "named": 1, "two": 2})

@@ -10,13 +10,13 @@ from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, ClassVar
 
 from .refusal_codes import Code
-lazy from .refusal_status import RefusalDetails
 
 # A sentence HQ wrote: a ``str``, which HQ's mypy reads as ``Written`` and
 # holds every value passed for one to (tools/lint/mypy_sentence.py).
 Sentence = str
 
 if TYPE_CHECKING:
+    from .refusal_status import RefusalDetails
 
     class Written(str):
         """What HQ's mypy reads ``Sentence`` as."""

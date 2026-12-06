@@ -30,7 +30,7 @@ from typing import Any, override
 from django.db import DatabaseError
 from django.db.backends.sqlite3 import base, schema
 
-lazy from hq.platform.core import attribution, tracing
+lazy from hq.platform.core import bound_operation, tracing
 
 # A statement that starts with one of these takes no lock of its own: a read,
 # or the ``BEGIN`` that takes it.
@@ -198,7 +198,7 @@ def _note_holder(database: str) -> None:
 
     if not database or database == ":memory:" or str(database).startswith("file:"):
         return
-    door = attribution.bound()
+    door = bound_operation.OPERATION.get()
     note = {
         "at": time.time(),
         "pid": os.getpid(),

@@ -9,19 +9,18 @@ and their image, and the move is judged by the one judge every upgrade uses
 (``upgrades.weigh``). Every page, the API and MCP read ``app_updates()``.
 """
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
-
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
 
 from .card_items import Answer
 from .containers.image_findings import ranked
-from .containers.running import Container, containers, published_digest, standing_of
-from .containers.words import named
+from .containers.running import Container, ImageStanding, containers, published_digest, standing_of
+from .containers.words import UPDATE_AVAILABLE, named
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
 from .images import ImageRef
@@ -29,30 +28,23 @@ from .projection import projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
-lazy from .app_update_approval import (
-    APPLY,
-    APPROVE,
-    Approval,
-    applied_at,
-    apply_of,
-    apply_target,
-    approval_of,
-    approve_target,
-    update_id,
-)
+lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, update_id
 lazy from .app_update_flow import UPDATE
-lazy from .app_update_open import OPEN, open_standing, open_target
+lazy from .app_update_open import OPEN, open_standing
 lazy from .asks import IDLE, Standing
+lazy from .command_routes import command_reach
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
-lazy from .findings.model import Fact
+lazy from .deploy_flow import deploy_from
+lazy from .findings.model import Fact, opens
 lazy from .findings.steps import Does
-lazy from .labels import dotted, lower_first
-lazy from .pages import PageAction, command_reach
-lazy from .sequences import Sequence
+lazy from .labels import capfirst, dotted, lower_first, short_commit
+lazy from .pages import PageAction
+lazy from .sequences import Lines, Sequence
 
 if TYPE_CHECKING:
     from .dependency_updates import Branch
+    from .workflow_contracts import ActionLink
 
 # What an update's new pins bring of their own, as every page labels it.
 BRINGS = "New vulnerabilities"
@@ -189,7 +181,7 @@ class AppUpdate:
         """What it moves its app to, each pin as written (``update_id``); none
         where it moves no pin, and the commit that brings it names the move."""
 
-        return tuple(_reference(pin.after) for pin in self.pins)
+        return tuple(pin.after.reference() for pin in self.pins)
 
     def moves(self, item: Container) -> bool:
         return any(each.address == item.address for each in self.containers)
@@ -286,8 +278,24 @@ def _app_updates() -> tuple[AppUpdate, ...]:
                     )
                     if _app(path) == app
                 }
-                found.append(_update(repository, pull, change, files, running, checks))
+                if not any(_based_off(repository, files, image) for image in change.get("images") or ()):
+                    found.append(_update(repository, pull, change, files, running, checks))
     return tuple(found)
+
+
+def _based_off(repository: Repository, files: set[str], image: Mapping[str, Any]) -> bool:
+    """Whether the pull request moves ``image`` from a pin its repository's
+    default branch has moved off since: behind its base, it moves nothing
+    until Renovate rebases or closes it. A service it adds, or one the head
+    holds no image for, is judged by nothing here."""
+
+    before = ImageRef.parse(str(image.get("before") or ""))
+    held = tuple(_at_head(repository, files, str(image.get("service") or "")))
+    return (
+        before is not None
+        and bool(held)
+        and not any(each.name == before.name and _same(each, before.tag, before.digest) for each in held)
+    )
 
 
 def _update(
@@ -317,7 +325,7 @@ def _update(
         pin = _pin_of(item, pins)
         if pin is None:
             continue
-        target = standing_of(_pinned(pin))
+        target = standing_of(pin.after.reference(pin.digest))
         fixed, brought = weigh(item.standing, pin.after.tag, target.advisories, pin.checked)
         for each in fixed:
             fixes.setdefault(str(each.get("id", "")), each)
@@ -350,19 +358,8 @@ def _update(
 
 def _pin(service: str, before: ImageRef | None, after: ImageRef) -> Pin:
     digest = published_digest(after)
-    target = standing_of(f"{after.name}:{after.tag}@{digest}") if digest else None
+    target = standing_of(after.reference(digest)) if digest else None
     return Pin(service, before, after, digest, target.checked if target else None, target.attested if target else None)
-
-
-def _pinned(pin: Pin) -> str:
-    return _reference(pin.after, pin.digest)
-
-
-def _reference(image: ImageRef, digest: str = "") -> str:
-    """The reference that names ``image``, pinned to ``digest`` or its own."""
-
-    digest = digest or image.digest
-    return f"{image.name}:{image.tag}" + (f"@{digest}" if digest else "")
 
 
 def _pin_of(item: Container, pins: tuple[Pin, ...]) -> Pin | None:
@@ -390,8 +387,10 @@ class UpdateKind(StrEnum):
     UNOPENED = "unopened"
     # A repository holds its app, but not the Compose file it runs from.
     UNMATCHED = "unmatched"
-    # No repository HQ reads holds its Compose files: a person moves it.
+    # No connected repository has its Compose files: a person moves it.
     BY_HAND = "by_hand"
+    # The repository that builds its image deploys it, and its default branch is past production.
+    DEPLOYS = "deploys"
 
 
 @dataclass(frozen=True, slots=True)
@@ -399,7 +398,7 @@ class UpdateAction:
     """The one press a state offers: its command, and the route arguments it posts to."""
 
     capability: str
-    target: Mapping[str, str]
+    target: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def remedy(self) -> Does:
@@ -411,6 +410,25 @@ class UpdateAction:
 
 
 @dataclass(frozen=True, slots=True)
+class Approval:
+    """Whether a state's press is held back, as its page, its finding and its
+    record each show it: why (``held``, "" when it is offered), and what the
+    press does when it is."""
+
+    held: str = ""
+    said: str = ""
+    # What clears what holds it, in the few words of its step's control (``Do.label``).
+    clears: str = ""
+    # Held because no one adopted playbook applies it: the Playbooks page's step.
+    adopt: bool = False
+    # Held because a machine it runs on refuses the login its run plays as:
+    # that machine's finding's step.
+    login: bool = False
+    # The run in its way, where one holds it back.
+    run: ActionLink | None = None
+
+
+@dataclass(frozen=True)
 class UpdateState:
     """Where one container's update stands, and the one thing to do about it,
     as its finding, the queue and its page all say it (``update_state``)."""
@@ -422,13 +440,7 @@ class UpdateState:
     words: str
     # The press it stands on, offered while nothing holds it back.
     action: UpdateAction | None = None
-    # Why the press is held back, "" when it is offered; and what the press does.
-    reason: str = ""
-    said: str = ""
-    # Held because no one adopted playbook applies it: the Playbooks page's step.
-    adopt: bool = False
-    # Held because a machine it runs on refuses the login its run plays as.
-    login: bool = False
+    approval: Approval = Approval()
     # How its pull request stands before Renovate opened it: its last Open
     # PR (``app_update_open.open_standing``), else what Renovate waits for.
     pull: Standing | None = None
@@ -438,18 +450,67 @@ class UpdateState:
     plan: Plan | None = None
     # The update's identity, which every operation of it carries (``update_id``); "" where HQ moves none.
     identity: str = ""
+    # Where its step is taken while it offers no press: the plan of a move
+    # a person makes, the deploy of an image its repository deploys.
+    step: ActionLink | None = None
+    # The container it is of, by its address, which its way is keyed by.
+    address: str = ""
+
+    @property
+    def yours(self) -> UpdateAction | None:
+        """Its press while its way offers the person a step (``Sequence.yours``),
+        held back or not; None while work stands (``working``)."""
+
+        return self.action if self.flow.yours else None
 
     @property
     def offered(self) -> UpdateAction | None:
-        """Its press, while nothing holds it back and the step it takes is the person's next."""
+        """Its press, while it is the person's (``yours``) and nothing holds it back."""
 
-        return None if self.reason or self.flow.next is None else self.action
+        return None if self.approval.held else self.yours
+
+    def control(self, back: str) -> PageAction | None:
+        """The control a page draws for its press while it is the person's,
+        unusable with its reason while something holds it back; else the
+        page its step is taken on (``step``)."""
+
+        if press := self.yours:
+            return press.control(back, refused=self.approval.held)
+        return PageAction.of(self.step) if self.step else None
 
     @property
-    def flow(self) -> Sequence:
-        """Its way to running, step by step (``app_update_flow.UPDATE``)."""
+    def unoffered(self) -> str:
+        """Why it offers no step: what holds it back, else its words."""
 
-        return UPDATE.of(self)
+        return self.approval.held or self.words
+
+    @property
+    def working(self) -> Standing | None:
+        """How the step HQ or a provider holds stands while that work is under
+        way, linked to its run; None while it is not."""
+
+        return self.lines.under_way if self.lines is not None else None
+
+    def behind(self, item: Container) -> bool:
+        """Whether ``item`` runs a release before the one its update moves it
+        to: its pull request's pin, else its default branch's head."""
+
+        if (pin := self.update.pin_of(item) if self.update else None) is not None:
+            return not _runs(item, pin.after)
+        managed = self.managed
+        return managed is not None and _behind(item, repositories()[managed.repository], managed.app) is not None
+
+    @cached_property
+    def flow(self) -> Sequence:
+        """Its way to running, step by step (``app_update_flow.UPDATE``), read once."""
+
+        return UPDATE.of(self, self.address)
+
+    @cached_property
+    def lines(self) -> Lines | None:
+        """Its way as a finding speaks of it, by the step it stands at (``SequenceSpec.lines``)."""
+
+        return UPDATE.lines(self.flow)
 
 
 UNOPENED = "Renovate has not seen the release yet."
@@ -460,69 +521,117 @@ def update_state(item: Container) -> UpdateState:
     request, its repository's default branch, Renovate's last run and the
     playbook that applies it, so no page and no finding decide it twice."""
 
+    return replace(_standing(item), address=item.address)
+
+
+def _standing(item: Container) -> UpdateState:
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
-        plan = plan_to(item, _pinned(pin) if pin else "")
-        target = _reference(pin.after) if pin else update.head
+        plan = plan_to(item, pin.after.reference(pin.digest) if pin else "")
+        target = pin.after.reference() if pin else update.head
         fixes = f", and fixes {lower_first(update.fixes_said.short)}" if update.fixes else ""
-        return _decided(
+        identity = update_id(update.repository, update.app, target)
+        return UpdateState(
             UpdateKind.OPEN,
             _move(item, plan) or (pin.said if pin else ""),
             ended(f"Pull request {update.label} moves it{fixes}"),
-            UpdateAction(APPROVE, approve_target(update)),
-            approval_of(update),
+            UpdateAction(
+                APPROVE, {"repository": update.repository, "number": str(update.number), "head_sha": update.head}
+            ),
+            approval_of(update, identity),
             update=update,
             plan=plan,
-            identity=update_id(update.repository, update.app, target),
+            identity=identity,
         )
+    if _ahead(built := item.standing):
+        branch = built.repository.default_branch or "its branch"
+        words = ended(f"{capfirst(branch)} is ahead of production")
+        deploy = Approval(
+            ended(f"Deploy {branch} from {built.repository.name}"), clears="Deploy it through its release"
+        )
+        return UpdateState(UpdateKind.DEPLOYS, "", words, approval=deploy, step=deploy_from(built.repository.name))
     managed = managed_by(item)
     if managed is None:
         plan = plan_to(item)
         if (unmatched := _unmatched(item)) is not None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
-            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, reason=why, plan=plan)
-        return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan)
+            unmatched_by = Approval(why, clears="Match its Compose files")
+            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, approval=unmatched_by, plan=plan)
+        return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan, step=_planned(item, plan))
     repository = repositories()[managed.repository]
     if (move := _behind(item, repository, managed.app)) is not None:
         head = str((repository.head or {}).get("sha") or "")
         pinned = _pinned_at_head(item, repository)
-        return _decided(
+        identity = update_id(managed.repository, managed.app, target_at_head(item))
+        return UpdateState(
             UpdateKind.MERGED,
             move,
             ended(f"Merged in {managed.repository}, not applied"),
-            UpdateAction(APPLY, apply_target(managed, head)),
-            apply_of(managed.repository, head, (item,)),
+            UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}),
+            apply_of(managed.repository, head, (item,), identity),
             managed=managed,
-            plan=plan_to(item, _reference(pinned)) if pinned else None,
-            identity=update_id(managed.repository, managed.app, target_at_head(item)),
+            plan=plan_to(item, pinned.reference()) if pinned else None,
+            identity=identity,
         )
     plan = plan_to(item)
     latest = _move(item, plan)
-    action = UpdateAction(OPEN, open_target(managed.repository, managed.app))
+    action = UpdateAction(OPEN, {"repository": managed.repository, "app": managed.app})
     held = app_branch(managed.repository, managed.app)
     opening = open_standing(managed.repository, managed.app)
     if held is not None and held.held:
-        said = ended(f"Asks Renovate to open {held.branch}")
+        said = ended(f"Asks Renovate to open a pull request from {held.branch}")
         pull = opening or Standing(IDLE, dotted(capfirst(held.until), said), word="Held by Renovate")
         words = ended(f"Renovate is holding its branch {held.until}")
-        return UpdateState(UpdateKind.HELD, latest, words, action, said=said, pull=pull, managed=managed, plan=plan)
+        held_by = Approval(said=said)
+        return UpdateState(UpdateKind.HELD, latest, words, action, held_by, pull=pull, managed=managed, plan=plan)
     said = "Asks Renovate to run."
     pull = opening or Standing(IDLE, dotted(UNOPENED, said), word="Not opened")
-    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed, plan=plan)
+    asks = Approval(said=said)
+    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
+
+
+def _planned(item: Container, plan: Plan | None) -> ActionLink | None:
+    """The plan of the move a person makes, on its container's page, which
+    HQ draws only for a container it watches."""
+
+    return opens(plan.upgrade_said, f"{item.url}#upgrade") if plan is not None and item.running.watcher else None
+
+
+def _ahead(standing: ImageStanding) -> bool:
+    """Whether a repository HQ reads deploys ``standing``'s image, and its
+    default branch is past what production runs (``ImageStanding.update_state``)."""
+
+    return standing.update_state == UPDATE_AVAILABLE and not standing.newer
 
 
 def has_update(item: Container, state: UpdateState | None = None) -> bool:
-    """Whether ``item`` has an update, as its finding raises it and every
-    count of updates counts it: for an image built on its host, a pull request
-    that changes it or a merge its host has not built; for a pulled one, a
-    move its plan recommends. ``state`` is ``update_state(item)`` where the
-    caller holds it."""
+    """Whether ``item`` has an update, as its row (``update_said``), its
+    finding and every count of updates say it: for an image built on its
+    host, a pull request that changes it or a merge its host has not built;
+    for a pulled one, what its standing says (``ImageStanding.update_state``).
+    ``state`` is ``update_state(item)`` where the caller holds it."""
 
+    if not item.standing.built_here:
+        return item.standing.update_state == UPDATE_AVAILABLE
+    return (state or update_state(item)).kind in (UpdateKind.OPEN, UpdateKind.MERGED)
+
+
+def update_said(item: Container, state: UpdateState | None = None) -> Phrase:
+    """``item``'s update in the words its row and its page say, in attention
+    exactly where ``has_update`` counts it: for an image built on its host or
+    one its repository deploys, its update state's move or its words; for any
+    other, its standing's."""
+
+    if not (item.standing.built_here or _ahead(item.standing)):
+        return item.standing.update_said
     state = state or update_state(item)
-    if item.standing.built_here:
-        return state.kind in (UpdateKind.OPEN, UpdateKind.MERGED)
-    return state.plan is not None and state.plan.recommended
+    if has_update(item, state):
+        return Phrase(state.move or state.words, Tone.ATTENTION)
+    if state.kind is UpdateKind.UNOPENED and not state.move:
+        # Its repository's default branch pins what it runs, and no release is newer.
+        return Phrase("Up to date", Tone.GOOD)
+    return Phrase(state.move or state.words)
 
 
 def _move(item: Container, plan: Plan | None) -> str:
@@ -537,19 +646,6 @@ def plan_for(item: Container) -> Plan | None:
     release published, so the move a card titles is the one whose risk it says."""
 
     return update_state(item).plan
-
-
-def _decided(
-    kind: UpdateKind, move: str, words: str, action: UpdateAction, approval: Approval, **of: Any
-) -> UpdateState:
-    """A state whose press runs while ``approval`` holds nothing back."""
-
-    held = (
-        {"reason": approval.held, "adopt": approval.adopt, "login": approval.login}
-        if approval.held
-        else {"said": approval.said}
-    )
-    return UpdateState(kind, move, words, action, **held, **of)
 
 
 def of_app(repository: str, app: str) -> tuple[Container, ...]:
@@ -568,7 +664,7 @@ def merged_of(repository: str, app: str) -> tuple[Container, ...]:
     return tuple(item for item in of_app(repository, app) if _behind(item, repositories()[repository], app) is not None)
 
 
-def _behind(item: Container, repository: Any, app: str) -> str | None:
+def _behind(item: Container, repository: Repository, app: str) -> str | None:
     """How ``item`` runs behind its repository's default branch, as its move
     says it: to the pin the head holds, or, for an image built on its host,
     from the revision its machine last released the app at to the head, when
@@ -577,13 +673,13 @@ def _behind(item: Container, repository: Any, app: str) -> str | None:
 
     if (pinned := _pinned_at_head(item, repository)) is not None:
         return f"{item.standing.tag or item.standing.image.short} to {pinned.tag}"
-    build = next((each for each in repository.builds or () if each.get("app") == app), None)
+    build = _build(repository, app)
     if not item.standing.built_here or build is None:
         return None
     applied = applied_at(item.machine.name, app)
     if not applied or applied in (build.get("commits") or ()):
         return None
-    return f"{applied[:7]} to {str((repository.head or {}).get('sha') or '')[:7]}"
+    return f"{short_commit(applied)} to {short_commit((repository.head or {}).get('sha'))}"
 
 
 def target_at_head(item: Container) -> str:
@@ -594,31 +690,50 @@ def target_at_head(item: Container) -> str:
     managed = managed_by(item)
     repository = repositories()[managed.repository]
     if (pinned := _pinned_at_head(item, repository)) is not None:
-        return _reference(pinned)
-    build = next((each for each in repository.builds or () if each.get("app") == managed.app), None)
-    return str(((build or {}).get("commits") or [""])[-1])
+        return pinned.reference()
+    return str(((_build(repository, managed.app) or {}).get("commits") or [""])[-1])
 
 
-def _pinned_at_head(item: Container, repository: Any) -> ImageRef | None:
+def _build(repository: Repository, app: str) -> Mapping[str, Any] | None:
+    """What ``repository``'s default branch says of building ``app``: the commits that changed it."""
+
+    return next((each for each in repository.builds or () if each.get("app") == app), None)
+
+
+def _pinned_at_head(item: Container, repository: Repository) -> ImageRef | None:
     """The image the default branch's head pins for ``item``, where it is not what runs."""
 
-    tails = set(map(_tail, item.compose_files))
     service = str((item.runtime or {}).get("service", "") or "")
-    standing = item.standing
+    held = _at_head(repository, set(map(_tail, item.compose_files)), service)
+    pinned = next((each for each in held if each.name == item.standing.image.name), None)
+    return None if pinned is None or _runs(item, pinned) else pinned
+
+
+def _at_head(repository: Repository, tails: set[str], service: str) -> Iterator[ImageRef]:
+    """The images the default branch's head pins in the Compose files
+    ``tails``, for ``service`` where both say one."""
+
     for each in repository.compose_images or ():
         pinned = ImageRef.parse(str(each.get("image") or ""))
         if (
-            pinned is None
-            or _tail(str(each.get("path") or "")) not in tails
-            or pinned.name != standing.image.name
-            or (service and each.get("service") and each["service"] != service)
+            pinned is not None
+            and _tail(str(each.get("path") or "")) in tails
+            and not (service and each.get("service") and each["service"] != service)
         ):
-            continue
-        moved = pinned.tag != standing.tag or bool(
-            pinned.digest and standing.digest and pinned.digest != standing.digest
-        )
-        return pinned if moved else None
-    return None
+            yield pinned
+
+
+def _runs(item: Container, image: ImageRef) -> bool:
+    """Whether ``item`` runs ``image``."""
+
+    return _same(image, item.standing.tag, item.standing.digest)
+
+
+def _same(image: ImageRef, tag: str, digest: str) -> bool:
+    """Whether ``image`` names the release ``tag`` and ``digest`` do: its tag,
+    and its digest where both name one."""
+
+    return image.tag == tag and not (image.digest and digest and image.digest != digest)
 
 
 def app_branch(repository: str, app: str) -> Branch | None:
@@ -639,5 +754,7 @@ def _unmatched(item: Container) -> tuple[str, str] | None:
         if held := next((path for path in repository.compose if _app(path) in apps), ""):
             if files:
                 return name, ended(f"It holds {held}, and {item.machine.name} runs it from {files[0]}")
-            return name, ended(f"HQ has not read the Compose files that run it, so it can't match them to {held}")
+            return name, ended(
+                f"HQ has not read the Compose files this container runs from, so it cannot match them to {held}"
+            )
     return None

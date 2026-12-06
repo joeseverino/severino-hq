@@ -80,7 +80,7 @@ class ObservingConnectionTests(TestCase):
 
         response = self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"}))
 
-        self.assertContains(response, "cannot change it")
+        self.assertContains(response, "credential is read-only")
         self.assertNotContains(response, "Manage domain")
 
     def test_no_connection_at_all_adopts_nothing(self):

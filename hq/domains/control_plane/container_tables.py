@@ -6,14 +6,17 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from django.utils.text import capfirst, get_text_list, slugify
+from django.utils.text import get_text_list, slugify
 
+from hq.platform.application.app_updates import update_said
+from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
 from hq.platform.application.figured import Figure
+from hq.platform.application.labels import capfirst
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
-from hq.platform.application.tone import Severity
+from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
 
 from .cells import change
@@ -22,26 +25,28 @@ from .cells import change
 _URGENT_SHOWN = 3
 
 
-def standing_cells(standing: Any) -> tuple[Cell, Cell]:
-    """What is known against the version that runs, and whether a newer one
-    is published, each a status led by its mark. A newer version is its name
-    alone, heard as available."""
+def standing_cells(item: Any) -> tuple[Cell, Cell]:
+    """What is known against the version ``item`` runs, and its update as
+    its finding and every count say it (``app_updates.update_said``), each a
+    status led by its mark. A newer version is its name alone, heard as
+    available."""
 
-    if standing.state == "vulnerable":
+    standing = item.standing
+    if standing.state == VULNERABLE:
         known = Cell.toned(
             standing.vulnerabilities, standing.vulnerability_tone, icon="shield", tip=standing.vulnerabilities_note
         )
     else:
         known = Cell(capfirst(standing.vulnerabilities), muted=True, tip=standing.vulnerabilities_note)
-    if standing.update_state == "available":
-        newer = standing.latest or standing.update
-        update = replace(
-            Cell.toned(newer, "attention", icon="deploy"), aloud=f"{newer} available" if standing.latest else ""
-        )
-    elif standing.update_state == "current":
-        update = Cell.toned(standing.update, "good", icon="check-circle", ink="context")
+    said = update_said(item)
+    if said.tone == Tone.ATTENTION:
+        update = Cell.toned(said, said.tone, icon="deploy")
+    elif said.tone:
+        update = Cell.toned(said, said.tone, icon="check-circle", ink="context")
     else:
-        update = Cell(capfirst(standing.update), muted=True, tip=standing.update_note)
+        update = Cell(said, muted=True, tip=standing.update_note)
+    if standing.latest:
+        update = replace(update, aloud=f"{standing.latest} available")
     return known, update
 
 
@@ -68,16 +73,15 @@ MACHINE_COLUMNS = (
 )
 
 
-def machine_containers(
-    label: str, found: Sequence[Any], standings: Mapping[str, Any], uptimes: Mapping[str, str]
-) -> DataTable:
+def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any]) -> DataTable:
     """One machine's containers, those on show or those folded away, each
     addressed by name so a moment in the history links to its row. A
     container HQ watches leads to its own page; its compose project shows
     only when it is not its own name."""
 
     def cells(container: Any) -> tuple[Cell, ...]:
-        standing = standings.get(container.name)
+        item = items.get(container.name)
+        standing = item.standing if item else None
         name = (
             Cell.of(entity_link("resource", container.watcher, label=container.name))
             if container.watcher
@@ -92,9 +96,9 @@ def machine_containers(
         return (
             replace(name, lines=(Cell(stack, muted=True),) if stack else ()),
             image,
-            *(standing_cells(standing) if standing else (Cell(), Cell())),
+            *(standing_cells(item) if item else (Cell(), Cell())),
             Cell(container.published),
-            status_cell(container, uptimes.get(container.name) or container.uptime),
+            status_cell(container, (item.uptime if item else "") or container.uptime),
         )
 
     return DataTable(
@@ -131,7 +135,7 @@ def every_container(found: Sequence[Any]) -> DataTable:
                         lines=(Cell("on", muted=True, parts=(Cell.of(item.machine.link),)),),
                     ),
                     _image(item.standing),
-                    *standing_cells(item.standing),
+                    *standing_cells(item),
                     _hardening(item.posture),
                     Cell(lines=tuple(Cell.of(entity_link("service", hostname)) for hostname in item.serves)),
                     status_cell(item.running, item.uptime),
@@ -146,7 +150,7 @@ def _image(standing: Any) -> Cell:
     """The image by its short name, then its tag, how it is pinned and when it was built."""
 
     if standing.pinned:
-        pinned = Cell("locked", tip="It runs the one image its digest names, wherever the tag moves.", dot=True)
+        pinned = Cell("locked", tip="Pinned to its digest, so a moved tag does not change it.", dot=True)
     elif standing.built_here:
         pinned = Cell("built on its host", dot=True)
     else:
@@ -189,13 +193,19 @@ NEED_COLUMNS = (
 def need_table(heading: str, groups: Sequence[Mapping[str, Any]]) -> DataTable:
     """Each image a reason holds, once however many containers run it: the
     change to make and its risk, what is known against it, and where it
-    runs. Its open line says what the change takes and what it fixes."""
+    runs, and the step its update stands on, else how the work HQ holds on
+    it stands. Its open line says what the change takes and what it fixes."""
 
-    return DataTable(heading, NEED_COLUMNS, tuple(Row(_need_cells(group)) for group in groups))
+    return DataTable(
+        heading,
+        NEED_COLUMNS,
+        tuple(Row(_need_cells(group), actions=(act,) if (act := group.get("act")) else ()) for group in groups),
+    )
 
 
 def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
-    standing, plan = group["standing"], group["plan"]
+    # An update no plan weighs (one its host builds) is its update's words.
+    standing, plan, said = group["standing"], group["plan"], group.get("said")
     image = (
         change(standing.label, standing.latest, url=(standing.release or {}).get("url", ""), code=True)
         if standing.newer
@@ -205,24 +215,29 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     if plan and plan.fixes:
         fixes = f"the change fixes {len(plan.fixes)} of {len(standing.known_vulnerabilities)}"
         known = replace(known, lines=(Cell(fixes, muted=True),))
-    elif standing.state != "vulnerable":
+    elif standing.state != VULNERABLE:
         known = Cell()
+    runs = tuple(
+        Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
+        for item in group["containers"]
+    )
+    if (working := group.get("working")) and (worked := Cell.standing(working)):
+        runs = (*runs, worked)
+    if unoffered := group.get("unoffered"):
+        runs = (*runs, Cell(unoffered, muted=True))
     return (
-        replace(image, below=(Below("", _need_lines(standing, plan)),)),
+        replace(image, below=(Below("", _need_lines(standing, plan, said)),)),
         Cell(plan.change_label, lines=(Cell(f"risk {plan.risk}", muted=True),))
         if plan
+        else Cell.toned(said, said.tone)
+        if said
         else Cell("No newer release", muted=True),
         known,
-        Cell(
-            lines=tuple(
-                Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
-                for item in group["containers"]
-            )
-        ),
+        Cell(lines=runs),
     )
 
 
-def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
+def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
     """What the change takes, the tag that moved, and each advisory and urgent finding."""
 
     if plan:
@@ -230,11 +245,11 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
         said += f" Snapshot {counted(len(plan.data), 'mount')} first." if plan.stateful else ""
         said += f" {ended(f'Checked afterwards by {plan.verified_by[0]}')}" if plan.verified_by else ""
     else:
-        said = f"{capfirst(standing.summary)}, and no newer release yet."
+        said = "" if update else f"{capfirst(standing.summary)}, and no newer release yet."
     if standing.release and standing.release.get("published"):
         said += f" Released {when(standing.release['published'])}."
     moved = (
-        (Cell.toned(f"Its tag {standing.tag} now names a newer build than the one running.", "attention"),)
+        (Cell.toned(f"Its tag {standing.tag} now points to a newer image than the one running.", "attention"),)
         if standing.moved_to
         else ()
     )
@@ -260,4 +275,4 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
         )
         for finding in standing.urgent[:_URGENT_SHOWN]
     )
-    return (Cell(said, role="prose"), *moved, *advisories, *urgent)
+    return (*((Cell(said, role="prose"),) if said else ()), *moved, *advisories, *urgent)

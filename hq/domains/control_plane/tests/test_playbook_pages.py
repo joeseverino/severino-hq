@@ -34,11 +34,11 @@ def _posts(html: str) -> set[str]:
 
 
 def _adopt(pk: int) -> str:
-    return reverse("control_plane:playbooks_adopt", kwargs={"pk": pk})
+    return reverse("control_plane:playbooks_adopt", kwargs={"proposal": pk})
 
 
 def _reject(pk: int) -> str:
-    return reverse("control_plane:playbooks_reject", kwargs={"pk": pk})
+    return reverse("control_plane:playbooks_reject", kwargs={"proposal": pk})
 
 
 def _scan_page(proposal: SourceProposal) -> str:
@@ -240,7 +240,8 @@ class PlaybooksPageTests(TestCase):
         self.assertEqual(resource_capabilities(ManagedResource.objects.get(key=SOURCE_KEY)).offered, (False, False))
 
     def test_a_viewer_is_offered_neither_adopt_nor_reject(self):
-        from hq.platform.application.roles import Role, assign
+        from hq.platform.application.role_choices import Role
+        from hq.platform.application.roles import assign
 
         newest = self.newest()
         viewer = operator()
@@ -331,9 +332,9 @@ class OperationStandingTests(TestCase):
 
         from hq.domains.jobs.models import JobState
         from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING
+        from hq.platform.application.run_evidence import STOPPED_REPORTING
         from hq.platform.application.work_runs import (
             NOT_STARTED,
-            STOPPED_REPORTING,
             run_rows,
             seen_as_runs,
             standing_of,

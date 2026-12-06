@@ -12,8 +12,8 @@ changed rules, and a rule not posted is left as it holds.
     {% if every_read %}
       {% include "core/_every_rule.html" %}
     {% else %}
-      <div id="every-rule" data-fragment="" data-fragment-name="every_rule" data-fragment-load data-fragment-failure="HQ could not draw these rules." data-fragment-fallback="?all=1#every-action">
-        {% muted element="p" %}Drawn when you open this. <a href="?all=1#every-action">Show the defaults</a>{% endmuted %}
+      <div id="every-rule" data-fragment="" data-fragment-name="every_rule" data-fragment-load data-fragment-failure="HQ could not load these rules." data-fragment-fallback="?all=1#every-action">
+        <a href="?all=1#every-action">Show the defaults</a>
       </div>
     {% endif %}
   {% endsection %}

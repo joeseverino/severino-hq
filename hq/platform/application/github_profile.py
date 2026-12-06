@@ -17,16 +17,16 @@ from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND, P
 from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.models import LinkedAccount
 
+from .answer_clock import reached
 from .asks import AskedAnswer, Standing, asked_read, kind_read_standing
 from .command_fields import Describe
 from .contracts import Effect
-from .derivations import reached
 from .freshness import RETRY_AFTER, freshness
 from .integration_specs import CapabilitySpec
 from .linked_accounts import GITHUB
 from .quoted import Quoted
 from .record_errors import RecordNotFound
-from .security import Capability, Principal
+from .security import Capability
 lazy from .cadence import CONTROLLER_REFRESH, ask
 lazy from .capabilities import command_spec
 lazy from .facts import loaded, stored_snapshot
@@ -41,7 +41,7 @@ READ_NOW = "github.profile.read"
 
 @dataclass(frozen=True, slots=True)
 class ProfileReadCommand:
-    login: Annotated[str, Describe("The GitHub login whose profile to read.")]
+    login: Annotated[str, Describe(api="The GitHub login whose profile to read.")]
 
 
 def _snapshot() -> ProviderInventory | None:
@@ -141,7 +141,7 @@ class ProfileReadRequested(AskedAnswer):
     login: Annotated[str, Describe("The GitHub account to read, by its login.")]
 
 
-def request_read(command: ProfileReadCommand, *, principal: Principal) -> ProfileReadRequested:
+def request_read(command: ProfileReadCommand) -> ProfileReadRequested:
     """Ask the controller to read a profile now: the ``github.profile.read``
     capability, answering when it was asked.
 
@@ -150,7 +150,6 @@ def request_read(command: ProfileReadCommand, *, principal: Principal) -> Profil
     controller is gated as Refresh is.
     """
 
-    del principal
     if command.login not in accounts():
         raise RecordNotFound("No sign-in names that GitHub account.")
     at = ask(reads=(KIND,), activity=True)
@@ -162,7 +161,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             READ_NOW,
-            "Ask HQ to read a user's GitHub profile now.",
+            "",
             Effect.READ_REQUEST,
             # A public lookup that spends GitHub's allowance, and a wake of the
             # controller, as Refresh is.

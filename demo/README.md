@@ -47,14 +47,17 @@ controller reports HQ's own pages use. It:
   taking the time its playbook's runs in the estate do (`ENDS_WELL` in
   `hq/platform/core/example_estate/automation.py`);
 - adopts the playbook that applies app updates and has the open app update
-  approved, applied and live as a GitHub deployment;
+  approved, applied and live as a GitHub deployment, and each other app's
+  release the set puts out applied;
 - runs HQ's own jobs under way or waiting to their end;
 - has the controller's next sweep find the machine restarted, room on its
   root, the failing service fixed, the laptop's tailnet key renewed, the
   proxy's unused certificates deleted, the events Worker deployed again with
   Tailscale's secret, the App's webhook answered, the failing branch fixed,
-  the deploy that waited on its reviewer live with every check passing, and
-  the alert no release fixes dismissed on GitHub;
+  the deploy that waited on its reviewer live with every check passing, the
+  critical alert a release fixes gone with the update to it, and the alert no
+  release fixes dismissed on GitHub;
+- has the controller's next report find the Cloudflare API token rolled over;
 - hears the host's event reader again, and the host health playbook's next
   run on the edge, after its failed update job was started again;
 - files the dropped-in receipt against its expense, and writes the handed-down
@@ -117,7 +120,7 @@ cannot do four things HQ relies on, and each is handled here, never in HQ:
   the build records for each list, so a filter keyed with that order opens
   the same copy. A search within any other list is not saved: typing in it
   says so and reloads nothing. On a page whose query has no copy, `demo.js`
-  says which kind it was ("Sorting isn't saved in the demo"). Each page
+  says which kind it was ("The demo can't sort"). Each page
   carries the policy HQ sends for its own route, so the API reference loads.
 - **Forms** have nowhere to post. Dismissals are kept in the browser's
   localStorage; a read command's form (a lookup) says the demo can't run it,

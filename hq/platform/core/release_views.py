@@ -11,10 +11,11 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.freshness import unswept
 from hq.platform.application.images import ImageRef
+from hq.platform.application.labels import short_commit
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
-from hq.platform.application.release_measures import SETTLE, Testbed
+from hq.platform.application.release_measures import Testbed
 from hq.platform.application.releases import RELEASES
 from hq.platform.application.tables import Cell, DataTable, TableColumn
 from hq.platform.application.tone import Phrase
@@ -62,9 +63,11 @@ def _release(row) -> Cell:
     """The release by its commit's subject, its commit under it."""
 
     if not row["subject"]:
-        return Cell(row["commit"][:7], row["url"], readout=True)
+        return Cell(short_commit(row["commit"]), row["url"], readout=True)
     again = " (redeploy)" if row["verdict"]["redeploy"] else " (retry)" if row["retry"] else ""
-    return Cell(row["subject"], row["url"], after=again, lines=(Cell(row["commit"][:7], readout=True, muted=True),))
+    return Cell(
+        row["subject"], row["url"], after=again, lines=(Cell(short_commit(row["commit"]), readout=True, muted=True),)
+    )
 
 
 def _verdict(row) -> Cell:
@@ -91,7 +94,7 @@ class ReleaseListView(ListPageMixin, TemplateView):
         TableColumn("Release", kind="prose", cell=_release),
         TableColumn("Since the release before", kind="prose", css="key-col", cell=_verdict),
         TableColumn("Outcome", kind="status", cell=_outcome),
-        TableColumn("Deployed", cell=lambda row: Cell(moment=moment(row["ended_at"] or row["created_at"]))),
+        TableColumn("Deployed", cell=lambda row: Cell(moment=moment(row["live_from"]))),
     )
 
     @override
@@ -115,7 +118,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_title(self) -> str:
-        return f"Release {self.record['commit'][:7]}"
+        return f"Release {short_commit(self.record['commit'])}"
 
     @override
     def get_context_data(self, **kwargs):
@@ -126,10 +129,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context["image"] = ImageRef.parse(self.record["image"])
         pull = self.record["pull_request"]
         context["pull"] = f"#{pull['number']}" if pull else ""
-        # What a release's readings and pages wait on before any is taken:
-        # the first sweep once it has run ``SETTLE``.
-        began = moment(self.record["live_from"])
-        context["unread"] = unswept(began + SETTLE if began is not None else None)
+        context["unread"] = unswept()
         testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in self.record["figures"]))
         context["charts"] = release_trend.charts(self.record["history"], testbeds, self.record["commit"])
         context["figures"] = release_trend.figures_table(self.record)

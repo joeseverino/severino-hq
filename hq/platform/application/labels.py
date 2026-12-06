@@ -5,7 +5,9 @@ from typing import TYPE_CHECKING, cast
 
 lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
-lazy from django.utils.text import capfirst
+
+lazy from .display_words import Code
+lazy from .quoted import Quoted
 
 if TYPE_CHECKING:
     from .record_errors import Sentence
@@ -60,31 +62,53 @@ def adding(noun: str) -> str:
     return f"Add {one(noun)}"
 
 
+def _as_written(text: str) -> bool:
+    """Whether a first letter keeps its case whatever place the text takes: a
+    ``Code`` value (a key, a hostname, a path) or a ``Quoted`` one (someone's
+    own words) by its kind, and a word whose second letter is a capital ("HQ",
+    "TLS", "IPv6", "iOS"), an acronym, by its own spelling. A ``Phrase``
+    of such a value keeps its kind beside its tone."""
+
+    return isinstance(text, Code | Quoted) or getattr(text, "as_written", False) or text[1:2].isupper()
+
+
+def capfirst(text: object) -> str:
+    """Text as it opens a sentence or a state, its first letter raised:
+    "exited" reads "Exited", the rest as written. A value whose case is its
+    own (``_as_written``) is left as it is, so a sentence that opens on a
+    name says the name as written; its builder hands the name typed."""
+
+    said = text if isinstance(text, str) else str(text if text is not None else "")
+    if not said or _as_written(said):
+        return said
+    return said[0].upper() + said[1:]
+
+
 def lower_first(text: str) -> str:
-    """A label as it reads mid-sentence, leaving an acronym alone.
+    """A label as it reads mid-sentence: "Proxy host" belongs lowercase after
+    "Add". A value whose case is its own (``_as_written``) keeps it: lowering
+    "TLS certificate" would produce "tLS certificate"."""
 
-    "Proxy host" belongs lowercase after "Add"; "TLS certificate" does not, and
-    lowering its first letter would produce "tLS certificate". A word whose second
-    letter is a capital ("HQ", "TLS", "IPv6") is an acronym and keeps its case.
-    """
-
-    if text[1:2].isupper():
+    if _as_written(text):
         return text
     return text[:1].lower() + text[1:]
 
 
-def sentence(text: str) -> str:
-    """A label in sentence case, as every status reads: "exited" → "Exited",
-    "Changed outside HQ" as it is. The rest of the words keep their own case,
-    so a name or an acronym inside it survives; an acronym first ("iOS",
-    "HQ") is left alone, as ``lower_first`` leaves it, and so is a first word
-    holding a digit, a version or a name ("v1.2.3", "k3s"), which reads as
-    written."""
+def restates(said: str, word: str, *, opening: bool = False) -> bool:
+    """Whether ``said`` is only ``word``'s words, case, stops and separators
+    aside ("Waiting…", ``get_resource`` and "Get resource"), or with
+    ``opening`` begins with them ("Waiting for checks"): the one test of a
+    line that says another again, so it is left out alike everywhere."""
 
-    first = text.split(maxsplit=1)[0] if text.strip() else ""
-    if text[1:2].isupper() or any(character.isdigit() for character in first):
-        return text
-    return capfirst(text)
+    words, own = (re.findall(r"[^\W_]+", text.casefold()) for text in (said, word))
+    return bool(own) and (words[: len(own)] if opening else words) == own
+
+
+def short_commit(sha: object) -> Code:
+    """A commit as every page, answer and message names it: Git's short
+    form, its first seven characters, kept as written."""
+
+    return Code(str(sha or "")[:7])
 
 
 _SIBILANT_ENDINGS = ("s", "x", "z", "ch", "sh")

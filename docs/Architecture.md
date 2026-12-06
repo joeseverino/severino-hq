@@ -48,14 +48,23 @@ same lifecycle. The adapter parses and steps aside. The service validates,
 authorizes, opens the transaction, guards against stale state, writes, audits
 and returns one result. The adapter only chooses how it looks.
 
-A view reaches a domain write only through `run_posted` or `execute_posted`
-(`hq/platform/application/web_writes.py`), which run `execute_capability`.
-`test_view_writes` follows every call made from the module of each view the
-URL configuration routes, and of its bases. An audit row, a refusal or an
-agent's identity observation is not a domain write. What a write that ran
-says is its answer's `message`, worded once by its handler: the API and MCP
-answer carry it, the audit log keeps it for a write with no row of its own,
-and `execute_posted` puts it on the next page's messages.
+A view runs a command one way: it is a shared write view
+(`hq/platform/core/writes.py`, `command_views.py`, `asks.py`). A page that
+posts its form is `CapabilityCommandMixin` with Django's `FormView`, a record's
+create or edit page `CapabilityFormMixin` or `CommandFormPage`, a delete
+`CapabilityDeleteMixin`, a button that runs one command `CommandPress`, which
+answers back where it was pressed, quietly, in place for a script, or with the
+file the command hands over (`Answer`), and a command's own page `CommandView`.
+An ask answered at once is `AskMixin`. Each runs `execute_capability` through
+`run_posted` (`hq/platform/application/web_writes.py`), which only those
+modules call, and `test_architecture_pages` refuses a routed view that takes
+a post without one of them among its bases. `test_view_writes` follows every
+call made from the module of each view the URL configuration routes, and of
+its bases. An audit row, a refusal or an agent's identity observation is not
+a domain write. What a write that ran says is its answer's `message`, worded
+once by its handler: the API and MCP answer carry it, the audit log keeps it
+for a write with no row of its own, and the write view puts it on the next
+page's messages.
 
 A job whose process stopped and an approval nobody answered in time are
 computed by the read that shows them, and marked by the keeper as their moment
@@ -79,7 +88,7 @@ every adapter:
 
 | Projection | Module | Also served as |
 |---|---|---|
-| Dashboard snapshot: KPIs, priority work, recent records, upstream state, activity | `dashboard.py` | MCP `dashboard_snapshot` |
+| Dashboard snapshot: KPIs, priority work, recent records, upstream state, activity | `dashboard.py` | the `dashboard` resource |
 | A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `infrastructure` detail, and the record's page |
 | The tailnet page | `tailnet_context.py` | the `tailnet` resource |
 | The connections page | `connections/context.py` | the `connections` resource |
@@ -148,8 +157,9 @@ grouping is presentation.
 
 ### Priority work
 
-Every domain's attention provider returns `Finding`s, composed by
-`domain_attention_items()`, and each row is built from its finding by
+Every domain's finding rules (`PluginIntegration.findings`), a host
+section's and an extension's alike, raise their `Finding`s under the domain,
+composed with the held requests by `domain_attention_items()`, and each row is built from its finding by
 `dashboard._queue_item`, with nothing between the two.
 The dashboard preview, `/action-items/` and the machine snapshot project that
 one queue. Each item carries its finding's `steps`, `no_help_reason` and
@@ -168,17 +178,26 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 |---|---|---|
 | `Press` | an `ActionLink` to an HQ capability, resolved once from the finding's remedies for the reader | HQ, on the reader's press |
 | `Run` | a label, a command HQ never runs, notes | the operator, at a shell |
-| `Do` | what to do in words, notes | the operator, elsewhere |
+| `Do` | what to do in words, the short words on its row's control, notes | the operator, elsewhere |
 
-A `Run` with no command or a `Do` with no words cannot be built. Where no
-step can be offered, `no_help_reason` says why, from the finding or its rule
-(`FindingRule.no_help_reason`, refused at import when blank); `check` is the
-link that reads it again. Resolution (`findings.derived._resolved`) leaves a host
-finding its presses, its own steps, and its rule's `operator_action` as a
-`Do` when nothing is pressed. An extension's finding with no step, remedy,
-page, reason or held decision is refused when its source is read
-(`plugins.checked_attention`), so the source reads as unreadable. The API's
-findings and MCP's `get_findings` carry the same steps, MCP writing each
+A `Run` with no command or a `Do` with no words or no short words cannot be
+built, so a closed queue row with nothing to press offers its first step.
+How a finding is settled is its rule's `remedy`, one of a closed set
+(`findings.steps.Remedy`): `Runs`, a command HQ runs on the finding's subject;
+`Plays`, the adopted playbook that lists the rule among those it `fixes`;
+`Outside`, a step done on a page outside HQ, which it links as the finding's
+primary; `Yours`, a judgment HQ cannot make. A finding that names a command
+itself (a `Does`) is settled as `Runs`. Only `Outside` and `Yours` hold a
+reason, so a rule HQ settles has nowhere to say it cannot: resolution
+(`findings.derived._resolved`) draws a `Runs` or `Plays` press for every
+reader who may run it, refused with why where it cannot run now (held by a
+run, refused by its record, no playbook adopted on that machine), and
+`no_help_reason` is derived from the remedy and that refusal; `check` is the
+link that reads it again. A group of findings keeps one press where their
+rule `Plays` the same playbook on each machine, one run over all of them. An extension's finding
+with no step, remedy, page, reason or held decision is refused when its source
+is read (`plugins.checked_attention`), so the source reads as unreadable. The
+API's findings and MCP's `get_findings` carry the same steps, MCP writing each
 press as the tool call that runs it.
 
 Every item also says why it is as urgent as it is, in one sentence on what HQ
@@ -190,9 +209,9 @@ since when, in the modal's quiet foot line
 finding's is worded once, by `attention.finding_why`: its first readings, then
 the bar its rule declares for its severity (`FindingRule.bars`, worded from the
 detector's own constants and refused at import when the rule's own severity
-has none), as in "Free on /: 400 MB of 30 GB (1.3%); urgent once free space is
-under 512 MB and 3% of the disk." A why never closes on its rating ("which
-needs attention") or names its rule, which the badge beside it already says.
+has none), as in "Free on /: 400 MB of 30 GB (1.3%). Free space is under
+512 MB and 3% of the disk." A why never names its rating ("urgent once",
+"which needs attention") or its rule, which the badge beside it already says.
 The ast-grep rule `attention-item-says-why` fails on an extension's `Finding`
 built without one, in host source and, through the plugin check, in an
 extension's.
@@ -209,7 +228,9 @@ A rule is declared beside the detector that decides it: each module that raises
 findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
 `findings.dns` and the rest) exports `RULES`, built from the vocabulary in
 `hq/platform/application/findings/model.py`. `findings.rules.RULES` is
-derived from the closed `RULE_MODULES` tuple there, and `findings.derived`
+derived from the closed `RULE_MODULES` tuple there; `finding_rules()` adds
+each domain's own (`PluginIntegration.findings`), raised under that domain,
+and `findings.derived`
 keeps only the pipeline: estate, derivation, suppression, resolution,
 serialization.
 
@@ -219,13 +240,13 @@ error raises; served, it is logged with its traceback, which Errors keeps as
 the request's server error (`display_words.refused`), and one finding of
 `check-could-not-run` stands in the rule's place, under Errors.
 
-A host section puts an item on "Needs you" only as a finding of a rule that
-names it (`FindingRule.domain`, as `records.findings` and `findings.repository`
-do for their records), or, under Approvals, as a held request. A rule with no
-section raises under Infrastructure. Its findings are gated by what the
-section's resources need to be read, and `attention.raised(domain)` is what
-the queue reads for each section. A host `DomainDescriptor` with an attention
-provider is refused at import, so there is no second way onto the queue.
+A domain, host section or extension, puts an item on "Needs you" only as a
+finding of a rule raised under it (`FindingRule.domain`: a rule it declares in
+`PluginIntegration.findings`, or one naming it, as `findings.repository`
+does), or, under Approvals, as a held request. A rule with no domain raises
+under Infrastructure. Its findings are gated by what the domain's resources
+need to be read, and `attention.raised(domain)` is what the queue reads for
+each. There is no second way onto the queue.
 A rule that reads HQ's own records rather than the projection is
 `gathered`: it runs before derivation (`findings.gathered`), only for a reader
 of its section, so deriving stays pure.
@@ -402,9 +423,10 @@ Those are changes to the page, not to a derivation.
 
 ### A part of a page
 
-A page that changes one region does not fetch itself. The region asks for its
-part by name (`X-Fragment`), the view renders that `{% partialdef %}`, and a
-part whose inputs are known by revision answers "unchanged" with 304
+A region is found by its id in what its address answers. It asks for its part
+by name (`X-Fragment`), so a view that has that `{% partialdef %}` renders it
+alone instead of the page, and a part whose inputs are known by revision
+answers "unchanged" with 304
 (`hq.platform.application.fragments`; the contract is in
 [Design](Design.md), "A read is a fragment"). `bench_pages` measures each part
 and validator a page names beside the page, so a new part is measured without
@@ -459,7 +481,7 @@ creates the cache table. Reading the revisions also reads which triggers exist,
 in one statement. A table without its triggers has no revision, and its
 derivations run on every call.
 
-**The clock.** A threshold is asked of `reached` (and through it
+**The clock.** A threshold is asked of `answer_clock.reached` (and through it
 `expiry.days_until`, `moments.today`), which records the moment the answer
 stops being true. The value is stored with Django's cache `timeout=` ending at
 the earliest such moment, so a certificate crosses its warning threshold on
@@ -494,11 +516,14 @@ the first of some rows lapses), `today`, an `Age` or `Elapsed`, and
 `expiry.days_until`.
 
 **An extension's part.** What an extension contributes to a shared composition
-(attention items, dashboard cards, overview, each calendar source's events) is
+(dashboard cards, overview, each calendar source's events) is
 asked through a derivation the host declares as it meets the provider,
 `extension.<plugin id>.<provider>`. It declares no reads: its tables are
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
+Its finding rules run as the estate is gathered, through `extension.findings`,
+which learns the tables they read the same way, apart from the estate's own
+reads, and varies by the reader and by which function detects each.
 
 An extension reads the clock through the same functions, from `hq_sdk.reads`
 (`today`, `reached`) and `hq_sdk.ui` (`when`), so its answer is held as the
@@ -1039,7 +1064,7 @@ follow, each held by `controller/providers/github_spend_test.go`:
   while one in a later wave spends. A part the ceiling stops refuses the
   whole repository, so a partial record never stands as read.
 - A read refused for an allowance names it, with when it lifts ("rate limited
-  until 18:06 UTC, the last reading stands"), never as a permission to grant.
+  until 18:06 UTC, the last reading is kept"), never as a permission to grant.
   An operation it refuses is reported `limited` over the bridge, and HQ
   queues it again under the same key, held until a read is next asked
   (`controller._next_round`), so its pass ends cleanly and the round after
@@ -1165,7 +1190,7 @@ its manifest's `retry` is `safe`. `observe_first` ends the same way, and the
 observation is the worker's to make. A worker that reports
 `OutcomeUnknown` itself ends its run the same way, so a run that stopped
 reporting reads "Stopped early", its result "Stopped reporting"
-(`work_runs.STOPPED_REPORTING`), before HQ ends it and after. A run's report
+(`run_evidence.STOPPED_REPORTING`), before HQ ends it and after. A run's report
 writes nothing to its playbook's record: a `status` is refused, and it
 carries no tasks, which its renewals already said. Each changed or failed
 task is an audit row under the run's own id that leads back to the ask, and
@@ -1561,7 +1586,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `recovery` | How to recover from a partial run | A cancel or a failure cannot undo what was applied. |
 | `retry` | `never`, `observe_first` or `safe` | After an uncertain failure, whether the run may repeat, or must be observed first. |
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
-| `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`work_runs.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. |
+| `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. |
 | `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the manifest names.
@@ -1610,9 +1635,12 @@ Argo CD's manual sync does: a diff of each commit, then one press. Each time a
 reading of the repositories is stored, HQ queues a preview of it, as itself,
 at the head of the source's default branch, on the hosts it names, once for
 each head (`automation_sources.preview_heads`). The preview is the run in check mode,
-so it applies nothing. Its way (`automation_sources.HEAD`, on the playbook's record)
-stands at Approve while the preview's `host.recap` says a task would change,
-and raises a finding until it is applied. The preview's page draws what each
+so it applies nothing. Every run of the playbook, however asked, is filed on
+its way at the revision it runs (`automation_sources.head_flows`), so the
+newest preview at the head is the one its way reads, and one asked again
+after a failed one replaces it. Its way (`automation_sources.HEAD`, on the playbook's record)
+stands at Approve while that preview's `host.recap` says a task would change,
+and raises a finding until the apply queued once for that preview runs. The preview's page draws what each
 machine would change and the press that applies it,
 `automation.run.apply`, which queues the same playbook as adopted then, on
 the same machines with the same inputs, acting, once for that preview, as
@@ -1687,10 +1715,11 @@ is the run in the way, `details.machines` the machines it is on and
 `details.shared` the asked machines it holds, empty when it is the playbook's
 own run; a page words it with the run's playbook, state and age and a link to
 it on Runs (`automation_runs.held_words`), with the button that cancels it
-where the reader may. A run nothing has claimed is cancelled through
-`automation.run.cancel`, by its `operation.id`: a person cancels any run
-they have the authority to ask for, from its row on Runs, on its machine's
-or playbook's page, or from that refusal, and an agent only a run it asked
+where the reader may. A run nothing has claimed, a playbook's or work the
+controller takes, is cancelled through `automation.run.cancel`, by its
+`operation.id`: a person cancels any run they have the authority to ask
+for, from its row on Runs, its own page, its approval's card, or from that
+refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
@@ -1816,8 +1845,8 @@ merged it, and an unrelated commit leaves it alone, so the card finds each
 step by it in one indexed query. An asker's own `correlation` is never read
 there, so no run an asker correlates becomes a step. The merge's `then` is
 the playbook's id, its adopted revision, its machines, and the repository and
-targets the apply is filed under. A run's own page draws the workflow it is a
-step of (`sequences.of_operation`). Each
+targets the apply is filed under. A run's own page draws each workflow it is
+a step of (`sequences.ways_of_operation`), one per update an apply moves. Each
 step's result says what it queued, or why nothing was. A preview that fails
 queues nothing, so nothing merges. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
@@ -1923,13 +1952,13 @@ Its security properties:
   on a run put back after a lapsed lease, and Apply never carries it.
 - No new merge rights. The merge goes through the same controller action,
   token and `Consent.require` as before; the consent is the press's, held as
-  the preview's requester and `approved_by`.
+  the preview's requester and the approval it is keyed to.
 - The follow-ups were fixed at approval. The merge's pull request and head,
   and the apply's playbook, revision, machines and targets, are the
   preview's `input`. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
 - Each runs as the approver and never exceeds them. Each step is asked as
-  the requester of the one before, with its `approved_by`
+  the requester of the one before, keyed to its approval
   (`attribution.own_operation` rebinds an operation only to its own
   requester). Their authority to run the playbook was checked at the press.
   The pause and an agent's block still stop it at the claim.
@@ -2151,26 +2180,42 @@ hands over as the `artifact_data` of the `playbook_on_stats` event, each machine
 by name when it is keyed by machine. A playbook that sets none is said by
 its verification, which its checks have just held (`hq_runner/events.py`).
 Beside `result`, the same event carries the playbook's `readings`
-(`{machine: {kind: [record]}}`) and `preview` (`{machine: [line]}`), which
-Ansible merges by machine and the report carries as `stated`; any other stat
-is dropped. Their bounds are the bridge contract's `RunStated`, `StatedText`
-and `StatedBytes`, and the worker keeps each part (one machine's records of
-one kind, one machine's preview) whole or leaves it out and says so in its
-message, never cut down into a wrong reading; HQ refuses a report past them
-whole. Its security property: a run
+(`{machine: {kind: [record]}}`), which Ansible merges by machine and the
+report carries as `stated`; any other stat is dropped. Their bounds are the
+bridge contract's `RunStated`, `StatedText` and `StatedBytes`, and the worker
+keeps each part (one machine's records of one kind) whole or leaves it out
+and says so in its message, never cut down into a wrong reading; HQ refuses a
+report past them whole.
+
+What a run changes, or would change in check mode, is too long for a stat, so
+a playbook hands it over as AWX keeps a job's stdout and CI a job's artifact:
+the worker gives every run an empty directory, named in the playbook's
+environment as `HQ_PREVIEW_DIR`, and the playbook writes one file per machine
+there, named as the run's hosts name it, holding what Ansible printed. A
+playbook that runs Ansible on the machine fetches its log there with
+`ansible.builtin.fetch` (`flat: true`, `check_mode: false`, since fetch skips
+in check mode). The worker reads each regular file (never a link) once the run
+ends and reports it as `preview` beside `stated` (`hq_runner/preview.py`):
+every machine's text of one run together is at most `PreviewText`'s
+`maxLength` bytes, each kept whole or left out whole and said. HQ keeps each
+on its machine's row of the run (`OperationHost.preview`), never in the
+result, so a list of runs never reads it; the `runs` read carries it whole,
+line by line, and the run's page draws it under Changes, folded at each
+header Ansible prints (`run_preview.MachinePreview`).
+
+Their security property: a run
 states nothing about a machine it was not asked on. The worker drops what a
-playbook stated about any other machine, and HQ refuses a report that names
-one (`controller._hold_stated`), so a compromised worker can misstate only
-the machines of the runs it claims. Both doors strike secrets, the worker as
-it reports and HQ as it settles, and the run keeps what was stated in its
-result. The `runs` read carries each reading as stated; the run's page says
+playbook stated or wrote about any other machine, and HQ refuses a report
+that names one (`controller._hold_stated`, `_hold_preview`), so a compromised
+worker can misstate only the machines of the runs it claims. Both doors
+strike secrets, the worker as it reports and HQ as it settles; a secret
+Ansible prints is already hidden by `no_log`. The `runs` read carries each reading as stated; the run's page says
 each record in the words its kind declares, a swept reading's
 `ObservationSpec` (`title`, `describe`) or a playbook's own `StatedKind`
 (the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
 and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
-draws each machine's preview under Changes, names and
-counts a kind HQ declares nothing of, and folds the readings as stated under
-Raw data (`work_runs.wording`). A
+names and counts a kind HQ declares nothing of, and folds the readings as stated under
+Raw data (`run_evidence.wording`). A
 journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported
 as unknown and never run again. `mise run smoke:runner` runs a real playbook

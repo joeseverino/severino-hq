@@ -29,7 +29,7 @@ class ActionItemRow(TypedDict):
     action: Annotated[
         str,
         Describe(
-            "What it leads with: the button that opens it, such as `Open containers`, else the first command HQ runs for it; empty for neither."
+            "Its main action: the button that opens it, such as `Open containers`, else the first command HQ runs for it. Empty for neither."
         ),
     ]
     url: Annotated[str, Describe("The page where it is dealt with.")]
@@ -41,7 +41,7 @@ class ActionItem(ActionItemRow):
 
     key: Annotated[str, Describe("The item's key, which setting it aside names it by.")]
     source_id: Annotated[str, Describe("The stable id of the part of HQ it comes from, such as `containers`.")]
-    count: Annotated[int, Describe("How many things it stands for, at least 1.")]
+    count: Annotated[int, Describe("How many items it covers, at least 1.")]
     steps: WrittenSteps
     no_help_reason: WrittenReason
     actions: Annotated[
@@ -52,10 +52,8 @@ class ActionItem(ActionItemRow):
     ]
     notice: Annotated[bool, Describe("Whether it only reports something, with nothing to resolve.")]
     observed_at: Annotated[str, Describe("When the reading it is drawn from was taken, in ISO 8601; empty for none.")]
-    facts: Annotated[list[FindingEvidence], Describe("What was read that shows it, a labeled line each.")]
-    links: Annotated[
-        list[WrittenAction], Describe("Pages that help look into it, such as where it sits; never one that acts.")
-    ]
+    facts: Annotated[list[FindingEvidence], Describe("The evidence read for it, one labeled line each.")]
+    links: Annotated[list[WrittenAction], Describe("Read-only pages to look into it, such as where it sits.")]
 
 
 class Problem(TypedDict):

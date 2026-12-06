@@ -8,7 +8,7 @@ from datetime import datetime
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerDeploymentRecord, WorkerRecord
-lazy from hq.domains.control_plane.observations.contract import stored_record
+lazy from hq.domains.control_plane.observations import stored_record
 
 from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer, Kpi

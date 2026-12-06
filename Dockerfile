@@ -154,7 +154,8 @@ COPY --from=runner-build /install /usr/local
 WORKDIR /app
 # Its tests ship with it, as the web image's do, so its smoke runs in it.
 COPY hq_runner/ /app/hq_runner/
-RUN PYTHONHASHSEED=0 python -m compileall -q --invalidation-mode unchecked-hash hq_runner
+COPY hq_bridge/ /app/hq_bridge/
+RUN PYTHONHASHSEED=0 python -m compileall -q --invalidation-mode unchecked-hash hq_runner hq_bridge
 USER severino
 ENTRYPOINT ["python", "-m", "hq_runner"]
 

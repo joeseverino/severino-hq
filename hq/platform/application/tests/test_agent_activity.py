@@ -6,6 +6,7 @@ from django.urls import reverse
 
 from hq.platform.application import roles
 from hq.platform.application.linked_accounts import bind_sign_in
+from hq.platform.application.role_choices import Role
 from hq.platform.core.models import AgentIdentity
 from hq.platform.core.testing import person
 
@@ -29,7 +30,7 @@ def _person(username: str, role: str = ""):
 
 class PageTests(TestCase):
     def test_each_agent_row_names_its_person_and_their_role(self):
-        _seen(AGENT, person=_person("kim", roles.Role.VIEWER))
+        _seen(AGENT, person=_person("kim", Role.VIEWER))
         _seen(OTHER, person=_person("nobody"))
         self.client.force_login(get_user_model().objects.create_user("operator"))
 

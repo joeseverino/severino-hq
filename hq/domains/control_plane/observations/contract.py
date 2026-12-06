@@ -3,10 +3,9 @@
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import cache
 from typing import Annotated, Any, Literal, get_args, override
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer, TypeAdapter, ValidationError, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, WithJsonSchema
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.moments import moment
@@ -15,7 +14,6 @@ from hq.platform.core.digests import digest
 lazy from hq.platform.application.json_schemas import json_schema
 
 from ..permissions import Permission
-lazy from . import OBSERVATIONS
 
 
 def _iso(value: datetime | None) -> str:
@@ -137,6 +135,11 @@ class ObservationSpec:
     address_relation: str = ""
     container_relation: str = ""
     key_relation: str = ""
+    # Whether a record is the container its ``containers`` key names, rather
+    # than something containers use (a network, a volume, an image). Set, a
+    # declared container's node is that record's only place: its machine
+    # already runs the container, so the record never joins the machine too.
+    is_container: bool = False
     # Whether the containers a record names reach each other through it: a
     # network does, unless the runtime made it for every container. Set, the
     # topology draws "talks to" between each pair it names that are declared.
@@ -218,6 +221,8 @@ class ObservationSpec:
             raise ValueError(f"{self.kind!r}: a reading taken when a page opens declares how old it may get.")
         if self.connects is not None and self.containers is _none:
             raise ValueError(f"{self.kind!r}: connects needs the containers it names.")
+        if self.is_container and self.containers is _none:
+            raise ValueError(f"{self.kind!r}: a record that is a container names it in containers.")
         names = [part.name for part in self.parts]
         if any(not name.strip() for name in names) or len(names) != len(set(names)):
             raise ValueError(f"{self.kind!r}: parts have unique, non-blank names.")
@@ -226,12 +231,6 @@ class ObservationSpec:
                 raise ValueError(f"{self.kind!r}: part {part.name!r} requires more than the reading declares.")
             if part.provider and part.provider != self.provider:
                 raise ValueError(f"{self.kind!r}: part {part.name!r} is read by the reading's provider.")
-
-    @override
-    def __reduce__(self) -> tuple[Any, tuple[str]]:
-        # A spec is a declaration, not data. A stored value that refers to one
-        # keeps its kind, and loading it finds the registered spec again.
-        return (_registered, (self.kind,))
 
     @property
     def joins_hostnames(self) -> bool:
@@ -339,10 +338,6 @@ def member_names(node: Any) -> Iterator[str]:
             yield from members
 
 
-def _registered(kind: str) -> ObservationSpec:
-    return OBSERVATIONS[kind]
-
-
 def registry(specs: tuple[ObservationSpec, ...]) -> Mapping[str, ObservationSpec]:
     found: dict[str, ObservationSpec] = {}
     for spec in specs:
@@ -353,40 +348,3 @@ def registry(specs: tuple[ObservationSpec, ...]) -> Mapping[str, ObservationSpec
         if root is None or root.read_with or root.provider != spec.provider:
             raise ValueError(f"{spec.kind!r} is read with a kind of its provider that is read on its own.")
     return frozendict(found)
-
-
-def snapshot_records(snapshot: Any) -> tuple[ObservationRecord, ...]:
-    """A stored snapshot's records as its kind's schema reads them, refusing
-    one it does not admit; none for a kind no reading declares."""
-
-    observation = OBSERVATIONS.get(snapshot.kind)
-    return () if observation is None else _records(observation.record).validate_python(snapshot.records)
-
-
-def stored_record[R](kind: str, record: Any, shape: type[R]) -> R:
-    """One record of ``kind`` as ``snapshot_records`` reads each of its snapshot's,
-    for a reader that holds it as stored; ``shape`` is the type the reader
-    takes, refused where the kind's schema is another."""
-
-    observation = OBSERVATIONS.get(kind)
-    if observation is None:
-        raise TypeError(f"{kind!r} is no declared reading, so it has no record shape.")
-    read = observation.record.model_validate(record)
-    if not isinstance(read, shape):
-        raise TypeError(f"{kind!r} is read as {type(read).__name__}, not {shape.__name__}.")
-    return read
-
-
-@cache
-def _records(record: type[ObservationRecord]) -> TypeAdapter[Any]:
-    # Built at runtime: a type held in a variable is no static type.
-    shape: Any = tuple.__class_getitem__((record, ...))
-    return TypeAdapter(shape)
-
-
-def read_together(kinds: Iterable[str]) -> set[str]:
-    """``kinds`` and every kind read in the same pass as one of them."""
-
-    asked = set(kinds)
-    roots = {(OBSERVATIONS[kind].read_with or kind) if kind in OBSERVATIONS else kind for kind in asked}
-    return asked | {kind for kind, spec in OBSERVATIONS.items() if (spec.read_with or kind) in roots}

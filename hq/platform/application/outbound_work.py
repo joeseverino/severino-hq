@@ -28,7 +28,8 @@ lazy from hq.platform.core.outside_requests import connections_of_its_own
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .contracts import DOTTED_NAME, Effect
 from .describe import Describe
-from .integration_specs import CapabilitySpec, requested
+from .freshness import READ_AGAIN
+from .integration_specs import CapabilitySpec, declared, requested
 from .process_caches import kept
 from .projection import read_once
 from .record_errors import RecordConflict, RecordNotFound
@@ -54,6 +55,11 @@ ANOTHER_RUNNING = "Busy with another one. Try again when it ends."
 logger = logging.getLogger("severino.outbound_work")
 
 
+# What a run is handed beside its progress, each only where it names it: the
+# record it is about, and the principal it runs for.
+RUN_KEYWORDS = ("subject", "principal")
+
+
 @dataclass(frozen=True, slots=True)
 class OutboundWork:
     """One piece of work a domain does outside the process.
@@ -69,7 +75,7 @@ class OutboundWork:
     label: str
     summary: str
     required_capability: str
-    # Called as run(progress, subject=, principal=); returns what the job stores
+    # Called as run(progress), with each of RUN_KEYWORDS it names; returns what the job stores
     # as its result, or raises jobs.Failed with a sentence saying why it failed.
     run: Callable[..., dict[str, Any] | None]
     # What the one record is called; set, the subject is required and is the
@@ -85,9 +91,10 @@ class OutboundWork:
     effect: Effect = Effect.REMOTE_WRITE
     execution_notes: tuple[str, ...] = ()
     # For work about no one record: once this long has passed since it last
-    # succeeded, HQ starts it.
+    # succeeded, HQ starts it. Such work keeps a reading current, so its
+    # button says what every read again says (``freshness.READ_AGAIN``).
     every: timedelta | None = None
-    # What its button says where that is shorter than the label ("Refresh").
+    # What its button says where that is shorter than the label.
     verb: str = ""
     # False for work only a timer or HQ itself asks for: no capability, control
     # or route offers it, so it needs no effect or required capability. The
@@ -115,7 +122,7 @@ class OutboundWork:
     def words(self) -> str:
         """What its button says."""
 
-        return self.verb or self.label
+        return READ_AGAIN if self.every else self.verb or self.label
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,11 +156,15 @@ def validate(work: object) -> OutboundWork:
             raise ImproperlyConfigured(
                 f"Outbound work {work.name!r} is about one record, so nothing can be due on a cadence."
             )
+        if work.verb:
+            raise ImproperlyConfigured(f"Outbound work {work.name!r} is kept current, so its button says {READ_AGAIN}.")
     try:
-        inspect.signature(work.run, annotation_format=Format.STRING).bind(None, subject="", principal=None)
+        inspect.signature(work.run, annotation_format=Format.STRING).bind(
+            None, **dict.fromkeys(declared(work.run, RUN_KEYWORDS))
+        )
     except TypeError as exc:
         raise ImproperlyConfigured(
-            f"Outbound work {work.name!r} must be run(progress, *, subject, principal)."
+            f"Outbound work {work.name!r} must be run(progress), naming subject or principal where it takes them."
         ) from exc
     return work
 
@@ -260,7 +271,7 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
             "Runs in the background, one at a time.",
         ),
         label=work.label,
-        verb=work.verb,
+        verb=work.words,
     )
 
 
@@ -371,8 +382,11 @@ def run_now(name: str, subject: str = "", *, principal: Principal) -> Job:
 
 
 def _job_work(work: OutboundWork, subject: str, principal: Principal) -> Callable[[Progress], dict[str, Any]]:
+    given = {"subject": subject, "principal": principal}
+    takes = declared(work.run, RUN_KEYWORDS)
+
     def job_work(progress: Progress) -> dict[str, Any]:
-        return work.run(progress, subject=subject, principal=principal) or {}
+        return work.run(progress, **{keyword: given[keyword] for keyword in takes}) or {}
 
     return job_work
 

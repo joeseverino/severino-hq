@@ -3,7 +3,7 @@
 from functools import cache, partial
 from typing import Any, override
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 from pydantic import Field, create_model
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
@@ -25,9 +25,9 @@ from .cadence import CONTROLLER_REFRESH
 from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
 from .command_fields import named_records
 from .contracts import Effect
-from .entity_links import page_url, record_name
+from .entity_links import kind_label, page_url, record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
-from .labels import adding, lower_first, one
+from .labels import adding, capfirst, lower_first, one
 from .policy_fixes import allow_reach, remove_empty_groups, remove_loopback_ports
 from .records.commands import EDIT
 from .references import Reference
@@ -58,7 +58,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             "infrastructure.resource.create",
-            "Add something for HQ to manage.",
+            "",
             Effect.REMOTE_WRITE,
             Capability.MANAGE_INFRASTRUCTURE,
             infrastructure.ManagedResourceCommand,
@@ -66,8 +66,17 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             subject_resource="infrastructure",
             label=adding("record"),
             # A machine page's own create: details for a machine the tailnet's
-            # declaration names, or a machine declared from nothing.
-            variants=((MACHINE_DETAILS, "Add machine details"), (MACHINE_KIND, "Add this machine to HQ")),
+            # declaration names, or a machine declared from nothing. A service
+            # page offers each kind that could supply one of its parts.
+            variants=(
+                (MACHINE_DETAILS, "Add machine details"),
+                (MACHINE_KIND, "Add this machine to HQ"),
+                *(
+                    (kind, adding(lower_first(kind_label(kind))))
+                    for kind, provider in PROVIDERS.items()
+                    if provider.facet and provider.seed is not None and kind != MACHINE_KIND
+                ),
+            ),
         ),
         CapabilitySpec(
             "infrastructure.resource.update",
@@ -130,7 +139,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.RECONCILE],
-            "Apply HQ's copy of one record to the live system.",
+            "",
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -146,7 +155,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.DELETE],
-            "Remove what this record describes from where it runs, then the record from HQ.",
+            "Delete what this record describes where it runs, then the record in HQ.",
             Effect.DESTRUCTIVE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
@@ -185,13 +194,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 (
                     OperationRequest.Action.RESTART,
                     "Restart {}",
-                    "Restart a container, or one of HQ's units.",
+                    "",
                     Effect.INFRASTRUCTURE_CHANGE,
                 ),
                 (
                     OperationRequest.Action.START,
                     "Start {}",
-                    "Start a container, or one of HQ's units.",
+                    "",
                     Effect.INFRASTRUCTURE_CHANGE,
                 ),
                 # A stop takes the thing away from whoever uses it until someone
@@ -206,7 +215,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 (
                     OperationRequest.Action.RESET_FAILED,
                     "Clear the failure of {}",
-                    "Clear the failure systemd holds against one of HQ's units.",
+                    "Clear systemd's failed state on one of HQ's units.",
                     Effect.INFRASTRUCTURE_CHANGE,
                 ),
                 (
@@ -346,7 +355,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 "Refuse a certificate that has expired or a key that does not match it.",
                 "Seal the key to the controller, refusing when HQ has no sealing key.",
-                "Record the names it covers and move the record on, so it is installed.",
+                "Record the names it covers and queue its install.",
             ),
             label="Upload a certificate",
             variants=(("replace", "Replace certificate"),),

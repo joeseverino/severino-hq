@@ -121,6 +121,12 @@ def execute_posted(
     return answer
 
 
+def scripted(request: HttpRequest) -> bool:
+    """Whether a page's script sent the request (``hqFetch``), rather than a plain form."""
+
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+
 def said(request: HttpRequest, answer: dict[str, Any]) -> None:
     """Put what a write that ran says (its answer's ``message``) on the next page."""
 

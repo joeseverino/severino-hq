@@ -74,17 +74,19 @@ type Line = str | tuple[str, str]
 class Raised:
     """What one finding says that tells it apart: its line, its severity
     (its rule's, unless given) and the commands HQ offers to run, and, where
-    an example is about them, its reason, its evidence, what a person does about it and
+    an example is about them, its gist, its reason, its evidence, what a person does about it and
     the label and address of what its card leads with, and what follows from it."""
 
     line: Line
     _: KW_ONLY
     severity: Tone | None = None
-    # Why it matters, where an example is about where its reason comes from.
-    explanation: str | None = None
+    # What HQ read of this one, as its row says it under the title.
+    gist: str | None = None
     presses: tuple[str, ...] = ()
     evidence: tuple[tuple[str, str], ...] | None = None
     steps: tuple[ByHand | Do, ...] | None = None
+    # Why HQ offers no press for it, as its row says it beside its steps.
+    reason: str | None = None
     primary: tuple[str, str] | None = None
     # The page its title opens, where an example is about what it links.
     opens: str | None = None
@@ -152,3 +154,12 @@ class Examples:
             raise ValueError(f"Rule {self.rule!r} needs an example it raises something in, saying what.")
         if not self.quiet or any(example.raises for example in self.quiet):
             raise ValueError(f"Rule {self.rule!r} needs an example it is quiet in.")
+
+
+def holding(*rows: Callable[[], object], raises: tuple[Says, ...] = ()) -> Example:
+    """HQ holding the records each of ``rows`` writes, read inside what the last returns."""
+
+    def given() -> object:
+        return [row() for row in rows][-1] if rows else None
+
+    return Example(given=given, raises=raises)

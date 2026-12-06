@@ -71,6 +71,18 @@ class ImageRef:
         return self.tag or self.short
 
     @property
+    def tagged(self) -> str:
+        """``name:tag``, ``name`` alone where it names no tag."""
+
+        return f"{self.name}:{self.tag}" if self.tag else self.name
+
+    def reference(self, digest: str = "") -> str:
+        """The reference that names it, pinned to ``digest``, else to its own where it names one."""
+
+        digest = digest or self.digest
+        return f"{self.tagged}@{digest}" if digest else self.tagged
+
+    @property
     def exact(self) -> str:
         """``short``, pinned to its digest when the reference names one."""
 

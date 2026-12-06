@@ -23,12 +23,12 @@ def _token(client: str = "example-automation", *, key: rsa.RSAPrivateKey = _KEY,
     """An access token ``client`` holds as itself; a person's delegated grant names them as ``sub``."""
 
     if "client_id" in overrides:
-        raise TypeError("Name the client as _token's first argument, which is its sub too.")
+        raise TypeError("Name the client as _token's first argument, which names its sub too.")
     now = timezone.now()
     claims = {
         "iss": ISSUER,
         "aud": RESOURCE,
-        "sub": client,
+        "sub": f"client-{client}",
         "client_id": client,
         "scope": "example.write",
         "iat": now,

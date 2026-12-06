@@ -46,7 +46,7 @@ class HealthPart(TypedDict):
 
 
 class ManagedResourceRow(TypedDict):
-    key: Annotated[str, Describe("The key HQ files the record under, which a read of one names it by.")]
+    key: Annotated[str, Describe("The key HQ files the record under and reads one by.")]
     kind: Annotated[str, Describe("The record's type, such as `adguard.rewrite`.")]
     enabled: Annotated[bool, Describe("Whether HQ applies this record; false, HQ keeps it without applying it.")]
     in_sync: Annotated[bool, Describe("Whether the latest change to HQ's copy has been applied and confirmed back.")]

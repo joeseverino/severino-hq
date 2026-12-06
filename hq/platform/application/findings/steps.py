@@ -6,9 +6,10 @@ without loading every detector.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -19,9 +20,14 @@ from ..command_fields import Describe
 from ..display_words import QUOTED, display
 from ..effects import Effect
 from ..json_schemas import Written
+from ..non_empty import RequiredText, holds_something
 lazy from ..capabilities import capability_spec, capability_words
+lazy from ..command_routes import command_reach
 lazy from ..infrastructure import enabled_resources
-lazy from ..pages import command_reach
+
+if TYPE_CHECKING:
+    from ..topology_model import TopologyNode
+    from .model import Finding
 
 type StepNotes = Annotated[tuple[str, ...], Describe("What to know before or after it, a sentence each.")]
 
@@ -37,6 +43,7 @@ class Why(StrEnum):
     FIRST_INSTALL = "HQ is not set up there yet, so nothing of HQ's can run it."
     CHANNEL = "It restores the way HQ reaches the machine, so HQ cannot do it through that way."
     NOT_GRANTED = "HQ is not granted this."
+    NO_PLAYBOOK = "No playbook HQ has adopted does it on this machine."
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +100,8 @@ class Does:
     It names no command line, so nothing HQ can do is handed out to paste.
     ``intent`` is its words for the press where the command's would not say
     it; ``url`` and ``method`` name a route that runs it on something other
-    than its target."""
+    than its target; ``refused`` is why it is held back now, said beside its
+    press, which stays drawn unusable."""
 
     capability: str
     target: str = ""
@@ -102,6 +110,7 @@ class Does:
     variant: str = ""
     url: str = ""
     method: str = "GET"
+    refused: str = ""
 
     def __post_init__(self) -> None:
         # The one place a fix names a command, so the one place it is held to
@@ -147,16 +156,74 @@ class Do:
     """What to do, in words, where no exact command can be named, with the
     value it has the reader set or copy, drawn as code since words cannot hold it."""
 
-    text: Annotated[str, Describe("What to do, in a sentence or two.")]
+    text: Annotated[RequiredText, Describe("What to do, in a sentence or two.")]
     notes: StepNotes = ()
     value: Annotated[str, Describe("What it has the reader set or paste, exactly; empty when it has none.")] = field(
         default="", metadata=QUOTED
     )
+    label: Annotated[
+        RequiredText, Describe("Its words on the control that opens it on a closed row, short as a button's.")
+    ] = field(kw_only=True)
     kind: Annotated[Literal["do"], Describe("An instruction in words.")] = "do"
 
     def __post_init__(self) -> None:
-        if not self.text.strip():
-            raise ValueError("A Do says what to do.")
+        holds_something(self)
+
+
+@display
+class Runs:
+    """A finding HQ settles by running ``capability`` on ``target``, the
+    finding's subject where empty: pressed for a reader who may run it, drawn
+    refused where its record will not take it now. A detector whose finding
+    names the command itself (a ``Does``) is settled this way too. It holds no
+    reason, so nothing beside its press says HQ cannot. Its command is held
+    to one a press may run where its press is built, as a ``Does``."""
+
+    capability: str
+    target: str = ""
+    intent: str = ""
+    variant: str = ""
+
+
+@display
+class Plays:
+    """A finding the adopted playbook that lists its rule among those it
+    ``fixes`` settles, one run over every machine a group of them names;
+    drawn refused, as ``Why.NO_PLAYBOOK``, on a machine none reaches.
+    ``step`` is what the press says."""
+
+    step: Do
+
+
+@display
+class Outside:
+    """A finding settled outside HQ: what to do, why HQ cannot, and ``page``,
+    where it is done, read off the finding and its subject and drawn as the
+    finding's primary link."""
+
+    step: Do
+    why: RequiredText
+    page: Callable[[Finding, TopologyNode | None], ActionLink]
+
+    def __post_init__(self) -> None:
+        holds_something(self)
+
+
+@display
+class Yours:
+    """A finding its operator settles by judgment HQ cannot make for them:
+    what to decide, and why it is theirs."""
+
+    step: Do
+    why: RequiredText
+
+    def __post_init__(self) -> None:
+        holds_something(self)
+
+
+# How a finding is settled, the one place its reason is said: a remedy HQ
+# runs has nowhere to put a sentence that HQ cannot.
+type Remedy = Runs | Plays | Outside | Yours
 
 
 # What can be done about a finding: HQ does it, or a person does it by hand,
@@ -178,7 +245,7 @@ type Step = Annotated[
 def told(label: str, command: str, why: Why, notes: tuple[str, ...] = ()) -> ByHand | Do:
     """``command`` to run by hand where one could be written for it, else ``label`` in words."""
 
-    return ByHand(label, command, why, notes=notes) if command else Do(label, notes)
+    return ByHand(label, command, why, notes=notes) if command else Do(label, notes, label=label)
 
 
 # A finding's steps and its check as every answer that carries them says them.

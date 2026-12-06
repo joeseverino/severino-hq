@@ -11,9 +11,11 @@ name: Check extensions
 #   sees a host change that breaks an extension before it merges.
 # - An extension pull request, dispatched by the extension's
 #   check-on-host action with the pull request's head commit, and run on host
-#   main or on the host branch of the same name. It reports its result on that
-#   commit as HQ's check, and an admission of the merge stands on a passing
-#   run on main instead of checking again (tools/pipeline/checked-on-host.sh).
+#   main or on the host branch of the same name. It checks every package that
+#   repository's admission admits, the set's or not, and reports its result
+#   on that commit as HQ's check, and an admission of the merge stands on a
+#   passing run on main instead of checking again
+#   (tools/pipeline/checked-on-host.sh, which reads this run's title).
 #
 # The workflow holds no credential that writes beyond that one check: no
 # id-token, no registry write, and a token that reads the extensions. A
@@ -22,7 +24,7 @@ name: Check extensions
 # code runs only in containers that hold none of the job's credentials, and
 # what it prints is sealed for the operator.
 
-run-name: ${{ inputs.commit && format('Check extensions at {0}', inputs.commit) || 'Check extensions' }}
+run-name: ${{ inputs.commit && format('Check every package at {0}', inputs.commit) || 'Check extensions' }}
 
 on:
   workflow_call:
@@ -119,7 +121,15 @@ jobs:
             -t "severino-hq-installer:$GITHUB_SHA" .
 
       - name: Check each extension against this host
-        run: tools/pipeline/check-extensions.sh composition-set.json "severino-hq-installer:$GITHUB_SHA"
+        # An extension pull request's every package too, which its
+        # admission admits on this run.
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          repository=""
+          if [ -n "$COMMIT" ]; then repository=$(cut -d= -f1 coordinated.txt); fi
+          tools/pipeline/check-extensions.sh composition-set.json "severino-hq-installer:$GITHUB_SHA" ${repository:+"$repository"}
 
       # The candidate: every extension built from source as checked out above,
       # composed onto this host's image, then run as one application. Only

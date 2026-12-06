@@ -7,7 +7,7 @@ which carries where to return to.
 {% block consequences %}
 <p><strong>{{ name }}</strong> stops running, and whatever it serves stops answering until it is started again.</p>
 {% if supervision %}
-<p data-run-by-unit="{{ supervision.unit }}">The systemd unit <code>{{ supervision.unit }}</code> runs it, so HQ stops the unit, and anything else the unit runs stops with it.</p>
+<p data-run-by-unit="{{ supervision.unit }}">The systemd unit <code>{{ supervision.unit }}</code> runs it, so HQ stops the unit and everything else it runs with it.</p>
 {% endif %}
 {% comment %}
 A connection HQ reads and acts through that runs inside this container stops
@@ -16,7 +16,7 @@ the command that starts it again on its machine.
 {% endcomment %}
 {% for channel in channels %}
 {% notice tone="warning" data_cuts_connection=channel.connection_ref %}
-  <p>The connection <code>{{ channel.connection_ref }}</code> runs in it.{% if channel.carries_its_verbs %} HQ cannot start this container again.{% endif %}</p>
+  <p>The connection <code>{{ channel.connection_ref }}</code> runs in it{% if channel.carries_its_verbs %}, so HQ cannot start it again{% endif %}.</p>
   {% if channel.start %}
   <p>To start it again on {{ host }}, run:</p>
   {% command text=channel.start.command %}

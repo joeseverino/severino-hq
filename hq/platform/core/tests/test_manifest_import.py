@@ -4,6 +4,7 @@ import json
 from decimal import Decimal
 
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.assets.models import Asset
@@ -14,6 +15,7 @@ from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase
 
 
@@ -29,7 +31,7 @@ class ManifestUploadTests(SignedInTestCase):
     def test_a_file_that_is_not_utf8_is_refused_with_a_reason(self):
         response = self.upload(b"\xff\xfe[]")
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
         self.assertIn("not UTF-8", text(response))
 
 
@@ -59,6 +61,7 @@ class ExportSmokeTests(SignedInTestCase):
             obsidian_path="Infra/Test.md",
         )
         self.content = ContentItem.objects.create(title="Test article", status=ContentItem.Status.DRAFT)
+        self.year = timezone.localdate().year
 
     def test_csv_exports(self):
         for url in [
@@ -74,7 +77,7 @@ class ExportSmokeTests(SignedInTestCase):
                 self.assertEqual(r["Content-Type"].split(";")[0], "text/csv")
 
     def test_year_summary_json_has_relationships(self):
-        r = self.client.get("/reports/export/year-summary.json")
+        r = self.client.post(reverse("reports:year_summary"), form_keyed({"year": self.year, "format": "json"}))
         self.assertEqual(r.status_code, 200)
         data = json.loads(r.content.decode("utf-8"))
         # Stable slugs / doc_ids exposed for the future MCP.
@@ -86,12 +89,18 @@ class ExportSmokeTests(SignedInTestCase):
         self.assertIn("not tax advice", data["disclaimer"].lower())
 
     def test_year_summary_markdown_is_ai_readable(self):
-        r = self.client.get("/reports/export/year-summary.md")
+        r = self.client.post(reverse("reports:year_summary"), form_keyed({"year": self.year, "format": "md"}))
         self.assertEqual(r.status_code, 200)
         body = r.content.decode("utf-8")
         self.assertIn("# Severino HQ year summary", body)
         self.assertIn("Cloudflare", body)
         self.assertIn("Test runbook", body)
+
+    def test_a_year_summary_of_no_year_is_refused_and_exports_nothing(self):
+        r = self.client.post(reverse("reports:year_summary"), form_keyed({"year": "soon", "format": "md"}), follow=True)
+        self.assertRedirects(r, reverse("reports:dashboard"))
+        self.assertIn("year", " ".join(str(message) for message in r.context["messages"]).lower())
+        self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.EXPORTED).exists())
 
 
 class ManifestImportTests(TestCase):

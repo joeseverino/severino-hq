@@ -14,7 +14,7 @@ WrittenBlocker = Annotated[dict[str, Any], Written(Blocker)]
 
 
 class ContainerRow(TypedDict):
-    address: Annotated[str, Describe("`machine:container`, which a read of one names it by.")]
+    address: Annotated[str, Describe("`machine:container`, the key to read one by.")]
     machine: Annotated[str, Describe("The name of the machine it runs on.")]
     name: Annotated[str, Describe("The container's name.")]
     compose_project: ComposeProject
@@ -42,8 +42,7 @@ class RepositoryPart(TypedDict):
     url: Annotated[str, Describe("The repository's page.")]
     default_branch: Annotated[str, Describe("The repository's default branch.")]
     head: Annotated[str, Describe("The commit the default branch is at; empty when not read.")]
-    deployed: Annotated[str, Describe("The commit production runs, by its last deployment; empty when not read.")]
-    undeployed: Annotated[bool, Describe("Whether the default branch is ahead of what production runs.")]
+    deployed: Annotated[str, Describe("The commit production runs; empty when unknown.")]
     verified: Annotated[bool, Describe("Whether the checks after its last deployment confirmed production.")]
     open_pull_requests: Annotated[list[PullRequestPart], Describe("Its open pull requests.")]
 
@@ -58,8 +57,8 @@ class UsagePart(TypedDict):
     cpu_percent_of_one_core: Annotated[
         float | None,
         Describe(
-            "The CPU it used since the read before, as a percentage of one core. Null until two reads "
-            "have sampled one run of it."
+            "CPU used since the previous read, as a percentage of one core. Null until two reads "
+            "have sampled the same run."
         ),
     ]
     cpu_limit: Annotated[float | None, Describe("How many cores it may use; null for no limit.")]
@@ -79,8 +78,8 @@ class ContainerRecord(ContainerRow):
     standing: Annotated[
         dict[str, Any],
         Describe(
-            "Whether what it runs is current and safe: its state and summary, newer tags, the latest release "
-            "and advisories. It also says when the registry and upstream were last read."
+            "Whether its image is current and safe: its state and summary, newer tags, the latest release, "
+            "advisories, and when the registry and upstream were last read."
         ),
     ]
     project: Annotated[ProjectPart | None, Describe("The project it belongs to; null for none.")]
@@ -118,13 +117,13 @@ class ImageAt(TypedDict):
 UpgradeRow = TypedDict(
     "UpgradeRow",
     {
-        "address": Annotated[str, Describe("The container's `machine:container`, which a read of one names it by.")],
+        "address": Annotated[str, Describe("The container's `machine:container`, the key to read one by.")],
         "viable": Annotated[bool, Describe("Whether nothing blocks it: true when `blockers` is empty.")],
         "recommended": Annotated[
             bool,
             Describe(
-                "Whether the move is worth making: the new version brings no known vulnerability of its own and, "
-                "where the running one has some, fixes at least one."
+                "True when the new version brings no known vulnerability of its own and, where the running one "
+                "has some, fixes at least one."
             ),
         ],
         "risk": Annotated[
@@ -173,14 +172,15 @@ class UpgradeRecord(UpgradeRow):
     fixes: Annotated[
         list[AdvisoryPart],
         Describe(
-            "Of the running version's known vulnerabilities (its advisories and its serious package findings that "
-            "have a fix), those the new version is clear of."
+            "The running version's known vulnerabilities (advisories, and serious package findings with a fix) "
+            "that the new version is clear of."
         ),
     ]
     introduces: Annotated[
         list[AdvisoryPart],
         Describe(
-            "What the new version would bring of its own: an advisory against it alone, or a serious package finding."
+            "Known vulnerabilities the new version brings of its own: an advisory against it alone, or a serious "
+            "package finding."
         ),
     ]
     stateful: Annotated[bool, Describe("Whether it keeps data in writable mounts, which `data` lists.")]
@@ -214,7 +214,7 @@ class PinPart(TypedDict):
 
 
 class AppUpdateRow(TypedDict):
-    key: Annotated[str, Describe("`owner:repository:number:app`, which a read of one names it by.")]
+    key: Annotated[str, Describe("`owner:repository:number:app`, the key to read one by.")]
     repository: Annotated[str, Describe("The repository the pull request is open in, as `owner/name`.")]
     number: Annotated[int, Describe("The pull request's number.")]
     url: PullUrl
@@ -234,7 +234,7 @@ class AppUpdateRecord(AppUpdateRow):
     title: PullTitle
     pins: Annotated[list[PinPart], Describe("Each image line it moves.")]
     sequence: Annotated[
-        str, Describe("The key `sequences` reads its way to running by, step by step; empty where it moves nothing.")
+        str, Describe("The key to read its rollout in `sequences`, step by step. Empty when it moves nothing.")
     ]
     fixes: Annotated[
         list[AdvisoryPart],
@@ -243,6 +243,7 @@ class AppUpdateRecord(AppUpdateRow):
     brings: Annotated[
         list[AdvisoryPart],
         Describe(
-            "What the new images bring of their own: an advisory against them alone, or a serious package finding."
+            "Known vulnerabilities the new images bring of their own: an advisory against them alone, or a serious "
+            "package finding."
         ),
     ]

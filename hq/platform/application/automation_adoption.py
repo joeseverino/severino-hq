@@ -20,7 +20,6 @@ from typing import Annotated, Any, Final, Literal, TypedDict
 from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.utils import timezone
-from django.utils.text import capfirst
 from pydantic import (
     Field,
     Strict,
@@ -60,11 +59,11 @@ lazy from .automation_runs import (
 )
 lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
-lazy from .labels import dotted, lower_first
+lazy from .labels import capfirst, dotted, lower_first, short_commit
 lazy from .payload_words import field_words
 lazy from .playbook_reach import reachable
+lazy from .run_evidence import wording
 lazy from .ui import ended
-lazy from .work_runs import wording
 
 ADOPT = "automation.source.adopt"
 # Adopt's words for every change that waits while some of them HQ can't adopt.
@@ -661,12 +660,12 @@ def judged(proposal_id: int) -> AdoptionPlan:
         widens=tuple(_widens(before, procedures, waiting)),
         compared={
             "before": {
-                "commit": current.revision[:SHOWN_OBJECT] if current else "",
+                "commit": short_commit(current.revision) if current else "",
                 "committer": current.committer if current else "",
                 "procedures": dict(sorted(shown_before.items())),
             },
             "after": {
-                "commit": proposal.revision[:SHOWN_OBJECT],
+                "commit": short_commit(proposal.revision),
                 "committer": proposal.committer,
                 "procedures": dict(sorted(shown_after.items())),
             },
@@ -731,8 +730,7 @@ class AdoptProposal:
     playbook: Annotated[
         PlaybookKey | None,
         Describe(
-            "The playbook whose change to adopt, by its id; left out, every change that waits and HQ can adopt "
-            "is adopted."
+            "The id of the playbook whose change to adopt. Left out, every waiting change HQ can adopt is adopted."
         ),
     ] = None
 
@@ -852,8 +850,8 @@ class RejectProposal:
     playbook: Annotated[
         PlaybookKey | None,
         Describe(
-            "The playbook whose change to reject, by its id, so it stays as adopted; "
-            "left out, the whole scan result is rejected."
+            "The id of the playbook whose change to reject, which keeps it as adopted. "
+            "Left out, the whole scan result is rejected."
         ),
     ] = None
 
@@ -871,7 +869,7 @@ def reject(command: RejectProposal, *, principal: Principal) -> Rejected:
         return {"ok": True, "rejected": False, "message": "Already rejected."}
     chosen = _decided(judged(proposal.pk), command.playbook)
     if not chosen:
-        raise PolicyError("Nothing in this scan result waits to be adopted, so there is nothing to reject.")
+        raise PolicyError("This scan result has no change waiting to be adopted.")
     if command.playbook is not None:
         proposal.rejected_playbooks = [*proposal.rejected_playbooks, command.playbook]
         proposal.save(update_fields=("rejected_playbooks", "updated_at"))
@@ -905,9 +903,9 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             ADOPT,
-            "Adopt what a scanned commit changes in the playbooks HQ runs: one playbook's change, or every "
-            "change that waits and HQ can adopt. A commit GitHub did not verify, or one carrying an ansible.cfg "
-            "or a plugins directory, is refused. Only an operator adopts, and never through an agent.",
+            "Adopt one playbook's change from a scanned commit, or every waiting change HQ can adopt. "
+            "HQ refuses a commit GitHub did not verify, or one that carries an ansible.cfg or a plugins "
+            "directory. Only an operator adopts, never through an agent.",
             Effect.INFRASTRUCTURE_CHANGE,
             # Held only at the operator's own interfaces (security.HELD_ONLY_AT).
             Capability.ADOPT_PLAYBOOKS,
@@ -917,7 +915,7 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
                 "Refuse a commit GitHub did not verify or one carrying an ansible.cfg or a plugins directory.",
                 "Refuse a playbook HQ can't run; every change at once leaves it waiting.",
                 "Compare it, playbook by playbook, with the adopted playbooks.",
-                "Each playbook adopted runs from this commit from now on; every other stays as adopted.",
+                "Adopted playbooks run from this commit; the others stay as they were.",
                 "A run of a changed playbook that waits for approval can no longer be approved.",
             ),
             label="Adopt the playbooks",
@@ -927,9 +925,9 @@ def capability_specs() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             REJECT,
-            "Reject what a scanned commit changes: one playbook's change, which stays as adopted, or the whole "
-            "commit, so nothing waits to be adopted until a scan reads another. Only an operator rejects, "
-            "and never through an agent.",
+            "Reject one playbook's change from a scanned commit, which keeps that playbook as adopted, or the "
+            "whole commit, which leaves nothing to adopt until a scan reads another commit. Only an operator "
+            "rejects, never through an agent.",
             Effect.REMOTE_WRITE,
             Capability.ADOPT_PLAYBOOKS,
             RejectProposal,

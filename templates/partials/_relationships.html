@@ -11,19 +11,16 @@
   without a heading over nothing.
 {% endcomment %}
 {% partialdef readouts %}
-  {% comment %}Each reading joined to the node, raw: `readouts` is Relationships.readouts.{% endcomment %}
-  {% for label, source, text in readouts %}
-    {% section label fold=True %}
-      {% if source %}{% muted element="p" %}Through {% entity source %}{% endmuted %}{% endif %}
-      <pre tabindex="0">{{ text }}</pre>
-    {% endsection %}
+  {% comment %}Each reading joined to the node, raw: `readouts` is Relationships.readouts. Relationships names what read it.{% endcomment %}
+  {% for label, text in readouts %}
+    {% section label fold=True %}<pre tabindex="0">{{ text }}</pre>{% endsection %}
   {% endfor %}
 {% endpartialdef %}
 {% partialdef rest %}
   {% comment %}What the page was read with, when it names that, as the card's last line.{% endcomment %}
   {% if read_with %}{% muted element="p" css="relation-source" %}Read with {% listed read_with kind="words" counted="connection" %}{% endmuted %}{% endif %}
   {% if relationships.unreadable %}
-    {% muted element="p" %}Could not be read: {% listed relationships.unreadable kind="words" mark="." counted="connection" %} This list may be incomplete. <a class="subtle-link" href="{% url 'control_plane:connections' %}">Connections{% arrow %}</a>{% endmuted %}
+    {% muted element="p" %}Could not be read: {% listed relationships.unreadable kind="words" mark="." counted="connection" %} This list may be incomplete. {% url 'control_plane:connections' as connections_url %}{% button "Connections" connections_url look="quiet" arrow=True %}{% endmuted %}
   {% endif %}
   {% if relationships.readouts %}
     {% section "Raw readings" fold=True %}{% with readouts=relationships.readouts %}{% partial readouts %}{% endwith %}{% endsection %}

@@ -33,7 +33,7 @@ func newGrantHarness(t *testing.T, plan runtime.DependencyUpdatesPlan, grants st
 
 func (h *dependencyRunHarness) steps(t *testing.T) []runtime.StepFailure {
 	t.Helper()
-	failures := h.r.commands().StepFailures()
+	failures := h.r.Commands.StepFailures()
 	said, _ := json.Marshal(failures)
 	if strings.Contains(string(said)+h.log.String(), "minted-") {
 		t.Fatalf("a token left the hand-off: %s", said)

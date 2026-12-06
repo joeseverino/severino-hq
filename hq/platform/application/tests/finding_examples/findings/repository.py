@@ -113,7 +113,7 @@ def failed(**failures: dict) -> dict[str, Any]:
 
 QUIET = alpha(checks={"state": "success"}, alerts={"code_scanning": {"low": 2}})
 SERIOUS = Tone.SERIOUS
-WAITS = "alpha: Compose waits for your approval to deploy to production"
+WAITS = "alpha: Deploy to production needs your approval"
 
 EXAMPLES = (
     Examples(
@@ -133,15 +133,13 @@ EXAMPLES = (
             # its log was read.
             alpha(
                 checks={"state": "failure", "failing": ["lint", "test"], "failures": {"test": {"step": "Run tests"}}},
-                raises=(Raised("alpha: Failing on main", explanation="Failing jobs: lint, test (at Run tests)"),),
+                raises=(Raised("alpha: Failing on main", gist="Failing jobs: lint, test (at Run tests)"),),
             ),
             # A check no workflow owns says why in its own output.
             alpha(
                 checks={"state": "failure", "failing": ["license"], "failures": {"license": DENIED}},
                 raises=(
-                    Raised(
-                        "alpha: Failing on main", explanation="Failing job: license. 1 dependency has a denied license"
-                    ),
+                    Raised("alpha: Failing on main", gist="Failing job: license. 1 dependency has a denied license"),
                 ),
             ),
             alpha(
@@ -149,7 +147,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         "alpha: Failing on main",
-                        explanation="Failing job: ci (at Install tools). mise ERROR Failed to install"
+                        gist="Failing job: ci (at Install tools). mise ERROR Failed to install"
                         " aqua:astral-sh/uv@0.13.10: uv@0.13.10 is not in the lockfile",
                     ),
                 ),
@@ -159,7 +157,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         "alpha: Failing on main",
-                        explanation="Failing job: build (at Run the composed suite)."
+                        gist="Failing job: build (at Run the composed suite)."
                         " ERROR: test_routes (example.alpha.tests.RouteTests)",
                     ),
                 ),
@@ -169,12 +167,13 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         "alpha: Failing on main",
-                        explanation="Failing jobs: lint (at Lint), scan (at Scan). lint: main.go:3:1: undefined:"
+                        gist="Failing jobs: lint (at Lint), scan (at Scan). lint: main.go:3:1: undefined:"
                         " example. scan: Vulnerability #1: GO-2026-6859",
                         steps=(
                             Do(
                                 "Move Go to go1.27.4, the release that fixes GO-2026-6859 in net/http.",
                                 value="go1.27.4",
+                                label="Move Go to the fixed release",
                             ),
                         ),
                     ),

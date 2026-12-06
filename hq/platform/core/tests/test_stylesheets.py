@@ -117,14 +117,18 @@ class SheetTests(SimpleTestCase):
             if selector != PUSH_BUTTON and BUTTON.search(selector) and NOWRAP.search(body) and not CLIPPED.search(body)
         ]
 
-        # A flat line beneath an opened row on a phone stands its buttons one
-        # to a line across it, so a label longer than the phone has nothing
-        # left to give way and wraps.
-        spans_the_line = 'tables.css: .data-table[data-line="flat"] .row-columns > dd .btn'
+        # A control that spans its line has nothing left to give way, so a
+        # label longer than the line wraps: a flat line beneath an opened row
+        # on a phone stands its buttons one to a line across it, and a
+        # section's link onward alone beside its heading fills the aside.
+        spans_the_line = {
+            'tables.css: .data-table[data-line="flat"] .row-columns > dd .btn',
+            "page.css: .section-aside > .btn.quiet:only-child",
+        }
         wrapped = [
             f"{name}: {selector}"
             for name, selector, body in rules
-            if BUTTON.search(selector) and WRAPS.search(body) and f"{name}: {selector}" != spans_the_line
+            if BUTTON.search(selector) and WRAPS.search(body) and f"{name}: {selector}" not in spans_the_line
         ]
 
         self.assertEqual(held, ["page.css"], "the button rule keeps a control's label on one line")

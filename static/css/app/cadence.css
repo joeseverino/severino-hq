@@ -49,7 +49,6 @@
 }
 .error-page h1 { margin: 0 0 var(--space-5); font-size: var(--text-4xl); letter-spacing: -.02em; }
 .error-page-body { margin: 0 0 var(--space-10); color: var(--muted); line-height: 1.6; }
-.error-page .filter-bar { justify-content: center; margin: 0 0 var(--space-8); }
 .error-page .page-actions { justify-content: center; display: flex; }
 
 /* ── Cadence strip ──────────────────────────────────────────────────
@@ -151,7 +150,7 @@
    which take that tone too, or with `ink="context"` the ink around them, as a
    heading's or a menu's own words do. It never moves, since a moving dot says
    a thing is live. */
-.toned-dot { display: inline-flex; align-items: center; gap: var(--space-3); }
+.toned-dot { display: inline-flex; align-items: center; gap: var(--space-3); white-space: nowrap; }
 .toned-dot::before { content: "" / ""; background: var(--tone-mark); }
 /* A state led by its mark (`icon=`) in place of the dot: inline, so a cell
    still cuts its words beside it, set on the words' baseline, and in the

@@ -126,39 +126,39 @@ def related_documents(
 
 # What a sync of records from a manifest does with the records HQ holds,
 # said once for each sync that takes it.
-type UpdateExisting = Annotated[bool, Describe("Update records HQ already holds.")]
-type PruneOrphans = Annotated[bool, Describe("Delete records the manifest no longer lists.")]
-type ConfirmPrune = Annotated[bool, Describe("Confirms the delete that prune_orphans asks for.")]
+type UpdateExisting = Annotated[bool, Describe(api="Update existing records.")]
+type PruneOrphans = Annotated[bool, Describe(api="Delete records the manifest no longer lists.")]
+type ConfirmPrune = Annotated[bool, Describe(api="Confirms the delete that prune_orphans asks for.")]
 
 
 @dataclass(frozen=True, slots=True)
 class DocumentationSyncCommand:
     manifest: Annotated[
-        list[ManifestEntry], Field(title="Docs"), Describe("The documentation records to sync, one per doc.")
+        list[ManifestEntry], Field(title="Docs"), Describe(api="The documentation records to sync, one per doc.")
     ]
     update_existing: UpdateExisting = True
     report_orphans: Annotated[
-        bool, Field(title="Report unlisted docs"), Describe("Report records the manifest no longer lists.")
+        bool, Field(title="Report unlisted docs"), Describe(api="Report records the manifest no longer lists.")
     ] = False
     prune_orphans: Annotated[PruneOrphans, Field(title="Delete unlisted docs")] = False
     confirm_prune: Annotated[ConfirmPrune, Field(title="Confirm the delete")] = False
 
 
 # A doc's fields as its command writes them and its row reads them back, each said once.
-type DocId = Annotated[str, Describe("The doc's ID in the vault.")]
-type DocumentationTitle = Annotated[str, Describe("The doc's title.")]
+type DocId = Annotated[str, Describe(api="The doc's ID in the vault.")]
+type DocumentationTitle = Annotated[str, Describe(api="The doc's title.")]
 _DOC_TYPE = one_of(DocumentationRecord.DocType.values)
 _ENVIRONMENT = one_of(DocumentationRecord.Environment.values)
 _STATUS = one_of(DocumentationRecord.Status.values)
 _SENSITIVITY = one_of(DocumentationRecord.Sensitivity.values)
-type DocType = Annotated[_DOC_TYPE, Describe("What type of doc it is.")]
-type DocEnvironment = Annotated[_ENVIRONMENT, Describe("Where that system runs.")]
-type DocStatus = Annotated[_STATUS, Describe("Where the doc stands.")]
+type DocType = Annotated[_DOC_TYPE, Describe(api="What type of doc it is.")]
+type DocEnvironment = Annotated[_ENVIRONMENT, Describe(api="Where that system runs.")]
+type DocStatus = Annotated[_STATUS, Describe(api="Doc status.")]
 type DocSensitivity = Annotated[_SENSITIVITY, Describe("Who may read it; a restricted doc never reaches an agent.")]
-type ObsidianPath = Annotated[str, Describe("Its path in the vault.", api="Empty for none.")]
-type GithubPath = Annotated[str, Describe("Its path in a repository.", api="Empty for none.")]
-type ExternalUrl = Annotated[str, Describe("Where it is published outside HQ.", api="Empty for none.")]
-type LastReviewed = Annotated[Day | None, Describe("When the doc last changed in the vault.", api="Null for unknown.")]
+type ObsidianPath = Annotated[str, Describe(api="The doc's path in the vault; empty for none.")]
+type GithubPath = Annotated[str, Describe(api="The doc's path in its repository; empty for none.")]
+type ExternalUrl = Annotated[str, Describe(api="Where it is published outside HQ. Empty for none.")]
+type LastReviewed = Annotated[Day | None, Describe(api="When the doc last changed in the vault. Null for unknown.")]
 type DocNotes = Annotated[str, Describe("Index notes only. No runbook text or secrets.")]
 
 
@@ -167,7 +167,7 @@ type DocNotes = Annotated[str, Describe("Index notes only. No runbook text or se
 # may be absent or null, and a key HQ does not read is passed over. A field
 # its record's command already types is that type, and a doc's id and type
 # are each shape's own.
-_DOC_ID_SAID = Describe("The doc's ID in the vault.")
+_DOC_ID_SAID = Describe(api="The doc's ID in the vault.")
 _DOC_TYPE_SAID = Describe("What type of doc it is.")
 _ENTRY_FIELDS: dict[str, tuple[Any, Describe] | TypeAliasType] = {
     "doc_id": (str, _DOC_ID_SAID),
@@ -180,7 +180,7 @@ _ENTRY_FIELDS: dict[str, tuple[Any, Describe] | TypeAliasType] = {
     "path": (str, Describe("Where the doc is in the vault.")),
     "github_path": (str, Describe("Its path in a repository.")),
     "external_url": (str, Describe("Where it is published outside HQ.")),
-    "last_reviewed": (Day, Describe("When the doc last changed in the vault.")),
+    "last_reviewed": (Day, Describe(api="When the doc last changed in the vault.")),
     "published_at": (Day, Describe("When it was published.")),
     "notes": DocNotes,
     "related_projects": (list[str], Describe("The slugs of the projects the doc is about.")),
@@ -188,7 +188,7 @@ _ENTRY_FIELDS: dict[str, tuple[Any, Describe] | TypeAliasType] = {
     "content_type": (str, Describe("For site content, what it is on the site, such as `portfolio_article` or `page`.")),
     "slug": (str, Describe("For site content, the slug of the item it mirrors to.")),
     "published": (bool, Describe("For site content, whether it is live on the site.")),
-    "topic": (str, Describe("For site content, what it is about, in a line.")),
+    "topic": (str, Describe("For site content, its topic in a line.")),
     "tags": (list[str], Describe("The doc's tags.")),
 }
 # A vault doc's id begins with one of the vault's prefixes; a content entry's
@@ -260,7 +260,7 @@ type ManifestEntry = Annotated[
     (
         _entry_shape(
             "ManifestDoc",
-            "A doc of the vault's manifest: its frontmatter, its path, and what it relates to.",
+            "A vault doc with its path, frontmatter, and related records.",
             word="",
             doc_type=ManifestDocType,
             doc_id=ManifestVaultDocId,
@@ -293,7 +293,7 @@ class DocumentationCommand:
     doc_id: DocId
     title: DocumentationTitle
     doc_type: DocType = "runbook"
-    system_service: Annotated[str, Describe("The system or service it is about.")] = ""
+    system_service: Annotated[str, Describe(api="The system or service it is about.")] = ""
     environment: DocEnvironment = "other"
     status: DocStatus = "draft"
     sensitivity: DocSensitivity = "internal"
@@ -303,10 +303,14 @@ class DocumentationCommand:
     last_reviewed: Annotated[LastReviewed, Field(title="Last changed")] = None
     published_at: PublishedAt = None
     notes: DocNotes = ""
-    related_projects: Annotated[tuple[str, ...], Names("projects"), Describe("The projects this doc covers.")] = ()
-    related_assets: Annotated[tuple[str, ...], Names("assets"), Describe("The assets this doc covers.")] = ()
+    related_projects: Annotated[
+        tuple[str, ...], Names("projects"), Describe(api="The slugs of the projects this doc covers.")
+    ] = ()
+    related_assets: Annotated[
+        tuple[str, ...], Names("assets"), Describe(api="The slugs of the assets this doc covers.")
+    ] = ()
     related_expenses: Annotated[
-        tuple[RecordId, ...], Names("expenses", key="id"), Describe("The expenses this doc records.")
+        tuple[RecordId, ...], Names("expenses", key="id"), Describe(api="The ids of the expenses this doc records.")
     ] = ()
 
 

@@ -8,7 +8,8 @@ from hq.platform.core.template_parts import included as _part
 ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
-    *("ask", "ask-elapsed", "ask-note", "ask-said", "ask-sentence", "ask-why", "ask-word"),
+    *("ask", "ask-elapsed", "ask-in-head", "ask-in-menu", "ask-note", "ask-said"),
+    *("ask-sentence", "ask-why", "ask-word"),
     public=True,
     rules="""
     **Asked-for work is an ask.** A button that starts work which outlives the request is this part,
@@ -19,7 +20,9 @@ ASK = _part(
     keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
     line, whole in its title. The note is then heard and not seen, and once the work lands the head is
     drawn again, its line saying the new reading's age. A head with no reading line says it on one
-    line in the gap beneath the head, as wide as the head, cut there and whole in its title. Beside a
+    line in the gap beneath the head, as wide as the head, cut there and whole in its title. Its copy in
+    the head's menu says nothing until there is something to say, then says it at the menu's inset. The
+    head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
     section's heading (a queue's Refresh) it says it on its button's line, before the button.
 
     **A wait ends.** A read asked of the controller waits as long as a read request lives
@@ -80,11 +83,12 @@ PAGE_ACTION = _part(
     pieces=("partials/_action_links.html",),
     rules="""
     A page's action is `{% include "partials/_page_action.html" with action=... %}`, and a run of an
-    item's actions (`ActionLink`s, or their serialized dicts) is `partials/_action_links.html` with
+    item's actions (`ActionLink`s) is `partials/_action_links.html` with
     `actions=`, which leaves out a way that leads only to the view it is drawn on (`remedies`), so a box
     around them asks it first and is drawn only around a control. `extra` adds looks: a head draws a
     control twice, beside its title and in its menu, and both are the same control. `heard` marks the
-    copy beside the title, whose ask is heard there and seen on the head's reading line.
+    copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
+    passes where the head draws it to the ask (`head`, `menu`).
 
     A disabled one, by any method, is never a link or a form: it stays in the tab order
     (`aria-disabled`) so its reason, the title, is read where it stands. One that names the view it is
@@ -110,10 +114,20 @@ APPROVAL_CARD = _part(
     "approval_card",
     "A held request, from `approvals.review()`: what was asked, its facts, its change and its decisions.",
     rules="""
-    Its heading is what was asked, the aside when and how, and what it acts on, with the edge of its
-    tone while it waits. A warning no row of the change carries stands above the change. Its buttons
-    are the decisions its reader may take (`entry.offer`), and a decision withheld from them says why, as
-    what waiting elsewhere would end it says what (`entry.ends`).
+    Its heading is what was asked, alone, with the edge of its tone while it waits. A warning no row
+    of the change carries stands above the change, whose rows stand in the card with no head of their
+    own (`{% change_table section=False %}`). A change that compares says its state once, under its
+    Status: what approving would do while it waits; once approved, how the work its call queued stands
+    (`approval_review.work`), its kind of change once that work is done; else how the request ended
+    (`approval_review.settled`). Its facts follow: who asked and when, who settled it and when (or when
+    it expires), the reason it was asked, the note its decider wrote, why a decision is withheld, what
+    waiting elsewhere would end it (`entry.ends`) and the record it applies to. A change that only lists
+    what it sends (a run's parameters) has no Status: how its work stands is its Run fact, linked to the
+    run (`entry.run_fact`, `approval_review.following`). Its buttons come last: the decisions its reader may
+    take (`entry.offer`), or once approved the run's, opening it where no Run fact does and cancelling it
+    while nothing has taken it (`entry.run`); its page draws the card again as that work moves, until it
+    ends. The card is a section that fits what it holds (`{% section fits=True %}`), so a long title or a
+    table of many values wraps inside the frame.
     """,
     example=tags.APPROVAL_CARD,
     states=tags.APPROVAL_CARD_STATES,

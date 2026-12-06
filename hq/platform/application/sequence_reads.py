@@ -36,8 +36,8 @@ def resources() -> tuple[ResourceSpec, ...]:
         ResourceSpec(
             "sequences",
             "Workflows",
-            "Each workflow that crosses outside systems, such as an app update or a deploy, for each subject on "
-            "its way: every step in order, as the one record it stands on says, linked to its run. Read-only.",
+            "Each workflow that crosses outside systems, such as an app update or a deploy, for each subject in "
+            "progress: every step in order, with the state its record gives, linked to its run. Read-only.",
             Capability.READ,
             listing=ListRead(list_sequences, BoundedQuery, SequenceAnswer),
             detail=DetailRead(get_sequence, SequenceAnswer),

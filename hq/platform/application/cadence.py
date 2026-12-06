@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from functools import cache, partial
+from functools import partial
 from pathlib import Path
 from threading import local
 from typing import Annotated, Any, Final, Literal
@@ -36,7 +36,7 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
     ReadRequest,
 )
-from hq.platform.core.duties import Duty
+from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -49,23 +49,24 @@ lazy from hq.platform.core.audit import say_on_save
 from . import readings, unit_timers
 from .absence import NOT_SET_UP
 from .action_links import READ_NOW_CAPABILITY
+from .answer_clock import reached
 from .asks import Asked, AskedAnswer, Standing, asked_read
 from .command_fields import Choices, Describe, Names
 from .contracts import Effect
-from .derivations import asked_ahead, reached
+from .derivations import asked_ahead
+from .freshness import CONTROLLER, READ_AGAIN, Freshness, freshness
 from .integration_specs import CapabilitySpec, requested
 from .moments import Age
 from .projection import read_once
 from .read_requests import connection_providers, forced_kinds
 from .record_errors import Sentence, worded
 from .refusal_codes import Code
-from .security import Capability, Principal
+from .security import Capability
 from .tone import Tone, Toned
 lazy from . import outbound_work, release_snapshots
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
-lazy from .freshness import CONTROLLER, Freshness, freshness
 lazy from .inbound_events import covers, falls_silent
 lazy from .sweep_verdict import oldest_sweep, sweep_due
 
@@ -95,32 +96,18 @@ class ControllerSweepCommand:
         Field(title="Types of reading"),
         Describe("The types of reading to read now, from every connection."),
     ] = ()
-    every_connection: Annotated[bool, Describe("Read every connection now.")] = False
+    every_connection: Annotated[bool, Describe(api="Read every connection now.")] = False
 
     @classmethod
     def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, Any]:
-        # The shapes a sweep takes, said beside its fields: none, every
-        # connection alone, or some connections and types.
+        # The rule ``_read_refs`` holds, which no field can say alone:
+        # every connection names no connection or type besides.
         declared: dict[str, Any] = handler(schema)
-        handler.resolve_ref_schema(declared)["oneOf"] = _SHAPES
+        handler.resolve_ref_schema(declared)["anyOf"] = [
+            {"properties": {"every_connection": {"const": False}}},
+            {"properties": {"connection_refs": {"maxItems": 0}, "kinds": {"maxItems": 0}}},
+        ]
         return declared
-
-
-_NONE: dict[str, dict[str, Any]] = {
-    "connection_refs": {"maxItems": 0},
-    "kinds": {"maxItems": 0},
-    "every_connection": {"const": False},
-}
-_SHAPES: list[dict[str, Any]] = [
-    {"properties": _NONE},
-    {"properties": {**_NONE, "every_connection": {"const": True}}, "required": ["every_connection"]},
-    {
-        "properties": {"every_connection": {"const": False}},
-        "anyOf": [
-            {"properties": {field: {"minItems": 1}}, "required": [field]} for field in ("connection_refs", "kinds")
-        ],
-    },
-]
 
 
 def _seconds(name: str) -> int:
@@ -229,6 +216,17 @@ class WorkerStanding:
     # When it last took work, for a worker that claims it.
     claimed_at: datetime | None = None
 
+    @classmethod
+    def heard(
+        cls, seen_at: datetime | None, silent_after: timedelta, *, holding: bool = False, here: bool = True, **said: Any
+    ) -> WorkerStanding:
+        """A worker last seen at ``seen_at``, silent once ``silent_after``
+        passes with no arrival unless it is ``holding`` work it took. One never
+        seen is never silent, and never here."""
+
+        silent = seen_at is not None and not holding and reached(seen_at + silent_after)
+        return cls(seen_at=seen_at, silent=silent, here=here and seen_at is not None, **said)
+
     @property
     def known(self) -> bool:
         return self.seen_at is not None
@@ -294,13 +292,9 @@ def controller_standing() -> WorkerStanding:
     Never seen is unknown, not silent: an installation with no controller has
     nothing to be late."""
 
-    seen_at, here = readings.heard(_CONTROLLER), True
-    if seen_at is None:
-        seen_at, here = newest_reading(), False
-    if seen_at is None:
-        return WorkerStanding(seen_at=None, silent=False)
-    silent = reached(seen_at + CONTROLLER_SILENT_AFTER)
-    return WorkerStanding(seen_at=seen_at, silent=silent, here=here)
+    if (seen_at := readings.heard(_CONTROLLER)) is not None:
+        return WorkerStanding.heard(seen_at, CONTROLLER_SILENT_AFTER)
+    return WorkerStanding.heard(newest_reading(), CONTROLLER_SILENT_AFTER, here=False)
 
 
 # HQ's playbook workers' arrivals, one per privilege profile, each a reading
@@ -389,16 +383,15 @@ def automation_standing(profile: str) -> WorkerStanding:
     # runs once a connection lends its profile a login.
     # A profile's name is the operator's, so a refusal says "its profile".
     read = profile == READ_PROFILE
-    named = worded(PLAYBOOK_WORKER_NAMED if read else f"{PLAYBOOK_WORKER_NAMED} for its privilege profile")
-    unheard = WorkerState.NOT_CONFIGURED if read else WorkerState.UNHEARD
     claimed, leased = _automation_claims().get(profile, (None, None))
-    seen = [moment for moment in (readings.heard(_automation(profile)), claimed) if moment is not None]
-    if not seen:
-        return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard)
-    seen_at = max(seen)
-    holding = leased is not None and not reached(leased)
-    silent = not holding and reached(seen_at + AUTOMATION_SILENT_AFTER)
-    return WorkerStanding(seen_at=seen_at, silent=silent, here=True, named=named, claimed_at=claimed)
+    return WorkerStanding.heard(
+        _later(readings.heard(_automation(profile)), claimed),
+        AUTOMATION_SILENT_AFTER,
+        holding=leased is not None and not reached(leased),
+        named=worded(PLAYBOOK_WORKER_NAMED if read else f"{PLAYBOOK_WORKER_NAMED} for its privilege profile"),
+        unheard=WorkerState.NOT_CONFIGURED if read else WorkerState.UNHEARD,
+        claimed_at=claimed,
+    )
 
 
 def newest_reading() -> datetime | None:
@@ -506,26 +499,21 @@ def every_sweep(kind: str) -> bool:
     return swept(kind) and own_clock(kind) is None
 
 
-type Subjects = tuple[tuple[str, ...], tuple[str, ...]]
-
-
-def _read_subject(command: ControllerSweepCommand) -> Subjects | None:
-    """``(connection_refs, kinds)`` the command forces, both empty for every
-    connection, or None for a bare wake-up.
+def _read_refs(command: ControllerSweepCommand) -> tuple[str, ...]:
+    """The connections the command forces a read of.
 
     Fails closed: a ref no controller reported. The command's type holds each
     kind to one HQ stores.
     """
 
     refs = tuple(dict.fromkeys(ref.strip() for ref in command.connection_refs if ref.strip()))
-    kinds = tuple(dict.fromkeys(command.kinds))
-    if command.every_connection and (refs or kinds):
+    if command.every_connection and (refs or command.kinds):
         raise ValidationError({"every_connection": "Name connections and types of reading, or every connection."})
     if unknown := [ref for ref in refs if not connection_providers(ref)]:
         raise ValidationError(
             {"connection_refs": ValidationError(f"No such connection: {', '.join(unknown)}.", code=Code.NOT_FOUND)}
         )
-    return (refs, kinds) if refs or kinds or command.every_connection else None
+    return refs
 
 
 def pass_due() -> str:
@@ -560,24 +548,12 @@ def next_due() -> datetime | None:
 
     oldest, now = oldest_sweep(), timezone.now()
     settles = release_snapshots.settles_at()
-    moments = (
+    return earliest(
         None if oldest is None else oldest + sweep_interval(),
         OPERATION_LAPSE.next(OperationRequest.objects.all(), now),
         falls_silent(),
         settles if settles is not None and settles > now else None,
     )
-    return min((moment for moment in moments if moment is not None), default=None)
-
-
-@cache
-def makes_due() -> frozenset[str]:
-    """The tables a write to which can make a pass due before ``next_due``:
-    work queued or taken, a record the schedule would act on, a reading
-    asked for. A sweep's readings, which make held work claimable, are
-    stored by the pass that then takes it; every other write ``pass_due``
-    reads (a channel heard) makes the next pass later."""
-
-    return frozenset(model._meta.db_table for model in (OperationRequest, ManagedResource, ReadRequest))
 
 
 def ring_when_due() -> datetime | None:
@@ -784,29 +760,26 @@ class ControllerSweepRequested(AskedAnswer):
     ]
 
 
-def request_controller_sweep(
-    command: ControllerSweepCommand,
-    *,
-    principal: Principal,
-) -> ControllerSweepRequested:
+def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweepRequested:
     """Wake the pull-based controller; with subjects, have it read those now."""
 
-    del principal
-    subject = _read_subject(command)
-    refs, kinds = subject or ((), ())
+    refs = _read_refs(command)
+    kinds = tuple(dict.fromkeys(command.kinds))
+    every = command.every_connection
+    bare = not (refs or kinds or every)
     # Noted before policy is read, so the active cadence (not the twelve-hour
     # idle economy) decides the sweep.
-    asks = [ask(connection=ref, activity=True) for ref in refs]
-    if kinds or command.every_connection or not refs:
-        asks.append(ask(reads=kinds, every=command.every_connection, activity=True))
-    at = min(asks)
+    at = min(
+        [ask(connection=ref, activity=True) for ref in refs]
+        + ([ask(reads=kinds, every=every, activity=True)] if kinds or every or not refs else [])
+    )
     verdict = sweep_due()
-    said = _sweep_message(subject, due=bool(verdict["due"]))
+    said = _sweep_message(refs, kinds, current=bare and not verdict["due"])
     # A bare wake-up names nothing to wait for; every connection waits on every kind.
     forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
     asked = (
         Asked(Standing(note=said), message=said)
-        if subject is None
+        if bare
         else asked_read(
             dict.fromkeys(forced), at, connection_ref=refs[0] if len(refs) == 1 and not kinds else "", message=said
         )
@@ -815,44 +788,36 @@ def request_controller_sweep(
         **asked.answer(),
         "due": bool(verdict["due"]),
         "reason": str(verdict["reason"]),
-        "read_now": _read_label(subject),
+        "read_now": "" if bare else ", ".join((*refs, *kinds)) or "every connection",
     }
 
 
 # Named, so prose that tells a person which button to press reads its words.
 CONTROLLER_REFRESH = CapabilitySpec(
     READ_NOW_CAPABILITY,
-    "Ask HQ to read everything again now.",
+    "",
     Effect.READ_REQUEST,
     Capability.MANAGE_INFRASTRUCTURE,
     ControllerSweepCommand,
     request_controller_sweep,
     execution_notes=(
         "Mark HQ as in use, so readings are taken more often.",
-        "Wake the controller. HQ's web process holds no credential for any service.",
+        "Wake the controller. HQ's web process has no credential for any service.",
         "The controller reads what HQ says is due, with its own credentials.",
     ),
     label="Refresh HQ's readings",
-    verb="Refresh",
+    verb=READ_AGAIN,
     variants=(("all", "Refresh all"),),
 )
 
 
-def _read_label(subject: Subjects | None) -> str:
-    if subject is None:
-        return ""
-    refs, kinds = subject
-    return ", ".join((*refs, *kinds)) or "every connection"
-
-
-def _sweep_message(subject: Subjects | None, *, due: bool) -> str:
+def _sweep_message(refs: tuple[str, ...], kinds: tuple[str, ...], *, current: bool) -> str:
     """What asking says, in the refresh command's own words."""
 
-    refs, kinds = subject or ((), ())
     if refs or kinds:
         return CONTROLLER_REFRESH.requested(get_text_list([*refs, *map(registry_label, kinds)], "and"))
     asked = requested(CONTROLLER_REFRESH.words("all"))
-    return asked if due or subject is not None else f"{asked} What HQ shows is already up to date."
+    return f"{asked} What HQ shows is already up to date." if current else asked
 
 
 def _touch(path: Path) -> None:
@@ -869,8 +834,15 @@ def _touch(path: Path) -> None:
     Path(temporary).replace(path)
 
 
-# Rings the controller when a pass is due, settled on the keeper's turn.
-RINGS = Duty(makes_due, ring_when_due)
+# Rings the controller when a pass is due, settled on the keeper's turn. A
+# write that can make a pass due before ``next_due``: work queued or taken, a
+# record the schedule would act on, a reading asked for. A sweep's readings,
+# which make held work claimable, are stored by the pass that then takes it;
+# every other write ``pass_due`` reads (a channel heard) makes the next pass
+# later.
+RINGS = Duty(
+    ("control_plane.OperationRequest", "control_plane.ManagedResource", "control_plane.ReadRequest"), ring_when_due
+)
 
 
 def ask_soon() -> None:

@@ -20,7 +20,7 @@ from django.utils.text import get_text_list
 from pydantic import Field
 
 from hq.domains.control_plane.bridge_names import FailureClass
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
+from hq.domains.control_plane.models import UNENDED, ManagedResource, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_inventory import ProviderInventory
@@ -321,7 +321,7 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
         type_label=READING_AUDIT_TYPE,
         message=f"{registry_label(row.kind)} changed: {', '.join(parts)}",
         metadata={"kind": row.kind, "controller_id": controller_id, "new": added, "gone": gone},
-        name=f"{registry_label(row.kind)}, as its provider holds them",
+        name=f"{registry_label(row.kind)} at the provider",
     )
 
 
@@ -473,7 +473,7 @@ def _forget(resource: ManagedResource, why: str) -> bool:
     declaration until it ends."""
 
     operations = resource.operations.all()
-    if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
+    if operations.filter(state__in=UNENDED).exists():
         return False
     operations.delete()
     say_on_delete(resource, f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}")

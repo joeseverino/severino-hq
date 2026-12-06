@@ -358,7 +358,7 @@ func TestAStopForAnAllowanceSpentDoesNotFailThePass(t *testing.T) {
 		err  error
 		code int
 	}{
-		"the controller's budget": {&ProviderError{Message: "the sweep's budget is spent, the last reading stands", Limited: true}, 0},
+		"the controller's budget": {&ProviderError{Message: "the sweep's budget is spent, the last reading is kept", Limited: true}, 0},
 		"wrapped":                 {fmt.Errorf("reconcile rewrite: %w", &ProviderError{Message: "rate limited until 17:47 UTC", Limited: true}), 0},
 		"a refusal":               {&ProviderError{Message: "provider answered 403", Failure: FailureClassPermission, HTTPStatus: 403}, 1},
 	} {

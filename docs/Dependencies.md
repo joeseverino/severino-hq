@@ -101,10 +101,6 @@ comment, so each entry's reason is here:
   with `dot` (and `flipNegate`), and reads `match()` and `pattern`; 11.0
   removes none of these. The entry goes once ESLint asks for 11.
 
-An advisory that does not apply to the controller is recorded, with the
-reason, in `controller/osv-scanner.toml`. osv-scanner reads it beside
-`go.mod`, as Scorecard's Vulnerabilities check does.
-
 ## Moving a pin
 
 1. Change the pin where the table says, and regenerate its lock (`uv lock`,

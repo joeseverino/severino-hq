@@ -7,16 +7,14 @@ these (``bridge_registry``), so a setting's name, whether it is required and
 whether it is secret are stated here and nowhere else.
 """
 
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Literal, get_args
 
-from django.conf import settings
 from pydantic import Field
 
 from hq.platform.application.command_fields import Names
 from hq.platform.application.contracts import DOTTED_NAME
 
 from .provider_spec import ConnectionShape, Setting, SharedValue
-lazy from .connection_kinds import SHAPES
 
 ACME: ConnectionShape = ConnectionShape(
     "acme",
@@ -158,51 +156,3 @@ SHARED = (
     ),
     SharedValue("RendererRegistryVersion", RegistryVersion, "The only renderer registry version the renderer reads."),
 )
-
-
-def _entry(setting: Setting) -> dict[str, Any]:
-    entry: dict[str, Any]
-    if setting.url is not None:
-        entry = {"source": "url", "index": setting.url}
-    elif setting.item_field:
-        entry = {"source": "field", "id": setting.item_field}
-    else:
-        entry = {"source": "field", "label": setting.label}
-    if setting.optional:
-        entry["optional"] = True
-    return entry
-
-
-def _projection(shape: ConnectionShape) -> dict[str, dict[str, Any]]:
-    provider: dict[str, Any] = {"source": "field", "label": "provider", "optional": True}
-    if shape.default_provider:
-        provider["default"] = shape.default_provider
-    entries: dict[str, dict[str, Any]] = {
-        "CONNECTION_REF": {"source": "connection_ref"},
-        "MANAGES": {"source": "field", "label": "manages", "optional": True},
-        "PROVIDER": provider,
-        **{setting.name: _entry(setting) for setting in shape.settings},
-    }
-    return dict(sorted(entries.items()))
-
-
-def projections() -> dict[str, dict[str, dict[str, Any]]]:
-    """Every shape as the renderer's registry states it: each variable and
-    where on the vault item it comes from."""
-
-    return {name: _projection(shape) for name, shape in SHAPES.items()}
-
-
-def renderer_registry() -> dict[str, Any]:
-    """``hq/config/controller-connections.json``, which the renderer reads.
-
-    It also carries the application variables production cannot run without,
-    as the settings declare them, so the renderer refuses an item that lacks
-    one rather than install it under a container that will not serve.
-    """
-
-    return {
-        "schema_version": get_args(RegistryVersion)[0],
-        "projections": projections(),
-        "required_app_variables": sorted(settings.REQUIRED_APP_VARIABLES),
-    }

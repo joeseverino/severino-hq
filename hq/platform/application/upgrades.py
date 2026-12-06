@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from .card_items import Answer
 from .containers.image_findings import SERIOUS, ranked
@@ -19,6 +19,7 @@ from .containers.words import named
 from .describe import Describe
 from .display_words import Code
 from .images import affected, version
+from .labels import capfirst
 from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from . import exposure
@@ -105,7 +106,7 @@ class Plan:
         """What would show the new version works: the first over the rest, or nothing, in attention."""
 
         if not self.verified_by:
-            return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only see that it stays running",))
+            return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only check that it keeps running",))
         return Answer(capfirst(self.verified_by[0]), tuple(capfirst(what) for what in self.verified_by[1:]))
 
     @property
@@ -120,7 +121,14 @@ class Plan:
     def change_label(self) -> str:
         """The size of the move, as a page says it: "Patch update"."""
 
-        return f"{self.change.capitalize()} update" if self.change != UNKNOWN_CHANGE else "Update"
+        return f"{capfirst(self.change)} update" if self.change != UNKNOWN_CHANGE else "Update"
+
+    @property
+    def upgrade_said(self) -> str:
+        """The move as the step that makes it says it: "Upgrade to 2.0.0 (major, fixes 1)"."""
+
+        said = [*([MAJOR] if self.change == MAJOR else []), *([f"fixes {len(self.fixes)}"] if self.fixes else [])]
+        return f"Upgrade to {self.target_tag}" + (f" ({', '.join(said)})" if said else "")
 
     @property
     def risk_reason(self) -> str:
@@ -299,9 +307,7 @@ def _unvetted(aim: _Aim) -> tuple[Blocker, ...]:
         return (Blocker("target-unread", "The new version's package list and build record have not been read yet."),)
     found = []
     if not attested.get("provenance"):
-        found.append(
-            Blocker("no-provenance", "The new version has no build provenance, so what it was built from is unknown.")
-        )
+        found.append(Blocker("no-provenance", "The new version has no build provenance."))
     if not attested.get("packages"):
         found.append(
             Blocker(
@@ -351,9 +357,7 @@ def _not_automatic(change: str, verified_by, blockers, unvetted=()) -> tuple[Blo
     if change != PATCH:
         found.append(Blocker("not-a-patch", f"A {change} update waits for you."))
     if not verified_by:
-        found.append(
-            Blocker("unverifiable", "Nothing would show that the new version works, other than that it stays running.")
-        )
+        found.append(Blocker("unverifiable", "No check shows the new version works, only that it keeps running."))
     return tuple(found)
 
 

@@ -11,13 +11,17 @@ from typing import Literal, cast
 
 from django.db.models.enums import ChoicesType, TextChoices
 
+lazy from .display_words import Code
+lazy from .quoted import Quoted
+
 
 class Tone(StrEnum):
     """How a thing stands, most severe first.
 
     Every surface that shows state draws from it, so a state looks the same
-    everywhere. A tone is never a series color and is always drawn with its
-    words, so state is never carried by color alone. Unread is neutral.
+    everywhere. It is always drawn with its words, so state is never carried
+    by color alone: a chart's series that is a state takes its tone
+    (``drawings.SeriesColor``) beside its name in the legend. Unread is neutral.
     """
 
     SERIOUS = "serious"
@@ -101,13 +105,16 @@ class Phrase(str):
     """Words in the tone they carry, as a ``Toned`` member is a declared
     state in its own: a figure that is itself a change, a count that asks
     something of a reader. Words everywhere, so the tone cannot be handed on
-    apart from them."""
+    apart from them. Words whose case is their own (a ``Code`` version, a
+    ``Quoted`` text) keep that kind in ``as_written``."""
 
     tone: Tone | Literal[""]
+    as_written: bool
 
     def __new__(cls, words: str, tone: str = "") -> Phrase:
         made = str.__new__(cls, words)
         made.tone = cast(Tone | Literal[""], tone_of(tone))
+        made.as_written = isinstance(words, Code | Quoted) or bool(getattr(words, "as_written", False))
         return made
 
 
@@ -146,6 +153,13 @@ class Urgency(Toned):
         """How urgent a thing of ``tone`` reads: a notice as news, whatever its tone."""
 
         return cls.NOTICE if notice else Tone(tone).urgency
+
+    @property
+    def counted(self) -> tuple[str, str]:
+        """Its words after a count of one and of many, as ``ui.counted`` takes
+        them: "1 needs attention", "3 need attention"."""
+
+        return self.lower(), _MANY[self]
 
 
 class Severity(Toned):
@@ -190,5 +204,16 @@ class Tally(Counter[str]):
         return tuple((self[state], state) for state in states if self[state])
 
 
+# The tone work under way is said in: a run while it runs, and each of its tasks while it does.
+UNDER_WAY = Tone.GOOD
+
 _ORDER = tuple(Tone)
 _URGENCY = {urgency.tone: urgency for urgency in Urgency}
+# Each urgency's words after a count of more than one.
+_MANY = {
+    Urgency.NOTICE: "notices",
+    Urgency.URGENT: "urgent",
+    Urgency.NEEDS_ATTENTION: "need attention",
+    Urgency.NOTE: "notes",
+    Urgency.FINE: "fine",
+}

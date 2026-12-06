@@ -7,6 +7,7 @@ from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.connections.lifecycle import Lifecycle
+from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.moments import when
@@ -23,12 +24,12 @@ def _value(field: Any) -> Cell:
     """What goes in a field: its value, else the secret, else the reader's own."""
 
     if field.value:
-        return Cell(field.value, readout=True)
+        return Cell(Code(field.value), readout=True)
     return Cell("the secret" if field.secret else "yours", muted=True)
 
 
 FIELD_COLUMNS = (
-    TableColumn("Field", kind="identifier", cell=lambda field: Cell(field.name, readout=True)),
+    TableColumn("Field", kind="identifier", cell=lambda field: Cell(Code(field.name), readout=True)),
     TableColumn("Value", kind="identifier", drop=2, cell=_value),
     TableColumn("Description", css="optional-col", drop=1, cell=lambda field: Cell(field.note, muted=True)),
 )
@@ -119,7 +120,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
     instance, spec, sight = row.connection.instance, row.group.spec, row.sight
     lines: list[Cell] = []
     if instance.endpoint:
-        lines.append(Cell(instance.endpoint, readout=True, title=instance.endpoint))
+        lines.append(Cell(Code(instance.endpoint), readout=True, title=instance.endpoint))
     if starts:
         secrets = Cell("No key needed" if instance.keyless else f"Secrets in {spec.secret_store}", dot=True)
         links = (
@@ -134,11 +135,10 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if sight is not None and sight.credential_refusal:
         refused = f"{sight.label} refused this credential: {sight.credential_refusal}"
         lines.append(Cell.toned(refused, Lifecycle.REVOKED.tone))
-    if row.reads:
-        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight and sight.age and sight.age.said else ()
-        lines.append(Cell(row.summary, muted=True, parts=age))
+    if row.unread_said:
+        lines.append(Cell(row.unread_said, muted=True))
     if row.fix and row.fix.expiring and not row.fix.refused:
-        lines.append(Cell.toned(f"Expires {row.fix.expiry}", "attention"))
+        lines.append(Cell.toned(row.fix.expiry, "attention"))
     return replace(Cell.of(entity_link("connection", instance.label)), lines=tuple(lines))
 
 
@@ -178,12 +178,8 @@ def _name_below(row: Any) -> tuple[Below, ...]:
     return (
         *((Below("Also sees", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
-            (
-                Below(
-                    "To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, ", ".join(row.fix.missing))),)
-                ),
-            )
-            if row.fix and (row.fix.missing or row.fix.steps)
+            (Below("To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, row.fix.words)),)),)
+            if row.fix and row.fix.words
             else ()
         ),
     )

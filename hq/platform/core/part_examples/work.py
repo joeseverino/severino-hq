@@ -5,8 +5,8 @@ lazy from datetime import UTC, datetime
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
+lazy from hq.platform.application.run_evidence import RunEvidence
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
-lazy from hq.platform.application.work_runs import RunEvidence
 
 
 def _event(
@@ -126,19 +126,6 @@ def _example_runs():
                         "records": [{"revision": "c" * 40, "last_attempt": "c" * 40, "ok": False}],
                     },
                     {"host": "example-01", "kind": "example.reading_with_a_longer_name", "records": [{}, {}]},
-                ),
-                preview=(
-                    {
-                        "host": "example-01",
-                        "lines": [
-                            "TASK [Write the example unit] ***",
-                            "--- before: /etc/systemd/system/example.service",
-                            "+++ after: /etc/systemd/system/example.service",
-                            "-ExecStart=/usr/bin/example --listen 8080",
-                            "+ExecStart=/usr/bin/example --listen 8080 --cache /srv/example-data-with-a-longer-name",
-                            "changed: [example-01]",
-                        ],
-                    },
                 ),
                 events=tuple(
                     _event(f"Example task {number}", outcome)

@@ -20,7 +20,6 @@ from .describe import Describe
 from .money import quantize_money, to_money
 from .record_errors import InputError
 from .request import context as request_context
-lazy from .security import Principal
 
 # The capability that switches the mode, and where a browser's session keeps it.
 SET_DEMO = "appearance.demo.set"
@@ -188,7 +187,7 @@ class DemoSet(TypedDict):
     message: Annotated[str, Describe("Whether demo data is on or off now.")]
 
 
-def set_demo(command: DemoCommand, *, principal: Principal) -> DemoSet:
+def set_demo(command: DemoCommand) -> DemoSet:
     """Set, not cycle, so a repeated request cannot undo itself.
 
     The session is all it writes, so the runner's record of the act is its
@@ -196,7 +195,6 @@ def set_demo(command: DemoCommand, *, principal: Principal) -> DemoSet:
     screenshot fiction and file it as fact.
     """
 
-    del principal
     session = getattr(request_context.current(), "session", None)
     if session is None:
         raise InputError("Demo data belongs to one browser: switch it from HQ's pages.")

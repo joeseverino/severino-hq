@@ -136,6 +136,15 @@ class SpfTests(SimpleTestCase):
     def test_something_that_is_not_spf_is_not_read_as_one(self):
         self.assertFalse(parse_spf("v=DMARC1; p=reject").valid)
 
+    def test_the_senders_form_draws_what_an_unlisted_sender_meets_as_published(self):
+        from hq.domains.control_plane.forms import MailSendersForm
+
+        def chosen(record):
+            return MailSendersForm(policy=parse_spf(record))["default"].initial
+
+        # No record stops nobody; a record with no all term leaves them neutral.
+        self.assertEqual((chosen(""), chosen("v=spf1 include:example.net"), chosen("v=spf1 ~all")), ("+", "?", "~"))
+
 
 class SendersTests(SimpleTestCase):
     def test_a_domain_that_lets_nobody_send_says_nobody(self):

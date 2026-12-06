@@ -227,7 +227,7 @@ func (h *HTTPClient) Exchange(ctx context.Context, address, method string, heade
 		return Answer{}, &ProviderError{Message: "the service's answer could not be read", Failure: FailureClassNetwork}
 	}
 	if len(data) > MaxResponseBytes {
-		return Answer{}, &ProviderError{Message: "the service answered with more than 32 MB"}
+		return Answer{}, &ProviderError{Message: "the service's response was over 32 MB"}
 	}
 	if len(data) == 0 {
 		return answer, nil
@@ -297,7 +297,7 @@ func (h *HTTPClient) Download(ctx context.Context, address string, headers map[s
 	case asked == served && served.StatusCode >= 400:
 		return answer, HTTPRefusal(served.StatusCode)
 	case asked == served:
-		return answer, &ProviderError{Message: "the service handed out no link to download"}
+		return answer, &ProviderError{Message: "the service returned no download link"}
 	case served.StatusCode != http.StatusOK:
 		return answer, HTTPRefusal(served.StatusCode)
 	}

@@ -27,7 +27,6 @@ from ..entity_links import entity_link, record_names
 from ..integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
 from ..integration_validation import required_capability_names
 from ..integrations import held_graph
-from ..moments import when
 from ..record_errors import RecordNotFound
 from ..references import Kind
 from ..resources import BoundedQuery, EmptyQuery, one_of
@@ -81,12 +80,8 @@ class ConnectionReading:
     reachable: bool
     probed: bool
     detail: str
-    # When it was last heard from (``lifecycle.last_seen``). See ``probed_at``.
+    # When it was last heard from (``lifecycle.last_seen``).
     observed_at: datetime
-    # When it was last probed, where that trails ``observed_at``: an SSH
-    # connection is probed on its own clock and carried between probes, and a
-    # reading through a connection can answer after its probe.
-    probed_at: datetime | None = None
     # The machines this reaches, as (name, url): what a credential opens.
     machines: tuple[tuple[str, str], ...] = ()
     # Declarations that name this connection, as (key, url). The reverse of the
@@ -249,8 +244,7 @@ def connection_readings() -> tuple[ConnectionReading, ...]:
             probed=row.probed,
             detail=row.detail,
             cause=row.cause,
-            observed_at=(seen := last_seen(row)),
-            probed_at=row.observed_at if seen > row.observed_at else None,
+            observed_at=last_seen(row),
             machines=_machines_reached(row, known, located),
             resources=tuple(sorted(using.get(row.connection_ref, ()))),
             named=tuple(sorted(named.get(row.connection_ref, ()))),
@@ -374,7 +368,6 @@ def _controller_instances(
                         ConnectionFact("Controller", reading.controller_id)
                         if name_controller and reading.controller_id
                         else None,
-                        ConnectionFact("Tested", when(reading.probed_at)) if reading.probed_at else None,
                         *(
                             ConnectionFact("Could not finish", f"{step} ({reason})")
                             for step, reason in reading.failing_steps

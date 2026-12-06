@@ -5,12 +5,13 @@ from typing import override
 from urllib.parse import urlsplit
 
 from django.urls import NoReverseMatch
-from django.utils.text import capfirst
 from pydantic import BaseModel, ConfigDict
 
 from hq.platform.application.effects import Effect
 from hq.platform.application.reasons import declared_only
 from hq.platform.application.routes import reverse
+
+from .labels import capfirst
 
 DOTTED_NAME = re.compile(r"^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$")
 DJANGO_ROUTE = re.compile(r"(?:[A-Za-z_][\w-]*:)*[A-Za-z_][\w-]*\Z")

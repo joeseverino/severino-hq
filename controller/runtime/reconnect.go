@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 )
 
 // Reconnect is the pace of a reader that holds a stream open for as long as
@@ -44,10 +46,8 @@ func (r Reconnect) Run(ctx context.Context, log *slog.Logger, lost, event string
 		wait := r.Jitter(retry)
 		log.Warn(lost, slog.String("event", event), slog.Any("error", err), slog.Duration("wait", wait))
 		retry = min(2*retry, r.LastRetry)
-		select {
-		case <-ctx.Done():
+		if clock.Sleep(ctx, wait) != nil {
 			return
-		case <-time.After(wait):
 		}
 	}
 }

@@ -16,7 +16,7 @@ class RolePart(TypedDict):
 
 
 class MachineRow(TypedDict):
-    name: Annotated[str, Describe("The machine's name, which a read of one names it by.")]
+    name: Annotated[str, Describe("The machine's name, the key to read one by.")]
     url: PageUrl
     state: Annotated[
         str,

@@ -15,6 +15,7 @@ from hq.platform.application import roles
 from hq.platform.application.appearance import theme_for
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog, PersonRole
@@ -117,7 +118,7 @@ class RoleSettingTests(TestCase):
                 roles.parse(entries, setting="SEVERINO_OIDC_ROLE_GROUPS")
 
     def test_an_address_takes_viewer_unless_its_entry_names_a_role(self):
-        parsed = roles.parse(["sam@example.com", "lee@example.com=operator"], setting="x", default=roles.Role.VIEWER)
+        parsed = roles.parse(["sam@example.com", "lee@example.com=operator"], setting="x", default=Role.VIEWER)
 
         self.assertEqual(parsed, {"sam@example.com": "viewer", "lee@example.com": "operator"})
 
@@ -130,7 +131,7 @@ class WebPrincipalTests(TestCase):
 
     def test_a_viewer_reads_and_cannot_write(self):
         user = User.objects.create_user("example-person")
-        roles.assign(user, roles.Role.VIEWER)
+        roles.assign(user, Role.VIEWER)
         principal = web_principal(User.objects.get(pk=user.pk))
 
         self.assertTrue(principal.permits(Capability.READ))
@@ -139,7 +140,7 @@ class WebPrincipalTests(TestCase):
 
     def test_a_viewer_chooses_their_own_theme_and_not_the_dashboard_everyone_shares(self):
         user = User.objects.create_user("example-person")
-        roles.assign(user, roles.Role.VIEWER)
+        roles.assign(user, Role.VIEWER)
         self.client.force_login(user, backend=BACKEND)
 
         self.client.post(reverse("theme"), form_keyed({"theme": "dark"}))

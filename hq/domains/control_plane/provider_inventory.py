@@ -33,9 +33,7 @@ class ProviderInventory(TimestampedModel):
 
     kind = models.CharField(primary_key=True, max_length=64)
     # Read through its kind's schema, as every write holds it.
-    records = StoredJSONField(
-        default=list, blank=True, load="hq.domains.control_plane.observations.contract.snapshot_records"
-    )
+    records = StoredJSONField(default=list, blank=True, load="hq.domains.control_plane.observations.snapshot_records")
     reachable = models.BooleanField(default=True)
     # False when the controller holds no connection that could read the kind.
     connected = models.BooleanField(default=True)

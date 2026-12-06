@@ -1,15 +1,12 @@
-import json
 from typing import override
 
-from django.contrib import messages
-from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.generic import (
     CreateView,
     DeleteView,
+    FormView,
     TemplateView,
     UpdateView,
-    View,
 )
 
 from hq.domains.docs_index.services import SYNC
@@ -18,15 +15,12 @@ from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import dotted, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
-from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, page_context
-from hq.platform.application.refusal_codes import Code
+from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, TableColumn
-from hq.platform.application.web_writes import execute_posted
 from hq.platform.core.held_values import format_html
 from hq.platform.core.templatetags.value_tags import breakable
-from hq.platform.core.web_refusals import refused
-from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
+from hq.platform.core.writes import CapabilityCommandMixin, RecordDeleteMixin, RecordFormMixin
 
 from .forms import ManifestImportForm
 from .models import DocStatus, DocumentationRecord
@@ -162,46 +156,15 @@ class DocsDeleteView(DocsPage, RecordDeleteMixin, DeleteView):
     context_object_name = "record"
 
 
-class ManifestImportView(View):
-    runs = (SYNC,)
+class ManifestImportView(DocsPage, CapabilityCommandMixin, FormView):
+    """A vault's manifest file imported through the sync every door runs."""
+
     template_name = "docs_index/import.html"
     form_class = ManifestImportForm
+    submits = SYNC
+    success_url_name = "docs_index:list"
+    page_title = "Import documentation manifest"
+    page_lede = "Upload a JSON list with one entry per vault document."
 
-    def render_form(self, request, form):
-        return render(
-            request,
-            self.template_name,
-            {
-                "form": form,
-                **page_context(
-                    "Import documentation manifest",
-                    "Upload a JSON list with one entry per vault document.",
-                    trail=DOCS_TRAIL,
-                ),
-            },
-        )
-
-    def get(self, request):
-        return self.render_form(request, self.form_class())
-
-    def post(self, request):
-        form = self.form_class(request.POST, request.FILES)
-        if not form.is_valid():
-            return self.render_form(request, form)
-        try:
-            raw = form.cleaned_data["manifest_file"].read()
-            data = json.loads(raw.decode("utf-8"))
-        except UnicodeDecodeError:
-            messages.error(request, "This file is not UTF-8 text, so it cannot be read as JSON.")
-            return self.render_form(request, form)
-        except json.JSONDecodeError as exc:
-            messages.error(request, f"This file is not valid JSON: {exc}")
-            return self.render_form(request, form)
-        result = execute_posted(
-            request, SYNC, {"manifest": data, "update_existing": form.cleaned_data["update_existing"]}
-        )
-        if refusal := refused(request, result):
-            if refusal.code == Code.INVALID_INPUT and refusal.details:
-                messages.error(request, f"Fix these entries first: {refusal.details}")
-            return self.render_form(request, form)
-        return redirect("docs_index:list")
+    def payload(self, form):
+        return {"manifest": form.cleaned_data["manifest_file"], "update_existing": form.cleaned_data["update_existing"]}

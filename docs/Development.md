@@ -148,6 +148,10 @@ before it serves (`hq/config/dev_asgi.py`, the application factory Uvicorn
 loads), as the container migrates at boot. A landing that adds a migration
 needs no restart.
 
+No server runs the controller, `dev` included: the readings a page shows are
+those its database already holds, and a reading HQ asks for stays asked
+until a controller answers it.
+
 Only `dev` reads `dev.local.toml`, and a new worktree does not copy it, so the
 others never take its bind or database. Each checkout has its own scratch
 database, so servers in different worktrees run side by side; a second server
@@ -452,8 +456,9 @@ The tests it selects are:
   definition (Django, a registry or a string reaches it), a module was
   deleted, a migration changed its app's models, or a task definition
   changed. These walk the imports a module runs as it loads (at its top
-  level or in a class body, never in a function, a `lazy` import or one
-  under `TYPE_CHECKING`), as grimp, import-linter's graph, reads them, all
+  level or in a class body, never in a function or under `TYPE_CHECKING`,
+  and a `lazy` one only when a statement reads its name as the module
+  loads), as grimp, import-linter's graph, reads them, all
   the way. They also walk any import, those in functions and lazy ones too,
   directly or through one module between, since further out those close a
   cycle through the shared layers that reaches most of the suite. A test
@@ -472,7 +477,12 @@ The tests it selects are:
   changed file, or, for the module that names the file itself, when the view
   (or a class it derives from) is the definition that names it. A template
   reaches through every template that includes or extends it, and a tag
-  library through every template that loads it;
+  library through every template that loads it. A route name the change
+  removes or renames, one a URL module it touched declared at the base
+  and no route declares now, reaches every module whose source still
+  spells it (`reverse("old")`) and the tests that import one, and every
+  template that spells it (`{% url "old" %}`) as a change to the template
+  would;
 - every test that names an app whose models the change reaches, by a model
   label (`"projects.Project"`) or its app label; a migration reaches its app's
   models;
@@ -489,9 +499,19 @@ The tests it selects are:
   whole path, and a test alone by a directory of two parts or more above it.
   A test that reads a workflow through a helper naming the workflows'
   directory is one;
-A test tagged `tree` finds its files by walking this checkout, or loads what a
-fresh process starts with (the startup budgets), so whatever the change, it
-reads the whole tree: fast's runs leave it out (`--exclude-tag tree`), and
+- every test tagged `startup`, which measures what a fresh process loads as
+  HQ starts (the module budgets in `test_startup.py`) and so imports nothing
+  it measures, when the change touched a module starting HQ loads
+  (`starting` in `tools/gate/selection.py`): the settings (the module that
+  sets `ROOT_URLCONF`) and each module they name by a dotted string, the
+  module that calls `get_asgi_application`, each app's config module and
+  models, every import an app config's `ready()` makes, and all those import
+  as they load, all the way. A URL module loads on a first request, so it is
+  left out. The imports are read as written, a `lazy` one counted when a
+  statement reads its name as the module loads, so the set holds what the
+  lazy start loads;
+A test tagged `tree` finds its files by walking this checkout, so whatever
+the change, it reads the whole tree: fast's runs leave it out (`--exclude-tag tree`), and
 CI's `lint:source` runs it. So does the composed suite with the extensions,
 which a pull request's Composition job runs.
 
@@ -613,7 +633,10 @@ recorded first, so a run from `origin/main` starts the chain, and each run
 after reads from it. A pull request's run never counts: it built the merge
 with its base, not the commit, and ran only the gates its change reached. With no network, no `gh` or no passed run, the run says so in its one
 line on the record and goes on unrecorded (`passed_in_ci` in
-`tools/gate/chain.py`).
+`tools/gate/chain.py`). `mise run check --remote` records the tree of the
+commit it reads as green when CI built that tree: a push of it, or a pull
+request whose head holds the base GitHub merged it with. So a branch the
+main session checked hands each worker based on it a passed tree.
 
 ### What `check` runs
 
@@ -1020,13 +1043,21 @@ A run kept here or left waiting says why, with each machine's free tokens:
 [dev:look] runs here: it takes 2 tokens, and gates has 0 of 6 tokens free
 ```
 
-A machine that does not answer within five seconds leaves the run here, after
-one line saying so; so does a run inside a turn here, one whose flag acts on
-this machine (`--open`, `--docs`, `browser --linux`, `perf --image`), one
-typed with `HQ_GATE_REMOTE=` before it, and a look that takes no share, which
-runs here without a line. One with `HQ_GATE_THERE=1` runs only
+Every run's first line says where it runs, the gates with no second machine
+set included. A machine that does not answer within five seconds leaves the
+run here; so does a run inside a turn here, one whose flag acts on this
+machine (`--open`, `--docs`, `browser --linux`, `perf --image`), one typed
+with `HQ_GATE_HERE=1` or `HQ_GATE_REMOTE=` before it, and a look that takes
+no share, which runs beside the turn. Each says why, and the room this
+machine's turn has, before any line on its wait for it:
+
+```text
+[fast] runs here: HQ_GATE_HERE is set; it takes every token, and this machine has 1 of 4 tokens free
+```
+
+One with `HQ_GATE_THERE=1` runs only
 there, waiting for its turn there, and where no machine takes it nothing
-runs. A task the release check runs that
+runs. The tasks it runs read `HQ_GATE_SAID` and say nothing more. A task the release check runs that
 reads a secret or the deploy host (`failure-logs`, `mint`, the host check)
 never asks.
 
@@ -1553,7 +1584,10 @@ A page's queries are `page q`, the first of each SQL statement it sends, and
 `row q`, every repeat of one (N+1), which grows with the rows it draws. Its
 HTML is `page KB`, outside its records' rows, and `B/row`, their bytes per
 record. Each ref is measured on its own seed, so a page that drew more rows at
-the same cost moves only `rows`, `row q` and its total HTML.
+the same cost moves only `rows`, `row q` and its total HTML. A scratch
+server's queries are counted last, once it stops, so its background passes
+(the keeper, the sweeps) add none. The closing line names the extension commit
+each side composed.
 
 A first load's bytes are also shown by type (document, stylesheet, script,
 font, image). A load whose stylesheets and scripts all came uncompressed, as a
@@ -1673,6 +1707,8 @@ hq/
     search_index/         shared search persistence
   domains/                domain apps, models, commands, declarations and migrations
 hq_sdk/                   the supported Python surface for extensions
+hq_runner/                the automation worker, an image of its own
+hq_bridge/                what HQ and the worker share of the bridge between them, in both images
 controller/               Go: the controller, hq-host, hq-secrets and hq-edge
 templates/  static/       shared and domain templates, authored assets
 deploy/                   systemd units, tmpfiles rule, remote targets, host.json shape

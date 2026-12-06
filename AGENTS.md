@@ -195,8 +195,10 @@ than styling a page.
 - Keep interactions immediate, keyboard accessible, responsive, and stable
   under partial replacement. Preserve focus and browser history intentionally.
 - A part of a page that is fetched, refreshed or polled is a `data-fragment`
-  region answered from a `{% partialdef %}`. No script parses a response or
-  keeps a timer of its own.
+  region, found by its id in what its address answers: the page, cut to the
+  `{% partialdef %}` the region names where its view has one. A region with
+  no id is that answer whole. No script parses a response or keeps a timer of
+  its own.
 - A GET has no effect: pages are prefetched on press, and a speculative request
   is refused wherever HQ records or reaches out
   (`hq/platform/core/speculation.py`).
@@ -221,8 +223,11 @@ than styling a page.
   whole (`from . import idempotency`), so it re-exports none of its names.
 - Python says a thing the one way HQ already has for it, never by hand:
   - a text cut to a length with an ellipsis is `Truncator(text).chars(n)`;
-  - a raised first letter is `capfirst(text)`, a lowered one
-    `labels.lower_first(text)`, which leaves an acronym whole;
+  - a raised first letter is `labels.capfirst(text)` (`|capfirst` in a
+    template), a lowered one `labels.lower_first(text)`; both leave a
+    `Code` or `Quoted` value and an acronym as written, so a value that
+    may open a sentence (a key, a hostname, someone's words) is handed
+    typed;
   - a list in words is `get_text_list(items, "and")`;
   - a count's words are `ui.counted(n, one, many)` or `ui.agreed`, which
     agree the verb too, never a plural chosen by `n != 1`;
@@ -234,6 +239,8 @@ than styling a page.
     other tally `collections.Counter`;
   - a hostname compared is `names.normalized_hostname(name)`, and an
     entity's page is addressed through `entity_links`;
+  - a commit's short form is `labels.short_commit(sha)` (`|short_commit` in
+    a template), never a slice;
   - a control that reaches a command says its declared words
     (`capability_words`), a toast that work was asked for says
     `integration_specs.requested`, and when a reading was taken is

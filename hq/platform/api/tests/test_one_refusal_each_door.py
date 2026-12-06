@@ -35,7 +35,7 @@ READS = (
 CHOICES = (
     ("get_topology", {"lens": "example-unknown"}),
     ("get_topology", {"focus": FOCUS, "direction": "sideways"}),
-    ("get_findings", {"rule": "example-unknown"}),
+    ("get_findings", {"rule": ""}),
     ("get_findings", {"severity": "critical"}),
     ("get_topology", {"lens": ""}),
     ("get_findings", {"severity": ""}),
@@ -45,8 +45,8 @@ SECRET = "example-secret-not-for-logs"
 RECORDS = ("projects", "assets", "machines", "infrastructure")
 # A refused value in each place a call carries one, with the code it is refused
 # by: a field of the wrong type, a choice none declares, a stamp a validator of
-# HQ's own refuses, a read's count, a filter no list has, and an identifier
-# naming no record.
+# HQ's own refuses, a read's count, a filter no list has, and an identifier or
+# a findings rule naming nothing.
 SECRETS = (
     (
         "invalid_input",
@@ -80,6 +80,7 @@ SECRETS = (
     ("invalid_input", READER, "list_resource", {"name": "projects", "limit": SECRET}),
     ("invalid_input", READER, "list_resource", {"name": "projects", "filters": {"example_unknown": SECRET}}),
     *(("not_found", READER, "get_resource", {"name": name, "identifier": SECRET}) for name in RECORDS),
+    ("not_found", READER, "get_findings", {"rule": SECRET}),
 )
 
 

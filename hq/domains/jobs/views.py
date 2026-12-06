@@ -10,23 +10,28 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.asks import AskMixin
+from hq.platform.application.command_routes import RouteNamed
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin, RouteNamed
+from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Row, TableColumn
 from hq.platform.application.tone import Tone
 lazy from hq.platform.application import outbound_work, work_runs
-lazy from hq.platform.application.automation_runs import AGAIN, apply_action, cancel_action
-lazy from hq.platform.application.capabilities import capability_spec
+lazy from hq.platform.application.automation_runs import (
+    AGAIN,
+    apply_action,
+    operation_registry,
+    run_in_way,
+)
 lazy from hq.platform.application.labels import lower_first
 lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_context
 lazy from hq.platform.application.run_reads import evidence_of
-lazy from hq.platform.application.work_runs import RUN, operation_of, run_word
+lazy from hq.platform.application.work_runs import RUN, cancel_action, run_word
 
 from .models import Job, JobState
 
@@ -90,7 +95,7 @@ class JobListView(ListPageMixin, TemplateView):
         # A run nothing has started ends with its Cancel button, for a reader who may cancel it.
         principal = web_principal(self.request.user)
         action = item["source"] == RUN and cancel_action(
-            item["id"], operation_of(item["kind"]), item["state"], item["effect"], principal
+            item["id"], item["kind"], item["playbook"], item["state"], item["effect"], principal
         )
         # The read says an ended run's duration only, so a page drawn now says how long one has run so far.
         if item["state"] == JobState.RUNNING and (started := moment(item["started_at"])):
@@ -139,12 +144,14 @@ class RunView(RecordPageMixin, TemplateView):
     def get_page_actions(self):
         run = self.record
         playbook = run["playbook"]
-        cancel = cancel_action(run["id"], playbook, run["state"], run["effect"], web_principal(self.request.user))
-        # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that playbook is adopted.
-        again = (
-            PageAction.command(run["kind"], variant=AGAIN, query={"again": str(run["id"])})
-            if not self.following_run and playbook and capability_spec(run["kind"])
-            else None
+        principal = web_principal(self.request.user)
+        cancel = cancel_action(run["id"], run["action"], playbook, run["state"], run["effect"], principal)
+        # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that
+        # playbook is adopted, drawn refused while another run is in its way.
+        manifest = None if self.following_run else operation_registry().get(playbook)
+        in_way = run_in_way(manifest, run["hosts"]) if manifest is not None else None
+        again = manifest and PageAction.command(
+            run["kind"], variant=AGAIN, query={"again": str(run["id"])}, refused=in_way.sentence if in_way else ""
         )
         return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
 

@@ -19,6 +19,7 @@ from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
 
 CONTACT_SUBMISSION_KIND = "cloudflare.contact_submission"
 WORKER_KIND = "cloudflare.worker"
+ACCESS_APP_KIND = "cloudflare.access_app"
 ACCESS_SERVICE_TOKEN_KIND = "cloudflare.access_service_token"  # noqa: S105 - a reading's kind, never a token
 TUNNEL_KIND = "cloudflare.tunnel"
 EDGE_CERTIFICATE_KIND = "cloudflare.edge_certificate"
@@ -392,7 +393,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         withheld=True,
     ),
     ObservationSpec(
-        "cloudflare.access_app",
+        ACCESS_APP_KIND,
         "cloudflare_api",
         "Access application",
         AccessAppRecord,

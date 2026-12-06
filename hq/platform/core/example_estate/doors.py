@@ -14,7 +14,7 @@ from uuid import uuid7
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import CONTROLLER_INTERFACE, MCP_INTERFACE, MCP_OPERATION
-from hq.platform.core import bindings
+from hq.platform.core import bindings, doorway
 from hq.platform.core.attribution import bound
 from hq.platform.core.middleware import request_operation
 
@@ -38,9 +38,7 @@ def page(route: str, /, **kwargs: Any) -> AbstractContextManager[None]:
 def mcp() -> AbstractContextManager[None]:
     """A request to the MCP server, as its mount binds one."""
 
-    return bindings.operation_context(
-        interface=MCP_INTERFACE, actor="", operation=MCP_OPERATION, operation_id=uuid7().hex
-    )
+    return doorway.opened(interface=MCP_INTERFACE, operation=MCP_OPERATION, operation_id=uuid7().hex)
 
 
 @contextmanager
@@ -50,9 +48,7 @@ def controller(action: str) -> Iterator[None]:
 
     operation = f"bridge.{action}"
     with (
-        bindings.operation_context(
-            interface=CONTROLLER_INTERFACE, actor="", operation=operation, operation_id=uuid7().hex
-        ),
+        doorway.opened(interface=CONTROLLER_INTERFACE, operation=operation, operation_id=uuid7().hex),
         bindings.operation_context(interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation=operation),
     ):
         yield

@@ -18,9 +18,9 @@ from dataclasses import dataclass
 from typing import IO, Any
 from urllib.parse import urlencode
 
-from django.utils.text import capfirst
 lazy import django
 
+from hq.platform.application.labels import capfirst
 from tools.credentials import Call, Refused, Send, UsageError, https
 from tools.task import Usage
 

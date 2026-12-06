@@ -57,12 +57,6 @@
 
 /* What a field will cause, said before it is caused. */
 .field-effect { color: var(--tone-mark); font-weight: 500; }
-.form-will-act .form-actions button[type="submit"] { background: var(--accent-2); border-color: var(--accent-2); }
-
-/* ── Reachability answer ───────────────────────────────────────── */
-
-.modal .filter-bar { margin-bottom: var(--space-2); }
-.modal .filter-bar .control-label { margin: 0 var(--space-1) 0 0; }
 
 /* A long value the model puts no ceiling on: a policy document, a compose
    file. Monospace because it is structured text where alignment carries
@@ -106,8 +100,10 @@ textarea.code {
   width: 3px; background: var(--accent-2); border-radius: var(--radius-sm);
   height: calc(var(--at) * 1%); min-height: 2px;
 }
-/* A bar the server drew for a sample not yet taken holds its room. */
-.conn-samples i:not([style*="--at"]) { visibility: hidden; }
+/* A bar the server drew for a sample not yet taken holds its room, and so
+   does the first sample alone: one bar is no shape to compare against. */
+.conn-samples i:not([style*="--at"]),
+.conn-samples:not(:has(> i:nth-child(2)[style*="--at"])) > i { visibility: hidden; }
 
 /* The two ends and the link between them. Its frame is the box its narrow
    layout asks of, so it stacks wherever it is drawn. */
@@ -205,7 +201,9 @@ details[open] > summary .ladder-more::after { transform: rotate(90deg); }
   display: grid; gap: var(--space-3);
   margin: 0 var(--space-6) var(--space-4) calc(var(--space-6) + 17px + var(--space-5));
 }
-.ladder-body > :is(p, .ladder-page) { margin: 0; font-size: var(--text-xs); color: var(--ink-2); }
+.ladder-body > p { margin: 0; font-size: var(--text-xs); color: var(--ink-2); }
+/* Where it was read and the page it opens, a line of small print. */
+.ladder-body > .dot-list { font-size: var(--text-xs); }
 /* A list of the values a check rests on (a policy's rules) reads as its
    evidence does, in the rung's own gap. */
 .ladder-body > .stack-list { margin: 0; }

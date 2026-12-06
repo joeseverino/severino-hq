@@ -27,6 +27,7 @@ from hq.platform.application.contracts import Effect
 from hq.platform.application.integration_specs import Kept, keeps
 from hq.platform.application.record_errors import InputError, RecordNotFound
 from hq.platform.application.records.commands import KEPT
+from hq.platform.application.records.fields import RecordId
 from hq.platform.application.records.saves import as_sent, written
 from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.security import (
@@ -55,6 +56,7 @@ __all__ = [
     "NonEmpty",
     "Principal",
     "Reason",
+    "RecordId",
     "RecordNotFound",
     "Refers",
     "RequiredText",

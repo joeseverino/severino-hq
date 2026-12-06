@@ -21,13 +21,13 @@ lazy from hq.platform.application.published_sites import projects_by_hostname
 # A writeup's fields as its command writes them and its row reads them back, each said once.
 _TYPE = one_of(ContentItem.Type.values)
 _STATUS = one_of(ContentItem.Status.values)
-type ContentTitle = Annotated[str, Describe("What it is called.")]
-type ContentType = Annotated[_TYPE, Describe("What form it takes.")]
-type ContentStatus = Annotated[_STATUS, Describe("How far along it is.")]
+type ContentTitle = Annotated[str, Describe(api="What it is called.")]
+type ContentType = Annotated[_TYPE, Describe(api="What form it takes.")]
+type ContentStatus = Annotated[_STATUS, Describe(api="How far along it is.")]
 type ContentTopic = Annotated[
     str,
     Field(json_schema_extra={"format": "textarea"}),
-    Describe("What it is about, in a few words.", api="Empty when not recorded."),
+    Describe(api="Topic, in a few words. Empty when not recorded."),
 ]
 
 
@@ -60,13 +60,17 @@ class ContentCommand:
     published_url: PublishedUrl = ""
     published_at: PublishedAt = None
     notes: Notes = ""
-    related_projects: Annotated[tuple[str, ...], Names("projects"), Describe("The projects it is about.")] = ()
-    related_assets: Annotated[tuple[str, ...], Names("assets"), Describe("The assets it is about.")] = ()
+    related_projects: Annotated[
+        tuple[str, ...], Names("projects"), Describe(api="The slugs of the projects it is about.")
+    ] = ()
+    related_assets: Annotated[
+        tuple[str, ...], Names("assets"), Describe(api="The slugs of the assets it is about.")
+    ] = ()
     related_expenses: Annotated[
-        tuple[RecordId, ...], Names("expenses", key="id"), Describe("The expenses it accounts for.")
+        tuple[RecordId, ...], Names("expenses", key="id"), Describe(api="The ids of the expenses it accounts for.")
     ] = ()
     related_documentation: Annotated[
-        tuple[str, ...], Names("documentation", key="doc_id"), Describe("The docs it draws on.")
+        tuple[str, ...], Names("documentation", key="doc_id"), Describe(api="The doc ids of the docs it draws on.")
     ] = ()
 
 

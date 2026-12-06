@@ -13,6 +13,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import declare
 
 from .. import cadence
+from ..action_links import command_action
 from ..pages import PageAction
 
 KEY = "example-app-container"
@@ -30,13 +31,9 @@ class PressFollowsItsOperationTests(TestCase):
     def press(self):
         """The Start press a finding's fix is drawn as, from its emitted link."""
 
-        link = {
-            "label": "Start",
-            "url": f"/infrastructure/{KEY}/start/",
-            "method": "POST",
-            "capability": "infrastructure.resource.start",
-            "target": KEY,
-        }
+        link = command_action(
+            "start", "infrastructure.resource.start", f"/infrastructure/{KEY}/start/", target=KEY, method="POST"
+        )
         return PageAction.of(link).asked
 
     def asked(self, state, **fields):

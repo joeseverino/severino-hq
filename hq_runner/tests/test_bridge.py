@@ -138,12 +138,15 @@ class TrustTests(BridgeTestCase):
 
     def test_a_socket_answered_by_another_account_is_refused(self):
         # The kernel's answer for a peer of another account, as a socket
-        # swapped in after the path was checked would give it.
-        with (
-            patch("hq_runner.bridge.peer_uid", return_value=os.geteuid() + 1),
-            self.assertRaisesRegex(BridgeError, "answered by another account"),
-        ):
-            self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
+        # swapped in after the path was checked would give it, and a peer it
+        # cannot name, which is a stranger too.
+        for answered in (os.geteuid() + 1, None):
+            with (
+                self.subTest(peer=answered),
+                patch("hq_runner.bridge.peer_uid", return_value=answered),
+                self.assertRaisesRegex(BridgeError, "answered by another account"),
+            ):
+                self.bridge.renew("example-worker", "op-1", lease_seconds=120, progress={})
         self.assertEqual(self.requests, [])
 
     def test_the_peer_this_account_is_read_from_the_connection(self):

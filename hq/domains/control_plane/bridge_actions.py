@@ -27,6 +27,7 @@ from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePlan
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 from hq.domains.control_plane.provider_spec import ControllerVerification
 from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
@@ -56,11 +57,12 @@ from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER,
 from hq.platform.application.outbound_work import JobOutcome, run_for_host
 from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
+from hq.platform.application.run_evidence import RunProgress
 from hq.platform.application.sealing import Sealed, sealer
 from hq.platform.application.security import Principal, internal_principal
 from hq.platform.application.sweep import Inventory, record_sweep
 from hq.platform.application.sweep_verdict import SweepVerdict, begin
-from hq.platform.application.work_runs import RunProgress
+from hq_bridge.protocol import MAX_BODY_BYTES
 
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
@@ -492,6 +494,7 @@ class ControllerRegistry(TypedDict):
     github_profiles: GitHubProfilePlan
     github_repositories: GitHubRepositoriesPlan
     dependency_updates: DependencyUpdatesPlan
+    calendar_feeds: CalendarFeedsPlan
 
 
 # ---------------------------------------------------------------- pass lines
@@ -579,8 +582,6 @@ class RefusedOperationOutput(TypedDict):
 LINES = (PlanPassOutput, IdlePassOutput, AppliedOperationOutput, RefusedOperationOutput)
 
 
-# The most bytes one bridge request or answer may be.
-MAX_BODY_BYTES = 64 * 1024 * 1024
 type BridgeBody = Annotated[
     str,
     Field(
@@ -659,7 +660,7 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
         ),
         Action(
             "report",
-            "The controller said how queued work ended",
+            "The controller reported how queued work ended",
             _report(lane),
             "Report an operation's result.",
             Acknowledgement,
@@ -715,7 +716,7 @@ ACTIONS: tuple[Action, ...] = (
     ),
     Action(
         "connections",
-        "The controller said what it can reach",
+        "The controller reported what it can reach",
         _connections,
         "Record the connections this controller carries.",
         Acknowledgement,
@@ -724,7 +725,7 @@ ACTIONS: tuple[Action, ...] = (
     ),
     Action(
         "steps",
-        "The controller said what it could not finish",
+        "The controller reported the work it could not finish",
         _steps,
         "Record the work one pass could not finish.",
         Acknowledgement,

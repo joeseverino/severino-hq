@@ -11,6 +11,9 @@ from hq.domains.control_plane import bridge_application
 from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED
 from hq.domains.control_plane.bridge_contract import contract
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.permissions import GitHub
+from hq.domains.control_plane.provider_adapters.github import CONNECTIONS
+from hq.domains.control_plane.secret_shapes import REDACTED
 
 from . import bridge_client
 
@@ -109,6 +112,29 @@ class RepositoryAccessTests(TestCase):
         self.assertEqual(ran, [("inventory", inventory)])
         kept, refused = OBSERVATIONS["github.repository"].clean([record])
         self.assertEqual((kept[0]["access"], refused), (ACCESS, 0))
+
+
+def _installed(permissions: dict[str, str]) -> dict[str, Any]:
+    record = {"connection_ref": "example", "installation": 1, "account": "example", "permissions": permissions}
+    return {"github.installation": {"ok": True, "records": [record]}}
+
+
+class InstallationPermissionTests(TestCase):
+    def test_a_permission_github_names_with_a_secrets_word_passes_and_counts_as_granted(self):
+        # GitHub's app-permissions names for secret scanning alerts and Actions secrets.
+        inventory = _installed({"secret_scanning_alerts": "read", "secrets": "read"})
+        ran: list[tuple[str, Any]] = []
+        answer = _send("inventory", inventory, ran)
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual(ran, [("inventory", inventory)])
+        passed = ran[0][1]["github.installation"]["records"][0]
+        self.assertEqual(CONNECTIONS["github_app"].grants.short(passed, (GitHub.SECRET_SCANNING_ALERTS_READ,)), ())
+
+    def test_a_permission_github_does_not_name_is_struck_by_its_secrets_word(self):
+        ran: list[tuple[str, Any]] = []
+        answer = _send("inventory", _installed({"example_secret": "example-value"}), ran)
+        self.assertEqual(answer.status, 200, answer.body)
+        self.assertEqual(ran[0][1]["github.installation"]["records"][0]["permissions"], {"example_secret": REDACTED})
 
     def test_a_declared_name_holding_anything_but_its_words_is_refused(self):
         # The names the door takes as the contract's own hold only a status,

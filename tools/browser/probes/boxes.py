@@ -617,7 +617,7 @@ CHECKS = {
             # beside its box leaves that area the page target's: the two lie
             # in different layers. The popover's own small targets still fail.
             Plant(
-                '<a href="#" class="subtle-link example-beneath" style="position: fixed; top: 300px; left: 40px; '
+                '<a href="#" data-hit class="example-beneath" style="position: fixed; top: 300px; left: 40px; '
                 'font-size: 12px; line-height: 18px">Example heading</a>'
                 '<div popover="manual" style="inset: auto; margin: 0; padding: 0; position: fixed; top: 200px; '
                 'left: 40px"><div style="position: absolute; top: 8px; left: 0">'

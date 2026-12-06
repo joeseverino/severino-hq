@@ -28,6 +28,29 @@ def _takes_post(view) -> bool:
     return "post" in built.http_method_names and hasattr(built, "post")
 
 
+def _runs_a_command(view) -> bool:
+    """Whether a routed view can run a command: a class view that takes a
+    POST, or a function view that declares one, whose methods are its body's."""
+
+    from hq.platform.application.command_routes import _declared
+
+    return _takes_post(view) if "view_class" in vars(view) else bool(_declared(view))
+
+
+def _on_a_shared_write(view) -> bool:
+    """Whether a routed view runs its commands through one of the shared
+    command views, the one way a page's post reaches the runner. A function
+    view is none of them."""
+
+    from hq.platform.application.asks import AskMixin
+    from hq.platform.core.command_views import CommandView
+    from hq.platform.core.writes import CapabilityCommandMixin, CapabilityDeleteMixin, CapabilityFormMixin
+
+    owner = vars(view).get("view_class")
+    shared = (AskMixin, CommandView, CapabilityCommandMixin, CapabilityDeleteMixin, CapabilityFormMixin)
+    return owner is not None and issubclass(owner, shared)
+
+
 class PageReadCapabilityTests(TestCase):
     """Every page the URL configuration routes reads under one capability, refused before its view runs.
 
@@ -45,11 +68,12 @@ class PageReadCapabilityTests(TestCase):
     def test_a_page_that_takes_a_post_names_the_commands_it_runs(self):
         """So every write a page takes runs a declared command, authorized in
         the shared layer. The host's routes, each installed extension's and the
-        example plugin's. A route that answers without a session
+        example plugin's; the plugin check runs it over the extension it
+        installs. A route that answers without a session
         (``authorizes_itself``: sign-in, sign-out) has nobody to run a command
         as, so it is no page this holds."""
 
-        from hq.platform.application.pages import _declared
+        from hq.platform.application.command_routes import _declared
         from tests.fixtures.example_hq_plugin.plugin import plugin as example
 
         example_pages = [
@@ -63,3 +87,16 @@ class PageReadCapabilityTests(TestCase):
             if _takes_post(each.pattern.callback) and not _declared(each.pattern.callback)
         ]
         self.assertEqual(silent, [], "these take a POST and name no command they run")
+        by_hand = [
+            f"{each.path} {each.view.__module__}.{each.view.__qualname__}"
+            for each in (*self._pages(), *example_pages)
+            if _runs_a_command(each.pattern.callback) and not _on_a_shared_write(each.pattern.callback)
+        ]
+        self.assertEqual(
+            by_hand,
+            [],
+            (
+                "these run a command by hand; a view runs one through the shared command views, an extension's"
+                " through hq_sdk.writes (CommandPress, CommandFormPage, CapabilityCommandMixin, CapabilityFormMixin)"
+            ),
+        )

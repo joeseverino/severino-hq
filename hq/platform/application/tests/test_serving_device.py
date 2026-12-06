@@ -329,3 +329,27 @@ class TailnetLockTests(TestCase):
         # about that node's signature would be describing nothing.
         a_tailnet_lock(enabled=True, signers=[{"key": "tlpub:01"}, {"key": "tlpub:02"}])
         self.assertIsNone(self.layer(connection(a_request(A_LAN_ADDRESS))))
+
+
+@override_settings(ALLOWED_HOSTS=["hq.example.test", "testserver"])
+class DeviceNameTests(TestCase):
+    """A device the catalog declares is said by the catalog's name, joined on
+    the device itself, so one computer never reads as two names on the page."""
+
+    def test_the_caller_is_named_as_its_machine_never_by_its_magic_dns_label(self):
+        a_tailnet(
+            a_device(
+                "example-laptop",
+                A_TAILNET_ADDRESS,
+                user="someone@example.test",
+                dns_name="ex-laptop-renamed.example-tailnet.ts.net",
+            ),
+            a_device("hq-host", "100.64.0.9", observer=True),
+        )
+        declare("example-laptop", "machine", {"name": "example-laptop", "addresses": [A_TAILNET_ADDRESS]})
+
+        found = connection(a_request())
+        (layer,) = [result for result in found.checks.results if result.check.id == "device"]
+
+        self.assertEqual(layer.reading.evidence, "example-laptop")
+        self.assertNotIn("ex-laptop-renamed", layer.reading.detail)

@@ -7,10 +7,9 @@ tag, and one per container for the hardening standard it fails
 
 import shlex
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from functools import partial
 from typing import Any
-
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
@@ -31,8 +30,9 @@ from ..findings.model import (
     opens,
 )
 from ..findings.standard import Help, Measured, Per, Standard
-from ..findings.steps import Advice, ByHand, Do, Why
+from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
+from ..labels import capfirst, short_commit
 from ..projection import read_once
 from ..references import Kind
 from ..standards import Check
@@ -42,10 +42,10 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
-lazy from ..app_update_flow import UPDATE as WAY
-lazy from ..app_updates import UpdateKind, UpdateState, has_update, plan_for, update_state
+lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
+lazy from ..sequences import UNLESS_STALLED
 lazy from ..topology_estate import machine_nodes
-lazy from ..upgrades import HIGH, MAJOR, Plan
+lazy from ..upgrades import HIGH, Plan
 
 # The files a stack's override is read from, beside its compose file.
 OVERRIDES = (
@@ -56,7 +56,7 @@ OVERRIDES = (
 )
 # Why an update is a person's to apply: no repository holds the container's
 # Compose files, so no pull request will move it.
-BY_HAND = "No repository HQ reads holds its Compose files."
+BY_HAND = "No connected repository has its Compose files."
 ADVISORY = "container-image-advisory"
 UPDATE = "container-image-update"
 UNPINNED = "container-image-unpinned"
@@ -94,8 +94,9 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     state = update_state(lead)
     plan = state.plan
     if has_update(lead, state):
-        yield _update(running, subject, plan, state)
-    elif standing.state == VULNERABLE and needs_you(standing, running):
+        if not _held_on_github(lead, state):
+            yield _update(running, subject, plan, state)
+    elif standing.state == VULNERABLE and needs_you(running):
         yield _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
         yield _unpinned_finding(by_tag, subject)
@@ -105,7 +106,8 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     """The one move of an image, carrying what it fixes of what runs, and
     as urgent as that is where it is more than the move."""
 
-    claim = "Has an update" + (f", {state.move}" if state.move else "")
+    move = state.move or (f"commit {short_commit(_head(running[0]))}" if state.kind == UpdateKind.DEPLOYS else "")
+    claim = "Update available" + (f", {move}" if move else "")
     upgrade = _upgrade(running, plan, state)
     severity = Tone.ATTENTION
     standing = running[0].standing
@@ -122,13 +124,13 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         )
     # Once a press is asked, its card says where that stands, as its way
     # words it; while its run is under way, the run's own standing says it.
-    lines = WAY.lines(state)
-    under_way = lines.under_way if lines is not None else None
+    lines = state.lines
+    under_way = state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
-    explanation = _way_said(state) if asked and not under_way else state.words
+    said = _way_said(state) if asked and not under_way else state.words
     # What the claim and its line say is not said again among its facts; a
     # link opens a page, which no words say.
-    words = f"{claim} {explanation}".casefold()
+    words = f"{claim} {said}".casefold()
     upgrade["evidence"] = tuple(
         fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in words
     )
@@ -140,31 +142,37 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         rule=UPDATE,
         severity=severity,
         claim=claim,
-        explanation=explanation,
+        gist=said,
         under_way=under_way,
         look_into=LookInto(revision=merged),
         **upgrade,
     )
 
 
-def _moves(standing: ImageStanding, plan: Plan | None) -> bool:
-    """Whether an update may be due: a move its plan recommends, or, for an
-    image built on its host, whatever its repository says."""
+def _head(item: Container) -> str:
+    """The commit at the head of the default branch of the repository that deploys ``item``'s image."""
 
-    return standing.built_here or (plan is not None and plan.recommended)
+    return str((item.standing.repository.head or {}).get("sha") or "")
 
 
-def needs_you(standing: ImageStanding, running: list[Container]) -> bool:
-    """Whether a version asks something of you: an upgrade its plan
-    recommends, or, a vulnerable one with none, the internet may reach it.
-    Otherwise its page says what is known and there is nothing to do yet."""
+def _held_on_github(item: Container, state: UpdateState) -> bool:
+    """Whether GitHub holds a run of the commit ``item``'s update deploys for
+    a reviewer: that run's own finding (``github-waiting``) says the update and
+    leads to the one decision. A run held for an older commit leaves this
+    one to say the newer."""
 
-    plan = plan_for(_lead(running))
-    if plan is not None and plan.recommended:
-        return True
-    return standing.state == VULNERABLE and any(
-        exposure_of_container(item).level in (OPEN, UNKNOWN) for item in running
-    )
+    if state.kind != UpdateKind.DEPLOYS:
+        return False
+    head = _head(item)
+    return bool(head) and any(run.get("sha") == head for run in item.standing.repository.waiting or ())
+
+
+def needs_you(running: list[Container]) -> bool:
+    """Whether a vulnerable version no update moves asks something of you:
+    the internet may reach it. Otherwise its page says what is known and
+    there is nothing to do yet."""
+
+    return any(exposure_of_container(item).level in (OPEN, UNKNOWN) for item in running)
 
 
 def _names(running: list[Container]) -> str:
@@ -223,41 +231,60 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     """What a card about moving ``running`` on does: the one action its
     update's state offers (``update_state``), else why it offers none; and
     the page that plans it with no step, for a move its plan says is not
-    worth making (``Plan.recommended``)."""
+    worth making (``has_update``)."""
 
     lead = _lead(running)
     # HQ plans only what it watches; the containers page stands in for any other.
     page = opens("Upgrade plan", f"{lead.url}#upgrade") if plan is not None and lead.running.watcher else _containers()
-    if not _moves(lead.standing, plan):
-        return {"primary": page}
     state = state or update_state(lead)
+    # An image built on its host offers whatever its repository's state does.
+    if not lead.standing.built_here and not has_update(lead, state):
+        return {"primary": page}
     evidence = (
         *(state.update.evidence if state.update else ()),
         *(_risk(plan) if plan else ()),
         *_way(state),
     )
     if state.kind == UpdateKind.BY_HAND and plan is not None:
-        said = [*([MAJOR] if plan.change == MAJOR else []), *([f"fixes {len(plan.fixes)}"] if plan.fixes else [])]
-        label = f"Upgrade to {plan.target_tag}" + (f" ({', '.join(said)})" if said else "")
-        return {"primary": opens(label, page.url), "fixes": _by_hand(running, plan), "evidence": evidence}
-    if state.offered is None or state.flow.at_work:
+        primary = state.step or opens(plan.upgrade_said, page.url)
+        return {"primary": primary, "fixes": _by_hand(running, plan), "evidence": evidence}
+    if state.flow.at_work and state.lines:
+        # Its own work's line says where it stands; the row opens its run.
+        at = state.lines.step
+        return {
+            "primary": opens("Open its run", at.standing.url) if at.standing.url else None,
+            **_said_once(UNLESS_STALLED, evidence),
+        }
+    if (held := state.approval.held) and (press := state.yours) is not None:
+        # Its press, drawn unusable, says what holds it back; the run in its way is the page it leads with.
+        fixes = (replace(press.remedy, refused=held),)
+        return {"primary": state.approval.run or state.step, "fixes": fixes, "evidence": evidence}
+    if held:
         # What holds it back is what to clear, so it is the one step, said once.
-        reason = state.reason or _way_said(state)
-        return {"fixes": (Do(reason),), "evidence": evidence, "no_help_reason": reason}
-    return {"evidence": evidence, "fixes": (state.offered.remedy,)}
+        return {"primary": state.step, **_said_once(Do(held, label=state.approval.clears), evidence)}
+    if (offered := state.offered) is None:
+        # No press of the person's moves it now: where its way stands is the one step.
+        return _said_once(Do(_way_said(state), label=state.lines.claim if state.lines else ""), evidence)
+    return {"evidence": evidence, "fixes": (offered.remedy,)}
+
+
+def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
+    """``step`` as its one step and its reason, so the row says it once."""
+
+    return {"remedy": Yours(step, step.text), "evidence": evidence}
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:
     """Where what HQ was asked stands, as its way says it among a finding's facts."""
 
-    lines = WAY.lines(state)
+    lines = state.lines
     return (*lines.stopped, *lines.facts) if lines is not None else ()
 
 
 def _way_said(state: UpdateState) -> str:
     """Where what HQ was asked stands, as its way says it in a sentence."""
 
-    lines = WAY.lines(state)
+    lines = state.lines
     return " ".join(part for part in (ended(lines.claim), lines.explanation) if part) if lines is not None else ""
 
 
@@ -295,7 +322,7 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
         rule=ADVISORY,
         severity=Tone.ATTENTION,
         claim=f"{standing.label} has {standing.summary}{_held_back(standing)}",
-        explanation=reached,
+        gist=reached,
         **upgrade,
     )
 
@@ -323,7 +350,6 @@ def _unpinned_finding(running: list[Container], subject: str) -> Finding:
         rule=UNPINNED,
         severity=Tone.ATTENTION,
         claim=f"{running[0].running.image} runs by tag alone",
-        explanation="A tag can later name a different build.",
         evidence=tuple(("Pin it as", Code(pin)) for pin in pins),
         fixes=_compose_steps(running, _pin),
         primary=_containers(),
@@ -337,9 +363,12 @@ def _by_hand(running: list[Container], plan: Plan) -> tuple[Advice, ...]:
     standing = running[0].standing
     if standing.repository is not None:
         return (
-            Do(f"{_names(running)} on {running[0].machine.name} is HQ's own image. Its release pipeline deploys it."),
+            Do(
+                f"{_names(running)} on {running[0].machine.name} is HQ's own image. Its release pipeline deploys it.",
+                label="Deploy it through HQ's release",
+            ),
         )
-    wanted = f"{standing.image.name}:{plan.target_tag}" + (f"@{plan.target_digest}" if plan.target_digest else "")
+    wanted = replace(standing.image, tag=plan.target_tag, digest="").reference(plan.target_digest)
     return _compose_steps(running, lambda _item: wanted)
 
 
@@ -371,7 +400,11 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
         )
         if start:
             steps.append(
-                Do(ended(f"On {machine}, set the image of {names} in {_sets_image(files)}"), value=f"image: {wanted}")
+                Do(
+                    ended(f"On {machine}, set the image of {names} in {_sets_image(files)}"),
+                    value=f"image: {wanted}",
+                    label="Set the image",
+                )
             )
             steps.extend(start)
         else:
@@ -379,6 +412,7 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
                 Do(
                     f"On {machine}, set the image of {names} where it is defined, then start it again.",
                     value=f"image: {wanted}",
+                    label="Set the image",
                 )
             )
     return tuple(steps)
@@ -436,8 +470,9 @@ HARDENING_STANDARD = Standard(
     checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
-    operator_action="Make the compose change on the container's page.",
-    no_help_reason=CANNOT_EDIT_COMPOSE,
+    remedy=Yours(
+        Do("Make the compose change on the container's page.", label="Make the compose change"), CANNOT_EDIT_COMPOSE
+    ),
     bars={
         Tone.SERIOUS: "a container anyone may reach fails a serious hardening check",
         Tone.ATTENTION: "a container behind a login or on the tailnet fails a serious hardening check",
@@ -455,8 +490,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(ADVISORY),
         gathered=True,
-        operator_action="Move it to a release that fixes it.",
-        no_help_reason=BY_HAND,
+        remedy=Yours(Do("Move it to a release that fixes it.", label="Move to a release that fixes it"), BY_HAND),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container the internet may reach has an advisory no release fixes"},
     ),
@@ -466,8 +500,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(UPDATE),
         gathered=True,
-        operator_action="Move it to the newer release.",
-        no_help_reason=BY_HAND,
+        remedy=Yours(Do("Move it to the newer release.", label="Move to the newer release"), BY_HAND),
         card=CONTAINERS_CARD,
         bars={
             Tone.SERIOUS: "a container anyone may reach has a serious vulnerability the newer release fixes",
@@ -481,10 +514,11 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(UNPINNED),
         gathered=True,
-        operator_action="Pin it by digest in its compose file, then recreate it.",
-        no_help_reason=CANNOT_EDIT_COMPOSE,
+        remedy=Yours(
+            Do("Pin it by digest in its compose file, then recreate it.", label="Pin it by digest"), CANNOT_EDIT_COMPOSE
+        ),
         card=CONTAINERS_CARD,
-        bars={Tone.ATTENTION: "an image a registry holds is run by its tag, with no digest"},
+        bars={Tone.ATTENTION: "a container runs a registry image by its tag, with no digest"},
     ),
     HARDENING_STANDARD.rule(card=CONTAINERS_CARD),
 )

@@ -7,7 +7,7 @@ reading; nothing here calls GitHub.
 {% section "GitHub" %}
   {% facts layout="band" %}
     {% fact "Latest commit on "|add:repo.default_branch icon="commit" %}
-      {% entity repo.head.url|outside code=True label=repo.head.sha|slice:":7" %}
+      {% entity repo.head.url|outside code=True label=repo.head.sha|short_commit %}
     {% detail %}
       <small class="one-line" title="{{ repo.head.message }}">{{ repo.head.message }}</small>
       <small>{% if repo.head.author %}{{ repo.head.author }}{% if repo.head.date %}{% dot %}{% endif %}{% endif %}{% if repo.head.date %}{{ repo.head.date|when_text }}{% endif %}</small>
@@ -15,13 +15,13 @@ reading; nothing here calls GitHub.
     {% fact "Checks" icon="check-circle" %}
       {% status repo.checks_said %}
     {% detail %}
-      <small>{% if repo.checks.failing %}{% listed repo.checks.failing kind="words" %}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}Nothing runs on this commit.{% endif %}</small>
+      <small>{% if repo.checks.failing %}{% listed repo.checks.failing kind="words" %}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}No checks on this commit.{% endif %}</small>
     {% endfact %}
     {% fact "Production" icon="deploy" %}
       {% if repo.production %}{% entity repo.production.url|outside label=repo.production_said %}{% else %}None{% endif %}
     {% detail %}
       {% if repo.production %}
-        <small><code>{{ repo.production.sha|slice:":7" }}</code>{% dot %}{{ repo.production.created_at|when_text }}{% if repo.production.sha != repo.head.sha %}{% dot %}{{ repo.default_branch }} has newer commits{% endif %}</small>
+        <small><code>{{ repo.production.sha|short_commit }}</code>{% dot %}{{ repo.production.created_at|when_text }}{% if repo.undeployed %}{% dot %}{{ repo.default_branch }} has newer commits{% endif %}</small>
         {% if repo.verification_said %}<small>{% status repo.verification_said tip=repo.verification_tip %}</small>{% endif %}
       {% else %}
         <small>No deployments on GitHub.</small>
@@ -39,7 +39,7 @@ reading; nothing here calls GitHub.
   {% endfacts %}
   {% with rules=repo.rules environment=repo.production_environment %}
   {% facts %}
-    {% fact "Dependency updates" %}<div id="updates-state" data-updates-state>{% if project.dependency_updates %}On{% with pulls=repo.update_pulls|length %}, {% if pulls %}<a href="#updates">{{ pulls|counted:"open update,open updates" }}</a>{% else %}none open{% endif %}{% endwith %}{% else %}Off{% endif %}
+    {% fact "Dependency updates" %}<div id="updates-state" class="prose" data-updates-state>{% if project.dependency_updates %}On{% with pulls=repo.update_pulls|length %}, {% if pulls %}<a href="#updates">{{ pulls|counted:"open update,open updates" }}</a>{% else %}none open{% endif %}{% endwith %}{% else %}Off{% endif %}
       {% include "projects/_updates_run.html" with run=updates_run asked=run_asked %}
     </div>{% endfact %}
     {% if posture.measured %}

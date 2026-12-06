@@ -8,10 +8,12 @@ whose derived answers read the owner's tables in turn.
 import logging
 import math
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
+from functools import cached_property
 from time import monotonic
 
+from django.apps import apps
 from django.utils import timezone
 
 logger = logging.getLogger("severino.ahead")
@@ -26,10 +28,11 @@ LATE_BY = 1.0
 
 class Duty:
     """``settle`` does what is due now and names the next moment it may come
-    due with time alone (None for none). A turn calls it when a table
-    ``reads`` names was written, that moment came, or it was asked for."""
+    due with time alone (None for none). A turn calls it when a model
+    ``reads`` names (``app_label.Model``) was written, that moment came, or it
+    was asked for."""
 
-    def __init__(self, reads: Callable[[], frozenset[str]], settle: Callable[[], datetime | None]) -> None:
+    def __init__(self, reads: tuple[str, ...], settle: Callable[[], datetime | None]) -> None:
         self._reads = reads
         self._settle = settle
         self._asked = threading.Event()
@@ -48,12 +51,16 @@ class Duty:
         wakes()
         return True
 
+    @cached_property
+    def tables(self) -> frozenset[str]:
+        return tables(self._reads)
+
     @property
     def asked(self) -> bool:
         return self._asked.is_set()
 
     def settle(self, changed: set[str]) -> None:
-        if not (self.asked or monotonic() >= self.at or not self._reads().isdisjoint(changed)):
+        if not (self.asked or monotonic() >= self.at or not self.tables.isdisjoint(changed)):
             return
         self._asked.clear()
         self.at = monotonic() + AGAIN
@@ -66,3 +73,16 @@ class Duty:
             self.at = math.inf
         elif (left := (moment - timezone.now()).total_seconds()) > 0:
             self.at = monotonic() + left + LATE_BY
+
+
+def tables(labels: Iterable[str]) -> frozenset[str]:
+    """The database tables of the models ``labels`` names as ``app_label.Model``,
+    which a duty and a derived answer (``derivations``) are keyed on."""
+
+    return frozenset(apps.get_model(label)._meta.db_table for label in labels)
+
+
+def earliest(*moments: datetime | None) -> datetime | None:
+    """The earliest of ``moments`` set, None when none is."""
+
+    return min((moment for moment in moments if moment is not None), default=None)

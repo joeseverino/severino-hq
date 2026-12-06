@@ -18,6 +18,7 @@ from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFU
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
     UPLOADED_CERTIFICATE_KIND,
+    certificate_expiry,
 )
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
@@ -27,7 +28,6 @@ from hq.platform.application.routes import reverse
 from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
 from .card_items import Badge, ListRow, RowTitle
 from .entity_links import entity_link
-from .expiry import certificate_expiry
 from .facts import Subject, inventory_about, readings as stored_readings, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .known_hosts import operator, registrable
@@ -38,6 +38,8 @@ from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .certificate_renewal import RENEWAL, RENEWALS
 lazy from .estate import edge_certificates
+lazy from .findings.registration import REGISTRATION_CARD
+lazy from .findings.zone import MAIL_CARD, SECURITY_CARD
 lazy from .freshness import never_read
 lazy from .service_list import services_by_zone
 
@@ -157,7 +159,7 @@ def certificates(zone) -> ZoneInsight | None:
     return ZoneInsight(
         label="Certificates",
         value=f"{link.label}{extra}",
-        detail=ended(f"Expires {expires}") if expires else "",
+        detail=ended(expires) if expires else "",
         url=link.url,
         note=_edge_certificates(edge).detail if edge else "",
     )
@@ -169,7 +171,7 @@ def _due(resource) -> str:
     if resource.kind != CERTIFICATE_KIND:
         return ""
     subject = RENEWALS.now().get(resource.key)
-    at = RENEWALS.of(subject).at if subject is not None else None
+    at = RENEWALS.of(subject, resource.key).at if subject is not None else None
     return at.said if at is not None and at.title == RENEWAL.title and at.until is None else ""
 
 
@@ -226,6 +228,7 @@ def security(zone) -> ZoneInsight | None:
         url=certificates_card.url if certificates_card is not None else "",
         # Only why a part could not be read; a readable edge is in the count.
         note=certificates_card.note if certificates_card is not None and not edge else "",
+        card=SECURITY_CARD,
     )
 
 
@@ -237,7 +240,7 @@ def _edge_certificates(edge) -> ZoneInsight:
     uploaded = sum(item.issuer == UPLOADED for item in edge)
     detail = []
     if earliest:
-        detail.append(f"Earliest expires {expiry_phrase(earliest)}.")
+        detail.append(ended(f"Earliest {lower_first(expiry_phrase(earliest))}"))
     if issuers:
         detail.append(ended(f"Issued by {', '.join(issuers)}"))
     if uploaded:
@@ -274,6 +277,7 @@ def email(zone) -> ZoneInsight | None:
                 "nothing stops anyone sending mail that says it comes from it."
             ),
             note="Next: publish v=spf1 -all and a DMARC p=reject record.",
+            card=MAIL_CARD,
         )
 
     # A null MX names no server: the domain says it takes no mail.
@@ -284,7 +288,7 @@ def email(zone) -> ZoneInsight | None:
     # a comma-joined list lowercases the acronyms and states nothing clearly.
     sentences = []
     if not mail:
-        sentences.append("A null MX says it takes no mail." if refuses else "Nothing accepts mail for this domain.")
+        sentences.append("A null MX says it takes no mail." if refuses else "No server accepts mail for this domain.")
     sentences.append("SPF is published." if spf else "No SPF record.")
     sentences.append(ended(_dmarc_policy(dmarc[0].content)) if dmarc else "No DMARC record.")
     return ZoneInsight(
@@ -292,6 +296,7 @@ def email(zone) -> ZoneInsight | None:
         url=reverse("zones:mail", kwargs={"zone": zone.zone}),
         value=_mail_host(mail) if mail else "Not received",
         detail=" ".join(sentences),
+        card=MAIL_CARD,
     )
 
 
@@ -451,6 +456,7 @@ def registration(zone) -> ZoneInsight | None:
             if renews
             else f"Auto-renew is off{f' at {registrar}' if registrar else ''}, so this has to be renewed by hand."
         ),
+        card=REGISTRATION_CARD,
     )
 
 

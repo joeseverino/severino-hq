@@ -7,30 +7,34 @@ sentence for why it cannot be done from here. Each action renders once.
 """
 
 import hashlib
-from dataclasses import asdict, is_dataclass
+from collections.abc import Mapping
 from typing import Any
 
 from .tone import Urgency
+lazy from .action_links import read_link, revived, with_lead
 lazy from .entity_links import EntityLink, web_url
 lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
 lazy from .moments import moment
 lazy from .routes import reverse
 lazy from .ui import ended
+lazy from .workflow_contracts import ActionLink
 
 # A next step said as a label is a link; said as a sentence it is advice.
 _LABEL_LENGTH = 40
 
 
-def _plain(value: Any) -> Any:
-    return asdict(value) if is_dataclass(value) and not isinstance(value, type) else value
+def _link(action: ActionLink | Mapping[str, Any]) -> ActionLink:
+    """An item's action as the link it is, from the form an item is serialized in."""
+
+    return action if isinstance(action, ActionLink) else revived(action)
 
 
-def _identity(action: dict[str, Any]) -> tuple[str, str]:
-    return (action["method"], action["url"])
+def _identity(action: ActionLink) -> tuple[str, str]:
+    return (action.method, action.url)
 
 
-def _next_step(item: dict[str, Any], actions: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
+def _next_step(item: dict[str, Any], actions: list[ActionLink]) -> tuple[list[ActionLink], str]:
     """The owner's named next step: a link to where it is done, or a sentence;
     nothing where a button already is it, by its address or by its words, as
     a press it leads with is (``dashboard._queue_item``)."""
@@ -41,20 +45,9 @@ def _next_step(item: dict[str, Any], actions: list[dict[str, Any]]) -> tuple[lis
         return [], ""
     if not url or len(said) > _LABEL_LENGTH or said.endswith("."):
         return [], said
-    if any(_identity(action) == ("GET", url) or action["label"] == said for action in actions):
+    if any(_identity(action) == ("GET", url) or action.label == said for action in actions):
         return [], ""
-    link = {
-        "name": "open",
-        "label": said,
-        "effect": "read",
-        "url": url,
-        "method": "GET",
-        "capability": "",
-        "target": "",
-        "reason": "",
-        "recommended": False,
-    }
-    return [link], ""
+    return [read_link("open", said, url)], ""
 
 
 def _late(item: dict[str, Any]) -> Freshness | None:
@@ -66,15 +59,15 @@ def _late(item: dict[str, Any]) -> Freshness | None:
     return reading if reading is not None and reading.stale else None
 
 
-def _one_primary(actions: list[dict[str, Any]], named: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _one_primary(actions: list[ActionLink], named: list[ActionLink]) -> list[ActionLink]:
     """The first recommended action leads, else the owner's named page; every
     other is a plain button, so a card never shows two of equal weight
     competing to be the fix."""
 
-    lead = next((index for index, action in enumerate(actions) if action.get("recommended")), None)
+    lead = next((index for index, action in enumerate(actions) if action.recommended), None)
     if lead is None and named:
         lead = actions.index(named[0])
-    return [{**action, "recommended": index == lead} for index, action in enumerate(actions)]
+    return [with_lead(action, leads=index == lead) for index, action in enumerate(actions)]
 
 
 def _facts(facts: Any) -> list[dict[str, Any]]:
@@ -132,11 +125,11 @@ def _own_page(item: dict[str, Any], subject: dict[str, Any], anchor: str) -> str
     return f"{reverse('action_items')}#{anchor}"
 
 
-def _buttons(item: Any) -> list[dict[str, Any]]:
+def _buttons(item: Any) -> list[ActionLink]:
     """An item's own actions, then its presses, each once."""
 
-    actions = [_plain(action) for action in item.get("actions", ())]
-    presses = [step["link"] for step in item.get("steps", ()) if step["kind"] == "press"]
+    actions = [_link(action) for action in item.get("actions", ())]
+    presses = [_link(step["link"]) for step in item.get("steps", ()) if step["kind"] == "press"]
     for action in presses:
         if _identity(action) not in {_identity(known) for known in actions}:
             actions.append(action)

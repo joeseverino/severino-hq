@@ -13,6 +13,7 @@ from pydantic_core import CoreSchema
 
 from hq.platform.application.absence import NoneHeld
 from hq.platform.application.command_fields import Names, Reason, RequiredText, checked
+from hq.platform.application.describe import Describe
 from hq.platform.application.stored_columns import IPV4, IPV6
 from hq.platform.application.ui import ended
 lazy from hq.platform.application.entity_links import entity_link, record_name
@@ -24,6 +25,7 @@ from ..provider_spec import (
     ConnectionKind,
     ProviderModel,
     ProviderSpec,
+    ReadoutRow,
     expiry_phrase,
     key_from,
     locked,
@@ -50,10 +52,9 @@ class NetworkSpec(ProviderModel):
     by different people, and only the ranges say which is which.
     """
 
-    name: RequiredText = Field(
+    name: Annotated[RequiredText, Describe(api="A short name for this range.")] = Field(
         max_length=120,
         title="Name",
-        description="A short name for this range.",
     )
     cidr: RequiredText = Field(
         max_length=64,
@@ -61,11 +62,10 @@ class NetworkSpec(ProviderModel):
         title="Range",
         description="The range in CIDR form, e.g. 198.51.100.0/24.",
     )
-    gateway: str = Field(
+    gateway: Annotated[str, Describe(api="The range's router, if it has one.")] = Field(
         default="",
         max_length=64,
         title="Gateway",
-        description="The range's router, if it has one.",
     )
     purpose: str = Field(
         default="",
@@ -156,7 +156,7 @@ class MachineSpec(ProviderModel):
     addresses: list[str] = Field(
         default_factory=list,
         title="Addresses",
-        description="Any address it answers on. Whatever forwards to one is linked to this machine.",
+        description="Its IP addresses. A route or record that points to one links to this machine.",
     )
 
 
@@ -179,9 +179,8 @@ class TLSDeliveryTargetSpec(ProviderModel):
         title="Type",
         description="Sets how the certificate is delivered and verified.",
     )
-    connection_ref: ConnectionRef = Field(
+    connection_ref: Annotated[ConnectionRef, Describe(api="The connection HQ uses to reach this target.")] = Field(
         title="Connection",
-        description="The connection HQ uses to reach this target.",
     )
     name: RequiredText = Field(
         max_length=160,
@@ -199,7 +198,7 @@ class TLSDeliveryTargetSpec(ProviderModel):
         default_factory=list,
         title="Check these names",
         description=(
-            "Names HQ connects to here to confirm the certificate arrived. Leave empty to check every name it covers."
+            "HQ connects to each name to confirm it serves the new certificate. Leave empty to check every name it covers."
         ),
     )
     certificate_directory: str = Field(
@@ -208,24 +207,25 @@ class TLSDeliveryTargetSpec(ProviderModel):
         title="Certificate directory",
         description=("Caddy only. The directory the certificate and key are written to."),
     )
-    discover_covered_hosts: bool = Field(
+    discover_covered_hosts: Annotated[
+        bool, Describe("Nginx Proxy Manager only.", api="Also check every proxy host this certificate covers.")
+    ] = Field(
         default=False,
         title="Check every proxy host it covers",
-        description=("Nginx Proxy Manager only. Also check every proxy host this certificate covers."),
     )
     install_domains: list[str] = Field(
         default_factory=list,
         title="Install only on the sites serving these names",
         description=(
-            "cPanel only. Each site holds one certificate, shared by its aliases. "
-            "Leave empty to install on every site serving a name it is checked at."
+            "cPanel only. A site and its aliases share one certificate. "
+            "Leave empty to install on every site that serves a checked name."
         ),
     )
     vault: str = Field(
         default="",
         max_length=160,
         title="Vault",
-        description="1Password only. The vault that holds the item.",
+        description="1Password only. The item's vault.",
     )
     item: str = Field(
         default="",
@@ -316,14 +316,14 @@ def _network_key_hint(spec: dict[str, Any]) -> str:
     return key_from(spec.get("name", ""))
 
 
-def _network_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _network_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared. Nothing sweeps a range, so nothing is observed."""
 
     del status
     return (
-        ("Range", "", str(spec.get("cidr", ""))),
-        ("Gateway", "", str(spec.get("gateway", "")) or NoneHeld("gateway").words),
-        ("Purpose", "", str(spec.get("purpose", ""))),
+        ReadoutRow("Range", "", str(spec.get("cidr", "")), ("cidr",)),
+        ReadoutRow("Gateway", "", str(spec.get("gateway", "")) or NoneHeld("gateway").words, ("gateway",)),
+        ReadoutRow("Purpose", "", str(spec.get("purpose", "")), ("purpose",)),
     )
 
 
@@ -331,7 +331,7 @@ def _authority_key_hint(spec: dict[str, Any]) -> str:
     return key_from(spec.get("name", ""))
 
 
-def _authority_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _authority_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared, and how long it has left.
 
     The expiry is the reason this record exists, so it is phrased as the time
@@ -342,10 +342,10 @@ def _authority_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tu
     del status
     expires = str(spec.get("expires_on", ""))
     return (
-        ("Issues", "", str(spec.get("covers", ""))),
-        ("Expires", "", expiry_phrase(expires) if expires else "does not expire"),
-        ("Key location", "", str(spec.get("key_location", ""))),
-        ("Issued with", "", str(spec.get("issued_with", ""))),
+        ReadoutRow("Issues", "", str(spec.get("covers", "")), ("covers",)),
+        ReadoutRow("Expiry", "", expiry_phrase(expires) if expires else "Does not expire", ("expires_on",)),
+        ReadoutRow("Key location", "", str(spec.get("key_location", "")), ("key_location",)),
+        ReadoutRow("Issued with", "", str(spec.get("issued_with", "")), ("issued_with",)),
     )
 
 
@@ -353,12 +353,12 @@ def _machine_key_hint(spec: dict[str, Any]) -> str:
     return str(spec.get("name", ""))
 
 
-def _machine_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _machine_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared. Whether it answers is the machine page's to say."""
 
     return (
-        ("Purpose", "", str(spec.get("role", ""))),
-        ("Addresses", "", ", ".join(spec.get("addresses", ()))),
+        ReadoutRow("Purpose", "", str(spec.get("role", "")), ("role",)),
+        ReadoutRow("Addresses", "", ", ".join(spec.get("addresses", ())), ("addresses",)),
     )
 
 
@@ -377,7 +377,7 @@ def _delivery_target_key_hint(spec: dict[str, Any]) -> str:
     return str(spec.get("connection_ref", ""))
 
 
-def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     """What was declared about this target. Nothing here is observed.
 
     A target is a statement about how a place takes a certificate, so there is
@@ -386,34 +386,37 @@ def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> t
     """
 
     settings = {
-        "caddy": ("Certificate directory", spec.get("certificate_directory", "")),
+        "caddy": ("Certificate directory", spec.get("certificate_directory", ""), ("certificate_directory",)),
         "npm": (
             "Checks all covered hosts",
             "Yes" if spec.get("discover_covered_hosts") else "No",
+            ("discover_covered_hosts",),
         ),
-        "cpanel": ("Installs", ", ".join(spec.get("install_domains", ()))),
+        "cpanel": ("Installs", ", ".join(spec.get("install_domains", ())), ("install_domains",)),
         "onepassword": (
             "Recorded in",
             " in ".join(part for part in (spec.get("item", ""), spec.get("vault", "")) if part),
+            ("item", "vault"),
         ),
     }.get(str(spec.get("kind", "")))
     # Named first because the list beside this shows only the first row, and
     # the name a certificate goes by at the target is the thing an operator
     # recognizes: the key already says which connection it is.
     rows = [
-        ("Name at target", "", str(spec.get("name", ""))),
-        ("Type", "", str(spec.get("kind", ""))),
-        ("Connection", "", str(spec.get("connection_ref", ""))),
-        (
+        ReadoutRow("Name at target", "", str(spec.get("name", "")), ("name",)),
+        ReadoutRow("Type", "", str(spec.get("kind", "")), ("kind",)),
+        ReadoutRow("Connection", "", str(spec.get("connection_ref", "")), ("connection_ref",)),
+        ReadoutRow(
             "Name used by",
             "",
             str(spec.get("certificate_resource", "")) or NoneHeld("certificate").words,
+            ("certificate_resource",),
         ),
     ]
     if settings and settings[1]:
-        rows.append((settings[0], "", settings[1]))
+        rows.append(ReadoutRow(settings[0], "", settings[1], settings[2]))
     if spec.get("verify_domains"):
-        rows.append(("Verified at", "", ", ".join(spec["verify_domains"])))
+        rows.append(ReadoutRow("Verified at", "", ", ".join(spec["verify_domains"]), ("verify_domains",)))
     return tuple(rows)
 
 
@@ -432,7 +435,7 @@ NETWORK = ProviderSpec(
     # things that answer inside one.
     key_hint=_network_key_hint,
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('name', 'this network'))} Addresses in it are no longer linked to a network."
+        f"HQ deletes its record of {ended(spec.get('name', 'this network'))} Addresses in it are no longer linked to a network."
     ),
     unobserved_reason=("Kept in HQ only, so there is nothing live to read."),
 )
@@ -450,7 +453,7 @@ AUTHORITY = ProviderSpec(
     readout=_authority_readout,
     key_hint=_authority_key_hint,
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('name', 'this authority'))} Certificates it issued are no longer linked to it."
+        f"HQ deletes its record of {ended(spec.get('name', 'this authority'))} Certificates it issued are no longer linked to it."
     ),
     unobserved_reason=("Kept offline, so there is nothing to read."),
 )
@@ -480,7 +483,7 @@ MACHINE = ProviderSpec(
     # different one, so this marks which is which rather than locking it.
     notes="hq.platform.application.provider_choices:machine_address_notes",
     removal_note=lambda spec: (
-        f"HQ forgets {ended(spec.get('name', 'this machine'))} Anything forwarding to its addresses shows an unknown host."
+        f"HQ deletes its record of {ended(spec.get('name', 'this machine'))} Anything forwarding to its addresses shows an unknown host."
     ),
 )
 

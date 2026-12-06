@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from django.utils.text import capfirst
+from ..labels import capfirst
 
 
 @dataclass(frozen=True, slots=True)

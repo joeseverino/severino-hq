@@ -3,7 +3,6 @@ package runtime
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,15 +15,6 @@ type Result struct {
 	Status     any         `json:"status"` // kind-specific; marshaled as the report's status
 	Conditions []Condition `json:"conditions"`
 	Message    string      `json:"message"`
-}
-
-// MarshalJSON writes no conditions as [], never null.
-func (r Result) MarshalJSON() ([]byte, error) {
-	type plain Result
-	if r.Conditions == nil {
-		r.Conditions = []Condition{}
-	}
-	return json.Marshal(plain(r))
 }
 
 // ProviderError is a failure a provider answered with, or one met reaching it.

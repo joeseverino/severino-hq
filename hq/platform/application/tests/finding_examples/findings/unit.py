@@ -196,7 +196,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         (FAILED[0], FAILED[1]),
-                        explanation="The example image is not on this host: `hq-host deploy` pulls it.",
+                        gist="The example image is not on this host: `hq-host deploy` pulls it.",
                     ),
                 ),
             ),

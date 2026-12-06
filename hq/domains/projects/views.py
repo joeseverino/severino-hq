@@ -3,7 +3,7 @@ from typing import override
 
 from django.urls import reverse_lazy
 from django.utils.functional import cached_property
-from django.utils.text import Truncator, get_text_list, slugify
+from django.utils.text import Truncator, slugify
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -21,7 +21,7 @@ from hq.domains.projects.services import (
     hq_sections,
 )
 from hq.platform.application import related
-from hq.platform.application.absence import NoneHeld, NotRead
+from hq.platform.application.absence import NoneHeld, Unreadable
 from hq.platform.application.action_links import capability_action_link
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
@@ -107,13 +107,15 @@ def _named(row) -> Cell:
 
 
 def _updates(row) -> tuple[Cell, ...]:
-    """Whether its dependencies are kept up to date, the updates open, and its open alerts."""
+    """Whether its dependencies are kept up to date with the updates open, in one line, and its open alerts."""
 
     repository, found = row["repository"], []
     if row["repository_url"]:
-        found.append(Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True))
+        kept = Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True)
         if pulls := len(repository.update_pulls) if repository else 0:
-            found.append(Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates"))))
+            opened = Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates")))
+            kept = replace(kept, parts=(replace(opened, dot=True),))
+        found.append(kept)
     if repository and repository.open_alerts:
         found.append(Cell.toned(counted(repository.open_alerts, "open alert", "open alerts"), "attention"))
     return tuple(found)
@@ -126,6 +128,10 @@ def _chips(names) -> Cell:
     return replace(chips[0], parts=tuple(chips[1:])) if chips else Cell()
 
 
+# A repository HQ's GitHub App was not given: only a refresh reads it, by its public page.
+NOT_READ_BY_APP = Unreadable("the GitHub App does not read it")
+
+
 def _repository(row) -> tuple[Cell, ...]:
     """When its repository was last pushed to, and whether its checks fail."""
 
@@ -134,8 +140,8 @@ def _repository(row) -> tuple[Cell, ...]:
     elif row["repository"]:
         found = [Cell(NoneHeld("pushes"))]
     else:
-        # A repository HQ's GitHub App does not read is read only by a refresh.
-        found = [Cell(NotRead("GitHub"))] if row["repository_url"] else []
+        # Nothing reads it on a schedule, so it says why rather than that a read is due.
+        found = [Cell(NOT_READ_BY_APP)] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
         found.append(Cell.toned(f"Checks {failed.word.lower()}", failed.tone))
@@ -439,7 +445,7 @@ class WatchingRefreshView(AskMixin, View):
 
     @override
     def cannot(self) -> Sentence:
-        return worded("" if self.login else "Your sign-in names no GitHub account.")
+        return worded("" if self.login else "No GitHub account is linked to your sign-in.")
 
     @override
     def payload(self):
@@ -488,9 +494,10 @@ def _access(subject) -> Cell:
 
 
 def _met(posture) -> Cell:
-    short = get_text_list([result.check.label for result in posture.short], "and")
-    met = Cell.toned(f"{posture.met} of {posture.measured}", posture.tone, tip=short)
-    return replace(met, sort=str(posture.met))
+    """How many checks a repository meets of those read, over what each it falls short of finds."""
+
+    short = tuple(Cell(result.check.unmet, muted=True) for result in posture.short)
+    return replace(Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=short, sort=str(posture.met))
 
 
 _POSTURE_COLUMNS = (

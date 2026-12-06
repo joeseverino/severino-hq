@@ -97,6 +97,18 @@
       "certificate_unread": "example"
     }
   ],
+  "calendar.feed": [
+    {
+      "ends": "2030-01-01T00:00:00Z",
+      "location": "example",
+      "occurrence": "2030-01-01T00:00:00Z",
+      "starts": "2030-01-01T00:00:00Z",
+      "subscription": "example",
+      "title": "example",
+      "uid": "example",
+      "url": "example"
+    }
+  ],
   "cloudflare.access_app": [
     {
       "connection_ref": "example",

@@ -67,11 +67,7 @@ func (w *Worker) Run(ctx context.Context, apply bool) (int, error) {
 	var phases PassPhases
 	took := lap()
 	q, err := w.apply(ctx, &phases, took)
-	failures := w.Providers.StepFailures()
-	if failures == nil {
-		failures = []StepFailure{}
-	}
-	w.post("steps", w.Bridge.Steps(ctx, w.ID, failures))
+	w.post("steps", w.Bridge.Steps(ctx, w.ID, w.Providers.StepFailures()))
 	phases.Steps = took()
 	if err != nil {
 		return 1, err
@@ -179,9 +175,6 @@ func (w *Worker) plan(ctx context.Context) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if connections == nil {
-		connections = []ConnectionRecord{}
-	}
 	var plan *PlannedOperation
 	if pending.Operation != nil {
 		result, err := w.Providers.Execute(ctx, pending.Resource, pending.Operation.Action, false)
@@ -277,12 +270,6 @@ func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		result = Result{Status: refusal.Status, Message: message, Conditions: []Condition{
 			{Type: ConditionDegraded, Status: true, Reason: "ProviderError", Message: message},
 		}}
-	}
-	if result.Status == nil {
-		result.Status = Object{}
-	}
-	if result.Conditions == nil {
-		result.Conditions = []Condition{}
 	}
 	report := ControllerReport{
 		Success:            refusal == nil,

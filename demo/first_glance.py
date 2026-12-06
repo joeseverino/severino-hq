@@ -43,6 +43,7 @@ from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.dashboard import estate_rows, readable_queue
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import matter_key
+from hq.platform.application.github_estate import SERIOUS_ALERTS
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.inventory import keep_stated
 from hq.platform.application.projection import projection_scope
@@ -50,7 +51,16 @@ from hq.platform.application.read_requests import forced_reads
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.security import cli_principal, web_principal
-from hq.platform.core.example_estate import LEFT_ON_PURPOSE, automation, doors, network, update_steps, work
+from hq.platform.core.example_estate import (
+    LEFT_ON_PURPOSE,
+    automation,
+    docker,
+    doors,
+    infra,
+    network,
+    update_steps,
+    work,
+)
 from hq.platform.core.example_estate.agents import ASSISTANT
 from hq.platform.core.example_estate.names import EDGE, LAPTOP_NAME, MACHINE, iso, stamp
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
@@ -77,6 +87,7 @@ def settle(owner) -> list[str]:
     _update_applied(owner, person)
     _ran_to_the_end()
     _swept_since()
+    infra.token_renewed()
     _file_dropped_receipts(person)
     _cost_handed_down(person)
     _read_what_was_asked()
@@ -100,7 +111,7 @@ def _approve_laptop(person) -> None:
     """The owner's laptop approved for the assistant that calls from it."""
 
     device = AgentDevice.objects.get(identity__client_id=ASSISTANT, name=LAPTOP_NAME)
-    with doors.page("agent_device"):
+    with doors.page("agent_device_approval"):
         answer = run_capability(
             APPROVE_AGENT_DEVICE,
             {"approved": True},
@@ -136,10 +147,12 @@ def _finish_waiting() -> None:
 
 def _update_applied(owner, person) -> None:
     """The playbook that applies app updates adopted, and the open app update
-    approved and applied by it, its deployment live on GitHub."""
+    approved and applied by it, its deployment live on GitHub, and each other
+    app's release out applied."""
 
     automation.applies_updates(person, (MACHINE,))
     update_steps.approval(owner, update_steps.APPLIED)
+    docker.applied_out()
 
 
 def _run_again_what_did_not_finish(person) -> None:
@@ -255,17 +268,20 @@ def _deployed_worker(record: dict) -> dict:
 
 def _repository(record: dict) -> dict:
     """Each repository as GitHub reads it next: the failing branch fixed, the
-    deploy that waited on its reviewer approved and live, and the alert no
-    release fixes dismissed as a risk the owner takes."""
+    deploy that waited on its reviewer approved and live, the serious alert
+    a release fixes gone with the update to it, and the alert no release
+    fixes dismissed as a risk the owner takes."""
 
     if record["checks"].get("state") == "failure":
         record = {**record, "checks": {**record["checks"], "state": "success", "failing": [], "failures": {}}}
     if record.get("waiting"):
         record = {**record, "waiting": [], "deployments": [work.approved(), *map(_replaced, record["deployments"])]}
     if alerts := record.get("dependabot_alerts"):
-        fixable = [alert for alert in alerts if alert.get("first_patched_version")]
-        counts = Counter(alert["severity"] for alert in fixable)
-        record = {**record, "dependabot_alerts": fixable, "alerts": {**record["alerts"], "dependabot": dict(counts)}}
+        kept = [
+            alert for alert in alerts if alert.get("first_patched_version") and alert["severity"] not in SERIOUS_ALERTS
+        ]
+        counts = Counter(alert["severity"] for alert in kept)
+        record = {**record, "dependabot_alerts": kept, "alerts": {**record["alerts"], "dependabot": dict(counts)}}
     return record
 
 

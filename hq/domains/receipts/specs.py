@@ -48,7 +48,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             receipts.REPLACE,
-            "Replace a receipt's file, and change its details with it.",
+            "",
             Effect.REMOTE_WRITE,
             authority,
             receipts.ReceiptUploadCommand,

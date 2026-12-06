@@ -10,7 +10,7 @@ which on a served page logs it and shows the value instead.
 import logging
 import re
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field as dataclass_field, fields
 from enum import Enum
 from functools import cache
 from types import MappingProxyType, UnionType
@@ -225,7 +225,7 @@ def _texts(value: Any) -> Iterator[str]:
             yield from _texts(item)
 
 
-@dataclass_transform(frozen_default=True)
+@dataclass_transform(frozen_default=True, field_specifiers=(dataclass_field,))
 def display(cls: type[Any] | None = None, /, *, kw_only: bool = False) -> Any:
     """A frozen dataclass whose values are said in words: slotted, or
     keyword-only for a base whose subclasses add required fields."""

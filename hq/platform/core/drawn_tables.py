@@ -148,7 +148,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
         "footer": footer,
         "marks": mark_safe("".join(laid.marks)) + data_attributes(table.data),  # noqa: S308 - the layout's own attributes
         "rows": rows,
-        "shared": [(label, _value(cell, None, drawing, own=False)) for label, cell in table.shared],
+        "shared": [(every, _value(cell, None, drawing, own=False)) for every, cell in table.shared],
         # The open line a table whose rows hold cells back draws once, which tables.js clones.
         "frame": mark_safe(LINE_FRAME) if laid.held else "",  # noqa: S308 - the table's own literal markup
     }
@@ -391,7 +391,8 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         fields=fields,
         moved=[Moved("editor", None, editor)]
         if editor and editor["open"]
-        else [] + [Moved("below", block.label or None, block) for block in cell.below],
+        # A block with no lines would open a line that draws nothing.
+        else [] + [Moved("below", block.label or None, block) for block in cell.below if block.lines],
         holds={
             SHOWN[part.shows]
             for part in (cell, *cell.parts, *cell.lines)
@@ -402,7 +403,10 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         names=int(cell.name),
         record=cell.name and bool(cell.url or cell.link),
         chip=any(
-            part.readout and not part.link and len(str(part.text)) > SHORT and reads_as_code(str(part.text))
+            part.readout
+            and not part.link
+            and len(str(part.text)) > SHORT
+            and reads_as_code(part.text if isinstance(part.text, str) else str(part.text))
             for part in (cell, *cell.parts, *cell.lines)
         ),
         row_header=cell.header,

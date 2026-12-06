@@ -1,7 +1,6 @@
 """Findings about a machine's edge: ports open to the internet, a perimeter nobody checked, a firewall that is not running, and reach nobody measured."""
 
-from django.utils.text import capfirst
-
+from ..labels import capfirst
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import ended
@@ -10,10 +9,10 @@ from .model import (
     FindingEstate,
     FindingRule,
     Said,
-    cannot_run_commands,
     connections_carrying,
     per_connection,
 )
+from .steps import Do, Plays, Yours
 
 
 def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -47,7 +46,6 @@ def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
             subject=node.id,
             claim="No visitor counts",
             severity=Tone.ATTENTION,
-            explanation="Other names on its connection have them.",
             evidence=(
                 (
                     "Read through",
@@ -85,7 +83,6 @@ def _open_ports(node: TopologyNode, ports: tuple[str, ...]) -> Said:
     one = len(ports) == 1
     return {
         "claim": f"Open to the internet on {'port' if one else 'ports'} {', '.join(ports)}",
-        "explanation": "A test from outside got an answer.",
     }
 
 
@@ -100,7 +97,7 @@ def _perimeter_unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim="Not tested for open ports",
                 severity=Tone.ATTENTION,
-                explanation=ended(capfirst(" and ".join(_UNCHECKED.get(reason, reason) for reason in reasons))),
+                gist=ended(capfirst(" and ".join(_UNCHECKED.get(reason, reason) for reason in reasons))),
                 evidence=tuple(("Not tested", _UNCHECKED.get(reason, reason)) for reason in reasons),
             )
         )
@@ -131,7 +128,7 @@ def _firewall_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim="Its firewall is not running",
                 severity=Tone.SERIOUS,
-                explanation="Its firewall rules are not being applied.",
+                gist=ended(capfirst(_FIREWALL_STATES.get(state, state))),
                 evidence=(("Firewall", _FIREWALL_STATES.get(state, state)),),
             )
         )
@@ -153,8 +150,10 @@ RULES: tuple[FindingRule, ...] = (
         "Ports open to the internet",
         Tone.SERIOUS,
         _perimeter_open,
-        operator_action="Close them in the machine's firewall.",
-        no_help_reason="HQ cannot change the firewall.",
+        remedy=Yours(
+            Do("Close them in the machine's firewall.", label="Close them in the firewall"),
+            "HQ cannot change the firewall.",
+        ),
         bars={Tone.SERIOUS: "a port answers from the internet"},
     ),
     FindingRule(
@@ -162,8 +161,10 @@ RULES: tuple[FindingRule, ...] = (
         "Open ports not tested",
         Tone.ATTENTION,
         _perimeter_unchecked,
-        operator_action="Have the machine report its public addresses and ports.",
-        no_help_reason="HQ cannot change what the machine reports.",
+        remedy=Yours(
+            Do("Have the machine report its public addresses and ports.", label="Have it report its addresses"),
+            "HQ cannot change what the machine reports.",
+        ),
         bars={Tone.ATTENTION: "HQ cannot test a machine for ports open to the internet"},
     ),
     FindingRule(
@@ -171,8 +172,7 @@ RULES: tuple[FindingRule, ...] = (
         "Firewall not running",
         Tone.SERIOUS,
         _firewall_stopped,
-        operator_action="Start the firewall, then check it stays running.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Plays(Do("Start the firewall, then check it stays running.", label="Start the firewall")),
         bars={Tone.SERIOUS: "a machine's firewall is not running"},
     ),
     FindingRule(
@@ -180,8 +180,7 @@ RULES: tuple[FindingRule, ...] = (
         "No visitor counts",
         Tone.ATTENTION,
         _reached_but_unmeasured,
-        operator_action="Turn on analytics for the name.",
-        no_help_reason="HQ cannot turn analytics on.",
+        remedy=Yours(Do("Turn on analytics for the name.", label="Turn on analytics"), "HQ cannot turn analytics on."),
         bars={Tone.ATTENTION: "a name visitors reach has no visitor counts"},
     ),
 )

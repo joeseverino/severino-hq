@@ -17,14 +17,14 @@ from django.conf import settings
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderConnection, ReadRequest
-from hq.domains.control_plane.observations.contract import read_together
+from hq.domains.control_plane.observations import read_together
 lazy from hq.platform.core.attribution import continuing
 lazy from hq.platform.core.audit import say_on_delete
 
 lazy from . import entity_links
+lazy from .answer_clock import reached
 lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
-lazy from .derivations import reached
 lazy from .facts import kinds_tried
 lazy from .projection import read_once
 lazy from .references import Kind
@@ -108,6 +108,12 @@ class ReadMoments:
 
     @classmethod
     def now(cls) -> ReadMoments:
+        """Read once for every answer a page judges, each container's update among them."""
+
+        return read_once("read_requests.moments", cls._read)
+
+    @classmethod
+    def _read(cls) -> ReadMoments:
         probed: dict[str, datetime] = {}
         for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
             probed[ref] = max(observed_at, probed.get(ref, observed_at))

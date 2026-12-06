@@ -14,6 +14,7 @@ from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast, Coalesce, RowNumber
 from django.utils import timezone
 
+from hq.platform.application.role_choices import Role
 from hq.platform.core import source
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog
@@ -188,7 +189,7 @@ class AgentStanding:
 
     @property
     def role_label(self) -> str:
-        return roles.Role(self.role).label if self.role else ""
+        return Role(self.role).label if self.role else ""
 
     @property
     def acts_for_nobody(self) -> bool:

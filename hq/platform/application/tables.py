@@ -8,6 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Unpack
+from uuid import UUID
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db import models
@@ -26,11 +27,15 @@ from .tone import Phrase, Toned
 lazy from .freshness import reading_age
 
 if TYPE_CHECKING:
-    from .asks import Ask
+    from django.forms import BaseForm, BoundField
+
+    from .adoption import WriteGap
+    from .asks import Ask, Standing
     from .entity_links import EntityLink
     from .freshness import Freshness
+    from .page_reads import Remedy
     from .pages import PageAction, RowMark, RowOrder
-    from .work_runs import RunEvidence
+    from .run_evidence import RunEvidence
 
 
 # What a column holds, which says how its cells set: prose wraps at words, an
@@ -63,13 +68,15 @@ def field_kind(model: type[Model] | None, path: str) -> str:
     name no field answers to, such as an annotation) is prose."""
 
     field = None
-    for name in path.split("__") if model and path else ():
+    for name in path.split("__") if path else ():
+        if model is None:
+            return "prose"
         try:
             field = model._meta.get_field(name)
         except FieldDoesNotExist:
             return "prose"
         model = field.related_model
-    if field is None or field.is_relation:
+    if not isinstance(field, models.Field) or field.is_relation:
         return "prose"
     if field.choices or isinstance(field, _STATUS_FIELDS):
         return "status"
@@ -238,7 +245,7 @@ class Cell:
     fit: bool = False
     lines: tuple[Cell, ...] = ()
     # A field of the page's form the reader fills in, standing in for a value.
-    field: Any = None
+    field: BoundField | None = None
     # The row's editor: the way in on the row's line, its form on its open line.
     editor: RowEditor | None = None
     # The value it sorts by on the page, where its words are not it.
@@ -303,6 +310,18 @@ class Cell:
         return cls(status=_mark(said, href=url, **look)) if text else cls()
 
     @classmethod
+    def standing(cls, standing: Standing, *, says_its_work: bool = False) -> Cell | None:
+        """How work stands, as every follower of it says it: its word in its
+        tone, linked to its page, then what it does; only the linked word
+        where the words beside it are that work's own (``says_its_work``),
+        and None when that leaves nothing to say."""
+
+        if says_its_work and not standing.url:
+            return None
+        note = (cls(standing.note, dot=True),) if standing.note and not says_its_work else ()
+        return replace(cls.toned(standing.label, standing.tone, standing.url), parts=note)
+
+    @classmethod
     def chip(cls, name: str, title: str = "") -> Cell:
         """A record's name in no tone and its own case."""
 
@@ -334,7 +353,7 @@ class Cell:
         """A segment for each of ``marks`` in its tone, named and tipped by
         ``label``, as every meter draws them (``partials/_meter.html``)."""
 
-        return cls(piece=Piece(Partial.METER, {"marks": tuple(marks), "label": label}, words=""))
+        return cls(piece=Piece(Partial.METER, {"marks": tuple(marks), "label": label}, words=label))
 
     @property
     def says_nothing(self) -> bool:
@@ -379,8 +398,8 @@ class RowEditor:
     table's editors, the row's key, the words of the way in, where it posts,
     its button's words, and the row's values by field name."""
 
-    form: Any
-    key: Any
+    form: BaseForm
+    key: int | UUID | str = field(metadata=QUOTED)
     label: str
     action: str
     verb: str
@@ -443,7 +462,7 @@ class Row:
     cells: tuple[Cell, ...]
     actions: tuple[PageAction | Ask, ...] = ()
     evidence: RunEvidence | None = None
-    key: Any = None
+    key: int | UUID | str | None = None
     folds: str = ""
     folded: str = ""
     # A row that asks to be read first, a message not yet read.
@@ -462,7 +481,7 @@ class Row:
     order: RowOrder | None = None
     # What stands for its actions where the connection cannot make them (a
     # ``WriteGap``), and the reader's own way to set it aside, last of them.
-    gap: Any = None
+    gap: WriteGap | None = None
     put_away: PageAction | None = None
     # Work a press asks for now, each after its actions (``partials/_ask.html``).
     asks: tuple[Ask, ...] = ()
@@ -514,26 +533,46 @@ class Group:
 
         return len(self.things) if self.counted else None
 
+    @property
+    def says_more(self) -> bool:
+        """Whether its heading says more than its rows do, alone in its table:
+        a name that is not only their count, where they are dealt with, a
+        weight, or the fold it opens."""
 
-def box(
-    label: Annotated[str, Describe("What the table holds, the name its box is a stop by.")],
-    *,
-    css: Annotated[str, Describe("The classes of where it stands.")] = "",
-    chart: Annotated[bool, Describe("A chart's table, read whole in the chart's order and scrolled.")] = False,
-    pane: Annotated[bool, Describe("A box of its own height, which scrolls.")] = False,
-    empty: Annotated[str, Describe("With no rows, what is missing.")] = "",
-    remedy: Annotated[Any, Describe("With no rows, what would fill it: a `label` and a `url`.")] = None,
-    action_url: Annotated[str, Describe("With no rows, where the link that fills it leads.")] = "",
-    action_label: Annotated[str, Describe("That link's label.")] = "",
-    filtered: Annotated[bool, Describe("Its own search narrows it, so no rows says nothing matches.")] = False,
-    clear: Annotated[str, Describe("The way back from that search.")] = "",
-) -> None:
-    """The box a table stands in, named by ``label`` (``data_table``'s rules):
-    the options ``DataTable.region`` binds."""
+        return not self.counted or bool(self.href or self.attention or self.folds)
 
 
-# The options a table's box takes, to which ``DataTable.region`` is bound.
-REGION = inspect.signature(box)
+# What would fill an empty table: the connection that reads it, or its page's own lead action.
+type Filling = Remedy | PageAction | None
+
+
+class Region(TypedDict, total=False):
+    """The box a table stands in (``data_table``'s rules): what ``DataTable(region=)`` takes."""
+
+    css: Annotated[str, Describe("The classes of where it stands.")]
+    chart: Annotated[bool, Describe("A chart's table, read whole in the chart's order and scrolled.")]
+    pane: Annotated[bool, Describe("A box of its own height, which scrolls.")]
+    empty: Annotated[str, Describe("With no rows, what is missing.")]
+    # Asked only while the table is empty, so one that reads the database may be handed uncalled.
+    remedy: Annotated[Filling | Callable[[], Filling], Describe("With no rows, what would fill it.")]
+    action_url: Annotated[str, Describe("With no rows, where the link that fills it leads.")]
+    action_label: Annotated[str, Describe("That link's label.")]
+    filtered: Annotated[bool, Describe("Its own search narrows it, so no rows says nothing matches.")]
+    clear: Annotated[str, Describe("The way back from that search.")]
+
+
+# Each of a box's options where a table names none.
+_UNBOXED: Region = {
+    "css": "",
+    "chart": False,
+    "pane": False,
+    "empty": "",
+    "remedy": None,
+    "action_url": "",
+    "action_label": "",
+    "filtered": False,
+    "clear": "",
+}
 
 
 def _plain(cell: Cell) -> bool:
@@ -574,9 +613,9 @@ class DataTable:
     # What holds for every row (how its figures were reckoned), said once
     # beneath them rather than in each row.
     note: str = ""
-    # What its box takes beside its label (``box``): where it stands, and
+    # What its box takes beside its label (``Region``): where it stands, and
     # what it says with no rows.
-    region: Mapping[str, Any] = field(default_factory=dict)
+    region: Region = field(default_factory=Region)
     # Each ``data-`` attribute a script or a test finds the table by, by its
     # name after ``data-``, as a row's are.
     data: Mapping[str, str] = field(default_factory=dict)
@@ -584,9 +623,14 @@ class DataTable:
     # controls take their own width at its end rather than one shared down
     # the table, so a fold that opens moves no other row.
     controls_per_row: bool = False
-    # Each column of states whose every row says the same, by its heading,
-    # with that one value: said once above the rows, its column gone. Found
-    # by the table itself (``_share``), and kept by a copy (``replace``).
+    # Each column as wide as its values, the room past them left at the
+    # row's end rather than given to the column that names the rows: a
+    # table of a few short values (a change's fields), each read beside its name.
+    packed: bool = False
+    # Each column of states whose every row says the same, as the words for
+    # every row ("Both", "All 8") and that one value: said once above the
+    # rows, its column gone. Found by the table itself (``_share``), and kept
+    # by a copy (``replace``).
     shared: tuple[tuple[str, Cell], ...] = ()
 
     def __post_init__(self) -> None:
@@ -600,9 +644,9 @@ class DataTable:
         if (drawn := len(self.columns) + self.has_actions) > TRACKS:
             raise ValueError(f"{self.label!r} draws {drawn} columns; a table holds {TRACKS}, its controls among them.")
         object.__setattr__(self, "columns", self._dated())
-        bound = REGION.bind(self.label, **self.region)
-        bound.apply_defaults()
-        object.__setattr__(self, "region", {name: value for name, value in bound.arguments.items() if name != "label"})
+        if unknown := self.region.keys() - _UNBOXED.keys():
+            raise TypeError(f"A table's box takes no {', '.join(sorted(unknown))}.")
+        object.__setattr__(self, "region", {**_UNBOXED, **self.region})
 
     @classmethod
     def of(cls, label: str, columns: tuple[TableColumn, ...], records: Iterable[Any], **options: Any) -> DataTable:
@@ -618,9 +662,15 @@ class DataTable:
 
     @property
     def bodies(self) -> tuple[Group, ...]:
-        """Its groups, or its rows as one group with no heading."""
+        """Its groups, or its rows as one group with no heading. A lone group's
+        heading stands only where it says more than its rows."""
 
-        return self.groups or (Group("", self.rows),)
+        match self.groups:
+            case ():
+                return (Group("", self.rows),)
+            case (group,) if not group.says_more:
+                return (replace(group, label=""),)
+        return self.groups
 
     def _share(self) -> None:
         """Say once above the rows each state every row of two or more says
@@ -647,7 +697,8 @@ class DataTable:
                 return row
             return replace(row, cells=tuple(cell for at, cell in enumerate(row.cells) if at not in alike))
 
-        found = tuple((self.columns[at].label, cell) for at, cell in alike.items())
+        every = "Both" if len(things) == 2 else f"All {len(things):,}"
+        found = tuple((every, cell) for cell in alike.values())
         object.__setattr__(self, "shared", (*self.shared, *found))
         object.__setattr__(self, "columns", tuple(c for at, c in enumerate(self.columns) if at not in alike))
         object.__setattr__(self, "rows", tuple(map(kept, self.rows)))

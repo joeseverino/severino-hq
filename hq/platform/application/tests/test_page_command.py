@@ -38,7 +38,7 @@ urlpatterns = [
 @override_settings(ROOT_URLCONF=__name__)
 class CommandRouteTests(SimpleTestCase):
     def test_two_routes_that_run_one_command_are_refused(self):
-        from hq.platform.application.pages import command_route
+        from hq.platform.application.command_routes import command_route
 
         with self.assertRaises(ImproperlyConfigured):
             command_route(UPDATE_CAPABILITY)

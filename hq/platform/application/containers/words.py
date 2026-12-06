@@ -9,12 +9,13 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 
 from ..absence import NotRead
 from ..card_items import Answer
 from ..entity_links import EntityLink, declared_link
 from ..images import version
+from ..labels import capfirst
 from ..tone import Phrase
 from ..ui import agreed, counted, ended
 lazy from ..upgrades import weigh
@@ -150,13 +151,14 @@ class ImageStandingWords:
     @property
     def update_state(self: ImageStanding) -> str:
         """Whether a newer version is published and worth moving to, whatever
-        is known against this one."""
+        is known against this one: for a pulled image, the one judgment its
+        row, its count and its finding read (``app_updates.has_update``)."""
 
         if self.newer:
             return UPDATE_HELD if self.held_back else UPDATE_AVAILABLE
         if self.built_here:
-            # Its repository's open pull request or a merge its host has not
-            # built says it is behind (``app_updates.update_state``), never a registry.
+            # Its container's update decides it, never a registry
+            # (``app_updates.update_said``), so its standing alone knows nothing.
             return UPDATE_UNKNOWN
         if self.repository is not None:
             # Built by a repository HQ reads: its registry may refuse an
@@ -167,19 +169,6 @@ class ImageStandingWords:
         if self.build is not None and self.build.get("signed"):
             return UP_TO_DATE
         return UP_TO_DATE if self.newest else UPDATE_UNKNOWN
-
-    @property
-    def update(self: ImageStanding) -> str:
-        """The update state in a few words."""
-
-        if self.built_here:
-            return "from its repository"
-        state = self.update_state
-        if state == UPDATE_AVAILABLE and self.repository is not None and not self.newer:
-            return f"{self.repository.default_branch or 'its branch'} is ahead"
-        if state in (UPDATE_AVAILABLE, UPDATE_HELD):
-            return f"{self.latest} available"
-        return "up to date" if state == UP_TO_DATE else "unknown"
 
     @property
     def update_note(self: ImageStanding) -> str:

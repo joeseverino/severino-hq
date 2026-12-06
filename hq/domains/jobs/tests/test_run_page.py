@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.platform.application.markup_testing import all_elements, within
+from hq.platform.application.role_choices import Role
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import CACHE_FLUSH
 from hq.platform.core.example_estate.names import MACHINE
@@ -46,6 +47,24 @@ class RunPageTests(TestCase):
 
         posts = {element.attrs.get("formaction", "") for element in all_elements(html)}
         self.assertFalse({path for path in posts if path.endswith(("/adopt/", "/reject/"))})
+
+    def test_work_the_controller_takes_has_the_run_page_and_its_cancel_while_it_waits(self):
+        from hq.domains.control_plane.models import ManagedResource
+        from hq.platform.application.work_runs import CANCEL
+
+        record = ManagedResource.objects.exclude(operations__state__in=("queued", "claimed")).first()
+        waiting = OperationRequest.objects.create(
+            resource=record,
+            action=OperationRequest.Action.RECONCILE,
+            idempotency_key="example-waiting-reconcile",
+            requested_actor=self.owner.username,
+            requested_interface="web",
+        )
+
+        html = self.page(run_page(waiting.pk))
+
+        posts = {element.attrs.get("formaction", "") for element in all_elements(html)}
+        self.assertIn(reverse("command", kwargs={"name": CANCEL}), posts)
 
     def test_a_reader_who_may_not_open_jobs_is_refused_a_run_s_page_and_offered_no_link_to_one(self):
         from hq.domains.jobs.views import JobListView, RunView
@@ -130,7 +149,7 @@ class RunHereTests(TestCase):
         from hq.platform.application.automation_runs import capability_name, operation_registry
 
         viewer = operator()
-        roles.assign(viewer, roles.Role.VIEWER)
+        roles.assign(viewer, Role.VIEWER)
         self.client.force_login(viewer)
 
         response = self.client.get(reverse("control_plane:machine", kwargs={"name": MACHINE}))

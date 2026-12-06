@@ -11,6 +11,7 @@ from ..findings.model import (
     open_the_path,
     reconcile_remedy,
 )
+from ..findings.steps import Do, Yours
 from ..moments import when
 from ..tone import Tone
 from ..ui import agreed, ended
@@ -36,7 +37,9 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
         # Refused for a playbook's login, which its machine's finding says.
         if not refused and Lifecycle.UNREACHABLE not in states:
             continue
-        reason = refusal or node.detail
+        # A controller's row says what its probe got; a connection no
+        # controller reports carries its description there instead.
+        error = refusal or (node.detail if node.controller_id else "")
         failure = credential_findings.failure_of_node(node)
         found.append(
             Finding(
@@ -50,11 +53,15 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                     else "Not answering"
                 ),
                 severity=Tone.ATTENTION,
-                explanation=ended(reason) if reason else "HQ cannot read through it.",
+                gist=ended(error)
+                if error
+                else ended(f"Last checked {when(node.observed_at)}")
+                if node.observed_at
+                else "",
                 evidence=(
-                    ("State", node.status_label),
-                    *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
+                    *((("Error", error),) if error else ()),
                     *((("Last checked", when(node.observed_at)),) if node.observed_at else ()),
+                    *((("Cause", credential_findings.FAILURE_LABELS[failure]),) if failure and not refused else ()),
                 ),
                 fixes=mint_steps(node) if refused else credential_findings.answer_steps(node),
             )
@@ -98,7 +105,7 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
                 if len(names) == 1
                 else f"Could not check it in {len(names)} places",
                 severity=Tone.SERIOUS,
-                explanation=agreed(
+                gist=agreed(
                     len(names),
                     *(
                         ("The tailnet policy blocks it.", "The tailnet policy blocks them.")
@@ -123,8 +130,10 @@ RULES: tuple[FindingRule, ...] = (
         "Connection not answering",
         Tone.ATTENTION,
         _connection_not_answering,
-        operator_action="Open the connection and fix what its error says.",
-        no_help_reason="HQ cannot change 1Password or your network.",
+        remedy=Yours(
+            Do("Open the connection and fix what its error says.", label="Fix the connection's error"),
+            "HQ cannot change 1Password or your network.",
+        ),
         bars={Tone.ATTENTION: "a connection fails its check"},
     ),
     FindingRule(
@@ -132,8 +141,10 @@ RULES: tuple[FindingRule, ...] = (
         "Certificate not checked",
         Tone.SERIOUS,
         _unreachable_consumer,
-        operator_action="Make it reachable from the controller's machine.",
-        no_help_reason="HQ cannot reach it any other way.",
+        remedy=Yours(
+            Do("Make it reachable from the controller's machine.", label="Make it reachable"),
+            "HQ cannot reach it any other way.",
+        ),
         # Says the same thing with the name of the consumer in it. The generic
         # rule would otherwise put this in front of an operator twice.
         subsumes=("reporting-a-fault",),

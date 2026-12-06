@@ -31,6 +31,7 @@ from hq.platform.application.answer_fields import (
 )
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.domains import by_repository, records_of
+from hq.platform.application.freshness import READ_AGAIN
 from hq.platform.application.github_public import repository_key
 from hq.platform.application.outbound_work import OutboundWork
 from hq.platform.application.projection import addressable, iso, listing, projection_scope
@@ -57,20 +58,18 @@ lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
 
 # A project's fields as its command writes them and its row reads them back, each said once.
-type ProjectName = Annotated[str, Describe("What the project is called.")]
+type ProjectName = Annotated[str, Describe(api="Project name.")]
 logger = logging.getLogger("severino.projects")
 
 _CATEGORY = one_of(PROJECT_CATEGORY_CHOICES)
 _STATUS = one_of(Project.Status.values)
-type ProjectCategory = Annotated[_CATEGORY, Describe("What type of project it is.")]
-type ProjectStatus = Annotated[_STATUS, Describe("Where it stands.")]
-type ProjectDescription = Annotated[
-    str, Describe("What it is, in a sentence or two.", api="Empty when none was written.")
-]
-type TechnologiesUsed = Annotated[str, Describe("What it is built with.")]
-type RepositoryUrl = Annotated[str, Describe("Where its code lives.", api="Empty for none.")]
-type DeploymentNotes = Annotated[str, Describe("How it is deployed.")]
-type SecurityNotes = Annotated[str, Describe("What protects it, and what to watch.")]
+type ProjectCategory = Annotated[_CATEGORY, Describe(api="What type of project it is.")]
+type ProjectStatus = Annotated[_STATUS, Describe(api="Project status.")]
+type ProjectDescription = Annotated[str, Describe(api="Short description. Empty when none was written.")]
+type TechnologiesUsed = Annotated[str, Describe(api="Tools and technologies used.")]
+type RepositoryUrl = Annotated[str, Describe(api="Where its code lives. Empty for none.")]
+type DeploymentNotes = Annotated[str, Describe(api="How it is deployed.")]
+type SecurityNotes = Annotated[str, Describe(api="What protects it, and what to watch.")]
 type DependencyUpdates = Annotated[
     bool, Describe("Whether HQ's dependency update run covers its repository, opening pull requests there.")
 ]
@@ -275,7 +274,7 @@ def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, 
         "connection_ref": connection_ref,
         "error": str(answer.get("message") or "The controller was not asked.")
         if answer.get("ok")
-        else refusal_of(answer).message,
+        else refusal_of(answer).said,
     }
 
 
@@ -352,7 +351,7 @@ def outbound_work() -> tuple[OutboundWork, ...]:
             subject_help="The project to refresh.",
             subject_resource="projects",
             refuse=_known,
-            verb="Refresh",
+            verb=READ_AGAIN,
             execution_notes=(
                 ("Where the GitHub App reads the repository, ask HQ to read that connection now, through Refresh."),
                 (
@@ -387,7 +386,6 @@ class DependencyUpdatesCommand:
 def set_dependency_updates(
     command: DependencyUpdatesCommand,
     *,
-    principal: Principal,
     current_slug: str,
     expected_updated_at: str | None = None,
 ) -> DependencyUpdatesSet | RefusalEnvelope:
@@ -398,7 +396,6 @@ def set_dependency_updates(
     that acts on it reads it later.
     """
 
-    del principal
     project = held(Project, _PROJECT, {"slug": current_slug}, expected_updated_at)
     refused = _updates_refusal(project, enabling=command.dependency_updates)
     if refused:
@@ -415,7 +412,7 @@ def _updates_refusal(project: Project, *, enabling: bool) -> str:
     """Why the switch cannot be set as asked; "" when it can."""
 
     if not project.repository_url:
-        return "This project names no repository, so there is nothing to update."
+        return "Add a repository to this project first."
     if not enabling:
         return ""
     repository = repository_for(project.repository_url)
@@ -423,7 +420,7 @@ def _updates_refusal(project: Project, *, enabling: bool) -> str:
     if posture is not None and posture.state_of(UPDATES_NEED) == Standing.MET:
         return ""
     check = next(check for check in STANDARD if check.id == UPDATES_NEED)
-    return f'Dependency updates need the repository check "{check.label}" ({check.id}) to pass first. {check.fix}'
+    return f'Dependency updates need the repository check "{check.label}" ({check.id}) to pass first. {check.fix.text if check.fix else ""}'
 
 
 def swept(kinds: Collection[str], *, principal: Principal) -> None:
@@ -502,9 +499,7 @@ class Updates(TypedDict):
     oldest_pull_days: Annotated[
         int | None, Describe("How many days the oldest of them has been open; null when none is.")
     ]
-    unmatched_alerts: Annotated[
-        int | None, Describe("How many open Dependabot alerts no open update pull request answers.")
-    ]
+    unmatched_alerts: Annotated[int | None, Describe("Open Dependabot alerts with no open update pull request.")]
     last_run: UpdateRun | None
 
 

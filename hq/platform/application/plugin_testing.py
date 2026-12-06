@@ -20,20 +20,24 @@ from unittest import mock
 
 lazy from django.utils import timezone
 
-from .findings.model import Finding
+from .findings.model import Finding, FindingRule
+from .findings.steps import Do, Yours
 from .plugins import (
     DERIVED_PROVIDERS,
     PLUGIN_API_VERSION,
     PluginIntegration,
     PluginManifest,
 )
+from .tone import Tone
 from .ui import DomainOverview
 lazy from . import pages, plugins
 lazy from .connections.contracts import ConnectionSpec
 lazy from .derivation_testing import frozen
 lazy from .derivations import counting
+lazy from .findings.derived import estate_findings
+lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope, read_once
-lazy from .security import WEB_INTERFACE, Principal
+lazy from .security import WEB_INTERFACE, Principal, cli_principal
 lazy from .web_writes import RETRY_KEY_FIELD, new_key
 
 # Deliberately not a name any real extension would take. A synthetic sibling
@@ -46,7 +50,7 @@ def sibling(
     identifier: str = "example.alpha",
     name: str = "Alpha",
     cards: Iterable[dict[str, Any]] = (),
-    attention: Iterable[Finding] = (),
+    findings: Iterable[FindingRule] = (),
     overview: DomainOverview | None = None,
     **manifest_fields: Any,
 ) -> tuple[PluginManifest, PluginIntegration]:
@@ -73,13 +77,26 @@ def sibling(
         **manifest_fields,
     )
     card_values = tuple(cards)
-    attention_values = tuple(attention)
+    rules = tuple(findings)
     integration = PluginIntegration(
         dashboard=(lambda: card_values) if card_values else None,
-        attention=(lambda: attention_values) if attention_values else None,
+        findings=(lambda: rules) if rules else None,
         overview=(lambda: overview) if overview is not None else None,
     )
     return manifest, integration
+
+
+def raising(name: str, *found: Finding) -> FindingRule:
+    """A finding rule for a sibling (``sibling(findings=...)``), raising ``found``."""
+
+    return FindingRule(
+        name,
+        "Example",
+        Tone.SERIOUS,
+        lambda _estate: found,
+        remedy=Yours(Do("Look into it.", label="Look into it"), "Example."),
+        bars=dict.fromkeys(Tone, "an example asks for it"),
+    )
 
 
 def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None = None) -> list[str]:
@@ -90,7 +107,7 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
     stored, is built anew around something that cannot be compared, or stands
     a minute because it words an age as text (docs/Plugins.md#derived-reads),
     and when a page would show it as
-    unreadable: an attention item, card or overview the host refuses. Call it
+    unreadable: a finding, card or overview the host refuses. Call it
     with the extension's records in
     place; ``window`` is the days calendar sources are asked for, the year
     around today when left out.
@@ -110,6 +127,8 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
         asked = {
             field: provider for field in DERIVED_PROVIDERS if (provider := getattr(integration, field)) is not None
         }
+        if integration.findings is not None:
+            asked["findings"] = partial(raised_by, plugin_id)
         for source in integration.calendars() if integration.calendars else ():
             asked[f"calendar {source.id}"] = partial(source.events, first, last)
         return asked
@@ -133,6 +152,16 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
             elif answer != stored[name]:
                 again.append(f"{name}: the stored answer is not equal to the one derived")
     return again
+
+
+def raised_by(plugin_id: str) -> tuple[Finding, ...]:
+    """What ``plugin_id``'s finding rules raise, as every door reads them."""
+
+    return tuple(
+        finding
+        for finding in estate_findings(principal=cli_principal())
+        if (rule := rule_for(finding.rule)) is not None and rule.domain == plugin_id
+    )
 
 
 def _refused(plugin_id: str, answers: Mapping[str, Any]) -> list[str]:

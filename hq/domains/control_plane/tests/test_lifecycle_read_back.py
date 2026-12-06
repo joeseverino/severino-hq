@@ -111,7 +111,7 @@ class ReadBackTests(Estate):
         standing, _read = self.stands()
 
         self.assertEqual(standing.state, QUEUED)
-        self.assertEqual(standing.note, "Held while its asker is paused or blocked.")
+        self.assertEqual(standing.note, "Waiting: the agent that asked is paused or blocked.")
 
     @staticmethod
     def stands():
@@ -192,7 +192,7 @@ class SelfDependencyTests(Estate):
 
         self.assertContains(response, 'data-cuts-connection="example-portainer"')
         said = strip_tags(response.content.decode())
-        self.assertIn("cannot start this container again", said)
+        self.assertIn("cannot start it again", said)
         self.assertIn("docker start example-portainer", said)
         self.assertIn("example-edge", said)
 

@@ -18,7 +18,8 @@ Where HQ runs, how it was reached and its release are each a few short
 lines, so they share rows. The release goes last: alone on its row, its facts
 go across it, which a route down its start cannot. A card says only what the band
 above does not: the band names the commit, the machine, the container's
-uptime and how the request came.
+uptime and how the request came, so the branch names only a head ahead of it
+and the route's container step drops its reading (`HQContext.route`).
 {% endcomment %}
 {% layout %}
 {% if machine %}
@@ -29,23 +30,23 @@ uptime and how the request came.
     {% fact "Container" %}<a href="{{ container.url }}">{{ container.running.name }}</a>{% endfact %}
     {% fact "Health" %}{{ runtime.health|default:container.running.check.said|default:container.running.status|capfirst }}{% if runtime %}{% dot %}{{ runtime.restart_count|default:0|counted:"restart" }}{% endif %}{% endfact %}
     {% with posture=container.posture %}
-    {% fact "How it is run" %}{% list %}<li>{{ posture.met }} of {{ posture.measured|counted:"check met,checks met" }}</li>{% for result in posture.unmet %}<li>{% muted %}{{ result.check.unmet }}{% endmuted %}</li>{% endfor %}{% endlist %}{% endfact %}
+    {% fact "How it is run" %}{% list %}<li>{{ posture.passing }}</li>{% for result in posture.unmet %}<li>{% muted %}{{ result.check.unmet }}{% endmuted %}</li>{% endfor %}{% endlist %}{% endfact %}
     {% endwith %}
     {% endwith %}{% else %}
-    {% fact "Container" %}{% include "partials/_empty_state.html" with message="No container HQ reads is known to be HQ's." inline=True %}{% endfact %}
-    {% endif %}
-    {% if work.services %}
-    {% fact "Kept running by" %}{% list %}{% for job in work.services %}<li>{% include "core/hq.html#unit" with title=job.title unit=job.name only %}{% if job.last_run %} {% muted %}{{ job.last_run|when:"since" }}{% endmuted %}{% endif %}</li>{% endfor %}{% endlist %}{% endfact %}
+    {% fact "Container" %}{% include "partials/_empty_state.html" with message="Not found among the containers HQ reads." inline=True %}{% endfact %}
     {% endif %}
   {% endfacts %}
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.where|not_urgent only %}
 {% endsection %}
 {% endif %}
+{% if work.workers %}{% with workers=work.workers_table %}
+{% section workers.label id="hq-workers" %}{% data_table workers %}{% endsection %}
+{% endwith %}{% endif %}
 {% if hq.request_path %}{% with found=hq.request_path %}
 {% section "Reached through" id="hq-reach" %}
   {% include "partials/_example_connection.html" with notice=True %}
   {% include "partials/_problems.html#rest" with rest=hq.problems_in.reach|not_urgent only %}
-  {% include "core/_connection_panel.html#route" with route=found.route only %}
+  {% include "core/_connection_panel.html#route" with route=hq.route only %}
   {% if found.findings %}{% include "partials/_work_queue.html" with items=found.finding_rows grouped=True here=True only %}{% endif %}
 {% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.reach|not_urgent also=hq.request_path.finding_rows only %}
 {% endsection %}
@@ -56,14 +57,14 @@ uptime and how the request came.
     {% if release.repository %}{% with repository=release.repository %}
     {% fact repository.default_branch|default:"Branch"|capfirst %}
         {% if release.behind %}Ahead of production{% elif release.behind is False %}In production{% else %}{% muted %}Not read{% endmuted %}{% endif %}
-      {% detail %}{% if release.behind %}<small><code>{{ release.head|slice:":7" }}</code></small><small>Production runs <code>{{ release.deployed|slice:":7" }}</code></small>{% elif release.behind is False %}<small><code>{{ release.head|slice:":7" }}</code></small>{% endif %}{% list kind="dots" %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
+      {% detail %}{% if release.behind %}<small><code>{{ release.head|short_commit }}</code></small>{% endif %}{% list kind="dots" %}<li>{% entity repository.url|outside label=repository.name %}</li>{% if repository.reading.said %}<li>{% include "partials/_reading_age.html" with reading=repository.reading only %}</li>{% endif %}{% endlist %}{% endfact %}
     {% endwith %}{% endif %}
     {% if release.image %}
     {% fact "Image" %}
         <code title="{{ release.image }}">{{ container.standing.image.short }}</code>{% if release.digest %} {% muted tip=release.digest %}pinned by digest{% endmuted %}{% endif %}
     {% detail %}{% if release.built %}Built {{ release.built|when }}{% endif %}
     {% endfact %}
-    {% fact "Signature" %}{% if release.signed %}Signed{% elif release.signed is False %}<strong>Not signed</strong>{% else %}{% muted %}{% include "partials/_reading_age.html" with unread=release.signed_unread only %}{% endmuted %}{% endif %}{% endfact %}
+    {% fact "Verification" %}{% status release.verification tip=release.repository.verification_tip %}{% endfact %}
     {% fact "Vulnerabilities" %}{% if release.vulnerabilities_unread %}{% muted %}{% include "partials/_reading_age.html" with unread=release.vulnerabilities_unread only %}{% endmuted %}{% else %}{{ release.vulnerabilities|capfirst }}{% endif %}{% if release.repository %}{% with repository=release.repository %}{% if repository.url|web_url %}{% dot %}{% if repository.open_alerts %}{% entity repository.alerts_url|outside label=repository.open_alerts|counted:"open alert,open alerts" %}{% else %}{% entity repository.alerts_url|outside label="no open alerts" %}{% endif %}{% endif %}{% endwith %}{% endif %}{% detail %}{% if release.vulnerabilities_note and not release.vulnerabilities_unread %}<small>{{ release.vulnerabilities_note }}</small>{% endif %}{% endfact %}
     {% endif %}
     {% fact "Extensions" %}{% if release.extensions %}{% list kind="dots" %}{% for name, version in release.extensions %}<li>{{ name }} {% muted %}{{ version }}{% endmuted %}</li>{% endfor %}{% endlist %}{% else %}{% include "partials/_empty_state.html" with message="None composed into this build" inline=True %}{% endif %}{% endfact %}
@@ -84,30 +85,24 @@ in the flow.
   {% elif work.jobs %}
     {% data_table work.jobs_table %}
   {% endif %}
-  {% if work.off_site %}
+  {% if work.off_site or work.renderers or work.renderers_unread %}
   {% facts %}
     {% for copy in work.off_site %}
     {% fact "Off-site backup" %}{% if copy.uploaded_at %}{{ copy.uploaded_at|when }}{% else %}{% include "partials/_empty_state.html" with message="No copy yet" inline=True %}{% endif %}{% detail %}<small>{% if copy.copies %}{{ copy.copies|counted:"copy kept,copies kept" }} in {% endif %}<a href="{{ copy.url }}">{{ copy.connection_ref }}</a></small>{% endfact %}
+    {% endfor %}
+    {% if work.renderers_unread %}
+    {% fact "Credentials refresh" %}{% muted %}{{ work.renderers_unread }}{% endmuted %}{% endfact %}
+    {% endif %}
+    {% for renderer in work.renderers %}
+    {% fact "Credentials refresh" %}{% status renderer.result tone=renderer.tone pill=False %}{% detail %}{% list kind="dots" %}{% if work.renderers|length > 1 %}<li><code>{{ renderer.name }}</code></li>{% endif %}{% if renderer.attempted %}<li>Tried {{ renderer.attempted|when }}</li>{% endif %}{% if renderer.succeeded and renderer.succeeded != renderer.attempted %}<li>Confirmed current {{ renderer.succeeded|when }}</li>{% endif %}{% endlist %}{% endfact %}
     {% endfor %}
   {% endfacts %}
   {% endif %}
   {% if work.scheduled %}
     {% data_table work.scheduled_table %}
   {% endif %}
-  {% if work.renderers_unread %}
-    {% muted element="p" %}{{ work.renderers_unread }}{% endmuted %}
-  {% elif work.renderers %}
-    {% data_table work.renderers_table %}
-  {% endif %}
-  {% if work.workers %}
-    {% data_table work.workers_table %}
-  {% endif %}
 {% aside %}{% if work.jobs and work.read_at and not work.unread %}{% include "partials/_reading_age.html" with reading=work.reading only %}{% endif %}
 {% endsection %}
 {% endlayout %}
 {% endwith %}
 {% endblock %}
-{% comment %}
-A systemd unit as a person reads it: its unit file's title, with its name
-beneath, its escapes decoded; the name alone when it has no title.
-{% endcomment %}{% partialdef unit %}{% if title %}{% list %}<li>{{ title }}</li><li><code>{{ unit }}</code></li>{% endlist %}{% else %}<code>{{ unit }}</code>{% endif %}{% endpartialdef %}

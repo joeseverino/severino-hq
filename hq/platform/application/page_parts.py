@@ -22,7 +22,7 @@ from .derived_inputs import region
 from .display_words import display
 from .line_breaks import breakable
 from .tone import Tone
-lazy from .ui import counted
+lazy from .ui import button_classes, counted
 
 # The arrow that ends a link onward, written inside its last word's box as
 # breakable writes a mark, so a wrapped label never leaves it alone on a line.
@@ -98,6 +98,9 @@ class SectionPart:
     tracks: bool = field(
         default=False, doc="Its body's members laid in the tracks of the grid it stands in, under its head."
     )
+    fits: bool = field(
+        default=False, doc="As wide as what it holds, up to its frame's, its words starting where its heading's do."
+    )
 
     def __post_init__(self) -> None:
         if self.counts is not None and (isinstance(self.counts, str) or not isinstance(self.counts, Sized)):
@@ -129,7 +132,10 @@ class SectionPart:
     def count(self) -> int | str | None:
         """The number beside its heading, in its noun's words when it has one."""
 
-        if self.counts is None:
+        # An open section that counts nothing holds only the line that says
+        # none, so a 0 beside its heading would say it twice; a closed fold
+        # keeps it, since its toggle is all a reader sees.
+        if self.counts is None or not (self.counts or self.fold):
             return None
         return counted(len(self.counts), self.noun) if self.noun else len(self.counts)
 
@@ -171,7 +177,7 @@ class SectionPart:
         # safe: as a plain str, breakable writes the arrow inside its last
         # word's box.
         label = breakable(str.__str__(strip_tags(self.more_label)), ARROW)
-        link = format_html('<a class="subtle-link" href="{}">{}</a>', self.more_url, label)
+        link = format_html('<a class="{}" href="{}">{}</a>', button_classes("quiet"), self.more_url, label)
         if not said:
             return link
         # The words and the link read as one line of text, the link set
@@ -195,8 +201,9 @@ class SectionPart:
                     (
                         "section-line" if self.line else "section",
                         "section-fold" if self.fold and not self.line else "",
-                        f"section-edge tone-{self.edge}" if self.edge else "",
+                        *(("section-edge", f"tone-{self.edge}") if self.edge else ()),
                         "section-tracks" if self.tracks else "",
+                        "section-fit" if self.fits else "",
                         self.css,
                     ),
                 )

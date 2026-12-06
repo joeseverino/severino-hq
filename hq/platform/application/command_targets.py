@@ -94,6 +94,14 @@ def starting_page(spec: CapabilitySpec) -> tuple[str, str] | None:
     return page_named(route)
 
 
+def target_page(spec: CapabilitySpec, target: str) -> str:
+    """The page of the record ``target`` names, as the resource the command
+    acts on files it for search, or "" where it has none or is gone."""
+
+    resource = held_graph().resources.get(spec.subject_resource or "")
+    return resource.search.page(target) if resource and resource.search and target else ""
+
+
 def page_named(route: str) -> tuple[str, str]:
     """``(label, url)`` of the page at ``route``, called what the navigation
     or its records call it."""

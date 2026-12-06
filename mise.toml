@@ -112,8 +112,8 @@ scorecard = { version = "5.7.0", lazy = true }
 age = { version = "1.3.2", lazy = true }
 # The image scan, here (image:trivy) and in Compose. Lazy, as age is.
 trivy = { version = "0.76.2", lazy = true }
-# The secret scan over a repository's commits (scan:secrets), which the
-# extensions' plugin checks run from this lock. Lazy, as age is.
+# The secret scan over a repository's commits (scan:secrets), which CI's scan
+# job and the extensions' plugin checks run from this lock. Lazy, as age is.
 gitleaks = { version = "8.30.1", lazy = true }
 # Each image layer's bytes and the bytes a later layer leaves wasted (audit:image).
 # Lazy, as age is.
@@ -281,7 +281,7 @@ env = { UV_NO_CACHE = "1", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1
 # task reads. The profile's invariants come after the file, so it cannot
 # change them.
 [tasks.dev]
-description = "The operator's long-lived server on real data, behind a TLS proxy with single sign-on and 1Password secrets, with the automation worker beside it; an agent runs dev:scratch"
+description = "The operator's long-lived server on real data, behind a TLS proxy with single sign-on and 1Password secrets, with the automation worker beside it and no controller (docs/Development.md, Development servers); an agent runs dev:scratch"
 raw = true
 usage = '''
 flag "--fresh" help="Delete its database and migrate a new one"
@@ -381,6 +381,8 @@ arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the nearest
 flag "--list" help="Print the selected test modules and run nothing"
 flag "--whole" help="Run the whole suite and every quick gate, whatever changed: a pass records the tree"
 flag "--parallel <workers>" env="CHECK_PARALLEL" default="auto" help="Test workers per suite; 1 rules out an order or isolation failure"
+example "HQ_GATE_HERE=1 mise run fast" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
+example "HQ_GATE_THERE=1 mise run fast" header="Only on the second machine, waiting for its turn there"
 '''
 run = ". ./tools/lib/remote.sh; uv run python -m tools.gate.fast"
 
@@ -403,6 +405,7 @@ sources = [
   "docs/**/*",
   "examples/**/*",
   "hq/**/*",
+  "hq_bridge/**/*",
   "hq_runner/**/*",
   "hq_sdk/**/*",
   "mise-tasks/**/*",
@@ -434,10 +437,9 @@ sources = [
 outputs = []
 
 [tasks.scan]
-description = "To reproduce an alert CI's scan job raised: CodeQL's security-and-quality queries find no alert, and in CI none is open on GitHub for the analyzed ref; slow"
-# CI's scan job, by name: scan:secrets is the extensions' secret scan
-# (plugin-checks.yml), which this repository's own history is not held to.
-depends = ["scan:codeql", "scan:alerts"]
+description = "To reproduce what CI's scan job raised: gitleaks finds no secret in the history, CodeQL's security-and-quality queries find no alert, and in CI none is open on GitHub for the analyzed ref; slow"
+# CI's scan job, by name.
+depends = ["scan:*"]
 
 # Whether this checkout can compose its extensions: `mise doctor project` names
 # each gap with its fix. A check that needs the set depends on it, so without

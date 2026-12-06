@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from .freshness import behind
 from .moments import moment
 from .tone import Tone
-from .topology_model import JOINED_KINDS, Topology, TopologyNode, TopologyTrace
+from .topology_model import JOINED_KINDS, Topology, TopologyEdge, TopologyNode, TopologyTrace
 
 TRACE_DIRECTIONS = ("inbound", "outbound", "both")
 MAX_TRACE_DEPTH = 5
@@ -195,7 +195,7 @@ def apply_trace(
     narrowed = replace(
         topology,
         nodes=tuple(node for node in topology.nodes if node.id in hops),
-        edges=tuple(edge for edge in topology.edges if edge.source in hops and edge.target in hops),
+        edges=tuple(edge for edge in topology.edges if _walked(edge, hops, selected_direction)),
     )
     trace = TopologyTrace(
         focus=focus,
@@ -204,6 +204,21 @@ def apply_trace(
         hops=tuple(sorted(hops.items(), key=lambda item: (item[1], item[0]))),
     )
     return narrowed, trace
+
+
+def _walked(edge: TopologyEdge, hops: dict[str, int], direction: str) -> bool:
+    """Whether a trace took ``edge`` from one step to the next, so the links
+    it shows are the ones that reached each card, never a link between two
+    neighbors of the focus."""
+
+    source, target = hops.get(edge.source), hops.get(edge.target)
+    if source is None or target is None:
+        return False
+    if direction == "outbound":
+        return target == source + 1
+    if direction == "inbound":
+        return source == target + 1
+    return abs(source - target) == 1
 
 
 def _trace_depth(depth: int | str) -> int:

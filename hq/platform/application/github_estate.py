@@ -16,7 +16,6 @@ from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 from django.utils import timezone
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import (
@@ -35,9 +34,9 @@ from hq.domains.control_plane.observations.github import (
     RepositoryRecord,
     WorkflowRunRecord,
 )
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import capfirst, dotted, short_commit
 
-from . import asks, deploy_outcomes
+from . import asks, deploy_outcomes, release_timeline
 from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
 from .containers.image_findings import SERIOUS
@@ -136,7 +135,7 @@ def workflow_run(run: WorkflowRunRecord) -> ListRow:
     return ListRow(
         RowTitle(run.name or "Workflow", web_url(run.url), external=True),
         detail=dotted(*failing_said(failing, run.failures)),
-        meta=dotted(run.branch, run.sha[:7], _age(run.created_at)),
+        meta=dotted(run.branch, short_commit(run.sha), _age(run.created_at)),
         state=Badge(state.word, state.tone) if state else None,
     )
 
@@ -511,6 +510,38 @@ class Repository:
         return next(iter(self.releases), None)
 
     @property
+    def running(self) -> Mapping[str, Any] | None:
+        """Production's deployment the host runs (``release_timeline.running``).
+        A deploy that fails is rolled back without a deployment of its own, so
+        this is the newest that went live, not the newest deployment; None
+        before one has or while a deploy since left production unknown."""
+
+        line = [deploy_outcomes.deployed(item) for item in self.releases]
+        found = release_timeline.running(line)
+        return self.releases[line.index(found)] if found is not None else None
+
+    @property
+    def deployed_sha(self) -> str:
+        """The commit production runs, which every page and answer about a release names."""
+
+        return str((self.running or {}).get("sha", ""))
+
+    def commit_of(self, digest: str, built: str) -> str:
+        """The commit an image of this repository is released as: the one the
+        production deployment of ``digest`` records, which every page about a
+        release names. ``built``, the commit the image names, only where no
+        deployment records it, since an image promoted from its pull request
+        names that head, a commit no branch holds."""
+
+        pinned = {str(item.get("image", "")).partition("@")[2]: str(item.get("sha", "")) for item in self.releases}
+        pinned.pop("", None)
+        if digest in pinned:
+            return pinned[digest]
+        deployed = self.deployed_sha
+        # What production runs, unless this image is shown to be another.
+        return deployed if deployed and not (digest and pinned) else built
+
+    @property
     def production_said(self) -> Phrase:
         """How production's last deploy ended, in a few words and their tone: "" where there is none."""
 
@@ -546,9 +577,9 @@ class Repository:
     @property
     def undeployed(self) -> bool | None:
         """Whether the default branch has moved past what production runs: None
-        when either commit was not read, so an unread deploy is never "current"."""
+        when either commit is unknown, so an unread deploy is never "current"."""
 
-        head, deployed = str(self.record.head.get("sha", "")), str((self.production or {}).get("sha", ""))
+        head, deployed = str(self.record.head.get("sha", "")), self.deployed_sha
         if not head or not deployed:
             return None
         return head != deployed

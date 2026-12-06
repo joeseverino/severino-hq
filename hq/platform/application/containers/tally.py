@@ -9,8 +9,8 @@ from ..tone import Phrase, Tone
 from ..ui import counted, measured
 from .running import Container, containers
 from .state import ContainerCount
-from .words import UP_TO_DATE, UPDATE_HELD
-lazy from ..app_updates import has_update
+from .words import UPDATE_HELD, UPDATE_UNKNOWN
+lazy from ..app_updates import has_update, update_said
 
 
 @display
@@ -24,10 +24,10 @@ class Tally:
     vulnerable_images: int
     vulnerable_tone: str
     # Counted per container and apart from vulnerabilities: an update as its
-    # finding raises it (``app_updates.has_update``), then of the rest a newer
-    # release no move to make, one up to date and one HQ cannot tell, among
-    # the containers a registry holds (``pulled``): a build on its host has no
-    # registry's version and no pin.
+    # finding raises it (``app_updates.has_update``), one its row says is up
+    # to date (``app_updates.update_said``), then among the containers a
+    # registry holds (``pulled``) a newer release no move to make and one HQ
+    # cannot tell: a build on its host has no registry's version and no pin.
     update_available: int
     update_held: int
     up_to_date: int
@@ -54,9 +54,11 @@ class Tally:
 
         if self.update_available:
             return Phrase(counted(self.update_available, "has an update", "have an update"), Tone.ATTENTION)
-        if self.up_to_date == self.pulled:
+        if self.up_to_date == self.count.total:
             return Phrase("All up to date", Tone.GOOD)
-        return Phrase(f"{self.up_to_date} of {measured(self.pulled, 'up to date')}" if self.up_to_date else "Unknown")
+        return Phrase(
+            f"{self.up_to_date} of {measured(self.count.total, 'up to date')}" if self.up_to_date else "Unknown"
+        )
 
     @property
     def pinned_said(self) -> Phrase:
@@ -66,7 +68,7 @@ class Tally:
     def said(self) -> Answer:
         """All of it as a machine's band says it, led by what asks something of a reader."""
 
-        if self.update_available or self.up_to_date == self.pulled:
+        if self.update_available or self.up_to_date == self.count.total:
             updates: str | Phrase = self.updates_said
         else:
             updates = measured(self.up_to_date, "up to date") if self.up_to_date else "Updates not checked yet"
@@ -83,25 +85,18 @@ def tally(found: list[Container]) -> Tally:
     """What ``found`` comes to, counted by what each one's row says."""
 
     vulnerable = [item.standing for item in found if item.standing.known_vulnerabilities]
-    due = [has_update(item) for item in found]
-    # The pulled containers with no update, each by what its registry says.
-    rest = [
-        item.standing.update_state
-        for item, update in zip(found, due, strict=True)
-        if not update and not item.standing.built_here
-    ]
-    held, current = rest.count(UPDATE_HELD), rest.count(UP_TO_DATE)
+    pulled = [item.standing.update_state for item in found if not item.standing.built_here]
     return Tally(
         count=ContainerCount.of(item.running.state for item in found),
         vulnerable=len(vulnerable),
         vulnerable_images=len({standing.label for standing in vulnerable}),
         vulnerable_tone=Tone.worst(standing.vulnerability_tone for standing in vulnerable),
-        update_available=sum(due),
-        update_held=held,
-        up_to_date=current,
-        update_unknown=len(rest) - held - current,
+        update_available=sum(has_update(item) for item in found),
+        update_held=pulled.count(UPDATE_HELD),
+        up_to_date=sum(update_said(item).tone == Tone.GOOD for item in found),
+        update_unknown=pulled.count(UPDATE_UNKNOWN),
         pinned=sum(1 for item in found if item.standing.pinned),
-        pulled=sum(1 for item in found if not item.standing.built_here),
+        pulled=len(pulled),
         checkable=sum(1 for item in found if item.standing.checkable),
     )
 
@@ -111,11 +106,9 @@ def on_machine(machine: Any) -> dict[str, Any]:
     and how many are behind, vulnerable or stopped."""
 
     here = [item for item in containers() if item.machine.name == machine.name]
-    standings = {item.running.name: item.standing for item in here}
     return {
         "shown_containers": machine.on_show,
         "folded_containers": machine.folded,
-        "standings": standings,
-        "uptimes": {item.running.name: item.uptime for item in here},
+        "items": {item.running.name: item for item in here},
         "container_counts": tally(here),
     }

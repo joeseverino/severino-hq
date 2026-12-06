@@ -6,24 +6,32 @@ operator command that mints a replacement on the operator's machine. HQ offers
 it and never runs it.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 lazy from urllib.parse import urlsplit
+
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.provider_adapters.contracts import (
     ADDRESS_FAILURE,
     NETWORK_FAILURE,
     REFUSALS,
 )
+from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
-from ..derivations import reached
-from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values
-from ..findings.steps import ByHand, Do
-from ..moments import moment
+from ..answer_clock import reached
+from ..entity_links import web_url
+from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
+from ..findings.steps import ByHand, Do, Outside, Yours
+from ..moments import moment, when_day
 from ..tone import Tone
 from ..ui import counted, ended
+from ..workflow_contracts import ActionLink
 from .lifecycle import UNREPORTED_FACT
 lazy from ..moments import expiry_words
+
+if TYPE_CHECKING:
+    from ..topology_model import TopologyNode
 lazy from .credential_mint import address_fields, operator_steps
 
 # Fact keys a connection node carries; ``topology`` writes them.
@@ -37,6 +45,9 @@ EXPIRES = "credential-expires"
 MINT = "credential-mint"
 MINT_NOTE = "credential-mint-note"
 BY_HAND = "credential-by-hand"
+# Each page its step by hand is taken on, its words then its address, in order.
+GRANT_PAGE = "credential-grant-page"
+GRANT_URL = "credential-grant-url"
 
 
 def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
@@ -53,7 +64,26 @@ def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
     found += [(MINT_NOTE, gap) for gap in fix.gaps]
     if fix.by_hand:
         found.append((BY_HAND, fix.by_hand))
+    found += [fact for label, url in fix.pages for fact in ((GRANT_PAGE, label), (GRANT_URL, url))]
     return tuple(found)
+
+
+def grant_pages(node: Any) -> tuple[ActionLink, ...]:
+    """The provider's pages a connection node's credential is granted on."""
+
+    return tuple(
+        opens(label, url)
+        for label, url in zip(fact_values(node, GRANT_PAGE), fact_values(node, GRANT_URL), strict=True)
+        if web_url(url)
+    )
+
+
+def _granted_on(_finding: Finding, node: TopologyNode | None) -> ActionLink:
+    """Where a connection's missing permission is granted: its provider's
+    first page for it, else the connections page, whose step names it."""
+
+    pages = grant_pages(node) if node is not None else ()
+    return pages[0] if pages else opens("Open connections", node.url if node else reverse("control_plane:connections"))
 
 
 def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:
@@ -95,13 +125,16 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
                     *((f"{endpoint} is not the API.",) if endpoint else ()),
                     ended(f"Set the address in the connection's 1Password item, {address_fields()}"),
                 ),
+                label="Point it at the service's API",
             ),
         )
     if failure == NETWORK_FAILURE:
         where = _host(endpoint) or "the machine it points at"
-        return (Do(f"Check that {where} is up and the controller can reach it"),)
+        return (Do(f"Check that {where} is up and the controller can reach it", label="Check the service is up"),)
     if failure in REFUSALS:
-        return mint_steps(node) or (Do("Replace the credential in the connection's 1Password item"),)
+        return mint_steps(node) or (
+            Do("Replace the credential in the connection's 1Password item", label="Replace the credential"),
+        )
     return ()
 
 
@@ -130,12 +163,13 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim=f"Its token is missing {counted(len(missing), 'permission')}",
                 severity=Tone.ATTENTION,
-                explanation=f"It works, but {_service(node)} refuses it some reads.",
+                gist=ended(f"Missing {get_text_list(list(missing), 'and')}"),
                 evidence=(
                     *(("Missing", name) for name in missing),
                     *(("Cannot read", label) for label in unseen),
                 ),
                 fixes=mint_steps(node),
+                offers=grant_pages(node)[1:],
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -159,12 +193,8 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim=f"Its token {expiry_words(when)}",
                 severity=Tone.SERIOUS if expired else Tone.ATTENTION,
-                explanation=(
-                    f"HQ cannot read {node.label} until it is replaced."
-                    if expired
-                    else ended(f"After that, HQ cannot read {node.label}")
-                ),
-                evidence=(("Expires", expiry_phrase(stamp)),),
+                gist=ended(f"{'Expired' if expired else 'Expires'} {when_day(when)}"),
+                evidence=(("Expiry", expiry_phrase(stamp)),),
                 fixes=mint_steps(node),
             )
         )
@@ -180,8 +210,13 @@ RULES: tuple[FindingRule, ...] = (
         "Token missing permissions",
         Tone.ATTENTION,
         missing_permissions,
-        operator_action="Grant what it is missing, by the step on the connection's page.",
-        no_help_reason="Only its provider grants a token a permission.",
+        remedy=Outside(
+            Do(
+                "Grant the missing permissions, by the step on the connection's page.", label="Grant what it is missing"
+            ),
+            "Only its provider grants a token a permission.",
+            _granted_on,
+        ),
         bars={Tone.ATTENTION: "a token lacks a permission HQ uses"},
     ),
     FindingRule(
@@ -189,8 +224,7 @@ RULES: tuple[FindingRule, ...] = (
         "Token expiring",
         Tone.ATTENTION,
         expiring,
-        operator_action="Make a new token from the connection's page.",
-        no_help_reason=_CANNOT_ISSUE,
+        remedy=Yours(Do("Make a new token from the connection's page.", label="Make a new token"), _CANNOT_ISSUE),
         bars={
             Tone.SERIOUS: "a token has expired",
             Tone.ATTENTION: "a token is inside its renewal window",

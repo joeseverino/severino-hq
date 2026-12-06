@@ -1,6 +1,13 @@
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from django.apps import AppConfig
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from hq.platform.application.run_readings import StatedKind
+
+    from .observations import ObservationSpec
 
 READ_REQUEST = "Read request"
 DASHBOARD = "Dashboard"
@@ -14,10 +21,14 @@ class ControlPlaneConfig(AppConfig):
 
     @override
     def ready(self):
-        from hq.platform.application.approvals import AUDIT_LABEL as APPROVAL_AUDIT_LABEL
+        from hq.platform.application.approvals import (
+            AUDIT_LABEL as APPROVAL_AUDIT_LABEL,
+            audit_subject as approval_subject,
+        )
         from hq.platform.application.entity_links import record_name
-        from hq.platform.application.references import Kind
-        from hq.platform.core.audit import Subject, register_audit
+        from hq.platform.application.references import Kind, Reference
+        from hq.platform.application.run_readings import declare
+        from hq.platform.core.audit import register_audit
 
         # The stored readings' model lives in a module only its store imports,
         # so the app registers it here.
@@ -37,6 +48,9 @@ class ControlPlaneConfig(AppConfig):
             SourceProposal,
         )
 
+        # A run's readings are worded by the swept readings' specs, then by the kinds only a playbook states.
+        declare(_swept_kinds)
+        declare(_stated_kinds)
         register_audit(
             ManagedResource,
             "Managed resource",
@@ -45,14 +59,14 @@ class ControlPlaneConfig(AppConfig):
             observation=("last_observed_at",),
             connection=_resource_connection,
             redact_for=_withheld_fields,
-            subject=Subject(lambda resource: resource.key, Kind.RESOURCE),
+            subject=lambda resource: Reference(Kind.RESOURCE, resource.key),
             named=lambda resource: record_name(resource.kind, resource.spec or {}, resource.key),
         )
         register_audit(
             OperationRequest,
             "Infrastructure operation",
             connection=lambda operation: _resource_connection(operation.resource),
-            subject=Subject(lambda operation: operation.resource.key, Kind.RESOURCE),
+            subject=lambda operation: Reference(Kind.RESOURCE, operation.resource.key),
         )
         # An operator's choice that a record stays unmanaged, and its reversal.
         register_audit(NotManaged, "Not managed")
@@ -60,7 +74,7 @@ class ControlPlaneConfig(AppConfig):
         register_audit(
             ApprovalRequest,
             APPROVAL_AUDIT_LABEL,
-            subject=Subject(lambda held: held.resource_key, Kind.RESOURCE),
+            subject=approval_subject,
             required=True,
         )
         # Who asked for a connection to be read now, and when.
@@ -73,18 +87,18 @@ class ControlPlaneConfig(AppConfig):
         register_audit(
             DashboardMachine,
             DASHBOARD,
-            subject=Subject(lambda placement: placement.machine.key, Kind.RESOURCE),
+            subject=lambda placement: Reference(Kind.RESOURCE, placement.machine.key),
             required=True,
         )
         # What a scan found in the automation source, and who rejected it, under the source's key.
         register_audit(
             SourceProposal,
             "Playbook scan result",
-            subject=Subject(lambda proposal: proposal.operation.resource.key, Kind.RESOURCE),
+            subject=lambda proposal: Reference(Kind.RESOURCE, proposal.operation.resource.key),
             required=True,
         )
         # Which commit of it became the catalog HQ runs from, and who adopted it.
-        register_audit(AdoptedCatalog, "Adopted playbooks", subject=Subject(_source_key, Kind.RESOURCE))
+        register_audit(AdoptedCatalog, "Adopted playbooks", subject=_source)
         # An operator's rule for what one agent may run.
         register_audit(CapabilityRule, "Capability policy", required=True)
         # A secret handed to one resource: that it was set, never what it holds.
@@ -92,16 +106,17 @@ class ControlPlaneConfig(AppConfig):
             SealedSecret,
             "Sealed secret",
             redact=("sealed",),
-            subject=Subject(lambda secret: secret.resource.key, Kind.RESOURCE),
+            subject=lambda secret: Reference(Kind.RESOURCE, secret.resource.key),
             required=True,
         )
 
 
-def _source_key(_catalog) -> str:
+def _source(_catalog):
     # Imported once an adoption is audited, so the app's start loads no validation library.
     from hq.platform.application.automation_sources import SOURCE_KEY
+    from hq.platform.application.references import Kind, Reference
 
-    return SOURCE_KEY
+    return Reference(Kind.RESOURCE, SOURCE_KEY)
 
 
 def _withheld_fields(resource) -> tuple[str, ...]:
@@ -117,3 +132,24 @@ def _resource_connection(resource) -> str:
 
     spec = resource.spec if isinstance(resource.spec, dict) else {}
     return str(spec.get("connection_ref", "") or "")
+
+
+def _swept_kinds() -> Mapping[str, ObservationSpec]:
+    """The swept readings' specs, by kind, reached once a run is worded, so
+    starting the app loads no reading's schema."""
+
+    from .observations import OBSERVATIONS
+
+    return OBSERVATIONS
+
+
+def _stated_kinds() -> dict[str, StatedKind]:
+    """The readings only a playbook states, by kind."""
+
+    from hq.platform.application import app_update_approval, host_recap
+
+    return {
+        app_update_approval.PULLED: app_update_approval.PULLED_KIND,
+        app_update_approval.RECEIPT: app_update_approval.RECEIPT_KIND,
+        host_recap.RECAP: host_recap.RECAP_KIND,
+    }

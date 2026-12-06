@@ -1,24 +1,22 @@
 """Declaring a resource: the generated create-and-edit form, adoption, and uploaded certificate material."""
 
 import logging
-from typing import get_origin
+from functools import cached_property
+from typing import get_origin, override
 
-from django import forms
 from django.http import Http404
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views import View
+from django.shortcuts import get_object_or_404, render
+from django.views.generic import FormView
 
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.card_items import Badge, ListRow, RowTitle
 from hq.platform.application.certificates import UPLOAD
 from hq.platform.application.entity_links import kind_label, page_url, record_name
-from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.infrastructure import resolved_spec, suggest_key
 from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
 from hq.platform.application.pages import page_context
-from hq.platform.application.plugins import import_reference
 from hq.platform.application.provider_forms import (
     CertificateUploadForm,
     ResourceIdentityForm,
@@ -30,211 +28,152 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
-from hq.platform.application.web_writes import execute_posted
 from hq.platform.core import secrets
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.writes import CapabilityCommandMixin, CommandPress
 
-from .forms import MachineIdentityForm
 from .models import ManagedResource, OperationRequest
-from .provider_adapters.declarations import MACHINE_KIND
 from .provider_spec import NameContext
 from .providers import (
     PROVIDERS,
     controller_action_policy,
     describe_providers,
     read_spec,
-    readout_rows,
     spec_withheld,
 )
 
 logger = logging.getLogger("severino.providers")
 
 
-class ResourceFormView(View):
+class ResourceFormView(CapabilityCommandMixin, FormView):
     """Declare or amend one resource, on a form its provider generates.
 
     The write is the ``infrastructure.resource.create`` or ``.update``
     capability the API and the MCP run, so its authority, validation and audit
-    are theirs. This view supplies a form and a redirect and decides nothing else.
+    are theirs. This view supplies a form and a redirect and decides nothing
+    else. A kind that needs material (a certificate's files) goes on from its
+    create to the page that takes them.
     """
 
     template_name = "control_plane/resource_form.html"
     # The one its route runs (``urls``): the create on a new record's, the
     # update on an existing one's.
-    runs: tuple[str] = (CREATE_CAPABILITY,)
+    submits = CREATE_CAPABILITY
 
-    def _existing(self, key):
+    @cached_property
+    def resource(self) -> ManagedResource | None:
+        key = self.kwargs.get("key")
         resource = get_object_or_404(ManagedResource, key=key) if key else None
         # A withheld kind's form would print its spec; its own page changes it.
         if resource is not None and spec_withheld(resource.kind):
             raise Http404
         return resource
 
-    def _kind(self, request, resource):
-        if resource:
-            return resource.kind
-        kind = request.GET.get("kind", "")
+    @cached_property
+    def kind(self) -> str:
+        if self.resource:
+            return self.resource.kind
+        kind = self.request.GET.get("kind", "")
         if spec_withheld(kind):
             raise Http404
         return kind
 
-    def get(self, request, key=None):
-        resource = self._existing(key)
-        kind = self._kind(request, resource)
-        if kind not in PROVIDERS:
-            return render(
-                request,
-                "control_plane/resource_kind.html",
-                {
-                    # Only the kinds that stand on their own. One that declares
-                    # a surface of its own is created from there, where the
-                    # context it needs is already established.
-                    "choices": [
-                        ListRow(
-                            RowTitle(
-                                provider["label"],
-                                with_query(reverse("control_plane:create"), {"kind": provider["kind"]}),
-                            ),
-                            detail=provider["summary"],
-                            state=Badge("Visible on the internet", Tone.ATTENTION)
-                            if provider["public_effect"]
-                            else None,
-                        )
-                        for provider in describe_providers()["providers"]
-                        if not provider["created_from"]
-                    ],
-                    **page_context(
-                        "What do you want to add?",
-                        "HQ creates it and keeps it the way you set it.",
-                    ),
-                },
-            )
-        material_class = _material_form(kind) if not resource else None
-        material = material_class() if material_class else None
-        # Built before the context, because the facts panel above it is decided
-        # by which questions it turns out to be asking.
-        spec = spec_form_class(
-            kind,
-            lock_identity=bool(resource),
-            context=_form_context(request, resource),
-        )(initial=_initial_spec(request, kind, resource))
+    @override
+    def get(self, request, *args, **kwargs):
+        if self.kind in PROVIDERS:
+            return super().get(request, *args, **kwargs)
         return render(
             request,
-            self.template_name,
+            "control_plane/resource_kind.html",
             {
-                "kind": kind,
-                "resource": resource,
-                "label": kind_label(kind),
-                "summary": PROVIDERS[kind].summary,
-                # Only when editing. Creating something asks what HQ cannot
-                # know and nothing else: a name it can derive, and a pause
-                # switch for a thing that does not exist yet, are not questions.
-                "identity": _identity(kind, resource),
-                # The form is built knowing which name it is about, so its
-                # menus can offer what suits that name rather than everything
-                # that exists. A certificate menu with one entry is right by
-                # luck; a second certificate is what makes it a question.
-                "spec": spec,
-                # Collected here rather than on a page of its own. A resource
-                # that is not usable without material should not be creatable
-                # without it.
-                "material": material,
-                # What this resource already is, when editing one. A form whose
-                # fields are mostly derived elsewhere shows empty boxes and
-                # nothing else, and an edit page for a certificate would say
-                # nothing about the names it covers or where it is installed,
-                # which is the whole of what a person comes to check.
-                "facts": _form_facts(resource, spec) if resource else (),
-                **_form_page(request, kind, resource),
+                # Only the kinds that stand on their own. One that declares
+                # a surface of its own is created from there, where the
+                # context it needs is already established.
+                "choices": [
+                    ListRow(
+                        RowTitle(
+                            provider["label"],
+                            with_query(reverse("control_plane:create"), {"kind": provider["kind"]}),
+                        ),
+                        detail=provider["summary"],
+                        state=Badge("Visible on the internet", Tone.ATTENTION) if provider["public_effect"] else None,
+                    )
+                    for provider in describe_providers()["providers"]
+                    if not provider["created_from"]
+                ],
+                **page_context("What do you want to add?", "HQ creates it and keeps it the way you set it."),
             },
         )
 
-    def post(self, request, key=None):
-        resource = self._existing(key)
-        kind = self._kind(request, resource)
-        if kind not in PROVIDERS:
+    @override
+    def post(self, request, *args, **kwargs):
+        if self.kind not in PROVIDERS:
             raise Http404("Unknown type of record.")
-        identity = _identity(kind, resource, request.POST)
+        return super().post(request, *args, **kwargs)
+
+    @override
+    def get_form_class(self):
+        # The form is built knowing which name it is about, so its menus can
+        # offer what suits that name rather than everything that exists.
         spec = spec_form_class(
-            kind,
-            lock_identity=bool(resource),
-            context=_form_context(request, resource),
-            # The same starting point the page was drawn from, so a value it
-            # showed as held is one the form accepts back unchanged.
-        )(request.POST, initial=_initial_spec(request, kind, resource))
-        material_class = _material_form(kind) if not resource else None
-        material = material_class(request.POST) if material_class else None
-        if (identity is None or identity.is_valid()) and spec.is_valid() and (material is None or material.is_valid()):
-            response = self._declare(request, kind, resource, identity, spec, material)
-            if response is not None:
-                return response
-        return render(
-            request,
-            self.template_name,
-            {
-                "kind": kind,
-                "resource": resource,
-                "label": kind_label(kind),
-                "summary": PROVIDERS[kind].summary,
-                "identity": identity,
-                "spec": spec,
-                "material": material,
-                "options_wrong": bool(spec.errors or (identity is not None and identity.errors)),
-                **_form_page(request, kind, resource),
-            },
+            self.kind, lock_identity=bool(self.resource), context=_form_context(self.request, self.resource)
         )
+        # What HQ calls an existing resource and whether it reconciles, asked
+        # only when editing.
+        return type(spec.__name__, (spec, ResourceIdentityForm), {}) if self.resource else spec
 
-    def _declare(self, request, kind, resource, identity, spec, material):
-        """Declare it, then act on the answer: a redirect, or None to re-render."""
+    @override
+    def get_initial(self):
+        # The same starting point on a first drawing and a post, so a value it
+        # showed as held is one the form accepts back unchanged.
+        initial = dict(_initial_spec(self.request, self.kind, self.resource) or {})
+        if self.resource:
+            initial |= {"enabled": self.resource.enabled, "expected_updated_at": self.resource.updated_at.isoformat()}
+        return initial
 
-        result = execute_posted(
-            request,
-            self.runs[0],
-            {
-                # The identifier is never asked for again once a resource
-                # exists, so an edit keeps the one it has.
-                "key": resource.key if resource else _derived_key(kind, spec.spec),
-                "kind": kind,
-                "spec": spec.spec,
-                # A thing being created is a thing you want applied.
-                "enabled": identity.cleaned_data["enabled"] if identity else True,
-            },
-            target=resource.key if resource else None,
-            expected_updated_at=identity.cleaned_data["expected_updated_at"] or None if identity else None,
-        )
-        if refused(request, result, form=spec):
-            return None
-        saved = result["resource"]["key"]
-        if resource and kind == MACHINE_KIND:
-            shown = execute_posted(
-                request, DASHBOARD_MACHINE, {"selected": identity.cleaned_data["selected"]}, target=saved
-            )
-            refused(request, shown)
-        if material is not None:
-            stored = execute_posted(
-                request, PROVIDERS[kind].material_capability, dict(material.cleaned_data), target=saved
-            )
-            # The declaration exists and the material does not, so
-            # say which half landed rather than reporting success.
-            if refused(request, stored):
-                return redirect("control_plane:upload_certificate", key=saved)
-        # Back where the operator was working. Publishing a service
-        # takes two or three declarations, and landing on each one's
-        # own page after saving would make the next step a navigation
-        # problem: the service page is the thing being built.
-        return redirect(_after_save(request, kind, resource, saved))
+    @override
+    def target(self):
+        return self.resource.key if self.resource else None
 
+    @override
+    def payload(self, form):
+        resource = self.resource
+        return {
+            # The identifier is never asked for again once a resource
+            # exists, so an edit keeps the one it has.
+            "key": resource.key if resource else _derived_key(self.kind, form.spec),
+            "kind": self.kind,
+            "spec": form.spec,
+            # A thing being created is a thing you want applied.
+            "enabled": form.cleaned_data["enabled"] if resource else True,
+        }
 
-def _identity(kind: str, resource, data=None) -> forms.Form | None:
-    """What HQ calls an existing resource and whether it reconciles, with a
-    machine's place on the dashboard; None while creating one."""
+    @override
+    def went_to(self, answer):
+        if not answer["ok"]:
+            return super().went_to(answer)
+        saved = answer["resource"]["key"]
+        # The declaration needs its material to work, so making one goes on
+        # to the page that takes it.
+        if self.resource is None and PROVIDERS[self.kind].material_capability:
+            return reverse("control_plane:upload_certificate", kwargs={"key": saved})
+        # Back where the operator was working. Publishing a service takes
+        # two or three declarations, and landing on each one's own page
+        # after saving would make the next step a navigation problem.
+        return _after_save(self.request, self.kind, self.resource, saved)
 
-    if not resource:
-        return None
-    initial = {"enabled": resource.enabled, "expected_updated_at": resource.updated_at.isoformat()}
-    if kind == MACHINE_KIND:
-        return MachineIdentityForm(data, initial={**initial, "selected": dashboard_machine_selected(resource.key)})
-    return ResourceIdentityForm(data, initial=initial)
+    @override
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        form, resource, kind = context["form"], self.resource, self.kind
+        return {
+            **context,
+            "kind": kind,
+            "resource": resource,
+            "label": kind_label(kind),
+            "spec": form,
+            "options_wrong": form.is_bound and bool(form.errors),
+            **_form_page(self.request, kind, resource),
+        }
 
 
 def _form_page(request, kind: str, resource) -> dict:
@@ -243,10 +182,7 @@ def _form_page(request, kind: str, resource) -> dict:
 
     verb = SAVE_CHANGES if resource else adding(lower_first(kind_label(kind)))
     return {
-        **page_context(
-            f"Edit {record_name(resource.kind, resource.spec, resource.key)}" if resource else verb,
-            PROVIDERS[kind].summary,
-        ),
+        **page_context(f"Edit {record_name(resource.kind, resource.spec, resource.key)}" if resource else verb),
         "form_verb": verb,
         "cancel_url": _cancel_url(request, kind, resource),
         "apply_note": _apply_note(kind),
@@ -266,18 +202,6 @@ def _apply_note(kind: str) -> str:
     if applies:
         return APPLIES_SHORTLY
     return explanation
-
-
-def _form_facts(resource, form) -> tuple[tuple[str, str, str], ...]:
-    """What this resource is that the form below does not already ask.
-
-    A certificate's edit page asks which target it installs on, not the names it
-    covers or what is served with it, which is what a person comes to check. A row
-    stays only when no form field has its label.
-    """
-
-    asked = {str(field.label).strip().casefold() for field in form}
-    return tuple(row for row in readout_rows(resource) if str(row[0]).strip().casefold() not in asked)
 
 
 def _after_save(request, kind: str, resource, saved: str) -> str:
@@ -405,11 +329,6 @@ def _form_context(request, resource) -> NameContext:
     return name_context(hostname)
 
 
-def _material_form(kind: str):
-    reference = PROVIDERS[kind].material_form
-    return import_reference(reference) if reference else None
-
-
 def _derived_key(kind: str, spec: dict) -> str:
     """A name for a declaration the operator did not want to name.
 
@@ -420,7 +339,7 @@ def _derived_key(kind: str, spec: dict) -> str:
     return suggest_key(kind, spec)
 
 
-class AdoptView(View):
+class AdoptView(CommandPress):
     """Bring something the provider already holds under HQ's management.
 
     One click, no form. The spec is read back out of the live record, so the
@@ -429,64 +348,38 @@ class AdoptView(View):
     the operator to confirm every field first.
     """
 
-    runs = (ADOPT_SERVICE,)
+    submits = ADOPT_SERVICE
+    success_url_name = "control_plane:services"
 
-    def post(self, request, hostname):
-        result = execute_posted(request, ADOPT_SERVICE, {"hostname": hostname})
-        if refused(request, result):
-            return redirect("control_plane:services")
-        return redirect(page_url(Kind.SERVICE, result["hostname"]))
+    def went_to(self, answer):
+        return page_url(Kind.SERVICE, answer["hostname"]) if answer["ok"] else super().went_to(answer)
 
 
-class CertificateUploadView(View):
+class CertificateUploadView(CapabilityCommandMixin, FormView):
     """Take a certificate generated elsewhere and hold it for installation."""
 
     template_name = "control_plane/certificate_upload.html"
-    runs = (UPLOAD,)
+    form_class = CertificateUploadForm
+    submits = UPLOAD
+    target_argument = "key"
+    success_url_name = "control_plane:detail"
 
-    @staticmethod
-    def _page(resource) -> dict:
-        return page_context(
-            f"Certificate for {resource.key}",
-            "A certificate and key issued by your offline CA. HQ installs it "
-            "wherever this certificate is used and keeps it for reuse.",
-        )
-
-    def get(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        return render(
-            request,
-            self.template_name,
-            {
-                "resource": resource,
-                "form": CertificateUploadForm(),
-                "store_ready": secrets.sealing_available(),
-                "material": getattr(resource, "material", None),
-                **self._page(resource),
-            },
-        )
-
-    def post(self, request, key):
-        resource = get_object_or_404(ManagedResource, key=key)
-        form = CertificateUploadForm(request.POST)
-        if form.is_valid():
-            stored = execute_posted(request, UPLOAD, dict(form.cleaned_data), target=resource.key)
-            if not refused(request, stored, form=form):
-                return redirect(page_url(Kind.RESOURCE, resource.key))
-        return render(
-            request,
-            self.template_name,
-            {
-                "resource": resource,
-                "form": form,
-                "store_ready": secrets.sealing_available(),
-                "material": getattr(resource, "material", None),
-                **self._page(resource),
-            },
-        )
+    def get_context_data(self, **kwargs):
+        resource = get_object_or_404(ManagedResource, key=self.kwargs["key"])
+        return {
+            **super().get_context_data(**kwargs),
+            "resource": resource,
+            "store_ready": secrets.sealing_available(),
+            "material": getattr(resource, "material", None),
+            **page_context(
+                f"Certificate for {resource.key}",
+                "A certificate and key issued by your offline CA. HQ installs it "
+                "wherever this certificate is used and keeps it for reuse.",
+            ),
+        }
 
 
-class AdoptRecordView(View):
+class AdoptRecordView(CommandPress):
     """Take on one record a sweep found, identified by what makes it that record.
 
     Separate from adopting a service, which is a hostname, because some records
@@ -494,8 +387,5 @@ class AdoptRecordView(View):
     back out of the sweep, not posted, so the first reconciliation changes nothing.
     """
 
-    runs = (ADOPT,)
-
-    def post(self, request, kind, token):
-        refused(request, execute_posted(request, ADOPT, {"kind": kind, "token": token}))
-        return redirect(safe_next(request, fallback=reverse("control_plane:list")))
+    submits = ADOPT
+    success_url_name = "control_plane:list"

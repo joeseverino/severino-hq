@@ -148,7 +148,7 @@ class TracedTests(TestCase):
 
         from hq.platform.application.capabilities import run_capability
         from hq.platform.application.security import Capability, Principal
-        from hq.platform.core.attribution import BoundDoor
+        from hq.platform.core.doorway import BoundDoor
         from hq.platform.core.models import AuditLog
 
         granted = frozenset(Capability)

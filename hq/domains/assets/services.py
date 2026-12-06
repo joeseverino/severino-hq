@@ -21,21 +21,19 @@ from hq.platform.application.references import Kind
 lazy from hq.platform.application import zones
 
 # An asset's fields as its command writes them and its row reads them back, each said once.
-type AssetName = Annotated[str, Describe("What the asset is called.")]
+type AssetName = Annotated[str, Describe(api="Asset name.")]
 _CATEGORY = one_of(ASSET_CATEGORY_CHOICES)
 _STATUS = one_of(Asset.Status.values)
 _PAYMENT_METHOD = one_of(PAYMENT_METHOD_CHOICES, blank=True)
-type AssetVendor = Annotated[str, Describe("Who it was bought from.", api="Empty when not recorded.")]
-type AssetCategory = Annotated[_CATEGORY, Describe("What type of asset it is.")]
-type AssetStatus = Annotated[_STATUS, Describe("Whether it is in use, or how it left.")]
-type PurchaseDate = Annotated[date | None, Describe("When it was bought.", api="Null when not recorded.")]
-type AssetCost = Annotated[
-    Decimal | None, Describe("What it cost in all.", api="Null when not recorded; zero for a free asset.")
-]
+type AssetVendor = Annotated[str, Describe(api="Who it was bought from. Empty when not recorded.")]
+type AssetCategory = Annotated[_CATEGORY, Describe(api="What type of asset it is.")]
+type AssetStatus = Annotated[_STATUS, Describe(api="Whether it is in use, or how it left.")]
+type PurchaseDate = Annotated[date | None, Describe(api="When it was bought. Null when not recorded.")]
+type AssetCost = Annotated[Decimal | None, Describe(api="Total cost. Null when not recorded; zero for a free asset.")]
 type AssetCostAmount = Annotated[
     str | None,
     Describe(
-        "What it cost in all, a decimal string with two places.",
+        "Total cost, a decimal string with two places.",
         api="Null when not recorded; zero for a free asset.",
         examples=("12.50",),
     ),
@@ -48,20 +46,21 @@ type AssetDeductible = Annotated[
         api="Null while its cost is not recorded.",
     ),
 ]
-type SerialNumber = Annotated[str, Describe("The maker's serial number.", api="Empty when not recorded.")]
-type WarrantyDate = Annotated[date | None, Describe("When its warranty ends.", api="Null for none recorded.")]
-type AssetProjects = Annotated[tuple[str, ...], Names("projects"), Describe("The projects this asset serves.")]
+type SerialNumber = Annotated[str, Describe(api="The maker's serial number. Empty when not recorded.")]
+type WarrantyDate = Annotated[date | None, Describe(api="When its warranty ends. Null for none recorded.")]
+type AssetProjects = Annotated[
+    tuple[str, ...], Names("projects"), Describe(api="Slugs of the projects that use this asset.")
+]
 type AssetInfrastructure = Annotated[
     str,
     Refers(Asset, "infrastructure"),
     Describe(
-        "The machine, domain or certificate this asset is.",
-        api="A `type:key` reference; empty for none.",
+        api="The machine, domain or certificate this asset is. A `type:key` reference; empty for none.",
         examples=("machine:lab-1",),
     ),
 ]
 # How an asset or an expense was paid, from the one set both choose from.
-type PaymentMethod = Annotated[_PAYMENT_METHOD, Describe("How it was paid for.", api="Empty when not recorded.")]
+type PaymentMethod = Annotated[_PAYMENT_METHOD, Describe(api="How it was paid for. Empty when not recorded.")]
 
 
 def managed_domain(asset: Asset) -> EntityLink | None:

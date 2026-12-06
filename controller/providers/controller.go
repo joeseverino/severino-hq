@@ -41,6 +41,7 @@ func NewController(r *Registry, declared runtime.ControllerRegistry) *Controller
 	r.Profiles = declared.GithubProfiles
 	r.Repositories = declared.GithubRepositories
 	r.Updates = declared.DependencyUpdates
+	r.Feeds = declared.CalendarFeeds
 	return &Controller{Registry: r, Declared: declared}
 }
 
@@ -197,7 +198,7 @@ func store(kept connections.Store) map[string]string {
 }
 
 func (c *Controller) probeSSH(ctx context.Context, ref string) (ProbeResult, error) {
-	if _, err := c.commands().SSH(ctx, ref, "preflight", nil); err != nil {
+	if _, err := c.Commands.SSH(ctx, ref, "preflight", nil); err != nil {
 		return ProbeResult{}, err
 	}
 	target, err := c.Supplied.SSH(ref)
@@ -408,4 +409,4 @@ func (c *Controller) sayIfSlow(took map[string]time.Duration, elapsed time.Durat
 		slog.String("event", "controller.sweep.slow"))
 }
 
-func (c *Controller) StepFailures() []runtime.StepFailure { return c.commands().StepFailures() }
+func (c *Controller) StepFailures() []runtime.StepFailure { return c.Commands.StepFailures() }

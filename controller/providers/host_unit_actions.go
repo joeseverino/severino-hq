@@ -21,9 +21,7 @@ func (r *Registry) admitHostUnits() {
 	for _, verb := range unit.ShippedVerbs {
 		act(r, runtime.ResourceKindHostUnit, verb, r.hostUnitActor(verb))
 	}
-	if r.Units == nil {
-		r.Units = r.unitControl()
-	}
+	r.Units = r.unitControl()
 }
 
 // hostUnitActor asks the unit socket for verb on one unit. The next unit

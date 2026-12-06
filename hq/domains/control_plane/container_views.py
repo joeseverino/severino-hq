@@ -2,18 +2,13 @@
 
 from typing import Any, override
 
-from django.shortcuts import redirect
-from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application.pages import PageMixin
-from hq.platform.application.routes import reverse
-from hq.platform.application.security import safe_next
-from hq.platform.application.web_writes import run_posted
-from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.app_updates import UpdateKind, managed_by, plan_for, update_state
+from hq.platform.core.writes import Answer, CommandPress
+lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
-lazy from hq.platform.application.containers.running import BEHIND, VULNERABLE, containers, standing_of
+lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
 lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.findings.derived import rule_of
@@ -41,6 +36,7 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         return {
             **found,
             "standing": None,
+            "update": None,
             "item": None,
             "plan": None,
             "state": None,
@@ -55,17 +51,22 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         None,
     )
     state = update_state(item) if item is not None else None
+    standing = item.standing if item is not None else standing_of(running.image, host, running.name)
+    # Its band's Update, as its row and its finding say it.
+    update = update_said(item, state) if item is not None else standing.update_said
     plan = state.plan if state is not None else None
     # A move under way stands with no newer release listed: an update open, or a pin merged it does not run yet.
     if plan is None and state is not None and state.kind not in (UpdateKind.OPEN, UpdateKind.MERGED):
         state = None
     return {
         **found,
-        "standing": item.standing if item is not None else standing_of(running.image, host, running.name),
+        "standing": standing,
+        "update": update,
         "item": item,
         "plan": plan,
         "state": state,
-        "act": _act(state, request.get_full_path()),
+        # The press beside its card's line.
+        "act": state.control(request.get_full_path()) if state is not None else None,
         # The repository whose Compose files build its image on its host.
         "managed": managed_by(item) if item is not None and item.standing.built_here else None,
         # Where the operator names what its image is built from, when the image does not say.
@@ -97,20 +98,11 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
     }
 
 
-def _act(state: Any, back: str) -> Any:
-    """The press beside its card's line while a step is the person's and
-    nothing HQ asked is under way, drawn unusable with its reason while
-    something holds it back."""
-
-    if state is None or state.action is None or state.flow.at_work or state.flow.next is None:
-        return None
-    return state.action.control(back, refused=state.reason)
-
-
 class ContainerListView(PageMixin, TemplateView):
-    """Led by what to act on (``needs_you``): a version with an upgrade worth
-    making, or a vulnerable one the internet may reach, each once however many
-    containers run it. Then every container, one row each."""
+    """Led by what to act on: a version with an update (``has_update``, as
+    its row, its finding and every count judge it), or a vulnerable one the
+    internet may reach (``needs_you``), each once however many containers run
+    it. Then every container, one row each."""
 
     template_name = "control_plane/container_list.html"
     page_title = "Containers"
@@ -120,24 +112,33 @@ class ContainerListView(PageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         found = containers()
-        groups: dict[str, dict] = {}
+        groups: dict[str, list] = {}
         for item in found:
-            if item.standing.state in (VULNERABLE, BEHIND):
-                groups.setdefault(
-                    item.standing.label, {"standing": item.standing, "containers": [], "plan": plan_for(item)}
-                )["containers"].append(item)
+            groups.setdefault(item.standing.label, []).append(item)
         # The images' reading is as old as its oldest image's.
         oldest = min(
             (item.standing for item in found if item.standing.read_at),
             key=lambda standing: standing.read_at,
             default=None,
         )
-        needs = [group for group in groups.values() if needs_you(group["standing"], group["containers"])]
-        # An image is listed to update when its plan recommends the move
-        # (``Plan.recommended``). A vulnerable one with no such move is listed
-        # only while the internet may reach it.
-        update_now = [group for group in needs if group["plan"] is not None and group["plan"].recommended]
-        no_update = [group for group in needs if group not in update_now]
+        # Each image to update offers the step its update stands on, as its
+        # finding does, else says how the work HQ holds on it stands.
+        back = self.request.get_full_path()
+        update_now, no_update = [], []
+        for running in groups.values():
+            lead, standing = running[0], running[0].standing
+            if standing.state != VULNERABLE and not has_update(lead):
+                continue
+            state = update_state(lead)
+            group = {"standing": standing, "containers": running, "plan": state.plan}
+            if has_update(lead, state):
+                act, working = state.control(back), state.working
+                # With no step to offer and no work under way, why it offers none.
+                unoffered = "" if act or working else state.unoffered
+                said = update_said(lead, state)
+                update_now.append({**group, "said": said, "act": act, "working": working, "unoffered": unoffered})
+            elif standing.state == VULNERABLE and needs_you(running):
+                no_update.append(group)
         # Each reason is a section of its own, so its heading says what it holds.
         need_sections = [
             {
@@ -168,13 +169,9 @@ class ContainerListView(PageMixin, TemplateView):
         return context
 
 
-class AppUpdatePressView(View):
+class AppUpdatePressView(CommandPress):
     """The one press an app update's state offers (``update_state``), asked
-    through the command its route says the view ``runs``."""
+    through the command its route ``submits``; its card says how it went."""
 
-    runs: tuple[str, ...] = ()
-
-    def post(self, request, owner, name, **route):
-        # Its card says how the press went, so a press that ran says nothing more.
-        refused(request, run_posted(request, self.runs[0], {"repository": f"{owner}/{name}", **route}).answer)
-        return redirect(safe_next(request, fallback=reverse("control_plane:containers")))
+    answers = Answer.QUIET
+    success_url_name = "control_plane:containers"

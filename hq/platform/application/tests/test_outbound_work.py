@@ -47,6 +47,7 @@ from hq.platform.application.security import Principal, cli_principal, internal_
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.attribution import outside_every_door
+from hq.platform.core.audit import who
 from hq.platform.core.audit_words import title_of
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import serving
@@ -330,11 +331,12 @@ class DeclarationTests(SimpleTestCase):
             {"label": "x" * 61},
             {"effect": "read"},
             {"refuse": "never"},
-            {"run": lambda progress: {}},
+            {"run": lambda progress, *, other: {}},
             {"every": timedelta(0)},
             {"every": timedelta(hours=-1)},
             {"every": 3600},
             {"subject_label": "Note", "every": timedelta(days=1)},
+            {"verb": "Check now", "every": timedelta(days=1)},
         ):
             with self.subTest(changed), self.assertRaises(ImproperlyConfigured):
                 validate(self.work(**changed))
@@ -346,6 +348,14 @@ class DeclarationTests(SimpleTestCase):
 
         self.assertIsNone(spec.target_kind)
         self.assertEqual(capability_for(self.work(subject_label="Note")).target_kind, "key")
+
+    def test_work_kept_current_is_pressed_as_the_hosts_read(self):
+        from hq.platform.application.cadence import CONTROLLER_REFRESH
+
+        kept = self.work(every=timedelta(days=1))
+
+        self.assertEqual(capability_for(kept).words(), CONTROLLER_REFRESH.words())
+        self.assertEqual(capability_for(self.work()).words(), "Look up")
 
     def test_an_extension_cannot_declare_work_the_host_declares(self):
         from hq.domains.projects.services import REFRESH
@@ -610,7 +620,7 @@ class StartingToServeTests(TransactionTestCase):
         asked.refresh_from_db()
         self.assertGreater(asked.requested_at, before)
         row = AuditLog.objects.filter(object_id=str(asked.pk), action=AuditLog.Action.UPDATED).get()
-        self.assertEqual(row.who.interface, internal_principal(runner.SCHEDULER).interface)
+        self.assertEqual(who(row).interface, internal_principal(runner.SCHEDULER).interface)
         self.assertIsNotNone(title_of(row.metadata["operation"]))
 
 

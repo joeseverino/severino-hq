@@ -107,9 +107,7 @@ class DocumentToolTests(SimpleTestCase):
         tools = bind_tools()
 
         changes = {name for name, tool in tools.items() if not tool.annotations["readOnlyHint"]}
-        self.assertEqual(changes, {"execute_capability", "export_year_summary"})
-        # An export records itself in the audit log and touches nothing else.
-        self.assertFalse(tools["export_year_summary"].annotations["destructiveHint"])
+        self.assertEqual(changes, {"execute_capability"})
         for name, tool in tools.items():
             with self.subTest(tool=name):
                 # A read stays inside what HQ holds; running a capability may not.

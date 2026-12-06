@@ -7,6 +7,7 @@ next install, and says when it is about to stop working. Only the leaf and its
 key move, the pair otherwise pasted into a provider's form by hand.
 """
 
+import mimetypes
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -40,6 +41,9 @@ UPLOAD = "certificate.upload"
 # uploadedReconcile reads it from the same slot.
 PRIVATE_KEY_SLOT = "certificate:private_key"
 PEM = "application/x-pem-file"
+# A file handed over by its name is typed by it, and the platform's table
+# knows no PEM file.
+mimetypes.add_type(PEM, ".pem")
 
 
 @dataclass(frozen=True, slots=True)

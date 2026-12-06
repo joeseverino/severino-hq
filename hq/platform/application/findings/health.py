@@ -15,9 +15,9 @@ from ..moments import moment
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
-from ..ui import agreed, counted
-from .model import FindingRule, cannot_run_commands
-from .steps import ByHand, Why
+from ..ui import counted, ended
+from .model import FindingRule
+from .steps import ByHand, Do, Plays, Why, Yours
 
 SOURCES = "/etc/apt/sources.list.d"
 
@@ -59,7 +59,7 @@ def _read_source(node: TopologyNode, row: HostHealth) -> tuple[ByHand, ...]:
         step
         for name in row.sources_disabled
         for step in ByHand.on(
-            node.label, f"Read what {name} served", f"cat {shlex.quote(f'{SOURCES}/{name}')}", Why.NOT_GRANTED
+            node.label, "Read the disabled source", f"cat {shlex.quote(f'{SOURCES}/{name}')}", Why.NOT_GRANTED
         )
     )
 
@@ -75,9 +75,8 @@ _sources_disabled = OnEachMachine(
         if len(rows[0].sources_disabled) == 1
         else f"{counted(len(rows[0].sources_disabled), 'package source', 'package sources')} disabled"
     ),
-    explanation=lambda rows: agreed(
-        len(rows[0].sources_disabled), "Its packages no longer update.", "Their packages no longer update."
-    ),
+    # A title for several counts them, so its gist names them.
+    gist=lambda rows: ended(", ".join(rows[0].sources_disabled)) if len(rows[0].sources_disabled) > 1 else "",
     evidence=lambda row: tuple(("Source", name) for name in row.sources_disabled),
     fixes=_read_source,
 )
@@ -88,8 +87,8 @@ _security_waiting = OnEachMachine(
     picked=lambda row: row.security_waited,
     severity=lambda _rows: Tone.ATTENTION,
     claim=lambda rows: f"{counted(rows[0].security_upgrades, 'security upgrade', 'security upgrades')} waiting",
-    explanation=lambda rows: agreed(rows[0].security_upgrades, "It fixes a known flaw.", "Each fixes a known flaw."),
-    evidence=lambda row: (("Upgrades waiting", f"{row.upgrades_waiting:,}"),),
+    gist=lambda rows: ended(f"{counted(rows[0].upgrades_waiting, 'upgrade waits', 'upgrades wait')} in all"),
+    evidence=lambda row: (("All upgrades waiting", f"{row.upgrades_waiting:,}"),),
     fixes=lambda node, _row: ByHand.on(node.label, "Install the waiting upgrades", "apt-get upgrade", Why.NOT_GRANTED),
 )
 
@@ -102,8 +101,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _sources_disabled,
         gathered=True,
-        operator_action="Convert the source to the release's format and enable it again, or delete it.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do(
+                "Convert the source to the release's format and enable it again, or delete it.",
+                label="Convert the source, or delete it",
+            ),
+            "Whether to turn the source back on is yours to judge.",
+        ),
         bars={Tone.ATTENTION: "a package source is disabled, so its packages no longer update"},
     ),
     FindingRule(
@@ -112,8 +116,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _security_waiting,
         gathered=True,
-        operator_action="Install the waiting upgrades.",
-        no_help_reason=cannot_run_commands(),
+        remedy=Plays(Do("Install the waiting upgrades.", label="Install the waiting upgrades")),
         bars={Tone.ATTENTION: "security upgrades still wait a reading after one first stated them"},
     ),
 )

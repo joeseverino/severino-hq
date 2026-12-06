@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cache
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal, NamedTuple, get_args
 
 from django.urls import NoReverseMatch
 from pydantic import (
@@ -24,15 +24,11 @@ from pydantic import (
 from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.labels import dotted, field_label, plural
-from hq.platform.application.moments import expiry_words, span, when_day
+from hq.platform.application.labels import capfirst, dotted, field_label, plural
+from hq.platform.application.moments import expiry_words, moment, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Phrase, words_and_tone
-lazy from hq.platform.application.entity_links import page_url
-lazy from hq.platform.application.expiry import days_until
-lazy from hq.platform.application.moments import moment
-lazy from hq.platform.application.references import Kind
 
 from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
@@ -48,6 +44,17 @@ def adapter(spec_type: Any) -> TypeAdapter[Any]:
     """The validator for one spec type, built once: a type's schema never changes."""
 
     return TypeAdapter(spec_type)
+
+
+class ReadoutRow(NamedTuple):
+    """One line of a provider's readout: what HQ asks beside what was last
+    read, either blank, and the spec fields it says, which a page drawing it
+    leaves out of its settings."""
+
+    label: str
+    desired: str
+    observed: str
+    covers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -609,11 +616,8 @@ class ProviderSpec:
     seed: Callable[[NameContext], dict[str, Any]] | None = None
     # Some resources are not complete without material the operator has to
     # supply: an uploaded certificate is only a name and a list of targets
-    # until the certificate itself arrives. Declared as a form and the
-    # capability that takes it, so the same page collects both: asked for
-    # separately, creating one would leave an empty declaration and a second
-    # page to go and find.
-    material_form: str = ""
+    # until the certificate itself arrives. The capability that takes it, whose
+    # page a create goes straight on to, so making one is one path.
     material_capability: str = ""
     # Fields that are routine tuning rather than part of the question being
     # asked. Split on required-ness instead, a spec whose validity comes from a
@@ -677,7 +681,8 @@ class ProviderSpec:
     # write. They are shown as observed, and neither a sweep nor a person
     # adopts one.
     adoption_gap: Sentence = worded("")
-    # The page a resource of this kind lives on, when it has one of its own.
+    # The page a resource of this kind lives on, when it has one of its own;
+    # "" leaves it on its record's page.
     home: Callable[[Any], str] | None = None
     # Whether the source HQ derives this kind's records from names this one
     # now: HQ writes such a record from its source, so no person edits or
@@ -764,10 +769,10 @@ class ProviderSpec:
     # HQ can express is a setting adoption captures. Read only through
     # ``record_spec``, which says when it cannot read a record.
     _from_record: Callable[[dict[str, Any]], dict[str, Any]] | None = None
-    # What this resource actually does, as (label, desired, observed) rows.
-    # Desired and observed sit side by side because the interesting case is when they differ, and either
-    # may be blank: a certificate has no authored expiry, only a found one.
-    readout: Callable[[dict[str, Any], dict[str, Any]], tuple[tuple[str, str, str], ...]] | None = None
+    # What this resource actually does, as rows of desired beside observed,
+    # since the interesting case is when they differ, and either may be blank:
+    # a certificate has no authored expiry, only a found one.
+    readout: Callable[[dict[str, Any], dict[str, Any]], tuple[ReadoutRow, ...]] | None = None
     # ----- Identity ----------------------------------------------------------
     # How to tell that a live record and a declaration are the same thing.
     # Unset, it is ``hostnames``, right where a name has one record (an AdGuard
@@ -983,28 +988,27 @@ class ProviderResolutionContext:
 
 
 def expiry_phrase(stamp: str | datetime) -> str:
-    """An expiry a person can act on: the date, and the days it leaves."""
+    """An expiry a person can act on, whole with its verb and tense, then its
+    date: "Expires in 46 days · Sep 28", "Expired 4 days ago · Sep 28". A
+    label beside it names the field ("Expiry"), never the verb again, and a
+    sentence that goes on from it lowers its first letter (``lower_first``)."""
 
     expires = stamp if isinstance(stamp, datetime) else moment(stamp)
     if expires is None:
         return str(stamp or "")
-
-    days = days_until(expires)
-    if days < 0:
-        return dotted(when_day(expires), expiry_words(expires))
-    return dotted(when_day(expires), span(days))
+    return capfirst(dotted(expiry_words(expires), when_day(expires)))
 
 
 def named_page(route: str, resource: Any, field: str) -> str:
-    """The page named by one of a resource's own fields, or its generic detail page."""
+    """The page named by one of a resource's own fields, or "" when it names none."""
 
     value = (resource.spec or {}).get(field)
     if value:
         try:
             return reverse(route, args=[value])
-        except NoReverseMatch:  # noqa: S110 - a value no route takes falls back to the detail page
+        except NoReverseMatch:  # noqa: S110 - a value no route takes falls back to the record's page
             pass
-    return page_url(Kind.RESOURCE, resource.key)
+    return ""
 
 
 def key_from(text: Any) -> str:

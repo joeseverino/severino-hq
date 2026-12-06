@@ -97,8 +97,8 @@ class TopologyRecord:
     id: Annotated[
         str,
         Describe(
-            "Names this node across the answer and later reads, such as an edge's source or a problem's "
-            "subject. Stable while the thing it stands for exists."
+            "This node's id across the answer and later reads, such as an edge's source or a problem's "
+            "subject. Stable while the thing exists."
         ),
     ]
     kind: Annotated[str, Describe(ended(f"What sort of thing it is: {listed(NODE_KIND_ORDER)}"))]
@@ -110,8 +110,7 @@ class TopologyRecord:
     name: Annotated[
         str,
         Describe(
-            "The name it goes by, where that differs from `label`: the name a record stands for. "
-            "Empty when `label` already reads as that name."
+            "The record's own name, where it differs from `label`. Empty when `label` already reads as that name."
         ),
     ] = ""
     summary: Annotated[
@@ -123,7 +122,7 @@ class TopologyRecord:
     ] = ""
     status: Annotated[str, Describe(ended(f"How it stands: {listed(Tone)}"))] = Tone.NEUTRAL
     status_label: Annotated[str, Describe("How it stands, in the words a page shows beside it.")] = ""
-    detail: Annotated[str, Describe("A line on why it stands as it does; empty when there is nothing to add.")] = ""
+    detail: Annotated[str, Describe("Why it has its status, in a line. Empty when there is nothing to add.")] = ""
     url: Annotated[
         str,
         Describe("Where it is shown: a path in HQ, or an outside address such as a service's console. Empty for none."),
@@ -132,10 +131,7 @@ class TopologyRecord:
     # and must never become a join key; grouping siblings needs identity.
     kind_key: Annotated[
         str,
-        Describe(
-            "What it is an instance of: a record's type, or the connection family that added it. "
-            "Nodes alike in this are siblings."
-        ),
+        Describe("Its type: a record's type, or the connection family that added it. Nodes of one type are siblings."),
     ] = ""
     provider: Annotated[
         str,
@@ -270,11 +266,11 @@ class TopologyEdge:
         str,
         Describe("The type of reading the relationship rests on; empty for one HQ's records state."),
     ] = ""
-    detail: Annotated[str, Describe("What its reading names, in a few words; empty without a reading.")] = ""
+    detail: Annotated[str, Describe("A short description from its reading. Empty without a reading.")] = ""
     observed_at: ObservedAt | NotRead = ""
     entities: Annotated[
         tuple[EntityLink, ...],
-        Describe("Each record its reading stands for, as a link; empty without a reading."),
+        Describe("Links to the records its reading covers. Empty without a reading."),
     ] = ()
     facet: Annotated[
         str,

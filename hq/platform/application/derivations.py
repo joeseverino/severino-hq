@@ -25,16 +25,17 @@ from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
-lazy from django.apps import apps
 lazy from django.core.cache import caches
 lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import DatabaseError, OperationalError, connection, transaction
 
 lazy from hq.platform.core import revisions
 lazy from hq.platform.core.database import holds_write_lock, without_waiting
+lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
+from .answer_clock import FRAME, Frame, reached
 from .projection import answering, projection_scope, read_once, seeded
 
 logger = logging.getLogger("severino.derivations")
@@ -53,30 +54,6 @@ COMPUTED: Counter[str] = Counter()
 SERVED: Counter[str] = Counter()
 
 
-@dataclass
-class _Frame:
-    """One derivation in progress: what it may read, and the moment its
-    answer stops standing."""
-
-    tables: frozenset[str]
-    until: datetime | None = None
-    undeclared: set[str] = field(default_factory=set)
-    # Whether what it reads is learned as it reads, not declared ahead.
-    learns: bool = False
-
-    def note(self, execute: Callable, sql: str, params: Any, many: bool, context: dict) -> Any:
-        """Record a table read that the derivation did not declare."""
-
-        for table in _TABLES_READ.findall(sql):
-            if table not in self.tables and table not in _bookkeeping():
-                self.undeclared.add(table)
-        return execute(sql, params, many, context)
-
-    def hold_until(self, moment: datetime) -> None:
-        if self.until is None or moment < self.until:
-            self.until = moment
-
-
 # The tables a statement reads, as Django and this repository's own SQL quote them.
 _TABLES_READ = re.compile(r'(?:FROM|JOIN)\s+"(\w+)"')
 # Read by a derivation that never declared them, by derivation name.
@@ -92,20 +69,19 @@ def _bookkeeping() -> frozenset[str]:
 
 
 _BOOKKEEPING: list[frozenset[str]] = []
-_FRAME: ContextVar[_Frame | None] = ContextVar("hq_derivation_frame", default=None)
+
+
+def _note(frame: Frame, execute: Callable, sql: str, params: Any, many: bool, context: dict) -> Any:
+    """Record a table read that the derivation in ``frame`` did not declare."""
+
+    for table in _TABLES_READ.findall(sql):
+        if table not in frame.tables and table not in _bookkeeping():
+            frame.undeclared.add(table)
+    return execute(sql, params, many, context)
+
+
 _UNCACHED: ContextVar[bool] = ContextVar("hq_derivation_uncached", default=False)
 _AHEAD: ContextVar[bool] = ContextVar("hq_derivation_ahead", default=False)
-
-
-def reached(moment: datetime) -> bool:
-    """Whether ``moment`` has come. False now turns true at ``moment``, so the
-    derivation in progress, and each that asks it, is stored until then."""
-
-    if timezone.now() >= moment:
-        return True
-    if (frame := _FRAME.get()) is not None:
-        frame.hold_until(moment)
-    return False
 
 
 def as_of(lapse: Lapse, rows: Any) -> datetime:
@@ -117,23 +93,6 @@ def as_of(lapse: Lapse, rows: Any) -> datetime:
     if (lapses := lapse.next(rows, now)) is not None:
         reached(lapses)
     return now
-
-
-@contextmanager
-def holding_nothing() -> Iterator[None]:
-    """Read the clock in the block for words that are worded again when read
-    back (``moments.Reworded``), so the derivation in progress is not held by them."""
-
-    with _FRAME.set(None):
-        yield
-
-
-def unstored() -> None:
-    """Say the answer in progress, and each that asks it, stands for no time,
-    so none of them is stored."""
-
-    if (frame := _FRAME.get()) is not None:
-        frame.hold_until(timezone.now())
 
 
 # ----- Declaring and answering -------------------------------------------------
@@ -162,7 +121,7 @@ class Derivation:
         """The database tables behind ``reads``, resolved once models load."""
 
         if not self._tables:
-            self._tables.append(frozenset(apps.get_model(label)._meta.db_table for label in self.reads))
+            self._tables.append(tables(self.reads))
         return self._tables[0]
 
     @property
@@ -261,7 +220,7 @@ def _may_ask(declared: Derivation) -> None:
     the other reads becomes what it reads.
     """
 
-    parent = _FRAME.get()
+    parent = FRAME.get()
     if parent is None or parent.learns or declared.declared <= parent.tables:
         return
     missing = ", ".join(sorted(declared.declared - parent.tables))
@@ -271,7 +230,7 @@ def _may_ask(declared: Derivation) -> None:
 def _tell(declared: Derivation, until: datetime | None) -> None:
     """Pass what one derivation reads, and how long it stands, to the one asking."""
 
-    parent = _FRAME.get()
+    parent = FRAME.get()
     if parent is None:
         return
     parent.undeclared |= declared.tables - parent.tables
@@ -508,7 +467,7 @@ def _stored_for_the_page(declared: Derivation, variant: str, key: str | None) ->
     """What ``_stored`` finds, read with every answer the page asked for
     itself last time when this one is the page's own question."""
 
-    page = read_once(_PAGE, str) if key is not None and _FRAME.get() is None and not _AHEAD.get() else ""
+    page = read_once(_PAGE, str) if key is not None and FRAME.get() is None and not _AHEAD.get() else ""
     if not page or key is None:
         return _stored(key)
     read = read_once("derivation.page_read", partial(_read_ahead, page))
@@ -526,14 +485,14 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     was a change to a table it had read, so the stored answer was sound.
     """
 
-    frame = _Frame(declared.tables, learns=declared.learns)
-    with _FRAME.set(frame):
+    frame = Frame(declared.tables, learns=declared.learns)
+    with FRAME.set(frame):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.
         apart = projection_scope(seeded(), apart=True) if declared.learns else nullcontext()
         # Kept for every reader, so derived whole.
-        with apart, connection.execute_wrapper(frame.note), answering(None, None):
+        with apart, connection.execute_wrapper(partial(_note, frame)), answering(None, None):
             value = declared.compute(*args, **kwargs)
     COMPUTED[declared.name] += 1
     learned = declared.learn(frame.undeclared)
@@ -616,7 +575,7 @@ def _asked(
     """Answer, and remember how a request asked."""
 
     value, until, kept_until = _answer(declared, variant, args, kwargs)
-    if declared.ahead and _FRAME.get() is None and not (_UNCACHED.get() or _AHEAD.get()):
+    if declared.ahead and FRAME.get() is None and not (_UNCACHED.get() or _AHEAD.get()):
         _remember(declared, variant, answer, args, kwargs, kept_until)
     return value, until
 
@@ -636,7 +595,7 @@ def _remember(
         context = copy_context()
         # The projection it was asked in is not kept: it is asked again in one
         # of its own, from the same seed.
-        context.run(_FRAME.set, None)
+        context.run(FRAME.set, None)
         asks[variant] = _Ask(answer, args, kwargs, context, seeded(), now, until)
         # The most recently asked are kept; ``ahead`` 0 keeps none.
         while len(asks) > declared.ahead:
@@ -778,8 +737,8 @@ def tables_read() -> Iterator[set[str]]:
     or not. Filled as the block runs, so a write to none of them leaves what
     it read standing."""
 
-    frame = _Frame(frozenset(), learns=True)
-    with _FRAME.set(frame), projection_scope(seeded(), apart=True), connection.execute_wrapper(frame.note):
+    frame = Frame(frozenset(), learns=True)
+    with FRAME.set(frame), projection_scope(seeded(), apart=True), connection.execute_wrapper(partial(_note, frame)):
         yield frame.undeclared
 
 

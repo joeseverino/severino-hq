@@ -30,7 +30,6 @@ from hq.platform.application.integration_specs import (
     STALE_WRITE_KEYWORD,
     CapabilitySpec,
     answer_type,
-    takes_stale_write_token,
     typed_keys,
 )
 from hq.platform.application.json_schemas import LOCAL, sent_schema
@@ -174,7 +173,7 @@ class _Builder:
         data = self.components.typed({name: kind})[name]
         schema = {**envelope, "properties": {**envelope["properties"], "data": data}}
         response = {
-            "description": "Accepted: held for approval in HQ. Nothing has happened yet.",
+            "description": "Accepted and held for an operator's approval in HQ. Nothing has changed yet.",
             "headers": self.answered(),
             "content": _json_content(schema),
         }
@@ -246,7 +245,7 @@ class _Builder:
                 self.headers,
                 "CacheControl",
                 {
-                    "description": "Operational data read with a bearer credential, correct only for the caller.",
+                    "description": "Operational data visible to the bearer token's caller.",
                     "required": True,
                     "schema": {"type": "string", "const": views.ANSWER_CACHE_CONTROL},
                 },
@@ -329,7 +328,7 @@ class _Builder:
             if capability.subject_resource != resource or not capability.target_kind:
                 continue
             body = {"target": f"{{$response.body#{at}/{identifier}}}"}
-            if takes_stale_write_token(capability.handler) and UPDATED_AT in carried:
+            if STALE_WRITE_KEYWORD in capability.takes and UPDATED_AT in carried:
                 body[STALE_WRITE_KEYWORD] = f"{{$response.body#{at}/{UPDATED_AT}}}"
             link = _link(_capability_id(capability.name), {}, body)
             if capability.target_query:
@@ -347,7 +346,7 @@ class _Builder:
         method: str,
         view: Any,
         operation_id: str,
-        tag: str | None,
+        tag: str,
         **fields: Any,
     ) -> None:
         # An expansion's concrete operation can refuse with fewer codes than its view declares,
@@ -378,7 +377,7 @@ class _Builder:
         operation: dict[str, Any] = {
             "operationId": operation_id,
             "summary": summary,
-            **({"tags": [tag]} if tag else {}),
+            "tags": [tag],
             **fields,
             "security": [{BEARER: list(scopes)}],
             "responses": self._responses(view, codes, answer, held, links),
@@ -642,7 +641,7 @@ class _Builder:
                     ],
                     "read of one record",
                 ),
-                _path_parameter("identifier", _TEXT, "The record's value of the field its resource is found by."),
+                _path_parameter("identifier", _TEXT, "The value of the resource's lookup field."),
                 _FIELDS,
             ],
         )
@@ -677,9 +676,7 @@ class _Builder:
                 _read_stem(name),
                 self.tags.of_resource(name),
                 summary=f"{spec['label']}: one by {field.replace('_', ' ')}",
-                description=(
-                    f"One of the records {spec['label']} lists, found by its `{field}`." if listed else spec["summary"]
-                ),
+                description=(f"One record of {spec['label']}, by its `{field}`." if listed else spec["summary"]),
                 parameters=[self.parameter(named, taken), self.mask(name, listed=False)],
                 answer=self.record_of(masked_kind(self.resource_specs[name], listed=False)),
                 links=self.links(resource=name),
@@ -846,8 +843,8 @@ def _document(_commands: tuple[CapabilitySpec, ...], _resources: dict[str, Any])
                         "scheme": "bearer",
                         "bearerFormat": "JWT",
                         "description": (
-                            "An access token from HQ's identity provider, addressed to this API. The names an "
-                            "operation's security lists are the HQ capabilities its token must carry, every one."
+                            "A bearer access token from HQ's identity provider, issued for this API. The token must "
+                            "carry every HQ capability an operation's security lists."
                         ),
                     }
                 },

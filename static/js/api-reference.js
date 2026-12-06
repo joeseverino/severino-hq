@@ -118,8 +118,9 @@ const markPaths = (node) => {
   for (const place of [...new Set([...breaks, ...hyphens])].sort((a, b) => b - a)) {
     let rest = node.splitText(place);
     parts.push(rest);
+    // A hyphen whose next character is itself a place ("--") is boxed alone.
     if (hyphens.has(place)) {
-      parts.push(rest.splitText(2));
+      if (rest.length > 2) parts.push(rest.splitText(2));
       const joined = frame(region.querySelector("template[data-path-hyphen]"));
       rest.replaceWith(joined);
       joined.append(rest);

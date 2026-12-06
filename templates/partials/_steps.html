@@ -3,6 +3,7 @@ A list of short steps, drawn by {% steps %}, each a {% step %}:
 {% steps %}{% step icon="card" %}<strong>Public client</strong> {% muted %}Register one.{% endmuted %}{% endstep %}{% endsteps %}.
 In as many columns as fit, filled in rows. Given `of`, a declared workflow's
 sequences.Sequence, each of its steps drawn in order, one list read down,
-drawn again alone (the part "sequence") while a step of it is under way, on
-whatever page draws it. Its options are its Part's (frame_tags).
-{% endcomment %}<ol{% if of.follows %} id="sequence-steps" data-fragment-name="sequence"{% live_region of.follows at="" %}{% endif %} class="step-list{% if numbered or of %} is-numbered{% endif %}{% if of %} is-sequence{% endif %}">{% if of %}{% for step in of.steps %}{% include "partials/_step.html" with step=step done=step.done tone=step.standing.tone only %}{% endfor %}{% else %}{{ content|safe }}{% endif %}</ol>
+drawn again while a step of it is under way, found in its page by the id its
+key gives it, so each way a page draws is its own region. Its options are its
+Part's (frame_tags).
+{% endcomment %}<ol{% if of %} id="{{ of.anchor }}"{% if of.follows %}{% live_region of.follows at="" %}{% endif %}{% endif %} class="step-list{% if numbered or of %} is-numbered{% endif %}{% if of %} is-sequence{% endif %}">{% if of %}{% for step in of.steps %}{% include "partials/_step.html" with step=step done=step.done tone=step.standing.tone only %}{% endfor %}{% else %}{{ content|safe }}{% endif %}</ol>

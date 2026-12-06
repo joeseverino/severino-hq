@@ -59,7 +59,7 @@ var (
 
 // errCarried is a reader's answer when its kind was not due: nothing was asked
 // of the provider, and HQ keeps what it holds.
-var errCarried = errors.New("not due; the last reading stands")
+var errCarried = errors.New("not due; the last reading is kept")
 
 // githubProfileCost is the calls one account's read makes at most.
 func githubProfileCost() int { return 3 + 2*githubWatchedLimit }
@@ -169,7 +169,7 @@ func (r *Registry) githubProfiles(ctx context.Context) ([]any, error) {
 			whom = "the app %d more calls"
 		}
 		refuse(ctx, runtime.PartWhole, "", "", &ProviderError{Message: fmt.Sprintf(
-			"GitHub allows "+whom+" until %s and the read needs %d; the last reading stands", left, resets, need)})
+			"GitHub allows "+whom+" until %s and the read needs %d; the last reading is kept", left, resets, need)})
 		return nil, errCarried
 	}
 	// Under the app's token the reads spend the installation's allowance;

@@ -124,8 +124,8 @@ run = 'uv run python -m tools.sdk_breaking "${usage_base:-}"'
 ["lint:deptry"]
 description = "Host code imports only declared runtime dependencies and imports every one, or pyproject.toml says why not"
 hide = true
-# The code is these three packages less their tests/ ([tool.deptry]).
-run = "uv run deptry hq hq_sdk hq_runner"
+# The code is these packages less their tests/ ([tool.deptry]).
+run = "uv run deptry hq hq_sdk hq_runner hq_bridge"
 
 ["lint:imports"]
 description = "Each module imports only what pyproject.toml's import contracts allow it"
@@ -135,6 +135,7 @@ sources = [
   "hq/**/*.py",
   "hq_sdk/**/*.py",
   "hq_runner/**/*.py",
+  "hq_bridge/**/*.py",
   "tools/**/*.py",
   "pyproject.toml",
   "uv.lock",
@@ -447,6 +448,36 @@ usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it f
 vars = { writes = "policy/plugin-admission-v1.json" }
 # The writer reads the fix flag itself.
 run = "uv run python -m tools.pipeline.admission_policy"
+
+["lint:drift-github-permissions"]
+description = "The GitHub App permission names HQ declares are the controller's typed GitHub schema's"
+hide = true
+tags = ["fast", "derived"]
+sources = [
+  "controller/providers/githubapi/github.gen.go",
+  "hq/domains/control_plane/github_permissions.py",
+  "tools/github_permissions.py",
+  "tools/__init__.py",
+  "tools/derived.py",
+  "hq/__init__.py",
+  "hq/platform/__init__.py",
+  "hq/platform/core/__init__.py",
+  "hq/platform/core/tests/__init__.py",
+  "tools/task.py",
+  "tests/__init__.py",
+  "tests/mise_tasks.py",
+  "pyproject.toml",
+  "uv.lock",
+  "mise.toml",
+  "mise.lock",
+  "mise-tasks/*.toml",
+  "tools/pipeline/toolchain.env",
+]
+outputs = []
+usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
+vars = { writes = "hq/domains/control_plane/github_permissions.py" }
+# The writer reads the fix flag itself.
+run = "uv run python -m tools.github_permissions"
 
 ["lint:drift-secret-words"]
 description = "The automation worker's secret words are the ones HQ declares"

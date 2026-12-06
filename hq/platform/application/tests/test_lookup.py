@@ -81,7 +81,6 @@ class NameLookupTests(SimpleTestCase):
     def test_records_come_back_flattened_for_display(self):
         answer = look_up_name(
             _name("Example.test."),
-            principal=OPERATOR,
             resolver=_resolver(A_NAME),
         )
 
@@ -100,7 +99,6 @@ class NameLookupTests(SimpleTestCase):
 
         answer = look_up_name(
             _name("example.test"),
-            principal=OPERATOR,
             resolver=_resolver(A_NAME),
         )
 
@@ -119,7 +117,6 @@ class AddressLookupTests(TestCase):
     def _look(self, address, resolver=None, allocations=None):
         return look_up_address(
             _address(address),
-            principal=OPERATOR,
             resolver=resolver or _resolver(AN_ADDRESS),
             allocations=allocations or (lambda ip: AN_ALLOCATION),
         )
@@ -251,7 +248,6 @@ class AddressCacheTests(TestCase):
     def _look(self, **extra):
         return look_up_address(
             _address(GLOBAL, **extra),
-            principal=OPERATOR,
             resolver=self._resolver,
             allocations=self._allocations,
         )
@@ -280,7 +276,6 @@ class AddressCacheTests(TestCase):
 
         look_up_address(
             _address(GLOBAL),
-            principal=OPERATOR,
             resolver=self._resolver,
             allocations=_fails,
         )
@@ -294,9 +289,7 @@ class AddressCacheTests(TestCase):
     def test_a_failed_refresh_keeps_who_the_registry_said_holds_it(self):
         first = self._look()
 
-        again = look_up_address(
-            _address(GLOBAL, refresh=True), principal=OPERATOR, resolver=self._resolver, allocations=_fails
-        )
+        again = look_up_address(_address(GLOBAL, refresh=True), resolver=self._resolver, allocations=_fails)
 
         self.assertEqual(again["allocation"]["organization"], first["allocation"]["organization"])
 

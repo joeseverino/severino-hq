@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"io/fs"
@@ -223,10 +224,7 @@ func (t *Tree) LockSSH(ctx context.Context) (func(), error) {
 			file.Close()
 			return nil, hostError("Timed out waiting for the SSH identity lock.")
 		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(100 * time.Millisecond):
-		}
+		_ = clock.Sleep(ctx, 100*time.Millisecond)
 	}
 }
 

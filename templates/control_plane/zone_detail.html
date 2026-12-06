@@ -16,7 +16,7 @@ four domains behind a click and then need a second one to go anywhere.
   {% endswitch %}
 {% endif %}
 
-{% problems_about as problems %}{% include "partials/_problems.html" %}
+{% open_problems %}
 
 {% if not public_dns_enabled %}
   {% notice tone="info" title="Read-only records" %}
@@ -29,7 +29,7 @@ four domains behind a click and then need a second one to go anywhere.
     {% if adopt %}
       <p>{% include "partials/_page_action.html" with action=adopt only %}</p>
     {% elif domain.observed_only %}
-      {% muted element="p" %}Its credential cannot change it.{% endmuted %}
+      {% muted element="p" %}Its connection's credential is read-only.{% endmuted %}
     {% endif %}
   {% title %}Read-only{% endnotice %}
 {% endif %}
@@ -46,8 +46,9 @@ never a replacement: the href reaches a page that answers the same question,
 so the fact still works if the dialog does not open.
 {% endcomment %}
 {% card element="div" %}{% facts layout="band" label=domain.name %}
-  {% for insight in domain.insights %}
-    {% fact insight.label %}{% if insight.url %}<a href="{{ insight.url }}"{% if insight.rows %} data-modal-open="zone-{{ insight.label|slugify }}"{% endif %}>{{ insight.value|or_empty }}</a>{% else %}{{ insight.value|or_empty }}{% endif %}{% detail %}
+  {% for insight in insights %}
+    {% fact insight.label %}{% if insight.said %}{% status insight.said.lead pill=False href=insight.url %}{% elif insight.url %}<a href="{{ insight.url }}"{% if insight.rows %} data-modal-open="zone-{{ insight.label|slugify }}"{% endif %}>{{ insight.value|or_empty }}</a>{% else %}{{ insight.value|or_empty }}{% endif %}{% detail %}
+      {% for line in insight.said.because %}<small>{{ line }}</small>{% endfor %}
       {% if insight.detail %}<small>{{ insight.detail }}</small>{% endif %}
       {% for group in insight.links %}<small>{{ group.label }} {% listed group.links kind="words" %}</small>{% endfor %}
       {% if insight.note %}<small{% if insight.note_title %} title="{{ insight.note_title }}"{% endif %}>{{ insight.note }}</small>{% endif %}

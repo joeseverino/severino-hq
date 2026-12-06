@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from hq.platform.application import roles
 from hq.platform.application.markup_testing import all_elements, select, within
+from hq.platform.application.role_choices import Role
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import CACHE_FLUSH
 from hq.platform.core.example_estate.names import MACHINE
@@ -50,7 +51,7 @@ class RunEvidencePageTests(TestCase):
         with throwaway_media(), seeds.built("showcase") as owner:
             cls.owner = owner
         cls.viewer = operator()
-        roles.assign(cls.viewer, roles.Role.VIEWER)
+        roles.assign(cls.viewer, Role.VIEWER)
 
     def page(self, user, url: str) -> str:
         self.client.force_login(user)
@@ -132,3 +133,29 @@ class RunEvidencePageTests(TestCase):
         }
         self.assertIn("Preview", rows[str(previewed.pk)])
         self.assertNotIn("Preview", rows[str(ran.pk)])
+
+
+class RunEvidenceMachineTests(TestCase):
+    def blocks(self, hosts: tuple[str, ...], acted_on: tuple[str, ...]) -> dict[str, list[str]]:
+        from django.template import engines
+
+        from hq.platform.application.run_evidence import RunEvidence
+
+        evidence = RunEvidence(
+            hosts=hosts,
+            events=tuple({"host": host, "task": "Example task", "outcome": "ok"} for host in acted_on),
+            stated=tuple({"host": host, "kind": "example.reading", "records": [{}]} for host in acted_on),
+        )
+        html = engines["django"].from_string("{% run_evidence evidence %}").render({"evidence": evidence})
+        return _evidence(html)
+
+    def test_a_run_names_its_machine_on_each_line_only_when_it_spans_several(self):
+        one = self.blocks(("example-01",), ("example-01",))
+        self.assertIn("example-01", one["Machines"][0])
+        for label in ("Tasks", "Readings"):
+            self.assertNotIn("example-01", one[label][0])
+
+        several = self.blocks(("example-01", "example-02"), ("example-01", "example-02"))
+        for label in ("Tasks", "Readings"):
+            self.assertIn("example-01", several[label][0])
+            self.assertIn("example-02", several[label][0])

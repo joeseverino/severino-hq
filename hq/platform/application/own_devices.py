@@ -57,7 +57,7 @@ def devices_of(user) -> list[OwnDevice]:
 class OwnDeviceCommand:
     """Whether this client is one of the signed-in person's own devices."""
 
-    registered: Annotated[bool, Describe("Whether the client is registered as your own device.")]
+    registered: Annotated[bool, Describe(api="Whether the client is registered as your own device.")]
 
 
 class OwnDeviceSet(TypedDict):

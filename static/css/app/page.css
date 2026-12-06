@@ -46,7 +46,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    their own from the head's start, never squeezing the name. The copy steps
    aside (`display: contents`) so its parts are the head's items. A container,
    so its controls fold by the head's width (surfaces.css). */
-.page-head { container: page-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-bottom: var(--stack-gap); }
+.page-head { position: relative; container: page-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); margin-bottom: var(--stack-gap); }
 .page-head-copy { display: contents; }
 .page-head > *, .page-head-copy > * { flex: 1 1 100%; min-width: 0; }
 .page-head-copy > .page-name { flex: 1 1 auto; }
@@ -91,16 +91,16 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 /* Never squeezed by the lede beside it. A flex item defaults to shrinking at
    its content, which would wrap a control's label onto two lines and leave the
    controls beside it different heights. Its controls wrap rather than spill
-   past its start onto the title: a line one of them asks for (an ask's note)
-   takes a row of its own under them. */
-.page-head .page-actions { position: relative; display: flex; flex-wrap: wrap; gap: var(--space-4); flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
+   past its start onto the title. An ask's note beside the title stands
+   under the head, the box that holds it (forms.css). */
+.page-head .page-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); flex: 0 1 auto; justify-content: flex-end; min-width: 0; }
 .page-head .page-actions > * { white-space: nowrap; }
 /* A run of short things on one line (links, values, figures): one separator
    for all of them, drawn here, so no list writes its own commas or gaps. A
    run inside a line of text (a summary, a statement) is a span of spans, the
    same run in phrasing content where a list is not allowed. */
-/* A run of links wraps onto lines a target tall (`--target-min`), so a link is never pressed for the one above it; in a table the row keeps its height, and a cell spaces its own links (figures.css). */
-.dot-list:has(a):not(td *, th *) { line-height: var(--target-min); }
+/* A run of links (a button drawn as one among them) wraps onto lines a target tall (`--target-min`), so a link is never pressed for the one above it; in a table the row keeps its height, and a cell spaces its own links (figures.css). */
+.dot-list:has(a, .btn.link):not(td *, th *) { line-height: var(--target-min); }
 /* The dot stands in the gap before its part, so where the run wraps, the dot
    that would open a line lies outside the run and is clipped: a line never
    starts with a separator. */
@@ -143,7 +143,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
      its parts' words start at their dot, so a dot opening a line lies past
      the run's start and is clipped. */
   & > :not(:last-child) > .dot-list { display: inline-flex; max-inline-size: 100%; text-align: start; }
-  & > :last-child { flex: 1 0 auto; max-inline-size: 100%; }
+  & > :last-child { flex: 1 0 auto; max-inline-size: 100%; white-space: normal; }
 }
 .end-run > :not(:last-child)::after {
   content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-end: calc(-1 * var(--dot-gap));
@@ -250,7 +250,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: var(--danger); }
 /* A quiet control: words only until hovered. */
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); --control-lift: none; }
-/* A quiet compact button opening a row's controls stands its pad and border out, so its words start where a bordered button's edge would. */ .btn.ghost.compact:is([data-kind="control"] > :first-child, [data-kind="control"] > :first-child > *) { margin-inline-start: calc(-1 * var(--space-4) - 1px); }
+/* A quiet compact button opening a row's controls stands its pad and border out, so its words start where a bordered button's edge would. */ .btn.ghost.compact { --ghost-edge: calc(-1 * var(--space-4) - 1px); &:is([data-kind="control"] > :first-child, [data-kind="control"] > :first-child > *) { margin-inline-start: var(--ghost-edge); } }
 @media (hover: hover) { .btn.ghost:hover { color: var(--ink); background: var(--bg-tint); border-color: transparent; } }
 /* A destructive action that should not be the loudest thing in its row: the
    same surface and lift as its neighbors, in red. */
@@ -260,8 +260,20 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    form's. */
 .btn.compact { min-height: var(--control-compact); padding: var(--space-2) var(--space-4); font-size: var(--text-xs); }
 /* A control among words, drawn as a link: the words alone, in their type. */
-.btn.link { min-height: 0; padding: 0; background: none; color: var(--accent); font: inherit; }
-.btn.link:hover { text-decoration: underline; }
+.btn.link { min-height: 0; padding: 0; background: none; color: var(--accent-2); font: inherit; }
+.btn.link:hover { color: var(--accent); text-decoration: underline; }
+/* A quiet control among words: a section head's trailing "All →", an inline
+   "Edit". It flows with their words, muted until a pointer is over it, its
+   label on one line as any control's, moving to the next line whole. Where
+   its words can outgrow a line (a section's link onward) it takes the room
+   its line gives it and wraps inside that (below). */
+.btn.quiet { display: inline-block; max-inline-size: 100%; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; }
+@media (hover: hover) { .btn.quiet:hover { background: none; color: var(--accent); } }
+/* A link onward alone beside the heading fills the aside, as it does in a run
+   (`.end-run`), since WebKit can lay words out a fraction of a pixel wider
+   than a box sized to them and break the last one off. It wraps only where
+   its words are wider than the whole line, a name at its seams. */
+.section-aside > .btn.quiet:only-child { display: block; inline-size: auto; white-space: normal; }
 /* A button whose post is out (fragment.js) says it was taken at once, and
    until its answer comes: a band travels along its foot in its own color,
    over the background its look paints (so it comes after the looks), and
@@ -304,21 +316,21 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    that size (WCAG 2.5.8) without moving anything: the area is the control's
    own, hung over the space beside it, where no other control is. A control
    asks for one in its own partial with `data-hit`; the quiet link
-   (`.subtle-link`) and a pill's link are small wherever they are written,
+   (`.btn.quiet`) and a pill's link are small wherever they are written,
    so each always has one. The browser gate measures every control
    (docs/Design.md, "A control is big enough to hit"). A finger is not a cursor: where the pointer is coarse the
    area grows, and a control packed too close to its neighbors for one under
    a mouse (a calendar's marks and bars) asks for one there only, with
    `data-hit="coarse"`. A control positioned in its own sheet keeps that
    position, which holds its area as well. */
-:is([data-hit]:not([data-hit=coarse]), .subtle-link, .pill[href]) { position: relative; }
-:is([data-hit]:not([data-hit=coarse]), .subtle-link, .pill[href])::after {
+:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill[href]) { position: relative; }
+:is([data-hit]:not([data-hit=coarse]), .btn.quiet, .pill[href])::after {
   content: ""; position: absolute; inset: min(0px, calc(50% - var(--target-min) / 2));
 }
 @media (pointer: coarse) {
   [data-hit=coarse],
   main summary { position: relative; }
-  :is([data-hit], .subtle-link, .pill[href])::after {
+  :is([data-hit], .btn.quiet, .pill[href])::after {
     content: ""; position: absolute;
     inset: min(calc(-1 * var(--space-5)), calc(50% - var(--target-min) / 2)) min(calc(-1 * var(--space-3)), calc(50% - var(--target-min) / 2));
   }
@@ -350,8 +362,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 [data-menu] > [popover]:not(:popover-open) { display: none; }
 /* A sentence's names past its first few (`listed counted=`): their count is
    set as the words around it, underlined as a link is, and opens the menu's
-   panel that says them. */
-.names-more { padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
+   panel that says them, held whole on its line as a link is. */
+.names-more { white-space: nowrap; padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
 .names-panel:popover-open { display: block; inline-size: min(340px, calc(100vw - 32px)); padding: var(--space-4) var(--space-5); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; }
 
 /* ── Site header ──────────────────────────────────────────────────

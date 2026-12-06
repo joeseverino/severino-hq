@@ -14,7 +14,7 @@ from hq.domains.control_plane.observations.public_registry import (
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
 )
-from hq.platform.application.containers.findings import UNPINNED, UPDATE as IMAGE_UPDATE
+from hq.platform.application.containers.findings import UNPINNED
 from hq.platform.application.docker_estate import release_pins
 from hq.platform.application.images import ImageRef
 from hq.platform.application.references import Kind
@@ -22,6 +22,8 @@ from hq.platform.application.references import Kind
 from .names import (
     BUILT,
     CONTAINERS,
+    HQ_PULL_HEAD,
+    HQ_SOURCE,
     LAN,
     MACHINE,
     NEWER,
@@ -34,7 +36,7 @@ from .names import (
     iso,
     stamp,
 )
-from .sweep import store
+from .sweep import amend, store
 
 UP_FOR = timedelta(days=12)
 # How a well-run container is run: a user, no-new-privileges, a limit, a check.
@@ -51,22 +53,34 @@ KEPT = {
     "network_mode": "bridge",
 }
 # The packages each image's SBOM lists: a few, named the way OSV reads them.
-PACKAGES = ("pkg:apk/alpine/musl@1.2.5-r1", "pkg:apk/alpine/openssl@3.3.2-r1", "pkg:apk/alpine/zlib@1.3.1-r1")
+PACKAGES = (
+    "pkg:apk/alpine/busybox@1.36.1-r29",
+    "pkg:apk/alpine/musl@1.2.5-r1",
+    "pkg:apk/alpine/openssl@3.3.2-r1",
+    "pkg:apk/alpine/zlib@1.3.1-r1",
+)
+# The image built on a distroless base, with no shell to run a check in (``shell_free``).
+SHELL_FREE = SOCKET_PROXY
 # The one container its compose file starts by tag alone, so the machine holds
 # the digest it could be pinned to and HQ names that pin.
 BY_TAG = "nginx-proxy-manager"
 # Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): each image with an update, which fold under one name, and
-# the image run by tag alone.
-LEFT_ON_PURPOSE = (
-    *((IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), name) for name in sorted(NEWER)),
-    (UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),
-)
+# ``__init__``): the image run by tag alone.
+LEFT_ON_PURPOSE = ((UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),)
 # The DNS server tailnet devices use, on the host's network its job needs and
 # as root, which binding port 53 there under no-new-privileges takes, keeping
 # more capabilities than NET_BIND_SERVICE.
 HOST_NETWORK = "adguard"
 DNS_PORT = 53
+# The front door's ports, which the proxy publishes and AdGuard's image
+# exposes too, though only one process can hold each.
+FRONT_DOOR, FRONT_DOOR_PORTS = BY_TAG, (80, 443)
+
+
+def _published(name, port):
+    if name == HOST_NETWORK:
+        return []
+    return [*(FRONT_DOOR_PORTS if name == FRONT_DOOR else ()), port]
 
 
 def containers():
@@ -140,9 +154,10 @@ def _running(name, port, image):
         "state": "running",
         "status": "Up 12 days (healthy)",
         # Docker reports no published port on the host's network.
-        "ports": [] if name == HOST_NETWORK else [port],
+        "ports": _published(name, port),
         "network_mode": "host" if name == HOST_NETWORK else "bridge",
         "portainer_managed": False,
+        **({"revision": HQ_PULL_HEAD, "source": HQ_SOURCE} if name == "hq" else {}),
     }
 
 
@@ -184,6 +199,14 @@ def _pulled(name, image):
     )
 
 
+def recreated(name, image):
+    """``name``'s declared container recreated on ``image``, as Portainer lists it and the image it pulled."""
+
+    (port,) = (port for each, port, _image in CONTAINERS if each == name)
+    amend(CONTAINER_KIND, change=_running(name, port, image), name=name)
+    amend(portainer.IMAGE_KIND, change=_pulled(name, image), id=digest("image-id", name))
+
+
 def _runtime(name, port):
     mounts = [{"type": "volume", "source": f"{name}_data", "destination": "/data", "read_only": False}]
     if name == SOCKET_PROXY:
@@ -198,8 +221,16 @@ def _runtime(name, port):
         image_id=digest("image-id", name),
         **KEPT | ({"network_mode": "host", "user": "", "cap_add": ["NET_BIND_SERVICE", "CHOWN"]} if on_host else {}),
         mounts=mounts,
-        port_bindings=[] if on_host else [{"container_port": f"{port}/tcp", "host_ip": LAN, "host_port": str(port)}],
-        exposed_ports=[DNS_PORT, port] if on_host else [port],
+        # The front door is published on every address, as "80:80" publishes it.
+        port_bindings=[
+            {
+                "container_port": f"{each}/tcp",
+                "host_ip": "" if each in FRONT_DOOR_PORTS else LAN,
+                "host_port": str(each),
+            }
+            for each in _published(name, port)
+        ],
+        exposed_ports=[DNS_PORT, *FRONT_DOOR_PORTS, port] if on_host else _published(name, port),
         started_at=iso(UP_FOR),
         # What it used at the last sweep: a few hundred megabytes, a little CPU.
         memory_usage=(48 + 16 * len(name)) * 1_048_576,
@@ -335,6 +366,17 @@ def updates_out():
     _registries(UPDATES, between=BETWEEN)
 
 
+def applied_out():
+    """Each app ``updates_out`` put a release out of, beyond the estate's own
+    (``NEWER``), recreated on that release; nothing where none was put out."""
+
+    listed = {record["image"]: record["tags"] for record in amend(IMAGE_KIND)}
+    for name, _port, image in CONTAINERS:
+        ref, tag = _ref(image), UPDATES.get(name)
+        if name not in NEWER and tag in listed.get(ref.name, ()):
+            recreated(name, f"{ref.name}:{tag}")
+
+
 def images_left():
     """Images nothing runs: an earlier pull of a container's image and an
     untagged one, which HQ offers to remove, and each image the release pins,
@@ -353,6 +395,25 @@ def images_left():
             for ref in pins
         ),
     )
+
+
+def shell_free():
+    """``SHELL_FREE``'s image built on a distroless base, as its provenance
+    says, and run with no health check, which Docker could not run in it."""
+
+    _name, _port, image = next(each for each in CONTAINERS if each[0] == SHELL_FREE)
+    pinned = f"{_ref(image).name}@{running_digest(image)}"
+
+    def distroless(record):
+        provenance = {
+            **record["provenance"],
+            "materials": ["pkg:docker/registry.example.com/distroless/static@nonroot"],
+        }
+        return {**record, "packages": PACKAGES[1:], "provenance": provenance}
+
+    amend(DIGEST_KIND, change=distroless, digest=pinned)
+    amend(portainer.RUNTIME_KIND, change={"healthcheck": False, "health": ""}, container=SHELL_FREE)
+    amend(CONTAINER_KIND, change={"status": "Up 12 days"}, name=SHELL_FREE)
 
 
 def advised():

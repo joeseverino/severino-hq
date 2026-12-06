@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -72,6 +73,7 @@ var recordTypes = map[runtime.ResourceKind][]any{
 	runtime.ResourceKindPortainerRuntime:             {PortainerRuntimeRecord{}},
 	runtime.ResourceKindPortainerComposeProject:      {PortainerComposeProject{}},
 	runtime.ResourceKindR2Backup:                     {runtime.R2BackupRecord{}},
+	runtime.ResourceKindCalendarFeed:                 {runtime.CalendarFeedRecord{}},
 	runtime.ResourceKindTailscaleDevice:              {TailscaleDeviceRecord{}},
 	runtime.ResourceKindTailscalePolicy:              {TailscalePolicyRecord{}},
 	runtime.ResourceKindTailscaleDNS:                 {TailscaleDNSRecord{}},
@@ -97,6 +99,9 @@ var admittedMembers = map[string]any{
 	"GitHubInstallationRecord.Selection":     runtime.GitHubInstallationRecordSelection("selected"),
 	"HostRenderStatusRecord.State":           runtime.HostRenderStatusRecordStateRead,
 	"HostRenderStatusRecord.Reason":          runtime.HostRenderStatusRecordReasonMissing,
+	"CalendarFeedRecord.Occurrence":          instant,
+	"CalendarFeedRecord.Starts":              instant,
+	"CalendarFeedRecord.Ends":                instant,
 	"HostUnitRecord.Unit":                    "example.service",
 	"HostUnitRecord.Activates":               "example.service",
 	"HostUnitRecord.Requires":                []string{"example.mount"},
@@ -188,7 +193,7 @@ func filled(t reflect.Type, depth int) reflect.Value {
 // Every reader's record types are named here, and the golden file is each
 // of them filled as the controller writes it.
 func TestRecordsGoldenHoldsEveryReadersRecords(t *testing.T) {
-	readers := New(runtime.Environment{}, supplied(), &fakeHTTP{}).Coverage().Readers
+	readers := slices.Sorted(maps.Keys(New(runtime.Environment{}, supplied(), &fakeHTTP{}).readers))
 	named := []string{}
 	for kind := range recordTypes {
 		named = append(named, string(kind))

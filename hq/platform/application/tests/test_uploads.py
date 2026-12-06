@@ -91,7 +91,7 @@ class ExampleKeep:
     file: Annotated[ReceiptFile, Upload(max_bytes=10)]
 
 
-def _ran(command, *, principal) -> dict:
+def _ran(command) -> dict:
     return {"ok": True}
 
 

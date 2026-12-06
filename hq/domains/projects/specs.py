@@ -67,7 +67,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             dependency_updates.RUN_NOW,
-            "Update dependencies in every opted-in repository.",
+            "",
             # The controller's run opens pull requests on GitHub.
             Effect.INFRASTRUCTURE_CHANGE,
             # The ask is a controller read, which needs infrastructure as well.

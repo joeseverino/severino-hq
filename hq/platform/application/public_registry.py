@@ -404,11 +404,21 @@ def _advisory(item: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _due(record: Mapping[str, Any] | None, kind: str, now: datetime, *, force: bool, moved: bool = False) -> bool:
+def _due(
+    record: Mapping[str, Any] | None, kind: str, now: datetime | None, *, force: bool, moved: bool = False
+) -> bool:
     """Whether one subject's record of ``kind`` is due to be read again:
-    ``moved`` when what it was read for is no longer what runs."""
+    ``moved`` when what it was read for is no longer what runs. With no
+    ``now``, only what cannot wait for the refresh's own clock is due: a
+    subject never read, or read for what no longer runs. A refused read, a tag
+    that did not resolve and an age past the cadence wait for the refresh's
+    ``every``, so a registry that refuses HQ is not asked again each sweep."""
 
-    if record is None or record.get("unresolved"):
+    if record is None:
+        return True
+    if now is None:
+        return moved
+    if record.get("unresolved"):
         return True
     read_at = record_read_at(record) or datetime.min.replace(tzinfo=now.tzinfo)
     if record.get("unread"):
@@ -420,40 +430,33 @@ def _due(record: Mapping[str, Any] | None, kind: str, now: datetime, *, force: b
     return force or freshness(kind, read_at).due
 
 
-def _moved(record: Mapping[str, Any], references: tuple[str, ...]) -> bool:
-    """Whether an image was read for other references than those running now.
-    A reading that does not say what it was read for ages out on its cadence."""
-
-    read_for = record.get("references")
-    return read_for is not None and tuple(read_for) != references
-
-
 def _pending(
     kind: str,
     key: str,
     subjects: Iterable[str],
-    now: datetime,
+    now: datetime | None,
     *,
     force: bool = False,
-    moved: Callable[[str, Mapping[str, Any]], bool] | None = None,
+    runs_as: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[ProviderInventory | None, dict[str, Mapping[str, Any]], tuple[str, ...], list[str]]:
     """What HQ holds of ``kind``: the stored reading, its records by
-    ``key``, the subjects wanted, and those of them due to be read now."""
+    ``key``, the subjects wanted, and those of them due to be read now.
+
+    ``runs_as`` names the references each subject runs as; a record read for
+    others has moved. One that does not say what it was read for ages out on
+    its cadence."""
 
     stored = stored_snapshot(kind)
     kept = {str(record.get(key, "")): record for record in (stored.records if stored is not None else ())}
     wanted = tuple(dict.fromkeys(subjects))
-    due = [
-        subject
-        for subject in wanted
-        if _due(
-            kept.get(subject),
-            kind,
-            now,
-            force=force,
-            moved=moved is not None and subject in kept and moved(subject, kept[subject]),
-        )
-    ]
+
+    def moved(subject: str) -> bool:
+        if runs_as is None or subject not in kept:
+            return False
+        read_for = kept[subject].get("references")
+        return read_for is not None and tuple(read_for) != runs_as[subject]
+
+    due = [subject for subject in wanted if _due(kept.get(subject), kind, now, force=force, moved=moved(subject))]
     return stored, kept, wanted, due
 
 
@@ -466,7 +469,7 @@ def _report(
     budget: int = LOOKUPS_PER_REFRESH,
     *,
     force: bool = False,
-    moved: Callable[[str, Mapping[str, Any]], bool] | None = None,
+    runs_as: Mapping[str, tuple[str, ...]] | None = None,
 ) -> dict[str, Any] | None:
     """One kind's payload for the ingest, or None when nothing is due.
 
@@ -474,7 +477,7 @@ def _report(
     nothing was read, so its age says when HQ last checked it held all of it.
     """
 
-    stored, kept, wanted, due = _pending(kind, key, subjects, now, force=force, moved=moved)
+    stored, kept, wanted, due = _pending(kind, key, subjects, now, force=force, runs_as=runs_as)
     dropped = set(kept) - set(wanted)
     current = stored is not None and (
         kind not in _UNCHANGING or (stored.observed_at is not None and not freshness(kind, stored.observed_at).due)
@@ -558,7 +561,7 @@ def _images(now: datetime, *, force: bool) -> list[Any]:
             lambda name: read_image(name, images[name]),
             now,
             force=force,
-            moved=lambda name, record: _moved(record, images[name]),
+            runs_as=images,
         ),
         lambda: _report(DIGEST_KIND, "digest", wanted_digests(), read_digest, now),
         lambda: _report(
@@ -614,16 +617,15 @@ def refresh(
 
 
 def registry_due() -> bool:
-    """Whether the refresh would read an image or a digest now, as it
-    chooses them: one HQ has not read, one past its cadence, or an image now
-    running as references it was not read for."""
+    """Whether the containers name an image or digest due before the
+    refresh's own clock (``_due`` with no ``now``). A digest of an image whose
+    registry refused HQ is refused as its image was."""
 
-    now = timezone.now()
     images = wanted_images()
-    return bool(
-        _pending(IMAGE_KIND, "image", images, now, moved=lambda name, record: _moved(record, images[name]))[3]
-        or _pending(DIGEST_KIND, "digest", wanted_digests(), now)[3]
-    )
+    _, read_images, _, due = _pending(IMAGE_KIND, "image", images, None, runs_as=images)
+    refused = {name for name, record in read_images.items() if record.get("unread")}
+    digests = (digest for digest in wanted_digests() if digest.partition("@")[0] not in refused)
+    return bool(due or _pending(DIGEST_KIND, "digest", digests, None)[3])
 
 
 # The host job that reads what is due of every reading HQ takes itself.

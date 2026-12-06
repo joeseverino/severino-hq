@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING, Any, TypedDict, cast
 from django.utils import timezone
 
 from hq.domains.contacts import inbox
+from hq.domains.content import dashboard as content_figures
+from hq.domains.expenses import dashboard as expense_figures
+from hq.domains.projects import dashboard as project_figures
 from hq.platform.application.url_query import with_query
 
-from . import sections
 from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
@@ -24,7 +26,6 @@ from .domains import (
     domain_attention_items,
     domain_dashboard_cards,
     domain_dashboard_sections,
-    host_domains,
     provided,
     reader_variant,
 )
@@ -141,6 +142,7 @@ class QueueItem(TypedDict):
     label: str
     # Its line on its subject's own page, which names the subject already (``Finding.claim``).
     claim: str
+    # What HQ read of this one, under its title (``Finding.gist``).
     detail: str
     count: int
     status: str
@@ -159,8 +161,10 @@ class QueueItem(TypedDict):
     # How the work HQ does on it now stands, so its row says it and asks
     # again (``Finding.under_way``); null while none is under way.
     under_way: StandingAnswer | None
+    # Its claim and detail are that work's own words (``Finding.says_its_work``).
+    says_its_work: bool
     family: str
-    # Why it is as urgent as its status says (``attention.finding_why``).
+    # What was read and the bar it crossed (``attention.finding_why``).
     why: str
     # What clears it, or "".
     clears: str
@@ -184,8 +188,8 @@ def finding_rows(source_id: str, source: str, findings: Iterable[Finding]) -> tu
     """``findings`` as the queue's rows: how a page draws what is wrong with
     the thing it is about, wherever it is drawn.
 
-    A host rule's finding is said in its rule's words; one no host rule
-    raises (an extension's, a held request) says its own ``family``, ``why``
+    A rule's finding is said in its rule's words where it says nothing of its
+    own; one no rule raises (a held request) says its own ``family``, ``why``
     and ``clears``."""
 
     url = reverse("control_plane:findings")
@@ -204,7 +208,7 @@ def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
 
 
 def _section_label(section: str) -> str:
-    return next(domain.label for domain in host_domains() if domain.id == section)
+    return next(domain.label for domain in all_domains() if domain.id == section)
 
 
 def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
@@ -227,7 +231,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "source": source,
         "label": finding.said,
         "claim": finding.said_here,
-        "detail": finding.explanation,
+        "detail": finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
         "action": lead.label if lead else "",
@@ -243,10 +247,11 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "notice": finding.notice is not None,
         "held": finding.held,
         "under_way": finding.under_way.as_json() if finding.under_way else None,
+        "says_its_work": finding.says_its_work,
         # A rule's findings are one kind of matter, named as the rule names itself.
         "family": rule.title if rule is not None else finding.family,
         "why": finding_why(finding, rule),
-        "clears": rule.clears if rule is not None else finding.clears,
+        "clears": finding.clears or (rule.clears if rule is not None else ""),
         "since": iso(finding.since) or "",
         "observed_at": iso(finding.observed_at) or "",
         "reads": finding.reads,
@@ -380,9 +385,9 @@ _SNAPSHOT_READS: tuple[str, ...] = tuple(
 @derivation("dashboard.snapshot", reads=_SNAPSHOT_READS, vary=_snapshot_variant)
 def _operating_snapshot(principal) -> _Snapshot:
     unread_contacts_count, contacts_status = inbox.unread()
-    projects = sections.projects_reading()
-    content = sections.content_reading()
-    expenses = sections.expenses_reading()
+    projects = project_figures.projects_reading()
+    content = content_figures.content_reading()
+    expenses = expense_figures.expenses_reading()
     priority = readable_queue(principal)
 
     return {
@@ -406,9 +411,9 @@ def _operating_snapshot(principal) -> _Snapshot:
         "priority": priority,
         # Items, not the numbers they carry: each item shows its own.
         "priority_count": len(priority),
-        "active_projects": sections.recent_active_projects(),
-        "draft_content": sections.drafts(),
-        "recent_published": sections.recently_published(),
+        "active_projects": project_figures.recent_active_projects(),
+        "draft_content": content_figures.drafts(),
+        "recent_published": content_figures.recently_published(),
         **_activity(principal),
     }
 

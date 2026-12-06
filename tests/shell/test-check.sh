@@ -25,7 +25,7 @@ cp .gitignore "${repo}/"
 cp .github/workflows/ci.yml "${repo}/.github/workflows/"
 cp controller/cmd/hq-host/main.go "${repo}/controller/cmd/hq-host/"
 cp tools/__init__.py tools/task.py "${repo}/tools/"
-cp tools/gate/__init__.py tools/gate/check.py tools/gate/host.py tools/gate/tree.py tools/gate/verdict.py "${repo}/tools/gate/"
+cp tools/gate/__init__.py tools/gate/chain.py tools/gate/check.py tools/gate/host.py tools/gate/landing.py tools/gate/tree.py tools/gate/verdict.py "${repo}/tools/gate/"
 cp tools/pipeline/__init__.py tools/pipeline/ci_timings.py "${repo}/tools/pipeline/"
 # Hermetic: the fixture is a throwaway repository, so no signing and no hooks.
 git_() {

@@ -37,7 +37,9 @@ class SwitchTests(TestCase):
         self.user = operator(self.client, "op")
 
     def _set(self, paused: str):
-        return self.client.post(reverse("agent_access"), form_keyed({"paused": paused}))
+        return self.client.post(
+            reverse("agent_access"), form_keyed({"paused": paused}), HTTP_X_REQUESTED_WITH="XMLHttpRequest"
+        )
 
     def test_pausing_holds_and_is_attributed(self):
         self._set("1")

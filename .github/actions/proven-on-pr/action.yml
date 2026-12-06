@@ -1,8 +1,9 @@
 name: Proven on its pull request
 description: >-
-  Whether the host already checked and composed the tree an extension's push
-  to main carries, on the pull request that merged it. An admission runs the
-  checks again only when it did not.
+  Whether the host already checked the tree an extension's push to main
+  carries, every package the extension-packages action lists in it, on the
+  pull request that merged it. An admission runs the checks again only when
+  it did not.
 
 # tools/pipeline/checked-on-host.sh, from this action's own copy of
 # the host, so the caller checks out nothing. Unproven is the safe answer: an

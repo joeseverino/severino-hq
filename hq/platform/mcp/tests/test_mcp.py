@@ -67,18 +67,14 @@ class SecretSettingsTests(SimpleTestCase):
 
 # Every tool the server lists, and whether it only reads.
 TOOLS = {
-    "audit_registry": True,
-    "dashboard_snapshot": True,
     "describe_capabilities": True,
     "describe_connections": True,
     "describe_resources": True,
     "execute_capability": False,
-    "export_year_summary": False,
     "get_findings": True,
     "get_resource": True,
     "get_topology": True,
     "list_resource": True,
-    "system_health": True,
 }
 
 
@@ -98,12 +94,12 @@ class ServiceTests(SentinelMixin, TestCase):
 
     def test_registered_tools_are_async_safe(self):
         async def call_health():
-            tool = mcp.tools.get("system_health")
-            return await tool.call({})
+            tool = mcp.tools.get("list_resource")
+            return await tool.call({"name": "health"})
 
         result = async_to_sync(call_health)()
 
-        self.assertEqual(result["status"], "ok")
+        self.assertIn("projects", {item["resource"] for item in result["items"]})
 
     def test_project_detail_returns_safe_relationships_only(self):
         project = Project.objects.create(name="HQ MCP", technologies_used="Django, MCP")
@@ -152,13 +148,6 @@ class ServiceTests(SentinelMixin, TestCase):
         self.assertEqual(sum(result["totals"]["by_status"].values()), 1)
         self.assertEqual(sum(result["totals"]["by_type"].values()), 1)
 
-    def test_registry_audit_names_the_orphans(self):
-        Project.objects.create(name="Unreferenced", slug="unreferenced")
-
-        result = services.audit_registry()
-
-        self.assertEqual(result["orphan_projects"], ["unreferenced"])
-
     def test_each_tool_is_served_once_and_only_execute_writes(self):
         from hq.platform.mcp.identity import set_principal
         from hq.platform.mcp.listing import widest_caller
@@ -189,8 +178,6 @@ class ServiceTests(SentinelMixin, TestCase):
                 "describe_connections": services.describe_connections(),
                 "get_findings": services.get_findings(),
                 "get_topology": services.get_topology(focus=f"resource:{SENTINEL_RESOURCE}", depth=5),
-                "dashboard_snapshot": services.dashboard_snapshot(),
-                "system_health": services.system_health(),
                 "get_resource readings": services.get_resource("readings", SENTINEL_READING),
                 **{f"list_resource {name}": self.readable(services.list_resource, name) for name in listable},
             }

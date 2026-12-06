@@ -236,6 +236,45 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertContains(response, A_PORTAINER["endpoint"])
         self.assertContains(response, AUTHORITY_LABELS["whole_account"])
 
+    def test_a_row_offers_a_read_only_where_hq_reads_something_through_it(self):
+        """A connection only of changes (a vault HQ writes certificates to) has
+        nothing to read again, so its row offers no read; one that reads does."""
+
+        sweep(
+            A_DNS_TOKEN,
+            {
+                "connection_ref": "example-vault",
+                "provider": "onepassword",
+                "endpoint": "https://vault.example",
+                "ok": True,
+            },
+        )
+
+        response = self.client.get(reverse("control_plane:connections"))
+
+        rows = {
+            row.instance.connection_ref: row
+            for _purpose, found in response.context["connections"].purposes
+            for row in found
+        }
+        self.assertFalse(rows["example-vault"].reads)
+        self.assertIsNone(rows["example-vault"].read_now)
+        self.assertIsNotNone(rows["cloudflare-dns"].read_now)
+
+    def test_a_row_offers_no_command_that_deletes_what_its_connection_holds(self):
+        """Deleting what a connection holds is its family's Manage page's,
+        never a button at rest beside the routine read."""
+
+        from dataclasses import replace
+
+        from ..action_links import command_action
+
+        sweep(A_PORTAINER)
+        view = connection_catalog(principal=cli_principal())[0].connections[0]
+        deletes = command_action("remove", "calendar.entry.delete", "/example/remove/", method="POST")
+
+        self.assertNotIn(deletes, replace(view, actions=(*view.actions, deletes)).row_actions)
+
     def test_the_reads_column_names_what_the_tally_counts_and_nothing_it_only_changes(self):
         """The row's reads and its tally are one list: each
         reading the sweep counts is named once, in one set of words, and a kind

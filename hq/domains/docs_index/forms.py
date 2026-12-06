@@ -1,3 +1,5 @@
+import json
+
 from django import forms
 
 from hq.platform.application.forms import FileField
@@ -21,3 +23,13 @@ class ManifestImportForm(forms.Form):
         initial=True,
         label="Update existing records (match on doc_id)",
     )
+
+    def clean_manifest_file(self):
+        """The file's records, read as the JSON it must be."""
+
+        try:
+            return json.loads(self.cleaned_data["manifest_file"].read().decode("utf-8"))
+        except UnicodeDecodeError as exc:
+            raise forms.ValidationError("This file is not UTF-8 text, so it cannot be read as JSON.") from exc
+        except json.JSONDecodeError as exc:
+            raise forms.ValidationError(f"This file is not valid JSON: {exc}") from exc

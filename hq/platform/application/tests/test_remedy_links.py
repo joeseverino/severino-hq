@@ -16,12 +16,12 @@ from django.urls import Resolver404, resolve, reverse
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
+from hq.platform.application.command_routes import runs_at
 from hq.platform.application.markup_testing import all_elements, elements, text, texts
-from hq.platform.application.pages import runs_at
 from hq.platform.core.testing import connection, declare, operator
 
-from ..action_links import command_url
 from ..capabilities import capability_registry, capability_words
+from ..command_routes import command_url
 from ..dashboard import work_queue
 from ..findings.derived import estate_findings
 from ..paths import routed_names

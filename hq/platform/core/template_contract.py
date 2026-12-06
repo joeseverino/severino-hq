@@ -105,7 +105,6 @@ CLASSES = (
     "row-gutter",
     "row-more",
     "section-foot",
-    "subtle-link",
     "swatch",
     "swatch-key",
     "table-scroll",

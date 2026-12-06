@@ -11,7 +11,7 @@ from django.test import override_settings
 from hq.domains.receipts.models import Receipt
 
 from . import doors
-from .names import HQ, HQ_REVISION, HQ_SOURCE, LAN, SSO, container_id
+from .names import HQ, HQ_PULL_HEAD, HQ_SOURCE, LAN, SSO, container_id
 
 __all__ = ("as_production", "sign_in", "throwaway_media")
 
@@ -37,8 +37,8 @@ def as_production():
                 SECURE_SSL_REDIRECT=True,
                 SECURE_SSL_HOST=HQ,
                 SEVERINO_CGROUP_DIR=str(cgroup),
-                # The commit this build says it is, and where it came from.
-                SEVERINO_HQ_REVISION=HQ_REVISION,
+                # The commit this build says it is, its pull request's head, and where it came from.
+                SEVERINO_HQ_REVISION=HQ_PULL_HEAD,
                 SEVERINO_HQ_SOURCE=HQ_SOURCE,
                 # The resource its agents' tokens are for, which turns on the MCP endpoint.
                 SEVERINO_API_RESOURCE=f"https://{HQ}/api",

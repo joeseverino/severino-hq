@@ -91,7 +91,7 @@ class ProcedurePageTests(TestCase):
                 self.assertEqual(shown["Playbook"], playbook_titles()[operation])
                 for host in request.baseline["hosts"]:
                     self.assertIn(host, shown["Machines"])
-                self.assertEqual(shown["Adopted commit"], manifest.revision[:12])
+                self.assertTrue(shown["Adopted commit"] and manifest.revision.startswith(shown["Adopted commit"]))
                 self.assertIn("Effect", shown)
                 self.assertIn("sudo", shown["Access"])
 

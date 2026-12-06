@@ -3,14 +3,13 @@ reading's declaration, or one only a playbook states (``StatedKind``)."""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from .tone import Tone
 
 
 class Declared(Protocol):
-    """What a reading's kind declares of its records, as a swept reading's
-    ``ObservationSpec`` and a ``StatedKind`` both do."""
+    """What a swept reading's kind declares of its records (``ObservationSpec``)."""
 
     @property
     def label(self) -> str:
@@ -25,20 +24,25 @@ class Declared(Protocol):
         """What each record says."""
 
 
+class Stated(NamedTuple):
+    """One record a playbook stated, in its kind's words: its name, what it
+    says and the tone of that, and what it says as a clause of its run's
+    one-line result ("Released example-app 1.2, healthy"), "" for one only
+    the run's detail shows."""
+
+    title: str
+    said: str
+    tone: Tone
+    clause: str
+
+
 @dataclass(frozen=True, slots=True)
 class StatedKind:
-    """What the records of a reading only a playbook states mean, in the
-    shape a swept reading's ``ObservationSpec`` declares it: what the reading
-    is called, each record's name, what it says and the tone of what it
-    says, and what it says as a clause of its run's one-line result
-    ("Released example-app 1.2, healthy"), "" for one only the run's detail
-    shows."""
+    """What the records of a reading only a playbook states mean: what the
+    reading is called, and each record in its words, read once (``Stated``)."""
 
     label: str
-    title: Callable[[Mapping[str, Any]], str]
-    describe: Callable[[Mapping[str, Any]], str]
-    tone: Callable[[Mapping[str, Any]], Tone]
-    said: Callable[[Mapping[str, Any]], str]
+    says: Callable[[Mapping[str, Any]], Stated]
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,15 +61,37 @@ class Reading:
     told: tuple[tuple[str, str], ...] = ()
 
 
-def worded(kind: str, host: str, records: Sequence[Mapping[str, Any]], declared: Declared | None) -> Reading:
+def worded(
+    kind: str, host: str, records: Sequence[Mapping[str, Any]], declared: Declared | StatedKind | None
+) -> Reading:
     """One reading a run stated, in the words ``declared`` for its kind
-    (``work_runs.wording``)."""
+    (``run_evidence.wording``)."""
 
     if declared is None:
         return Reading(kind, "", host, (), len(records))
     if not isinstance(declared, StatedKind):
         worded = tuple((declared.title(record), declared.describe(record), "") for record in records)
         return Reading(kind, declared.label, host, worded, len(records))
-    worded = tuple((declared.title(record), declared.describe(record), declared.tone(record)) for record in records)
-    told = tuple((said, declared.tone(record)) for record in records if (said := declared.said(record)))
+    stated = [declared.says(record) for record in records]
+    worded = tuple((each.title, each.said, each.tone) for each in stated)
+    told = tuple((each.clause, each.tone) for each in stated if each.clause)
     return Reading(kind, declared.label, host, worded, len(records), told)
+
+
+# Where the kinds a run's readings may be are declared: the swept readings'
+# specs, then those only a playbook states. Their owners sit above every list
+# of work, so each is declared as the app starts (``declare``), read when
+# first asked.
+_DECLARED: list[Callable[[], Mapping[str, Declared | StatedKind]]] = []
+
+
+def declare(kinds: Callable[[], Mapping[str, Declared | StatedKind]]) -> None:
+    """Add the kinds ``kinds`` returns to those a reading is worded by, after any declared before."""
+
+    _DECLARED.append(kinds)
+
+
+def wording(kind: str) -> Declared | StatedKind | None:
+    """What HQ declares a reading of ``kind`` means, from the first declaration that has it."""
+
+    return next((found for kinds in _DECLARED if (found := kinds().get(kind)) is not None), None)

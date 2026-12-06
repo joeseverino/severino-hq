@@ -40,5 +40,17 @@ class Grants:
     kind: str
     # Of the permissions asked, those one record's grant gives less of.
     short: Callable[[Mapping[str, Any], tuple[Permission, ...]], tuple[Permission, ...]]
-    # The step that grants ``missing`` by hand, read from every grant's record.
-    grant: Callable[[tuple[Mapping[str, Any], ...], tuple[Permission, ...]], str]
+    # The step that grants ``missing`` by hand and the pages it is taken on,
+    # read from every grant's record and every record of ``registration``.
+    grant: Callable[[tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...], tuple[Permission, ...]], Granted]
+    # The reading of the credential's own registration, where the provider keeps one apart from its grants.
+    registration: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Granted:
+    """The provider's step that grants what a credential lacks, and the
+    pages it is taken on, each its words and its address."""
+
+    step: str
+    pages: tuple[tuple[str, str], ...] = ()

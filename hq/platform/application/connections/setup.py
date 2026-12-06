@@ -173,7 +173,10 @@ def _reference_section(setup: ProviderSetup) -> str:
     if setup.permissions:
         lines += ["Permissions, and no others:", "", *(f"- `{permission}`" for permission in setup.permissions), ""]
     elif setup.credential == "coarse":
-        lines += [f"This is the whole account: {setup.label} offers nothing narrower, so make it for HQ alone.", ""]
+        lines += [
+            f"This credential reaches the whole account, since {setup.label} offers nothing narrower. Make one for HQ alone.",
+            "",
+        ]
     if setup.mint:
         lines += [f"Or have `{setup.mint}` issue one with exactly these.", ""]
     lines += [f"Store it as {setup.item}:", "", "| Field | Value | What it is |", "| --- | --- | --- |"]

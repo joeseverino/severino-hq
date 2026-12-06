@@ -12,17 +12,18 @@ and what each may do: docs/Architecture.md, "Approving an app update".
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
 from django.db import transaction
-from django.utils.text import capfirst, get_text_list
+from django.utils.text import get_text_list
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import COMMIT, PULL_REQUEST_KIND, REPOSITORY
 lazy from hq.domains.control_plane.names import normalized_hostname
+lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND as OPEN_PULL_REQUEST, REPOSITORY_KINDS
 lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
@@ -32,14 +33,14 @@ from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
 from .resource_operations import ACTION_CAPABILITY, REFUSED as REFUSAL, THEN, OperationAsked, queue_carried
-from .run_readings import StatedKind
+from .run_readings import Stated, StatedKind
 from .security import Capability
 from .tone import Tone
 from .ui import counted, ended
 lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
-lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
+lazy from .app_updates import Approval, AppUpdate, app_updates, merged_of, target_at_head, update_state
 lazy from .approval_review import ChangePreview
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_logins import LOGIN_REFUSED
@@ -57,17 +58,17 @@ lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .entity_links import web_url
+lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
-lazy from .labels import dotted
+lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
 lazy from .playbook_reach import logins_refused, reached
 lazy from .sequences import Flow
 
 _COMMIT = re.compile(COMMIT)
-_ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +103,7 @@ def applier() -> OperationManifest:
         if UPDATE in manifest.fixes and REVISION in manifest.input_type.model_fields
     ]
     if not found:
-        raise PolicyError(f"No adopted playbook applies an app update. On {PLAYBOOKS}, adopt the one that does.")
+        raise PolicyError(f"No adopted playbook applies app updates. Adopt one on {PLAYBOOKS}.")
     if len(found) > 1:
         raise PolicyError(
             f"{counted(len(found), 'adopted playbook applies', 'adopted playbooks apply')} an app update. Adopt only one."
@@ -118,10 +119,6 @@ def _updates(command: ApproveUpdateCommand) -> tuple[AppUpdate, ...]:
     )
 
 
-def _image(image: Any) -> str:
-    return f"{image.name}:{image.tag}@{image.digest}" if image else ""
-
-
 def _measured(command: ApproveUpdateCommand, _target: object = None) -> ApprovalSubject | None:
     """What an approval is of: the head, every pin before and after, what the
     new pins fix and bring, and the run that applies the merge, so a moved
@@ -132,13 +129,12 @@ def _measured(command: ApproveUpdateCommand, _target: object = None) -> Approval
         return None
     try:
         manifest = applier()
-        hosts = applied_on(manifest, tuple(item for update in updates for item in update.containers))
+        then = _bound(manifest, applied_on(manifest, _moved(updates)))
     except PolicyError:
         then = None
-    else:
-        then = {"operation": manifest.id, "revision": manifest.revision, "hosts": list(hosts)}
+    # The open pull request, by the `owner/name#number` its reading is titled.
     return ApprovalSubject(
-        PULL_REQUEST_KIND,
+        OPEN_PULL_REQUEST,
         f"{command.repository}#{command.number}",
         {
             "head": updates[0].head,
@@ -146,8 +142,8 @@ def _measured(command: ApproveUpdateCommand, _target: object = None) -> Approval
                 {
                     "app": update.app,
                     "service": pin.service,
-                    "before": _image(pin.before),
-                    "after": _image(pin.after),
+                    "before": pin.before.reference() if pin.before else "",
+                    "after": pin.after.reference(),
                     "digest": pin.digest,
                 }
                 for update in updates
@@ -268,55 +264,80 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     carrying the merge to queue once the preview passes, and the run that
     applies the merge once it is made."""
 
-    principal = consent(consented).principal
-    manifest = applier()
-    may_run(manifest, principal)
+    manifest = _applier_for(consented)
     updates = _updates(command)
     if not updates:
         raise RecordNotFound("No open app update is that pull request.")
     if updates[0].head != command.head_sha:
         raise PolicyError("The update has a new head commit since you reviewed it. Review it again.")
     for update in updates:
-        reason = _unapprovable(update)
+        reason, _clears = _unapprovable(update)
         if reason:
             raise PolicyError(reason)
-    if updates[0].containers and (repeated := again(update_state(updates[0].containers[0]))) is not None:
-        return repeated
-    hosts = applied_on(manifest, tuple(item for update in updates for item in update.containers))
-    reached(manifest, hosts)
-    pull = _declared(command, consented=consented)
     # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
     targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
+
+    def then(hosts: tuple[str, ...]) -> dict[str, Any]:
+        pull = _declared(command, consented=consented)
+        applies = SEQUENCE.then(**_bound(manifest, hosts), repository=command.repository, targets=targets)
+        apps = sorted({update.app for update in updates})
+        return SEQUENCE.then(pull_request=pull.key, head_sha=command.head_sha, apps=apps, **{THEN: applies})
+
     # The preview is the run in check mode, asked the one way every preview
     # is (``queue_run``), whose record is the playbook's as approved: the
     # apply runs only while it still is.
-    return queue_run(
-        manifest,
-        {
-            "operation": manifest.id,
-            "revision": manifest.revision,
-            "parameters": _parameters(manifest, command.head_sha),
-            "hosts": list(hosts),
-            THEN: SEQUENCE.then(
-                pull_request=pull.key,
-                head_sha=command.head_sha,
-                apps=sorted({update.app for update in updates}),
-                **{
-                    THEN: SEQUENCE.then(
-                        operation=manifest.id,
-                        revision=manifest.revision,
-                        hosts=list(hosts),
-                        repository=command.repository,
-                        targets=targets,
-                    )
-                },
-            ),
-        },
-        reason="",
-        consented=consented,
-        check=True,
-        flow=updates_of(command.repository, targets, command.head_sha),
-    )
+    flow = updates_of(command.repository, targets, command.head_sha)
+    return _queue_apply(manifest, _moved(updates), command.head_sha, then, consented=consented, flow=flow, check=True)
+
+
+def _applier_for(consented: Consented) -> OperationManifest:
+    """The playbook that applies an app update (``applier``), refused unless the person who consented may run it."""
+
+    manifest = applier()
+    may_run(manifest, consent(consented).principal)
+    return manifest
+
+
+def _queue_apply(
+    manifest: OperationManifest,
+    items: tuple[Container, ...],
+    revision: str,
+    then: Callable[[tuple[str, ...]], dict[str, Any]],
+    *,
+    consented: Consented,
+    flow: Flow,
+    check: bool = False,
+) -> OperationAsked:
+    """Queue ``manifest``'s run at ``revision`` on the machines ``items`` run
+    on, carrying what ``then`` makes of them; while HQ moves the update
+    already, where that stands, queuing nothing (``again``)."""
+
+    if items and (repeated := again(update_state(items[0]))) is not None:
+        return repeated
+    hosts = applied_on(manifest, items)
+    reached(manifest, hosts)
+    bound = _run_input(manifest, revision, hosts, then(hosts))
+    return queue_run(manifest, bound, reason="", consented=consented, check=check, flows=(flow,))
+
+
+def _bound(manifest: OperationManifest, hosts: tuple[str, ...] | list[str]) -> dict[str, Any]:
+    """The playbook as approved and the machines it runs on, which a run binds."""
+
+    return {"operation": manifest.id, "revision": manifest.revision, "hosts": list(hosts)}
+
+
+def _run_input(
+    manifest: OperationManifest, revision: str, hosts: tuple[str, ...] | list[str], then: dict[str, Any]
+) -> dict[str, Any]:
+    """What a run of ``manifest`` at ``revision`` on ``hosts`` is queued with, carrying ``then``."""
+
+    return {**_bound(manifest, hosts), "parameters": _parameters(manifest, revision), THEN: then}
+
+
+def _moved(updates: tuple[AppUpdate, ...]) -> tuple[Container, ...]:
+    """The containers ``updates`` move."""
+
+    return tuple(item for update in updates for item in update.containers)
 
 
 def applied_on(manifest: OperationManifest, items: tuple[Container, ...]) -> tuple[str, ...]:
@@ -336,12 +357,14 @@ def applied_on(manifest: OperationManifest, items: tuple[Container, ...]) -> tup
 # The repository that holds an app's Compose files, and the app, as an
 # update to apply or to open names them.
 type Holder = Annotated[
-    str, Field(pattern=REPOSITORY, max_length=140), Describe("The repository that holds it, as owner/name.")
+    str,
+    Field(pattern=REPOSITORY, max_length=140),
+    Describe("The repository of the app's Compose files, as owner/name."),
 ]
 type App = Annotated[
     str,
     Field(pattern=r"^[A-Za-z0-9_.-]+$", max_length=100),
-    Describe("The app, as its directory of Compose files names it."),
+    Describe("The directory that holds the app's Compose files."),
 ]
 
 
@@ -365,31 +388,15 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
     """Run the playbook that applies app updates at the default branch's head,
     where a container of the app still runs a pin from before it."""
 
-    principal = consent(consented).principal
-    manifest = applier()
-    may_run(manifest, principal)
+    manifest = _applier_for(consented)
     items = merged_of(command.repository, command.app)
     if not items:
         raise RecordNotFound("Every container of that app runs what its default branch pins.")
     if (repositories()[command.repository].head or {}).get("sha") != command.head_sha:
         raise PolicyError("Its default branch has a new head since you looked. Look again.")
-    if (repeated := again(update_state(items[0]))) is not None:
-        return repeated
-    hosts = applied_on(manifest, items)
-    reached(manifest, hosts)
-    return queue_run(
-        manifest,
-        {
-            "operation": manifest.id,
-            "revision": manifest.revision,
-            "parameters": _parameters(manifest, command.head_sha),
-            "hosts": list(hosts),
-            THEN: SEQUENCE.then(repository=command.repository),
-        },
-        reason="",
-        consented=consented,
-        flow=updates_of(command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha),
-    )
+    flow = updates_of(command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha)
+    then = SEQUENCE.then(repository=command.repository)
+    return _queue_apply(manifest, items, command.head_sha, lambda _hosts: then, consented=consented, flow=flow)
 
 
 def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
@@ -438,22 +445,18 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
 
     if merge.state != OperationRequest.State.SUCCEEDED:
         return {}
+    # GitHub is read again now, so the pull request reads merged before its apply ends.
+    cadence.ask(reads=REPOSITORY_KINDS, subject=str(then.get("repository", "")))
     # GitHub's sha is the one value the approval did not fix.
     sha = str(((merge.result or {}).get("status") or {}).get("merge_sha") or "")
     if not _COMMIT.fullmatch(sha):
         raise PolicyError("GitHub reported no commit for the merge, so nothing was applied.")
     manifest = operation_registry().get(str(then.get("operation", "")))
     if manifest is None or manifest.revision != then.get("revision"):
-        raise PolicyError("The playbook adopted now is not the one approved, so nothing ran.")
+        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
     hosts = [str(host) for host in then.get("hosts") or ()]
     reached(manifest, tuple(hosts))
-    bound = {
-        "operation": manifest.id,
-        "revision": manifest.revision,
-        "parameters": _parameters(manifest, sha),
-        "hosts": hosts,
-        THEN: SEQUENCE.then(repository=str(then.get("repository", ""))),
-    }
+    bound = _run_input(manifest, sha, hosts, SEQUENCE.then(repository=str(then.get("repository", ""))))
     filed = updates_of(str(then.get("repository", "")), list(then.get("targets") or ()), sha)
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
 
@@ -480,7 +483,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                     "playbook with the commit as its revision. Each runs as you, a step of the update."
                 ),
                 "A preview that fails merges nothing, and the update says which step it stopped on.",
-                "When an agent asks, it waits for an operator's approval.",
+                "An agent's call waits for an operator's approval.",
             ),
             label="Approve update",
             verb="Approve",
@@ -499,7 +502,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Refuse while a run of that head waits or works, or once one applied it, until the app is read again.",
                 "Refuse where a container of the app runs on a machine the playbook does not run on.",
                 "Queue one run of the playbook with the head as its revision, as you.",
-                "When an agent asks, it waits for an operator's approval.",
+                "An agent's call waits for an operator's approval.",
             ),
             label="Apply update",
             verb="Apply",
@@ -508,29 +511,33 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     )
 
 
-def _unapprovable(update: AppUpdate) -> Sentence:
-    """Why ``update`` cannot be approved as it stands, or ""."""
+def _unapprovable(update: AppUpdate) -> tuple[Sentence, str]:
+    """Why ``update`` cannot be approved as it stands, and the few words on
+    the control of what clears it; both "" where it can."""
 
+    review = "Review it on GitHub"
     if not update.renovates:
-        return worded("HQ's Renovate run did not open it from this repository. Review it on GitHub.")
+        return worded("HQ's Renovate run did not open it from this repository. Review it on GitHub."), review
     if not update.whole:
-        return worded("HQ could not read every file it changes. Review it on GitHub.")
+        return worded("HQ could not read every file it changes. Review it on GitHub."), review
     if not update.within_apps:
-        return worded("It changes files outside the apps it names. Review it on GitHub.")
+        return worded("It changes files outside the apps it updates. Review it on GitHub."), review
     if not update.readable:
-        return worded("HQ could not read the images this update moves from its Compose files. Review it on GitHub.")
+        return worded(
+            "HQ could not read the images this update moves from its Compose files. Review it on GitHub."
+        ), review
     if (checks := update.checks.state if update.checks else "") == "pending":
-        return worded("Its checks are running. Approve it once they pass.")
+        return worded("Its checks are running. Approve it once they pass."), "Wait for its checks"
     if checks != "success":
-        return worded("Its checks are not passing. Approve it once they pass.")
-    return worded("")
+        return worded("Its checks are not passing. Approve it once they pass."), "Open its checks"
+    return worded(""), ""
 
 
 # Why GitHub refused a merge (``github.MergeRefusal``), as the update says it.
 REFUSED = {
-    "head_moved": ("Merge refused", "GitHub's answer: the head moved after the approval"),
-    "not_mergeable": ("Merge refused", "GitHub's answer: it cannot merge it as it stands"),
-    "checks_failing": ("Merge refused", "GitHub's answer: its checks fail"),
+    "head_moved": ("Merge refused", "GitHub says the head moved after the approval"),
+    "not_mergeable": ("Merge refused", "GitHub says it cannot merge it as it stands"),
+    "checks_failing": ("Merge refused", "GitHub says its checks fail"),
     "checks_pending": ("Merge held", "Its checks have not all passed"),
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
 }
@@ -589,103 +596,75 @@ def _read[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> Mo
         return None
 
 
-# Each result as a clause of a run's result, the app in place of ``{}``, and
-# the tone a record of it is said in; one that released an app it did not
-# change is said as left alone. Beside its app's name, the clause less the app.
+# How the applier's result for an app is said: the words before the app and
+# after it, and the tone a record of it is said in; one that released an app
+# it did not change is said as left alone. Beside its app's name, the words
+# close up without it.
 _RESULTS = {
-    RELEASED: ("Released {}", Tone.GOOD),
-    "refused": ("Refused {}; its trial failed, so it runs as before", Tone.ATTENTION),
-    "rolled_back": ("Rolled back {}", Tone.ATTENTION),
-    "failed": ("Failed to release {}", Tone.SERIOUS),
+    RELEASED: ("Released", "", Tone.GOOD),
+    "refused": ("Refused", "; its trial failed, so it runs as before", Tone.ATTENTION),
+    "rolled_back": ("Rolled back", "", Tone.ATTENTION),
+    "failed": ("Failed to release", "", Tone.SERIOUS),
 }
-UNCHANGED = ("Left {} as it was", Tone.NEUTRAL)
+_UNCHANGED = ("Left", " as it was", Tone.NEUTRAL)
 
 
-def _result(result: str, *, changed: bool = True) -> tuple[str, Tone]:
-    if result == RELEASED and not changed:
-        return UNCHANGED
-    return _RESULTS.get(result, (f"{capfirst(result)}: {{}}", Tone.NEUTRAL))
-
-
-def _released(record: Mapping[str, Any], app: str = "") -> tuple[str, Tone]:
-    """What the applier did with one app, said of ``app`` (none: beside its
-    name), and its tone, or why a record not of its shape says nothing."""
-
-    release = _read(AppRelease, record)
-    if release is None:
-        return Unreadable("not an app release").words, Tone.NEUTRAL
-    clause, tone = _result(release.result, changed=release.changed)
-    return (clause.format(app) if app else clause.replace(" {}", "").removesuffix(": {}")), tone
-
-
-def _version(release: AppRelease) -> str:
-    image = ImageRef.parse(release.image)
-    return image.said if image else ""
-
-
-def _pulled(record: Mapping[str, Any]) -> str:
-    """What the applier did with one service, the release it runs and the health it found."""
-
-    release = _read(AppRelease, record)
-    if release is None:
-        return _released(record)[0]
-    return dotted(_released(record)[0], _version(release), release.health)
-
-
-def _pulled_said(record: Mapping[str, Any]) -> str:
-    """The same as one clause of the run's result: "Released example-app 1.2, healthy"."""
-
-    release = _read(AppRelease, record)
-    if release is None:
-        return _released(record)[0]
-    service = release.service if release.service != release.project else ""
-    said = _released(record, " ".join(filter(None, (release.project, service, _version(release)))))[0]
-    return f"{said}, {release.health}" if release.health else said
-
-
-def _release_title(record: Mapping[str, Any]) -> str:
-    """The app, and its service where the service has a name of its own."""
+def _pulled(record: Mapping[str, Any]) -> Stated:
+    """What the applier did with one service: the app, and its service where
+    that has a name of its own; what it did, the release it runs and the
+    health it found; and the same as one clause of the run's result,
+    "Released example-app 1.2, healthy"."""
 
     project, service = str(record.get("project") or ""), str(record.get("service") or "")
-    return dotted(project, service) if service not in ("", project) else project
+    title = dotted(project, service) if service not in ("", project) else project
+    release = _read(AppRelease, record)
+    if release is None:
+        unreadable = Unreadable("not an app release").words
+        return Stated(title, unreadable, Tone.NEUTRAL, unreadable)
+    unchanged = release.result == RELEASED and not release.changed
+    before, after, tone = (
+        _UNCHANGED if unchanged else _RESULTS.get(release.result, (f"{capfirst(release.result)}:", "", Tone.NEUTRAL))
+    )
+    image = ImageRef.parse(release.image)
+    version = image.said if image else ""
+    app = " ".join(filter(None, (release.project, service if service != release.project else "", version)))
+    clause = f"{before} {app}{after}" if app else f"{before}{after}"
+    return Stated(
+        title,
+        dotted(f"{before}{after}", version, release.health),
+        tone,
+        f"{clause}, {release.health}" if release.health else clause,
+    )
 
 
-PULLED_KIND = StatedKind(
-    "App releases",
-    title=_release_title,
-    describe=_pulled,
-    tone=lambda record: _released(record)[1],
-    said=_pulled_said,
-)
+PULLED_KIND = StatedKind("App releases", _pulled)
 
 
-def _receipt_said(record: Mapping[str, Any]) -> tuple[str, Tone]:
+def _receipt(record: Mapping[str, Any]) -> Stated:
     """The machine's last pull as it stands beside the revision asked: only
-    one of that revision that released every app applied it."""
+    one of that revision that released every app applied it. One that
+    applied is said by what it released; its revision is the run's detail."""
 
+    title = short_commit(record.get("revision"))
     receipt = _read(PullReceipt, record)
     if receipt is None:
-        return Unreadable("not a pull receipt").words, Tone.NEUTRAL
-    if receipt.ok:
-        return "Applied", Tone.GOOD
-    if receipt.last_attempt == receipt.revision:
-        return "Not every app released", Tone.SERIOUS
-    # The pull diffs from the revision its last attempt proved, so with none it releases every app.
-    return (
-        f"Last attempted {receipt.last_attempt[:12]}"
-        if receipt.last_attempt
-        else dotted(NoneHeld("pulls").words, "Releases every app")
-    ), Tone.NEUTRAL
+        said, tone = Unreadable("not a pull receipt").words, Tone.NEUTRAL
+    elif receipt.ok:
+        return Stated(title, "Applied", Tone.GOOD, "")
+    elif receipt.last_attempt == receipt.revision:
+        said, tone = "Not every app released", Tone.SERIOUS
+    else:
+        # The pull diffs from the revision its last attempt proved, so with none it releases every app.
+        said = (
+            f"Last attempted {short_commit(receipt.last_attempt)}"
+            if receipt.last_attempt
+            else dotted(NoneHeld("pulls").words, "Releases every app")
+        )
+        tone = Tone.NEUTRAL
+    return Stated(title, said, tone, said)
 
 
-RECEIPT_KIND = StatedKind(
-    "Pull",
-    title=lambda record: str(record.get("revision") or "")[:12],
-    describe=lambda record: _receipt_said(record)[0],
-    tone=lambda record: _receipt_said(record)[1],
-    # A pull that applied is said by what it released; its revision is the run's detail.
-    said=lambda record: "" if _receipt_said(record)[1] == Tone.GOOD else _receipt_said(record)[0],
-)
+RECEIPT_KIND = StatedKind("Pull", _receipt)
 
 
 def pull_applied(stated: tuple[dict[str, Any], ...]) -> bool:
@@ -713,36 +692,7 @@ def applied_at(machine: str, app: str) -> str:
     return ""
 
 
-def apply_target(managed: Any, head: str) -> dict[str, str]:
-    """The route arguments a press applying ``managed``'s app at ``head`` posts to."""
-
-    owner, _, name = managed.repository.partition("/")
-    return {"owner": owner, "name": name, "app": managed.app, "head_sha": head}
-
-
-def approve_target(update: AppUpdate) -> dict[str, str]:
-    """The route arguments a press approving ``update`` at its head posts to."""
-
-    owner, _, name = update.repository.partition("/")
-    return {"owner": owner, "name": name, "number": str(update.number), "head_sha": update.head}
-
-
-@dataclass(frozen=True, slots=True)
-class Approval:
-    """Where approving an update stands, as its page, its finding and its
-    record each show it: why no approval is offered (``held``, "" when one
-    is), and what the press does when it is."""
-
-    held: str = ""
-    said: str = ""
-    # Held because no one adopted playbook applies it: the Playbooks page's step.
-    adopt: bool = False
-    # Held because a machine it runs on refuses the login its run plays as:
-    # that machine's finding's step.
-    login: bool = False
-
-
-def approval_of(update: AppUpdate) -> Approval:
+def approval_of(update: AppUpdate, identity: str = "") -> Approval:
     """How approving ``update`` stands now. The applier is resolved as the
     approval resolves it (``applier``), so no surface offers a press it refuses."""
 
@@ -750,40 +700,38 @@ def approval_of(update: AppUpdate) -> Approval:
         update.containers,
         _unapprovable(update),
         f"Merges {update.label} and applies its merge commit",
+        identity,
     )
 
 
-def apply_of(repository: str, head: str, items: tuple[Container, ...]) -> Approval:
+def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    try:
-        manifest = applier()
-    except PolicyError as refusal:
-        return Approval(str(refusal), adopt=True)
-    del manifest
-    return _approval(items, "", f"Applies {repository} at {head[:7]}")
+    return _approval(items, ("", ""), f"Applies {repository} at {short_commit(head)}", identity)
 
 
-def _approval(items: tuple[Container, ...], refused: str, does: str) -> Approval:
+def _approval(items: tuple[Container, ...], refused: tuple[str, str], does: str, identity: str) -> Approval:
     """Its press held back while no one playbook applies it, it is
-    ``refused``, or that playbook does not run where ``items`` run."""
+    ``refused`` (why, and what clears it), that playbook does not run where
+    ``items`` run, or a run other than the update's own (``identity``,
+    ``update_id``) is in its way."""
 
     try:
         manifest = applier()
     except PolicyError as refusal:
-        return Approval(str(refusal), adopt=True)
-    if refused:
-        return Approval(refused)
+        return Approval(str(refusal), clears="Adopt its playbook", adopt=True)
+    if refused[0]:
+        return Approval(refused[0], clears=refused[1])
     try:
         hosts = applied_on(manifest, items)
     except PolicyError as refusal:
-        return Approval(str(refusal))
+        return Approval(str(refusal), clears="Check where its playbook runs")
     # A machine that refused the login the run plays as refuses the press, as ``reached`` does.
     if logins_refused(manifest, hosts):
-        return Approval(LOGIN_REFUSED, login=True)
+        return Approval(LOGIN_REFUSED, clears="Authorize its run's login", login=True)
     # A press while another run holds the playbook or its machines is refused (``queue_run``).
-    if busy := run_in_way(manifest, hosts):
-        return Approval(busy)
+    if (busy := run_in_way(manifest, hosts, SEQUENCE.filed().get(identity, ()))) is not None:
+        return Approval(busy.sentence, clears=busy.waits, run=opens(busy.link, busy.href))
     interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
     said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")
     return Approval(said=ended(f"{said} Interrupts {get_text_list(interrupts, 'and')}") if interrupts else said)

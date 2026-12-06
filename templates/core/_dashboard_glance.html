@@ -18,7 +18,7 @@ with the strip, found by its id.
   Only a reading a person asked for is said to be refreshing (glance._panel):
   one the region asked for itself keeps the last reading until it lands.
   {% endcomment %}
-  {% if dashboard_due %}<form method="post" action="{% url 'dashboard_glance' %}" data-fragment-target data-fragment-auto hidden>{% write_token %}<input type="hidden" name="scope" value="stale"></form>{% endif %}
+  {% if dashboard_due %}<form method="post" action="{% url 'dashboard_glance_stale' %}" data-fragment-target data-fragment-auto hidden>{% write_token %}</form>{% endif %}
   {% facts layout="band" label="At a glance" %}
     {% include "core/_dashboard_connection.html" with connection=request_connection only %}
     {% include "core/_dashboard_controller.html" with controller=controller only %}
@@ -39,7 +39,7 @@ with the strip, found by its id.
         {% if panel.payload.summary %}<span>{{ panel.payload.summary }}</span>{% endif %}
         {% if panel.observed_at %}{% include "partials/_reading_age.html" with at=panel.observed_at only %}{% endif %}
       {% panel %}
-        {% if panel.payload.refresh_failed and panel.payload.metrics %}<p>The last reading failed ({{ panel.payload.refresh_failed }}). This is the one before it.</p>{% endif %}
+        {% if panel.payload.refresh_failed and panel.payload.metrics %}<p>The last reading failed ({{ panel.payload.refresh_failed }}). These figures are from the one before.</p>{% endif %}
         {% if panel.payload.metrics %}
           {% facts %}
             {% for metric in panel.readings %}{% fact metric.label value=metric.value detail=metric.detail %}{% endfor %}

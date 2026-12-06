@@ -4,16 +4,16 @@ page of the queue is its own, larger than the one the MCP tools answer."""
 
 from django.test import TestCase
 
+from hq.platform.application.dashboard_reads import ACTION_ITEMS_PAGE
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.steps import Do
-from hq.platform.application.plugin_testing import installed, sibling
+from hq.platform.application.plugin_testing import installed, raising, sibling
 from hq.platform.application.resources import BoundedQuery, list_resource, resource_registry
 from hq.platform.application.security import Capability, Principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
 from .. import resources
-from ..dashboard_answer import ACTION_ITEMS_PAGE
 
 OPERATOR = Principal("example-operator", "mcp", frozenset(Capability))
 # The page a list read answers when no limit is sent, as the machine API reads it.
@@ -22,11 +22,12 @@ LIST_PAGE = BoundedQuery.model_fields["limit"].default
 RAISED = tuple(
     Finding(
         rule="alpha",
-        subject=str(n),
+        subject="",
+        part=str(n),
         severity="serious",
         claim=f"Example {n} needs you",
-        explanation="Body.",
-        steps=(Do("Look into it."),),
+        gist="Body.",
+        steps=(Do("Look into it.", label="Look into it"),),
     )
     for n in range(max(LIST_PAGE, ACTION_ITEMS_PAGE) + 2)
 )
@@ -49,7 +50,7 @@ class QueueResourceTests(TestCase):
         )
 
     def test_a_queue_longer_than_a_page_is_attached_whole(self):
-        with installed(sibling(attention=RAISED)):
+        with installed(sibling(findings=(raising("alpha", *RAISED),))):
             attached = resources.read("hq://action_items", OPERATOR)
             first = list_resource("action_items", None, principal=OPERATOR)
 
@@ -57,7 +58,7 @@ class QueueResourceTests(TestCase):
         self.assertEqual((attached["count"], attached["truncated"]), (first["total"], False))
 
     def test_the_machine_apis_page_of_the_queue_is_more_than_the_mcp_tools(self):
-        with installed(sibling(attention=RAISED)):
+        with installed(sibling(findings=(raising("alpha", *RAISED),))):
             first = list_resource("action_items", None, principal=OPERATOR)
 
         self.assertEqual(first["count"], LIST_PAGE)

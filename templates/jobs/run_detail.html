@@ -6,7 +6,9 @@ asked and who approved it, when, and how it ended, each reading its playbook dec
 ("Not stated" once it ended), then what it shows for itself (its machines, lease, the
 task under way, each task so far, its readings in the words their kinds
 declare) drawn as every row of work draws it, as facts here
-({% run_evidence %}), and the readings as stated folded under Raw data.
+({% run_evidence %}), what its playbook wrote of each machine's changes
+under Changes, folded at each task (`run_preview.MachinePreview`), and the
+readings as stated folded under Raw data.
 Its state is the badge beside its title. While it waits or runs, the region is
 drawn again as what it is read from commits (``core.live``), so each task's
 start and outcome shows as its worker reports or renews.
@@ -21,7 +23,7 @@ press, approval and merge that set it going, linking the whole chain.
 {% include "partials/_page_head.html" %}
 {% include "partials/_problems.html" with problems=problems %}
 {% layout %}
-{% section "Run" %}
+{% card element="div" %}
   {% facts label="Run" %}
     {% if run.playbook %}{% fact "Playbook" value=run.title url=playbook_url %}{% endif %}
     {% fact "Asked by" value=asked_by.asker|or_empty detail=asked_by.approved detail_url=asked_by.approval_url %}
@@ -34,11 +36,14 @@ press, approval and merge that set it going, linking the whole chain.
     {% if reading %}{% fact "Reading" value=reading.words detail=reading.ended|yesno:"Not stated," %}{% endif %}
     {% run_evidence evidence layout="facts" %}
   {% endfacts %}
-{% endsection %}
-{% if sequence %}{% section sequence.about %}{% steps of=sequence %}{% endsection %}{% endif %}
+{% endcard %}
+{% for sequence in sequences %}{% section sequence.about %}{% steps of=sequence %}{% endsection %}{% endfor %}
 {% endlayout %}
+{% for each in preview %}{% section "Changes" %}{% if evidence.names_each_machine %}{% list kind="dots" %}<li>{% entity "machine"|entity_of:each.host %}</li>{% endlist %}{% endif %}{% for part in each.parts %}{% if not part.name %}{% include "jobs/run_detail.html#lines" with lines=part.lines %}{% elif part.lines %}{% section part.name fold=True line=True %}{% include "jobs/run_detail.html#lines" with lines=part.lines %}{% aside %}{% if part.outcome %}{% status part.outcome %}{% endif %}{% endsection %}{% else %}<strong>{{ part.name }}</strong>{% endif %}{% endfor %}{% endsection %}{% endfor %}
 {% if evidence.raw_readings %}{% section "Raw data" fold=True %}<pre tabindex="0">{{ evidence.raw_readings }}</pre>{% endsection %}{% endif %}
 </div>
 {% endpartialdef %}
 {% if entries %}{% section entries_heading counts=entries.0.things fold=True %}{% history_table entries_heading entries %}{% foot %}Every row in the <a href="{{ entries_url }}">audit log</a>{% endsection %}{% endif %}
 {% endblock %}
+{% partialdef lines %}<pre tabindex="0">{% for line in lines %}{{ line }}
+{% endfor %}</pre>{% endpartialdef %}

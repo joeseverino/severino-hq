@@ -26,7 +26,7 @@ area_scc() {
         --count-as-pattern 're:_test\.go$:Go tests:Go' \
         --count-as-pattern 're:^controller/.*\.go$:Go controller:Go' \
         --count-as-pattern 're:^(hq|hq_sdk)/(.*/)?((example_estate|part_examples)/.*|[a-z_]*testing|bench[a-z_]*|seeds?)\.py$:Test support:Python' \
-        --count-as-pattern 're:^(hq|hq_sdk|hq_runner)/.*\.py$:Host code:Python' \
+        --count-as-pattern 're:^(hq|hq_sdk|hq_runner|hq_bridge)/.*\.py$:Host code:Python' \
         --count-as-pattern 're:^templates/.*\.html$:Templates:HTML' \
         --count-as-pattern 're:^static/.*\.css$:CSS:CSS' \
         --count-as-pattern 're:^static/.*\.js$:Scripts:JavaScript' \

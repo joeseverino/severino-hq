@@ -246,10 +246,10 @@ class MatchViewTests(TestCase):
         self.expense = Expense.objects.create(
             date="2030-01-02", vendor="Example Host", item="Hosting", total_cost=Decimal("12.00")
         )
-        self.url = reverse("receipts:match", args=[self.receipt.pk])
+        self.url = reverse("receipts:link", args=[self.receipt.pk])
 
     def link(self):
-        return self.client.post(self.url, form_keyed({"expense_id": self.expense.pk}), follow=True)
+        return self.client.post(self.url, form_keyed({"related_expense": self.expense.pk}), follow=True)
 
     def test_a_link_keeps_the_details_and_is_recorded_under_the_operator(self):
         response = self.link()
@@ -272,7 +272,7 @@ class MatchViewTests(TestCase):
 
     def test_a_refused_link_says_why(self):
         refusal = {"ok": False, "error": {"code": "conflict", "message": "That receipt changed after it was read."}}
-        with mock.patch("hq.domains.receipts.views.execute_posted", return_value=refusal):
+        with mock.patch("hq.platform.core.writes.run_posted", return_value=Ran(refusal)):
             response = self.link()
 
         self.assertIn("That receipt changed after it was read.", text(response))

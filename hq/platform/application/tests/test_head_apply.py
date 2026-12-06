@@ -91,6 +91,20 @@ class HeadApplyTests(TestCase):
         self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
         self.assertIn(str(preview.pk), way.next.standing.url)
 
+    def test_a_preview_asked_again_at_the_head_replaces_the_one_that_failed(self):
+        from ..automation_runs import capability_name
+
+        self.swept()
+        self.worked(stated=recap(1), success=False)
+        asked = {"hosts": [APP], "parameters": {"revision": HEAD}, "check": True}
+        answer = run_capability(capability_name(PLAYBOOK), asked, principal=PERSON, idempotency_key="again").answer
+        self.assertTrue(answer["ok"], answer)
+        again = self.worked(stated=recap(1))
+
+        way = self.way()
+        self.assertEqual((way.at.title, way.next.title), ("Approve", "Approve"))
+        self.assertIn(str(again.pk), way.next.standing.url)
+
     def test_a_preview_with_nothing_to_change_asks_nothing_of_anyone(self):
         self.swept()
         self.worked(stated=recap(0))
@@ -117,3 +131,31 @@ class HeadApplyTests(TestCase):
 
         self.assertFalse(answer["ok"])
         self.assertFalse(self.runs().exclude(input__has_key="check").exists())
+
+    def test_an_approved_apply_stands_on_its_way_alone_and_raises_no_second_card(self):
+        from django.contrib.auth import get_user_model
+
+        from hq.domains.control_plane.models import ApprovalRequest
+        from hq.platform.core.models import AgentIdentity
+
+        from ..approvals import ApproveCommand, approve
+        from ..attention import APPROVED, waiting_for_approval
+        from ..security import web_principal
+        from .test_app_update_approval import AGENT
+
+        self.swept()
+        preview = self.worked(stated=recap(1))
+        AgentIdentity.objects.create(
+            client_id=AGENT.actor, interfaces=["mcp"], granted=["read", "manage_infrastructure"]
+        )
+        held_answer = run_capability(APPLY, {"operation_id": str(preview.pk)}, principal=AGENT, idempotency_key="ask")
+        self.assertEqual(held_answer.answer.get("status"), "awaiting_approval", held_answer.answer)
+        held = ApprovalRequest.objects.get()
+        approver, _ = get_user_model().objects.get_or_create(username="example-approver")
+        approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
+
+        applied = self.runs().exclude(input__has_key="check").get()
+        self.assertEqual(applied.approval, held)
+        self.assertEqual(self.way().at.title, "Apply")
+        self.assertEqual(APPROVED.now(), {})
+        self.assertEqual([item for item in waiting_for_approval() if item.subject == str(held.pk)], [])

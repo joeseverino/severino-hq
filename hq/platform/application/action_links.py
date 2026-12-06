@@ -11,10 +11,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import MISSING, dataclass, fields
 from typing import Any, Protocol
 
-from django.urls import NoReverseMatch
-
-from hq.platform.application.routes import reverse
-
 from .contracts import Effect, route_url
 from .references import Kind
 from .security import Principal
@@ -22,8 +18,8 @@ from .ui import ended
 from .url_query import with_query
 from .workflow_contracts import ActionLink
 lazy from . import capabilities, outbound_work
+lazy from .command_routes import command_reach
 lazy from .connections.catalog import permissions_missing
-lazy from .pages import command_reach
 
 
 class ConnectionLinkSpec(Protocol):
@@ -58,14 +54,19 @@ def connection_action_links(spec: ConnectionLinkSpec) -> tuple[ActionLink, ...]:
     return tuple(actions)
 
 
-def read_link(name: str, label: str, url: str, *, reason: str = "", recommended: bool = False) -> ActionLink:
-    """A link that only opens a page: a read, by GET, that runs no command.
+def read_link(
+    name: str, label: str, url: str, *, reason: str = "", recommended: bool = False, refused: str = ""
+) -> ActionLink:
+    """A link that only opens a page: a read, by GET, that runs no command;
+    unusable with ``refused`` where what it stands for cannot be done here now.
 
     The way every offer that is no command's is built, so only
     ``command_action`` gives one an effect, a method or a capability.
     """
 
-    return _built(name=name, label=label, effect=Effect.READ, url=url, reason=reason, recommended=recommended)
+    return _built(
+        name=name, label=label, effect=Effect.READ, url=url, reason=reason, recommended=recommended, refusal=refused
+    )
 
 
 def open_link(name: str, url: str) -> tuple[ActionLink, ...]:
@@ -87,31 +88,19 @@ def _built(**values: Any) -> ActionLink:
     return link
 
 
-# The route of every command's own page, by its name.
-COMMAND_ROUTE = "command"
+def revived(values: Mapping[str, Any]) -> ActionLink:
+    """A link read back from the form it is serialized in (an item's emitted
+    actions), each field it leaves out at its default."""
+
+    if unknown := values.keys() - {each.name for each in fields(ActionLink)}:
+        raise TypeError(f"An action link has no {', '.join(sorted(unknown))}.")
+    return _built(**{**values, "effect": Effect(values["effect"])})
 
 
-def command_url(name: str, target: str = "", *, kinds: Iterable[str] = (), **query: str | tuple[str, ...]) -> str:
-    """The one way to link to a command's form: its page, its target, encoded.
+def with_lead(link: ActionLink, *, leads: bool) -> ActionLink:
+    """``link``, the press to make first only where it ``leads``."""
 
-    So a target is encoded as the form reads it back, and an unmounted command
-    yields "" rather than a dead link. An architecture test holds every other
-    module to it.
-    """
-
-    try:
-        url = reverse(COMMAND_ROUTE, kwargs={"name": name})
-    except NoReverseMatch:
-        return ""
-    params = [("target", target)] if target else []
-    params += [("kind", kind) for kind in kinds]
-    params += [
-        (key, each)
-        for key, value in query.items()
-        for each in (value if isinstance(value, tuple) else (value,))
-        if each
-    ]
-    return with_query(url, params)
+    return _built(**{**{each.name: getattr(link, each.name) for each in fields(ActionLink)}, "recommended": leads})
 
 
 def command_action(
@@ -126,8 +115,10 @@ def command_action(
     intent: str = "",
     reason: str = "",
     recommended: bool = False,
+    refused: str = "",
 ) -> ActionLink:
-    """A link that runs a command, in the command's own words.
+    """A link that runs a command, in the command's own words, unusable with
+    ``refused`` where its caller knows why it is held back now.
 
     The one place an ``ActionLink`` names a capability (its constructor
     refuses every caller), so its label, effect, address and method come from the
@@ -157,7 +148,7 @@ def command_action(
         # Why the command would be refused for ``target`` now, so every
         # renderer draws it unusable with that reason instead of offering a
         # press that fails.
-        refusal=outbound_work.refusal(capability, subject),
+        refusal=refused or outbound_work.refusal(capability, subject),
     )
 
 

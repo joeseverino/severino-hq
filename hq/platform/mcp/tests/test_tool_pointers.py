@@ -15,12 +15,8 @@ from ..server import mcp
 
 # Where a description is read, and the neighbors it names as the better call for something.
 POINTERS = {
-    "system_health": {"get_findings", "dashboard_snapshot", "status-brief"},
-    "dashboard_snapshot": {"system_health", "get_findings", "status-brief"},
-    "get_findings": {"system_health", "status-brief"},
-    "hq://hq": {"system_health", "status-brief"},
-    "audit_registry": {"list_resource"},
-    "export_year_summary": {"dashboard_snapshot"},
+    "get_findings": {"list_resource", "status-brief"},
+    "hq://hq": {"status-brief"},
 }
 
 

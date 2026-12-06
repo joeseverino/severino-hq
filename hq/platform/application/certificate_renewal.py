@@ -11,17 +11,18 @@ from datetime import datetime
 from functools import cached_property
 
 from django.db.models import OuterRef, Subquery
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
-from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, certificate_expiry
 
+from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import SERIOUS_DAYS
-from .derivations import as_of, reached
+from .derivations import as_of
 from .entity_links import record_name
-from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
-from .labels import dotted, lower_first
+from .expiry import days_until, renewal_opens_at, renewal_window
+from .findings.steps import Do, Yours
+from .labels import capfirst, dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .projection import read_once
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
@@ -131,12 +132,18 @@ def _renewal(certificate: Certificate) -> Read | None:
 DUE = Finds(
     "certificate-renewal",
     "Certificate renewals due",
-    operator_action="Renew it from its page, or read on its record why its renewal did not run.",
-    no_help_reason="Only its authority issues the new certificate.",
+    remedy=Yours(
+        Do(
+            "Renew it from its page, or read on its record why its renewal did not run.", label="Renew it from its page"
+        ),
+        "Only its authority issues the new certificate.",
+    ),
     clears="the renewal issues a new certificate",
     under_way="a certificate HQ renews is inside its renewal window",
     failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",
     waiting=False,
+    # Its expiry says how the certificate stands, however old the reading.
+    subsumes=("resource-unchecked",),
 )
 
 ISSUED = StepSpec("Issued", _issued, _AUTHORITY)
@@ -157,10 +164,10 @@ RENEWALS = SequenceSpec(
     examples={
         "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED),
         "waiting": Example("certificate-waiting", _CERTIFICATE, RENEWAL, IDLE),
-        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED),
+        "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
         "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING),
-        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED),
-        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED),
+        "stuck": Example("certificate-renewal-stuck", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
+        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED, RENEWAL),
         # Renewed, it waits for its next window.
         "renewed": Example("certificate-renewed", _CERTIFICATE, RENEWAL, IDLE),
     },

@@ -8,12 +8,13 @@ relationship: an edge is either in the graph or not on the page.
 """
 
 import json
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 from typing import Any
 
 from hq.domains.control_plane.observations import OBSERVATIONS
 
-from .entity_links import EntityLink, entity_link, node_link
+from .entity_links import EntityLink, node_link
 from .facts import readings, unreadable_labels
 from .moments import moment
 from .security import Principal
@@ -28,8 +29,8 @@ class Relationships:
     node_id: str
     groups: tuple[RelationGroup, ...] = ()
     focus_url: str = ""
-    # ``(label, connection, text)``: each source's raw records, for a disclosure.
-    readouts: tuple[tuple[str, EntityLink | None, str], ...] = ()
+    # ``(label, text)``: each source's raw records, for a disclosure.
+    readouts: tuple[tuple[str, str], ...] = ()
     # Labels of kinds whose last read was refused.
     unreadable: tuple[str, ...] = ()
     # Whether the relation graph holds the node at all.
@@ -59,18 +60,17 @@ class Relationships:
         found = self.group(RELATIONS["reaches"].inverse)
         return frozenset(item.entity.url for item in found.items if item.entity.url) if found else frozenset()
 
-    def without(self, *phrases: str) -> Relationships:
-        """The same answer less the groups a page already renders elsewhere."""
+    def without(self, *phrases: str, said: Collection[str] = ()) -> Relationships:
+        """The same answer less the groups a page already renders elsewhere,
+        and the ends named by what the page already says (``said``, its own
+        name), which a row would only repeat."""
 
-        return Relationships(
-            node_id=self.node_id,
-            groups=tuple(group for group in self.groups if group.phrase not in phrases),
-            focus_url=self.focus_url,
-            readouts=self.readouts,
-            unreadable=self.unreadable,
-            known=self.known,
-            of=self.of,
+        groups = (
+            replace(group, items=tuple(item for item in group.items if item.entity.label not in said))
+            for group in self.groups
+            if group.phrase not in phrases
         )
+        return replace(self, groups=tuple(group for group in groups if group.items))
 
 
 def _rows(edge: TopologyEdge, node_id: str, nodes: dict[str, Any]):
@@ -174,18 +174,11 @@ def readout_records(subject) -> tuple[tuple[str, str, str, tuple[dict[str, Any],
     return tuple((kind, label, ref, tuple(records)) for (kind, label, ref), records in found.items())
 
 
-def _readouts(subject) -> tuple[tuple[str, EntityLink | None, str], ...]:
+def _readouts(subject) -> tuple[tuple[str, str], ...]:
     """Each source's schema-filtered records joined to the node, as JSON."""
 
-    merged: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for _kind, label, ref, records in readout_records(subject):
-        kept = merged.setdefault((label, ref), [])
+    merged: dict[str, list[dict[str, Any]]] = {}
+    for _kind, label, _ref, records in readout_records(subject):
+        kept = merged.setdefault(label, [])
         kept.extend(record for record in records if record not in kept)
-    return tuple(
-        (
-            label,
-            entity_link("connection", ref) if ref else None,
-            json.dumps(records, indent=2, sort_keys=True),
-        )
-        for (label, ref), records in merged.items()
-    )
+    return tuple((label, json.dumps(records, indent=2, sort_keys=True)) for label, records in merged.items())

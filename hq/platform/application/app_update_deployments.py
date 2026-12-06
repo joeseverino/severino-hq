@@ -13,10 +13,9 @@ from functools import partial
 from typing import Any, Final
 
 from django.conf import settings
-from django.utils.text import capfirst
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, DeploymentStatus
 from hq.domains.control_plane.provider_adapters.github import (
     DEPLOYMENT_KIND,
@@ -27,6 +26,7 @@ from hq.domains.control_plane.provider_adapters.github import (
 lazy from hq.platform.core.audit import made_under
 
 from .asks import DONE, FAILED, RUNNING, Standing
+from .labels import capfirst
 from .record_errors import PolicyError
 from .sequences import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
@@ -36,7 +36,7 @@ lazy from .inbound_events import told
 lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
 lazy from .projection import read_once
 lazy from .resource_operations import THEN, acting_for, queue_carried, refusal
-lazy from .work_runs import UNENDED, run_row, run_url, standing_of
+lazy from .work_runs import run_url, standing as run_standing
 
 # Why HQ asks GitHub for no deployment of an apply it cannot name there.
 UNNAMED: Final = "HQ cannot name the apply's deployment on GitHub."
@@ -135,7 +135,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
         if state:
             standing = Standing(_STANDS.get(state, RUNNING), word=capfirst(state.replace("_", " ")), url=page)
         elif (ask := read_once(f"app_update_deployments.asks.{run.pk}", partial(_asks, run)).get(host)) is not None:
-            standing = standing_of(run_row(ask))
+            standing = run_standing(ask)
         else:
             continue
         # GitHub catching up on a run that ended holds no step open.

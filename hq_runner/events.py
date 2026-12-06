@@ -10,7 +10,7 @@ knows to be secret; HQ strikes known credential shapes again at the bridge.
 
 import json
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
@@ -270,44 +270,40 @@ class Stopped:
 
 
 # The stats a playbook states with ``ansible.builtin.set_stats`` that a report
-# carries: its result, and its readings and preview (``RunStated``).
+# carries: its result, and its readings (``RunStated``).
 RESULT_STAT = "result"
 READINGS_STAT = "readings"
-PREVIEW_STAT = "preview"
 
 # The bridge contract's RunStated bounds: the compact JSON of all of it, the
-# records of one machine and kind (and the lines of one machine's preview),
-# every text in it and a kind's name.
+# records of one machine and kind, every text in it and a kind's name.
 STATED_BYTES = 65536
 RECORD_LIMIT = 200
 TEXT_LIMIT = 500
 KIND_LIMIT = 100
 
-# Why a part of what a playbook stated is not reported, in the words its
-# report says it in. A part is one machine's records of one kind, one
-# machine's preview, or everything a stat held for a machine the run is not on.
+# Why a part of what a playbook stated or wrote is not reported, in the words
+# its report says it in. A part is one machine's records of one kind,
+# everything a stat held for a machine the run is not on, or one file of what
+# it changes (``preview``).
 ELSEWHERE = "for a machine it was not run on"
 PAST_BOUNDS = "past the bridge's bounds"
-MISSHAPEN = "not shaped as a reading or a preview"
+MISSHAPEN = "not shaped as a reading"
 
 
 @dataclass(frozen=True, slots=True)
 class Stated:
     """What a playbook stated as its run ended: its result in a line, its
-    readings (``{machine: {kind: [record]}}``) and preview (``{machine:
-    [line]}``) on the run's machines alone, and how many parts were left out
-    and why."""
+    readings (``{machine: {kind: [record]}}``) on the run's machines alone,
+    and how many parts were left out and why."""
 
     result: str | None
     readings: dict[str, dict[str, list[Any]]]
-    preview: dict[str, list[str]]
     left_out: dict[str, int]
 
     def as_report(self) -> dict[str, Any]:
-        """The report's ``stated``: each stat that holds anything."""
+        """The report's ``stated``: its readings, if any."""
 
-        said = {READINGS_STAT: self.readings, PREVIEW_STAT: self.preview}
-        return {name: value for name, value in said.items() if value}
+        return {READINGS_STAT: self.readings} if self.readings else {}
 
 
 def struck_all(node: Any, secrets: Collection[str]) -> Any:
@@ -377,16 +373,16 @@ class _Parts:
                 self.leave_out(ELSEWHERE)
         return mine
 
-    def kept(self, values: Any, shaped: Callable[[Any], bool]) -> list[Any] | None:
-        """``values``, or None when it is left out."""
+    def kept(self, records: Any) -> list[Any] | None:
+        """``records``, or None when they are left out."""
 
-        if not isinstance(values, list) or not all(shaped(value) for value in values):
+        if not isinstance(records, list) or not all(isinstance(record, Mapping) for record in records):
             self.leave_out(MISSHAPEN)
             return None
-        if len(values) > RECORD_LIMIT or not _texts_within(values):
+        if len(records) > RECORD_LIMIT or not _texts_within(records):
             self.leave_out(PAST_BOUNDS)
             return None
-        return values
+        return records
 
     def readings(self, stat: Any) -> dict[str, dict[str, list[Any]]]:
         found: dict[str, dict[str, list[Any]]] = {}
@@ -398,24 +394,16 @@ class _Parts:
                 if len(kind) > KIND_LIMIT:
                     self.leave_out(PAST_BOUNDS)
                     continue
-                kept = self.kept(records, lambda record: isinstance(record, Mapping))
+                kept = self.kept(records)
                 if kept is not None:
                     found.setdefault(machine, {})[kind] = kept
-        return found
-
-    def preview(self, stat: Any) -> dict[str, list[str]]:
-        found: dict[str, list[str]] = {}
-        for machine, lines in self.by_machine(stat).items():
-            kept = self.kept(lines, lambda line: isinstance(line, str))
-            if kept is not None:
-                found[machine] = kept
         return found
 
 
 def stated(event: Mapping[str, Any], hosts: Collection[str] = ()) -> Stated | None:
     """What a playbook stated as it ended, from the ``playbook_on_stats`` event, or None for any other event.
 
-    Only ``result``, ``readings`` and ``preview`` are read. A machine outside
+    Only ``result`` and ``readings`` are read. A machine outside
     the run's ``hosts``, a misshapen part or one past ``RunStated``'s bounds is
     left out.
     """
@@ -427,12 +415,11 @@ def stated(event: Mapping[str, Any], hosts: Collection[str] = ()) -> Stated | No
     artifact = artifact if isinstance(artifact, Mapping) else {}
     parts = _Parts(hosts)
     readings = parts.readings(artifact.get(READINGS_STAT))
-    preview = parts.preview(artifact.get(PREVIEW_STAT))
-    found = Stated(_result(artifact.get(RESULT_STAT)), readings, preview, parts.left_out)
+    found = Stated(_result(artifact.get(RESULT_STAT)), readings, parts.left_out)
     if stated_bytes(found.as_report()) <= STATED_BYTES:
         return found
-    parts.leave_out(PAST_BOUNDS, sum(map(len, readings.values())) + len(preview))
-    return Stated(found.result, {}, {}, parts.left_out)
+    parts.leave_out(PAST_BOUNDS, sum(map(len, readings.values())))
+    return Stated(found.result, {}, parts.left_out)
 
 
 def _result(result: Any) -> str | None:

@@ -318,7 +318,7 @@ func (r *Registry) issueCertificate(ctx context.Context, spec TLSCertificateSpec
 		return nil, nil, &ProviderError{Message: "ACME state directory is not writable"}
 	}
 	if foreign := foreignACMEEntry(acme); foreign != "" {
-		return nil, nil, &ProviderError{Message: "ACME state is not wholly HQ's: " + foreign + ". A certificate would be issued that HQ cannot save, so nothing was requested."}
+		return nil, nil, &ProviderError{Message: "ACME state holds an entry HQ does not own: " + foreign + ". HQ could not save a certificate, so none was requested."}
 	}
 	delay, err := r.propagationDelay()
 	if err != nil {

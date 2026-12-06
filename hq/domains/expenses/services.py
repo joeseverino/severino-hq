@@ -28,42 +28,41 @@ from hq.platform.application.url_query import with_query
 
 # An expense's fields as its command writes them and its row reads them back, each said once.
 _CATEGORY = one_of(EXPENSE_CATEGORY_CHOICES)
-type ExpenseDate = Annotated[Day, Describe("When it was spent.")]
-type ExpenseVendor = Annotated[str, Describe("Who was paid.")]
-type ExpenseItem = Annotated[str, Describe("What was bought.")]
-type ExpenseCategory = Annotated[_CATEGORY, Describe("What type of expense it is.")]
-type BusinessPurpose = Annotated[str, Describe("Why the business needed it.", api="Empty when not recorded.")]
+type ExpenseDate = Annotated[Day, Describe(api="When it was spent.")]
+type ExpenseVendor = Annotated[str, Describe(api="Who was paid.")]
+type ExpenseItem = Annotated[str, Describe(api="What was bought.")]
+type ExpenseCategory = Annotated[_CATEGORY, Describe(api="What type of expense it is.")]
+type BusinessPurpose = Annotated[str, Describe(api="Why the business needed it. Empty when not recorded.")]
 type ExpenseProject = Annotated[
-    str | None, Names("projects"), Describe("The project this was spent on.", api="Its slug; null for none.")
+    str | None, Names("projects"), Describe(api="The project this was spent on. Its slug; null for none.")
 ]
 type ExpenseAsset = Annotated[
     str | None,
     Names("assets"),
-    Describe("The asset this bought or kept running.", api="Its slug; null for none."),
+    Describe(api="The asset this bought or kept running. Its slug; null for none."),
 ]
 type ExpenseContent = Annotated[
     str | None,
     Names("content", key="slug"),
-    Describe("The writeup or page this paid for.", api="Its slug; null for none."),
+    Describe(api="The writeup or page this paid for. Its slug; null for none."),
 ]
 type ExpenseDoc = Annotated[
     str | None,
     Names("documentation", key="doc_id"),
     Describe(
-        "The doc that records this expense.",
-        api="Its vault doc ID; null for none, or for one too sensitive to share.",
+        api="The doc that records this expense. Its vault doc ID; null for none, or for one too sensitive to share."
     ),
 ]
 type PaidFrom = Annotated[
     str,
     Refers(Expense, "paid_from"),
-    Describe("The account that paid.", api="A `type:key` reference; empty when not recorded."),
+    Describe(api="The account that paid. A `type:key` reference; empty when not recorded."),
 ]
 type ExpenseAbout = Annotated[
     str,
     Refers(Expense, "about"),
     Describe(
-        "What it was for, where none of the related records says it.",
+        "The record it was for, if no related record already says.",
         api="A `type:key` reference; empty for none.",
     ),
 ]
@@ -86,7 +85,7 @@ class CategorySums(CostSums):
 class ListTotals(CostSums):
     """What a list's matching records cost, whole and by category."""
 
-    categories: Annotated[list[CategorySums], Describe("What each category cost, the costliest first.")]
+    categories: Annotated[list[CategorySums], Describe("Spending by category, highest first.")]
 
 
 def list_totals(rows: QuerySet) -> ListTotals:
@@ -196,7 +195,7 @@ class ExpenseRow(TypedDict):
     """One expense; each related record by its slug or id, or null."""
 
     id: Annotated[int, Describe("The expense's id, which its page and the records linked to it name it by.")]
-    label: Annotated[str, Describe("What the expense is called wherever it is named: who was paid, and for what.")]
+    label: Annotated[str, Describe("Expense label, from who was paid and for what.")]
     date: ExpenseDate
     vendor: ExpenseVendor
     item: ExpenseItem

@@ -28,6 +28,7 @@ lazy from . import dashboard
 lazy from .decisions import decision
 lazy from .domains import attention_urls
 lazy from .findings.model import Finding
+lazy from .workflow_contracts import ActionLink
 
 # How long a set-aside mark outlives its item before it is deleted. A mark
 # never hides an item raised again after it (``with_aside_state``).
@@ -49,7 +50,7 @@ type RowKey = Annotated[RequiredText, Field(max_length=ITEM_KEY_LENGTH), Describ
 type RowRevision = Annotated[
     str,
     Field(pattern=f"^[A-Za-z0-9]{{1,{REVISION_LENGTH}}}$"),
-    Describe("The revision the row was drawn at."),
+    Describe("The row's revision when the queue showed it."),
 ]
 
 
@@ -58,17 +59,17 @@ class SetAsideCommand:
     # Rows as each was drawn, key to revision (``row_value``): set aside at that revision.
     rows: Annotated[
         dict[RowKey, RowRevision],
-        Describe("Items as the queue drew them, each as it stood then."),
+        Describe(api="Items as the queue showed them, each with its revision then."),
     ] = field(default_factory=dict)
     # Items by key, set aside at the revision the queue holds now.
-    keys: Annotated[list[str], Describe("Items to set aside as the queue holds them now.")] = field(
+    keys: Annotated[list[str], Describe(api="Items to set aside at their current revision.")] = field(
         default_factory=list
     )
 
 
 @dataclass(frozen=True, slots=True)
 class RestoreCommand:
-    keys: Annotated[list[str], Describe("The set-aside items to bring back into the queue.")]
+    keys: Annotated[list[str], Describe(api="The set-aside items to bring back into the queue.")]
 
 
 def item_key(source_id: str, key: str) -> str:
@@ -223,15 +224,13 @@ def _entry(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _offered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _offered(items: list[dict[str, Any]]) -> list[ActionLink]:
     """What a family's row offers: the recommended action every item shares,
     which acts on them all, or nothing beside the fold that opens them."""
 
     decided = [decision(item)["actions"] for item in items]
-    common = set.intersection(*({(action["method"], action["url"]) for action in actions} for actions in decided))
-    return [action for action in decided[0] if action["recommended"] and (action["method"], action["url"]) in common][
-        :1
-    ]
+    common = set.intersection(*({(action.method, action.url) for action in actions} for actions in decided))
+    return [action for action in decided[0] if action.recommended and (action.method, action.url) in common][:1]
 
 
 def family_id(item: dict[str, Any]) -> str:

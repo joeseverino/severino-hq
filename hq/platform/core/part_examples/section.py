@@ -41,6 +41,7 @@ SECTION_STATES = {
         ' <a class="btn ghost compact" href="/example/">Example action</a>{% endsection %}',
         {"hosts": tuple(f"example-{number:02}" for number in range(1, 13))},
     ),
+    # A count of nothing: the heading, with no 0, over the line that says none.
     "empty": Example(
         '{% section "Example agents" counts=agents %}{% empty %}No example agent has connected yet.{% endsection %}',
         {"agents": ()},
@@ -87,6 +88,13 @@ SECTION_STATES = {
         'more_label="example.com" more_url="/example/" %}<p>An example line of prose in the frame.</p>'
         '{% endsection %}{% section "Example hosts 3" edge="serious" %}{% data_table hosts %}{% endsection %}',
         lambda: {"hosts": table("Example hosts 3", ("Name",), ("example-01",))},
+    ),
+    # A section as wide as what it holds, as a held request's card is: its
+    # heading, its table's names and its facts on one edge.
+    "fits": Example(
+        '{% section "Example fitted request" fits=True %}{% data_table fields %}'
+        '{% facts %}{% fact "Example asker" value="example-agent" %}{% endfacts %}{% endsection %}',
+        lambda: {"fields": table("Example fields", ("Field", "After"), ("Example timeout", "300"))},
     ),
     "fold": Example(
         '{% section "Example readings" counts=readings fold=True lede="An example lede of a folded section."'

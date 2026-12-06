@@ -37,9 +37,11 @@ def filter_bar_frame(name: str, given: dict) -> dict:
     counted = shown not in (None, "")
     if counted != (total not in (None, "")):
         raise template.TemplateSyntaxError(f"{name} takes shown= and total= together")
-    # An empty list says so in its own place, so a count of nothing is left unsaid.
-    counted = counted and bool(total)
     held = tuple(given.get("held") or ())
+    # An empty list says so in its own place, and a whole one is what its page
+    # already counts, so only a count of part of the list, or of a list
+    # something narrows, is said.
+    counted = counted and bool(total) and (shown != total or filtered or bool(held))
     if held and not given.get("more"):
         raise template.TemplateSyntaxError(f"{name} held= is given more=, the page that shows what it holds back")
     return {
@@ -91,7 +93,8 @@ slotted(
         after it, keeps its controls in a box of their own, the button beside their last line, so it
         never takes a line alone.
 
-        The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none. Then
+        The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none or
+        where nothing narrows or is held back and every one shows. Then
         comes what the page holds back without being asked (`held=`, each part counted, as the map's main
         lanes hold back its context), and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
         summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never

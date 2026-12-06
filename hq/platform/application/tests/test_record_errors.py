@@ -44,11 +44,11 @@ class RecordRefusalTests(TestCase):
         return result["error"]
 
     def test_a_missing_record_is_not_found_and_names_nothing_sent(self):
-        # Each write that keeps what it is not sent of its record reads that record first.
+        # Each write that keeps what it is not sent of the record it targets reads that record first.
         cases = {
             spec.name: ({}, SENT_UID if TARGET_KINDS[spec.target_kind].coerce is str else SENT_ID)
             for spec in capability_registry()
-            if kept_by(spec)
+            if kept_by(spec) and spec.target_kind
         }
         self.assertTrue(cases, "no command keeps its record")
         for name, (payload, target) in {**cases, "project.delete": ({"confirm": SENT}, SENT)}.items():

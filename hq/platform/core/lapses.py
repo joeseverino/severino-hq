@@ -12,6 +12,8 @@ from typing import Any
 
 from django.db.models import Min, Q, QuerySet
 
+lazy from .duties import earliest
+
 
 @dataclass(frozen=True, slots=True)
 class Lapse:
@@ -36,7 +38,7 @@ class Lapse:
             (rows.filter(state=state, **{f"{moment}__gt": now - grace}).aggregate(at=Min(moment))["at"], grace)
             for state, moment, grace in self.terms
         )
-        return min((at + grace for at, grace in moments if at is not None), default=None)
+        return earliest(*(at + grace for at, grace in moments if at is not None))
 
     def holds(self, row: Any, now: datetime) -> bool:
         """Whether ``row`` has lapsed at ``now``."""

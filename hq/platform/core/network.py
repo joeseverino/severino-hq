@@ -109,15 +109,28 @@ def parse_ip(value: str):
         return None
 
 
-def _within(value, cidrs: tuple[str, ...]) -> bool:
+def _holding(value, cidrs: tuple[str, ...]) -> str:
+    """The first of ``cidrs`` that holds ``value``, or empty."""
+
     address = value if isinstance(value, IPv4Address | IPv6Address) else parse_ip(value)
     if address is None:
-        return False
-    return any(address in network for network in _networks(tuple(cidrs)))
+        return ""
+    return next((str(network) for network in _networks(tuple(cidrs)) if address in network), "")
+
+
+def _within(value, cidrs: tuple[str, ...]) -> bool:
+    return bool(_holding(value, cidrs))
+
+
+def trusted_as_proxy_by(value) -> str:
+    """The network of HQ's trusted proxies that holds ``value``, which is why
+    HQ trusts it; empty for an address HQ does not trust."""
+
+    return _holding(value, tuple(settings.SEVERINO_TRUSTED_PROXIES))
 
 
 def _is_trusted_proxy(value) -> bool:
-    return _within(value, tuple(settings.SEVERINO_TRUSTED_PROXIES))
+    return bool(trusted_as_proxy_by(value))
 
 
 # The part a hop of the forwarded chain plays: a trusted proxy HQ takes the

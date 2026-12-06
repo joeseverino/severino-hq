@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .derivations import derivation
-from .derived_inputs import QUEUE_READS, estate_variant
+from .derived_inputs import QUEUE_READS, composed_variant
 from .first_seen import look_due, note_open
 lazy from . import domains
 lazy from .action_items import about_urls, count_waiting, with_aside_state
@@ -22,18 +22,12 @@ lazy from .security import Principal, person_of
 lazy from .tone import Tone
 
 
-def _host_entries() -> tuple[dict[str, Any], ...]:
-    """The host's own queue, from the one derivation that composes it."""
-
-    return domains.host_attention()
-
-
-@derivation("attention.by_subject", reads=QUEUE_READS, vary=estate_variant)
+@derivation("attention.by_subject", reads=QUEUE_READS, vary=composed_variant)
 def _by_subject() -> dict[str, tuple[dict[str, Any], ...]]:
-    """The host's open items by the page each is about, in the queue's order."""
+    """The queue's open items by the page each is about, in the queue's order."""
 
     found: dict[str, list[dict[str, Any]]] = {}
-    for item in gathered_rows(_host_entries()):
+    for item in gathered_rows(domains.domain_attention_items()):
         if item["notice"]:
             continue
         for url in about_urls(item):
@@ -121,7 +115,7 @@ def problems_by_part(parts: Mapping[str, About], principal: Principal) -> tuple[
 
     tests = [_Part.of(name, about) for name, about in parts.items()]
     # A held request is about no part of a page: it is decided on its own.
-    kept = [entry for entry in _host_entries() if not entry["finding"].held]
+    kept = [entry for entry in domains.domain_attention_items() if not entry["finding"].held]
     entries = list(zip(kept, gathered_rows(kept), strict=True))
     found = []
     for entry, item in entries:
@@ -171,5 +165,5 @@ def note_open_problems() -> bool:
     if not look_due():
         return False
     with projection_scope():
-        note_open(tuple(finding_key(entry["finding"]) for entry in _host_entries()))
+        note_open(tuple(finding_key(entry["finding"]) for entry in domains.domain_attention_items()))
     return True

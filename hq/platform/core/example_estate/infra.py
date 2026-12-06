@@ -13,6 +13,7 @@ from hq.domains.control_plane.models import (
     DashboardRefreshRequest,
     ManagedResource,
     OperationRequest,
+    ProviderConnection,
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
@@ -29,6 +30,7 @@ from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import report_connections
 lazy from hq.platform.application.capabilities import run_capability
+lazy from hq.platform.application.connections.credential_sight import sight_by_connection
 lazy from hq.platform.application.controller import (
     ControllerReport,
     claim_next_operation,
@@ -73,7 +75,7 @@ from .names import (
     tailnet_v4,
     tailnet_v6,
 )
-from .sweep import store
+from .sweep import amend, store
 
 CERTIFICATE = "wildcard-example-com"
 # Inside its renewal window, so renewing it is one of the things to do.
@@ -127,14 +129,14 @@ def declare():
             spec={"connection_ref": ref, "name": CERTIFICATE, "certificate_resource": CERTIFICATE, **place},
         )
     network.declare_zone()
-    _observe(ManagedResource.objects.all())
+    observe(ManagedResource.objects.all())
 
 
 def _route(hostname, port):
     return {"domain_names": [hostname], "forward_scheme": "http", "forward_host": LAN, "forward_port": port}
 
 
-def _observe(declared):
+def observe(declared):
     """One sweep read each of ``declared`` just now, and found it as declared.
 
     The certificate also carries what its last issue reported."""
@@ -163,6 +165,19 @@ def certificate_expires_in(days: int) -> None:
     issued = {"not_after": expires.isoformat(), "not_before": (expires - timedelta(days=90)).isoformat()}
     certificate = ManagedResource.objects.filter(key=CERTIFICATE)
     certificate.update(status={**certificate.get().status, **issued})
+
+
+def connection_aged() -> None:
+    """The Cloudflare API connection as an estate nobody read for weeks
+    finds it: its last report two months old, each reading through it a day
+    older still, and its token run out a week after that report."""
+
+    reported = now() - timedelta(days=60)
+    kinds = [seen.kind for seen in sight_by_connection()[0][CLOUDFLARE].sights]
+    ProviderInventory.objects.filter(kind__in=kinds).update(observed_at=reported - timedelta(days=1))
+    ProviderConnection.objects.filter(connection_ref=CLOUDFLARE).update(
+        observed_at=reported, reported_at=reported, expires_at=reported + timedelta(days=7)
+    )
 
 
 def certificate_renewal(ended: str) -> None:
@@ -222,8 +237,10 @@ def _answering(ref, provider, endpoint, detail, reaches=()):
     }
 
 
-def connections(*more):
-    """Each connection the controller reports, and ``more`` beside them."""
+def connections(*more, token_left=timedelta(days=12)):
+    """Each connection the controller reports, and ``more`` beside them; the
+    Cloudflare API token has ``token_left``, inside its renewal window unless
+    a caller says otherwise."""
 
     answering = _answering
     # Bound as the bridge binds a controller's report, so its rows name the controller.
@@ -234,7 +251,12 @@ def connections(*more):
                     PORTAINER, "portainer", "https://portainer.example.com", "1 of 1 environment reachable.", [MACHINE]
                 ),
                 answering(DNS, "cloudflare_dns", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
-                answering(CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 account.", [ZONE]),
+                {
+                    **answering(
+                        CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 account.", [ZONE]
+                    ),
+                    "expires_at": (timezone.now() + token_left).isoformat(),
+                },
                 answering(PROXY_REF, "npm", f"http://{LAN}:81", f"{len(SERVICES)} proxy hosts."),
                 answering(ADGUARD, "adguard", f"http://{LAN}:3080", f"{len(SERVICES) + 1} rewrites."),
                 answering(TAILSCALE, "tailscale", "https://api.tailscale.com", "3 devices."),
@@ -291,6 +313,17 @@ EDGE_IMAGE, EDGE_TAG = "louislam/uptime-kuma", "1.23.16"
 EDGE_NAMES = (f"uptime.{ZONE}", f"health.{ZONE}")
 
 
+def _edge_login():
+    return _answering(EDGE, "ssh", f"{tailnet_v4(EDGE)}:22", "Host key matches.", [EDGE])
+
+
+def token_renewed():
+    """The controller's next report of the connections the estate ends with,
+    once the Cloudflare API token rolled over."""
+
+    connections(_edge_login(), token_left=timedelta(days=365))
+
+
 def edge():
     """An edge machine on the tailnet, approved as an exit node, whose Caddy
     hands ``uptime`` to a container by its name and answers ``health``
@@ -298,7 +331,7 @@ def edge():
     both names on it, from the path each name's request takes."""
 
     address = tailnet_v4(EDGE)
-    connections(_answering(EDGE, "ssh", f"{address}:22", "Host key matches.", [EDGE]))
+    connections(_edge_login())
     uptime, health = EDGE_NAMES
     routes = {uptime: f"{EDGE_CONTAINER}:3001", health: ""}
     for name, upstream in routes.items():
@@ -312,7 +345,7 @@ def edge():
         kind="portainer.container",
         spec={"connection_ref": PORTAINER, "host": EDGE, "name": EDGE_CONTAINER},
     )
-    _observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
+    observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
     store(
         "caddy.route",
         *(
@@ -320,7 +353,7 @@ def edge():
             for name, upstream in routes.items()
         ),
     )
-    _appended(
+    amend(
         "tailscale.device",
         {
             "name": EDGE,
@@ -336,7 +369,7 @@ def edge():
             "last_handshake": iso(timedelta(minutes=1)),
         },
     )
-    _appended(
+    amend(
         "portainer.container",
         {
             "id": container_id(EDGE_CONTAINER),
@@ -356,7 +389,7 @@ def edge():
     # Its image as its registry publishes it, and its source's releases and
     # advisories, read with the rest.
     source = "https://github.com/louislam/uptime-kuma"
-    _appended(
+    amend(
         IMAGE_KIND,
         {
             "image": ImageRef.parse(EDGE_IMAGE).name,
@@ -367,19 +400,23 @@ def edge():
             "read_at": stamp(timedelta(hours=3)),
         },
     )
-    _appended(
+    amend(
         UPSTREAM_KIND,
         {
             "repository": source.removeprefix("https://github.com/"),
             "url": source,
             "releases": [
-                {"tag": EDGE_TAG, "url": f"{source}/releases/tag/{EDGE_TAG}", "published_at": stamp(timedelta(days=40))}
+                {
+                    "tag": EDGE_TAG,
+                    "url": f"{source}/releases/tag/{EDGE_TAG}",
+                    "published_at": stamp(timedelta(days=40)),
+                }
             ],
             "advisories": [],
             "read_at": stamp(timedelta(hours=3)),
         },
     )
-    _appended("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
+    amend("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
     # Two weeks after a release upgrade disabled its agent's package source:
     # the agent's update job failing on it, and security upgrades waiting.
     stated_health(
@@ -438,7 +475,7 @@ def retired():
             },
         )
         ManagedResource.objects.create(key=f"{name}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
-    _appended(
+    amend(
         "portainer.container",
         *(
             {
@@ -459,25 +496,17 @@ def retired():
             if state
         ),
     )
-    _appended(
+    amend(
         "npm.proxy_host",
         *(
             {**_route(hostname, port), "connection_ref": PROXY_REF, "access_list_id": 1}
             for hostname, port, _state in ON_DEMAND.values()
         ),
     )
-    _appended(
+    amend(
         "adguard.rewrite",
         *({"connection_ref": ADGUARD, "domain": hostname, "answer": LAN} for hostname, _p, _s in ON_DEMAND.values()),
     )
-
-
-def _appended(kind, *records):
-    """``records`` added to the reading of ``kind`` the estate already holds."""
-
-    held = ProviderInventory.objects.get(kind=kind)
-    held.records = [*held.records, *records]
-    held.save(update_fields=["records"])
 
 
 def proxy():

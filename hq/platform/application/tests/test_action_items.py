@@ -60,14 +60,14 @@ class IdentityTests(TestCase):
                 "subject": "a",
                 "severity": "attention",
                 "claim": "t",
-                "explanation": "Example.",
+                "gist": "Example.",
                 **fields,
             }
         )
 
     def test_an_item_is_what_it_is_about_not_what_it_says(self):
-        first = self.finding(claim="Expires in 5 days", explanation="x")
-        later = self.finding(claim="Expires in 4 days", explanation="y")
+        first = self.finding(claim="Expires in 5 days", gist="x")
+        later = self.finding(claim="Expires in 4 days", gist="y")
 
         self.assertEqual(item_key("infra", finding_key(first)), item_key("infra", finding_key(later)))
         self.assertEqual(item_revision(first), item_revision(later))
@@ -409,15 +409,6 @@ class ActivityActorTests(TestCase):
         self.assertEqual(empty["unread"], [])
         self.assertEqual(withheld["recent_activity"], [])
         self.assertTrue(any("recent_activity" in reason for reason in withheld["unread"]))
-
-
-class GlanceSettingsLinkTests(TestCase):
-    def test_following_the_settings_link_opens_the_settings(self):
-        operator(self.client, "op")
-
-        response = self.client.get(reverse("dashboard_glance_settings"))
-
-        self.assertTrue(select(response, "name", "weather_point"))
 
 
 class ReadableValueTests(TestCase):

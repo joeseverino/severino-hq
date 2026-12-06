@@ -8,19 +8,22 @@ runs (docs/Security.md#what-a-page-reads-under).
 import dataclasses
 import re
 from collections.abc import Callable, Iterable, Mapping
-from copy import copy
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, Unpack, cast, override
 from urllib.parse import unquote, urlsplit
 from weakref import WeakKeyDictionary
 
+from django.contrib.auth.base_user import AbstractBaseUser
+from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ImproperlyConfigured
-from django.http import Http404
+from django.http import Http404, HttpRequest
+from django.http.response import HttpResponseBase
 from django.shortcuts import redirect
-from django.urls import NoReverseMatch, Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
+from django.urls import Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
 from django.utils.functional import Promise
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.generic.base import ContextMixin
 lazy from django.views import View
 
 from .absence import Absent
@@ -29,8 +32,8 @@ from .fragments import FragmentMixin
 from .tone import Tone, Toned
 from .ui import PageNavigation, button_classes
 from .url_query import with_query
-lazy from .action_links import command_url
 lazy from .capabilities import command_spec
+lazy from .command_routes import command_reach, command_url, runs_at
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
 lazy from .freshness import never_read
@@ -42,9 +45,16 @@ lazy from .request.context import current as current_request
 lazy from .request.identity import signed_in
 lazy from .resources import every_item, get_resource, resource_registry
 lazy from .routes import reverse, routed
-lazy from .security import AuthorizationError, Capability, web_principal
+lazy from .security import AuthorizationError, Capability, Principal, web_principal
+lazy from .workflow_contracts import ActionLink
+
+if TYPE_CHECKING:
+    from .integration_specs import CapabilitySpec
+    from .tables import Filling
 
 PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
+# Who a page is asked about: the person a request's session signed in.
+type User = AbstractBaseUser | AnonymousUser
 
 # One step of a trail, (label, url); the url may be lazy, since a trail is
 # declared on a class before the URLconf loads.
@@ -68,9 +78,29 @@ class PageDialog:
     body_template: str
     lede: str = ""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not PAGE_DIALOG_ID.match(self.id):
             raise ValueError(f"A dialog id is lowercase words joined by hyphens, not {self.id!r}.")
+
+
+class _Given(TypedDict, total=False):
+    """What a command's control takes from its caller beside the command's own fields."""
+
+    primary: bool
+    modal: PageDialog | str
+    sends: Mapping[str, str]
+    confirms: bool
+
+
+class _Fields(_Given, total=False):
+    """What a ``PageAction``'s constructors may set, by field."""
+
+    label: str
+    url: str
+    title: str
+    disabled: bool
+    method: str
+    danger: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,8 +172,8 @@ class PageAction:
         ``target``, built as ``command`` builds its control; ``confirms`` makes
         it the press on its view's confirmation."""
 
-        sent = {"sends": dict(sends or {}), "confirms": confirms}
-        offered = cls._offered(name, target, variant, query, refused, primary=primary, posts=True, **sent)
+        sent: _Given = {"sends": dict(sends or {}), "confirms": confirms, "primary": primary}
+        offered = cls._offered(name, target, variant, query, refused, posts=True, **sent)
         return offered and _followed(name, target, offered)
 
     @classmethod
@@ -175,7 +205,7 @@ class PageAction:
         refused: str,
         *,
         posts: bool | None = None,
-        **built: Any,
+        **built: Unpack[_Given],
     ) -> PageAction | None:
         if not runs_here(name):
             return None
@@ -198,37 +228,36 @@ class PageAction:
         )
 
     @classmethod
-    def of(cls, link: Any) -> PageAction:
+    def of(cls, link: ActionLink | PageAction) -> PageAction:
         """An ``ActionLink`` as a page control, drawn unusable, saying why,
         while its command would be refused; a press that asks the controller
         for an operation says how it stands (``asks.operation_ask``)."""
 
         if isinstance(link, PageAction):
             return link
-        values = dataclasses.asdict(link) if dataclasses.is_dataclass(link) else dict(link)
-        method = values.get("method", "GET").lower()
-        refusal = values.get("refusal", "")
         built = cls._built(
-            label=values["label"],
-            url=values["url"],
-            primary=values.get("recommended", False),
-            title=refusal or values.get("reason", ""),
-            disabled=bool(refusal),
-            method=method,
-            danger=values.get("effect") == Effect.DESTRUCTIVE,
+            label=link.label,
+            url=link.url,
+            primary=link.recommended,
+            title=link.refusal or link.reason,
+            disabled=bool(link.refusal),
+            method=link.method.lower(),
+            danger=link.effect is Effect.DESTRUCTIVE,
         )
-        return _followed(values.get("capability", ""), values.get("target", ""), built)
+        return _followed(link.capability, link.target, built)
 
     @classmethod
-    def _built(cls, **values: Any) -> PageAction:
-        """One with the fields only ``command`` and ``of`` set, past the link's rule."""
+    def _built(cls, **values: Unpack[_Fields]) -> PageAction:
+        """One with the fields only its constructors set, past the link's rule."""
 
-        if unknown := values.keys() - {each.name for each in dataclasses.fields(cls)}:
+        named: Mapping[str, object] = values
+        if unknown := named.keys() - {each.name for each in dataclasses.fields(cls)}:
             raise TypeError(f"PageAction has no field {', '.join(sorted(unknown))}")
         action = object.__new__(cls)
         for each in dataclasses.fields(cls):
-            if each.name in values:
-                given = values[each.name]
+            given: object
+            if each.name in named:
+                given = named[each.name]
             elif each.default_factory is not dataclasses.MISSING:
                 given = each.default_factory()
             else:
@@ -315,8 +344,8 @@ class RowMark:
 @dataclass(frozen=True, slots=True)
 class RowOrder:
     """The pair that moves a row past its neighbor in an order the reader
-    keeps (``direction`` up or down), each drawn only where the row has a
-    neighbor that way."""
+    keeps (``up``, else down), each drawn only where the row has a neighbor
+    that way."""
 
     url: str
     name: str
@@ -335,10 +364,10 @@ class RowOrder:
     def presses(self) -> tuple[PageAction, ...]:
         """Its presses, up then down, each where the row has a neighbor that way."""
 
-        ways = (("↑", "up", self.up), ("↓", "down", self.down))
+        ways = (("↑", "up", "true", self.up), ("↓", "down", "false", self.down))
         return tuple(
-            _pressed(glyph, self.url, title=f"Move {self.name} {way}", sends={"direction": way})
-            for glyph, way, there in ways
+            _pressed(glyph, self.url, title=f"Move {self.name} {way}", sends={"up": up})
+            for glyph, way, up, there in ways
             if there
         )
 
@@ -404,7 +433,7 @@ class Page:
         object.__setattr__(self, "trail", tuple(crumb for crumb in self.trail if offered_now(crumb[1])))
 
     @property
-    def remedy(self) -> Any:
+    def remedy(self) -> Filling:
         """What would fill the page while nothing has been read: the connection
         that reads what it shows, else its own lead action. Asked only by an
         empty state, so a full page never looks."""
@@ -454,7 +483,14 @@ def page_context(
     }
 
 
-class PageMixin(FragmentMixin):
+class _Answers(Protocol):
+    """The view a record page mixes into, which draws its page by GET."""
+
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        """The page, drawn."""
+
+
+class PageMixin(FragmentMixin, ContextMixin):
     """Declare a page's head on the view; ``page.html`` renders it.
 
     A page answers one named part of itself to a request that asks for it
@@ -489,7 +525,7 @@ class PageMixin(FragmentMixin):
         """The record's crumb after ``page_trail``'s; None, the default, leaves it off.
 
         ``record`` is ``self.object``, the record as stored: an edit page's
-        form changes a copy (``get_form_kwargs``).
+        form changes a copy (``CapabilityFormMixin.get_form_kwargs``).
         """
 
         return None
@@ -500,25 +536,11 @@ class PageMixin(FragmentMixin):
         # A list page has no record of its own.
         record = getattr(self, "object", None)
         words = None if record is None else self.trail_label(record)
-        if words is None:
+        if record is None or words is None:
             return self.page_trail
         return (*self.page_trail, (words, record.get_absolute_url()))
 
-    def get_form_kwargs(self) -> dict[str, Any]:
-        """An edit page's form changes a copy of its record, so the head reads
-        the record as stored.
-
-        A ``ModelForm`` writes what it cleaned onto its instance before it knows
-        the whole form is valid (``BaseModelForm._post_clean``), and an edit
-        view's instance is ``self.object``: a refused edit would title the page
-        and link its trail by the values it refused.
-        """
-
-        kwargs = super().get_form_kwargs()
-        if kwargs.get("instance") is not None:
-            kwargs["instance"] = copy(kwargs["instance"])
-        return kwargs
-
+    @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         context.update(
@@ -551,6 +573,7 @@ class RecordListMixin(PageMixin):
     fields: tuple[str, ...] = ()
     records: list[dict[str, Any]]
 
+    @override
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         _names_its_read(cls)
@@ -561,13 +584,14 @@ class RecordListMixin(PageMixin):
 
         return {}
 
-    def get(self, request: Any, *args: Any, **kwargs: Any) -> Any:
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         principal = web_principal(request.user)
         self.records = every_item(
             self.resource, principal=principal, fields=list(self.fields) or None, query=self.list_query()
         )
-        return super().get(request, *args, **kwargs)
+        return cast("_Answers", super()).get(request, *args, **kwargs)
 
+    @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         context[self.context_object_name] = self.records
@@ -592,6 +616,7 @@ class RecordPageMixin(PageMixin):
     model: Any = None
     stored_related: tuple[str, ...] = ()
 
+    @override
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         _names_its_read(cls)
@@ -600,12 +625,12 @@ class RecordPageMixin(PageMixin):
     def identifier(self) -> str:
         return str(resource_registry()[self.resource].identifier)
 
-    def get(self, request: Any, *args: Any, **kwargs: Any) -> Any:
+    def get(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
         if (elsewhere := self.read(request, kwargs)) is not None:
             return elsewhere
-        return super().get(request, *args, **kwargs)
+        return cast("_Answers", super()).get(request, *args, **kwargs)
 
-    def read(self, request: Any, kwargs: dict[str, Any]) -> Any:
+    def read(self, request: HttpRequest, kwargs: Mapping[str, Any]) -> HttpResponseBase | None:
         """Read ``record``, the one the route names, or answer with where its
         page is when that is not here. A page that posts reads it first too."""
 
@@ -633,9 +658,11 @@ class RecordPageMixin(PageMixin):
         identifier = self.identifier
         return self.model.objects.prefetch_related(*self.stored_related).get(**{identifier: self.record[identifier]})
 
+    @override
     def get_page_title(self) -> str:
         return str(self.record[self.identifier])
 
+    @override
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         context = super().get_context_data(**kwargs)
         context[self.context_object_name] = self.record
@@ -708,13 +735,13 @@ def authorizes_itself(view: Callable[..., Any]) -> bool:
     return not getattr(view, "login_required", True)
 
 
-def principal_opens(principal: Any, view: Callable[..., Any]) -> bool:
+def principal_opens(principal: Principal, view: Callable[..., Any]) -> bool:
     """Whether ``principal`` may open the page ``view`` draws: the one place the page rule is written."""
 
     return principal.permits(*page_capabilities(view))
 
 
-def page_refusal(user: Any, view: Callable[..., Any]) -> Refusal | None:
+def page_refusal(user: User, view: Callable[..., Any]) -> Refusal | None:
     """Why the signed-in ``user`` may not open the page ``view`` draws, recorded, or None when they may.
 
     Asked before the view runs, so a refused page has read nothing.
@@ -728,7 +755,7 @@ def page_refusal(user: Any, view: Callable[..., Any]) -> Refusal | None:
     return refusal_of(refused, name=capability, principal=principal)
 
 
-def offered(user: Any | None, url: str | Promise) -> bool:
+def offered(user: User | None, url: str | Promise) -> bool:
     """Whether HQ offers ``user`` a link to ``url``: a page of its own only while they may open it.
 
     ``user`` is the signed-in person, or None for nobody. Every link HQ offers by route (a nav item, a head action, a crumb) asks
@@ -748,9 +775,9 @@ class Offering:
     crumb it draws.
     """
 
-    def __init__(self, user: Any | None) -> None:
+    def __init__(self, user: User | None) -> None:
         self.user = user
-        self._principal: Any = None
+        self._principal: Principal | None = None
         self._routes: dict[str, Callable[..., Any] | None] | None = None
 
     def __call__(self, url: str | Promise) -> bool:
@@ -772,13 +799,13 @@ class Offering:
         principal = self._reader()
         return principal is not None and principal_opens(principal, view)
 
-    def runs(self, spec: Any) -> bool:
+    def runs(self, spec: CapabilitySpec) -> bool:
         """Whether they may run the command ``spec`` declares."""
 
         principal = self._reader()
         return principal is not None and spec.permitted_to(principal)
 
-    def _reader(self) -> Any:
+    def _reader(self) -> Principal | None:
         if self.user is None:
             return None
         if self._principal is None:
@@ -814,157 +841,6 @@ def _route_in(views: dict[str, Callable[..., Any] | None], name: str) -> Callabl
     return views[name]
 
 
-@dataclass(frozen=True, slots=True)
-class CommandRoute:
-    """The route a command's control reaches: the one whose view declares it ``runs`` the command."""
-
-    name: str
-    # Whether its view draws a page (a form, a confirmation) or only takes a post.
-    answers_get: bool
-
-    def address(self, target: str | int | Mapping[str, str]) -> str:
-        """Its address for ``target``: the route's one argument, or its
-        arguments by name; a route that takes none leaves the target to what
-        the control sends."""
-
-        if isinstance(target, Mapping):
-            return str(reverse(self.name, kwargs=dict(target)))
-        if target == "":
-            return str(reverse(self.name))
-        try:
-            return str(reverse(self.name, args=[target]))
-        except NoReverseMatch:
-            return str(reverse(self.name))
-
-
-@dataclass(frozen=True, slots=True)
-class RouteNamed:
-    """What a view ``runs`` when its route names the command: the one its URL
-    argument ``argument`` names (the command's own page, an ask for declared
-    work). No control is addressed to it by command, since it holds none."""
-
-    argument: str = "name"
-
-
-# What a view ``runs``: a command's name, or the name and one mode of it where
-# a route of its own runs only that mode (linking a receipt to an expense
-# beside editing it, one of its declared variants, ``capability_words``;
-# pinning a service beside a domain); or the command its route names.
-type Runs = tuple[str | tuple[str, str], ...] | RouteNamed
-
-
-def declared_runs(view: Callable[..., Any]) -> tuple[tuple[str, str], ...]:
-    """The commands the routed ``view`` declares it ``runs``, the one way a view
-    says it, each as its name and variant ("" for the command as a whole).
-    One whose route names the command (``RouteNamed``) holds none of its own.
-    """
-
-    declared = _declared(view)
-    if isinstance(declared, RouteNamed):
-        return ()
-    return tuple((each, "") if isinstance(each, str) else each for each in declared)
-
-
-def _declared(view: Callable[..., Any]) -> Runs:
-    """``runs`` as the routed ``view`` declares it. A class view's is read from
-    it as its route builds it (``as_view``'s arguments), so one class can run a
-    command per route; a function view's is its own attribute."""
-
-    built = _built_view(view)
-    return getattr(view if built is None else built, "runs", ())
-
-
-def _built_view(view: Callable[..., Any]) -> Any:
-    """A class view as its route builds it, or None for a function view, or
-    for one that runs no command."""
-
-    owner = vars(view).get("view_class")
-    if owner is None or not hasattr(owner, "runs"):
-        return None
-    return owner(**getattr(view, "view_initkwargs", {}))
-
-
-def _answers_get(view: Callable[..., Any]) -> bool:
-    """Whether ``view`` draws a page by GET, by the methods it declares. A
-    function view answers every method."""
-
-    built = _built_view(view)
-    return built is None or ("get" in built.http_method_names and hasattr(built, "get"))
-
-
-# The route each command's control reaches, by the resolver that holds them:
-# Django makes a new resolver whenever its URL caches are cleared.
-_COMMAND_ROUTES: WeakKeyDictionary[Any, dict[tuple[str, str], CommandRoute]] = WeakKeyDictionary()
-
-
-def command_route(name: str, variant: str = "") -> CommandRoute | None:
-    """The route whose view runs the command ``name`` (in its mode
-    ``variant``, else as a whole), or None where none does, which leaves it to
-    the command's own page."""
-
-    resolver = get_resolver()
-    found = _COMMAND_ROUTES.get(resolver)
-    if found is None:
-        found = _COMMAND_ROUTES[resolver] = _commands_routed()
-    return found.get((name, variant)) or found.get((name, ""))
-
-
-def command_reach(name: str, target: str | int | Mapping[str, str] = "", variant: str = "") -> tuple[str, bool]:
-    """Where a control for the command ``name`` on ``target`` goes, and
-    whether it opens a page there by GET: the route whose view declares it
-    ``runs`` the command (``command_route``), else the command's own page, ""
-    where that is not mounted. Every control for a command, a page's and a
-    projection's, is addressed here."""
-
-    found = command_route(name, variant)
-    if found is not None and (address := _reached(found, target)):
-        return address, found.answers_get
-    return command_url(name, "" if isinstance(target, Mapping) else str(target)), True
-
-
-def _reached(route: CommandRoute, target: str | int | Mapping[str, str]) -> str:
-    """``route``'s address for ``target``, or "" where its route names the
-    record it runs on and none is given, which the command's own page asks for."""
-
-    try:
-        return route.address(target)
-    except NoReverseMatch:
-        return ""
-
-
-def _commands_routed() -> dict[tuple[str, str], CommandRoute]:
-    found: dict[tuple[str, str], CommandRoute] = {}
-    for each in routed():
-        if not each.name:
-            continue
-        route = CommandRoute(each.name, _answers_get(each.pattern.callback))
-        for command in declared_runs(each.pattern.callback):
-            kept = found.setdefault(command, route)
-            if kept.name != route.name:
-                raise ImproperlyConfigured(
-                    f"{command!r} is run at {kept.name!r} and at {route.name!r}; a command's control reaches one route."
-                )
-    return found
-
-
-def runs_at(url: str | Promise) -> str | None:
-    """The command the page at ``url`` runs, or None for a page that runs
-    none: the command's own page, or a route whose view declares it."""
-
-    parts = urlsplit(str(url))
-    if parts.scheme or parts.netloc:
-        return None
-    try:
-        match = resolve(parts.path)
-    except Resolver404:
-        return None
-    declared = _declared(match.func)
-    if isinstance(declared, RouteNamed):
-        return str(match.kwargs[declared.argument])
-    runs = declared_runs(match.func)
-    return runs[0][0] if runs else None
-
-
 def offered_now(url: str | Promise) -> bool:
     """``offered`` to the person the request being answered is for.
 
@@ -988,10 +864,10 @@ def runs_here(name: str) -> bool:
 
 # One Offering for each request, so its reader's principal is built once for
 # the nav, the head and every remedy the page draws, however many links each asks of.
-_OFFERINGS: WeakKeyDictionary[Any, Offering] = WeakKeyDictionary()
+_OFFERINGS: WeakKeyDictionary[HttpRequest, Offering] = WeakKeyDictionary()
 
 
-def offering_for(request: Any) -> Offering:
+def offering_for(request: HttpRequest) -> Offering:
     """The links HQ offers the person ``request`` is for, built again if a sign-in changed who that is."""
 
     user = signed_in(request)

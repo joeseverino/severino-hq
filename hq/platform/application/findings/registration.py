@@ -2,17 +2,16 @@
 
 from datetime import UTC
 
-from django.utils.text import capfirst
-
 from ..absence import UNREPORTED
 from ..expiry import days_until
+from ..labels import capfirst
 from ..moments import expiry_words, when_day
 from ..references import Kind
 from ..thresholds import Threshold
 from ..tone import Tone
 from ..ui import ended
 from .model import Finding, FindingEstate, FindingRule, parse_stamp
-from .steps import Do
+from .steps import Do, Yours
 
 # Ninety days, the window a certificate gets: long enough to act on a domain
 # whose renewal failed, short enough not to live in the queue.
@@ -59,17 +58,25 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=capfirst(f"{expiry_words(days)} and will not renew"),
                 part_label=domain,
                 severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
-                explanation="Every name under it stops when it lapses.",
+                gist=ended(f"Registered at {registrar}") if registrar else "",
                 evidence=(
                     ("Expires", when_day(expires)),
                     ("Auto-renew", "Off"),
                     ("Registrar", registrar or UNREPORTED.head),
                 ),
-                fixes=(Do(ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}")),),
+                fixes=(
+                    Do(
+                        ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}"),
+                        label="Renew the domain",
+                    ),
+                ),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
 
+
+# The card of a domain's page that draws its registration.
+REGISTRATION_CARD = "registration"
 
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
@@ -78,12 +85,15 @@ RULES: tuple[FindingRule, ...] = (
         "Domain registration expiring",
         Tone.SERIOUS,
         _registration_lapsing,
-        operator_action="Renew the domain or turn on auto-renew at its registrar.",
-        no_help_reason="HQ cannot renew a domain.",
+        remedy=Yours(
+            Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew the domain"),
+            "HQ cannot renew a domain.",
+        ),
         bars={
             Tone.SERIOUS: f"a domain that will not renew lapses within {SERIOUS_DAYS}",
             Tone.ATTENTION: f"a domain that will not renew lapses within {WINDOW_DAYS}",
         },
         clears=f"auto-renew is on, or the domain runs more than {WINDOW_DAYS} out",
+        card=REGISTRATION_CARD,
     ),
 )

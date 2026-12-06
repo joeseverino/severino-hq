@@ -27,6 +27,7 @@ from hq.domains.control_plane.observations.host import (
     UNIT_KIND,
     HostRehearsalRecord,
 )
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.github import granting
@@ -39,9 +40,12 @@ from hq.platform.application import outbound_work, release_snapshots, unit_timer
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
+from hq.platform.application.containers.findings import UPDATE as IMAGE_UPDATE
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
 from hq.platform.application.images import ImageRef
+from hq.platform.application.labels import short_commit
+from hq.platform.application.oci_registry import RegistryPrivate
 from hq.platform.application.references import Kind
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
 from hq.platform.application.release_snapshots import KeptRelease
@@ -50,6 +54,7 @@ from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import ADOPT
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
+from hq.platform.core.models import ReleaseSnapshot
 
 from . import doors, rehearsals
 from .names import (
@@ -71,7 +76,7 @@ from .names import (
     stamp,
 )
 from .open_work import open_work
-from .sweep import store
+from .sweep import amend, store
 from .testing import as_production
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
@@ -85,7 +90,6 @@ FAILING = "homelab"
 APPS = "homelab"
 UPDATED_APP = "home-automation"
 _APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation is left short below
-LEFT_ON_PURPOSE = (("credential-missing-permissions", _APP), (UNREACHED_RULE, _APP, f"example/{APPS}"))
 # The app whose update the apps repository holds open beside it once each app
 # stands in a state of its own: the DNS server every name resolves through.
 RESOLVER_APP = "adguard"
@@ -211,7 +215,7 @@ def repositories():
     def repository(name):
         # HQ's main has moved past what production runs, to the commit its
         # deploy waits to take there.
-        head = hexed("release", name, length=40) if name == "hq" else hexed("head", name, length=40)
+        head = rehearsals.APPROVED.sha if name == "hq" else hexed("head", name, length=40)
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
@@ -227,7 +231,8 @@ def repositories():
                 **access,
                 "deploy_keys": [
                     {
-                        "title": "deploy",
+                        # Named by its owner as a key often is, after what it pulls and where.
+                        "title": f"{name}-pull on {MACHINE}",
                         "read_only": True,
                         "last_used": back(share(timedelta(days=6), name), name).isoformat(),
                     }
@@ -299,6 +304,19 @@ def repositories():
                 "running": 0,
                 "failures": {"License": denied, "Scan": failure},
             }
+            # A critical alert a released version fixes, so the queue asks for it.
+            record["alerts"] = {"dependabot": {"critical": 1}}
+            record["dependabot_alerts"] = [
+                {
+                    "number": 3,
+                    "package": "yaml-loader",
+                    "ecosystem": "pip",
+                    "manifest_path": "uv.lock",
+                    "severity": "critical",
+                    "first_patched_version": "6.0.2",
+                    "url": f"https://github.com/example/{name}/security/dependabot/3",
+                }
+            ]
             # Its composition failed where the public log only points at the
             # sealed failure logs, which the controller opened.
             compose = {
@@ -487,6 +505,16 @@ def _watched():
 # The login the example estate's update run opens its pull requests as.
 
 
+def posture_short():
+    """The backups repository short of the rules it is held to: its workflow
+    token can write and its vulnerability alerts are off."""
+
+    def loosened(record):
+        return {**record, "access": {**record["access"], "token": "write", "vulnerability_alerts": False}}
+
+    amend(REPOSITORY_KIND, change=loosened, repository="example/backups")
+
+
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
     failing on its last try, and code scanning closed to the App on every
@@ -500,10 +528,7 @@ def readings_aged():
     ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
     certificate_late = cadence(CERTIFICATE_KIND).stale_after + timedelta(hours=3)
     ManagedResource.objects.filter(kind=CERTIFICATE_KIND).update(last_observed_at=timezone.now() - certificate_late)
-    images = ProviderInventory.objects.get(kind=IMAGE_KIND)
-    aged = stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))
-    images.records = [{**record, "read_at": aged} for record in images.records]
-    images.save(update_fields=["records"])
+    amend(IMAGE_KIND, change={"read_at": stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))})
     store(
         ALLOWANCE_KIND,
         reachable=False,
@@ -755,24 +780,78 @@ def releases() -> None:
 
 
 def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
-    """What HQ read of itself once ``release``'s container had run ``SETTLE``, and
-    what its rehearsal measured."""
+    """What ``release``'s rehearsal measured, and what HQ read of itself once
+    its container had run ``SETTLE``, where it ran that long."""
 
     def production(measure: Measure, value: float, subject: str = "") -> Measurement:
         return Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION)
 
+    live = (
+        production(ANONYMOUS, release.memory_mb * 1_048_576),
+        production(PEAK, (release.memory_mb + 24) * 1_048_576),
+        production(CPU, 0.015 + at % 3 * 0.003),
+        production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
+        production(UNIT_RUN, 3, DRIFT_UNIT),
+    )
     return KeptRelease(
         went_live_at=timezone.now() - rehearsals.ended(release),
         subject=release.subject,
         failed=release.failed,
         measurements=(
             *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
-            production(ANONYMOUS, release.memory_mb * 1_048_576),
-            production(PEAK, (release.memory_mb + 24) * 1_048_576),
-            production(CPU, 0.015 + at % 3 * 0.003),
-            production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
-            production(UNIT_RUN, 3, DRIFT_UNIT),
+            *(live if release.read_live else ()),
         ),
+    )
+
+
+def hq_as_run() -> None:
+    """HQ as production runs it: on the host's network, its image private as a
+    composition carrying private packages is (its registry refuses an
+    anonymous read and the GitHub App's token alike, so no signature on it is
+    read), and its running deploy one that ran no check before deploying."""
+
+    image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == "hq"))
+    refused = str(RegistryPrivate.of(image))
+    amend(
+        IMAGE_KIND,
+        change=lambda record: {"image": record["image"], "unread": refused, "read_at": record["read_at"]},
+        image=image.name,
+    )
+
+    def unverified(record):
+        running, *before = record["deployments"]
+        return {**record, "images": [], "deployments": [{**running, "verified": []}, *before]}
+
+    amend(REPOSITORY_KIND, change=unverified, repository="example/hq")
+    amend(CONTAINER_KIND, change={"network_mode": "host"}, name="hq")
+    amend(RUNTIME_KIND, change={"network_mode": "host"}, container="hq")
+
+
+def deploying_next() -> None:
+    """HQ's next release (``rehearsals.APPROVED``) deploying a minute after the
+    running one went live, which kept its rehearsal's figures as a sweep takes
+    them from the readings, its container not yet up ``SETTLE``."""
+
+    def went_live(record):
+        running, *before = record["deployments"]
+        live = {**running, "created_at": iso(timedelta(minutes=7)), "ended_at": iso(timedelta(minutes=1))}
+        return {**record, "deployments": [live, *before]}
+
+    amend(RUNTIME_KIND, change={"started_at": iso(timedelta(minutes=2)), "usage_read_at": iso()}, container="hq")
+    amend(REPOSITORY_KIND, change=went_live, repository="example/hq")
+    ReleaseSnapshot.objects.filter(commit=rehearsals.RUNNING.sha).delete()
+    releases()
+    # Its deploy under way: no outcome reported, so no end.
+    deploying = {
+        **{key: value for key, value in _deployment(rehearsals.APPROVED).items() if key not in {"outcome", "ended_at"}},
+        "state": "in_progress",
+        "check_failed": False,
+        "created_at": iso(timedelta(minutes=8)),
+    }
+    amend(
+        REPOSITORY_KIND,
+        change=lambda record: {**record, "waiting": [], "deployments": [deploying, *record["deployments"]]},
+        repository="example/hq",
     )
 
 
@@ -882,6 +961,13 @@ def worker_image_missing() -> None:
 # open one does not: merged and not applied, held by Renovate, and a Compose
 # file HQ can't match; and the app it no longer holds, moved by hand.
 MERGED_APP, HELD_APP, UNMATCHED_APP, UNHELD_APP = "immich", "jellyfin", "nginx-proxy-manager", "portainer"
+# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
+# ``__init__``): the installation left short, and the release Renovate has yet to open.
+LEFT_ON_PURPOSE = (
+    ("credential-missing-permissions", _APP),
+    (UNREACHED_RULE, _APP, f"example/{APPS}"),
+    (IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), HELD_APP),
+)
 
 
 def unlisted() -> None:
@@ -892,9 +978,8 @@ def unlisted() -> None:
 
     image = ImageRef.parse(next(image for name, _port, image in CONTAINERS if name == UPDATED_APP))
     pinned = f"{image.name}@{digest(image.name, NEWER[UPDATED_APP])}"
-    held = {kind: ProviderInventory.objects.get(kind=kind).records for kind in (DIGEST_KIND, VULNERABILITY_KIND)}
-    store(DIGEST_KIND, *({**each, "packages": []} if each["digest"] == pinned else each for each in held[DIGEST_KIND]))
-    store(VULNERABILITY_KIND, *(each for each in held[VULNERABILITY_KIND] if each["digest"] != pinned))
+    amend(DIGEST_KIND, change={"packages": []}, digest=pinned)
+    amend(VULNERABILITY_KIND, change=lambda _each: None, digest=pinned)
 
 
 def deploying(state: str) -> None:
@@ -903,19 +988,13 @@ def deploying(state: str) -> None:
     (``github_delivery.go``), or, given "", every admission live."""
 
     run = "https://github.com/example/hq/actions/runs/4101"
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
-    store(
-        REPOSITORY_KIND,
-        *({**record, "waiting": [], **_composed(record, state)} for record in held.records),
-        observed_at=held.observed_at,
-    )
+    held = amend(REPOSITORY_KIND, change=lambda record: {**record, "waiting": [], **_composed(record, state)})
     if state == "failed":
         # HQ's main fails on the composing run, as GitHub reads the run on its head.
-        (hq,) = (record for record in held.records if record["repository"] == "example/hq")
-        runs = ProviderInventory.objects.get(kind=WORKFLOW_RUN_KIND)
+        (hq,) = (record for record in held if record["repository"] == "example/hq")
         failed = {"name": "Compose", "url": run, "status": "completed", "conclusion": "failure", "branch": "main"}
         named = {"connection_ref": hq["connection_ref"], "repository": hq["repository"], "sha": hq["head"]["sha"]}
-        store(WORKFLOW_RUN_KIND, *runs.records, {**named, **failed}, observed_at=runs.observed_at)
+        amend(WORKFLOW_RUN_KIND, {**named, **failed})
     if not state:
         return
     stage = {"running": "Compose run 4101 is running", "failed": "Compose run 4101 failed"}[state]
@@ -928,7 +1007,9 @@ def deploying(state: str) -> None:
         "stage_state": state,
         "run_url": run,
     }
-    said = f"example.alpha: {admitted[:7]} is approved, production still runs {running[:7]}. {stage}."
+    said = (
+        f"example.alpha: {short_commit(admitted)} is approved, production still runs {short_commit(running)}. {stage}."
+    )
     ManagedResource.objects.filter(key="delivery", kind=delivery.KIND).update(
         status={**ManagedResource.objects.get(key="delivery").status, "production": said, "extensions": [extension]},
         conditions=[
@@ -957,17 +1038,11 @@ def rehearsal_refused() -> None:
     release its rehearsal refused (``rehearsals.REFUSED``)."""
 
     deploying("")
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
     refused = _deployment(rehearsals.REFUSED)
-    store(
+    amend(
         REPOSITORY_KIND,
-        *(
-            {**record, "deployments": [refused, *record["deployments"]]}
-            if record["repository"] == "example/hq"
-            else record
-            for record in held.records
-        ),
-        observed_at=held.observed_at,
+        change=lambda record: {**record, "deployments": [refused, *record["deployments"]]},
+        repository="example/hq",
     )
     rehearsals.refused()
 
@@ -976,11 +1051,7 @@ def update_states(newer: dict[str, str]) -> None:
     """The apps repository as Renovate and its merges leave it beside the
     open update, the newer releases ``newer`` names out."""
 
-    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
-    store(
-        REPOSITORY_KIND,
-        *(_states(record, newer) if record["repository"] == f"example/{APPS}" else record for record in held),
-    )
+    amend(REPOSITORY_KIND, change=lambda record: _states(record, newer), repository=f"example/{APPS}")
     # The morning's run left one app's branch held until its release is old enough.
     held_back = {
         "repository": f"example/{APPS}",
@@ -989,16 +1060,9 @@ def update_states(newer: dict[str, str]) -> None:
         "pull_request": None,
         "files": [f"compose/{HELD_APP}/compose.yaml"],
     }
-    run = ProviderInventory.objects.get(kind=DEPENDENCY_RUN_KIND)
-    store(
-        DEPENDENCY_RUN_KIND, *({**each, "branches": [held_back]} for each in run.records), observed_at=run.observed_at
-    )
+    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back]})
     named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
-    store(
-        PULL_REQUEST_KIND,
-        *ProviderInventory.objects.get(kind=PULL_REQUEST_KIND).records,
-        named | resolver_update(newer),
-    )
+    amend(PULL_REQUEST_KIND, named | resolver_update(newer))
 
 
 def resolver_update(newer: dict[str, str]) -> dict:

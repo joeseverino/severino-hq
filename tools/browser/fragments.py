@@ -239,12 +239,16 @@ _PROBE_STATE = """(failure) => ({
 # Rows a page lets the reader reorder and delete, each by its own
 # posting button, drawn in a real page's frame: base.html's content, its one post
 # form and its scripts. Between enough lines that the rows are reached by
-# scrolling; beside them a region of its own with a press of its own, a press
+# scrolling; above them a region drawn in parts, as the dashboard's glance
+# is, so the content a press is answered in holds another region's parts;
+# beside them a region of its own with a press of its own, one with no id
+# whose press is the content's, a press
 # answered with no page and one the server fails, and a link and a form of
 # the page's own.
 _ROWS = """{% load action_tags notice_tags %}{% if said %}<ul class="messages"><li class="msg">{{ said }}</li></ul>{% endif %}
 {% if held %}<ul class="messages"><li>{% notice tone="error" %}{{ held }}{% endnotice %}</li></ul>{% endif %}
 <p data-probe="other">{{ other }}</p>
+<div id="probe-strip" data-fragment="/probe-strip/"><p data-fragment-part="first">An example part of another region.</p></div>
 {% for line in lines %}<p>An example line {{ line }}.</p>{% endfor %}
 <ul class="list-rows" data-probe="rows">{% for row in rows %}<li data-row="{{ row.key }}"><span>Example {{ row.key }}</span>
 {% button "\u2191" offer=row.up look="glyph" title="Move up" disabled=forloop.first %}
@@ -253,6 +257,7 @@ _ROWS = """{% load action_tags notice_tags %}{% if said %}<ul class="messages"><
 </li>{% endfor %}</ul>
 <div id="probe-aside" data-fragment><span data-probe="aside">{{ aside }}</span>
 {% button "Mark" offer=presses.mark %}</div>
+<div data-fragment>{% button "Loose" offer=presses.loose %}</div>
 {% button "Quiet" offer=presses.quiet %}
 {% button "Broken" offer=presses.broken %}
 {% button "Refused" offer=presses.refused %}
@@ -286,6 +291,12 @@ _SAID = "() => [...document.querySelectorAll('main > ul:first-child > li')].map(
 # Where the keyboard is: which posting button, by where it posts and what it says.
 _FOCUS = "() => [document.activeElement.getAttribute('formaction'), document.activeElement.value]"
 _REACHED = "(b) => { b.scrollIntoView({block: 'center', behavior: 'instant'}); b.focus({preventScroll: true}); return scrollY; }"
+# Whether the refusal among the page's messages is on screen, uncovered.
+_SEEN = """() => {
+  const line = document.querySelector('main > ul:first-child [role=alert]');
+  const box = line.getBoundingClientRect();
+  return line.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+}"""
 
 
 def _posted(request):
@@ -314,6 +325,7 @@ def _rows_pages(frame):
     # Each press of the page's own, by what it sends, at where it posts.
     where = {
         "mark": "aside",
+        "loose": "loose",
         "quiet": "quiet",
         "broken": "broken",
         "refused": "refused",
@@ -411,7 +423,7 @@ class FragmentBrowserTests(BrowserGate):
                 return route.fulfill(status=204)
             if row == "held":
                 return self.fulfill(route, self.rows["held"])
-            if row == "aside":
+            if row in {"aside", "loose"}:
                 self.order = "marked"
             elif row != "plain":
                 self.order = _PRESSED[(self.order, row, fields["action"])]
@@ -500,6 +512,18 @@ class FragmentBrowserTests(BrowserGate):
         self.page.evaluate("() => { window.kept = true; }")
         return self.button(row, title).evaluate(_REACHED)
 
+    def refused_below(self, name, before="() => {}"):
+        """Presses a button of the page's own, reached by scrolling down past the
+        rows, and waits for the refusal: it is seen where the reader then looks."""
+
+        self.page.goto(f"{ORIGIN}/probe-rows/", wait_until="load")
+        self.page.evaluate("() => { window.kept = true; }")
+        self.page.evaluate(before)
+        self.assertGreater(self.page.get_by_role("button", name=name, exact=True).evaluate(_REACHED), 0)
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_function(f"() => ({_SAID})().length > 0")
+        self.assertTrue(self.page.evaluate(_SEEN))
+
     def press(self, row, title):
         self.reach(row, title)
         self.page.keyboard.press("Enter")
@@ -554,6 +578,14 @@ class FragmentBrowserTests(BrowserGate):
             "An example part beside the rows.",
         )
 
+    def test_a_press_in_a_region_with_no_id_is_answered_in_the_content_around_it(self):
+        self.page.goto(f"{ORIGIN}/probe-rows/", wait_until="load")
+        self.page.evaluate("() => { window.kept = true; }")
+        self.page.get_by_role("button", name="Loose").click()
+        self.page.wait_for_function("() => document.querySelector('[data-probe=aside]').textContent === 'Marked'")
+
+        self.assertTrue(self.page.evaluate("() => window.kept === true"))
+
     def test_a_press_answered_with_no_page_shows_the_page_it_was_made_on(self):
         """What the press did is done, so an answer with nothing to place is
         read as the page; the content is never emptied in its place."""
@@ -568,47 +600,32 @@ class FragmentBrowserTests(BrowserGate):
         self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
 
     def test_a_press_the_server_fails_keeps_the_page_and_says_so_among_its_messages(self):
-        self.page.goto(f"{ORIGIN}/probe-rows/", wait_until="load")
-        self.page.evaluate("() => { window.kept = true; }")
-        self.page.get_by_role("button", name="Broken").click()
-        self.page.wait_for_function(f"() => ({_SAID})().length > 0")
+        self.refused_below("Broken")
 
         self.assertTrue(self.page.evaluate("() => window.kept === true"))
         self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
         self.assertEqual(self.page.evaluate(_SAID), ["That could not be sent."])
 
     def test_a_press_refused_and_sent_on_to_another_page_says_why_where_it_was_pressed(self):
-        self.page.goto(f"{ORIGIN}/probe-rows/", wait_until="load")
-        self.page.evaluate("() => { window.kept = true; }")
-        self.page.get_by_role("button", name="Refused").click()
-        self.page.wait_for_function(f"() => ({_SAID})().length > 0")
+        self.refused_below("Refused")
 
         self.assertTrue(self.page.evaluate("() => window.kept === true"))
         self.assertTrue(self.page.url.endswith("/probe-rows/"))
         self.assertEqual(self.page.evaluate(_ROWS_SHOWN), "ABC")
         self.assertEqual(self.page.evaluate(_SAID), [_REFUSED])
 
-    def test_a_press_refused_on_a_card_says_why_on_that_card_and_keeps_what_was_opened(self):
-        self.page.goto(f"{ORIGIN}/probe-rows/", wait_until="load")
+    def test_a_press_refused_on_a_card_says_why_among_the_messages_and_keeps_what_was_opened(self):
         # The reader opened the card's fold (tables.js) before pressing.
-        self.page.evaluate(
-            "() => { window.kept = true; document.getElementById('probe-card').toggleAttribute('data-open', true); }"
-        )
-        self.page.get_by_role("button", name="Held").click()
-        self.page.wait_for_function("() => document.querySelector('#probe-card [role=alert]')")
+        self.refused_below("Held", "() => document.getElementById('probe-card').toggleAttribute('data-open', true)")
 
         self.assertTrue(self.page.evaluate("() => window.kept === true"))
-        said = "() => [...document.querySelectorAll('#probe-card [role=alert]')].map((line) => line.textContent.trim())"
-        self.assertEqual(self.page.evaluate(said), [_HELD])
-        # Said once, on the card, and not at the top of the page.
-        self.assertEqual(self.page.evaluate(_SAID), [])
+        # Said once, among the page's messages, and never inside the card.
+        self.assertEqual(self.page.evaluate(_SAID), [_HELD])
+        self.assertFalse(self.page.evaluate("() => document.querySelector('#probe-card [role=alert]') !== null"))
         self.assertTrue(self.page.evaluate("() => document.getElementById('probe-card').hasAttribute('data-open')"))
 
     def test_a_press_refused_with_a_sentence_says_that_sentence(self):
-        self.page.goto(f"{ORIGIN}/probe-rows/", wait_until="load")
-        self.page.evaluate("() => { window.kept = true; }")
-        self.page.get_by_role("button", name="Declined").click()
-        self.page.wait_for_function(f"() => ({_SAID})().length > 0")
+        self.refused_below("Declined")
 
         self.assertTrue(self.page.evaluate("() => window.kept === true"))
         self.assertEqual(self.page.evaluate(_SAID), [_DECLINED])

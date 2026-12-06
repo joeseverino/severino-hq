@@ -113,7 +113,7 @@ class ProviderReadsTests(SimpleTestCase):
         from hq.domains.control_plane.providers import provider_reads
 
         every = [(provider, read) for provider, reads in provider_reads().items() for read in reads]
-        listed = {(provider, read.kind, read.source): read for provider, read in every}
+        listed = {(provider, read.kind, read.source, read.part): read for provider, read in every}
         # Nothing a provider reads is listed twice.
         self.assertEqual(len(listed), len(every))
         named = {read.kind for read in listed.values()}
@@ -124,7 +124,9 @@ class ProviderReadsTests(SimpleTestCase):
             for part in spec.parts:
                 if part.provider and part.provider not in spec.connection_providers:
                     with self.subTest(kind=kind, part=part.name):
-                        self.assertLessEqual(set(part.requires), set(listed[(part.provider, kind, "part")].permissions))
+                        self.assertLessEqual(
+                            set(part.requires), set(listed[(part.provider, kind, "part", part.name)].permissions)
+                        )
 
 
 def _sample(*, minute=0, cpu=0, started="2026-10-31T11:00:00+00:00", **fields):

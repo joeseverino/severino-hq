@@ -34,7 +34,6 @@ HELD = Principal("example-held", "mcp", frozenset({"write_projects", "read"}))
 PROJECT = {"name": "Shaped", "slug": "shaped", "status": "active"}
 HELD_PROJECT = {"name": "Held", "slug": "held", "status": "active", "idempotency_key": "example-held"}
 ARGUMENTS = {
-    "export_year_summary": ({"year": 2026}, {"year": 2026, "format": "json"}),
     # One kind, with its list's whole query schema.
     "describe_resources": ({}, {"name": "projects"}),
     "execute_capability": ({"name": "project.create", "payload": PROJECT | {"idempotency_key": "example-shaped"}},),

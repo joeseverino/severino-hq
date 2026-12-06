@@ -13,6 +13,7 @@ from hq.platform.application import roles, tokens
 from hq.platform.application.agent_admission import admit
 from hq.platform.application.agent_registry import observe
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import DEVICE_INTERFACE, AuthorizationError, Capability
 from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
 from hq.platform.core.testing import person
@@ -45,7 +46,7 @@ class RoleBoundTokenTests(TestCase):
 
     def test_a_delegated_agent_holds_its_grant_within_its_persons_role(self):
         # A viewer's agent is held to the read, whatever else its token grants.
-        for role, held in ((roles.Role.OPERATOR, ASKED.split()), (roles.Role.VIEWER, ["read"])):
+        for role, held in ((Role.OPERATOR, ASKED.split()), (Role.VIEWER, ["read"])):
             self._hold(role)
             for interface in ("api", "mcp"):
                 with self.subTest(role=role, interface=interface):
@@ -57,7 +58,7 @@ class RoleBoundTokenTests(TestCase):
 
     def test_a_persons_device_holds_its_grant_within_their_role(self):
         OwnDevice.objects.create(user=self.person, client_id=PHONE)
-        for role, changes in ((roles.Role.OPERATOR, True), (roles.Role.VIEWER, False)):
+        for role, changes in ((Role.OPERATOR, True), (Role.VIEWER, False)):
             self._hold(role)
             with self.subTest(role=role):
                 principal = self._principal(f"{ASKED} own_device", client=PHONE)
@@ -70,6 +71,13 @@ class RoleBoundTokenTests(TestCase):
         principal = self._principal(ASKED, sub=f"client-{AGENT}")
 
         self.assertEqual(principal.capabilities, frozenset(ASKED.split()))
+
+    def test_a_token_naming_no_person_and_not_its_clients_own_is_refused(self):
+        # Its subject is the client or nothing, so no person's role caps it,
+        # and it is not the client's own token either.
+        for sub in (AGENT, ""):
+            with self.subTest(sub=sub), self.assertRaises(AuthorizationError):
+                self._principal(ASKED, sub=sub)
 
     def test_a_token_naming_a_person_with_no_role_is_refused(self):
         OwnDevice.objects.create(user=self.person, client_id=PHONE)
@@ -92,7 +100,7 @@ class RoleBoundTokenTests(TestCase):
         self.assertEqual(response.json()["error"]["code"], "insufficient_scope")
 
     def test_a_viewers_agent_cannot_run_a_write(self):
-        self._hold(roles.Role.VIEWER)
+        self._hold(Role.VIEWER)
         token = _token(AGENT, sub=PERSON, scope="read write_projects")
         with _serving():
             response = self.client.post(
@@ -106,7 +114,7 @@ class RoleBoundTokenTests(TestCase):
         self.assertEqual(response.status_code, 403, response.content)
 
     def test_the_agents_person_is_recorded_and_its_machine_token_is_a_row_of_its_own(self):
-        self._hold(roles.Role.OPERATOR)
+        self._hold(Role.OPERATOR)
         observe(self._principal("read"))
         self.assertEqual(AgentIdentity.objects.get(client_id=AGENT).person, self.person)
 
@@ -116,7 +124,7 @@ class RoleBoundTokenTests(TestCase):
         self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.UPDATED, metadata__actor=AGENT).exists())
 
     def test_one_admission_reads_a_bounded_number_of_rows_whatever_the_role_holds(self):
-        self._hold(roles.Role.OPERATOR)
+        self._hold(Role.OPERATOR)
         token = _token(AGENT, sub=PERSON, scope=ASKED)
         with _serving():
             admit(token, interface="api", source="")

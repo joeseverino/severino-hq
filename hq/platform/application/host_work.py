@@ -7,7 +7,6 @@ learns something is due sooner or, for work a boot leaves, once it serves
 """
 
 from datetime import datetime, timedelta
-from functools import cache
 from typing import Any
 
 from django.conf import settings
@@ -17,7 +16,7 @@ lazy from django.core.management import call_command
 lazy from django.db.migrations.recorder import MigrationRecorder
 lazy from django.db.models import Max
 
-from hq.platform.core.duties import Duty
+from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -40,11 +39,10 @@ lazy from .inbound import prune_events
 lazy from .public_registry import refresh
 
 
-def prune_audit(_progress: Any = None, *, subject: str = "", principal: Any = None) -> dict[str, Any]:
+def prune_audit(_progress: Any = None) -> dict[str, Any]:
     """Delete routine audit events, and the procedure proposals nothing
     still needs, past the one routine window, on the record."""
 
-    del subject, principal
     days = int(settings.SEVERINO_AUDIT_ROUTINE_DAYS)
     deleted = prune_routine(days=days)
     if deleted:
@@ -62,10 +60,9 @@ def prune_audit(_progress: Any = None, *, subject: str = "", principal: Any = No
     return {"deleted": deleted, "days": days, "proposals": proposals}
 
 
-def _clear_sessions(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
+def _clear_sessions(_progress: Any) -> dict[str, Any]:
     """A session row outlives its expiry until something deletes it."""
 
-    del subject, principal
     before = Session.objects.count()
     call_command("clearsessions")
     return {"deleted": before - Session.objects.count()}
@@ -75,11 +72,10 @@ def _clear_sessions(_progress: Any, *, subject: str, principal: Any) -> dict[str
 NO_CONTENT_INDEX = "No content index set."
 
 
-def _content_index(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
+def _content_index(progress: Any) -> dict[str, Any]:
     """The site's content index, synced: a host that names none has no
     content source, which is no failure (settings.CONTENT_INDEX_URL)."""
 
-    del subject, principal
     if not settings.CONTENT_INDEX_URL:
         progress(NO_CONTENT_INDEX)
         return {}
@@ -89,13 +85,11 @@ def _content_index(progress: Any, *, subject: str, principal: Any) -> dict[str, 
         raise Failed(str(exc)) from exc
 
 
-def _public_registry(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    del subject
+def _public_registry(_progress: Any, *, principal: Any) -> dict[str, Any]:
     return refresh(principal=principal)
 
 
-def _logins(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    del subject
+def _logins(progress: Any, *, principal: Any) -> dict[str, Any]:
     return automation_logins.ask_logins(principal, asked_in=progress.job_id)
 
 
@@ -103,8 +97,7 @@ def _logins(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
 REPROJECT = "search.reproject"
 
 
-def _reproject(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    del subject, principal
+def _reproject(progress: Any) -> dict[str, Any]:
     return reproject(progress)
 
 
@@ -137,25 +130,17 @@ def start_scheduled() -> datetime | None:
     runner.reap()
     approvals.lapse_expired()
     now = timezone.now()
-    moments = (
+    return earliest(
         outbound_work.start_due(),
         LAPSE.next(Job.objects.all(), now),
         APPROVAL_LAPSE.next(ApprovalRequest.objects.all(), now),
     )
-    return min((moment for moment in moments if moment is not None), default=None)
-
-
-@cache
-def scheduled_reads() -> frozenset[str]:
-    """The tables a write to which can move when ``start_scheduled`` next has
-    work: a job queued, beating or ended, an approval asked for or answered."""
-
-    return frozenset(model._meta.db_table for model in (Job, ApprovalRequest))
 
 
 # Starts the work whose cadence has come round, and settles what ran out
-# unanswered, on the keeper's turn.
-SCHEDULED = Duty(scheduled_reads, start_scheduled)
+# unanswered, on the keeper's turn: a job queued, beating or ended, or an
+# approval asked for or answered, moves when it next has work.
+SCHEDULED = Duty(("jobs.Job", "control_plane.ApprovalRequest"), start_scheduled)
 
 
 DAILY = timedelta(days=1)

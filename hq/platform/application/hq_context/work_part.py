@@ -14,6 +14,7 @@ lazy from hq.domains.jobs.models import Job as JobRow
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
 from ..drawings import Dot, Dots
 from ..findings.backup import OffSiteCopy, off_site_copies
+from ..labels import capfirst
 from ..moments import Span, moment, when_at
 from ..pieces import Partial
 from ..projection import iso, read_once
@@ -100,23 +101,12 @@ class Work:
         return freshness(UNIT_KIND, self.read_at)
 
     @property
-    def services(self) -> tuple[WorkUnit, ...]:
-        """What keeps running rather than running on a schedule: the unit that
-        serves HQ is one of these."""
-
-        return tuple(job for job in self.jobs if job.next_run is None and job.result == "Running")
-
-    @property
     def jobs_table(self) -> DataTable:
         return DataTable.of("Units", _JOB_COLUMNS, self.jobs)
 
     @property
     def scheduled_table(self) -> DataTable:
         return DataTable.of("Scheduled work", _SCHEDULED_COLUMNS, self.scheduled)
-
-    @property
-    def renderers_table(self) -> DataTable:
-        return DataTable.of("Credentials refresh", _RENDERER_COLUMNS, self.renderers)
 
     @property
     def workers_table(self) -> DataTable:
@@ -128,7 +118,7 @@ def _unit(job: WorkUnit) -> Cell:
     name, its escapes decoded; the name alone when it has no title."""
 
     name = Cell(job.name, readout=True)
-    return Cell(lines=(Cell(job.title), name)) if job.title else name
+    return Cell(job.title, lines=(name,)) if job.title else name
 
 
 _JOB_COLUMNS = (
@@ -165,12 +155,6 @@ _SCHEDULED_COLUMNS = (
         drop=1,
         cell=lambda item: Cell(moment=item.next_due) if item.next_due else Cell("Now"),
     ),
-)
-_RENDERER_COLUMNS = (
-    TableColumn("Credentials refresh", kind="identifier", cell=lambda item: Cell(item.name, readout=True)),
-    TableColumn("Result", kind="status", css="key-col", cell=lambda item: Cell.toned(item.result, item.tone)),
-    TableColumn("Tried", kind="status", drop=2, cell=lambda item: Cell(moment=item.attempted)),
-    TableColumn("Last confirmed current", kind="status", drop=1, cell=lambda item: Cell(moment=item.succeeded)),
 )
 
 
@@ -290,26 +274,27 @@ def _standing(unit: Any) -> WorkUnit:
 
 
 def _result(unit: Any) -> tuple[str, Tone]:
-    """How a unit's last run went, in words, and its tone."""
+    """How a unit's last run went, in words, and its tone; a job's state in
+    its declared words and tone, whichever kind of unit is in it."""
 
     if unit.absent:
         return unit.absent, Tone.SERIOUS
     if unit.failed:
         return f"Failed: {unit.result or 'unknown'}", Tone.SERIOUS
-    if unit.active in ("activating", "reloading"):
-        return JobRow.State.RUNNING.label, Tone.NEUTRAL
-    if unit.active == "active" and unit.sub == "running":
-        return JobRow.State.RUNNING.label, Tone.GOOD
     if unit.active == "active" and unit.sub in ("listening", "mounted"):
         # A socket or a mount doing its work, in systemd's word for it.
-        return unit.sub.capitalize(), Tone.GOOD
-    if unit.condition == "no":
+        return capfirst(unit.sub), Tone.GOOD
+    if unit.active in ("activating", "reloading") or (unit.active == "active" and unit.sub == "running"):
+        state = JobRow.State.RUNNING
+    elif unit.condition == "no":
         return "Skipped", Tone.NEUTRAL
-    if unit.result == "success":
-        return JobRow.State.SUCCEEDED.label, Tone.GOOD
-    if unit.result:
-        return JobRow.State.LOST.label, Tone.ATTENTION
-    return ("Waiting", Tone.GOOD) if unit.starter else ("Not run since the machine started", Tone.NEUTRAL)
+    elif unit.result:
+        state = JobRow.State.SUCCEEDED if unit.result == "success" else JobRow.State.LOST
+    elif unit.starter:
+        state = JobRow.State.QUEUED
+    else:
+        return "Not run since the machine started", Tone.NEUTRAL
+    return state.label, state.tone
 
 
 def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:

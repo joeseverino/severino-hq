@@ -305,17 +305,23 @@ def token_principal(claims: dict[str, Any], interface: str) -> Principal:
 
 
 def _person_key(claims: dict[str, Any], actor: str) -> str:
-    """The sign-in key of the person who signed this token in, or "" for a machine's own token.
+    """The sign-in key of the person who signed this token in, or "" for a client's own token.
 
-    Pocket ID names a client-credentials token's subject after the client
-    itself (``client-<client_id>``), and an issuer that names no client
-    leaves its subject as the actor, so neither has a person behind it.
+    A client's own token is only one whose subject is Pocket ID's name for
+    the client itself (``client-<client_id>``). A subject that names no
+    person otherwise (none, or the actor it was read as) is refused, since
+    a token with no person behind it is held to nothing rather than to its
+    whole grant.
     """
 
     subject = str(claims.get("sub") or "").strip()
-    client = str(claims.get("client_id") or actor)
-    if not subject or subject in {actor, f"client-{client}"}:
+    if subject == f"client-{claims.get('client_id') or actor}":
         return ""
+    if not subject or subject == actor:
+        raise AuthorizationError(
+            "This token names no person, and its subject is not its client's own "
+            "(client-<client_id>), so HQ holds it to nothing."
+        )
     return sign_in_subject(settings.OIDC_ISSUER, subject)
 
 

@@ -150,7 +150,7 @@ func (b *githubBudget) admit(sweeping bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.tripped == nil && sweeping && b.spent >= githubSweepCeiling {
-		return &ProviderError{Message: fmt.Sprintf("this round of reads spent %d GitHub requests, the most HQ spends on one: rate limited until the next round, the last reading stands", b.spent), Limited: true}
+		return &ProviderError{Message: fmt.Sprintf("this round of reads spent %d GitHub requests, HQ's limit for one round: rate limited until the next round, the last reading is kept", b.spent), Limited: true}
 	}
 	return b.tripped
 }
@@ -219,7 +219,7 @@ func githubLimited(why string, resets, now time.Time) error {
 	default:
 		until = "rate limited until " + resets.UTC().Format("2006-01-02 15:04 UTC")
 	}
-	return &ProviderError{Message: why + ": " + until + ", the last reading stands", Limited: true}
+	return &ProviderError{Message: why + ": " + until + ", the last reading is kept", Limited: true}
 }
 
 // githubSaid is GitHub's own words in a refusal's body, "" where it gave none.

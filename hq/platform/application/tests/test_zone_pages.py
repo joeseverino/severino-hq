@@ -203,3 +203,24 @@ class PendingRemovalTests(TestCase):
 
         node = next(node for node in derive_topology(principal=cli_principal()).nodes if node.id == "resource:going")
         self.assertNotIn("reconcile", {action.name for action in node.actions})
+
+
+class CardProblemTests(TestCase):
+    """A domain's card leads with an open problem about what it says, in the
+    problem's tone, so a card never reads calm over one."""
+
+    def test_the_security_card_leads_with_the_weaker_posture(self):
+        from hq.platform.application.markup_testing import all_elements
+        from hq.platform.core import seeds
+        from hq.platform.core.example_estate.names import ZONE
+        from hq.platform.core.example_estate.testing import throwaway_media
+
+        with throwaway_media(), seeds.built("neglected-domain") as owner:
+            self.client.force_login(owner)
+            page = all_elements(self.client.get(reverse("zones:detail", kwargs={"zone": ZONE})))
+
+        security = next(
+            element for element in page if "fact" in element.classes and element.words.startswith("Security")
+        )
+        self.assertIn("tone-attention", security.classes)
+        self.assertIn("weaker TLS", security.words)

@@ -291,7 +291,7 @@ class FunnelSettingTests(TestCase):
         return dict(read_policy().facts)
 
     def test_no_node_holding_funnel_says_it_is_off(self):
-        self.assertEqual(self.rows(funnel=[])["Funnel"], "Off: no node holds the funnel attribute")
+        self.assertEqual(self.rows(funnel=[])["Funnel"], "Off: no node has the funnel attribute")
 
     def test_each_target_holding_funnel_is_named(self):
         self.assertEqual(

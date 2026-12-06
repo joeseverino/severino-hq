@@ -21,16 +21,18 @@ from pydantic import ValidationError as PydanticValidationError
 
 from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ManagedResource
 from hq.platform.core.attribution import own_operation
-lazy from hq.domains.control_plane.providers import observed_spec
+lazy from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
 lazy from hq.platform.core.models import AuditLog
 
+from .answer_clock import reached
 from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
 from .command_fields import Describe
 from .contracts import Effect
-from .derivations import as_of, reached
+from .derivations import as_of
 from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, serialize_approval
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
+from .references import Kind, Reference
 from .refusal_codes import Code
 from .refusal_status import refusal_of, refuse
 from .sealing import Sealed, sealer
@@ -47,15 +49,15 @@ from .titled import Titled
 from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import command_action
-lazy from .approval_review import asked, ends
+lazy from .approval_review import asked, ends, work
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .integration_specs import capability_fields
 lazy from .resource_refusals import UnsupportedResourceOperation
 lazy from .resources import InvalidResourceInput
-lazy from .roles import Role
-lazy from .ui import counted
+lazy from .role_choices import Role
+lazy from .ui import counted, ended
 
 if TYPE_CHECKING:
     from .integration_specs import CapabilitySpec
@@ -82,6 +84,14 @@ def is_destructive(spec, command: Any) -> bool:
 
 
 AUDIT_LABEL = "Approval"
+
+
+def audit_subject(held: ApprovalRequest) -> Reference:
+    """What an approval's audit rows are about: the declaration it changes,
+    else the thing of its own kind it acts on (a pull request, a project)."""
+
+    declared = not held.resource_kind or held.resource_kind in PROVIDERS
+    return Reference(Kind.RESOURCE if declared else held.resource_kind, held.resource_key)
 
 
 class ApprovalError(PolicyError):
@@ -283,7 +293,7 @@ _UNAPPLIED = {
     ApprovalRequest.State.STALE: (
         Code.STALE,
         (
-            "What this change acts on changed after you asked, so nothing was written. "
+            "This request's target changed after you asked, so nothing was written. "
             "Ask again if you still need the change."
         ),
     ),
@@ -436,11 +446,12 @@ REQUEST = Titled("approval.request", "Asked for a change an operator approves")
 APPROVE = "approval.approve"
 REJECT = "approval.reject"
 WITHDRAW = "approval.withdraw"
-LAPSE = Titled("approval.lapse", "A held change lapsed")
+LAPSE = Titled("approval.lapse", "Approval request expired")
+# What a caller is told of a request that is not its own, the same as of none at all.
+NOT_YOURS: Final = "You have no request with that id."
 _LAPSED_NOTE = "It expired without an answer."
-# Each decision a person takes on a held request, by its command: its path
-# in the decide route.
-DECISIONS: Final = {APPROVE: "approve", REJECT: "reject"}
+# Each decision a person takes on a held request, by its command.
+DECISIONS: Final = (APPROVE, REJECT)
 # Why a request whose subject moved since it was asked is not approved: where
 # its Approve would be, and what its press answers.
 MOVED: Final = "This changed after the agent asked. Ask the agent to request it again."
@@ -545,7 +556,7 @@ def _decision_link(approval_id: Any, decision: str) -> ActionLink:
     return command_action(
         decision,
         decision,
-        target={"approval_id": str(approval_id), "decision": DECISIONS[decision]},
+        target={"approval_id": str(approval_id)},
         recommended=decision == APPROVE,
     )
 
@@ -581,9 +592,7 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str, *, stop
     if decision == APPROVE:
         spec = capabilities.capability_spec(held.capability)
         if spec is None:
-            return _said(
-                ApprovalError("What this request asks for is no longer something HQ can do, so it cannot be applied.")
-            )
+            return _said(ApprovalError("HQ can no longer do what this request asks."))
         # The approver has to be allowed to do the thing themselves. Otherwise
         # this would be a way to run a capability the clicker does not hold.
         need += spec.required_capabilities
@@ -623,16 +632,16 @@ def _deciders(need: list[Capability | str]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class ApproveCommand:
-    """The held request to approve."""
+    """The request to approve."""
 
-    approval_id: Annotated[str, Describe("The held request to approve.")]
+    approval_id: Annotated[str, Describe(api="The request to approve.")]
 
 
 @dataclass(frozen=True, slots=True)
 class RejectCommand:
-    """The held request to reject, and a note for the agent that asked."""
+    """The request to reject, and a note for the agent that asked."""
 
-    approval_id: Annotated[str, Describe("The held request to reject.")]
+    approval_id: Annotated[str, Describe(api="The request to reject.")]
     note: Annotated[str, Describe("A note for the agent that asked.")] = ""
 
 
@@ -685,7 +694,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
         _settle(
             held,
             ApprovalRequest.State.STALE,
-            "What it would change moved after it was requested.",
+            "Its target changed after it was requested.",
             operation=APPROVE,
             principal=principal,
         )
@@ -711,7 +720,10 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
                 _seal(Approval(spec, command, locked.target or None, acting, frozenset(held.payload)))
             )
         _record(locked, ApprovalRequest.State.APPROVED, result=result)
-    return {"ok": True, "approved": str(locked.id), "result": result, "message": "Approved and applied."}
+    # Work it queued is said as it stands now, the word its card draws.
+    queued = work(locked)
+    said = ended(f"Approved. {queued[1].label}") if queued is not None else "Approved and applied."
+    return {"ok": True, "approved": str(locked.id), "result": result, "message": said}
 
 
 def answered[**P, R](decide: Callable[P, R]) -> Callable[P, R | dict[str, Any]]:
@@ -733,7 +745,7 @@ class WithdrawCommand:
     """The held request to take back, which you asked for."""
 
     approval_id: Annotated[
-        str, Describe("The held request to withdraw.", api="The `approval.id` its held answer carried.")
+        str, Describe(api="The held request to withdraw. The `approval.id` its held answer carried.")
     ]
 
 
@@ -748,7 +760,7 @@ def withdraw(command: WithdrawCommand, *, principal: Principal) -> ApprovalWithd
 
     held = own_held_request(command.approval_id, principal=principal)
     if held is None:
-        raise RecordNotFound("No held request of yours has that id.")
+        raise RecordNotFound(NOT_YOURS)
     held = _decidable(str(held.pk), principal)
     with own_operation(held, operation=WITHDRAW, principal=principal), transaction.atomic():
         locked = _lock_pending(held)

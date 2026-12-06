@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"maps"
@@ -514,11 +515,9 @@ func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
 		if !d.active(ctx, ControllerUnit) && !d.active(ctx, GlanceUnit) && !d.active(ctx, SecretsUnit) {
 			return held, release, nil
 		}
-		select {
-		case <-ctx.Done():
+		if err := clock.Sleep(ctx, d.Poll); err != nil {
 			release()
-			return held, nil, ctx.Err()
-		case <-time.After(d.Poll):
+			return held, nil, err
 		}
 	}
 	fmt.Fprintln(d.Out, "A run started before the deploy is still going; it fails against the new image and the next one retries.")

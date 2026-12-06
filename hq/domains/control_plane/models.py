@@ -12,6 +12,7 @@ from django.utils import timezone
 from pydantic import BaseModel
 
 from hq.domains.jobs.models import JobState
+from hq.platform.application.labels import short_commit
 from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Tone, Toned, TonedChoices
 from hq.platform.application.url_query import with_query
@@ -425,6 +426,11 @@ class DashboardConfiguration(TimestampedModel):
     def __str__(self) -> str:
         return "Dashboard settings"
 
+    def get_absolute_url(self) -> str:
+        """The settings are read on the dashboard they arrange."""
+
+        return reverse("dashboard")
+
 
 class DashboardMachine(TimestampedModel):
     """A machine selected for the dashboard, ordered independently of its state."""
@@ -514,6 +520,8 @@ class OperationState(models.TextChoices):
 # puts it back or ends it (``controller.release_lapsed``), and until then it
 # reads as stopped early.
 OPERATION_LAPSE = Lapse(((OperationState.CLAIMED, "lease_expires_at", timedelta(0)),))
+# The states of an operation that has yet to end: waiting its turn or claimed.
+UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
 
 
 class OperationRequest(TimestampedModel):
@@ -567,6 +575,11 @@ class OperationRequest(TimestampedModel):
     )
     action = models.CharField(max_length=20, choices=Action.choices)
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
+    # The held change whose approval queued it (``Principal.approval``), so an
+    # approval knows its work by key; null for work nobody held.
+    approval = models.ForeignKey(
+        "ApprovalRequest", on_delete=models.SET_NULL, null=True, blank=True, related_name="operations"
+    )
     requested_actor = models.CharField(max_length=160)
     requested_interface = models.CharField(max_length=32)
     # The tailnet device the asker called from (``Principal.device``), so a
@@ -651,10 +664,16 @@ class OperationHost(models.Model):
     gives it: machines are a projection of many readings rather than rows, so
     there is no row to point at. Written with the run, in its transaction, by
     ``automation_runs.request_run``, its one writer.
+
+    ``preview`` is what the run's playbook wrote of what it changes there, or
+    would change in check mode, as the worker handed it over
+    (``controller._settle_run``): a run's whole output, kept beside its record
+    as AWX keeps a job's stdout, so listing runs never reads it.
     """
 
     operation = models.ForeignKey(OperationRequest, on_delete=models.CASCADE, related_name="hosts")
     host = models.CharField(max_length=253)
+    preview = models.TextField(blank=True)
 
     class Meta:
         constraints = [
@@ -733,7 +752,7 @@ class SourceProposal(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        return f"{self.branch} at {self.revision[:12]}"
+        return f"{self.branch} at {short_commit(self.revision)}"
 
 
 class AdoptedCatalog(TimestampedModel):
@@ -761,7 +780,7 @@ class AdoptedCatalog(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        return f"{self.branch} at {self.revision[:12]}"
+        return f"{self.branch} at {short_commit(self.revision)}"
 
 
 class ApprovalState(models.TextChoices):
@@ -828,6 +847,12 @@ class ApprovalRequest(TimestampedModel):
     # What the replayed call answered, so the queue can say what approving it
     # actually did without the reader having to go and find the operation.
     result = models.JSONField(default=dict, blank=True)
+
+    @property
+    def queued(self) -> OperationRequest | None:
+        """The work its approved call queued first; None where it queued none."""
+
+        return self.operations.select_related("resource").order_by("created_at").first()
 
     class Meta:
         ordering = ("-created_at",)

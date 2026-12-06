@@ -14,10 +14,10 @@ from typing import Any, Final
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
-from django.utils.text import capfirst
 lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.contrib.auth.models import AnonymousUser
 
+from hq.platform.application.labels import capfirst
 from hq.platform.application.moments import Span
 from hq.platform.application.projection import iso
 from hq.platform.application.record_errors import RecordConflict
@@ -36,7 +36,7 @@ from .models import LAPSE, LOST_ERROR, Job
 logger = logging.getLogger("severino.jobs")
 
 # What a job whose thread could not start says went wrong.
-NOT_STARTED = "HQ could not start it; its log holds why."
+NOT_STARTED = "HQ could not start the job. HQ's log says why."
 
 
 def unexpected(kind: str, job_id: Any) -> str:

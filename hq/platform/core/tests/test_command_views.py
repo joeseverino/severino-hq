@@ -9,8 +9,8 @@ from django.urls import reverse
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
 from hq.platform.application.absence import DoesNotApply
-from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import Ran, command_spec
+from hq.platform.application.command_routes import command_url
 from hq.platform.application.command_targets import capability_target_options, record_options
 from hq.platform.application.integration_specs import capability_schema
 from hq.platform.application.markup_testing import elements, links, select, text, texts, with_class, within
@@ -98,7 +98,7 @@ class CommandViewTests(SignedInTestCase):
             self.assertNotIn(built, text(response))
 
     def test_a_command_page_says_what_the_command_does_as_search_does(self):
-        for name in ("infrastructure.resource.create", "lookup.name.read"):
+        for name in ("infrastructure.resource.update", "lookup.name.read"):
             with self.subTest(command=name):
                 (lede,) = with_class(self.client.get(f"/commands/{name}/"), "page-lede")
                 self.assertEqual(lede.words, command_spec(name).summary)
@@ -181,7 +181,8 @@ class CommandViewTests(SignedInTestCase):
 
         (label,) = select(response, "for", "id___target")
         self.assertEqual(label.words.removesuffix(" *"), "Certificate")
-        self.assertIn("The certificate to renew.", text(response))
+        # A list of the records says what to choose, so the target draws no help.
+        self.assertNotIn("The certificate to renew.", text(response))
         self.assertIn("example-certificate", options(response))
         self.assertNotIn("example-zone", options(response))
         (key,) = [
@@ -281,7 +282,7 @@ class CommandViewTests(SignedInTestCase):
         changed = self.client.post("/commands/project.create/", {**payload, "slug": "changed-request"})
 
         self.assertEqual(first.status_code, 302)
-        self.assertContains(second, "This was already done earlier. Nothing ran again.")
+        self.assertContains(second, "Already done. Nothing ran again.")
         self.assertEqual(Project.objects.filter(slug="safe-retry").count(), 1)
         self.assertEqual(IdempotencyRecord.objects.count(), 1)
         self.assertContains(changed, "already used for a different request", status_code=409)
@@ -310,6 +311,25 @@ class CommandViewTests(SignedInTestCase):
 
         self.assertIsNone(result_title(hidden))
         self.assertEqual(result_title(shown), "Result")
+
+    def test_a_change_opened_for_one_record_goes_back_saying_what_it_did(self):
+        """Where it was pressed (``next``), else the record's own page, never the form again."""
+
+        project = Project.objects.create(name="Example", slug="example-back")
+        for sent, lands in (({}, project.get_absolute_url()), ({"next": reverse("search")}, reverse("search"))):
+            with self.subTest(lands=lands):
+                opened = command_url("project.update", project.slug, **sent)
+                page = self.client.get(opened)
+                held = {name: value for name, value in page.context["form"].initial.items() if value is not None}
+
+                response = self.client.post(
+                    opened,
+                    {**held, "name": f"Example {lands}", RETRY_KEY_FIELD: drawn_key(page, "data-command-form")},
+                    follow=True,
+                )
+
+                self.assertRedirects(response, lands)
+                self.assertEqual([each.level_tag for each in response.context["messages"]], ["success"])
 
 
 class CommandResultProjectionTests(SignedInTestCase):

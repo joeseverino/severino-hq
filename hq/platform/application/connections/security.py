@@ -26,6 +26,7 @@ from hq.platform.application.labels import dotted
 from hq.platform.core.network import split_host_port
 
 from ..absence import NotRead
+from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
 from ..posture import SCOPE, STANDARD, Inputs, advanced
 from ..reach import TAILNET
@@ -133,7 +134,7 @@ def tailnet_policy_reading() -> Reading:
         return Reading.unmet("An allow-all rule", detail="A rule in the policy lets every device reach every device.")
     return Reading.met(
         dotted(counted(len(policy.grants) + len(policy.acls), "rule"), counted(len(policy.tests), "test")),
-        detail="HQ read the policy that is active on the tailnet.",
+        detail="HQ read the tailnet's active policy.",
     )
 
 
@@ -207,7 +208,7 @@ def _custody(inputs: Inputs) -> Reading:
             *(f"{count} in {store}" for store, count in sorted(stores.items())),
             f"{keyless} need no key" if keyless else "",
         ),
-        detail="HQ keeps no secret itself. Each connection names the place that keeps its secret.",
+        detail="HQ stores no secrets. Each connection names where its secret is kept.",
     )
 
 
@@ -240,7 +241,7 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "Keys are kept in a vault",
         _custody,
         "a compromised web process leaking keys",
-        "Name the store that keeps each connection's secret on its item.",
+        Do("Name the store that keeps each connection's secret on its item.", label="Name the store that keeps it"),
         unmet="A key is kept outside a vault",
         # Each connection says where its secret is kept, or that it needs none.
         breaks=(),
@@ -252,7 +253,7 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "Connections have been read",
         _freshness,
         "a page showing a connection HQ never read",
-        "Start the controller, or press Refresh on the connection.",
+        Do("Start the controller, or press Refresh on the connection.", label="Start the controller"),
         unmet="A connection has no current reading",
         breaks=({"observed_at": None}, {"lifecycle": Lifecycle.STALE}),
     ),
@@ -342,13 +343,13 @@ class ConnectionSecurityPosture:
             return "You are connected over the tailnet."
         if self.admitted:
             return "You are connected over a private network."
-        return "This connection needs a look."
+        return "This connection needs attention."
 
     @property
     def summary(self) -> str:
         if self.connection is None:
-            return "What each connection could reach the last time it was read."
-        return "How this request reached HQ, and what each connection could reach the last time it was read."
+            return "What each connection could reach when last read."
+        return "How this request reached HQ, and what each connection could reach when last read."
 
     @property
     def trusted_proxy_count(self) -> int:

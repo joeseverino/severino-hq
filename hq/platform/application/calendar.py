@@ -180,6 +180,19 @@ class CalendarSource:
 
 
 @dataclass(frozen=True, slots=True)
+class SubscribedEvent:
+    """One event of a subscribed calendar, as a referable kind's ``in_feeds``
+    reads it to say which of its rows the event is about. Every field is
+    the feed's own text, which its owner wrote and HQ did not."""
+
+    calendar: str
+    title: str
+    location: str = ""
+    url: str = ""
+    uid: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class SourceView:
     """A source as the calendar list shows it."""
 

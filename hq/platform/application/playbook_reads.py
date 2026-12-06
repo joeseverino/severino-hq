@@ -24,7 +24,7 @@ SCANS = "playbook_scans"
 
 
 class PlaybookRow(TypedDict):
-    playbook: Annotated[str, Describe("The playbook's id, which a read of one takes.")]
+    playbook: Annotated[str, Describe("The playbook's id, the key to read one by.")]
     title: Annotated[str, Describe("Its name in HQ, as its Run page is headed.")]
     capability: Annotated[
         str,
@@ -86,9 +86,7 @@ class ScanResult(TypedDict):
     read_at: Annotated[str | None, Describe("When HQ read it, an ISO 8601 date-time.")]
     adopted: Annotated[
         bool,
-        Describe(
-            "Whether every playbook it holds is adopted as it reads it, or rejected, so adopting it does nothing."
-        ),
+        Describe("True when every playbook in it is adopted as read, or rejected, so adopting it changes nothing."),
     ]
     changes: Annotated[
         list[ScanChange],

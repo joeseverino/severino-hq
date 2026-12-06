@@ -30,7 +30,7 @@ case "$2" in
   # main run whose title names the head the --jq filter names.
   */example/hq/actions/workflows/extensions.yml/runs*)
     case "$2" in *"branch=main"*) ;; *) exit 0 ;; esac
-    case "$4" in *"Check extensions at $TEST_HEAD"*) echo "$TEST_CHECKED" ;; esac ;;
+    case "$4" in *"Check every package at $TEST_HEAD"*) echo "$TEST_CHECKED" ;; esac ;;
   */runs*) echo "42 $TEST_CONCLUSION" ;;
 esac
 # gh run 42 --repo R --name composition --dir DIR: the run's record.

@@ -1,6 +1,20 @@
 [extend]
 useDefault = true
 
+# Files whose secret-shaped values are a provider's published examples or a
+# test's stand-ins: the vendored OpenAPI bundle, the client code generated
+# from a provider's schema, and tests. A finding anywhere else is reviewed,
+# and one that holds no credential goes in .gitleaksignore by fingerprint.
+[[allowlists]]
+description = "Vendored and generated provider code, and test fixtures"
+paths = [
+  '''^controller/api/vendor/''',
+  '''\.gen\.go$''',
+  '''_test\.go$''',
+  '''(^|/)tests/''',
+  '''(^|/)tests?(_[^/]+)?\.py$''',
+]
+
 # GitHub's stateless installation token, ghs_, the app's id and a JSON Web
 # Token, which the default github-app-token rule misses. It goes when gitleaks
 # ships https://github.com/gitleaks/gitleaks/pull/2193, whose regex this is.

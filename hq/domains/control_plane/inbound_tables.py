@@ -4,7 +4,7 @@ channel that told HQ, and every event HQ takes, a group for each provider."""
 from dataclasses import replace
 from typing import Any
 
-from hq.domains.control_plane.models import InboundOutcome, InboundSource
+from hq.domains.control_plane.models import InboundOutcome
 from hq.platform.application.asks import DONE
 from hq.platform.application.entity_links import kind_label, provider_label
 from hq.platform.application.hq_context.sight_part import readings_url
@@ -71,21 +71,6 @@ EVENT_COLUMNS = (
     TableColumn("Outcome", kind="status", css="key-col", cell=_outcome),
     TableColumn("Received", sort="applied_at", cell=lambda item: Cell(moment=moment(item["applied_at"]))),
 )
-
-
-def grouped(table: DataTable, items: list[dict[str, Any]]) -> DataTable:
-    """``table``'s rows, one per item in order, under the channel each came
-    by: the channels in the order the list's sort first reaches each, and
-    each channel's rows in that order too."""
-
-    by_source: dict[str, list[Row]] = {}
-    for item, row in zip(items, table.rows, strict=True):
-        by_source.setdefault(item["source"], []).append(row)
-    return replace(
-        table,
-        rows=(),
-        groups=tuple(Group(InboundSource(source).label, tuple(rows)) for source, rows in by_source.items()),
-    )
 
 
 def _kinds(kinds: tuple[str, ...], *, muted: bool = False) -> Cell:

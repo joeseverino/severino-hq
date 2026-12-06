@@ -8,7 +8,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
-lazy from django.utils.text import capfirst, slugify
+lazy from django.utils.text import slugify
 
 from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
@@ -35,6 +35,7 @@ from .adoption import Live, live_read, require_writable
 from .command_fields import Checked, Choices, Describe, stored_in
 from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import Kept, command_adapter, keeps
+from .labels import capfirst
 from .projection import read_once
 from .record_errors import PolicyError
 from .records.saves import Held, as_sent, found, held, row, written
@@ -62,13 +63,13 @@ if TYPE_CHECKING:
     from pydantic_core import CoreSchema
 
 # Each field a managed record is created and updated by, said once for both.
-type ManagedResourceKey = Annotated[str, Describe("The key the record is stored under.")]
+type ManagedResourceKey = Annotated[str, Describe(api="The key the record is stored under.")]
 # The kinds a declaration may be written as here: every registered one but a
 # withheld kind, which only the domain that owns it writes, since this writer
 # echoes its spec back to the caller.
 DECLARABLE = tuple(kind for kind, provider in PROVIDERS.items() if not provider.withheld)
 type ManagedResourceKind = Annotated[
-    str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe("What type of record it is.")
+    str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
 
 
@@ -346,7 +347,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         # A fault its way explains reads as the step it stands at while that is under way.
         way = record_way(resource.kind)
         subject = way.explaining(resource) if way is not None else None
-        going = way.of(subject) if way is not None and subject is not None else None
+        going = way.of(subject, resource.key) if way is not None and subject is not None else None
         if going is not None and going.under_way and going.at is not None:
             reason = faults[0].get("reason", "")
             return _health(ResourceState.UNDER_WAY, capfirst(going.at.said), reason, ended(going.at.detail))

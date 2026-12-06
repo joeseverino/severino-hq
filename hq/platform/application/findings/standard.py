@@ -4,7 +4,7 @@ Apart from ``standards`` so the checks, which much of HQ imports, load no
 finding vocabulary."""
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -14,7 +14,7 @@ from ..standards import Check, CheckResult, Measurement
 from ..tone import Tone
 from ..workflow_contracts import ActionLink
 from .model import Finding, FindingEstate, FindingRule
-from .steps import Advice, Do, Does
+from .steps import Advice, Does, Yours
 
 
 class Per(StrEnum):
@@ -42,11 +42,12 @@ class Measured:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Help:
     """What a standard's finding offers for one check beyond its fix in words:
-    the commands HQ runs, and the steps that stand in for its fix."""
+    the commands HQ runs, the steps that stand in for its fix, and why HQ
+    cannot settle it where that is the check's own rather than its standard's."""
 
     fixes: tuple[Advice, ...] = ()
     offers: tuple[ActionLink, ...] = ()
-    no_help_reason: str = ""
+    why: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -59,8 +60,7 @@ class Standard:
     checks: tuple[Check, ...]
     subjects: Callable[[FindingEstate], Iterable[Measured]]
     raises: Per
-    operator_action: str
-    no_help_reason: str
+    remedy: Yours
     bars: dict[str, str]
     primary: Callable[[], ActionLink] | None = None
     helps: Callable[[Check, tuple[Measured, ...]], Help] | None = None
@@ -73,8 +73,7 @@ class Standard:
             self.title,
             self.severity,
             self,
-            operator_action=self.operator_action,
-            no_help_reason=self.no_help_reason,
+            remedy=self.remedy,
             bars=self.bars,
             gathered=True,
             **declared,
@@ -99,7 +98,9 @@ class Standard:
                 checks = tuple(result.check for _item, result in failing) if about else (failing[0][1].check,)
                 said = [self.helps(check, _subjects(failing)) for check in checks] if self.helps else None
                 primary = self.primary() if self.primary else None
-                found.append(worded(self.name, checks, failing, about=about, said=said, primary=primary))
+                found.append(
+                    worded(self.name, checks, failing, about=about, said=said, primary=primary, remedy=self.remedy)
+                )
         return tuple(found)
 
 
@@ -115,11 +116,12 @@ def worded(
     about: Measured | None = None,
     said: list[Help] | None = None,
     primary: ActionLink | None = None,
+    remedy: Yours | None = None,
 ) -> Finding:
     """What is wrong as the claim, led by the subject's name for a finding
-    about one; what reaches it, else why its checks matter, as the
-    explanation; where it fails and what was read as the evidence; and each
-    fix as a step, with why it matters, unless its help names its own."""
+    about one; what reaches it as its gist; where it fails and what was read
+    as the evidence; and each fix as a step, with why it matters, unless its
+    help names its own."""
 
     helped = said or [Help()] * len(checks)
     clauses = [check.unmet for check in checks]
@@ -128,9 +130,6 @@ def worded(
     severity, reached = Tone.SERIOUS if any(check.serious for check in checks) else Tone.ATTENTION, ""
     if about and about.reach:
         severity, reached = about.reach(severity)
-    # Why each check matters, where nothing reaches it; a check that says no why leaves its failing.
-    whys = " ".join(dict.fromkeys(check.why_said for check in checks if check.why_said))
-    explanation = reached or whys or "It does not meet its standard."
     return Finding(
         rule=rule,
         subject=about.node if about else "",
@@ -138,7 +137,7 @@ def worded(
         part_label=about.name if about else "",
         claim=", ".join((clauses[0], *map(lower_first, clauses[1:]))),
         severity=severity,
-        explanation=explanation,
+        gist=reached,
         evidence=(
             *((("Not met in", ", ".join(named)),) if named and not about else ()),
             *dict.fromkeys(
@@ -153,12 +152,14 @@ def worded(
                 for check, help in zip(checks, helped, strict=True)
                 for step in (
                     tuple(fix for fix in help.fixes if not isinstance(fix, Does))
-                    or ((Do(check.fix, notes=why(check, explanation)),) if check.fix else ())
+                    or ((replace(check.fix, notes=why(check, reached)),) if check.fix else ())
                 )
             ),
         ),
         offers=tuple(dict.fromkeys(offer for help in helped for offer in help.offers)),
-        no_help_reason=next((help.no_help_reason for help in helped if help.no_help_reason), ""),
+        remedy=replace(remedy, why=own)
+        if remedy and (own := next((help.why for help in helped if help.why), ""))
+        else None,
         read_capabilities=tuple(
             dict.fromkeys(name for _item, result in failing for name in result.reading.read_capabilities)
         ),

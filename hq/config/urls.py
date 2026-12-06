@@ -12,6 +12,7 @@ from mozilla_django_oidc.views import OIDCLogoutView
 lazy from debug_toolbar.toolbar import debug_toolbar_urls
 
 from hq.domains.projects.views import PostureView, WatchingRefreshView, WatchingView
+from hq.platform.application.action_items import RESTORE, SET_ASIDE
 from hq.platform.application.denials import REFUSED_CREDENTIALS
 from hq.platform.application.host_sections import HOST_DOMAINS
 from hq.platform.application.plugins import installed_plugins
@@ -24,6 +25,7 @@ from hq.platform.core.command_views import CommandView, commands
 from hq.platform.core.csp_views import csp_report
 from hq.platform.core.dashboard_views import (
     DashboardGlanceSettingsView,
+    DashboardGlanceStaleView,
     DashboardGlanceView,
     DashboardLinkChoiceView,
     DashboardView,
@@ -36,10 +38,14 @@ from hq.platform.core.oidc_logout import backchannel_logout
 from hq.platform.core.speculation import rules_document
 from hq.platform.core.static import root_icon
 from hq.platform.core.views import (
+    AddressFragmentLookUpView,
+    AddressLookUpView,
     AgentAccessView,
     AgentBlockView,
-    AgentDeviceView,
+    AgentDeviceApprovalView,
+    AgentDeviceBlockView,
     AgentPolicyView,
+    AgentRemoveView,
     AvatarView,
     ConnectionPageView,
     DemoModeView,
@@ -105,12 +111,12 @@ urlpatterns = [
     path("action-items/count/", ActionItemCountView.as_view(), name="action_item_count"),
     path(
         "action-items/set-aside/",
-        ActionItemAsideView.as_view(aside=True),
+        ActionItemAsideView.as_view(submits=SET_ASIDE),
         name="action_items_set_aside",
     ),
     path(
         "action-items/bring-back/",
-        ActionItemAsideView.as_view(aside=False),
+        ActionItemAsideView.as_view(submits=RESTORE),
         name="action_items_bring_back",
     ),
     path("demo/", DemoModeView.as_view(), name="demo_mode"),
@@ -119,8 +125,10 @@ urlpatterns = [
     path("avatar/<str:digest>/", AvatarView.as_view(), name="avatar"),
     path("agents/", AgentPolicyView.as_view(), name="agent_policy"),
     path("agents/block/", AgentBlockView.as_view(), name="agent_block"),
+    path("agents/remove/", AgentRemoveView.as_view(), name="agent_remove"),
     path("agents/devices/", OwnDeviceView.as_view(), name="own_device"),
-    path("agents/agent-devices/", AgentDeviceView.as_view(), name="agent_device"),
+    path("agents/agent-devices/approval/", AgentDeviceApprovalView.as_view(), name="agent_device_approval"),
+    path("agents/agent-devices/block/", AgentDeviceBlockView.as_view(), name="agent_device_block"),
     path("connection/", ConnectionPageView.as_view(), name="connection"),
     path("hq/", HQView.as_view(), name="hq_self"),
     path("design/", DesignView.as_view(), name="design"),
@@ -129,6 +137,8 @@ urlpatterns = [
         PublicAddressView.as_view(),
         name="tool_public_address",
     ),
+    path("connection/address/look-up/", AddressFragmentLookUpView.as_view(), name="address_look_up"),
+    path("connection/address/look-up/again/", AddressLookUpView.as_view(), name="address_look_up_again"),
     path(
         "dashboard/links/",
         DashboardLinkChoiceView.as_view(),
@@ -139,6 +149,7 @@ urlpatterns = [
         DashboardGlanceView.as_view(),
         name="dashboard_glance",
     ),
+    path("dashboard/glance/stale/", DashboardGlanceStaleView.as_view(), name="dashboard_glance_stale"),
     path(
         "dashboard/glance/settings/",
         DashboardGlanceSettingsView.as_view(),

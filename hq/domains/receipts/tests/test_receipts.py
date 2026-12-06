@@ -53,9 +53,9 @@ class ReceiptLinkTests(TestCase):
         receipt = _receipt(vendor="Example Host", amount=Decimal("12.00"))
         url = reverse("receipts:match", args=[receipt.pk])
 
-        (button,) = select(self.client.get(url), "formaction", url)
+        (button,) = select(self.client.get(url), "formaction", reverse("receipts:link", args=[receipt.pk]))
 
-        self.assertEqual((button.attrs["name"], button.attrs["value"]), ("expense_id", str(self.expense.pk)))
+        self.assertEqual((button.attrs["name"], button.attrs["value"]), ("related_expense", str(self.expense.pk)))
         self.assertTrue(any("row-actions" in ancestor.classes for ancestor in button.ancestors))
 
     def test_a_linked_receipt_says_what_it_is_linked_to(self):
@@ -191,7 +191,7 @@ class ReceiptPageFileTests(TestCase):
         response = self.client.get(receipt.get_absolute_url())
 
         self.assertEqual(self._file_part(response), "link")
-        self.assertIn(("scan.pdf", reverse("receipts:file", args=[receipt.pk])), links(response))
+        self.assertIn(("Download file", reverse("receipts:file", args=[receipt.pk])), links(response))
         self.assertFalse(elements(response, "img") + elements(response, "iframe") + elements(response, "object"))
         self.assertIn("PDF", text(response))
         self.assertNotContains(response, "application/pdf")

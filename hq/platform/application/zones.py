@@ -108,11 +108,10 @@ class ZoneRecord:
     # What its declaration offers; None for a record HQ only watches.
     offered: Offered | None = None
 
-    @property
-    def edit(self) -> PageAction | None:
-        """The control that edits its declaration, where that is offered."""
+    def edit(self, here: str) -> PageAction | None:
+        """The control that edits its declaration and comes back to ``here``, where that is offered."""
 
-        return self.offered.edit(self.resource_key) if self.offered else None
+        return self.offered.edit(self.resource_key, next=here) if self.offered else None
 
     @property
     def managed(self) -> bool:
@@ -209,6 +208,9 @@ class ZoneInsight:
     note_title: str = ""
     # ``(label, links)``: entities the card names, through the link builder.
     links: tuple[tuple[str, tuple[Any, ...]], ...] = ()
+    # The card a finding about the domain names (``FindingRule.card``): its
+    # open problems lead the card's answer in their tone.
+    card: str = ""
 
 
 # Each entry is a ``module:attribute`` taking a Zone and returning a
@@ -563,7 +565,7 @@ ADOPT_ZONE = "infrastructure.zone.adopt"
 
 @dataclass(frozen=True, slots=True)
 class AdoptZoneCommand:
-    zone: Annotated[str, Describe("The domain to take on.")]
+    zone: Annotated[str, Describe(api="The domain to take on.")]
     # The token HQ gave the live domain when it read it, which says which is meant.
     token: Annotated[str, Describe("The token HQ gave the live domain when it read it.")]
 

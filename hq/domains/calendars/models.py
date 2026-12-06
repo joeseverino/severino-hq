@@ -103,7 +103,7 @@ class Entry(TimestampedModel):
             Rule(
                 condition=Q(weekdays="") | Q(repeat="weekly"),
                 name="calendar_entry_weekdays_only_weekly",
-                violation_error_message="Only a weekly entry names its days.",
+                violation_error_message="Choose days only for a weekly entry.",
                 field="weekdays",
             ),
             Rule(
@@ -156,6 +156,69 @@ class Entry(TimestampedModel):
             days = (-1,)
         if any(day not in range(7) for day in days):
             raise ValidationError({"weekdays": "Weekdays are 0 (Monday) to 6 (Sunday)."})
+
+
+class FeedEvent(models.Model):
+    """One event of a subscribed calendar, as its feed last listed it.
+
+    Written only from the controller's reading of the feed
+    (``calendars.feeds.swept``), never by a person. An all-day event has days
+    alone; a timed one has its moments too. ``ends_on`` is exclusive, as the
+    feed says it, and ``last_on`` the last day it covers, which a window reads.
+    """
+
+    subscription = models.ForeignKey(
+        "control_plane.ManagedResource", on_delete=models.CASCADE, related_name="feed_events"
+    )
+    uid = models.CharField(max_length=255)
+    # When this occurrence of a repeating event starts, as the feed wrote it;
+    # blank for an event that happens once.
+    occurrence = models.CharField(max_length=20, blank=True, default="")
+    title = models.CharField(max_length=160, blank=True, default="")
+    starts_on = models.DateField()
+    ends_on = models.DateField(null=True, blank=True)
+    last_on = models.DateField()
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    location = models.CharField(max_length=200, blank=True, default="")
+    url = models.CharField(max_length=2048, blank=True, default="")
+    # The row it is about, as a referable kind's ``in_feeds`` read it.
+    about = ReferenceField(
+        "about",
+        heading="On the calendar",
+        shows=("title", "starts_on"),
+        note="when_note",
+    )
+    about_name = models.CharField(max_length=200, blank=True, default="", editable=False)
+
+    class Meta:
+        verbose_name = "event"
+        ordering = ("starts_on", "starts_at", "title")
+        indexes = [models.Index(fields=("last_on", "starts_on"))]
+        constraints = [
+            models.UniqueConstraint(fields=("subscription", "uid", "occurrence"), name="one_feed_event_per_occurrence"),
+            Rule(
+                condition=Q(last_on__gte=F("starts_on")),
+                name="feed_event_ends_after_it_starts",
+                violation_error_message="It cannot end before it starts.",
+                field="last_on",
+            ),
+        ]
+
+    @override
+    def __str__(self) -> str:
+        return self.title or self.uid
+
+    def get_absolute_url(self) -> str:
+        """An event is read on the calendar, on its day."""
+
+        return with_query(reverse("calendar:month"), {"day": self.starts_on.isoformat()})
+
+    @property
+    def when_note(self) -> str:
+        """Its day, beside its title where something else lists it."""
+
+        return when_day(self.starts_on)
 
 
 class Preference(TimestampedModel):

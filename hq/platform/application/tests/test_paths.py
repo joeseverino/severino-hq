@@ -230,48 +230,39 @@ class PathTests(TestCase):
         self.assertEqual((certificate.name, certificate.attestation), ("", ""))
         self.assertIn("other than example", certificate.line)
 
-    def test_a_container_hop_says_what_is_running_and_links_its_commit(self):
-        from ..paths import _running_facts
+    def reading(self, **record):
+        """What a container hop says of ``record``, a container its machine's sweep listed."""
 
-        facts = _running_facts(
-            {
-                "status": "Up 3 days (healthy)",
-                "revision": "0123456789abcdef",
-                "source": "https://github.com/example/app/",
-            }
-        )
+        from types import SimpleNamespace
 
-        # The uptime alone: the health check is the verdict's evidence, said
-        # once in the band.
-        self.assertEqual(
-            facts,
-            (
-                ("Up 3 days", ""),
-                ("0123456", "https://github.com/example/app/commit/0123456789abcdef"),
-            ),
-        )
-        # A source that is not a web address is not made into a link.
-        for source in ("git@x:y", "https://github.com/example/app\x7f"):
-            with self.subTest(source=source):
-                self.assertEqual(_running_facts({"revision": "0123456789abcdef", "source": source}), (("0123456", ""),))
+        from ..containers.running import Running
+        from ..paths import _container_reading
 
-    def test_a_container_hop_says_how_long_it_is_up_as_the_machine_page_does(self):
+        running = Running.of({"host": "example-host", "name": "app", "state": "running", **record}, timezone.now())
+        machine = SimpleNamespace(name="example-host", aliases=(), declaration="", containers=[running])
+        with (
+            mock.patch("hq.platform.application.machines.machines_once", return_value=(machine,)),
+            projection_scope(),
+        ):
+            return _container_reading("app", "example-host")[1]
+
+    def test_a_container_hop_says_how_long_it_is_up_as_the_machine_page_does_and_the_commit_it_runs(self):
         """Docker's phrase is fixed when it is read and rounds its own way, so
         where its start time is known both pages count from that."""
 
         from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 
         from ..containers.running import up_for
-        from ..paths import _running_facts
+        from ..labels import dotted
 
         started = (timezone.now() - timedelta(days=12)).isoformat()
         store(RUNTIME_KIND, {"host": "example-host", "container": "app", "started_at": started})
-        running = {"host": "example-host", "name": "app", "state": "running", "status": "Up 12 days (healthy)"}
 
-        with projection_scope():
-            (uptime,) = _running_facts(running)
+        said = self.reading(status="Up 12 days (healthy)", revision="0123456789abcdef")
 
-        self.assertEqual(uptime[0], up_for(running["status"], started, running=True))
+        # The uptime alone: the health check is the verdict's evidence, said
+        # once in the band.
+        self.assertEqual(said, dotted(up_for("Up 12 days (healthy)", started, running=True), "0123456"))
 
     def test_only_the_certificate_the_ingress_names_serves_the_name(self):
         from ..services import certificates_serving
@@ -676,3 +667,21 @@ class RoutedNamesTests(TestCase):
         ProviderInventory.objects.filter(kind="caddy.route").delete()
         with projection_scope():
             self.assertFalse(reads_every_route())
+
+
+class RouteLadderTests(TestCase):
+    def test_a_stop_leaves_out_an_address_a_stop_before_it_says(self):
+        from ..entity_links import entity_link
+        from ..labels import dotted
+        from ..path_model import Hop, Route
+
+        route = Route(
+            "Internal DNS record",
+            (
+                Hop("dns", "Internal DNS", "192.0.2.1"),
+                Hop("network", "Tailnet", "Direct", detail=dotted("192.0.2.1", "handshake 1 minute ago")),
+                Hop("machine", "Machine", "example-01", entity_link("machine", "example-01"), detail="192.0.2.1"),
+            ),
+        )
+
+        self.assertEqual([line for _hop, line in route.ladder], ["", "handshake 1 minute ago", ""])

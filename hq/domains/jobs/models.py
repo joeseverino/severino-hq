@@ -15,10 +15,11 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from hq.platform.application.tone import Tone, TonedChoices
+from hq.platform.application.tone import UNDER_WAY, Tone, TonedChoices
 from hq.platform.core.attribution import queued_chain
 from hq.platform.core.lapses import Lapse
 from hq.platform.core.rules import Rule, one_of
+lazy from hq.platform.application import asks
 
 # How long a running job may go without a heartbeat before it is presumed
 # dead. Generous: a slow step that reports nothing for two minutes is working,
@@ -34,7 +35,7 @@ class JobState(TonedChoices):
     same for a job and an automation run."""
 
     QUEUED = "queued", Tone.NEUTRAL, "Waiting"
-    RUNNING = "running", Tone.GOOD, "Running"
+    RUNNING = "running", UNDER_WAY, "Running"
     SUCCEEDED = "succeeded", Tone.GOOD, "Done"
     FAILED = "failed", Tone.SERIOUS, "Failed"
     # Distinct from FAILED: a vanished process is a restart to retry,
@@ -43,6 +44,13 @@ class JobState(TonedChoices):
     # Distinct from LOST: called off on purpose, by a person or by HQ for a
     # reason its run says, so nothing is left to retry.
     CANCELLED = "cancelled", Tone.NEUTRAL, "Cancelled"
+
+    @property
+    def stands(self) -> str:
+        """How work in this state stands for a control that follows it (``asks.Standing``)."""
+
+        live_or_done = {JobState.QUEUED: asks.QUEUED, JobState.RUNNING: asks.RUNNING, JobState.SUCCEEDED: asks.DONE}
+        return live_or_done.get(self, asks.FAILED)
 
 
 # What HQ answers a unit that asked for the host's own work

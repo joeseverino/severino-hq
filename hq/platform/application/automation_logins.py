@@ -34,7 +34,7 @@ from hq.domains.control_plane.observations.automation import LOGIN_KIND, REFUSED
 from hq.platform.application.json_schemas import MESSAGE, Int64
 
 from .findings.model import FindingRule
-from .findings.steps import Do
+from .findings.steps import Do, Yours
 from .reading_facts import OnEachMachine, ReadingRow
 from .record_errors import worded
 from .security import Principal
@@ -221,9 +221,9 @@ def refused_details(rows: tuple[LoginRow, ...]) -> list[dict[str, str]]:
     return [{"machine": row.machine, "login": row.login, "said": row.said} for row in rows]
 
 
-def _explanation(rows: tuple[LoginRow, ...]) -> str:
+def _blocked(rows: tuple[LoginRow, ...]) -> str:
     titles = sorted({title for row in rows for title in row.blocks})
-    return ended(f"{get_text_list(titles, 'and')} cannot run here until its key is authorized")
+    return ended(f"Blocks {get_text_list(titles, 'and')}")
 
 
 def _evidence(row: LoginRow) -> tuple[tuple[str, str], ...]:
@@ -236,8 +236,14 @@ def _evidence(row: LoginRow) -> tuple[tuple[str, str], ...]:
 
 def _fixes(node: Any, row: LoginRow) -> tuple[Do, ...]:
     if not row.key:
-        return (Do(ended(f"Authorize the {row.login} login's key on {node.label}")),)
-    return (Do(ended(f"Add this line to {row.login}'s ~/.ssh/authorized_keys on {node.label}"), value=row.key),)
+        return (Do(ended(f"Authorize the {row.login} login's key on {node.label}"), label="Authorize the login's key"),)
+    return (
+        Do(
+            ended(f"Add this line to {row.login}'s ~/.ssh/authorized_keys on {node.label}"),
+            value=row.key,
+            label="Add the login's key",
+        ),
+    )
 
 
 _refused = OnEachMachine(
@@ -246,7 +252,7 @@ _refused = OnEachMachine(
     picked=lambda row: row.refused,
     severity=lambda _rows: Tone.SERIOUS,
     claim=_refuses,
-    explanation=_explanation,
+    gist=_blocked,
     evidence=_evidence,
     fixes=_fixes,
 )
@@ -260,8 +266,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _refused,
         gathered=True,
-        operator_action="Authorize the login's key on the machine.",
-        no_help_reason="HQ cannot authorize a key on a machine that refuses its login.",
+        remedy=Yours(
+            Do("Authorize the login's key on the machine.", label="Authorize the login's key"),
+            "HQ cannot authorize a key on a machine that refuses its login.",
+        ),
         bars={Tone.SERIOUS: "a machine refuses the key of a login a playbook runs as"},
     ),
 )

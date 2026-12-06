@@ -190,7 +190,7 @@ def ssh_report(**extra):
 class CarriedConnectionTests(TestCase):
     """An SSH connection carried between probes is still reported each pass."""
 
-    def test_a_carried_connection_is_reported_now_and_probed_earlier(self):
+    def test_a_carried_connection_is_reported_now(self):
         report_connections([ssh_report()], controller_id="c")
         earlier = timezone.now() - timedelta(minutes=48)
         ProviderConnection.objects.update(observed_at=earlier, reported_at=earlier)
@@ -206,15 +206,6 @@ class CarriedConnectionTests(TestCase):
 
         (reading,) = connection_readings()
         self.assertEqual(reading.observed_at, row.reported_at)
-        self.assertEqual(reading.probed_at, earlier)
-
-    def test_a_probed_connection_has_no_separate_probe_time(self):
-        report_connections([ssh_report()], controller_id="c")
-
-        from ..connections.reachable import connection_readings
-
-        (reading,) = connection_readings()
-        self.assertIsNone(reading.probed_at)
 
 
 class OldestReadingTests(TestCase):

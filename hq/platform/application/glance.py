@@ -31,11 +31,13 @@ from .connections.reachable import ConnectionAbility, ConnectionInstance, Connec
 from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
+from .integration_specs import Kept, keeps
 from .labels import dotted, human_bytes
 from .machines import machines_once
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
-from .security import Capability, Principal
+from .records.saves import as_sent, written
+from .security import Capability
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
 lazy from .entity_links import record_name
@@ -103,15 +105,17 @@ def connection_specs():
 class DashboardPanelSpec:
     """What a glance panel is and how its readings are shown.
 
-    ``short_labels`` names a reading in the compact head. ``alert_metric`` is
-    the reading drawn as the panel's alert chip.
+    ``short_labels`` names a reading in the compact head, where every reading
+    is led by its name but those ``unlabeled`` names, whose words say what
+    they are ("Partly cloudy"). ``alert_metric`` is the reading drawn as the
+    panel's alert chip.
     """
 
     id: str
     label: str
     empty: str
     icon: str
-    head_labels: bool = True
+    unlabeled: tuple[str, ...] = ()
     alert_metric: str = ""
     short_labels: tuple[tuple[str, str], ...] = ()
     # The reading the head leads with, then the ones in the line under it, by
@@ -176,9 +180,9 @@ def panel_specs(
             DashboardPanelSpec(
                 "weather",
                 configuration.weather_label,
-                "The forecast appears here once it is read.",
+                "No forecast yet.",
                 icon="weather",
-                head_labels=False,
+                unlabeled=("Temperature", "Conditions"),
                 alert_metric="Alerts",
                 lead=("Temperature",),
                 caption=("Conditions", "Rain", "Range"),
@@ -235,7 +239,7 @@ class DashboardMachineCommand:
     """Whether the machine's telemetry is shown on the dashboard."""
 
     selected: Annotated[
-        bool, Field(title="Show on dashboard"), Describe("Whether the dashboard shows this machine's telemetry.")
+        bool, Field(title="Show on dashboard"), Describe(api="Whether the dashboard shows this machine's telemetry.")
     ]
 
 
@@ -247,10 +251,7 @@ class DashboardMachineSet(TypedDict):
 
 
 @transaction.atomic
-def select_dashboard_machine(
-    command: DashboardMachineCommand, *, principal: Principal, current_key: str
-) -> DashboardMachineSet:
-    del principal
+def select_dashboard_machine(command: DashboardMachineCommand, *, current_key: str) -> DashboardMachineSet:
     resource = ManagedResource.objects.filter(key=current_key, kind="machine").first()
     if resource is None:
         raise RecordNotFound("HQ has no machine by that key.")
@@ -318,10 +319,10 @@ class DashboardSettingsCommand:
         Describe("Where the weather is read for, as latitude, longitude; blank hides it."),
     ] = ""
     weather_label: Annotated[
-        str, Field(title="Name for the weather card"), Describe("", api="What the weather panel calls that place.")
+        str, Field(title="Name for the weather card"), Describe(api="The name the weather card shows.")
     ] = ""
     infrastructure_label: Annotated[
-        str, Field(title="Name for the machine card"), Describe("", api="What the infrastructure panel is called.")
+        str, Field(title="Name for the machine card"), Describe(api="The name the machine card shows.")
     ] = ""
 
 
@@ -332,13 +333,29 @@ class DashboardSettingsSaved(TypedDict):
     message: CallMessage
 
 
+def _stored_settings() -> dict[str, Any]:
+    stored = DashboardConfiguration.objects.filter(pk=1).first()
+    return {} if stored is None else as_sent(stored, DashboardSettingsCommand, {})
+
+
+# How each setting is stored from what was sent: a point as ``_as_point``
+# writes it, an unnamed panel by its default.
+_STORED_AS = {
+    "weather_point": _as_point,
+    "weather_label": lambda value: value.strip() or "Weather",
+    "infrastructure_label": lambda value: value.strip() or "Homelab",
+}
+
+
+@keeps(Kept(_stored_settings))
 @transaction.atomic
-def save_dashboard_settings(command: DashboardSettingsCommand, *, principal: Principal) -> DashboardSettingsSaved:
-    del principal
+def save_dashboard_settings(
+    command: DashboardSettingsCommand, *, sent: frozenset[str] | None = None
+) -> DashboardSettingsSaved:
     configuration = DashboardConfiguration.objects.select_for_update().filter(pk=1).first() or DashboardConfiguration()
-    configuration.weather_point = _as_point(command.weather_point)
-    configuration.weather_label = command.weather_label.strip() or "Weather"
-    configuration.infrastructure_label = command.infrastructure_label.strip() or "Homelab"
+    for name, value in written(command, sent).items():
+        setattr(configuration, name, _STORED_AS[name](value))
+    configuration.full_clean()
     say_on_save(configuration, "Dashboard settings saved")
     configuration.save()
     return {"ok": True, "message": "Dashboard settings saved."}
@@ -375,7 +392,6 @@ def _panel(
         "icon": condition_icon(next((str(r["value"]) for r in shown if r["label"] == spec.icon_from), ""), spec.icon)
         if spec.icon_from
         else spec.icon,
-        "head_labels": spec.head_labels,
         "link": {"label": spec.link[0], "url": spec.link[1]} if spec.link else None,
         "payload": payload,
         "observed_at": observed_at,
@@ -672,7 +688,7 @@ def _glance_reading(metric: dict[str, str], spec: DashboardPanelSpec) -> dict[st
         "short_label": short_label,
         # What pointing at the reading says: its name, and its detail when it has one.
         "tip": dotted(label, metric.get("detail")),
-        # The words drawn after its value, for a panel that names its readings.
-        "unit": short_label if spec.head_labels else "",
+        # The name drawn before its value, but where its words already say what it is.
+        "unit": "" if label in spec.unlabeled else short_label,
         "alert": bool(spec.alert_metric) and label == spec.alert_metric,
     }

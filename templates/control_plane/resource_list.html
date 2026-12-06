@@ -10,7 +10,7 @@ offers every type.
 {% filter_bar search="Filter by name" query=records.query filtered=records.filtered clear=every_record shown=records.shown total=records.total %}
   {% choices %}
   {% select "type" records.type_choices chosen=records.kind label="Type" every="type" %}
-{% summary %}{% if records.unsettled %}{{ records.unsettled|counted:"needs a look,need a look" }}.{% endif %}
+{% summary %}{% if records.unsettled %}{{ records.unsettled|counted:"needs attention,need attention" }}.{% endif %}
 {% endfilter_bar %}
 {% data_table table %}
 

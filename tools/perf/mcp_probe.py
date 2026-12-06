@@ -75,6 +75,8 @@ LIST = "tools/list"
 LISTS = ("prompts/list", "resources/list", "resources/templates/list")
 # The catalog call an agent makes first, measured by its structured answer's bytes.
 CATALOG = "describe_resources"
+# The resources its answer names, by name, as a client finds them.
+RESOURCES = "resources"
 # The list read an agent makes next, the action queue at its largest page, measured by its
 # structured answer's bytes and the items it holds.
 QUEUE = "list_resource action_items"
@@ -245,10 +247,10 @@ async def _answer(application, body: dict[str, Any], headers: list[tuple[bytes, 
 
 async def answered(
     server, counted: Callable[[], None]
-) -> tuple[dict[str, Any], dict[str, int], dict[str, dict[str, Any]]]:
+) -> tuple[dict[str, Any], dict[str, int], dict[str, dict[str, Any]], list[str]]:
     """The tools/list result the server's own application answers, after an initialize, and,
     once ``counted`` has closed the first answer's stage, each other list's result bytes, 0 for
-    one it refuses, and each listed tool's answer weighed."""
+    one it refuses, each listed tool's answer weighed, and the resources the catalog names."""
 
     served = server.served()
     lists: dict[str, int] = {}
@@ -264,10 +266,12 @@ async def answered(
             if answer.get("isError"):
                 raise SystemExit(f"mcp_probe: {name} was refused: {answer}")
             lists[name] = len(compact(answer["structuredContent"]))
+            if name == CATALOG:
+                resources = sorted(entry["name"] for entry in answer["structuredContent"][RESOURCES])
         # An empty list is left out of an answer.
         lists[QUEUE_ITEMS] = len(answer["structuredContent"].get("items", []))
         answers = await tool_answers(server, served.application, result["tools"], ident)
-    return result, lists, answers
+    return result, lists, answers, resources
 
 
 async def tool_answers(server, application, tools: list[dict[str, Any]], ident: int) -> dict[str, dict[str, Any]]:
@@ -427,7 +431,7 @@ def main(out: str) -> None:
     def boot():
         lazily()
         served = importlib.import_module("hq.config.asgi")
-        found["ready"] = asyncio.run(walk(served.application, [READY], ""))[READY]["status"]
+        found["ready"] = walk(served.application, [READY], "")[READY]["status"]
 
     def load():
         found["server"] = importlib.import_module(SERVER)
@@ -444,7 +448,9 @@ def main(out: str) -> None:
     def answer():
         # The resource templates are the caller's: asked as the agent holding every grant.
         with set_principal(mcp_principal()):
-            found["result"], found["lists"], found[ANSWERS] = asyncio.run(answered(found["server"].mcp, counted))
+            found["result"], found["lists"], found[ANSWERS], found[RESOURCES] = asyncio.run(
+                answered(found["server"].mcp, counted)
+            )
 
     probe.current = BOOT
     boot()
@@ -465,6 +471,7 @@ def main(out: str) -> None:
                 "list": {"bytes": len(compact(result)), "tools": len(result["tools"])},
                 "lists": found["lists"],
                 ANSWERS: found[ANSWERS],
+                RESOURCES: found[RESOURCES],
                 "tools": {
                     tool["name"]: {part: len(compact(value)) for part, value in tool.items() if part != "name"}
                     for tool in result["tools"]

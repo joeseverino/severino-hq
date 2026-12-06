@@ -21,6 +21,7 @@ from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted
 from .model import Finding, FindingEstate, FindingRule
+from .steps import Do, Yours
 
 
 def _values(node: TopologyNode, key: str) -> tuple[str, ...]:
@@ -31,7 +32,7 @@ def _connections(estate: FindingEstate):
     return (node for node in estate.nodes() if node.kind == "connection")
 
 
-def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str, explanation: str) -> tuple[Finding, ...]:
+def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str) -> tuple[Finding, ...]:
     """A finding per connection that reports one AdGuard setting off, named for the setting."""
 
     return tuple(
@@ -40,7 +41,6 @@ def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str, exp
             subject=node.id,
             claim=f"{setting} is off",
             severity=Tone.ATTENTION,
-            explanation=explanation,
             evidence=((setting, "Off"),),
         )
         for node in _connections(estate)
@@ -49,17 +49,11 @@ def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str, exp
 
 
 def protection_off(estate: FindingEstate) -> tuple[Finding, ...]:
-    return _switched_off(
-        estate,
-        PROTECTION_OFF,
-        "dns-protection-off",
-        "Protection",
-        "Blocklists, safe browsing and client rules are skipped.",
-    )
+    return _switched_off(estate, PROTECTION_OFF, "dns-protection-off", "Protection")
 
 
 def filtering_off(estate: FindingEstate) -> tuple[Finding, ...]:
-    return _switched_off(estate, FILTERING_OFF, "dns-filtering-off", "Filtering", "No blocklist applies to any lookup.")
+    return _switched_off(estate, FILTERING_OFF, "dns-filtering-off", "Filtering")
 
 
 def plain_upstream(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -77,7 +71,6 @@ def plain_upstream(estate: FindingEstate) -> tuple[Finding, ...]:
                     "unencrypted"
                 ),
                 severity=Tone.NEUTRAL,
-                explanation="Your provider can see every name looked up.",
                 evidence=tuple(("Unencrypted server", host) for host in hosts),
             )
         )
@@ -99,7 +92,7 @@ def unused_names(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="No device looked it up",
             part_label=name,
             severity=Tone.NEUTRAL,
-            explanation="AdGuard still has a record for it.",
+            gist=f"Not looked up in {Span(timedelta(hours=UNUSED_AFTER_HOURS))} or more.",
             evidence=(
                 ("Name", entity_link("service", name)),
                 ("Read from", node_link(node)),
@@ -112,16 +105,16 @@ def unused_names(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-_CANNOT_SWITCH_ON = "HQ cannot switch it on."
-
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         name="dns-protection-off",
         title="DNS protection is off",
         severity=Tone.ATTENTION,
         detect=protection_off,
-        operator_action="Turn protection back on in AdGuard.",
-        no_help_reason=_CANNOT_SWITCH_ON,
+        remedy=Yours(
+            Do("Turn protection back on in AdGuard.", label="Turn protection back on"),
+            "HQ has no command that switches AdGuard's protection on.",
+        ),
         bars={Tone.ATTENTION: "AdGuard's protection is switched off"},
     ),
     FindingRule(
@@ -129,8 +122,10 @@ RULES: tuple[FindingRule, ...] = (
         title="DNS filtering is off",
         severity=Tone.ATTENTION,
         detect=filtering_off,
-        operator_action="Turn filtering on under Filters, DNS blocklists in AdGuard.",
-        no_help_reason=_CANNOT_SWITCH_ON,
+        remedy=Yours(
+            Do("Turn filtering on under Filters, DNS blocklists in AdGuard.", label="Turn filtering on"),
+            "HQ has no command that switches AdGuard's filtering on.",
+        ),
         bars={Tone.ATTENTION: "AdGuard's filtering is switched off"},
     ),
     FindingRule(
@@ -138,8 +133,13 @@ RULES: tuple[FindingRule, ...] = (
         title="DNS lookups sent unencrypted",
         severity=Tone.NEUTRAL,
         detect=plain_upstream,
-        operator_action="Switch each to its DNS-over-TLS or DNS-over-HTTPS address in AdGuard.",
-        no_help_reason="HQ cannot change AdGuard's upstream servers.",
+        remedy=Yours(
+            Do(
+                "Switch each to its DNS-over-TLS or DNS-over-HTTPS address in AdGuard.",
+                label="Switch to encrypted upstreams",
+            ),
+            "HQ has no command that changes AdGuard's upstream servers.",
+        ),
         bars={Tone.NEUTRAL: "an upstream server takes lookups unencrypted"},
     ),
     FindingRule(
@@ -147,8 +147,13 @@ RULES: tuple[FindingRule, ...] = (
         title="Unused name",
         severity=Tone.NEUTRAL,
         detect=unused_names,
-        operator_action="Remove the service, or check its devices use AdGuard for DNS.",
-        no_help_reason="HQ cannot tell whether anything still needs it.",
-        bars={Tone.NEUTRAL: "nothing has looked up a name AdGuard answers"},
+        remedy=Yours(
+            Do(
+                "Remove the service, or check its devices use AdGuard for DNS.",
+                label="Remove the service, or check its DNS",
+            ),
+            "HQ cannot tell whether anything still needs it.",
+        ),
+        bars={Tone.NEUTRAL: "no device has looked up a name AdGuard answers for"},
     ),
 )

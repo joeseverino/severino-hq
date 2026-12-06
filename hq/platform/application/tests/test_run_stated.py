@@ -1,8 +1,9 @@
-"""What a run's playbook stated beside its result (``RunStated``) is kept on
-the run, struck of secrets, only when it keeps to the bridge contract's bounds
-and names only the run's own machines; the run's row and its read carry
-each reading it stated with its records. Every procedure here is a synthetic
-``example.*`` one."""
+"""What a run's playbook stated beside its result (``RunStated``), and what it
+wrote of each machine's changes (``RunPreview``), is kept on the run, struck of
+secrets, only when it keeps to the bridge contract's bounds and names only the
+run's own machines; the run's row and its read carry each reading it stated
+with its records, and its read each machine's preview whole. Every procedure
+here is a synthetic ``example.*`` one."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -21,10 +22,7 @@ from .procedures import APP
 from .test_work_runs import WORKER, WorkRunsTestCase
 
 FILESYSTEM = {"mount": "/", "free_bytes": 1024, "total_bytes": 4096, "read_at": "2026-11-13T12:00:00Z"}
-STATED = {
-    "readings": {APP: {"host.filesystem": [FILESYSTEM], "host.reboot": [{"required": False}]}},
-    "preview": {APP: ["would write /etc/example.conf"]},
-}
+STATED = {"readings": {APP: {"host.filesystem": [FILESYSTEM], "host.reboot": [{"required": False}]}}}
 HEALTH = {
     "journal_errors": 2,
     "journal_errors_by_unit": {"example-agent.service": 2},
@@ -75,11 +73,8 @@ class BoundsTests(RunStatedTestCase):
             "a value longer than a text": {"readings": {APP: {"host.filesystem": [{**FILESYSTEM, "mount": long}]}}},
             "a nested value longer than a text": {"readings": {APP: {"host.reboot": [{"packages": [long]}]}}},
             "a member name longer than a text": {"readings": {APP: {"host.filesystem": [{long: 1}]}}},
-            "more preview lines than the bound": {"preview": {APP: ["line"] * 201}},
-            "a preview line longer than a text": {"preview": {APP: [long]}},
             "a kind longer than its bound": {"readings": {APP: {"host." + "x" * 96: [FILESYSTEM]}}},
             "a record that is not an object": {"readings": {APP: {"host.filesystem": ["/"]}}},
-            "a preview line that is not text": {"preview": {APP: [1]}},
             "a stat the contract does not name": {"readings": {}, "extra": {APP: "x"}},
             "more bytes in all than the bound": {
                 "readings": {
@@ -90,6 +85,41 @@ class BoundsTests(RunStatedTestCase):
         for case, stated in cases.items():
             with self.subTest(case):
                 self.refused(stated)
+
+
+class PreviewTests(RunStatedTestCase):
+    """What a run's playbook wrote of each machine's changes is kept whole on
+    that machine and read back whole; past its bound or about a machine the
+    run is not on, the report is refused whole."""
+
+    def test_a_machine_s_preview_is_kept_whole_and_the_run_s_read_carries_it(self):
+        from ..run_reads import get_run
+
+        lines = [f"TASK [Example {n}] ***" if n % 3 == 0 else f"  + line {n}" for n in range(600)]
+        lines += ["x" * 800, "token tskey-auth-exampleexample0123456789"]
+        run = self.claimed(self.run_of(APP))
+
+        self.report(run, MISSING, preview={APP: "\n".join(lines) + "\n"})
+
+        (read,) = get_run(str(run.pk))["preview"]
+        self.assertEqual(read["host"], APP)
+        self.assertEqual(read["lines"][:-1], lines[:-1])
+        self.assertNotIn("tskey-auth", read["lines"][-1])
+
+    def test_a_preview_past_its_bound_or_of_another_machine_is_refused(self):
+        from ..run_outcome import PREVIEW_BYTES
+
+        for case, preview in {
+            "about a machine the run is not on": {APP: "mine", "elsewhere.example.com": "theirs"},
+            "past the bound in bytes": {APP: "\u00e9" * (PREVIEW_BYTES // 2 + 1)},
+        }.items():
+            with self.subTest(case):
+                run = self.claimed(self.run_of(APP))
+                with self.assertRaises(ValueError):
+                    self.report(run, MISSING, preview=preview)
+                run.refresh_from_db()
+                self.assertEqual(run.state, OperationRequest.State.CLAIMED)
+                self.report(run, MISSING)
 
 
 class NotARunTests(RunStatedTestCase):

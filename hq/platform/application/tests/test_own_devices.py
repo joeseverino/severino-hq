@@ -50,6 +50,9 @@ class DeviceControlTests(TestCase):
         return self.client.post(reverse("own_device"), form_keyed(fields), follow=True)
 
     def test_a_form_missing_its_state_or_client_registers_nothing(self):
-        self.assertEqual(self.client.post(reverse("own_device"), form_keyed({"registered": "true"})).status_code, 400)
+        missing = self.client.post(
+            reverse("own_device"), form_keyed({"registered": "true"}), HTTP_X_REQUESTED_WITH="XMLHttpRequest"
+        )
+        self.assertEqual(missing.status_code, 400)
         self._post(__target=PHONE)
         self.assertFalse(OwnDevice.objects.exists())
