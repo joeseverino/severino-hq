@@ -216,6 +216,21 @@ class Reworded(str):
         return (Reworded, (self.words, *self.args))
 
 
+def aged(*parts: str) -> Reworded:
+    """Words with ages among them (``when``, ``length``, ``since_when``), as a
+    ``Reworded``: the one way text a derived answer keeps quotes an age. An
+    age formatted into an f-string fixes its words there and holds the answer
+    until they next change, which a finding quoting several ages makes a few
+    seconds, too short for the answer to be stored at all."""
+
+    return Reworded(_joined, *parts)
+
+
+def _joined(*parts: str) -> str:
+    # Joined as written, so an age among them is worded as it was made: afresh when read back.
+    return "".join(parts)
+
+
 # Each form's words as of ``current``, its figure, and the moment its words next change.
 type Aged = tuple[str, float, datetime | None]
 

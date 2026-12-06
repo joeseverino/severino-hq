@@ -12,9 +12,9 @@ from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import stopped_reporting
-from .moments import when
+from .moments import aged, when
 from .tone import Tone
-from .ui import counted, ended
+from .ui import counted
 lazy from .inbound_events import channel_standing, events_worker
 lazy from .routes import reverse
 
@@ -57,7 +57,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
             part="" if subject else worker.connection_ref,
             claim="The events Worker is behind HQ's routes",
             severity=Tone.ATTENTION,
-            gist=ended(f"Deployed {when(worker.deployed_at)}") if worker.deployed_at else "",
+            gist=aged("Deployed ", when(worker.deployed_at), ".") if worker.deployed_at else "",
             evidence=(
                 ("Deployed", when(worker.deployed_at) if worker.deployed_at else "unknown"),
                 *(

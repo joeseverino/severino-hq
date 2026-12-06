@@ -24,6 +24,7 @@ from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
 from .labels import capfirst, dotted, lower_first
+from .moments import aged
 from .projection import read_once
 from .references import Kind
 from .security import cli_principal, internal_principal
@@ -57,7 +58,11 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     if rule is None or finding.why:
         return finding.why
     bar = rule.bars.get(finding.severity, "")
-    return " ".join(said for said in (finding.gist, ended(capfirst(bar)) if bar else "") if said)
+    if not bar:
+        return finding.gist
+    crossed = ended(capfirst(bar))
+    # Joined as ages are, so a gist that quotes one is worded afresh here too.
+    return aged(finding.gist, " ", crossed) if finding.gist else crossed
 
 
 def rated(severity: str, bar: str) -> str:

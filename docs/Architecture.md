@@ -486,10 +486,12 @@ derivations run on every call.
 stops being true. The value is stored with Django's cache `timeout=` ending at
 the earliest such moment, so a certificate crosses its warning threshold on
 time, with no write. An age `when`, `since_when`, `length` or a container's
-uptime words is a `moments.Age`, and text that quotes ages (a finding's why,
-`last_read`, `expiry_words`) is a `moments.Reworded`: each is worded again
-each time a stored answer holding it is read back, so it holds nothing. Words
-copied out of an age into plain text hold the answer until they next change.
+uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
+and why, `last_read`, `expiry_words`) is a `moments.Reworded`, a finding's
+built by `moments.aged`: each is worded again each time a stored answer
+holding it is read back, so it holds nothing. Words copied out of an age into
+plain text hold the answer until they next change, which across several
+findings is seconds, too short for the answer to be stored.
 Ages a template prints (`|when`) are rendered per request from the stored
 timestamp.
 

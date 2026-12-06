@@ -22,7 +22,7 @@ from hq.domains.control_plane.observations.host import (
 from .. import unit_timers
 from ..absence import UNREPORTED
 from ..freshness import behind, missed
-from ..moments import Span, moment, since_when, when
+from ..moments import Span, aged, moment, since_when, when
 from ..projection import iso
 from ..reading_facts import ReadingRow, stated, unjudged
 from ..tone import Tone
@@ -244,7 +244,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim=f"Could not refresh its credentials: {reasons}",
                 severity=Tone.SERIOUS if stale else Tone.ATTENTION,
-                gist=f"Last refreshed {when(failed[0].confirmed_at)}." if last_good is not None else "",
+                gist=aged("Last refreshed ", when(failed[0].confirmed_at), ".") if last_good is not None else "",
                 evidence=tuple(
                     item
                     for rendering in failed
@@ -346,7 +346,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim="1Password Connect has stopped syncing",
                 severity=Tone.ATTENTION,
-                gist=ended(f"Connect last read {when(stalled[0].sync_read_at)}"),
+                gist=aged("Connect last read ", when(stalled[0].sync_read_at), "."),
                 evidence=tuple(
                     item
                     for rendering in stalled
