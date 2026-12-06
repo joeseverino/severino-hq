@@ -41,7 +41,7 @@ SECTION_STATES = {
         ' <a class="btn ghost compact" href="/example/">Example action</a>{% endsection %}',
         {"hosts": tuple(f"example-{number:02}" for number in range(1, 13))},
     ),
-    # A count of nothing: the empty line alone, which says it.
+    # A count of nothing: the heading, with no 0, over the line that says none.
     "empty": Example(
         '{% section "Example agents" counts=agents %}{% empty %}No example agent has connected yet.{% endsection %}',
         {"agents": ()},
