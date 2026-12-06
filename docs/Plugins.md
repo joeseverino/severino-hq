@@ -877,7 +877,9 @@ A field several commands declare alike is a named type alias,
 `type Notes = Annotated[str, Describe(api="Anything else worth keeping.")]`, used
 as `notes: Notes = ""`: the schema holds its definition once, under the
 alias's name in `$defs`, and each use is a `$ref` to it beside that use's
-default.
+default. A meaning several extensions share is the host's alias, so the
+composed document says it once: a record's one-line summary is
+`hq_sdk.capabilities.Summary`.
 
 A command's words are declared on it once:
 

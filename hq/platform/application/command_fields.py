@@ -286,6 +286,10 @@ Day = Annotated[date, Checked(_iso_day, Reason("iso_day", "must be an ISO 8601 d
 # no caller deletes a record it named only once. ``confirm`` checks it.
 type Confirm = Annotated[str, Describe("The identifier of the record to delete, entered again to confirm.")]
 
+# A record's one-line summary, which a person may leave empty. Several
+# extensions' records carry one, so the composed API document says it once.
+type Summary = Annotated[str, Describe(api="A line about it; empty for none.")]
+
 CONFIRM_MISMATCH = "Must match the identifier of the record to delete."
 
 
@@ -343,6 +347,7 @@ __all__ = [
     "Reason",
     "Refers",
     "RequiredText",
+    "Summary",
     "Upload",
     "among",
     "among_now",
