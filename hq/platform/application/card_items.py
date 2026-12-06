@@ -216,8 +216,8 @@ class RowAction(Protocol):
         """The HTTP method it sends with."""
 
     @property
-    def disabled(self) -> bool:
-        """Whether it is drawn but cannot be pressed."""
+    def refusal(self) -> str:
+        """Why it cannot be pressed now, "" while it can."""
 
 
 @display

@@ -90,8 +90,11 @@ PAGE_ACTION = _part(
     copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
     passes where the head draws it to the ask (`head`, `menu`).
 
-    A disabled one, by any method, is never a link or a form: it stays in the tab order
-    (`aria-disabled`) so its reason, the title, is read where it stands. One that names the view it is
+    A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
+    back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
+    stands: its note alone (a head's line, a menu's), the line its row opens to, or, `explained`, the
+    step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
+    in a title alone. One that names the view it is
     drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
     unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
     which sends what it carries.

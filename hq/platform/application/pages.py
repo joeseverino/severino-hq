@@ -98,7 +98,7 @@ class _Fields(_Given, total=False):
     label: str
     url: str
     title: str
-    disabled: bool
+    refusal: str
     method: str
     danger: bool
 
@@ -116,9 +116,11 @@ class PageAction:
     url: str
     primary: bool = False
     modal: PageDialog | str = ""
+    # What a usable control does, where its words alone do not say.
     title: str = ""
-    # Shown but not usable, with ``title`` saying why.
-    disabled: bool = False
+    # Why it is refused now, "" while it is usable. A refused one is drawn
+    # as an ask held back (``asked``), which says why where it stands.
+    refusal: str = ""
     # The rest are a command's, set only by its constructors.
     method: str = dataclasses.field(default="get", init=False)
     danger: bool = dataclasses.field(default=False, init=False)
@@ -129,9 +131,9 @@ class PageAction:
     sends: Mapping[str, str] = dataclasses.field(default_factory=dict, init=False, hash=False)
     # The press on the command's own confirmation, loud where it destroys.
     confirms: bool = dataclasses.field(default=False, init=False)
-    # A lone press that asks the controller for an operation, drawn as the
-    # ask that says how that operation stands (``_followed``).
-    asked: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
+    # A lone press that asks the controller for an operation, the ask that
+    # says how that operation stands (``_followed``).
+    followed: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
 
     @classmethod
     def command(
@@ -220,8 +222,7 @@ class PageAction:
         return cls._built(
             label=spec.words(variant),
             url=url,
-            title=reason,
-            disabled=bool(reason),
+            refusal=reason,
             method="post" if (not answers_get if posts is None else posts) else "get",
             danger=spec.effect is Effect.DESTRUCTIVE,
             **built,
@@ -239,8 +240,8 @@ class PageAction:
             label=link.label,
             url=link.url,
             primary=link.recommended,
-            title=link.refusal or link.reason,
-            disabled=bool(link.refusal),
+            title="" if link.refusal else link.reason,
+            refusal=link.refusal,
             method=link.method.lower(),
             danger=link.effect is Effect.DESTRUCTIVE,
         )
@@ -269,6 +270,17 @@ class PageAction:
         # A link to a command's page would say words of its own for it.
         if (name := runs_at(self.url)) is not None:
             raise ImproperlyConfigured(f"{self.url} runs {name!r}: build its control with PageAction.command.")
+
+    @property
+    def asked(self) -> Ask | None:
+        """The ask a page draws for it: the operation it follows, or, refused,
+        an ask held back, whose note says why beside its button."""
+
+        if self.followed is not None:
+            return self.followed
+        if self.refusal:
+            return Ask(self.label, self.url, refusal=self.refusal, primary=self.primary)
+        return None
 
     @property
     def brought_dialog(self) -> PageDialog | None:
@@ -376,10 +388,10 @@ def _followed(name: str, target: Target, action: PageAction) -> PageAction:
     """``action``, a command's lone press that asks the controller for an
     operation carrying the ask that says how it stands (``asks.operation_ask``)."""
 
-    if action.method == "post" and not (action.disabled or action.sends or action.confirms):
+    if action.method == "post" and not (action.refusal or action.sends or action.confirms):
         subject = "" if isinstance(target, Mapping) else str(target)
         asked = operation_ask(name, subject, action.label, action.url, title=action.title, primary=action.primary)
-        object.__setattr__(action, "asked", asked)
+        object.__setattr__(action, "followed", asked)
     return action
 
 

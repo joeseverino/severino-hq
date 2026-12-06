@@ -461,7 +461,8 @@ lint:ast-grep rules it names.
 A link to a command (an `ActionLink`) is drawn by
 `partials/_action_links.html` through `_page_action.html`. One whose command
 would refuse now carries the refusal: it stands as an `aria-disabled` control,
-focusable, with the reason as its title, never a link or a form.
+focusable, never a link or a form, drawn by the ask part, which says the reason
+in words where it stands (`_page_action.html`'s rules), never in a title alone.
 *Gate:* `hq/platform/application/tests/test_refused_links.py`.
 
 **A frame is filled.** A frame across the page is filled by what it holds,

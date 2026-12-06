@@ -683,7 +683,7 @@ PARTS = (
         A row of a record list (`.list-rows`) reads as one line: its meta follows its name a gap after,
         never at the row's far side across an empty middle. What can be done to the record ends its line:
         `ListRow.actions`, each a `PageAction`, drawn as compact controls, a POST through `{% button %}`,
-        a glyph named aloud by its `title`, and one that cannot be pressed as `disabled`. A row that names
+        a glyph named aloud by its `title`, and a refused one saying why (`refusal`). A row that names
         a thing HQ links (a related record, a project) is named by its `EntityLink`, in place of a
         `RowTitle`, and draws it as every mention of a thing is drawn. Its `state` is a `Badge`, words in
         their tone, so state is never color alone. A project's row gives its

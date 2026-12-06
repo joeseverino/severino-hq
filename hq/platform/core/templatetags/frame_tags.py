@@ -118,7 +118,9 @@ slotted(
 
         A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
         which encloses nothing: one list read down at every width, each step numbered, its title linked to
-        the page that holds it, its state's word and its sentence. While a step of it is under way it is
+        the page that holds it, its state's word and its sentence. The press that takes the person's step
+        (`press`, `Sequence.yours`) stands in that step's line, a refused one saying no reason of its own,
+        since the step's sentence is it. While a step of it is under way it is
         drawn again as its read set (`Sequence.follows`) commits, found by the id its key gives it
         (`Sequence.anchor`), on every page that draws it, so no page says when it is live and two ways on
         one page are each drawn again alone. A step made of parts (a check, an app)
@@ -137,6 +139,9 @@ slotted(
         options={
             "numbered": Option(about="Steps done in order: one column, each its number in place of its icon."),
             "of": Option(about="A `sequences.Sequence`, drawn whole, each step numbered with its parts."),
+            "press": Option(
+                about="With `of`, the `PageAction` its step the person takes (`Sequence.yours`) draws in its line."
+            ),
         },
         bare_with="of",
         states={**tags.STEPS_STATES, **sequence.STATES},

@@ -242,7 +242,7 @@ PAGE_HEAD_STATES = {
                     PageAction._built(label="Reject all", url="/example/reject/", method="post"),
                     PageAction("Edit example", "/example/edit/", modal="example-edit"),
                     Ask("Example read", "/example/refresh/", title="Reads the example repository again."),
-                    PageAction("Example refused", "/example/refused/", title="Example reason.", disabled=True),
+                    PageAction("Example refused", "/example/refused/", refusal="Example reason."),
                 ),
             ),
             "page_beside": MOST_BESIDE,

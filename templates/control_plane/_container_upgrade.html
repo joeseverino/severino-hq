@@ -1,16 +1,16 @@
 {% comment %}
 What upgrading a running container would take (application.upgrades.Plan, the
 upgrades resource's): one line of where its update stands and the person's
-next step, with the press beside it, then its steps
-(application.app_update_flow.UPDATE, the app_updates resource's steps) and
-what it changes in a fold. The page's part "upgrade", drawn again alone while
+next step, then its steps (application.app_update_flow.UPDATE, the
+app_updates resource's steps), the press in the line of the step it takes, or
+the lead line's where no step is the person's, and what it changes in a fold. The page's part "upgrade", drawn again alone while
 its update moves.
 {% endcomment %}
 {% if plan or state %}
 {% section "Upgrade" id="upgrade" data_fragment_name="upgrade" data_fragment_live=state.flow.follows %}
   {% if state.flow.steps %}
-  {% button_row %}<span><strong>{{ state.flow.about }}.</strong> {{ state.flow.said }}{% if update.brings %} {% status update.brings_said.short tone=update.brings_said.tone icon="shield" %}{% endif %}</span>{% if act %}{% include "partials/_page_action.html" with action=act only %}{% endif %}{% endbutton_row %}
-  {% steps of=state.flow %}
+  {% button_row %}<span><strong>{{ state.flow.about }}.</strong> {{ state.flow.said }}{% if update.brings %} {% status update.brings_said.short tone=update.brings_said.tone icon="shield" %}{% endif %}</span>{% if act and not state.flow.yours %}{% include "partials/_page_action.html" with action=act only %}{% endif %}{% endbutton_row %}
+  {% steps of=state.flow press=act %}
   {% elif plan.waits_on %}{% list %}{% for blocker in plan.waits_on %}<li>{% muted %}{{ blocker.reason }}{% endmuted %}</li>{% endfor %}{% endlist %}
   {% endif %}
   {% section "What it changes" fold=True line=True %}

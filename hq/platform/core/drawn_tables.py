@@ -12,7 +12,6 @@ from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import slugify
 
 from hq.platform.application.absence import Absent
-from hq.platform.application.asks import IDLE
 from hq.platform.application.labels import dot_after
 from hq.platform.application.line_breaks import breakable, code_spans
 from hq.platform.application.page_parts import html_attributes
@@ -273,13 +272,12 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         drawn_row.actions = DrawnCell(Cell(), _actions(row))
         drawn_row.facts.cells.append(drawn_row.actions.facts)
         # An ask shows its state's word alone in the row, so its open line
-        # says the word and the sentence, where ask.js keeps them (``_ask.html``).
+        # says its note whole, where ask.js keeps it (``_ask.html``): how its
+        # work stands, or why its press is refused.
         drawn_row.actions.facts.moved += [
-            Moved(
-                "below", ask.label, Below(ask.label, (Cell(f"{said.label}: {said.note}", data={"ask-why": ask.url}),))
-            )
+            Moved("below", ask.label, Below(ask.label, (Cell(said, data={"ask-why": ask.url}),)))
             for ask in (*row.asks, *(action.asked for action in row.actions if action.asked))
-            if (said := ask.standing).state != IDLE and said.note
+            if (said := ask.said)
         ]
     if row.evidence and drawn_row.facts.cells:
         drawn_row.facts.cells[-1].moved.append(Moved("below", "evidence", row.evidence))

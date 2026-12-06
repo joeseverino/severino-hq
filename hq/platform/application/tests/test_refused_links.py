@@ -23,6 +23,7 @@ from ..entity_links import connection_anchor
 from .test_outbound_work import SCRIPT, ComposedExample
 
 CLOSED = "The registry is closed for the night."
+ARCHIVED_SAID = "An archived note is not looked up."
 
 
 def _notes_spec(*notes: str) -> ConnectionSpec:
@@ -96,7 +97,8 @@ class ARefusedCommandIsDrawnUnusableTests(ConnectionsPage):
 
         (unusable,) = refused_on(page, example.ARCHIVED, "first-note")
         self.assertEqual(unusable.words, "Look up")
-        self.assertTrue(unusable.attrs["title"])
+        # Its reason is words on its row, never a title alone.
+        self.assertTrue(any(ARCHIVED_SAID in element.words for element in on_rows(page, example.ARCHIVED)))
         self.assertNotIn("href", unusable.attrs)
         self.assertNotIn("formaction", unusable.attrs)
         # The note that can be looked up is offered live, about its own row.

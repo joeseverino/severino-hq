@@ -1,6 +1,7 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
 with its checks folded, a check failing that opens its fold, one that ran to
-its end with a part that failed, and one stopped on the host."""
+its end with a part that failed, one stopped on the host, and one whose
+person's step is refused, its press in that step's line."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -11,6 +12,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 lazy from hq.domains.control_plane.observations.host import PROVIDER as HOST
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
+lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.sequences import PERSON, Sequence, Step
 
 _PULL = "https://github.com/example/apps/pull/58"
@@ -109,9 +111,30 @@ def _failed() -> dict[str, Sequence]:
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
+_REASON = "An example reason it waits."
+
+
+def _held() -> dict[str, object]:
+    """The person's step refused, its press in its line saying no reason of
+    its own, since the step's sentence is the reason."""
+
+    checks = (_check("validate", DONE, "Passed", "58 s"),)
+    steps = (
+        _opened(),
+        Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
+        Step("Approve", Standing(IDLE, _REASON, word="Needs an example"), by=PERSON),
+        *_waiting(*_AFTER, *_LATER),
+    )
+    press = PageAction("Approve example", "/example/approve/", refusal=_REASON)
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
+
+
 STATES = {
     "sequence": Example(_DRAWN, _under_way),
     "sequence-failing": Example(_DRAWN, _failing),
     "sequence-ended": Example(_DRAWN, _ended),
     "sequence-failed": Example(_DRAWN, _failed),
+    "sequence-held": Example(
+        '{% section "Example update" %}{% steps of=sequence press=press %}{% endsection %}', _held
+    ),
 }

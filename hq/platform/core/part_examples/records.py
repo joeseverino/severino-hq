@@ -245,8 +245,8 @@ RECORD_LIST = Example(
 
 
 RECORD_LIST_STATES = {
-    # A list of records, each row's actions ending its line: one that cannot
-    # be pressed, glyphs named by their titles, and a word; a row with a
+    # A list of records, each row's actions ending its line: a glyph named
+    # by its title, and a word; a row with a
     # state, a line of meta and a day, and one leaving HQ.
     "actions": Example(
         '{% section "Example groups" %}{% include "partials/_record_list.html" %}{% endsection %}',
@@ -256,14 +256,6 @@ RECORD_LIST_STATES = {
                     RowTitle("Example savings"),
                     detail="3 example accounts",
                     actions=(
-                        PageAction._built(
-                            label="↑",
-                            url="/example/group/",
-                            method="post",
-                            sends={"action": "up"},
-                            title="Move up",
-                            disabled=True,
-                        ),
                         PageAction._built(
                             label="↓", url="/example/group/", method="post", sends={"action": "down"}, title="Move down"
                         ),

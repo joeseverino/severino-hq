@@ -548,10 +548,10 @@ def ask(
         refresh=refresh,
         name=SUBJECT_FIELD,
         value=subject,
-        title=reason or title,
+        title=title,
         primary=primary,
         compact=compact,
-        disabled=bool(reason),
+        refusal=reason,
     )
 
 

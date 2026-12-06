@@ -186,6 +186,10 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
         raise template.TemplateSyntaxError(
             "A button posts only what an offer sends: PageAction.post or command, or a RowOrder's or RowMark's press."
         )
+    if offer.refusal:
+        raise template.TemplateSyntaxError(
+            f"{offer.label} is refused, so the ask part draws it, saying why: partials/_page_action.html."
+        )
     # The button sends the first value, and a form of its own the rest; the
     # shared form sends its own ``next``.
     (name, value), *rest = offer.sends.items() or [("", "")]
@@ -199,7 +203,7 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
         value=value,
         css=classes,
         title=title or offer.title,
-        disabled=disabled or offer.disabled,
+        disabled=disabled,
         pressed=pressed,
         hit=hit,
         shared=shared,
@@ -418,7 +422,7 @@ def _ranked(actions):
         action
         for _at, action in sorted(
             enumerate(actions),
-            key=lambda pair: (pair[1].danger, pair[1].disabled, not pair[1].primary, pair[0]),
+            key=lambda pair: (pair[1].danger, bool(pair[1].refusal), not pair[1].primary, pair[0]),
         )
     ]
 
@@ -545,6 +549,11 @@ def ask_button(
 ):
     """The button of an ask (its Part's rules)."""
 
+    # A refused one is no form's, and keeps its focus as a disabled button
+    # does; its note, or the part drawing it, says why.
+    if ask.refusal:
+        held = {"class": button_classes(f"{ask.look} {extra}"), "role": "button", "aria-disabled": "true"}
+        return format_html('<span{} tabindex="0">{}</span>', html_attributes(held), button_words(ask.label))
     attributes = {
         "name": ask.name,
         "value": ask.value,
@@ -556,12 +565,11 @@ def ask_button(
         "aria-disabled": "true" if ask.standing.live else "",
     }
     return format_html(
-        '<button type="submit" form="{}" formaction="{}" class="{}" data-ask-button{}{}>{}</button>',
+        '<button type="submit" form="{}" formaction="{}" class="{}" data-ask-button{}>{}</button>',
         POST_FORM_ID,
         ask.url,
         button_classes(f"{ask.look} {extra}"),
         format_html_join("", ' {}="{}"', ((key, val) for key, val in attributes.items() if val)),
-        mark_safe(" disabled") if ask.disabled else "",
         button_words(ask.label),
     )
 

@@ -342,7 +342,7 @@ BUTTON_STATES = {
         '{% section "Example section" %}{% for extra in looks %}<p><code>example.com</code> {% include '
         '"partials/_page_action.html" with action=edit extra=extra only %}</p>{% endfor %}{% endsection %}',
         lambda: {
-            "edit": PageAction("Edit example", "/example/edit/", disabled=True, title="An example reason it waits."),
+            "edit": PageAction("Edit example", "/example/edit/", refusal="An example reason it waits."),
             "looks": ("", "quiet"),
         },
     ),
@@ -359,7 +359,7 @@ PAGE_ACTION = Example(
         "actions": (
             PageAction("Open example", "/example/"),
             PageAction._built(label="Restart example", url="/example/restart/", method="post"),
-            PageAction("Upgrade example", "/example/upgrade/", disabled=True, title="An example reason it waits."),
+            PageAction("Upgrade example", "/example/upgrade/", refusal="An example reason it waits."),
             PageAction("This page", "/component-catalog/"),
         )
     },

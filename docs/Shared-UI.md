@@ -20,7 +20,7 @@ and those that hold across parts in [Design](Design.md).
 | --- | --- | --- | --- |
 | `partials/_activity_calendar.html` | `calendar` | `calendar_id` | One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`. |
 | `partials/_allocation.html` | `allocation` | `legend`, `stacked` | Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`. |
-| `partials/_ask.html` | `ask` | `extra`, `heard`, `place`, `stands` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
+| `partials/_ask.html` | `ask` | `explained`, `extra`, `heard`, `place`, `stands` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
 | `partials/_cadence.html` | `cadence` | nothing | Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`. |
 | `partials/_cadence_matrix.html` | `matrix` | `compact`, `label` | Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`. |
 | `partials/_chart.html` | `chart` | nothing | A measure over time from `hq_sdk.ui.line_chart`, or quantities that add up from `hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`. |
@@ -182,6 +182,7 @@ and those that hold across parts in [Design](Design.md).
 | `muted` | `title` |  |  | Its `title`. |
 | `muted` | `data_*` | | | Each a `data-` attribute. |
 | `notice` | `css` |  |  | The classes of where it stands. |
+| `notice` | `press` |  |  | A refused `PageAction` its words explain, drawn after them saying no reason of its own. |
 | `notice` | `title` |  |  | Its first line, in bold. |
 | `notice` | `tone` |  | `info`, `success`, `warning`, `error` | Its tone, none for a neutral notice; an error is an alert. |
 | `notice` | `data_*` | | | Each a `data-` attribute. |
@@ -1069,7 +1070,8 @@ class="messages">`, base.html) the same part is a toast, set closer; it is never
 Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
 `<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
 server draws, and no script writes a notice's class. An error page is a page of its own, never
-this part.
+this part. A press its words explain the refusal of (`press`, a `PageAction` refused) stands after
+them and says no reason of its own: the notice is its reason, said once.
 
 ### open_line (host only)
 
@@ -1361,8 +1363,11 @@ control twice, beside its title and in its menu, and both are the same control. 
 copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
 passes where the head draws it to the ask (`head`, `menu`).
 
-A disabled one, by any method, is never a link or a form: it stays in the tab order
-(`aria-disabled`) so its reason, the title, is read where it stands. One that names the view it is
+A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
+back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
+stands: its note alone (a head's line, a menu's), the line its row opens to, or, `explained`, the
+step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
+in a title alone. One that names the view it is
 drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
 unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
 which sends what it carries.
@@ -1434,7 +1439,7 @@ said only there, on the reading's own row.
 A row of a record list (`.list-rows`) reads as one line: its meta follows its name a gap after,
 never at the row's far side across an empty middle. What can be done to the record ends its line:
 `ListRow.actions`, each a `PageAction`, drawn as compact controls, a POST through `{% button %}`,
-a glyph named aloud by its `title`, and one that cannot be pressed as `disabled`. A row that names
+a glyph named aloud by its `title`, and a refused one saying why (`refusal`). A row that names
 a thing HQ links (a related record, a project) is named by its `EntityLink`, in place of a
 `RowTitle`, and draws it as every mention of a thing is drawn. Its `state` is a `Badge`, words in
 their tone, so state is never color alone. A project's row gives its
@@ -1912,7 +1917,9 @@ a command on their own machine (a `ByHand`) or words (a `Do`), each with its not
 
 A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
 which encloses nothing: one list read down at every width, each step numbered, its title linked to
-the page that holds it, its state's word and its sentence. While a step of it is under way it is
+the page that holds it, its state's word and its sentence. The press that takes the person's step
+(`press`, `Sequence.yours`) stands in that step's line, a refused one saying no reason of its own,
+since the step's sentence is it. While a step of it is under way it is
 drawn again as its read set (`Sequence.follows`) commits, found by the id its key gives it
 (`Sequence.anchor`), on every page that draws it, so no page says when it is live and two ways on
 one page are each drawn again alone. A step made of parts (a check, an app)

@@ -2,7 +2,7 @@
 A notice, drawn by {% notice %}: {% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}.
 A title the page composes is the {% title %} part after the body. An error is
 an alert, any other a status. Drawn with no body it is the frame a script
-fills (notice_tags.py). A notice is words, so it is .prose: a link in it is
+fills (notice_tags.py). A refused `press` stands after its words, which say why. A notice is words, so it is .prose: a link in it is
 drawn as a link among words (base.css). Its options are its Part's
 (notice_tags, docs/Shared-UI.md).
-{% endcomment %}<div class="{{ classes }} prose" role="{{ role }}"{{ data }}>{% if title %}<strong>{{ title }}</strong>{% endif %}{{ content|safe }}</div>
+{% endcomment %}<div class="{{ classes }} prose" role="{{ role }}"{{ data }}>{% if title %}<strong>{{ title }}</strong>{% endif %}{{ content|safe }}{% if press %} {% include "partials/_page_action.html" with action=press extra="compact" explained=True only %}{% endif %}</div>

@@ -4,6 +4,7 @@ from django import template
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.template_parts import Example, Option, Part, slotted
+lazy from hq.platform.application.pages import PageAction
 
 register = template.Library()
 
@@ -31,6 +32,7 @@ def notice_frame(_name: str, given: dict) -> dict:
         "classes": " ".join((TONES[tone], given["css"] or "")).strip(),
         "role": "alert" if tone == "error" else "status",
         "title": given["title"] or "",
+        "press": given["press"] or None,
         "data": html_attributes(
             {option.replace("_", "-"): value for option, value in given.items() if option.startswith("data_")}
         ),
@@ -53,7 +55,8 @@ slotted(
         Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
         `<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
         server draws, and no script writes a notice's class. An error page is a page of its own, never
-        this part.
+        this part. A press its words explain the refusal of (`press`, a `PageAction` refused) stands after
+        them and says no reason of its own: the notice is its reason, said once.
         """,
         partial=NOTICE_PARTIAL,
         about=(
@@ -66,6 +69,9 @@ slotted(
             "tone": Option(choices=tuple(TONES), about="Its tone, none for a neutral notice; an error is an alert."),
             "title": Option(about="Its first line, in bold."),
             "css": Option(about="The classes of where it stands."),
+            "press": Option(
+                about="A refused `PageAction` its words explain, drawn after them saying no reason of its own."
+            ),
         },
         data=True,
         public=True,
@@ -92,6 +98,12 @@ slotted(
                 '{% switch label="Example direction" %}{% choice url="/example/in/" %}Example in{% endchoice %}'
                 '{% choice url="/example/both/" current=True %}Example both{% endchoice %}{% endswitch %}'
                 "{% title %}Showing example-host-01{% endnotice %}"
+            ),
+            # A press its words explain the refusal of, saying no reason of its own.
+            "held": Example(
+                "{% notice press=press %}An example reason the example update waits. "
+                '<a href="/example/guide/">Example guide</a>{% endnotice %}',
+                lambda: {"press": PageAction("Update example", "/example/update/", refusal="An example reason.")},
             ),
             "error": Example(
                 '{% notice tone="error" %}An example failure long enough to take more than one line on a phone, '
