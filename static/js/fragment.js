@@ -38,8 +38,9 @@
 //                             inside
 //
 // A button that posts a form from outside it (`{% button %}` with `post`) needs none of
-// these: it is answered in the region it sits in, and a page's content is one
-// (base.html's `main`), so every such press keeps the page.
+// these: it is answered in the nearest region with an id it sits in, and a
+// page's content is one (base.html's `main`), so every such press keeps the
+// page.
 //
 // Every link and form above works without this file: it only removes the
 // page load.
@@ -258,18 +259,22 @@ const hqFragment = (() => {
     if (list) list.append(drawn.firstElementChild);
     else region.prepend(drawn);
   };
-  // Why a press was refused, said among the page's messages, where the server
-  // says how every post went, in place of any refusal said before it. A
-  // region the answer replaced whole is found again by its id, which a press's
-  // region always has.
+  // Why a press was refused, said among the messages of the region it was
+  // made in, where the server says how every post went, in place of any
+  // refusal said before it, and scrolled into view when it falls outside it:
+  // a press far down a long page is answered at the region's top, and the
+  // keyboard stays on the button pressed. The region is found by its id,
+  // which every press's region has (`submittedTo`), since its answer may have
+  // replaced it; one an update took off the page meanwhile leaves the content.
   const sayOn = (region, lines) => {
     document.querySelectorAll(".messages > li:has(> [role=alert])").forEach((line) => {
       const list = line.parentElement;
       line.remove();
       if (!list.children.length) list.remove();
     });
-    const shown = region.isConnected ? region : document.getElementById(region.id);
+    const shown = document.getElementById(region.id) || document.querySelector("main");
     lines.forEach((line) => say(shown, line));
+    shown.querySelector(":scope > .messages").scrollIntoView({ block: "nearest" });
   };
 
   // A refusal told to the control pressed, which takes it to say itself.
@@ -904,11 +909,13 @@ const hqFragment = (() => {
   };
 
   // The region a press is answered in: the form's own, when the form names
-  // one; else, for a button outside its form, the region the button sits in.
+  // one; else, for a button outside its form, the nearest region it sits in
+  // that has an id, by which the answer's page is found again, as the page's
+  // content always can be.
   const submittedTo = (form, submitter) => {
     if (form.dataset.fragmentTarget !== undefined || form.closest("[data-fragment-links]")) return regionFor(form);
     if (!submitter || form.contains(submitter)) return null;
-    return answerable(submitter.closest("[data-fragment]"));
+    return answerable(submitter.closest("[data-fragment][id]"));
   };
 
   // On the window, so it hears a submit after every listener on the
