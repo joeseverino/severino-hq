@@ -1183,6 +1183,10 @@ takes the one clock its derivation is made at, which a test holds with
 `derivation_testing.frozen`; an age is worded where it is drawn
 (`hq_sdk.ui.when`), and a threshold is asked of `reached`.
 
+`hq_sdk` exports only what an extension imports: `mise run audit:sdk-unused`
+lists each export that no composed extension, nor the host's example, imports,
+and the trim that follows deletes them.
+
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
 (`notice` in [Shared UI](Shared-UI.md#each-parts-rules)). Its classes (`notice`, `notice-*`) are the host's, so
