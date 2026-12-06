@@ -361,7 +361,12 @@ omitted).
 with `secret-scan: false` on all but one call.
 
 One run admits them all. The admission job is a matrix over the package
-directories, each leg passing `dispatch: "false"`. A final job that needs every
+directories, each leg passing `dispatch: "false"`. The host's
+`extension-packages` action lists them from the checkout: the repository
+itself when its root holds a `pyproject.toml`, and each `packages/<name>/`
+that holds one (`tools/pipeline/extension-packages.sh`). The host's check of
+the repository's pull requests checks that same list, so a package admitted
+before the composition set names it is checked before it is admitted. A final job that needs every
 leg starts the composition once, after every leg has ended, unless the run was
 cancelled (`if: ${{ !cancelled() }}`), so a release waiting on the run composes
 whether it passed or failed.
@@ -373,11 +378,21 @@ admission workflow on `main` and that none of its jobs or steps failed. One
 that failed it passes over as it does any failed admission.
 
 ```yaml
+  proof:
+    # as above, plus:
+    outputs:
+      packages: ${{ steps.packages.outputs.list }}
+    steps:
+      - uses: actions/checkout@<sha>
+        with:
+          persist-credentials: false
+      - id: packages
+        uses: joeseverino/severino-hq/.github/actions/extension-packages@main
   admit:
     # as above, plus:
     strategy:
       matrix:
-        package: [packages/example-alpha, packages/example-beta]
+        package: ${{ fromJSON(needs.proof.outputs.packages) }}
     steps:
       - uses: joeseverino/severino-hq/.github/actions/admit-plugin@main
         with:
@@ -441,6 +456,13 @@ What that proof rests on:
   merge: only a run on `main` does, and its title names the head it checked.
 - The proof is bound to the tree: a merge whose tree differs from the head the
   host passed, as when `main` moved underneath it, checks in full.
+- The proof covers what the admission admits. The run checks every package
+  `tools/pipeline/extension-packages.sh` lists in the head's tree, the set's
+  or not, and its title (`Check every package at <head>`) is the one the
+  proof reads; the admission's matrix is that list over the same tree. A
+  package the set does not list yet is masked nowhere, so the public log
+  only counts it, and its output is sealed with the rest. A host pull
+  request checks only the set it composes.
 
 The extension's admission signs its statement with GitHub OIDC through
 Sigstore. Cordon verifies the bundle against the exact repository and workflow

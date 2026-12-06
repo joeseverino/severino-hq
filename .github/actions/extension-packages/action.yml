@@ -1,0 +1,29 @@
+name: Extension packages
+description: >-
+  The packages an extension repository's admission admits, from its checkout,
+  as a JSON list of package directories for the admission's matrix. The host's
+  check of an extension pull request checks the same list, so the proof the
+  proven-on-pr action reads covers every package admitted.
+
+# tools/pipeline/extension-packages.sh, from this action's own copy of the
+# host, so the list has one declaration.
+
+outputs:
+  list:
+    description: The package directories, relative to the checkout, as a JSON list.
+    value: ${{ steps.list.outputs.list }}
+
+runs:
+  using: composite
+  steps:
+    - name: List the packages
+      id: list
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$GITHUB_ACTION_PATH/../../../tools/pipeline/extension-packages.sh" . >"$RUNNER_TEMP/packages"
+        list=$(jq -Rnc '[inputs]' <"$RUNNER_TEMP/packages")
+        if [ "$list" = "[]" ]; then
+          echo "::error::This repository holds no package."; exit 1
+        fi
+        echo "list=$list" >> "$GITHUB_OUTPUT"
