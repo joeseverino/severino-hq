@@ -42,6 +42,9 @@ class ListPageMixin(PageMixin):
     # The read set (``derived_inputs``) its rows are drawn from, where they
     # are drawn again as it changes.
     table_live = ""
+    # Whether its rows are drawn from their records (``records``), so the list
+    # read is asked for each item's identifier alone.
+    draws_records = False
     collection: dict[str, Any]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -97,7 +100,11 @@ class ListPageMixin(PageMixin):
         scoped = {name: ",".join(allowed) for name, allowed in self.scope().items()}
         try:
             self.collection = list_resource(
-                self.resource, scoped | self.list_query(), principal=web_principal(request.user), strict=False
+                self.resource,
+                scoped | self.list_query(),
+                principal=web_principal(request.user),
+                strict=False,
+                fields=(self.spec.identifier,) if self.draws_records else None,
             )
         except InvalidResourceInput as exc:
             raise BadRequest(exc.reason) from exc

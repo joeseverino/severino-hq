@@ -1209,8 +1209,9 @@ searches, narrows, orders and cuts the page. A column that sorts names a sort
 the read declares both ways. A page adds what only it says of a row by
 overriding `row(item)`, or draws each row from its record (a form, a field the
 item leaves out) through `records(queryset)`, which reads the page's records
-in one query, in the list's order. It reads within some values of a filter
-through `scope()`.
+in one query, in the list's order; one that draws every row so sets
+`draws_records`, and its list read answers each item's identifier alone. It
+reads within some values of a filter through `scope()`.
 
 A form renders as `{{ form }}`, and one field as `{{ field.as_field_group }}`.
 HQ's form renderer draws every field in its own markup, with the help text and

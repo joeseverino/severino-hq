@@ -58,6 +58,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
         )
     )
     table_search_placeholder = "Search what changed, ids and messages…"
+    draws_records = True
 
     @override
     def get_page_actions(self):
