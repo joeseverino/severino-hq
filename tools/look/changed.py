@@ -9,17 +9,15 @@ Python port has no screenshot assertion of its own (``toHaveScreenshot`` is
 which the shots beside each other say better.
 """
 
-import html
 import shutil
 import struct
 from dataclasses import dataclass
 from pathlib import Path
 
-# The folder of a run a look against a base fills with each changed pair and
-# the pages that show them: what CI keeps as the pull request's artifact.
+# The folder of a run a look against a base fills with each changed pair,
+# named before and after, and its summary: what CI keeps as the pull
+# request's artifact and job summary.
 CHANGED = "changed"
-# Its index, the pairs side by side, and its summary, a pull request's job summary.
-INDEX = "index.html"
 SUMMARY = "summary.md"
 
 
@@ -72,34 +70,19 @@ def line(each: Changed) -> str:
 
 def write(found: list[Changed], looked: int, into: Path, said: str) -> Path:
     """The pairs of ``found`` copied into ``into``'s ``CHANGED`` folder, with
-    its index and summary, ``said`` naming the two trees compared; the folder."""
+    its summary, ``said`` naming the two trees compared; the folder."""
 
     folder = into / CHANGED
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    rows, figures = [], []
+    rows = []
     for each in found:
         shutil.copyfile(each.before, folder / f"{each.stem}.before.png")
         shutil.copyfile(each.after, folder / f"{each.stem}.after.png")
         was, now = each.heights
         rows.append(f"| `{each.name}` | {each.width} | {was} | {now} | `{each.stem}` |")
-        figures.append(
-            f"<section><h2>{html.escape(each.name)} at {each.width}</h2><div>"
-            f'<figure><figcaption>Before, {was} px</figcaption><img src="{each.stem}.before.png" alt=""></figure>'
-            f'<figure><figcaption>After, {now} px</figcaption><img src="{each.stem}.after.png" alt=""></figure>'
-            "</div></section>"
-        )
     head = f"{len(found)} of {looked} shots drew differently: {said}"
     table = ["| Page | Width | Height before | Height after | Shots |", "| --- | --- | --- | --- | --- |", *rows]
     summary = ["## Layout changes", "", head, "", *(table if rows else [])]
     (folder / SUMMARY).write_text("\n".join(summary) + "\n", encoding="utf-8")
-    style = (
-        "body{font:14px system-ui;margin:1rem}section>div{display:flex;gap:1rem;align-items:flex-start}"
-        "figure{margin:0;flex:1;min-width:0}img{max-width:100%;border:1px solid #888}"
-    )
-    page = (
-        f'<!doctype html><meta charset="utf-8"><title>Layout changes</title><style>{style}</style>'
-        f"<h1>Layout changes</h1><p>{html.escape(head)}</p>{''.join(figures)}"
-    )
-    (folder / INDEX).write_text(page + "\n", encoding="utf-8")
     return folder

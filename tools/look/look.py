@@ -15,8 +15,8 @@ import sys
 import tempfile
 import time
 import traceback
-from datetime import UTC, datetime
 from contextlib import ExitStack, redirect_stdout
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn, override
 from unittest import mock
