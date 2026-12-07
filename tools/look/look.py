@@ -644,7 +644,7 @@ class Look(States):
         looked = [(name, width, _shot(name, width)) for name, width in found]
         moved = changed.changed(looked, this_run() / BASE_OUT)
         said = f"{_commit('HEAD')} against {ref} at {_commit(ref)}"
-        alike = f"{counted(self.left_alike, 'catalog entry', 'catalog entries')} left unshot: markup and sheets alike"
+        alike = f"{counted(self.left_alike, 'catalog entry', 'catalog entries')} left unshot: markup, policy and sheets alike"
         folder = changed.write(moved, len(looked), this_run(), f"{said}; {alike}")
         drew = f"{len(moved)} of {len(looked)} shots drew differently ({alike}): {_shown(folder)}/"
         return [*map(changed.line, moved), drew]

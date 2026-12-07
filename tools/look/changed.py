@@ -9,8 +9,8 @@ Python port has no screenshot assertion of its own (``toHaveScreenshot`` is
 which the shots beside each other say better.
 
 A catalog entry is shot only where the change can draw it differently: its
-markup differs between the two trees, or a static file its page loads does
-(`unchanged`). The two sides' markup is read alike, each by its own catalog
+markup or the content security policy its page is answered under differ
+between the two trees, or a static file its page loads does (`unchanged`). The two sides' markup is read alike, each by its own catalog
 in a process of its own on the run's clock, so an entry neither side shoots
 is one whose drawing nothing in the change reaches.
 """
@@ -37,17 +37,21 @@ SUMMARY = "summary.md"
 
 
 # Run in a tree's own Django, each catalog entry named on stdin drawn on the
-# clock in MARKUP_AT, held before the catalog is imported, and its markup's
-# digest printed as JSON by name.
+# clock in MARKUP_AT, held before the catalog is imported, and the digest of
+# its markup and the content security policy every catalog page is answered
+# under, as Django's middleware builds it, printed as JSON by name.
 _MARKUP = """
 import hashlib, json, os, sys
 from datetime import UTC, datetime
 from hq.platform.application import derivation_testing
 at = datetime.fromtimestamp(float(os.environ["MARKUP_AT"]), UTC)
 derivation_testing.hold(lambda: at)
+from django.conf import settings
+from django.utils.csp import build_policy
 from hq.platform.core.tests.browser import catalog
+answered = build_policy(settings.SECURE_CSP)
 names = [name for name in sys.stdin.read().split() if name in catalog.CATALOG]
-print(json.dumps({name: hashlib.sha256(catalog.page(name).encode()).hexdigest() for name in names}))
+print(json.dumps({name: hashlib.sha256((answered + catalog.page(name)).encode()).hexdigest() for name in names}))
 """
 
 
