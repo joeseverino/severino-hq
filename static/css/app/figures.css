@@ -416,16 +416,23 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px). The rest of the whole counted after them takes a target's width a target further on (surfaces.css), so a run with its count is seven targets wide. */
 .facts-band:has(.figure-dots > a:nth-child(5)) { --band-floor: calc(5 * var(--target-min) + 10px); }
 .facts-band:has(.figure-dots > a ~ .figure-dots-more) { --band-floor: calc(7 * var(--target-min)); }
-/* Headline figures led by the first: of three or four, the lead takes a row of its own, larger and in the accent, a rule under it. Three after it stand three across; two share the row under it while each keeps its widest line, and take a row each where not, so neither row is ever uneven. */
-.facts-band.is-lead:has(> .fact:nth-child(4):last-child) { --tracks-4-2-1: calc((100% - 2 * var(--band-gutter)) / 3 - .1px); }
-.facts-band.is-lead:has(> :first-child:nth-last-child(3 of :not(dialog))) {
+/* Headline figures led by the first: of three or four, the lead is larger and in the accent. Where the band holds the lead at two cells' least width and each figure after it at one, with the gaps between them, all stand on one line, the lead two cells wide to each other's one, growing in that measure; where not, the lead takes a row of its own with a rule under it. Under it three stand three across; two share the row while each keeps its widest line, and take a row each where not, so no row is ever uneven. `(x - 100%) * 999` is the band's step (the tracks, above), read against the band's width (`100cqi` where a percentage would read the cell's). */
+.facts-band.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog)))) {
+  --lead-cells: 4;
+  --lead-room: calc(var(--lead-cells) * var(--band-floor) + (var(--lead-cells) - 2) * var(--band-gutter));
   display: flex; flex-wrap: wrap;
   & > .fact { flex: 1 1 max-content; }
-  & > .fact:first-child { flex-basis: 100%; }
+  & > .fact:first-child {
+    flex: 2 1 clamp(2 * var(--band-floor), (var(--lead-room) - 100%) * 999, 100%);
+    padding-block-end: clamp(0px, (var(--lead-room) - 100cqi) * 999, var(--space-8));
+    border-block-end: clamp(0px, (var(--lead-room) - 100cqi) * 999, 1px) solid var(--line-2);
+  }
+  & > .fact:first-child :is(.fact-value, .fact-shown) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
+  & > .fact:first-child .figure-trend { height: 40px; }
+  /* A whole's bar is read by its parts' shares, so it is as long as the lead stands at its least, never the band's width. */
+  & > .fact:first-child .allocation { max-inline-size: calc(2 * var(--band-floor)); }
+  &:has(> .fact:nth-child(4)) { --lead-cells: 5; & > .fact:not(:first-child) { flex-basis: clamp(0px, (100% - var(--lead-room)) * 999, var(--band-floor)); } }
 }
-.facts-band.is-lead > :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))) { grid-column: 1 / -1; padding-block-end: var(--space-8); border-block-end: 1px solid var(--line-2); }
-.facts-band.is-lead > :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))) :is(.fact-value, .fact-shown) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
-.facts-band.is-lead > :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))) .figure-trend { height: 40px; }
 /* Small figures read across, as a forecast's hours are: as many to a line as the band holds, each centered over its few characters, and a note under one marked, since one is said only where something stands out. */
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- small figures read across, each a column of one strip */
 .facts-band.is-small { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); --band-row-gap: var(--space-4); --band-column-gap: 0px; }
