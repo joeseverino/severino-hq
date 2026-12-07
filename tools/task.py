@@ -402,7 +402,8 @@ def pages(
         if records is None:
             return list(every)
         held = [address for address in every if not _takes_a_record(address) or records.at(address) is not None]
-        return [*held, *each_route(held, records.links)]
+        # The walk follows every link, a download's among them, and only a page is drawn.
+        return [*held, *(address for address in each_route(held, records.links) if records.at(address))]
 
     for name in asked or ["all"]:
         if name == "all":
