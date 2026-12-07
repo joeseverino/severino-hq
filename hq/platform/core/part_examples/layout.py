@@ -4,16 +4,16 @@ from hq.platform.core.part_examples import NARROW, table
 from hq.platform.core.part_examples.charts import readings, weeks
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.card_items import Kpi
-lazy from hq.platform.application.tables import TableColumn
+lazy from hq.platform.application.tables import DataTable, TableColumn
 
 
-def _sections(*sections):
+def _sections(*sections: tuple[str, str]) -> str:
     """Sections each named and holding what it is given."""
 
     return "".join(f'{{% section "{heading}" %}}{body}{{% endsection %}}' for heading, body in sections)
 
 
-def _flow(*sections):
+def _flow(*sections: tuple[str, str]) -> str:
     return "{% layout %}" + _sections(*sections) + "{% endlayout %}"
 
 
@@ -21,7 +21,7 @@ def _flow(*sections):
 _WIDE = "{% data_table hosts %}"
 
 
-def _hosts():
+def _hosts() -> dict[str, DataTable]:
     columns = ("Name", TableColumn("State", drop=3), TableColumn("Address", drop=1), TableColumn("Seen", drop=2))
     return {"hosts": table("Example hosts", columns, ("example-01", "Online", "192.0.2.10", "Today"))}
 

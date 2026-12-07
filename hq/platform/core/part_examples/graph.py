@@ -1,6 +1,7 @@
 """The topology map's example: a graph of every lane the map draws."""
 
 from datetime import timedelta
+from typing import Any
 
 from hq.platform.core.part_examples import DRAWN_AT
 from hq.platform.core.template_parts import Example
@@ -12,7 +13,7 @@ lazy from hq.platform.application.topology_model import Topology, TopologyEdge, 
 lazy from hq.platform.core.included_parts import TOPOLOGY_MAP as PARTS_MAP
 
 
-def _graph():
+def _graph() -> Topology:
     # Every lane the map draws, a card in each standing and one whose name is
     # long enough to wrap, a lane of context nothing links to, and edges of
     # every shape a node's panel states: a verb alone, one with its reading's
@@ -135,11 +136,11 @@ def _graph():
     return Topology(nodes=nodes, edges=edges)
 
 
-def topology_map(focus="", **asked):
+def topology_map(focus: str = "") -> dict[str, Any]:
     """The map's page context for the example graph, traced from ``focus``."""
 
     topology, trace = apply_trace(_graph(), focus)
-    return TopologyView.drawn(topology, trace=trace, **asked)
+    return TopologyView.drawn(topology, trace=trace)
 
 
 # The whole map, its quiet lane and unlinked card left out until asked, with
@@ -147,7 +148,7 @@ def topology_map(focus="", **asked):
 TOPOLOGY_MAP = Example(context=topology_map)
 
 
-def _one_lane():
+def _one_lane() -> dict[str, Any]:
     # A map that holds one lane, as a new estate's does: its cards across the
     # lane's columns under its one heading.
     nodes = tuple(

@@ -1,11 +1,14 @@
 """The examples of a page's own parts: its head, its asks, its frame and its dialogs."""
 
+from typing import Any
 lazy from datetime import UTC, datetime, timedelta
 lazy from uuid import UUID
 
 lazy from django.contrib.auth import get_user_model
 lazy from django.contrib.messages import ERROR, INFO, SUCCESS, WARNING
 lazy from django.contrib.messages.storage.base import Message
+lazy from django.contrib.sessions.backends.base import SessionBase
+lazy from django.http import HttpRequest
 lazy from django.template import engines
 lazy from django.test import RequestFactory
 
@@ -27,7 +30,7 @@ lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
 
-def _asked(label, *asks):
+def _asked(label: str, *asks: Ask) -> dict[str, DataTable]:
     """A table named ``label`` of a connection for each ask, its read asked from its row."""
 
     rows = tuple(
@@ -36,7 +39,7 @@ def _asked(label, *asks):
     return {"table": DataTable(label, (TableColumn("Name", kind="identifier"),), rows)}
 
 
-def _signed_in():
+def _signed_in() -> dict[str, Any]:
     """What the page frame reads of a signed-in example operator's request,
     as the context processors hand it to base.html: the sections, a group of
     them among them, the bar's button look, the theme and its choices, the connection's channel and
@@ -69,12 +72,12 @@ def _signed_in():
     }
 
 
-def _palette():
+def _palette() -> dict[str, Any]:
     """Command Center's results for a term, as the search page hands them to
     the palette: the estate first, a group of records found by their words,
     then the commands, with more matches than it shows."""
 
-    def found(kind, label, summary, destination, *badges):
+    def found(kind: str, label: str, summary: str, destination: str, *badges: str) -> DiscoveryItem:
         return DiscoveryItem(kind, label, label, summary, "/example/", destination, badges)
 
     return {
@@ -139,12 +142,13 @@ SITE_HEADER_STATES = {
 }
 
 
-def _signed_in_hours_ago(hours):
+def _signed_in_hours_ago(hours: int) -> HttpRequest:
     """The example operator's request at /example/, its session signed in ``hours`` before ``DRAWN_AT``."""
 
     request = RequestFactory().get("/example/")
     request.user = _signed_in()["user"]
-    request.session = {SIGNED_IN_SESSION_KEY: (DRAWN_AT - timedelta(hours=hours)).isoformat()}
+    request.session = SessionBase()
+    request.session[SIGNED_IN_SESSION_KEY] = (DRAWN_AT - timedelta(hours=hours)).isoformat()
     return request
 
 
@@ -317,7 +321,7 @@ COMMAND_CENTER_STATES = {
 ASK = Example(context=lambda: {"ask": ASK_STATES["states"].given()["idle"]})
 
 
-ASK_STATES = {
+ASK_STATES: dict[str, Example] = {
     # A "do this now" control in a section's body: one never pressed, beside
     # one whose work ended and says how.
     "states": Example(
@@ -585,7 +589,7 @@ VISIT_REFRESH_STATES = {
 PAGE_NAVIGATION = Example(context=lambda: {"navigation": PAGE_NAVIGATION_STATES["states"].given()["page"].navigation})
 
 
-PAGE_NAVIGATION_STATES = {
+PAGE_NAVIGATION_STATES: dict[str, Example] = {
     # A dense page's map, more links than a phone's row holds, over the
     # sections it opens.
     "states": Example(
@@ -617,7 +621,7 @@ PAGE_NAVIGATION_STATES = {
 }
 
 
-def _sections():
+def _sections() -> dict[str, tuple[ServiceSection, ...]]:
     """A detail page's bands: one wide table whose rows are the latest of
     more, a short one, and a folded one of readouts."""
 

@@ -1,6 +1,10 @@
 """The facts part's examples: a band, a list, and the figures a band leads with."""
 
+from typing import Any
 lazy from datetime import date
+
+lazy from django.template import Context
+lazy from django.utils.safestring import SafeString
 
 from hq.platform.core import held_values
 from hq.platform.core.part_examples import hosts, runs
@@ -19,10 +23,10 @@ lazy from hq.platform.application.tone import Phrase, Tone
 class _Drawn:
     """A template's source, which a page head's ``page_aside`` draws as it would a template's name."""
 
-    def __init__(self, source):
+    def __init__(self, source: str) -> None:
         self.source = source
 
-    def render(self, context):
+    def render(self, context: Context) -> SafeString:
         return held_values.template(self.source).render(context)
 
 
@@ -88,7 +92,7 @@ _GLANCE_EMPTY = (
 
 # A forecast's hours, a strip of small figures: one with a note and one
 # without, side by side, more than one line holds in a narrow box.
-def _hours():
+def _hours() -> tuple[Kpi, ...]:
     return tuple(
         Kpi(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
         for hour in range(1, 13)
@@ -98,7 +102,7 @@ def _hours():
 # Headline figures, the first a whole drawn as its parts in the tones of done,
 # under way and not started, its legend under it, beside a figure with a line
 # in its tone and a value of two words.
-def _standing():
+def _standing() -> dict[str, list[Kpi]]:
     return {
         "items": [
             Kpi(
@@ -128,8 +132,8 @@ def _standing():
 # its own, so no value repeats down the page. Under them a lead of three, as
 # a domain whose overview leads with a moving figure and two beside it, which
 # the page's card gives the room to stand on one line.
-def _estate():
-    def linked(count):
+def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
+    def linked(count: int) -> Dots:
         return Dots(
             tuple(
                 Dot(filled=index % 5 != 0, tip=f"example-{index:02}", url=f"/example/{index}/")
@@ -137,7 +141,7 @@ def _estate():
             )
         )
 
-    def card(at, title, width, machines):
+    def card(at: int, title: str, width: str, machines: int) -> dict[str, Any]:
         return {
             "title": title,
             "width": width,

@@ -1,5 +1,6 @@
 """The examples of a run's evidence, the part {% run_evidence %} draws."""
 
+from typing import Any
 lazy from datetime import UTC, datetime
 
 from hq.platform.core.template_parts import Example
@@ -10,8 +11,14 @@ lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
 
 
 def _event(
-    task: str, outcome: str, *, host: str = "example-01", message: str = "", warnings: tuple = (), data: str = ""
-) -> dict:
+    task: str,
+    outcome: str,
+    *,
+    host: str = "example-01",
+    message: str = "",
+    warnings: tuple[str, ...] = (),
+    data: str = "",
+) -> dict[str, Any]:
     """A task's outcome as a run reports it (the bridge's ``RunEvent``)."""
 
     return {
@@ -27,7 +34,7 @@ def _event(
 _LONG_HOST = "example-machine-with-a-long-name-01.example.com"
 
 
-def _example_runs():
+def _example_runs() -> tuple[tuple[str, JobState, str, RunEvidence], ...]:
     return (
         (
             "Run example.clear_cache",

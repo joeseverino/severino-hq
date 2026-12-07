@@ -1,7 +1,7 @@
 """The form parts' examples: a field of each kind, a form, its errors and its actions."""
 
 from dataclasses import dataclass
-from typing import override
+from typing import NoReturn, override
 
 from django import forms
 
@@ -64,7 +64,7 @@ class _ExampleWhole(forms.Form):
     name = forms.CharField(label="Example name", required=False)
 
     @override
-    def clean(self):
+    def clean(self) -> NoReturn:
         raise forms.ValidationError("An example of what was wrong with the form as a whole.")
 
 

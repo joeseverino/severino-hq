@@ -655,6 +655,7 @@ files = [
     "hq/domains/control_plane/bridge_registry.py",
     "hq/domains/control_plane/connection_shapes.py",
     "hq/platform/core/unix_server.py",
+    "hq/platform/core/part_examples",
     "hq/domains/control_plane/connection_kinds.py",
     "hq/domains/control_plane/credential_reads.py",
     "hq/domains/control_plane/names.py",
