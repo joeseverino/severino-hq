@@ -93,14 +93,22 @@ const readerClip = { "clip-path": ["/inset\\(\\s*50%\\s*\\)/"] };
 // One list holds every disallowed value, so its message tells an auto grid, a
 // cut and a measure from the rest. Every sheet's list holds the fetch's and
 // the reader's clip.
+// A value wraps at its seams (line_breaks) and between its words, so a column
+// is as wide as its longest piece; the body's `overflow-wrap: break-word`
+// breaks a word only where it would push past its box. A break between any
+// two letters counts toward a box's least width (CSS Text 3, 5.4), so the
+// box shrinks to a letter and every name in it comes apart mid-word.
+const inWordBreak = { "/^overflow-wrap$/": ["anywhere"], "/^word-break$/": ["break-all"] };
 const disallowedValues = (keys) => [
-  { ...keys, ...flowGrid, ...fetched, ...readerClip, ...oneAxisScroll },
+  { ...keys, ...flowGrid, ...fetched, ...readerClip, ...oneAxisScroll, ...inWordBreak },
   {
     message: (property, value) =>
       matches(paletteTone, property) && new RegExp(paletteTone["/^.+$/"][0].slice(1, -1)).test(value)
         ? `"${property}: ${value}" picks a tone's palette: give the element its state's tone class (\`tone_class\`) and read the role it sets (--tone-mark, --tone-ink, --tone-bg, --tone-tint, --tone-wash, --tone-line)`
         : matches(oneAxisScroll, property) && /\b(auto|scroll)\b/.test(value)
         ? `"${property}: ${value}" scrolls one axis and leaves the other to compute to auto: say both in overflow (\`overflow: auto clip\`)`
+        : matches(inWordBreak, property)
+        ? `"${property}: ${value}" breaks a value between any two letters and shrinks its box to one: a value wraps at its seams (\`|breakable\`) and between its words, and the body's break-word breaks a word only where it would overflow`
         : autoGrid.test(value)
         ? `"${property}: ${value}" lays out its own auto-fit grid: a run of sibling sections or cards is the layout part (\`{% layout %}\`, docs/Shared-UI.md); a part that lays out something else inside itself says so in a disable comment`
         : matches(cutText, property)

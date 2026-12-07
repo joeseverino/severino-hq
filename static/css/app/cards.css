@@ -95,7 +95,7 @@
 .insight-head > :not(.insight-value) { flex: none; }
 /* A reading wraps only where it is longer than its line, at the seams
    `breakable` marks, as a list of mail servers is: a figure fits whole. */
-.insight-value { min-width: 0; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; overflow-wrap: break-word; }
+.insight-value { min-width: 0; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
 .insight-body { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--ink-2); }
@@ -115,7 +115,7 @@
 /* How old the reading behind it is: quiet while current, in the attention
    tone once out of date. */
 /* The reason it cannot be done from here, in a row's opened line. */
-[data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
+[data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); }
 /* What raised an item, opened from its urgency: a small modal over the page,
    titled with the item it explains. */
 .modifier-held [data-origin] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }
