@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from uuid import uuid7
+from uuid import NAMESPACE_URL, uuid5, uuid7
 
 from django.apps import apps
 from django.conf import settings
@@ -39,6 +39,10 @@ _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)
 # Records are what HQ's domains keep. Users, sessions and the platform's own
 # bookkeeping are not.
 _DOMAINS = "hq.domains."
+# The namespaces the extensions' demos and a set's own writes draw their ids
+# from (``example_estate.automation.numbered``), apart from the estate's.
+_DEMOS = uuid5(NAMESPACE_URL, "https://example.com/demos")
+_PLANTED = uuid5(NAMESPACE_URL, "https://example.com/planted")
 
 
 class SeedRefused(Exception):
@@ -112,9 +116,10 @@ def _estate(owner: AbstractBaseUser) -> None:
 
     demos = _demos()
     example_estate.build(owner)
-    for demo in demos:
-        with _DEMO_OWNER.set(owner), outside_every_door():
-            demo(owner)
+    with example_estate.automation.numbered(_DEMOS):
+        for demo in demos:
+            with _DEMO_OWNER.set(owner), outside_every_door():
+                demo(owner)
 
 
 def _read_empty(owner: AbstractBaseUser) -> None:
@@ -638,7 +643,8 @@ def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> Non
     if scale is None:
         if seed.on_estate:
             _estate(owner)
-        seed.plant(owner)
+        with example_estate.automation.numbered(_PLANTED):
+            seed.plant(owner)
     elif seed.at_scale is None:
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
     else:
@@ -670,7 +676,8 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
             for name in members:
                 with transaction.atomic():
                     if on_estate:
-                        get(name).plant(owner)
+                        with example_estate.automation.numbered(_PLANTED):
+                            get(name).plant(owner)
                     else:
                         plant(name, owner)
                     yield name, owner

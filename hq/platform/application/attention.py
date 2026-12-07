@@ -361,7 +361,7 @@ def _subjects() -> dict[str, Approved]:
 
 
 # The example estate's approved package upgrade (``example_estate.automation.approved_held``).
-_UPGRADE = "faba619f-ef26-5bb7-9f20-7fff2cc72dcb"
+_UPGRADE = "6d299881-5ab0-57fa-a476-caa6c89b0c0a"
 
 APPROVED = SequenceSpec(
     "approved",
