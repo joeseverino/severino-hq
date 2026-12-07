@@ -154,7 +154,7 @@ def split_waiting(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], li
     )
 
 
-def set_aside(user, keys, *, aside: bool, current: list[dict[str, Any]]) -> None:
+def set_aside(user, keys, *, aside: bool, current: Iterable[Mapping[str, Any]]) -> None:
     """Set the named items aside (at their current revision), or bring them back.
 
     Only items that exist now can be set aside. Marks for items that have gone
