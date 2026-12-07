@@ -1541,8 +1541,9 @@ its providers, is derived and stored in the writer's own process, so no request
 after the write derives one.
 
 A test of an answer that turns on the day holds the clock those reads ask with
-`with hq_sdk.testing.frozen(moment):`, which holds the derived cache's expiry
-too. Patching `timezone.now` misses it.
+`with hq_sdk.testing.frozen(moment) as clock:`, which holds the derived
+cache's expiry too, and moves only when `clock.shift(by)` says that much time
+passed. Patching `timezone.now` misses it.
 
 ### How old a reading may get
 

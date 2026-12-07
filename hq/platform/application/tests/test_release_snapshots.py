@@ -110,7 +110,8 @@ class SettleTests(TestCase):
             self.assertLessEqual({UNIT_KIND, RUNTIME_KIND, REHEARSAL_KIND}, set(read["kinds"]))
 
         # The pass it starts reads them, and keeps production's figures at that uptime.
-        with frozen(settles + timedelta(minutes=1)) as now:
+        now = settles + timedelta(minutes=1)
+        with frozen(now):
             self.up(started, now)
             ProviderInventory.objects.filter(kind__in=read["kinds"]).update(read_at=now, observed_at=now)
             self.assertIsNotNone(self.settle())
