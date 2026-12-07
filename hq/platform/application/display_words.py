@@ -9,7 +9,7 @@ which on a served page logs it and shows the value instead.
 
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field as dataclass_field, fields
 from enum import Enum
 from functools import cache
@@ -154,7 +154,7 @@ def said_in_words(view: Any) -> None:
             )
         if field.quoted is True or (field.quoted and getattr(view, field.quoted)):
             continue
-        for text in _texts(value):
+        for text in _texts(value, field.holds):
             in_words(text, field.where, label=field.label)
 
 
@@ -179,7 +179,8 @@ def _fields_of(kind: type) -> tuple[_Field, ...]:
     for field in fields(kind):
         union = isinstance(field.type, UnionType) or get_origin(field.type) is Union
         options = get_args(field.type) if union else (field.type,)
-        holds = tuple(option for option in options if isinstance(option, type)) if str in options else None
+        bare = [get_origin(option) or option for option in options]
+        holds = tuple(each for each in bare if isinstance(each, type)) if str in options else None
         planned.append(
             _Field(
                 field.name,
@@ -215,12 +216,13 @@ def refused(said: str, logged: str, error: type[Exception] | Exception = ValueEr
     raise error
 
 
-def _texts(value: Any) -> Iterator[str]:
-    """Each str in ``value``, in a tuple too."""
+def _texts(value: Any, holds: tuple[type, ...] | None = None) -> Iterator[str]:
+    """Each str in ``value``, in a tuple too, or in a run its field declares
+    beside text (a ``labels.Listed``)."""
 
     if isinstance(value, str):
         yield value
-    elif isinstance(value, tuple):
+    elif isinstance(value, tuple) or (type(value) in (holds or ()) and isinstance(value, Iterable)):
         for item in value:
             yield from _texts(item)
 

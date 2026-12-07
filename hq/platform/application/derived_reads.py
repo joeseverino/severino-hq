@@ -292,10 +292,10 @@ def serialize_hop(hop: Any) -> HopRow:
 
     overlays = [{"relation": relation, "link": as_written(link) if link else None} for relation, link in hop.overlays]
     if hop.check is None and not hop.checks:
-        return row(hop, HopRow, overlays=overlays)
+        return row(hop, HopRow, overlays=overlays, detail=str(hop.detail))
     layers = [serialize_check(result) for result in hop.checks]
     checked = {"check": hop.check} if hop.check is not None else {}
-    return row(hop, HopRow, overlays=overlays, evidence=hop.evidence, layers=layers, **checked)
+    return row(hop, HopRow, overlays=overlays, detail=str(hop.detail), evidence=hop.evidence, layers=layers, **checked)
 
 
 def serialize_check(result: CheckResult) -> CheckPart:

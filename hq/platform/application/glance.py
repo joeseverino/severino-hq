@@ -460,7 +460,7 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
         }
     if (docker := machine.docker) is not MISSING:
         return {
-            "summary": dotted(counted(docker.cores, "core"), f"{human_bytes(docker.memory_total)} memory"),
+            "summary": str(dotted(counted(docker.cores, "core"), f"{human_bytes(docker.memory_total)} memory")),
             "metrics": [
                 *counted_here,
                 _metric("CPU", measured(docker.cpu_percent, "%", 0), f"of {counted(docker.cores, 'core')}"),
@@ -521,7 +521,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
         metrics.append(
             _metric(
                 "Rain",
-                dotted("Now" if index == 0 else clock(hour.start), measured(hour.chance, "%")),
+                str(dotted("Now" if index == 0 else clock(hour.start), measured(hour.chance, "%"))),
                 hour.forecast,
             )
         )
@@ -687,7 +687,7 @@ def _glance_reading(metric: dict[str, str], spec: DashboardPanelSpec) -> dict[st
         "label": label,
         "short_label": short_label,
         # What pointing at the reading says: its name, and its detail when it has one.
-        "tip": dotted(label, metric.get("detail")),
+        "tip": str(dotted(label, metric.get("detail"))),
         # The name drawn before its value, but where its words already say what it is.
         "unit": "" if label in spec.unlabeled else short_label,
         "alert": bool(spec.alert_metric) and label == spec.alert_metric,

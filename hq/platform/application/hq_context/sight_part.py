@@ -109,10 +109,12 @@ class HqSight:
         """How current the readings are, in the one wording HQ's page and the
         Controller's say it, and its tone."""
 
-        behind = dotted(
-            f"{self.stale} {OUT_OF_DATE.lower()}" if self.stale else "",
-            f"{self.failing} could not be read" if self.failing else "",
-            f"{self.owed} never read" if self.owed else "",
+        behind = str(
+            dotted(
+                f"{self.stale} {OUT_OF_DATE.lower()}" if self.stale else "",
+                f"{self.failing} could not be read" if self.failing else "",
+                f"{self.owed} never read" if self.owed else "",
+            )
         )
         return Phrase(behind, Tone.ATTENTION) if behind else Phrase("All current", Tone.GOOD)
 

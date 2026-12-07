@@ -671,12 +671,14 @@ class HeadWay:
         preview = self.asked[0]
         if preview is None:
             return ""
-        return dotted(
-            *(
-                RECAP_KIND.says(record).clause
-                for each in stated(preview.result or {})
-                if each["kind"] == RECAP
-                for record in each["records"]
+        return str(
+            dotted(
+                *(
+                    RECAP_KIND.says(record).clause
+                    for each in stated(preview.result or {})
+                    if each["kind"] == RECAP
+                    for record in each["records"]
+                )
             )
         )
 

@@ -104,7 +104,7 @@ def _issued(certificate: Certificate) -> Read:
     issued, issuer = moment(str(status.get("not_before") or "")), str(status.get("issuer") or "")
     by = f"By {issuer}" if issuer else ""
     renewal = certificate.renewal if certificate.renewed else None
-    said = dotted("Renewed by HQ", lower_first(by)) if renewal else by
+    said = str(dotted("Renewed by HQ", lower_first(by))) if renewal else by
     url = run_url(str(renewal.pk)) if renewal else ""
     return Read(Standing(DONE, said, word=when_day(issued) if issued else "Done", url=url))
 

@@ -84,7 +84,7 @@ class Age:
 
 
 def _age_words(lead: str, at: datetime | None, note: str) -> str:
-    return dotted(lead, last_read(at) if at else "", note)
+    return str(dotted(lead, last_read(at) if at else "", note))
 
 
 def age_of(

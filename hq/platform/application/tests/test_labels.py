@@ -33,7 +33,6 @@ class CaseTests(SimpleTestCase):
             Code("example-pull on example-host"),
             Quoted("ghcr.io/example/app is private"),
             "iOS example",
-            dotted(Code("example.com"), "Example CA"),
         ):
             with self.subTest(value=value):
                 self.assertEqual(capfirst(value), value)
@@ -41,6 +40,10 @@ class CaseTests(SimpleTestCase):
                 self.assertEqual(drawn.render(Context({"value": value})), value)
                 # A page's text is read as it is heard, a no-break space as a space.
                 self.assertEqual(said(status_pill(value)), value.replace("\xa0", " "))
+        # A run keeps the kind of the value it opens on.
+        run = dotted(Code("example.com"), "Example CA")
+        self.assertEqual(capfirst(run), str(run))
+        self.assertEqual(drawn.render(Context({"value": run})), str(run))
         # Words are raised where they open.
         self.assertEqual(drawn.render(Context({"value": "exited"})), "Exited")
         self.assertEqual(said(status_pill("exited")), "Exited")

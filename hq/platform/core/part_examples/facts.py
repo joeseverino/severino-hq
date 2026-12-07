@@ -706,7 +706,7 @@ FACTS_STATES = {
             "page": Page(title="Example glance", lede="An example lede long enough to take the head's line."),
             "page_dateline": date(2026, 11, 18),
             "page_visit": PageVisit("page", "dashboard"),
-            "page_facts": dotted("An example fact", "another example fact"),
+            "page_facts": str(dotted("An example fact", "another example fact")),
             "page_aside": _Drawn(_GLANCE_EMPTY),
             "not_set_up": NOT_SET_UP,
             "never": NotRead("Example"),

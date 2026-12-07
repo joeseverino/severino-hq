@@ -28,7 +28,7 @@ from .chart_numbers import (
 from .display_words import Code, display, refused
 from .drawings import LegendKey, SeriesColor, SeriesSlot
 from .figured import UNITS, Figure
-from .labels import dotted, plural
+from .labels import Listed, dotted, plural
 from .moments import rewords
 from .money import signed_number
 from .quoted import Quoted
@@ -178,7 +178,7 @@ def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
 
 
 @rewords
-def ended(text: str) -> str:
+def ended(text: str | Listed[str]) -> str:
     """``text`` as a sentence: a full stop added unless it already ends in one.
 
     For sentences that end on a value HQ did not write, which may carry its
@@ -693,7 +693,7 @@ def _placed_line(series: DatedSeries, plot: DatePlot, *, unit: str, trend: bool)
             y=plot.y(value),
             value=value,
             label=plot.said(day),
-            tooltip=dotted(plot.said(day), f"{label}: {_format_reading(value, unit)}"),
+            tooltip=str(dotted(plot.said(day), f"{label}: {_format_reading(value, unit)}")),
         )
         for day, value in points
     )
@@ -998,7 +998,7 @@ def _stacked_column(
                 value=value,
                 label=item.label,
                 slot=item.slot,
-                tooltip=dotted(label, f"{item.label}: {_format_reading(value, unit)}"),
+                tooltip=str(dotted(label, f"{item.label}: {_format_reading(value, unit)}")),
             )
         )
     return bars

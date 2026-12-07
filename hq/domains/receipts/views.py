@@ -116,7 +116,7 @@ class ReceiptDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_lede(self):
         record = self.record
-        return dotted(record["original_filename"], f"uploaded {when(moment(record['uploaded_at']))}")
+        return str(dotted(record["original_filename"], f"uploaded {when(moment(record['uploaded_at']))}"))
 
     @override
     def get_page_actions(self):
@@ -140,7 +140,7 @@ class ReceiptDetailView(RecordPageMixin, TemplateView):
         return super().get_context_data(
             **kwargs,
             file_picture=record["file"] == "stored" and served_type(record["content_type"]) in PICTURE_CONTENT_TYPES,
-            file_line=dotted(record["file_type_label"], human_bytes(size) if size else ""),
+            file_line=str(dotted(record["file_type_label"], human_bytes(size) if size else "")),
         )
 
 

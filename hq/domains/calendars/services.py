@@ -166,7 +166,7 @@ def occurrence(entry: Entry, day: date) -> CalendarEvent:
         title=entry.title,
         starts=starts,
         ends=ends,
-        detail=dotted(entry.location, repeat_label(entry)),
+        detail=str(dotted(entry.location, repeat_label(entry))),
         url=with_query(reverse("calendar:month"), {"day": day.isoformat(), "entry": entry.uid}),
     )
 
@@ -412,7 +412,7 @@ def when_label(entry: Entry) -> str:
     else:
         days = f"{weekday(entry.starts_on, short=True)}, {when_day(entry.starts_on)}"
     times = [clock(datetime.combine(entry.starts_on, at)) for at in (entry.starts_at, entry.ends_at) if at]
-    return dotted(days, " – ".join(times if entry.starts_at else ()))
+    return str(dotted(days, " – ".join(times if entry.starts_at else ())))
 
 
 class EntryRecord(TypedDict):

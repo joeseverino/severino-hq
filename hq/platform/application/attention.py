@@ -187,7 +187,7 @@ def _applying() -> tuple[Finding, ...]:
                 severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
                 claim=str(asked(held, who=askers.get(str(held.pk)))),
                 why="An operator approved this change.",
-                gist=dotted(lines.sequence.said, lines.explanation),
+                gist=str(dotted(lines.sequence.said, lines.explanation)),
                 primary=opens("Open run", work.url),
                 since=held.decided_at,
                 under_way=lines.under_way,

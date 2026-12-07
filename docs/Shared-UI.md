@@ -164,7 +164,7 @@ and those that hold across parts in [Design](Design.md).
 | `list` | `muted` | `False` | `False`, `True` | A `dots` run said quietly. |
 | `list` | `numbered` | `False` | `False`, `True` | `prose` items read in order, each numbered. |
 | `list` | `data_*` | | | Each a `data-` attribute. |
-| `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name; or a `Listed` run, a spaced run in it one item; or one line of parts `dotted` joined. |
+| `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name; or a `Listed` run (`dotted`), a spaced run in it one item. |
 | `listed` | `code` | `False` |  | Each name drawn as code, as `codes` draws every one. |
 | `listed` | `counted` |  |  | What the items are, as `counted` words them: past the first few, a sentence says the rest as their count, which opens them. |
 | `listed` | `kind` | `"dots"` |  | `dots`, a run on one line, a dot between each; `codes`, names in code; `words`, names in a sentence, as "a, b and c". |
@@ -774,9 +774,8 @@ warning. A value in markup takes the tone of the words it opens with: a `{% stat
 A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
 A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-or a `detail=` given as a list. A line of parts joined by `dotted(...)` is a run of whole parts,
-toned or not, wrapping only between them, each part in the tone of the line's words (a `Phrase`)
-and as written. What a fact holds past its lines (its record list, a disclosure
+or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`), is a run of whole
+parts, wrapping only between them, each part as written. What a fact holds past its lines (its record list, a disclosure
 of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
 never a grid of its own. A line naming something longer than its cell (an image's path) is its
 `cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than

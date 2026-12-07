@@ -113,7 +113,7 @@ def _overlays(joined) -> str:
         if item.facet or not item.spec.joins_hostnames:
             continue
         counts.setdefault(item.relation, set()).update(item.hostnames)
-    return dotted(*(f"{len(names)} {lower_first(relation)}" for relation, names in sorted(counts.items())))
+    return str(dotted(*(f"{len(names)} {lower_first(relation)}" for relation, names in sorted(counts.items()))))
 
 
 def certificates(zone) -> ZoneInsight | None:
@@ -224,7 +224,7 @@ def security(zone) -> ZoneInsight | None:
     return ZoneInsight(
         label="Security",
         value=tls.value if tls else never_read(ZONE_KIND),
-        detail=dotted(*facts),
+        detail=str(dotted(*facts)),
         url=certificates_card.url if certificates_card is not None else "",
         # Only why a part could not be read; a readable edge is in the count.
         note=certificates_card.note if certificates_card is not None and not edge else "",

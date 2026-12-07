@@ -135,7 +135,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
     any_measured = any(measured.get(normalized_hostname(host)) for host in hostnames)
     label = "Serves"
     if any_measured:
-        label = dotted(label, f"traffic over {Span(timedelta(days=HOST_TRAFFIC_DAYS))}")
+        label = str(dotted(label, f"traffic over {Span(timedelta(days=HOST_TRAFFIC_DAYS))}"))
     return ServiceSection(
         id="names",
         label=label,

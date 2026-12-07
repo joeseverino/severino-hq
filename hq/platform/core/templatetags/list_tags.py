@@ -14,7 +14,7 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.labels import DOT, Listed
+from hq.platform.application.labels import Listed
 from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
@@ -28,7 +28,7 @@ lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
 lazy from hq.platform.application.status_pill import tone_class
-lazy from hq.platform.application.tone import Phrase, Severity, words_and_tone
+lazy from hq.platform.application.tone import Phrase, Severity
 lazy from hq.platform.application.ui import counted as ui_counted, counted_forms
 
 register = template.Library()
@@ -262,8 +262,7 @@ def listed(
     items: Annotated[
         Any,
         Describe(
-            "The items: each a thing's link, or a name; or a `Listed` run, a spaced run in it one item; "
-            "or one line of parts `dotted` joined."
+            "The items: each a thing's link, or a name; or a `Listed` run (`dotted`), a spaced run in it one item."
         ),
     ],
     kind: Annotated[
@@ -295,9 +294,7 @@ def listed(
         runs = items.items if items.join == "dots" else (items,)
         items = [Phrase(" ".join(map(str, run))) if isinstance(run, Listed) else run for run in runs]
     if isinstance(items, str):
-        # A line of parts: each part whole, in the line's own tone.
-        tone = words_and_tone(items)[1]
-        items = [Phrase(part, tone) for part in items.split(DOT)]
+        items = [items]
     links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
     if not links:
         return ""

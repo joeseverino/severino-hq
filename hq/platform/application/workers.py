@@ -63,7 +63,7 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
     return (
         _fact(
             "Version",
-            dotted(*(version.number for version in deployment.versions)) if deployment else NoneHeld("deployment"),
+            str(dotted(*(version.number for version in deployment.versions))) if deployment else NoneHeld("deployment"),
             *((say(t"Deployed {when(deployment.created_on)}"),) if deployment and deployment.created_on else ()),
         ),
         _fact("Requests this month", REFUSED if worker.requests is None else f"{worker.requests:,}"),
@@ -75,7 +75,7 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
             *((f"p99 {_ms(worker.cpu_time_p99_us)}",) if worker.cpu_time_p99_us is not None else ()),
         ),
         _fact("Custom domains", get_text_list(list(worker.domains), "and") or NoneHeld("custom domain")),
-        _fact("workers.dev", worker.workers_dev or _off(), dotted("Preview URLs", _on(worker.previews))),
+        _fact("workers.dev", worker.workers_dev or _off(), str(dotted("Preview URLs", _on(worker.previews)))),
         _fact(
             "Bindings",
             counted(len(worker.bindings), "binding") if worker.bindings else NoneHeld("bindings"),
@@ -112,7 +112,7 @@ def deployment_rows(worker: WorkerRecord) -> tuple[tuple[Cell, ...], ...]:
 
 def _deployment_row(deployment: WorkerDeploymentRecord) -> tuple[Cell, ...]:
     return (
-        Cell(dotted(*(_version(each.number, each.tag) for each in deployment.versions))),
+        Cell(parts=dotted(*(Cell(_version(each.number, each.tag)) for each in deployment.versions))),
         Cell(deployment.source),
         Cell(deployment.author_email),
         Cell(moment=deployment.created_on, muted=True),

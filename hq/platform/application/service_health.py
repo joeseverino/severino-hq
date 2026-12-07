@@ -161,7 +161,7 @@ def _undeclared(service: Any) -> Health:
     said = [path.observed_line]
     if not path.routes and path.gaps:
         said.append(_dns_state(path.gaps[0]))
-    return Health(None, "Read only", dotted(*said))
+    return Health(None, "Read only", str(dotted(*said)))
 
 
 def _dns_state(gap: str) -> str:

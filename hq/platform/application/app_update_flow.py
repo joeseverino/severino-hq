@@ -134,10 +134,10 @@ def _ran(run: WorkRun, *, ended: str = "") -> Standing:
     amiss = () if said == evidence.told else (*evidence.amiss, *(evidence.warned if standing.state == FAILED else ()))
     lines = (said, *(line for line, _tone in amiss))
     # What the playbook said in its own words stays apart from HQ's.
-    stated = Quoted(dotted(*(line for line in lines if isinstance(line, Quoted))))
+    stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
     words = (f"At “{task}”" if task else "", *(line for line in lines if not isinstance(line, Quoted)))
     return Standing(
-        FAILED, dotted(*words), since=standing.since, word=ended or standing.label, url=standing.url, stated=stated
+        FAILED, str(dotted(*words)), since=standing.since, word=ended or standing.label, url=standing.url, stated=stated
     )
 
 
@@ -197,12 +197,14 @@ def _preview(state: UpdateState) -> Read:
 def _receipts(run: WorkRun) -> str:
     """What each machine's last pull proved, as ``run`` stated it: how much its apply releases there."""
 
-    return dotted(
-        *(
-            f"{reading.host}: {said}"
-            for reading in run.evidence.readings
-            if reading.kind == RECEIPT
-            for _title, said, _tone in reading.records
+    return str(
+        dotted(
+            *(
+                f"{reading.host}: {said}"
+                for reading in run.evidence.readings
+                if reading.kind == RECEIPT
+                for _title, said, _tone in reading.records
+            )
         )
     )
 
@@ -217,7 +219,7 @@ def _merge(state: UpdateState) -> Read:
     if stands.live:
         standing = _ran(asked.run(merge))
         return Read(
-            Standing(standing.state, dotted(standing.note, waits_on(merge)), standing.since, word=standing.label)
+            Standing(standing.state, str(dotted(standing.note, waits_on(merge))), standing.since, word=standing.label)
         )
     if stands.state == DONE:
         return Read(Standing(DONE, word="Done", url=state.update.url if state.update else ""))
@@ -255,7 +257,7 @@ def _apply(state: UpdateState) -> Read:
         return Read(_ran(run, ended="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
     if behind := [item for item in _read_since(_items(state), apply.completed_at) if state.behind(item)]:
-        said = dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind))
+        said = str(dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind)))
         return Read(Standing(FAILED, said, word="Incomplete", url=run.url), parts, yours=True)
     return Read(Standing(DONE, word="Done", url=run.url), parts)
 

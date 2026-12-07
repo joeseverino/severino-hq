@@ -16,7 +16,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label
-from hq.platform.application.labels import capfirst, dotted
+from hq.platform.application.labels import Listed, capfirst, dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
 from ..entity_links import entity_link
@@ -127,7 +127,7 @@ def _whose(found: Connection) -> str:
         owner = "yours"
     else:
         owner = owned_by(device)
-    return dotted(device.os, owner)
+    return str(dotted(device.os, owner))
 
 
 def _device_gap(found: Connection) -> str:
@@ -220,7 +220,7 @@ def _with_leg(hop: Hop, found: Connection) -> Hop:
     and when the two keys last shook hands."""
 
     presence = found.presence
-    if hop.step != "network" or presence is None or network_of(hop.detail) != "tailnet":
+    if hop.step != "network" or presence is None or network_of(str(hop.detail)) != "tailnet":
         return hop
     # The request this hop is judged by arrived, whatever the last reading of
     # the link said: an idle link is not "no path" to the one using it.
@@ -319,7 +319,7 @@ def _network(hop: Hop, context: _Context):
     found = context.found
     # A caller off every private range arrived from the internet.
     arrived = {"elsewhere": "public"}.get(found.channel.id, found.channel.id)
-    expected = network_of(hop.detail)
+    expected = network_of(str(hop.detail))
     here = NETWORKS.get(expected, expected).lower()
     evidence = (Evidence("Arrived from", found.address, found.channel.label),)
     if arrived not in NETWORKS:
@@ -644,8 +644,8 @@ class RequestPath:
         return Phrase(f"{len(self.findings)} disagree", Tone.ATTENTION) if self.findings else Phrase("")
 
     @property
-    def proof(self) -> str:
-        return dotted(self.confirmed, self.disagreeing)
+    def proof(self) -> Listed[str]:
+        return str(dotted(self.confirmed, self.disagreeing))
 
 
 def request_path(request, principal=None) -> RequestPath:

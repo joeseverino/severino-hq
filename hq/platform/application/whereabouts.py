@@ -93,7 +93,7 @@ class Origin:
     @property
     def label(self) -> str:
         if self.container:
-            return dotted(self.host, self.container)
+            return str(dotted(self.host, self.container))
         return self.host or self.address
 
     @computed_field  # type: ignore[prop-decorator]
@@ -109,11 +109,11 @@ class Origin:
         if self.parked:
             return "Parked"
         if self.external:
-            named = dotted(*self.serving)
+            named = str(dotted(*self.serving))
             # An address names no operator; only a reading can.
             operator = "" if self.operator == host_of(self.address) else self.operator
             if operator and named:
-                return dotted(operator, named)
+                return str(dotted(operator, named))
             return operator or named or self.address
         return self.label
 

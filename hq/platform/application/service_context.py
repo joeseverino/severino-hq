@@ -334,7 +334,7 @@ def _traffic(service) -> SummaryItem | None:
     # is the best number available and still not a count.
     basis = "counted" if interval <= 1 else f"sampled 1 in {interval}"
     return SummaryItem(
-        dotted("Traffic", Span(timedelta(days=HOST_TRAFFIC_DAYS))),
+        str(dotted("Traffic", Span(timedelta(days=HOST_TRAFFIC_DAYS)))),
         counted(measured["pageviews"], "pageview"),
         detail=lines(counted(measured["visits"], "visit"), basis),
         icon="eye",
@@ -597,7 +597,7 @@ def _part_row(hops, index: int, claims: dict[str, Any]) -> PartRow:
         certificate_claim=certificate_claim,
         observed_health=None if claim is not None else _observed_health(hops, index),
         read_from=hop.source or _read_from(hops, index),
-        detail="" if hop.detail in neighbors else hop.detail,
+        detail="" if str(hop.detail) in neighbors else str(hop.detail),
     )
 
 
@@ -606,7 +606,7 @@ def _shown(hop) -> str:
 
     if hop.link is not None and hop.link.url:
         return hop.link.label
-    return hop.name or hop.detail
+    return hop.name or str(hop.detail)
 
 
 def _read_from(hops, index: int):
@@ -653,7 +653,7 @@ def _on_the_tailnet(hop) -> bool:
     """Whether a network hop is the tailnet, the one link HQ reads: the
     machine's tailnet device says nothing of its home-network link."""
 
-    return network_of(hop.detail) == "tailnet"
+    return network_of(str(hop.detail)) == "tailnet"
 
 
 def _link_health(hops, index: int) -> tuple[str, Tone] | None:

@@ -39,7 +39,7 @@ class LegendKey:
     def said(self) -> str:
         """Its name and its share, one line."""
 
-        return dotted(self.label, self.share)
+        return str(dotted(self.label, self.share))
 
 
 @display

@@ -616,7 +616,7 @@ def _pulled(record: Mapping[str, Any]) -> Stated:
     "Released example-app 1.2, healthy"."""
 
     project, service = str(record.get("project") or ""), str(record.get("service") or "")
-    title = dotted(project, service) if service not in ("", project) else project
+    title = str(dotted(project, service)) if service not in ("", project) else project
     release = _read(AppRelease, record)
     if release is None:
         unreadable = Unreadable("not an app release").words
@@ -631,7 +631,7 @@ def _pulled(record: Mapping[str, Any]) -> Stated:
     clause = f"{before} {app}{after}" if app else f"{before}{after}"
     return Stated(
         title,
-        dotted(f"{before}{after}", version, release.health),
+        str(dotted(f"{before}{after}", version, release.health)),
         tone,
         f"{clause}, {release.health}" if release.health else clause,
     )
@@ -658,7 +658,7 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
         said = (
             f"Last attempted {short_commit(receipt.last_attempt)}"
             if receipt.last_attempt
-            else dotted(NoneHeld("pulls").words, "Releases every app")
+            else str(dotted(NoneHeld("pulls").words, "Releases every app"))
         )
         tone = Tone.NEUTRAL
     return Stated(title, said, tone, said)

@@ -215,10 +215,12 @@ def _estate_items() -> tuple[DiscoveryItem, ...]:
             kind="machine",
             name=machine.name,
             label=machine.name,
-            summary=dotted(
-                ", ".join(role.label for role in machine.roles),
-                machine.role,
-                counted(len(serves), "service") if (serves := served_on(machine.name)) else "",
+            summary=str(
+                dotted(
+                    ", ".join(role.label for role in machine.roles),
+                    machine.role,
+                    counted(len(serves), "service") if (serves := served_on(machine.name)) else "",
+                )
             ),
             url=machine.url,
             destination_label="Machine",

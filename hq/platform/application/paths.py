@@ -623,7 +623,7 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, str]:
     found = container_on(machine, running)
     # The standing says what the deploy verified and more: a newer release
     # out, or an advisory against this version.
-    said = dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else "")
+    said = str(dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else ""))
     return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
 
 

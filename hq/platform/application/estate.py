@@ -275,11 +275,13 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                     "value": Phrase("Expired", Tone.SERIOUS) if first.lapsed else span(first.days),
                     "url": first.url or reverse(listed),
                     "detail": Phrase(
-                        dotted(
-                            first.subject,
-                            first.source,
-                            when_day(first.expires) if first.lapsed else "",
-                            "not auto-renewed" if missed else "",
+                        str(
+                            dotted(
+                                first.subject,
+                                first.source,
+                                when_day(first.expires) if first.lapsed else "",
+                                "not auto-renewed" if missed else "",
+                            )
                         ),
                         Tone.ATTENTION if missed else "",
                     ),
@@ -301,7 +303,7 @@ def _connections_card(estate: Estate, total: ConnectionTotal) -> dict[str, Any]:
         "url": reverse("control_plane:connections"),
     }
     if total.built_in:
-        card["detail"] = dotted(f"{total.added or 'None'} added", f"{total.built_in} built in")
+        card["detail"] = str(dotted(f"{total.added or 'None'} added", f"{total.built_in} built in"))
     if len(troubled) == 1:
         # One leads to its own row; several to the page that lists them.
         card |= {
@@ -343,7 +345,7 @@ def overview(*, principal: Principal):
             tuple(
                 Dot(
                     filled=machine.state is MachineState.ONLINE,
-                    tip=dotted(machine.name, _answers_at(machine), machine.state),
+                    tip=str(dotted(machine.name, _answers_at(machine), machine.state)),
                     url=entity_link("machine", machine.name).url,
                 )
                 for machine in estate.machines
@@ -355,7 +357,7 @@ def overview(*, principal: Principal):
                 # never greener than the State it leads to.
                 Dot(
                     filled=service.health.state == Tone.GOOD,
-                    tip=dotted(service.hostname, service.faults[0] if service.faults else service.health.label),
+                    tip=str(dotted(service.hostname, service.faults[0] if service.faults else service.health.label)),
                     url=entity_link("service", service.hostname).url,
                 )
                 for service in checked
@@ -374,7 +376,7 @@ def overview(*, principal: Principal):
         if expiries and expiries[0] not in estate.missed:
             first = expiries[0]
             # The value says it lapsed, so the note gives the day alone.
-            notes[card_id] = dotted(first.subject, when_day(first.expires))
+            notes[card_id] = str(dotted(first.subject, when_day(first.expires)))
         if expiries and expiries[0].covers:
             tips[card_id] = f"Covers {get_text_list(list(expiries[0].covers), 'and')}"
     icons = {

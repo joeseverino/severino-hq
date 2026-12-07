@@ -229,7 +229,7 @@ class ContactDetailView(RecordPageMixin, CapabilityCommandMixin, FormView):
 
     @override
     def get_page_lede(self):
-        return dotted(self.record.get("name", ""), _sent(self.record))
+        return str(dotted(self.record.get("name", ""), _sent(self.record)))
 
     @override
     def get_page_actions(self):
@@ -299,7 +299,7 @@ class ContactDeleteView(CommandPress):
                 },
                 **page_context(
                     f"Delete message #{pk}?",
-                    dotted(_sent(submission), f"{submission.get('name', '')} ({submission.get('email', '')})"),
+                    str(dotted(_sent(submission), f"{submission.get('name', '')} ({submission.get('email', '')})")),
                     trail=(
                         ("Messages", reverse("contacts:list")),
                         (f"Message #{pk}", page_url(Kind.MESSAGE, str(pk))),

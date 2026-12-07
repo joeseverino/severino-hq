@@ -996,7 +996,7 @@ def expiry_phrase(stamp: str | datetime) -> str:
     expires = stamp if isinstance(stamp, datetime) else moment(stamp)
     if expires is None:
         return str(stamp or "")
-    return capfirst(dotted(expiry_words(expires), when_day(expires)))
+    return capfirst(str(dotted(expiry_words(expires), when_day(expires))))
 
 
 def named_page(route: str, resource: Any, field: str) -> str:

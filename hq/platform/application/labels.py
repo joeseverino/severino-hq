@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal, cast
 lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 
-from .moments import rewords
+from .moments import Fresh, rewords
 from .tone import Phrase
 lazy from .display_words import Code, refused
 lazy from .quoted import Quoted
@@ -67,14 +67,19 @@ def adding(noun: str) -> str:
     return f"Add {one(noun)}"
 
 
-def _as_written(text: str) -> bool:
+def _as_written(text: object) -> bool:
     """Whether a first letter keeps its case whatever place the text takes: a
     ``Code`` value (a key, a hostname, a path) or a ``Quoted`` one (someone's
     own words) by its kind, and a word whose second letter is a capital ("HQ",
     "TLS", "IPv6", "iOS"), an acronym, by its own spelling. A ``Phrase``
-    of such a value keeps its kind beside its tone."""
+    of such a value keeps its kind beside its tone, and a run (``Listed``)
+    its first item's."""
 
-    return isinstance(text, Code | Quoted) or getattr(text, "as_written", False) or text[1:2].isupper()
+    return (
+        isinstance(text, Code | Quoted)
+        or getattr(text, "as_written", False) is True
+        or (isinstance(text, str) and text[1:2].isupper())
+    )
 
 
 @rewords
@@ -85,7 +90,7 @@ def capfirst(text: object) -> str:
     name says the name as written; its builder hands the name typed."""
 
     said = text if isinstance(text, str) else str(text if text is not None else "")
-    if not said or _as_written(said):
+    if not said or _as_written(text) or _as_written(said):
         return said
     return said[0].upper() + said[1:]
 
@@ -219,13 +224,6 @@ def _drawn(part: object) -> bool:
     return part is not None and part != ""
 
 
-class _OpensAsWritten(str):
-    """A line that opens on a value whose case is its own, so it keeps it."""
-
-    __slots__ = ()
-    as_written = True
-
-
 # How a run's items join on their line: a dot between each, or a space, as
 # the words of one phrase.
 type Join = Literal["dots", "spaced"]
@@ -263,17 +261,40 @@ class Listed[T]:
     def __len__(self) -> int:
         return sum(1 for _ in self)
 
+    def __str__(self) -> str:
+        """The run as text, where only text goes (a title, a tooltip, an
+        export): its items with a dot or a space between, worded afresh where
+        it holds an age (``moments.rewords``)."""
+
+        return _text(self)
+
+    @property
+    def as_written(self) -> bool:
+        """Whether it opens on a value whose case is its own (``_as_written``)."""
+
+        return _as_written(next(iter(self), ""))
+
+    @property
+    def fresh(self) -> bool:
+        """Whether it holds an age, so its text is worded afresh (``moments.rewords``)."""
+
+        return any(isinstance(item, Fresh) for item in self)
+
+
+_BETWEEN: dict[Join, str] = {"dots": DOT, "spaced": " "}
+
 
 @rewords
-def dotted(*parts: object) -> str:
-    """Parts of one line of text joined by ``DOT``, leaving out an empty one.
-    A line that opens on a value whose case is its own (``_as_written``)
-    keeps that kind, so a sentence or a state it opens never raises it."""
+def _text(run: Listed) -> str:
+    return "".join(f"{_BETWEEN[join] if at else ''}{item}" for at, (join, item) in enumerate(run.joined()))
 
-    drawn = [part for part in parts if _drawn(part)]
-    line = DOT.join(map(str, drawn))
-    opens = drawn[0] if drawn else ""
-    return _OpensAsWritten(line) if isinstance(opens, str) and opens and _as_written(opens) else line
+
+def dotted[T](*parts: T | Listed[T] | None) -> Listed[T]:
+    """Parts of one line, a dot between each, an empty one left out: the run
+    a cell, a fact's line and ``{% listed %}`` draw part by part, and its
+    text (``str``) where only text goes."""
+
+    return Listed(*(part if _drawn(part) else None for part in parts))
 
 
 def dotted_html(*parts: object) -> SafeString:

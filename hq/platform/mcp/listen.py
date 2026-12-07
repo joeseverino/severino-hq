@@ -44,6 +44,7 @@ from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from string.templatelib import Template
 from typing import Annotated, Any
 
 from asgiref.sync import sync_to_async
@@ -56,6 +57,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from hq.platform.application import agent_access, agent_admission, derivations
 from hq.platform.application.agent_limits import StreamSlot
 from hq.platform.application.agent_registry import STANDING_CHANGED, TOOLS_CHANGED, Aimed
+from hq.platform.application.labels import Listed
 from hq.platform.application.moments import Age, Reworded
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.resource_refusals import ResourceError
@@ -136,6 +138,10 @@ def _steady(value: Any) -> Any:
         return (value.form, value.at.isoformat())
     if isinstance(value, Reworded):
         return (value.words.__qualname__, _steady(value.args))
+    if isinstance(value, Template):
+        return (value.strings, _steady(value.values))
+    if isinstance(value, Listed):
+        return _steady(tuple(value))
     if isinstance(value, Mapping):
         return {key: _steady(each) for key, each in value.items()}
     if isinstance(value, list | tuple):

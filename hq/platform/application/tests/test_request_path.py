@@ -139,7 +139,7 @@ class RequestPathTests(TestCase):
         network = next(hop for hop in self.walk(a_request(**NPM_HEADERS)).hops if hop.step == "network")
 
         self.assertEqual(network.name, "Direct")
-        self.assertIn("handshake", network.detail)
+        self.assertIn("handshake", str(network.detail))
 
     def test_an_idle_link_is_not_called_no_path_on_the_request_that_used_it(self):
         devices = ProviderInventory.objects.get(kind="tailscale.device")

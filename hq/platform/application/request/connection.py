@@ -202,7 +202,7 @@ class Connection:
             parts.append(f"{len(self.failing)} failed")
         if self.unverified:
             parts.append(f"{len(self.unverified)} not confirmed")
-        return Phrase(dotted(*parts), Tone.ATTENTION if self.failing else "")
+        return Phrase(str(dotted(*parts)), Tone.ATTENTION if self.failing else "")
 
     @property
     def request_line(self) -> str:
@@ -212,7 +212,7 @@ class Connection:
         path and its transport."""
 
         tally = self.summary if self.holds else f"{counted(len(self.checks.results), 'check')}, {self.summary}"
-        return dotted(tally.lower(), self.path_label, self.transport)
+        return str(dotted(tally.lower(), self.path_label, self.transport))
 
     @property
     def transport(self) -> str:
@@ -226,7 +226,7 @@ class Connection:
         if self.forwarded and self.channel.id == "tailnet" and secure:
             if self.local_forwarder:
                 return "WireGuard + TLS to HQ's machine"
-            return dotted(f"TLS to {self.forwarder_name or 'proxy'}", "WireGuard to HQ")
+            return str(dotted(f"TLS to {self.forwarder_name or 'proxy'}", "WireGuard to HQ"))
         if self.channel.id == "tailnet" and secure:
             return "WireGuard + TLS end to end"
         return self.transport
@@ -324,7 +324,7 @@ class Connection:
     def carried(self) -> str:
         if self.presence is None:
             return ""
-        return dotted(f"{human_bytes(self.presence.rx_bytes)} in", f"{human_bytes(self.presence.tx_bytes)} out")
+        return str(dotted(f"{human_bytes(self.presence.rx_bytes)} in", f"{human_bytes(self.presence.tx_bytes)} out"))
 
     @property
     def peer_keys(self) -> tuple[tuple[str, str], ...]:

@@ -75,7 +75,8 @@ def expenses(rows: Iterable[Any]) -> Mentions:
         "Expenses",
         tuple(
             Mention(
-                entity_link("expense", str(row.pk), label=row.label), dotted(when_day(row.date), money(row.total_cost))
+                entity_link("expense", str(row.pk), label=row.label),
+                str(dotted(when_day(row.date), money(row.total_cost))),
             )
             for row in rows
         ),

@@ -249,7 +249,7 @@ class ConnectionView:
         oldest = min(((seen.observed_at, seen.label) for seen in aged if seen.observed_at), default=None)
         if oldest is None:
             return last_read(observed) if observed else ""
-        return dotted(oldest[1], last_read(oldest[0]))
+        return str(dotted(oldest[1], last_read(oldest[0])))
 
     @property
     def unread(self) -> tuple[Sight, ...]:

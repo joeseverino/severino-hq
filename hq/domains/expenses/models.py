@@ -116,13 +116,13 @@ class Expense(TimestampedModel):
         """What the expense is called wherever it is named: who was paid, and
         for what. When is its note (``paid_note``), never part of its name."""
 
-        return dotted(self.vendor, self.item)
+        return str(dotted(self.vendor, self.item))
 
     @property
     def paid_note(self) -> str:
         """When and how much, beside its name where something else lists it."""
 
-        return dotted(when_day(self.date), money(self.total_cost))
+        return str(dotted(when_day(self.date), money(self.total_cost)))
 
     def get_absolute_url(self):
         return page_url(Kind.EXPENSE, str(self.pk))

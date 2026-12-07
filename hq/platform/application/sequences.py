@@ -140,13 +140,13 @@ class Step:
     def line(self) -> str:
         """Its word and its detail as one line, where it folds its parts under it."""
 
-        return dotted(self.standing.label, self.detail)
+        return str(dotted(self.standing.label, self.detail))
 
     @property
     def detail(self) -> str:
         """Its sentence and what its work said, then who told HQ of it while an event says more than the last read."""
 
-        return dotted(self.standing.note, self.standing.stated, self.told_by)
+        return str(dotted(self.standing.note, self.standing.stated, self.told_by))
 
     @property
     def told_by(self) -> str:
@@ -412,7 +412,7 @@ class StepSpec[Subject]:
             and read.reached(standing.since + self.stalls_after)
         ):
             stood = f"{standing.label} for more than {Span(self.stalls_after)}"
-            standing = replace(standing, state=FAILED, word=STALLED, note=dotted(stood, standing.note))
+            standing = replace(standing, state=FAILED, word=STALLED, note=str(dotted(stood, standing.note)))
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press

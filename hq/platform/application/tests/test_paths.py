@@ -262,7 +262,7 @@ class PathTests(TestCase):
 
         # The uptime alone: the health check is the verdict's evidence, said
         # once in the band.
-        self.assertEqual(said, dotted(up_for("Up 12 days (healthy)", started, running=True), "0123456"))
+        self.assertEqual(said, str(dotted(up_for("Up 12 days (healthy)", started, running=True), "0123456")))
 
     def test_only_the_certificate_the_ingress_names_serves_the_name(self):
         from ..services import certificates_serving

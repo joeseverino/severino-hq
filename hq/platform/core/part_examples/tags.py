@@ -606,7 +606,7 @@ CHANGE_TABLE_STATES = {
                             "example.third": {
                                 SUMMARY: {
                                     "label": "An example record",
-                                    "value": dotted("Changes an example thing", "Any example machine", "No sudo"),
+                                    "value": str(dotted("Changes an example thing", "Any example machine", "No sudo")),
                                 },
                                 **_CHANGED_AFTER,
                             },

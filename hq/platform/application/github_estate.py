@@ -135,8 +135,8 @@ def workflow_run(run: WorkflowRunRecord) -> ListRow:
     failing = [job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS]
     return ListRow(
         RowTitle(run.name or "Workflow", web_url(run.url), external=True),
-        detail=dotted(*failing_said(failing, run.failures)),
-        meta=dotted(run.branch, short_commit(run.sha), _age(run.created_at)),
+        detail=str(dotted(*failing_said(failing, run.failures))),
+        meta=str(dotted(run.branch, short_commit(run.sha), _age(run.created_at))),
         state=Badge(state.word, state.tone) if state else None,
     )
 
@@ -164,7 +164,7 @@ def _pull_row(pull: PullRequestRecord, *details: str, meta: str = "", state: Bad
 
     return ListRow(
         RowTitle(pull.title, web_url(pull.url), external=True),
-        detail=dotted(f"#{pull.number}", *details),
+        detail=str(dotted(f"#{pull.number}", *details)),
         meta=meta,
         state=state,
     )
@@ -404,10 +404,12 @@ class Repository:
             rows.append(
                 ListRow(
                     RowTitle(str(alert.get("package") or ""), web_url(alert.get("url")), external=True),
-                    detail=dotted(
-                        "No update open",
-                        f"fixed in {fixed}" if fixed else "no fixed version yet",
-                        str(alert.get("manifest_path") or ""),
+                    detail=str(
+                        dotted(
+                            "No update open",
+                            f"fixed in {fixed}" if fixed else "no fixed version yet",
+                            str(alert.get("manifest_path") or ""),
+                        )
                     ),
                     state=Badge(severity, severity.tone) if severity else None,
                 )

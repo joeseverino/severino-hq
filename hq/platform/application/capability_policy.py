@@ -316,7 +316,7 @@ def columns() -> tuple[Column, ...]:
             # As its row on the Agents page reads: one client two people signed
             # in is two columns, each named for its person.
             str(identity),
-            dotted(*(interface_label(interface) for interface in identity.interfaces)),
+            str(dotted(*(interface_label(interface) for interface in identity.interfaces))),
             identity,
         )
         for identity in AgentIdentity.objects.select_related("person")

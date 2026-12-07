@@ -118,9 +118,11 @@ class DocsDetailView(RecordPageMixin, TemplateView):
             format_html(
                 "{} {} {}",
                 breakable(
-                    dotted(
-                        DocumentationRecord.DocType(record["doc_type"]).label,
-                        DocumentationRecord.Environment(record["environment"]).label,
+                    str(
+                        dotted(
+                            DocumentationRecord.DocType(record["doc_type"]).label,
+                            DocumentationRecord.Environment(record["environment"]).label,
+                        )
                     )
                 ),
                 breakable(status_pill(DocStatus(record["status"]))),

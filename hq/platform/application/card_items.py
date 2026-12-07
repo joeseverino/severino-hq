@@ -13,9 +13,9 @@ from typing import Literal, Protocol
 from .absence import Absent
 from .display_words import QUOTED, display, refused
 from .drawings import AllocationBar, Dots, Trend
+from .labels import Listed, dotted, restates
 from .non_empty import RequiredText, holds_something
 from .tone import Tone, words_and_tone
-lazy from .labels import dotted, restates
 lazy from .ui import agreed, counted, counted_forms, ended
 
 
@@ -54,10 +54,10 @@ class Answer:
     ``asks.Standing`` drops one."""
 
     lead: str
-    because: tuple[str | RowLink, ...] = ()
+    because: tuple[str | Listed[str] | RowLink, ...] = ()
 
     @classmethod
-    def of(cls, *phrases: str, because: tuple[str | RowLink, ...] = ()) -> Answer:
+    def of(cls, *phrases: str, because: tuple[str | Listed[str] | RowLink, ...] = ()) -> Answer:
         """What a thing's phrases come to: the most severe that asks
         something of a reader leads, else the first, and the rest follow it
         as one run, then ``because``. So a fact's tone is always the tone of
@@ -82,7 +82,7 @@ class Answer:
         kept = tuple(
             line
             for line in self.because
-            if line and not (isinstance(line, str) and restates(line, self.short, opening=True))
+            if line and not (isinstance(line, str | Listed) and restates(str(line), self.short, opening=True))
         )
         object.__setattr__(self, "because", kept)
         if re.search(r"[.:;!?](?:\s|\Z)", self.short):
@@ -101,7 +101,7 @@ class Answer:
         """The answer and its reasons as one line of prose says them, where
         nothing draws the two apart (a message, a finding's evidence)."""
 
-        reasons = [line for line in self.because if isinstance(line, str)]
+        reasons = [line for line in self.because if isinstance(line, str | Listed)]
         return " ".join(ended(part) for part in (self.short, *reasons)) if reasons else self.short
 
 
@@ -122,7 +122,7 @@ class Kpi:
     value: str | Answer | Absent = ""
     # The line under it; a ``Phrase`` where the value is a level and the line
     # says how it moved ("+$120 in 30 days").
-    detail: str = ""
+    detail: str | Listed[str] = ""
     url: str = ""
     is_zero: bool = False
     # A mark before the label, by its symbol in ``static/img/icons.svg``: what

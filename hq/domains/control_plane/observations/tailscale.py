@@ -20,7 +20,7 @@ def _dns_title(record: Mapping[str, Any]) -> str:
         parts.append("MagicDNS on")
     if record.get("override_local_dns"):
         parts.append("overrides local DNS")
-    return dotted(*parts)
+    return str(dotted(*parts))
 
 
 class TailnetDnsRecord(ObservationRecord):
