@@ -237,14 +237,13 @@ jobs:
     needs: [proven, legs]
     if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.browser != 'false' }}
     runs-on: ubuntu-26.04
-    # The changes leg shoots every entry and page twice, here and at the base.
-    timeout-minutes: ${{ matrix.gate == 'changes' && 40 || 15 }}
+    timeout-minutes: 15
     # Playwright's image for the release uv.lock pins carries its browsers and
     # their system libraries, so a leg installs nothing from apt or a browser
     # CDN (BrowserInstallTests holds the two versions together). As its CI
     # guide runs it: the runner's user, which owns the workspace, and the
     # host's IPC namespace, without which Chromium runs out of shared memory.
-    container:
+    container: &playwright
       image: mcr.microsoft.com/playwright/python:v1.65.2-resolute@sha256:8c0e5d0ff77103dd1c3552d514fa98a86ceaa30aa50e4263573df81c716e11e0
       options: --user 1001 --ipc=host
     strategy:
@@ -264,14 +263,10 @@ jobs:
           - { gate: chromium, shard: 2/3 }
           - { gate: chromium, shard: 3/3 }
           - { gate: demo }
-          - { gate: changes }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The changes leg draws the merge commit's first parent too, the
-          # base it merges into.
-          fetch-depth: ${{ matrix.gate == 'changes' && 2 || 1 }}
       - uses: ./.github/actions/toolchain
         with:
           # Every browser gate installs tools/lint's npm project for axe-core.
@@ -283,31 +278,7 @@ jobs:
           GATE: browser:${{ matrix.gate }}
           HQ_SHARD: ${{ matrix.shard }}
           HQ_BROWSER_FINDINGS: var/browser-findings
-          CHECK_BASE: HEAD^1
         run: mise run "$GATE"
-      # The changes leg's pairs, each shot drawn differently before and after,
-      # and its table in the job summary linking them.
-      - name: Layout changes
-        id: changes
-        if: ${{ !cancelled() && matrix.gate == 'changes' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: layout-changes
-          path: var/look/*/changed/
-          if-no-files-found: ignore
-      - name: Layout changes summary
-        if: ${{ !cancelled() && matrix.gate == 'changes' }}
-        env:
-          PAIRS: ${{ steps.changes.outputs.artifact-url }}
-        run: |
-          for summary in var/look/*/changed/summary.md; do
-            if [ -f "$summary" ]; then
-              cat "$summary"
-              [ -z "$PAIRS" ] || printf '\nEach shot before and after: %s\n' "$PAIRS"
-            else
-              printf '## Layout changes\n\nThe look compared nothing: its log in this leg says why.\n'
-            fi
-          done >> "$GITHUB_STEP_SUMMARY"
       - name: Findings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -324,6 +295,60 @@ jobs:
           name: browser-failures-${{ matrix.gate }}-${{ strategy.job-index }}
           path: var/browser-failures/
           if-no-files-found: ignore
+
+  # What a pull request draws differently from the branch it merges into
+  # (browser:changes). A report read before layout work is called done, never
+  # a gate: nothing waits for it, and its own failure leaves the run passing,
+  # which the push's proof reads (tools/pipeline/proven-on-pr.sh).
+  browser-changes:
+    name: Browser changes
+    needs: legs
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.legs.outputs.browser != 'false' }}
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    # Every entry and page is shot twice, here and at the base.
+    timeout-minutes: 40
+    # The Browser job's image, as it runs it.
+    container: *playwright
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+        with:
+          npm: true
+      - name: Browser changes
+        env:
+          GATE: browser:changes
+          CHECK_BASE: HEAD^1
+        run: mise run "$GATE"
+      # Its pairs, each shot drawn differently before and after,
+      # and its table in the job summary linking them.
+      - name: Layout changes
+        id: changes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: layout-changes
+          path: var/look/*/changed/
+          if-no-files-found: ignore
+      - name: Layout changes summary
+        if: ${{ !cancelled() }}
+        env:
+          PAIRS: ${{ steps.changes.outputs.artifact-url }}
+        run: |
+          for summary in var/look/*/changed/summary.md; do
+            if [ -f "$summary" ]; then
+              cat "$summary"
+              [ -z "$PAIRS" ] || printf '\nEach shot before and after: %s\n' "$PAIRS"
+            else
+              printf '## Layout changes\n\nThe look compared nothing: its log in this job says why.\n'
+            fi
+          done >> "$GITHUB_STEP_SUMMARY"
 
   # The catalog in macOS's own fonts, in WebKit, as Safari draws it: its
   # monospace face is wider than Linux's, so a part that fits in the Browser

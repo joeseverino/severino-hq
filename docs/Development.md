@@ -1537,17 +1537,17 @@ own catalog, on the run's clock, and only an entry whose markup differs, or
 which a changed rule of a sheet can match (`tools/look/reach.py`), is shot on
 either side. A change to a script or a face reaches every entry.
 
-The Browser job's `changes` leg (`browser:changes`) runs it on every pull
-request: every catalog entry and estate page at 390, 1000 and 1435, here and
-at the branch it merges into. The table lands in the job summary, and the
-pairs in the `layout-changes` artifact the summary links. It fails nothing,
-since a change may mean to move a layout; a page it could not draw is said in
-its log, and the other legs judge it. Before
+The Browser changes job (`browser:changes`) runs it on every pull request:
+every catalog entry and estate page at 390, 1000 and 1435, here and at the
+branch it merges into. The table lands in the job summary, and the pairs in
+the `layout-changes` artifact the summary links. Nothing waits for it, and it
+fails nothing, since a change may mean to move a layout; a page it could not
+draw is said in its log, and the Browser job judges it. Before
 layout work is called done, read that summary: each entry or page it lists
 is opened before and after, and one that got worse (a line wrapped under its
 figure, a card stretched alone across a row, a band stacked one to a row) is
 fixed before it reaches anyone. To see the same list before pushing, run the
-command the leg runs, which `mise tasks info browser:changes` prints, with
+command the job runs, which `mise tasks info browser:changes` prints, with
 `CHECK_BASE=origin/main`.
 
 Findings are matched as a multiset by page, width, check and a key. The key

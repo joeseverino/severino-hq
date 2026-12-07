@@ -272,8 +272,8 @@ shows also needs `mise run dev:look` on each page its templates draw.
 
 The whole-tree runs belong to CI and `check`. A shared sheet or part reaches
 pages the change never named, so the browser suite on the pushed branch judges
-every page in both engines; no whole-tree run is repeated on the Mac. Its
-changes leg lists, in the job summary, every catalog entry and page drawn
+every page in both engines; no whole-tree run is repeated on the Mac. The
+Browser changes job lists, in its summary, every catalog entry and page drawn
 differently from the base, with both shots: a change to what a page shows is
 done once each one listed is read and none got worse
 ([Looking at a page](docs/Development.md#looking-at-a-page)).

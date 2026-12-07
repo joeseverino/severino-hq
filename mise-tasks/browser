@@ -23,7 +23,7 @@
 
 # One gate at a time, each in a heavy turn of its own: each starts a browser
 # per core. The Chromium leg is CI's alone, since HQ is read in Safari, and
-# so is the changes leg, a pull request's report against its base. On a Mac
+# so is the changes report, a pull request's against its base. On a Mac
 # the catalog leg draws in its fonts, as CI's macOS legs do.
 set -eu
 # shellcheck source=tools/lib/remote.sh
