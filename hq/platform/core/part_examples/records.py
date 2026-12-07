@@ -27,6 +27,7 @@ lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
+lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.plugins import gather_attention
@@ -811,8 +812,8 @@ def _read(label, state="readable", records=0, **given):
 def _reads(*reads):
     """An example connection's Reads, each drawn as its part, opened where it says more."""
 
-    pieces = tuple(
-        Cell(piece=Piece(Partial.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads
+    pieces = Listed(
+        *(Cell(piece=Piece(Partial.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads)
     )
     return table(
         "Example connections",

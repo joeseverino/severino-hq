@@ -9,6 +9,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
+from hq.platform.application.labels import Listed
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, offered_now
@@ -89,8 +90,8 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
         (
             replace(_name(row, starts=starts), below=_name_below(row)),
             Cell(
-                parts=_pieces(
-                    row, Partial.CONNECTION_READ, "read", row.reads, attrgetter("label"), attrgetter("opens")
+                parts=Listed(
+                    *_pieces(row, Partial.CONNECTION_READ, "read", row.reads, attrgetter("label"), attrgetter("opens"))
                 ),
                 fit=True,
                 below=(
@@ -122,14 +123,13 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if instance.endpoint:
         lines.append(Cell(Code(instance.endpoint), readout=True, title=instance.endpoint))
     if starts:
-        secrets = Cell("No key needed" if instance.keyless else f"Secrets in {spec.secret_store}", dot=True)
-        links = (
-            *((Cell("Docs", spec.documentation_url, dot=True),) if spec.documentation_url else ()),
-            *((Cell("Manage", reverse(spec.management_route), dot=True),) if spec.management_route else ()),
+        head, *rest = Listed(
+            Cell(spec.label) if spec.label != instance.label else None,
+            Cell("No key needed" if instance.keyless else f"Secrets in {spec.secret_store}"),
+            Cell("Docs", spec.documentation_url) if spec.documentation_url else None,
+            Cell("Manage", reverse(spec.management_route)) if spec.management_route else None,
         )
-        first = (Cell(spec.label),) if spec.label != instance.label else ()
-        head, *rest = (*first, replace(secrets, dot=bool(first)), *links)
-        lines.append(replace(head, muted=True, role="prose", shows="narrow-more", parts=tuple(rest)))
+        lines.append(replace(head, muted=True, role="prose", shows="narrow-more", parts=Listed(*rest)))
     if reached := _reached(row):
         lines.append(reached)
     if sight is not None and sight.credential_refusal:
@@ -159,17 +159,11 @@ def _reached(row: Any) -> Cell | None:
     # A controller that is the machine the reach names is said once.
     machine = normalized_hostname(reach.machine.label) if reach is not None and reach.machine else None
     facts = [fact for fact in facts if not (fact.label == "Controller" and normalized_hostname(fact.value) == machine)]
-    said += [
-        Cell(
-            f"via {fact.value}" if fact.label == "Controller" else f"{fact.label}: {fact.value}",
-            dot=bool(said) or at > 0,
-        )
-        for at, fact in enumerate(facts)
-    ]
-    if not said:
-        return None
-    head, *rest = said
-    return replace(head, muted=True, shows="narrow-more", parts=tuple(rest))
+    run = Listed(
+        Listed(*said, join="spaced"),
+        *(Cell(f"via {fact.value}" if fact.label == "Controller" else f"{fact.label}: {fact.value}") for fact in facts),
+    )
+    return Cell(muted=True, shows="narrow-more", parts=run) if run.items else None
 
 
 def _name_below(row: Any) -> tuple[Below, ...]:
@@ -201,7 +195,7 @@ def _reaches(instance: Any) -> Cell:
     """The targets it reaches and the dependencies it names, every name a part of its own."""
 
     links = (*instance.targets, *instance.dependencies)
-    return Cell(parts=tuple(Cell.of(declared_link(link.label, link.url)) for link in links), fit=True)
+    return Cell(parts=Listed(*(Cell.of(declared_link(link.label, link.url)) for link in links)), fit=True)
 
 
 def _state(row: Any) -> Cell:

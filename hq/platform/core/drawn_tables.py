@@ -12,7 +12,7 @@ from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import get_text_list, slugify
 
 from hq.platform.application.absence import Absent
-from hq.platform.application.labels import dot_after
+from hq.platform.application.labels import Listed, dot_after
 from hq.platform.application.line_breaks import breakable, code_spans
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.table_layout import (
@@ -53,8 +53,9 @@ _CELL_CLASSES = frozenset({"date-col"})
 # What the row's line never measures of a value: one drawn only once it opens
 # or in a narrow box, and a gist, wrapped in the room its line leaves.
 _OFF_LINE = frozenset({"more", "narrow", "gist"})
-# The characters a dot before a value adds to its line: a no-break space and the dot.
-_DOT = 2
+# The characters a join before a value adds to its line: a no-break space
+# and the dot, or a space.
+_JOINS = {"dots": 2, "spaced": 1}
 
 
 @dataclass(slots=True)
@@ -387,16 +388,14 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         )
     # A run's parts past its lead ask its column for nothing, and it wraps
     # between its parts, so its line is its longest part (``line_list``).
-    parts = [part for part in cell.parts[: LINE_LEAD if cell.fit else None] if part.shows not in _OFF_LINE]
     runs = cell.fit and len(cell.parts) > LINE_LEAD
-    lengths = [_length(part, after=True) for part in parts]
-    on_line = [_length(cell), *([max(lengths, default=0)] if cell.fit else lengths)]
-    line = sum(on_line) + (len(str(cell.count)) if cell.count is not None else 0) + cell.fold
-    lines = [
-        _length(each) + sum(_length(part, after=True) for part in each.parts if part.shows not in _OFF_LINE)
-        for each in cell.lines
-        if each.shows not in _OFF_LINE
-    ]
+    if cell.fit:
+        lead = tuple(cell.parts)[:LINE_LEAD]
+        on_line = _length(cell) + max((_length(part) + 1 for part in lead if part.shows not in _OFF_LINE), default=0)
+    else:
+        on_line = _line_length(cell)
+    line = on_line + (len(str(cell.count)) if cell.count is not None else 0) + cell.fold
+    lines = [_line_length(each) for each in cell.lines if each.shows not in _OFF_LINE]
     fields = cell.field is not None or bool(cell.piece and cell.piece.field)
     tops = [bool(cell.status and cell.status.pill)] + [False] * (
         (bool(cell.parts) if cell.fit else len(cell.parts)) + bool(cell.lines) + (cell.count is not None) + cell.fold
@@ -443,9 +442,26 @@ def _linked(value: Cell) -> bool:
     return bool(value.url) and not (value.link or value.external or value.cut or value.name)
 
 
-def _length(cell: Cell, *, after: bool = False) -> int:
-    """The characters a value shows on its line, spaces collapsed, and the
-    space before it that a part ``after`` another takes where it has no dot."""
+def _line_length(value: Cell) -> int:
+    """The characters a value and its run show on its line, each part with
+    the join before it, which a value with no words of its own leaves out."""
+
+    joined = [(join, part) for join, part in value.parts.joined() if part.shows not in _OFF_LINE]
+    joins = [_JOINS[join] for join, _ in joined]
+    if joins and _bare(value):
+        joins[0] = 0
+    return _length(value) + sum(joins) + sum(_length(part) for _, part in joined)
+
+
+def _bare(value: Cell) -> bool:
+    """Whether a value has no words of its own, so its run is its line."""
+
+    words = value.text or value.quoted or value.url or value.link or value.status or value.piece or value.fold
+    return not words and value.moment is None and value.amount is None and value.count is None
+
+
+def _length(cell: Cell) -> int:
+    """The characters a value shows on its line, spaces collapsed."""
 
     if cell.status is not None:
         words = cell.status.words
@@ -458,7 +474,7 @@ def _length(cell: Cell, *, after: bool = False) -> int:
     else:
         words = (cell.link.label if cell.link else str(cell.text) or cell.quoted) + cell.after
     shown = 0 if SAYS_NOTHING.fullmatch(words) else len(" ".join(words.split()))
-    return shown + (_DOT if cell.dot else int(after))
+    return shown
 
 
 def _pieces(table: DataTable, drawing: _Drawing) -> dict[Piece, SafeString]:
@@ -536,7 +552,7 @@ def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     dot, and its lines beneath."""
 
     value = cell.cell
-    drawn = [_value(value, cell, drawing, beside=() if value.fit else value.parts)]
+    drawn = [_value(value, cell, drawing, beside=() if value.fit else tuple(value.parts))]
     if value.fit:
         parts = [_safe("<li>", _value(part, cell, drawing, own=False), "</li>") for part in value.parts]
         drawn.append(line_run(parts, kind="dots"))
@@ -567,7 +583,7 @@ def _block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: _Drawing) -
             blocks.append(enclosed(LIST, run, kind="dots", muted=line.muted))
             continue
         shown = f' class="{SHOWN[line.shows]}"' if line.shows else ""
-        hushed = line.muted and not _lone_link(line, line.parts)
+        hushed = line.muted and not _lone_link(line, tuple(line.parts))
         drawn = _value(line, cell, drawing, own=False, whole=True, hushed=hushed)
         drawn = _joined(line, drawn, line.parts, cell, drawing, hushed=hushed)
         items.append(_safe("<li", shown, data_attributes(line.data), ">", muted(drawn) if hushed else drawn, "</li>"))
@@ -579,23 +595,27 @@ def _block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: _Drawing) -
 def _joined(
     first: Cell,
     drawn: SafeString,
-    parts: tuple[Cell, ...],
+    parts: Listed[Cell],
     cell: DrawnCell | None,
     drawing: _Drawing,
     *,
     hushed: bool = False,
 ) -> SafeString:
-    """A value, then each part after it on its line: after a space, or after
-    its dot, which is drawn inside the box before it and shows as the part
-    does. A value of one word ("on") leads the part after it, held to it as
-    ``entity``'s ``lead`` is (`led`), so it never ends a line alone."""
+    """A value, then each part of its run after it on its line, as the run
+    joins it: after a space, or after a dot, which is drawn inside the box
+    before it and shows as the part does. A value with no words of its own
+    leaves its run alone on the line. A value of one word ("on") leads the
+    part after it, held to it as ``entity``'s ``lead`` is (`led`), so it
+    never ends a line alone."""
 
-    pieces = [drawn]
+    pieces = [] if _bare(first) else [drawn]
     before = first
-    for part in parts:
+    for join, part in parts.joined():
         beside = (first, *(each for each in parts if each is not part))
         value = _value(part, cell, drawing, own=False, hushed=hushed, beside=beside)
-        if part.dot:
+        if not pieces:
+            pieces.append(value)
+        elif join == "dots":
             shown = SHOWN[part.shows] if part.shows and part.shows != "gist" else ""
             pieces[-1] = dot_after(pieces[-1], shown)
             pieces.append(value)

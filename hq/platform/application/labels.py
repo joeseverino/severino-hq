@@ -1,7 +1,9 @@
 """Human labels for stable machine names: capabilities, providers, kinds."""
 
 import re
-from typing import TYPE_CHECKING, cast
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal, cast
 
 lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
@@ -163,6 +165,50 @@ class _OpensAsWritten(str):
 
     __slots__ = ()
     as_written = True
+
+
+# How a run's items join on their line: a dot between each, or a space, as
+# the words of one phrase.
+type Join = Literal["dots", "spaced"]
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class Listed[T]:
+    """A run of items on one line and how they join. An item may be a run of
+    its own, as a list formatter takes formatted pieces, so a line that mixes
+    a phrase with dotted facts is a dotted run holding a spaced one. A None
+    or an empty run is left out, and a run inside one of its own join is
+    its items."""
+
+    items: tuple[T | Listed[T], ...]
+    join: Join
+
+    def __init__(self, *items: T | Listed[T] | None, join: Join = "dots") -> None:
+        kept: list[T | Listed[T]] = []
+        for item in items:
+            if isinstance(item, Listed):
+                kept += item.items if item.join == join else [item] if item.items else []
+            elif item is not None:
+                kept.append(item)
+        object.__setattr__(self, "items", tuple(kept))
+        object.__setattr__(self, "join", join)
+
+    def joined(self) -> Iterator[tuple[Join, T]]:
+        """Each item in order, runs opened, with the join before it: a run's
+        own before each of its items, which stands before a nested run's first."""
+
+        for item in self.items:
+            if isinstance(item, Listed):
+                for at, (join, each) in enumerate(item.joined()):
+                    yield (join if at else self.join), each
+            else:
+                yield self.join, item
+
+    def __iter__(self) -> Iterator[T]:
+        return (each for _, each in self.joined())
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
 
 
 @rewords

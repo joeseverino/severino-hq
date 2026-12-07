@@ -44,7 +44,7 @@ from .doors import Attribution
 from .entity_links import container_link, entity_link, web_url
 from .facts import inventory_records
 from .figured import Figure
-from .labels import lower_first, plural, short_commit
+from .labels import Listed, lower_first, plural, short_commit
 from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
@@ -494,7 +494,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         person, outcome = Cell(moment.actor), Cell.toned(moment.source, "neutral")
         said = Cell(moment.detail, muted=True, role="data")
     else:
-        action = Cell(line.action_label, muted=True, dot=bool(line.type_label), shows="narrow")
+        action = Cell(line.action_label, muted=True, shows="narrow")
         name, after = line.named
         title = Cell(
             Quoted(name),
@@ -503,7 +503,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
             name=True,
             fold=line.grouped,
             count=line.total if line.grouped and line.head is not None else None,
-            lines=(Cell(line.type_label, muted=True, parts=(action,)) if line.type_label else action,),
+            lines=(Cell(line.type_label, muted=True, parts=Listed(action)) if line.type_label else action,),
         )
         person = line.who.cell
         state = line.state

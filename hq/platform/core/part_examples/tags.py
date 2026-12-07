@@ -34,7 +34,7 @@ lazy from hq.platform.application.connections.credential_mint import CredentialF
 lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
-lazy from hq.platform.application.labels import dotted
+lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import ChangeRow
@@ -953,22 +953,23 @@ def _every_kind() -> DataTable:
             replace(
                 head.cells[0],
                 count=2,
-                lines=(Cell("Machine", muted=True, parts=(Cell("Online", dot=True, shows="narrow"),)),),
+                lines=(Cell("Machine", muted=True, parts=Listed(Cell("Online", shows="narrow"))),),
             ),
             *head.cells[1:4],
             Cell(
-                "Up 1 week,",
-                parts=(
-                    Cell("healthy", muted=True, title="An example health check"),
-                    Cell("example check", muted=True, dot=True, shows="narrow-more"),
-                ),
+                parts=Listed(
+                    Listed(
+                        Cell("Up 1 week,"), Cell("healthy", muted=True, title="An example health check"), join="spaced"
+                    ),
+                    Cell("example check", muted=True, shows="narrow-more"),
+                )
             ),
             *head.cells[5:],
         ),
     )
     rest = tables.Row((Cell("1 more change", "/example/rest/"),), folded="example-fold", across=True)
     blank = row("example-host-03")
-    run = tuple(Cell.chip(name) for name in ("Debian", "Caddy", "Tailscale", "SQLite"))
+    run = Listed(*(Cell.chip(name) for name in ("Debian", "Caddy", "Tailscale", "SQLite")))
     blank = replace(blank, cells=(blank.cells[0], Cell(fit=True, parts=run), *blank.cells[2:-1], Cell(blank=True)))
     from hq.platform.application.pieces import Partial
 
@@ -977,7 +978,7 @@ def _every_kind() -> DataTable:
             Cell(
                 "example-host-04",
                 title="An example host",
-                parts=(Cell.chip("Edge"),),
+                parts=Listed(Cell.chip("Edge"), join="spaced"),
                 below=(
                     tables.Below("", (Cell("An example note kept for the open line."),)),
                     tables.Below("Also sees", (Cell("example-zone", data={"example": "zone"}), Cell("example-bucket"))),
@@ -999,7 +1000,7 @@ def _every_kind() -> DataTable:
                 "an example note",
                 muted=True,
                 tip="What the note says in full",
-                parts=(Cell("…1234", muted=True, aloud="ending in 1234", data={"example": "digits"}),),
+                parts=Listed(Cell("…1234", muted=True, aloud="ending in 1234", data={"example": "digits"}), join="spaced"),
             ),
         ),
         id="example-host-04",
@@ -1056,7 +1057,7 @@ def _queue_kind() -> DataTable:
             piece(OPERATOR_STEPS, steps=item["steps"]),
             piece(ICON_LINKS, **LINKS.given()),
         )
-        title = Cell(item["label"], "/example/", parts=(mark, gist), below=(tables.Below("", pieces),))
+        title = Cell(item["label"], "/example/", parts=Listed(mark, gist, join="spaced"), below=(tables.Below("", pieces),))
         return tables.Row((title,))
 
     return DataTable("Example queue", (TableColumn("Item"),), tuple(row(decision(each)) for each in opened_problems()))
@@ -1077,9 +1078,11 @@ def _identifiers() -> DataTable:
                     Cell(
                         "example-host-01",
                         "/example/host/",
-                        parts=tuple(
-                            Cell(host, f"/example/{host}/", dot=True)
-                            for host in ("example-lab-server", "ex-cloud-edge-01", "example-edge-02", "example-nas-01")
+                        parts=Listed(
+                            *(
+                                Cell(host, f"/example/{host}/")
+                                for host in ("example-lab-server", "ex-cloud-edge-01", "example-edge-02", "example-nas-01")
+                            )
                         ),
                     ),
                     Cell("example.read", readout=True),

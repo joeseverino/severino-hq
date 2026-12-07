@@ -14,7 +14,7 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.labels import DOT
+from hq.platform.application.labels import DOT, Listed
 from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
@@ -118,7 +118,7 @@ def _checks() -> tables.DataTable:
     """A check's row: its notes under its name, and a list its open row shows under its label."""
 
     affected = tuple(
-        tables.Cell(name, name=True, parts=(tables.Cell(host, dot=True),))
+        tables.Cell(name, name=True, parts=Listed(tables.Cell(host)))
         for name, host in (("example-proxy", "example.com"), ("example-mail", "mail.example.com"))
     )
     reading = tables.Cell(
@@ -141,7 +141,7 @@ def _runs(label: str, headings: tuple[str, str], rows: dict, part) -> tables.Dat
 
     columns = (tables.TableColumn(headings[0], kind="identifier"), tables.TableColumn(headings[1]))
     drawn = tuple(
-        tables.Row((tables.Cell(name), tables.Cell(fit=True, parts=tuple(map(part, parts)))))
+        tables.Row((tables.Cell(name), tables.Cell(fit=True, parts=Listed(*map(part, parts)))))
         for name, parts in rows.items()
     )
     return tables.DataTable(label, columns, drawn)
