@@ -17,6 +17,12 @@ def _flow(*sections: tuple[str, str]) -> str:
     return "{% layout %}" + _sections(*sections) + "{% endlayout %}"
 
 
+def _named(n: int) -> str:
+    """A narrow section's body naming a thing of its own."""
+
+    return f'{{% facts %}}{{% fact "Example name" value="example-{n + 10}" %}}{{% endfacts %}}'
+
+
 # A wide section's body: a table of four columns, which takes the whole row.
 _WIDE = "{% data_table hosts %}"
 
@@ -24,6 +30,15 @@ _WIDE = "{% data_table hosts %}"
 def _hosts() -> dict[str, DataTable]:
     columns = ("Name", TableColumn("State", drop=3), TableColumn("Address", drop=1), TableColumn("Seen", drop=2))
     return {"hosts": table("Example hosts", columns, ("example-01", "Online", "192.0.2.10", "Today"))}
+
+
+# A route's body: a part that asks for more room before it shares a row.
+_ROUTE = (
+    '{% check_ladder route=True %}{% check_rung state="met" kind="Device" %}example-laptop{% more %}Details'
+    "{% body %}<p>Read from example readings, just now</p>{% endcheck_rung %}"
+    '{% check_rung icon="proxy" kind="Proxy" %}example-proxy-01{% detail %}192.0.2.214{% endcheck_rung %}'
+    "{% endcheck_ladder %}"
+)
 
 
 # A long section's body: more facts than a narrow one holds.
@@ -47,6 +62,21 @@ _NONE_ALONE = """(flows) => [...document.querySelectorAll(flows)].flatMap((flow)
 })"""
 
 
+# Each flow's section that shares its row is at least as wide as the basis
+# it sets on itself.
+_KEEPS_BASIS = """(flows) => [...document.querySelectorAll(flows)].flatMap((flow) => {
+  const members = [...flow.querySelectorAll(':scope > section')];
+  const top = (member) => Math.round(member.getBoundingClientRect().top);
+  const root = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return members.filter((member) => members.some((other) => other !== member && top(other) === top(member))).flatMap((member) => {
+    const basis = getComputedStyle(member).getPropertyValue('--flow-basis').trim();
+    const least = parseFloat(basis) * (basis.endsWith('rem') ? root : 1);
+    const width = member.getBoundingClientRect().width;
+    return width < least - 0.5 ? [`${member.querySelector('h2, h3').textContent.trim()} shares a row at ${Math.round(width)}px, under its ${basis}`] : [];
+  });
+})"""
+
+
 LAYOUT_STATES = {
     # Sibling sections in the flow: two, three and four narrow ones share a
     # row as far as the box holds them, four as four, two over two or one to
@@ -65,6 +95,27 @@ LAYOUT_STATES = {
     ),
     "flow-wide": Example(
         _flow(("Example hosts", _WIDE), ("Example identity 4", NARROW), ("Example link 4", NARROW)), _hosts
+    ),
+    # A wide one ahead of four narrow ones: the narrow ones are counted into
+    # rows as four, the wide one apart.
+    "flow-wide-four": Example(
+        _flow(
+            ("Example hosts 4", _WIDE),
+            *((f"Example short {n}", _named(n)) for n in range(1, 5)),
+        ),
+        lambda: {"hosts": table("Example hosts", ("Name", "State", "Zone", "Seen"), ("x1", "Up", "A", "Now"))},
+        premise=(_NONE_ALONE, ".section-flow"),
+    ),
+    # Four counted into rows, one a route that asks for more room before it
+    # shares a row: it keeps that room.
+    "flow-route": Example(
+        _flow(
+            ("Example identity 9", _named(5)),
+            ("Example path 8", _ROUTE),
+            ("Example link 8", _named(6)),
+            ("Example device 3", _named(7)),
+        ),
+        premise=(_KEEPS_BASIS, ".section-flow"),
     ),
     # A section that says how to read it beside a taller one: the row ends
     # both together, and the foot stands at the bottom of its frame.
