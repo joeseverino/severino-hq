@@ -98,7 +98,7 @@ const readerClip = { "clip-path": ["/inset\\(\\s*50%\\s*\\)/"] };
 // breaks a word only where it would push past its box. A break between any
 // two letters counts toward a box's least width (CSS Text 3, 5.4), so the
 // box shrinks to a letter and every name in it comes apart mid-word.
-const inWordBreak = { "/^overflow-wrap$/": ["anywhere"], "/^word-break$/": ["break-all"] };
+const inWordBreak = { "/^overflow-wrap$/": ["anywhere"], "/^word-break$/": ["break-all", "break-word"] };
 const disallowedValues = (keys) => [
   { ...keys, ...flowGrid, ...fetched, ...readerClip, ...oneAxisScroll, ...inWordBreak },
   {
