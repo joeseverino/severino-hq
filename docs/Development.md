@@ -1525,6 +1525,27 @@ screenshots are kept in
 beside them, so the two sides of a change can be compared once the worktree is
 gone and after later runs.
 
+A look against a base also lists each shot drawn differently there. Both
+sides draw on one machine, in one engine and on one clock, so a shot that
+holds still is the same file byte for byte: any change is a pixel that moved,
+however small. The run copies each changed pair into its `changed/` folder,
+with `index.html` laying them side by side and `summary.md` listing them.
+`--only-shots` drops the survey, perf and the bands a tall shot is cut into,
+so that list is the whole report.
+
+The Browser job's `changes` leg (`browser:changes`) runs it on every pull
+request: every catalog entry and estate page at 390, 1000 and 1435, here and
+at the branch it merges into. The table lands in the job summary, and the
+pairs in the `layout-changes` artifact the summary links. It fails nothing,
+since a change may mean to move a layout; a page it could not draw is said in
+its log, and the other legs judge it. Before
+layout work is called done, read that summary: each entry or page it lists
+is opened before and after, and one that got worse (a line wrapped under its
+figure, a card stretched alone across a row, a band stacked one to a row) is
+fixed before it reaches anyone. To see the same list before pushing, run the
+command the leg runs, which `mise tasks info browser:changes` prints, with
+`CHECK_BASE=origin/main`.
+
 Findings are matched as a multiset by page, width, check and a key. The key
 takes out every UUID, hex id and origin panel's id, every number other than a
 size or contrast, and the record named after a measure; each size and

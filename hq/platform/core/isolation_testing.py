@@ -234,6 +234,14 @@ def _hold_clock() -> None:
         setattr(jwt.PyJWT, name, _CLOCK.holding(getattr(jwt.PyJWT, name)))
 
 
+def clock_from(at: datetime) -> None:
+    """HQ's clock moved to ``at``, ticking on from there: where a run whose
+    sides are drawn apart (a look and its base) starts each, so both read the
+    same moments."""
+
+    _CLOCK.at = at
+
+
 @contextlib.contextmanager
 def clock_still(at: datetime | None = None) -> Iterator[_Clock]:
     """HQ's clock held still for the block, at ``at`` or where it stands, and

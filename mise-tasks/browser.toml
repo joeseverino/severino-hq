@@ -51,3 +51,15 @@ hide = true
 extends = "django-browser"
 depends = ["setup:lint-tools"]
 vars.labels = "tools.browser --pattern '[!_]*.py' --tag catalog"
+
+# What a pull request draws differently from the branch it merges into
+# (CHECK_BASE, the merge commit's first parent in CI): every catalog entry and
+# estate page shot there and here at a phone's, a laptop's and a wide
+# window's width, each shot that differs listed with both sides
+# (tools/look/changed.py). A report, read before layout work is called done:
+# it fails nothing, since a change may mean to move a layout, and a page the
+# look could not draw is said in its log and judged by the other legs.
+["browser:changes"]
+description = "Every catalog entry and estate page shot here and at CHECK_BASE, listing each shot that draws differently: the Browser job's report leg"
+hide = true
+run = 'mise run dev:look --base "${CHECK_BASE:-origin/main}" --only-shots --widths 390,1000,1435 part chart form graph status table value estate/all || echo "browser:changes: the look ended on the failure above; the shots it compared are listed"'
