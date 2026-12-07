@@ -397,3 +397,14 @@ def held_dots(markup: SafeString) -> SafeString:
 
     found = [found.start() for found in re.finditer(re.escape(DOT_MARKUP), markup)]
     return _edited(markup, [edit for end in found for edit in _placed(markup, end, _MARK)]) if found else markup
+
+
+# Where a browser breaks a line of plain words: any space but a no-break one
+# (U+00A0, a figure space, a narrow no-break space).
+_SPACES = re.compile(r"[^\S\xa0\u2007\u202f]+")
+
+
+def longest_run(text: str) -> int:
+    """The characters of the longest run of ``text`` a line never breaks inside."""
+
+    return max(map(len, _SPACES.split(text)), default=0)

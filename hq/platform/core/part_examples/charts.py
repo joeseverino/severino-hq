@@ -6,6 +6,7 @@ from typing import Literal
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.cadence_chart import Cadence, CadenceMatrix, CadenceRow, CadenceWeek
 lazy from hq.platform.application.drawings import SERIES_SLOTS
+lazy from hq.platform.application.moments import when_day
 lazy from hq.platform.application.tone import Tone
 lazy from hq.platform.application.ui import (
     ActivityCalendar,
@@ -181,6 +182,21 @@ CHART_STATES = {
                 tuple(f"{season} {year}" for year in (2025, 2026, 2027) for season in ("Spring", "Summer", "Fall")),
                 (ChartSeries("Credits", (3, 3, 6, 3, 3, 3, 3, 3, 5), 1),),
                 unit="credits",
+            )
+        },
+    ),
+    # A quarter's weeks, each labeled by its first day as pages write a day
+    # (a no-break space inside it), in a card two to a row hold: the labels
+    # thin once a day no longer fits its column.
+    "weekly": Example(
+        '<div style="inline-size: 520px; max-inline-size: 100%">{% include "partials/_chart.html" %}</div>',
+        lambda: {
+            "chart": stacked_bar_chart(
+                "Example minutes each week",
+                "",
+                tuple(when_day(WEEK + timedelta(weeks=week)) for week in range(12)),
+                (ChartSeries("Minutes", (90, 120, 60, 150, 90, 30, 120, 180, 90, 60, 120, 150), 1),),
+                unit="min",
             )
         },
     ),

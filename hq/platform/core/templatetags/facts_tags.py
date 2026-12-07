@@ -11,7 +11,7 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.labels import Listed, capfirst
+from hq.platform.application.labels import Listed, capfirst, longest_run
 from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone
@@ -117,8 +117,6 @@ def _toned(given: object) -> tuple[object, str]:
 # value's size; ``facts-band`` counts a band holding a longer one on the
 # floor an identifier takes, so the run stands whole on its line.
 _NARROW_RUN = 11
-# What a line breaks at in a value's words: any space but a no-break one.
-_BREAKS = re.compile(r"[^\S\xa0]+")
 
 
 def _whole(value: object) -> bool:
@@ -126,7 +124,7 @@ def _whole(value: object) -> bool:
 
     if not isinstance(value, str) or hasattr(value, "__html__"):
         return False
-    return max(map(len, _BREAKS.split(held(value))), default=0) > _NARROW_RUN
+    return longest_run(held(value)) > _NARROW_RUN
 
 
 class Line(NamedTuple):

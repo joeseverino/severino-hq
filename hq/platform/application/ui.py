@@ -28,7 +28,7 @@ from .chart_numbers import (
 from .display_words import Code, display, refused
 from .drawings import LegendKey, SeriesColor, SeriesSlot
 from .figured import UNITS, Figure
-from .labels import Listed, dotted, plural
+from .labels import Listed, dotted, longest_run, plural
 from .moments import rewords
 from .money import signed_number
 from .quoted import Quoted
@@ -488,7 +488,7 @@ class StackedBarChart(Chart):
     def _label_chars(self, label: str) -> int:
         """A bar's label wraps within its bar's column, so its longest word is
         what must fit there."""
-        return max(map(len, label.split()), default=0)
+        return longest_run(label)
 
 
 @display
