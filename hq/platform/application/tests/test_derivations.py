@@ -20,7 +20,7 @@ from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import answer_clock, derivations, expiry, moments
+from hq.platform.application import answer_clock, derivations, expiry, moments, plugins
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
@@ -370,6 +370,24 @@ class DerivationTests(TestCase):
 
             with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
                 outer()
+
+    def test_a_refusal_caught_on_its_way_out_still_fails_the_one_asking(self):
+        """A misdeclaration is the host's defect, so a source that stands in for
+        what it could not read never turns one into an unreadable source."""
+
+        with (
+            declared("test.wide", reads=("core.UpstreamReading", "assets.Asset")) as (wide, _),
+            declared("test.narrow", reads=("core.UpstreamReading",)) as (narrow, _calls),
+            declared("test.asking", reads=("core.UpstreamReading",)) as (asking, _asked),
+        ):
+            inner = wide(_readings)
+            outer = narrow(lambda: plugins.read_source("example.source", inner, lambda error: None))
+            asker = asking(lambda: plugins.read_source("example.outer", outer, lambda error: None))
+
+            with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
+                outer()
+            with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
+                asker()
 
     def test_a_table_it_did_not_declare_is_learned_and_keyed_on(self):
         """An installed extension's table cannot be named by the host. The

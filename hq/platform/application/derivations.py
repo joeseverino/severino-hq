@@ -243,7 +243,35 @@ def _may_ask(declared: Derivation) -> None:
     if parent is None or parent.learns or declared.declared <= parent.tables:
         return
     missing = ", ".join(sorted(declared.declared - parent.tables))
-    raise ImproperlyConfigured(f"A derivation calls {declared.name!r} without declaring what it reads: {missing}.")
+    raise _refused(
+        ImproperlyConfigured(f"A derivation calls {declared.name!r} without declaring what it reads: {missing}.")
+    )
+
+
+def _refused(misdeclared: ImproperlyConfigured) -> ImproperlyConfigured:
+    """The refusal of the derivation in progress for reading what it did not declare.
+
+    A misdeclaration is the host's defect, so it fails every derivation up to
+    the one first asked, whatever catches it on its way out (a source that
+    stands in for what it could not read): the frame keeps it, and
+    ``_computing`` raises it again as the frame ends.
+    """
+
+    if (frame := FRAME.get()) is not None and frame.refused is None:
+        frame.refused = str(misdeclared)
+    return misdeclared
+
+
+@contextmanager
+def _computing(frame: Frame) -> Iterator[None]:
+    """Run the block as the derivation in ``frame``, failed by any refusal made in it."""
+
+    try:
+        with FRAME.set(frame):
+            yield
+    finally:
+        if frame.refused is not None:
+            raise _refused(ImproperlyConfigured(frame.refused))
 
 
 def _tell(declared: Derivation, until: datetime | None) -> None:
@@ -505,7 +533,7 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     """
 
     frame = Frame(declared.tables, learns=declared.learns)
-    with FRAME.set(frame):
+    with _computing(frame):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.
