@@ -677,7 +677,10 @@ and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
 `Kpi` given one does; a count given as a value, an int or text, is refused.
 A card's `value` or `detail` that carries a tone is a `hq_sdk.ui.Phrase`
 (`"detail": Phrase("2 overdue", Tone.ATTENTION)`), each drawn in its own
-tone.
+tone. A section leads the dashboard in its top row unless its integration
+gives `dashboard_place=DashboardPlace.BOTTOM` (`hq_sdk.plugin`), which draws
+it at the foot of the page, above the links, for figures that change too
+rarely to lead.
 
 **Findings.** A problem is raised the way the host raises its own: a
 `FindingRule` (`hq_sdk.findings`) declared in `PluginIntegration.findings`,

@@ -1,7 +1,7 @@
-{% comment %}Runtime contributors own names, figures, windows, and visuals. Each overview is a tile that stands on its own, its head inside its frame, as many to a row as fit.{% endcomment %}
-{% if dashboard_highlights %}
+{% comment %}Runtime contributors own names, figures, windows, and visuals. Each overview is a tile that stands on its own, its head inside its frame, as many to a row as fit. ``sections`` are those of one place (``DashboardPlace``).{% endcomment %}
+{% if sections %}
 {% layout %}
-  {% for section in dashboard_highlights %}
+  {% for section in sections %}
     {% firstof section.overview.url section.cards.0.url as overview_url %}
     {% section section.label more_label="View "|add:section.label more_url=overview_url %}
       {% if section.overview.kpis %}{% facts layout="band" size="lead" items=section.overview.kpis %}{% else %}{% facts layout="band" size="lead" items=section.cards %}{% endif %}

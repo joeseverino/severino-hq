@@ -20,7 +20,7 @@ from hq.platform.application.security import cli_principal
 from hq.platform.application.ui import ChartSeries, DomainOverview, stacked_bar_chart
 
 
-def contributor(number, *, overview=None):
+def contributor(number, *, overview=None, **placed):
     return Domain(
         id=f"example.section{number}",
         label=f"Example {number}",
@@ -34,6 +34,7 @@ def contributor(number, *, overview=None):
                 )
             ),
             overview=overview,
+            **placed,
         ),
     )
 
@@ -52,6 +53,19 @@ class DashboardHighlightTests(SimpleTestCase):
         domain.integration.dashboard.assert_called_once()
         self.assertEqual(highlights["highlights"][0]["label"], "Example 1")
         self.assertEqual(highlights["highlights"][0]["cards"], cards)
+
+    def test_a_section_declared_for_the_bottom_is_drawn_there_and_the_rest_lead(self):
+        from hq.platform.application.plugins import DashboardPlace
+
+        domains = (contributor(1, dashboard_place=DashboardPlace.BOTTOM), contributor(2), contributor(3))
+        with (
+            patch("hq.platform.application.domains.all_domains", return_value=domains),
+            patch("hq.platform.application.dashboard.all_domains", return_value=domains),
+            uncached(),
+        ):
+            result = dashboard_highlights(cli_principal())
+        self.assertEqual([section["label"] for section in result["highlights"]], ["Example 2", "Example 3"])
+        self.assertEqual([section["label"] for section in result["below"]], ["Example 1"])
 
     def test_cross_domain_card_collisions_are_still_rejected(self):
         domain = contributor(1)

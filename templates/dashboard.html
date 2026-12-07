@@ -53,7 +53,7 @@ the row is gone once every step is done.
 {% endsection %}
 {% endif %}
 
-{% include "core/_dashboard_highlights.html" %}
+{% include "core/_dashboard_highlights.html" with sections=dashboard_highlights %}
 
 {% if dashboard_cards %}{% card element="div" %}{% facts layout="inline" label="Across HQ" %}
   {% for card in dashboard_cards %}{% fact card.label value=card.value url=card.url detail=card.detail %}{% endfor %}
@@ -107,6 +107,9 @@ is said here, over the ones most recently changed, and nowhere else on the page.
   {% endcomment %}
   {% include "core/_dashboard_contacts.html" %}
 {% endlayout %}
+
+{% comment %}The domains that declare their place at the foot of the page, above Links.{% endcomment %}
+{% include "core/_dashboard_highlights.html" with sections=dashboard_below %}
 
 {% if external_links %}
 {% section "Links" %}

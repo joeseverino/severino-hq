@@ -98,6 +98,7 @@ def _highlights():
                 "overview": DomainOverview("Example", "/example/", long, (chart,), (calendar,)),
             },
         ],
+        "below": [],
         # A strip of counts as an installation fills it, some with a detail
         # after their words, wide enough to wrap on a phone.
         "compact": [
@@ -129,7 +130,7 @@ _LINKS = [{"href": "https://example.com/", "label": f"Example link {i}", "sub": 
 
 @contextmanager
 def _dashboard(*, populated):
-    highlights = _highlights() if populated else {"highlights": [], "compact": []}
+    highlights = _highlights() if populated else {"highlights": [], "below": [], "compact": []}
     with ExitStack() as stack:
         stack.enter_context(
             mock.patch("hq.platform.core.dashboard_views.dashboard_highlights", return_value=highlights)

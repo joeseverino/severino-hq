@@ -8,6 +8,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
@@ -135,6 +136,15 @@ class NavigationGroup:
         holds_something(self)
 
 
+class DashboardPlace(StrEnum):
+    """Where a domain's section sits on the dashboard: in the top row, or at
+    the foot of the page above its links, for figures that move too rarely to
+    lead it."""
+
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
 @dataclass(frozen=True, slots=True)
 class PluginIntegration:
     """One extension's complete, lazy executable contribution to HQ."""
@@ -143,6 +153,7 @@ class PluginIntegration:
     resources: Callable[[], Iterable[Any]] | None = None
     connections: Callable[[], Iterable[Any]] | None = None
     dashboard: Callable[[], Iterable[dict[str, Any]]] | None = None
+    dashboard_place: DashboardPlace = DashboardPlace.TOP
     overview: Callable[[], DomainOverview] | None = None
     # The finding rules the domain raises, as the host's own are declared
     # (``findings.rules``): their findings reach every door that reads
