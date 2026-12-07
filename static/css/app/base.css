@@ -94,8 +94,9 @@ code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-tin
 pre code { background: transparent; padding: 0; color: inherit; }
 /* An identifier (`|breakable`, or code): an address, a path, a key, an image.
    One that fits on its line moves to the next line whole; one longer than its
-   line wraps at the seams the filter marks; a hyphenated part (`.whole`) or one
-   with no seams breaks inside only when it alone is longer than its line. A
+   line wraps at the seams the filter marks, and only there: a hyphenated part
+   (`.whole`) keeps its line, so a column holding it is as wide as its longest
+   piece. A run with no seams and no word in it (`data-run`) breaks anywhere. A
    part that cuts it instead (a chip cut at its end, cuts.css) sets it inline.
    What a row's toggle opens (its open line) lays out its own identifiers
    (figures.css), except code in a sentence there; a row's gist wraps whole,
@@ -127,6 +128,7 @@ tr.row-detail :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data
      sized by what it holds would grow past its line to keep it whole. */
   &[data-run] { overflow-wrap: anywhere; }
 }
+.whole:not([data-run]) { white-space: nowrap; }
 /* In a chip the chip is the box held to the share, its padding inside it;
    the words it holds ask nothing more. */
 code :is(.token, .whole) { --share: initial; }
