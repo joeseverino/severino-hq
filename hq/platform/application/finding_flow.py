@@ -8,6 +8,7 @@ run, and the look."""
 
 from dataclasses import dataclass
 from functools import cached_property
+from typing import Any
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
@@ -85,7 +86,7 @@ FINDING_RUN = SequenceSpec(
 )
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows HQ's playbook runs declare."""
 
     return (FINDING_RUN,)

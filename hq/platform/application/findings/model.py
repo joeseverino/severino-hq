@@ -378,6 +378,13 @@ class FindingRule:
 Gathered = Mapping[str, tuple[Finding, ...]]
 
 
+class Placed(TypedDict):
+    """Where a finding about a held record stands: its ``subject`` and ``part``."""
+
+    subject: str
+    part: str
+
+
 @dataclass(frozen=True, slots=True)
 class Held:
     """A record HQ keeps, and the node the map draws it on: itself, or the
@@ -387,10 +394,10 @@ class Held:
     node: TopologyNode
 
     @property
-    def placed(self) -> dict[str, str]:
+    def placed(self) -> Placed:
         """A finding's subject, and its part when the record is one of a real thing's."""
 
-        return {"subject": self.node.id} | ({} if self.record is self.node else {"part": self.record.label})
+        return Placed(subject=self.node.id, part="" if self.record is self.node else self.record.label)
 
 
 def records_by_part(topology: Topology) -> dict[tuple[str, str], TopologyNode]:

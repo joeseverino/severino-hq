@@ -8,11 +8,11 @@ one Django boot rather than three.
 """
 
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import transaction
 
 from hq.platform.core import seeds
@@ -22,14 +22,14 @@ class Command(BaseCommand):
     help = "Make a new database a named data set, owned by an operator it signs up."
 
     @override
-    def add_arguments(self, parser):
+    def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument("name", choices=list(seeds.SEEDS))
         parser.add_argument("--owner", required=True, help="The superuser it signs up to own the set.")
         parser.add_argument("--env-file", type=Path, help="Where to write the settings the set is shown under.")
         parser.add_argument("--scale", type=float, help="Multiplies every count of a set that scales (scale).")
 
     @override
-    def handle(self, *args, **options):
+    def handle(self, *args: Any, **options: Any) -> None:
         name, owner = options["name"], options["owner"]
         call_command("migrate", interactive=False, verbosity=0)
         try:

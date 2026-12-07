@@ -8,8 +8,7 @@ filed under the update's identity."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
@@ -151,6 +150,7 @@ def _ended_badly(asked: _Asked) -> bool:
 
 def _pull_request(state: UpdateState) -> Read:
     if state.kind == UpdateKind.MERGED:
+        assert state.managed is not None  # noqa: S101 - a merged update is in a repository HQ manages
         return Read(Standing(DONE, note=f"In {state.managed.repository}", word="Merged"))
     if (update := state.update) is not None:
         return Read(Standing(DONE, word=f"{update.label} opened", url=update.url))
@@ -256,7 +256,7 @@ def _apply(state: UpdateState) -> Read:
     if not pull_applied(run.evidence.stated):
         return Read(_ran(run, ended="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
-    if behind := [item for item in _read_since(_items(state), apply.completed_at) if state.behind(item)]:
+    if behind := [item for item in _read_since(_items(state), apply) if state.behind(item)]:
         said = str(dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind)))
         return Read(Standing(FAILED, said, word="Incomplete", url=run.url), parts, yours=True)
     return Read(Standing(DONE, word="Done", url=run.url), parts)
@@ -265,13 +265,17 @@ def _apply(state: UpdateState) -> Read:
 def _items(state: UpdateState) -> tuple[Container, ...]:
     """The containers ``state``'s update moves."""
 
-    return state.update.containers if state.update else of_app(state.managed.repository, state.managed.app)
+    if state.update:
+        return state.update.containers
+    assert state.managed is not None  # noqa: S101 - an update with no pull request moved is in a repository HQ manages
+    return of_app(state.managed.repository, state.managed.app)
 
 
-def _read_since(items: tuple[Container, ...], moment: datetime) -> list[Container]:
-    """Those of ``items`` HQ read after ``moment``."""
+def _read_since(items: tuple[Container, ...], apply: OperationRequest) -> list[Container]:
+    """Those of ``items`` HQ read after ``apply`` ended, none before it ends."""
 
-    return [item for item in items if item.running.observed_at and item.running.observed_at > moment]
+    ended = apply.completed_at
+    return [item for item in items if ended and item.running.observed_at and item.running.observed_at > ended]
 
 
 def _health(state: UpdateState) -> Read:
@@ -283,7 +287,7 @@ def _health(state: UpdateState) -> Read:
     if apply is None or apply.state in UNENDED:
         return WAITING
     items = _items(state)
-    read = _read_since(items, apply.completed_at)
+    read = _read_since(items, apply)
     if not read or len(read) < len(items):
         return Read(Standing(IDLE, word="Once HQ reads it after the apply"))
     said = [(item, item.running.check if item.running.state.running else item.running.state) for item in read]
@@ -375,7 +379,7 @@ UPDATE = SequenceSpec(
 )
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows the containers domain declares."""
 
     return (UPDATE,)

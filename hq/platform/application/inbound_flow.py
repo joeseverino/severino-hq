@@ -82,7 +82,8 @@ def _landed(arrived: Arrived) -> Read | None:
 
 def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Step:
     spec = OBSERVATIONS.get(kind)
-    by = spec.provider if spec is not None else HOST
+    # A reading no one connection reads is read on the host.
+    by = (spec.provider if spec is not None else None) or HOST
     if moments.answered(asked, (kind,)):
         return Step(kind_label(kind), Standing(DONE, word="Read"), by=by)
     return Step(
@@ -126,7 +127,7 @@ EVENT = SequenceSpec(
 )
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows the events HQ is told of declare."""
 
     return (EVENT,)

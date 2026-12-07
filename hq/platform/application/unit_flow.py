@@ -126,7 +126,7 @@ UNIT_WAY = SequenceSpec(
 )
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows HQ's machines declare."""
 
     return (UNIT_WAY,)

@@ -335,7 +335,7 @@ class Lines:
 
 
 # What a person does about work HQ or a provider carries on its own.
-UNLESS_STALLED = Do("Nothing, unless it stalls: then open its run and read why.", label="Open its run")
+UNLESS_STALLED: Do = Do("Nothing, unless it stalls: then open its run and read why.", label="Open its run")
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,7 +404,7 @@ class StepSpec[Subject]:
             read.until if read.until is not None and not read.reached(read.until) else None,
         )
         if until is not None:
-            standing = replace(standing, state=IDLE, word=f"Until {when_at(read.until)}")
+            standing = replace(standing, state=IDLE, word=f"Until {when_at(until)}")
         elif (
             self.stalls_after
             and standing.state in _UNDER_WAY
@@ -428,9 +428,9 @@ class Example:
 
     seed: str
     key: str
-    at: StepSpec | None = None
+    at: StepSpec[Any] | None = None
     state: str = ""
-    yours: StepSpec | None = None
+    yours: StepSpec[Any] | None = None
 
     def __post_init__(self) -> None:
         if (self.at is None) != (self.state == "") or (self.at is not None and self.state not in _OPEN):
@@ -681,7 +681,7 @@ def follow_on(then: dict[str, Any], action: str, *, started: bool = False) -> Fo
     return (found.starts if started else found.follow_ons).get(action) if found else None
 
 
-def named(name: str) -> SequenceSpec | None:
+def named(name: str) -> SequenceSpec[Any] | None:
     """The workflow called ``name``, None where none is."""
 
     found = [spec for spec in declared() if spec.name == name]
@@ -690,7 +690,7 @@ def named(name: str) -> SequenceSpec | None:
     return found[0] if found else None
 
 
-def record_way(kind: str) -> SequenceSpec | None:
+def record_way(kind: str) -> SequenceSpec[Any] | None:
     """The workflow whose subjects are records of ``kind``, None where none is."""
 
     return next((spec for spec in declared() if spec.record == kind), None)
@@ -733,7 +733,7 @@ def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
     return tuple(found)
 
 
-def declared() -> tuple[SequenceSpec, ...]:
+def declared() -> tuple[SequenceSpec[Any], ...]:
     """Every workflow the host's domains and the installed extensions declare."""
 
     return (*host_specs("sequences"), *plugin_sequences())

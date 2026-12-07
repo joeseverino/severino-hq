@@ -326,11 +326,11 @@ def failed_on(estate: FindingEstate, head: str, runs: tuple[str, ...]) -> tuple[
         carried = {str(each.get("admitted") or each.get("sha") or "") for each in said} - {""}
         if (set(runs) <= ran) if runs else head in carried:
             placed = records[key].placed
-            causes.append(matter_key(lines.finds.rule, placed["subject"], placed.get("part", "")))
+            causes.append(matter_key(lines.finds.rule, placed["subject"], placed["part"]))
     return tuple(causes)
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows HQ's infrastructure declares."""
 
     return (DEPLOYS,)
