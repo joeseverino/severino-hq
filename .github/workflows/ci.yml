@@ -152,11 +152,11 @@ jobs:
       # Into an integration branch, lint:sdk-breaking also reads the
       # PLUGIN_API_VERSION main spoke where the branch left it
       # (tools/gate/chain.py, released_fork), which takes main and the history
-      # down to their fork. Commits and trees only: the one file it reads is
-      # fetched as it is read.
+      # down to their fork. Whole objects: a partial clone would fetch a
+      # missing blob on read, which lint:source's read-only checkout refuses.
       - name: Fetch main to the fork
         if: github.base_ref != '' && github.base_ref != 'main'
-        run: git fetch --no-tags --unshallow --filter=blob:none origin +refs/heads/main:refs/remotes/origin/main
+        run: git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
       - uses: ./.github/actions/toolchain
         with:
           # The structural bar builds its Go inspector from the controller's
