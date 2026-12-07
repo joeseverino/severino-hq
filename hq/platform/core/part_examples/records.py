@@ -588,6 +588,23 @@ INSIGHT_GRID_STATES = {
             ]
         },
     ),
+    # A one-word reading with no room beside its label in a narrow card: it
+    # drops onto a line of its own, whole.
+    "long-word": Example(
+        '<div style="inline-size: 240px; max-inline-size: 100%">'
+        '{% include "partials/_insight_grid.html" with label="Example states" level=2 %}</div>',
+        lambda: {
+            "items": [
+                Insight(
+                    Tone.ATTENTION,
+                    "Example readiness",
+                    "Is the example record ready?",
+                    "Misconfigured",
+                    "An example interpretation.",
+                ),
+            ]
+        },
+    ),
 }
 
 

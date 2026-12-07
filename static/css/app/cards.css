@@ -88,13 +88,13 @@
   padding: var(--space-7) var(--space-8);
   min-width: 0;
 }
-/* The label and its reading share one line at every length: a long reading
-   wraps within its own end-aligned column, so it never drops under the label
-   where it would read as the card's heading. */
-.insight-head { display: flex; align-items: baseline; gap: var(--space-5); }
-/* A reading wraps only where it is longer than its line, at the seams
-   `breakable` marks, as a list of mail servers is: a figure fits whole. */
-.insight-value { margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
+/* The label and its reading share a line where both fit whole; where not,
+   the reading drops onto a line of its own under the label, so a word is
+   never broken to keep it beside. It stands at the line's end either way. */
+.insight-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-5); }
+/* A reading longer than its line wraps only at the seams `breakable` marks,
+   as a list of mail servers is: a figure fits whole. */
+.insight-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
 .insight-body { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--ink-2); }
