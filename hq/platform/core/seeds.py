@@ -471,6 +471,11 @@ def _checks_running(owner) -> None:
     update_steps.checks_running()
 
 
+def _checks_failed(owner) -> None:
+    _updates(owner)
+    update_steps.checks_failed()
+
+
 @contextmanager
 def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
     """Each audit event the block records, written as the set's owner made it
@@ -589,6 +594,8 @@ SEEDS: dict[str, Seed] = {
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),
+    # The open app update's checks failed, with nothing that says why.
+    "app-update-checks-failed": _on_estate(_checks_failed),
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(_updates_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.

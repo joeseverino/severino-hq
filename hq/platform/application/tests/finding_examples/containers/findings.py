@@ -242,6 +242,37 @@ AHEAD = Raised(
 )
 
 
+# The one check on the update's head, failed, as GitHub's check run says it.
+GATES = {
+    "name": "Gates",
+    "status": "completed",
+    "conclusion": "failure",
+    "url": "https://github.com/example/alpha/actions/runs/5/job/6",
+}
+
+
+def failing(*runs: dict, **failure) -> dict:
+    """The update's pull request, its Gates check failing as ``failure`` says
+    and its check runs ``runs``."""
+
+    failures = {"Gates": {"step": "Validate", **failure}} if failure else {}
+    checks = {"state": "failure", "total": 1, "failing": ["Gates"], "running": 0, "failures": failures}
+    return {**pull(moves=[moved()]), "checks": checks, "check_runs": list(runs)}
+
+
+def unpassed(why: str, primary: tuple[str, str]) -> Raised:
+    """The update, its approval held while its checks fail, saying ``why``."""
+
+    return Raised(
+        MOVED,
+        gist=f"Checks failed. {why}",
+        presses=(APPROVE,),
+        steps=(),
+        reason="Its checks are not passing. Approve it once they pass.",
+        primary=primary,
+    )
+
+
 # An app a repository holds, in each state its update can stand in.
 STATES = (
     # An open pull request is approved in one press, which previews, merges and applies it.
@@ -289,6 +320,25 @@ STATES = (
     # Its press held back where no playbook applies it, or where the one that does never runs where
     # it runs: what holds it back is said beside it.
     update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK),)),
+    # Its checks failing: it names the failing check and why, and leads to the run that shows it,
+    # else to the pull request's checks, saying where nothing says why.
+    update(
+        failing(GATES, annotations=[{"level": "failure", "message": "compose/app/compose.yaml: no such image"}]),
+        raises=(
+            unpassed(
+                "Failing check: Gates. compose/app/compose.yaml: no such image.", ("Open failing check", GATES["url"])
+            ),
+        ),
+    ),
+    update(
+        failing(),
+        raises=(
+            unpassed(
+                "Failing check: Gates. Cause unknown.",
+                ("Open failing check", "https://github.com/example/alpha/pull/7/checks"),
+            ),
+        ),
+    ),
     update(
         pull(moves=[moved()]),
         on=(EDGE,),

@@ -141,15 +141,12 @@ def workflow_run(run: WorkflowRunRecord) -> ListRow:
     )
 
 
-def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: JobFailure) -> tuple[str, str]:
+def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: str) -> tuple[str, str]:
     """Failing checks as every page names them, and why in the failing tool's
     own words: the first of ``first`` that says (an update run's artifact
     problem), else the first failing check's cause (``failure_cause``)."""
 
-    causes = (
-        *(failure_cause(each) for each in first),
-        *(failure_cause(failures[job]) for job in failing if job in failures),
-    )
+    causes = (*first, *(failure_cause(failures[job]) for job in failing if job in failures))
     return ", ".join(failing), next((each for each in causes if each), "")
 
 
@@ -172,29 +169,36 @@ def _pull_row(pull: PullRequestRecord, *details: str, meta: str = "", state: Bad
 
 class PullChecks(NamedTuple):
     """A pull request's checks as every page says them: the badge, its tone,
-    the failing ones named while they fail, and why, in the failing tool's
-    own words: what its update run could not update, else its first failing
-    job's cause (``failure_cause``)."""
+    the failing ones named while they fail, why, in the failing tool's own
+    words (what its update run could not update, else its first failing
+    job's cause, ``failure_cause``) or that nothing says, and the page that
+    shows it: the failing check's run, else the pull request's checks."""
 
     badge: str
     tone: Tone
     failing: str
     why: str
+    run: str
 
 
-def pull_checks(checks: Checks | None, artifact_problem: Sequence[str]) -> PullChecks:
+def pull_checks(
+    checks: Checks | None, artifact_problem: Sequence[str], runs: Sequence[CheckRun], url: str
+) -> PullChecks:
     state = check_state(checks.state) if checks is not None and checks.state else None
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
     if checks is None or checks.state != "failure":
-        return PullChecks(badge, tone, "", "")
-    failing, why = failing_said(checks.failing, checks.failures, JobFailure(log=list(artifact_problem)))
-    return PullChecks(badge, tone, failing, why)
+        return PullChecks(badge, tone, "", "", "")
+    failing, why = failing_said(checks.failing, checks.failures, _stated(artifact_problem))
+    named = sorted(runs, key=lambda run: run.name not in checks.failing)
+    failed = next((link for run in named if run.conclusion in FAILING_CONCLUSIONS and (link := web_url(run.url))), "")
+    shown = web_url(url)
+    return PullChecks(badge, tone, failing, why or NO_CAUSE, failed or (f"{shown}/checks" if shown else ""))
 
 
 def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
     """``pull_checks`` of a ``github.open_pull_request`` record."""
 
-    return pull_checks(pull.checks, pull.artifact_problem)
+    return pull_checks(pull.checks, pull.artifact_problem, pull.check_runs, pull.url)
 
 
 class PullCheck(NamedTuple):
@@ -232,23 +236,50 @@ _EXITED = re.compile(r"(Process completed|The process '.*' failed) with exit cod
 VULNERABILITY = re.compile(r"^Vulnerability #\d+: (\S+)")
 # A line of a tool's output that says what failed.
 _SAYS_FAILED = re.compile(r"\b(error|fatal|panic|failed|failure)\b", re.IGNORECASE)
+# The most failure annotations a cause names before it counts the rest.
+_ANNOTATIONS_SHOWN = 3
+# What a failing check says where nothing it carries says why.
+NO_CAUSE = "Cause unknown"
 
 
 def failure_cause(said: JobFailure) -> str:
     """Why a job failed, in its own words: where its sealed failure logs were
-    opened, what they say, since the public log only points at them; else the
-    error GitHub's log marks, where it says more than an exit code; else the
-    first line of output before it that says what failed, else the last;
-    empty where the reading read no log (``JobFailure``)."""
+    opened, what they say, since the public log only points at them; else
+    what its check run's failure annotations say; else the error GitHub's log
+    marks, where it says more than an exit code; else the first line of the
+    step's output that says what failed. Empty where none says: the lines
+    before a failure are output, not its cause (``JobFailure``)."""
 
-    withheld = [line.strip() for each in said.withheld for line in each.log]
-    if not withheld and said.error and not _EXITED.fullmatch(said.error):
+    if withheld := [line.strip() for each in said.withheld for line in each.log]:
+        return _stated(withheld)
+    if annotated := _annotated(said):
+        return annotated
+    if said.error and not _EXITED.fullmatch(said.error):
         return said.error
-    log = withheld or [line.strip() for line in said.log]
-    return next(
-        (line for line in log if _SAYS_FAILED.search(line) or VULNERABILITY.match(line)),
-        log[-1] if log else said.error,
-    )
+    return _said_failed([line.strip() for line in said.log])
+
+
+def _said_failed(lines: Sequence[str]) -> str:
+    """The first of ``lines`` that says what failed, or ""."""
+
+    return next((line for line in lines if _SAYS_FAILED.search(line) or VULNERABILITY.match(line)), "")
+
+
+def _stated(lines: Sequence[str]) -> str:
+    """What a failure's own statement of it says (its sealed log, what an
+    update run could not update): the line that says what failed, else its last."""
+
+    return _said_failed(lines) or (lines[-1] if lines else "")
+
+
+def _annotated(said: JobFailure) -> str:
+    """What a job's failure annotations say, each message's first line once,
+    leaving out GitHub's own mark of an exit code: the first few, then a count."""
+
+    messages = (each.message.strip().partition("\n")[0] for each in said.annotations if each.level == "failure")
+    shown = list(dict.fromkeys(message for message in messages if message and not _EXITED.fullmatch(message)))
+    more = f" and {len(shown) - _ANNOTATIONS_SHOWN} more" if len(shown) > _ANNOTATIONS_SHOWN else ""
+    return "; ".join(shown[:_ANNOTATIONS_SHOWN]) + more
 
 
 def _severity_rank(level: str) -> int:

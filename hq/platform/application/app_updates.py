@@ -132,7 +132,7 @@ class AppUpdate:
 
     @property
     def checks_said(self) -> PullChecks:
-        return pull_checks(self.checks, self.artifact_problem)
+        return pull_checks(self.checks, self.artifact_problem, tuple(each.run for each in self.check_runs), self.url)
 
     @property
     def publisher(self) -> str:

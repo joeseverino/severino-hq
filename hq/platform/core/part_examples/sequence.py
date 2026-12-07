@@ -1,5 +1,5 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
-with its checks folded, a check failing that opens its fold, one that ran to
+with its checks folded, a check failing that opens its fold and names it, one that ran to
 its end with a part that failed, one stopped on the host, and one whose
 person's step is refused, its press in that step's line."""
 
@@ -40,8 +40,13 @@ def _opened() -> Step:
 
 def _checking(*checks: Step) -> dict[str, Sequence]:
     passed = f"{sum(check.done for check in checks)} of {len(checks)} passed"
-    failing = any(check.standing.state == FAILED for check in checks)
-    standing = Standing(FAILED if failing else RUNNING, passed, word="Failing" if failing else "Running")
+    failed = next((check for check in checks if check.standing.state == FAILED), None)
+    # A failure names its check and why; the check's own line leads to its run.
+    standing = (
+        Standing(FAILED, f"Failing check: {failed.title}. Cause unknown", word="Failed")
+        if failed
+        else Standing(RUNNING, passed, word="Running")
+    )
     steps = (
         _opened(),
         Step("Checks", standing, checks, by=GITHUB),

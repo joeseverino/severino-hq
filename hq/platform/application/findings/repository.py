@@ -21,6 +21,7 @@ from ..github_estate import (
     ALERT_PAGES,
     ARTIFACT_ATTENTION_DAYS,
     ARTIFACT_SERIOUS_DAYS,
+    NO_CAUSE,
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
     SEVERITY_ORDER,
@@ -123,11 +124,11 @@ def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
     if not repo.failing:
         return
     checks = repo.record.checks
-    # Each job by the step it failed at, and why, where the reading says.
+    # Each job by the step it failed at, and why, where the reading says; that nothing says, where none does.
     failures, jobs = checks.failures, checks.failing
     failing = [f"{job} (at {failures[job].step})" if job in failures and failures[job].step else job for job in jobs]
     causes = [(job, cause) for job in jobs if job in failures and (cause := failure_cause(failures[job]))]
-    said = [cause if len(jobs) == 1 else f"{job}: {cause}" for job, cause in causes]
+    said = [cause if len(jobs) == 1 else f"{job}: {cause}" for job, cause in causes] or [NO_CAUSE]
     runs = repo.failing_runs
     one = runs[0] if len(runs) == 1 else None
     sha = repo.head.get("sha", "")
@@ -364,7 +365,7 @@ RULES: tuple[FindingRule, ...] = (
                 "Read the failing run's log on GitHub, then fix the error it reports.",
                 label="Read the failing run's log",
             ),
-            "HQ sees that the run failed, not why.",
+            "HQ has no command that fixes a failing run.",
         ),
         bars={Tone.SERIOUS: "a workflow's latest run on the default branch fails, or a check on its newest commit"},
         domain=PROJECTS,

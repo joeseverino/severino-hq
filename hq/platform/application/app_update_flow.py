@@ -28,7 +28,7 @@ from .quoted import Quoted
 from .routes import reverse
 from .sequences import PERSON, WAITS, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
-from .ui import ended
+from .ui import agreed, ended
 lazy from .app_update_approval import RECEIPT, REFUSED, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
@@ -163,8 +163,15 @@ def _checks(state: UpdateState) -> Read:
     said = update.checks.state if update.checks else ""
     word, at = check_state(said) if said else ("None reported", IDLE)
     parts = tuple(map(check_step, update.check_runs))
+    if update.checks is not None and (checks := update.checks_said).why:
+        # A failure names what failed and why, and leads to the page that shows
+        # it, unless a part already does: the failing check's run among them.
+        named = f"{agreed(len(update.checks.failing), 'Failing check', 'Failing checks')}: {checks.failing}"
+        note = f"{ended(named)} {checks.why}" if checks.failing else checks.why
+        linked = any(part.standing.url == checks.run for part in parts)
+        return Read(Standing(at, note=note, word=word, url="" if linked else checks.run), parts)
     passed = f"{sum(part.done for part in parts)} of {len(parts)} passed" if parts else ""
-    return Read(Standing(at, note=passed or update.checks_said.why, word=word), parts)
+    return Read(Standing(at, note=passed, word=word), parts)
 
 
 def _approve(state: UpdateState) -> Read:
@@ -358,6 +365,7 @@ UPDATE = SequenceSpec(
         "opened": Example("app-update-opened", _HELD, PULL_REQUEST, RUNNING),
         "not-opened": Example("app-update-failed", _HELD, PULL_REQUEST, FAILED, PULL_REQUEST),
         "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE),
+        "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED, APPROVE),
