@@ -844,10 +844,11 @@ dots with the rest counted after it is seven targets wide, a legend's entry or a
 as wide as an identifier, anything else a short figure's. Of three or four led by the first, all
 stand on one line where the band holds the lead at two such floors and each other at one: the
 lead at those two, or its figure's width where wider, its bar of parts no longer than two, and
-each other at most its even share of what two leave, its words wrapping there, so none is
-pushed to a row alone. Where not, the lead takes a row of its own, its bar across it: three
-after it stand three across, and two share the row under it while each keeps its widest line,
-one to a row where not. A headline's run of dots stands under
+the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
+bar across it, and the others share the rows under it in even shares: two share a row only
+where each holds two floors, and take a row each where not; three stand three across. Beside
+the lead each of the others is never narrower than its longest word and wraps its words in
+its share, so none is pushed to a row alone. A headline's run of dots stands under
 its value. Every `large` value is one size, and a figure alone on a row
 narrower than it wraps at its words.
 
@@ -1218,7 +1219,7 @@ tick written with its unit's sign ($40k, 80%), and the unit's words said once ov
 A bar's category label wraps in its bar's column, between its words and never at a no-break
 space (a day as `when_day` writes it). An axis too crowded for its card thins to every other
 label, then to its first and last, at the frame width its labels need (`Chart.half_at`,
-`Chart.ends_at`, reading the longest run a line keeps whole, `line_breaks.longest_run`); the
+`Chart.ends_at`, reading the longest run a line keeps whole, `labels.longest_run`); the
 table under the chart names every one.
 
 ### partials/_connection_peering.html (host only)
