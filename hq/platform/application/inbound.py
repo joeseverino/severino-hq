@@ -171,5 +171,6 @@ def prune_events(_progress: Any = None) -> dict[str, Any]:
     arrived, and the readings it asked for hold what changed."""
 
     days = int(settings.SEVERINO_AUDIT_ROUTINE_DAYS)
-    deleted, _ = InboundEvent.objects.filter(applied_at__lt=timezone.now() - timedelta(days=days)).delete()
-    return {"deleted": deleted, "days": days}
+    # Django's total counts each event's fact deleted with it.
+    _, deleted = InboundEvent.objects.filter(applied_at__lt=timezone.now() - timedelta(days=days)).delete()
+    return {"deleted": deleted.get(InboundEvent._meta.label, 0), "days": days}

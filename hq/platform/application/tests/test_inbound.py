@@ -333,15 +333,19 @@ class ApplyEventsTests(TestCase):
 
     def test_events_stored_before_the_routine_window_are_deleted_whatever_their_sender_said(self):
         from hq.domains.control_plane.models import InboundEvent
+        from hq.domains.control_plane.provider_spec import pointed
 
         from ..inbound import prune_events
 
-        self.apply(worker(PUSH, {**PUSH, "delivery_id": "older"}))
+        spec = INBOUND[PROVIDER]
+        fact = spec.facts["deployment_status"]
+        # The older event told a fact, which goes with it.
+        older = {**PUSH, "delivery_id": "older", "event": "deployment_status.created", **fact.read(fact.example)}
+        self.apply(worker(PUSH, {**older, "subject": pointed(fact.example, spec.subject_pointer)}))
         InboundEvent.objects.update(received_at=timezone.now() - timedelta(days=400))
         InboundEvent.objects.filter(delivery_id="older").update(applied_at=timezone.now() - timedelta(days=400))
 
-        prune_events()
-
+        self.assertEqual(prune_events()["deleted"], 1, "it counts the events it deleted")
         self.assertEqual(list(InboundEvent.objects.values_list("delivery_id", flat=True)), [PUSH["delivery_id"]])
 
     def test_a_pruned_event_leaves_no_row_behind(self):
