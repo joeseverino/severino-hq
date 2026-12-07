@@ -1529,7 +1529,7 @@ A look against a base also lists each shot drawn differently there. Both
 sides draw on one machine, in one engine and on one clock, so a shot that
 holds still is the same file byte for byte: any change is a pixel that moved,
 however small. The run copies each changed pair into its `changed/` folder,
-with `index.html` laying them side by side and `summary.md` listing them.
+as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
 `--only-shots` drops the survey, perf and the bands a tall shot is cut into,
 so that list is the whole report.
 

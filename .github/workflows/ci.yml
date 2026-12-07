@@ -285,8 +285,8 @@ jobs:
           HQ_BROWSER_FINDINGS: var/browser-findings
           CHECK_BASE: HEAD^1
         run: mise run "$GATE"
-      # The changes leg's pairs, each shot drawn differently before and after
-      # side by side (index.html), and its table in the job summary linking them.
+      # The changes leg's pairs, each shot drawn differently before and after,
+      # and its table in the job summary linking them.
       - name: Layout changes
         id: changes
         if: ${{ !cancelled() && matrix.gate == 'changes' }}
@@ -303,7 +303,7 @@ jobs:
           for summary in var/look/*/changed/summary.md; do
             if [ -f "$summary" ]; then
               cat "$summary"
-              [ -z "$PAIRS" ] || printf '\nBefore and after, side by side in index.html: %s\n' "$PAIRS"
+              [ -z "$PAIRS" ] || printf '\nEach shot before and after: %s\n' "$PAIRS"
             else
               printf '## Layout changes\n\nThe look compared nothing: its log in this leg says why.\n'
             fi
