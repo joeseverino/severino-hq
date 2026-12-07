@@ -157,7 +157,7 @@ def _told(arrived: InboundArrival) -> dict[str, Any]:
     spec = INBOUND[arrived["provider"]]
     declared = spec.facts.get(spec.declared(arrived["event"]))
     said_at = moment(arrived.get("said_at", ""))
-    if not declared or not arrived.get("fact") or not arrived.get("about") or said_at is None:
+    if not declared or not arrived.get("fact") or not arrived.get("about", "").strip() or said_at is None:
         return {}
     try:
         declared.shape.model_validate(arrived["fact"])
