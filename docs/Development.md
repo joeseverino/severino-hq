@@ -1531,7 +1531,11 @@ holds still is the same file byte for byte: any change is a pixel that moved,
 however small. The run copies each changed pair into its `changed/` folder,
 as `<shot>.before.png` and `<shot>.after.png`, with `summary.md` listing them.
 `--only-shots` drops the survey, perf and the bands a tall shot is cut into,
-so that list is the whole report.
+so that list is the whole report. It also leaves out each catalog entry the
+change cannot draw differently: its markup is read in each tree by that tree's
+own catalog, on the run's clock, and only an entry whose markup differs, or
+which a changed rule of a sheet can match (`tools/look/reach.py`), is shot on
+either side. A change to a script or a face reaches every entry.
 
 The Browser job's `changes` leg (`browser:changes`) runs it on every pull
 request: every catalog entry and estate page at 390, 1000 and 1435, here and

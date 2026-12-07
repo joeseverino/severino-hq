@@ -9,7 +9,6 @@ below."""
 
 import functools
 import re
-from dataclasses import replace
 
 from django.template.loader import render_to_string
 from django.utils.html import escape
@@ -55,8 +54,8 @@ def _assembled(*families) -> dict[str, Example]:
         if strays := [name for name in family.ENTRIES if not name.startswith(f"{prefix}/")]:
             raise ImportError(f"families/{prefix}.py holds entries of another family: {strays}")
         catalog |= family.ENTRIES
-    # What an example is given, built once, as the catalog is drawn.
-    return {name: replace(entry, context=entry.given()) for name, entry in catalog.items()}
+    # Each example's context is built as it is drawn, on the clock its drawer holds.
+    return catalog
 
 
 CATALOG = _assembled(chart, form, graph, status, table, value)

@@ -51,7 +51,7 @@ def _without(part: Part, name: str) -> list[str]:
 
 def _drawn(part: Part, bits: list[str]) -> str:
     entry = CATALOG[default_name(part)]
-    given = replace(entry, template=_written(part, bits), context={**entry.context, "hostile": HOSTILE})
+    given = replace(entry, template=_written(part, bits), context={**entry.given(), "hostile": HOSTILE})
     return alone(given, default_name(part))
 
 
