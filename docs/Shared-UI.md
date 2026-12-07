@@ -842,8 +842,9 @@ needs). Headline figures (`large` and `lead`) count their rows on the floor what
 needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
 dots with the rest counted after it is seven targets wide, a legend's entry or a line of parts
 as wide as an identifier, anything else a short figure's. Of three or four led by the first, all
-stand on one line where the band holds the lead at two such floors and each other at one, and the
-lead's bar of parts is never longer than two; where not, the lead takes a row of its own: three
+stand on one line where the band holds the lead at two such floors and each other at one, the
+lead at those two and the others sharing the rest, and the lead's bar of parts is never longer
+than two; where not, the lead takes a row of its own: three
 after it stand three across, and two share the row under it while each keeps its widest line,
 one to a row where not. A headline's run of dots stands under
 its value. Every `large` value is one size, and a figure alone on a row
