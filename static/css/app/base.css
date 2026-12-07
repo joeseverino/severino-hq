@@ -137,9 +137,9 @@ code :is(.token, .whole) { --share: initial; }
    so `white-space` governs it as it does any text, kept out of the name a
    reader hears. */
 .seam::after { content: "\200B" / ""; }
-/* A scrap of a part ("1" in "example-agent-1") never stands alone on a line.
-   It holds its neighbor with no box of its own, so nothing about it can reach
-   past a cell or open a break where the part around it is held whole. */
+/* A dot held to the painted box before it (`labels.dot_after`), so the dot
+   never opens a line. It has no box of its own, so nothing about it can reach
+   past a cell or open a break inside what it holds. */
 .joined { display: contents; white-space: nowrap; }
 /* A link held to the dot after it (`labels.dot_after`) wraps inside as it does anywhere: only the break before the dot is held. */
 .joined > a { white-space: normal; }

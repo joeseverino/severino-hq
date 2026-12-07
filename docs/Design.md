@@ -284,9 +284,8 @@ sentence (the figure-in-chip shape, `hq/platform/core/hand_drawn.py`). One that 
 state says it in ink, as `.figure` with its tone class
 (`<span class="figure tone-attention">`).
 
-An address, a path or a command breaks only where `|breakable` lets it (after
-a dot or a slash, before a port); in a table's cell it breaks elsewhere only
-where its column lacks room for it. A length of time
+An address, a path or a command breaks where any identifier does (Tables and
+names, below). A length of time
 is said in the one unit it holds whole (`moments.Span`, `{{ n|span }}`),
 its count kept with that unit, and a time of day always with its minutes.
 
@@ -303,11 +302,6 @@ A list's commas are `{% listed %}`'s.
 A seam is an empty `.seam` whose generated text is a zero-width space, never a
 `<wbr>`: Chromium breaks at a `<wbr>` even under `white-space: nowrap`, and
 WebKit does not.
-
-Chromium also breaks a part held to one line (`.whole`) that has no box
-(`display: contents`) at an element's edge inside it, when the box around the
-part has `overflow-wrap: break-word`. So a box that cuts such a part sets
-`overflow-wrap: normal`.
 
 **A link is underlined only among words.** WCAG 1.4.1 asks that a link set in a
 sentence, a definition, help text or a muted line differ from the words around
@@ -664,10 +658,13 @@ Tables and names:
 - A table row stays a few lines tall; a cell that would make it a column of
   text gives the rest to the open row.
 - An identifier that fits its line moves to the next line whole, and one
-  longer breaks only at a seam `|breakable` marks, never at a hyphen. A run
-  with neither (a digest, a key) breaks anywhere once it alone is longer than
-  its line, so it never holds the box it stands in wider than that line.
-- No identifier leaves a scrap of one or two characters alone on a line.
+  longer breaks at a seam `|breakable` marks (after a dot or a slash, before
+  a port) and after a hyphen, never inside a word, so a column holding it is
+  as wide as its longest piece. A run with neither (a digest, a key) breaks
+  anywhere once it alone is longer than its line, so it never holds the box
+  it stands in wider than that line (`base.css`).
+- A seam never leaves a piece of one or two characters alone on a line: the
+  piece is held to its neighbor.
 - A mark that closes or opens what it punctuates stays on that word's line.
 - A name's parts are one run that wraps, never side-by-side items of a flex or
   grid box.
