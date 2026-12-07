@@ -136,10 +136,12 @@ def changed_types(
             yield from retyped(before, after)
 
 
+type Annotation = str | griffe.Expr | None
+
+
 def retyped(before: griffe.Object, after: griffe.Object) -> Iterator[griffe.Breakage]:
     """Each annotation of ``before`` that names another type in ``after``."""
 
-    Annotation = str | griffe.Expr | None
     pairs: list[tuple[type[griffe.Breakage], str, Annotation, Annotation]] = []
     if isinstance(before, griffe.Attribute) and isinstance(after, griffe.Attribute):
         pairs.append((griffe.AttributeChangedTypeBreakage, "", before.annotation, after.annotation))
