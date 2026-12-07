@@ -126,7 +126,8 @@ def _standing():
 # counted after them, and detail lines as long as a domain's renewal says;
 # beside it a lead of four with a six-figure amount. Each card's values are
 # its own, so no value repeats down the page. Under them a lead of three, as
-# a domain whose overview leads with a moving figure and two beside it.
+# a domain whose overview leads with a moving figure and two beside it, which
+# the page's card gives the room to stand on one line.
 def _estate():
     def linked(count):
         return Dots(
@@ -203,13 +204,16 @@ def _estate():
 # each run of dots; in a headline band a run of dots stands under its value
 # and a line of readings beside it wherever the line holds both at the
 # drawing's least width, each inside its cell; of three or four led by the
-# first, the lead has a row of its own and the others share the row under it
-# wherever it holds each at its widest line.
+# first, all share one row wherever the band holds the lead at two cells'
+# least width and each other at one, and elsewhere the lead has a row of its
+# own and the others share the row under it wherever it holds each at its
+# widest line, so the lead never shares its row with only some of them.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
   const width = Math.round(band.getBoundingClientRect().width), found = [];
-  const rows = new Map();
-  for (const cell of [...band.children].filter((c) => getComputedStyle(c).gridColumnEnd !== '-1')) {
+  const rows = new Map(), facts = [...band.children].filter((child) => child.matches('.fact'));
+  const led = band.matches('.is-lead') && [3, 4].includes(facts.length);
+  for (const cell of [...band.children].filter((c) => !(led && c === facts[0]))) {
     const box = cell.getBoundingClientRect(), top = Math.round(box.top);
     rows.set(top, [...(rows.get(top) ?? []), Math.round(box.left)]);
   }
@@ -225,10 +229,15 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     const boxes = [...run.children].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
     if (boxes.some((box) => box.top >= boxes[0].bottom - 1)) found.push('a run of dots takes two lines');
   }
-  const facts = [...band.children].filter((child) => child.matches('.fact'));
-  if (band.matches('.is-lead') && [3, 4].includes(facts.length)) {
+  if (led) {
     const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
-    if (rest.some((box) => box.top < lead.bottom - 1)) found.push('its lead shares its row');
+    const sharing = rest.filter((box) => box.top < lead.bottom - 1).length, gap = parseFloat(getComputedStyle(band).columnGap);
+    const probe = facts[0].appendChild(document.createElement('div'));
+    probe.style.cssText = 'position:absolute;inline-size:var(--band-floor)';
+    const floor = probe.getBoundingClientRect().width;
+    probe.remove();
+    if (sharing && sharing < rest.length) found.push('its lead shares its row with some of the figures after it');
+    if (!sharing && band.clientWidth > (facts.length + 1) * floor + (facts.length - 1) * gap + 1) found.push('its lead stands alone where one row holds every figure at its least width');
     const widest = facts.slice(1).map((fact) => {
       const was = fact.style.cssText;
       fact.style.cssText += ';inline-size:max-content;flex:none;justify-self:start';
