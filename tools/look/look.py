@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -335,7 +336,12 @@ class Look(States):
 
         entries = [name for name in cls.dealt if name in catalog.CATALOG]
         here_env = env | {"SEVERINO_DATABASE_PATH": str(tree.parent / "here.sqlite3")}
-        here = changed.markup(entries, python, Path(settings.BASE_DIR), here_env, cls.clock_at)
+        # This checkout's catalog failing is this run's to fail, never the base's to be judged without.
+        try:
+            here = changed.markup(entries, python, Path(settings.BASE_DIR), here_env, cls.clock_at)
+        except subprocess.CalledProcessError as broke:
+            said = (broke.stderr.strip().splitlines() or ["it said nothing"])[-1]
+            raise AssertionError(f"this checkout's catalog could not be drawn: {said}") from None
         there = changed.markup(entries, python, tree, env, cls.clock_at)
         alike = changed.unchanged(entries, here, there, tree, commit)
         cls.left_alike = len(alike)
