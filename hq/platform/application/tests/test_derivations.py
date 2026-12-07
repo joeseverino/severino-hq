@@ -535,6 +535,21 @@ class ClockTests(SimpleTestCase):
         self.assertFalse(answer_clock.reached(timezone.now() + timedelta(days=1)))
 
 
+class FrozenForTheClassTests(SimpleTestCase):
+    """A clock held still for a class stays still for each of its tests."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.enterClassContext(frozen(MOMENT))
+
+    def test_one_test_reads_the_held_moment(self):
+        self.assertEqual(timezone.now(), MOMENT)
+
+    def test_another_reads_it_too(self):
+        self.assertEqual(timezone.now(), MOMENT)
+
+
 # One call of every derivation the host declares, over the seeded estate.
 SAMPLES = {
     "estate.topology": lambda s: _of("topology", "_derive")(cli_principal()),

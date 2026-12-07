@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import LazyImportType, SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -261,6 +261,7 @@ class CompositionIsolation:
     _class_limits: Limits | None = None
     _class_markers: dict[str, tuple[bytes, int]] | None = None
     _class_moment: datetime = _CLOCK.at
+    _class_step: timedelta = derivation_testing.TICK
     _class_used: datetime | None = None
 
     def startTest(self, test):
@@ -272,11 +273,11 @@ class CompositionIsolation:
             # The first of its class: what the set holds is what its setup left.
             self._class, self._class_limits = type(test), agent_limits.limits()
             self._class_markers = _markers_held()
-            self._class_moment, self._class_used = _CLOCK.at, cadence._used
+            self._class_moment, self._class_step, self._class_used = _CLOCK.at, _CLOCK.step, cadence._used
         else:
             _hold_markers(self._class_markers or {})
             cadence._used = self._class_used
-            _CLOCK.at, _CLOCK.step = self._class_moment, derivation_testing.TICK
+            _CLOCK.at, _CLOCK.step = self._class_moment, self._class_step
         agent_limits._LIMITS = _copied(self._class_limits)
         return super().startTest(test)
 
