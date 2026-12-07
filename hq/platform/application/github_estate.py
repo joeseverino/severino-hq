@@ -714,22 +714,31 @@ def _told_over(repository: Repository, said: Mapping[str, tuple[Told, ...]]) -> 
     """``repository`` with what its events told since its read: each
     deployment's status laid over the deployment it is of, or, where the read
     holds none, as a deployment of its own, newest first as GitHub lists them,
-    so a deploy's own end moves what production runs as it arrives."""
+    so a deploy's own end moves what production runs as it arrives. They are
+    laid in the order they were said, whatever commit each is of, so a commit
+    deployed again stands over one deployed between."""
 
     if not said:
         return repository
     deployments = [dict(item) for item in repository.record.deployments]
-    for sha, facts in said.items():
-        for each in facts:
-            if isinstance(fact := each.fact, DeploymentStatus):
-                _tell_deployment(deployments, sha, fact, each.said_at)
+    statuses = [
+        (each.said_at, sha, fact)
+        for sha, facts in said.items()
+        for each in facts
+        if isinstance(fact := each.fact, DeploymentStatus)
+    ]
+    for at, sha, fact in sorted(statuses, key=lambda status: status[0]):
+        _tell_deployment(deployments, sha, fact, at)
     return replace(repository, record=repository.record.model_copy(update={"deployments": deployments}), told=said)
 
 
 def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: DeploymentStatus, at: datetime) -> None:
     """Lay ``fact``, said at ``at``, over the deployment of ``sha`` it is of.
-    One the read holds as ended takes only GitHub's marking it inactive, so
-    a deploy again of the same commit is a deployment of its own."""
+    One the read holds as ended takes only GitHub's marking it inactive: a
+    status of its own deploy (its run, else the job its log names) is one
+    the read already holds, and any other is a deploy again of the same
+    commit, a deployment of its own. GitHub's own inactive mark, which
+    reports no outcome, marks only a deployment the read holds."""
 
     status: dict[str, Any] = {"state": fact.state, "url": fact.url, "told": True}
     if outcome := deploy_outcomes.reported(fact.state, fact.description):
@@ -741,7 +750,11 @@ def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: Deployme
         if fact.state == "inactive" or not deploy_outcomes.ended(item):
             item.update(status)
             return
+        if fact.run or (fact.url and item.get("url") == fact.url):
+            return
         break
+    if fact.state == "inactive" and not outcome:
+        return
     deployments.insert(0, {**named, "created_at": iso(at), **status})
 
 
