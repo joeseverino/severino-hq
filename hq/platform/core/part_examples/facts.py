@@ -1,23 +1,32 @@
 """The facts part's examples: a band, a list, and the figures a band leads with."""
 
-from typing import Any
-lazy from datetime import date
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+lazy from datetime import date, timedelta
 
 lazy from django.template import Context
+lazy from django.utils import timezone
 lazy from django.utils.safestring import SafeString
 
 from hq.platform.core import held_values
 from hq.platform.core.part_examples import hosts, runs
 from hq.platform.core.template_parts import Example
+lazy from hq.platform.application import machines as machine_states, service_health
 lazy from hq.platform.application.absence import NOT_SET_UP, NotRead
 lazy from hq.platform.application.card_items import Answer, Counted, Kpi
+lazy from hq.platform.application.connections.catalog import ConnectionTotal
 lazy from hq.platform.application.display_words import Code
-lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share, Trend
+lazy from hq.platform.application.drawings import AllocationBar, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
+lazy from hq.platform.application.estate import Estate, Expiry, figures
 lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.pages import Page, PageVisit
 lazy from hq.platform.application.plugins import checked_cards
 lazy from hq.platform.application.tone import Phrase, Tone
+
+if TYPE_CHECKING:
+    from hq.platform.application.machines import MachineState
+    from hq.platform.application.service_health import Health
 
 
 class _Drawn:
@@ -132,35 +141,60 @@ def _standing() -> dict[str, list[Kpi]]:
 # its own, so no value repeats down the page. Under them a lead of three, as
 # a domain whose overview leads with a moving figure and two beside it, which
 # the page's card gives the room to stand on one line.
+@dataclass(frozen=True, slots=True)
+class _Machine:
+    """A machine as the estate's figures read one."""
+
+    name: str
+    state: MachineState
+    address: str = ""
+    addresses: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Service:
+    """A service as the estate's figures read one."""
+
+    hostname: str
+    health: Health
+    faults: tuple[str, ...] = ()
+
+
 def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
-    def linked(count: int) -> Dots:
-        return Dots(
-            tuple(
-                Dot(filled=index % 5 != 0, tip=f"example-{index:02}", url=f"/example/{index}/")
-                for index in range(1, count + 1)
-            )
+    def estate(at: int, machines: int) -> tuple[Kpi, ...]:
+        # Every machine but each fifth online, that one away (no reader needed); every service healthy but each fifth.
+        now = timezone.now()
+        ran_out = Expiry(f"example{at}.org", "Edge", now + timedelta(days=-(3 + at) if at % 2 == 0 else 20 + at))
+        return figures(
+            Estate(
+                machines=tuple(
+                    _Machine(
+                        f"example-{index:02}",
+                        machine_states.MachineState.AWAY if index % 5 == 0 else machine_states.MachineState.ONLINE,
+                    )
+                    for index in range(1, machines + 1)
+                ),
+                services=tuple(
+                    _Service(
+                        f"app{index}.example.com",
+                        service_health.Health(Tone.SERIOUS, "Down")
+                        if index % 5 == 0
+                        else service_health.Health(Tone.GOOD, "Healthy"),
+                    )
+                    for index in range(1, 25 + at)
+                ),
+                domains=tuple(f"example{index}.com" for index in range(3 + at)),
+                registrations=(Expiry(f"example{at}.net", "Registration", now + timedelta(days=30 * (6 + at) + 15)),),
+                missed=(ran_out,),
+            ),
+            ConnectionTotal(total=19 + at, built_in=4),
         )
 
     def card(at: int, title: str, width: str, machines: int) -> dict[str, Any]:
         return {
             "title": title,
             "width": width,
-            "estate": [
-                Kpi("Machines", str(machines), url="/example/machines/", icon="server", drawing=linked(machines)),
-                Kpi("Services", str(24 + at), url="/example/services/", icon="layers", drawing=linked(24 + at)),
-                Kpi("Domains", str(3 + at), url="/example/domains/"),
-                Kpi("Renewal", f"{6 + at} months", dotted(f"example{at}.net", f"May {27 - at}, 2027")),
-                # An edge certificate its issuer did not renew, the part of its line that asks in its tone.
-                Kpi(
-                    "Certificate",
-                    f"{24 + at} days",
-                    dotted(
-                        Code(f"example{at}.org"), "Edge", f"Nov {5 + at}", Phrase("not auto-renewed", Tone.ATTENTION)
-                    ),
-                    icon="lock",
-                ),
-                Kpi("Connections", str(19 + at), dotted(f"{15 + at} added", "4 built in"), icon="network"),
-            ],
+            "estate": estate(at, machines),
             "finance": [
                 Kpi(
                     "Net worth",
