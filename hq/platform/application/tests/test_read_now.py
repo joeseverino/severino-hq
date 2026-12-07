@@ -51,6 +51,28 @@ class PayloadTests(SimpleTestCase):
 
 
 @SWEEPS
+class ForcedKindsTests(TestCase):
+    def test_a_page_of_read_now_controls_costs_no_more_queries_for_more_connections(self):
+        from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
+
+        from ..projection import projection_scope
+        from ..read_requests import forced_kinds
+
+        refs = [f"example-tailnet-{index}" for index in range(5)]
+
+        def arrange(count):
+            for ref in refs[:count]:
+                connection("tailscale", ref)
+
+        def draw(count):
+            with projection_scope():
+                return [forced_kinds(ref, "") for ref in refs[:count]]
+
+        assert_cost_does_not_grow(
+            self, sizes=(1, len(refs)), arrange=arrange, draw=draw, rows=lambda forced: sum(map(bool, forced))
+        )
+
+
 class UnansweredTests(TestCase):
     def test_a_read_nobody_answers_by_the_end_of_its_wait_stands_failed_with_where_to_look(self):
         from datetime import timedelta
