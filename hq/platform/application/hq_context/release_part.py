@@ -8,9 +8,11 @@ from typing import Any
 
 from django.conf import settings
 
+from .. import deploy_outcomes
 from ..absence import Absent, NotRead, Unreadable
 from ..card_items import Answer, Kpi
 from ..labels import short_commit
+from ..moments import moment
 from ..projection import iso
 from ..tone import Phrase, Tone
 lazy from ..entity_links import web_url
@@ -29,6 +31,9 @@ class Release:
     image: str = ""
     digest: str = ""
     built: datetime | None = None
+    # When its container started: the release's start, before which no
+    # reading of production's deployments can know of it.
+    started: datetime | None = None
     vulnerabilities: str = ""
     vulnerabilities_note: str = ""
     # Why nothing is known against the image, where nothing was read: "none
@@ -74,13 +79,24 @@ class Release:
 
     @property
     def runs_deployed(self) -> bool | None:
-        """Whether this process runs the image of the release production runs, by digest."""
+        """Whether this process runs the image of the release production runs,
+        by digest; None where the reading cannot tell: one read before this
+        release started, or while a deploy of this image has not ended."""
 
-        running = (self.repository.running if self.repository is not None else None) or {}
-        _, _, deployed = str(running.get("image", "")).partition("@")
-        if not self.digest or not deployed:
+        repository = self.repository
+        running = (repository.running if repository is not None else None) or {}
+        if not self.digest or not (deployed := deploy_outcomes.digest(running)):
             return None
-        return self.digest == deployed
+        if self.digest == deployed:
+            return True
+        deploying = any(
+            deploy_outcomes.digest(item) == self.digest and not deploy_outcomes.ended(item)
+            for item in repository.releases
+        )
+        read = repository.observed_at
+        if deploying or self.started is None or read is None or read < self.started:
+            return None
+        return False
 
     @property
     def standing(self) -> Phrase:
@@ -131,6 +147,7 @@ def release(container: Any) -> Release:
         image=container.running.image if container is not None else "",
         digest=standing.digest if standing is not None else "",
         built=standing.built if standing is not None else None,
+        started=moment(str(((container.runtime if container is not None else None) or {}).get("started_at") or "")),
         vulnerabilities=standing.vulnerabilities if read else "",
         vulnerabilities_note=standing.vulnerabilities_note if read else "",
         vulnerabilities_unread=None if read else _unread(standing),

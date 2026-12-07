@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal, get_args
 from django.utils.text import get_text_list
 from pydantic import Field
 
+from hq.platform.application.deploy_outcomes import ENDED_STATES
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import capfirst, short_commit
 from hq.platform.application.records.fields import RecordId
@@ -456,23 +457,52 @@ INBOUND = {
             # A deployment's new status, as GitHub's webhook payload says it
             # (docs.github.com, webhook events and payloads,
             # deployment_status): about the commit deployed, naming the
-            # environment and the run its payload carries, so an app update's
-            # apply reads how its own deployment stands.
+            # environment and the run or image its payload carries, so what
+            # production runs moves as its deploy ends, and an app update's
+            # apply reads how its own deployment stands. One that ended asks
+            # for the read that holds what its deploy verified.
             "deployment_status": EventFact(
                 readings.DeploymentStatus,
                 {
                     "environment": "/deployment/environment",
                     "run": "/deployment/payload/run",
+                    "image": "/deployment/payload/image",
                     "state": "/deployment_status/state",
+                    "description": "/deployment_status/description",
                     "url": "/deployment_status/log_url",
                 },
                 about="/deployment/sha",
                 said_at=("/deployment_status/updated_at", "/deployment_status/created_at"),
+                asks_when={"state": ENDED_STATES},
+                asking={
+                    "action": "created",
+                    "deployment_status": {
+                        "id": 5,
+                        "state": "success",
+                        "description": "Live: passed its health check, and the host is its release",
+                        "environment": "production",
+                        "target_url": "https://github.com/example/app/actions/runs/7/job/8",
+                        "log_url": "https://github.com/example/app/actions/runs/7/job/8",
+                        "created_at": "2026-01-15T11:06:05Z",
+                        "updated_at": "2026-01-15T11:06:05Z",
+                    },
+                    "deployment": {
+                        "id": 4,
+                        "sha": "89abcdef0123456789abcdef0123456789abcdef",
+                        "ref": "main",
+                        "task": "deploy",
+                        "payload": {"image": f"ghcr.io/example/app/composition@sha256:{'a' * 64}"},
+                        "environment": "production",
+                        "created_at": "2026-01-15T11:05:00Z",
+                        "updated_at": "2026-01-15T11:06:05Z",
+                    },
+                    "repository": {"full_name": "example/app"},
+                },
                 example={
                     "action": "created",
                     "deployment_status": {
                         "id": 3,
-                        "state": "success",
+                        "state": "in_progress",
                         "description": "",
                         "environment": "web-01",
                         "target_url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/",

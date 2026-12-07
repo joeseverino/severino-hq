@@ -11,7 +11,7 @@ default branch failing, a serious alert, an admission about to lapse.
 
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
@@ -29,6 +29,7 @@ from hq.domains.control_plane.observations.github import (
     WORKFLOW_RUN_KIND,
     CheckRun,
     Checks,
+    DeploymentStatus,
     JobFailure,
     PullRequestRecord,
     RepositoryRecord,
@@ -44,10 +45,10 @@ from .entity_links import web_url
 from .expiry import days_until
 from .freshness import Freshness, freshness
 from .github_public import repository_key
-from .inbound_events import told
+from .inbound_events import Told, told
 from .labels import say
 from .moments import Span, moment, when
-from .projection import read_once
+from .projection import iso, read_once
 from .sequences import Step
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
@@ -297,6 +298,9 @@ class Repository:
     # ``github.open_pull_request`` records, as the controller listed them.
     runs: tuple[WorkflowRunRecord, ...] = ()
     pull_requests: tuple[PullRequestRecord, ...] = ()
+    # What its events told since that read, by what each is about, in the
+    # order they were said (``inbound_events.told``).
+    told: Mapping[str, tuple[Told, ...]] = field(default_factory=dict)
 
     def __getattr__(self, item: str) -> Any:
         """A field of the record, as its kind's schema reads it."""
@@ -567,7 +571,7 @@ class Repository:
         deployment records it, since an image promoted from its pull request
         names that head, a commit no branch holds."""
 
-        pinned = {str(item.get("image", "")).partition("@")[2]: str(item.get("sha", "")) for item in self.releases}
+        pinned = {deploy_outcomes.digest(item): str(item.get("sha", "")) for item in self.releases}
         pinned.pop("", None)
         if digest in pinned:
             return pinned[digest]
@@ -650,14 +654,13 @@ def repositories() -> dict[str, Repository]:
 def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[PullCheck, ...]]]:
     """Each repository's open pull requests' checks, by its name and the pull's number: each as it
     was read, with what a job's event said since that read laid over it as told, the one place a
-    told check stands in for a read one. The events are read once for every repository."""
+    told check stands in for a read one."""
 
-    said = told(PROVIDER, {name: repository.record.read_at for name, repository in found.items()})
     checks: dict[str, dict[int, tuple[PullCheck, ...]]] = {}
     for name, repository in found.items():
         for pull in repository.pull_requests:
             runs = {run.name: PullCheck(run) for run in pull.check_runs}
-            for each in said.get(name, {}).get(pull.head, ()):
+            for each in repository.told.get(pull.head, ()):
                 if isinstance(each.fact, CheckRun):
                     runs[each.fact.name] = PullCheck(each.fact, told=True)
             checks.setdefault(name, {})[pull.number] = tuple(runs.values())
@@ -702,7 +705,44 @@ def _load() -> dict[str, Repository]:
                     _newest_first(runs.get(name, [])),
                     tuple(pulls.get(name, ())),
                 )
-    return found
+    # The events are read once for every repository.
+    said = told(PROVIDER, {name: repository.record.read_at for name, repository in found.items()})
+    return {name: _told_over(repository, said.get(name, {})) for name, repository in found.items()}
+
+
+def _told_over(repository: Repository, said: Mapping[str, tuple[Told, ...]]) -> Repository:
+    """``repository`` with what its events told since its read: each
+    deployment's status laid over the deployment it is of, or, where the read
+    holds none, as a deployment of its own, newest first as GitHub lists them,
+    so a deploy's own end moves what production runs as it arrives."""
+
+    if not said:
+        return repository
+    deployments = [dict(item) for item in repository.record.deployments]
+    for sha, facts in said.items():
+        for each in facts:
+            if isinstance(fact := each.fact, DeploymentStatus):
+                _tell_deployment(deployments, sha, fact, each.said_at)
+    return replace(repository, record=repository.record.model_copy(update={"deployments": deployments}), told=said)
+
+
+def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: DeploymentStatus, at: datetime) -> None:
+    """Lay ``fact``, said at ``at``, over the deployment of ``sha`` it is of.
+    One the read holds as ended takes only GitHub's marking it inactive, so
+    a deploy again of the same commit is a deployment of its own."""
+
+    status: dict[str, Any] = {"state": fact.state, "url": fact.url, "told": True}
+    if outcome := deploy_outcomes.reported(fact.state, fact.description):
+        status |= {"outcome": outcome, "ended_at": iso(at)}
+    named = {"environment": fact.environment, "sha": sha, "run": fact.run, "image": fact.image}
+    for item in deployments:
+        if any(value and item.get(key) != value for key, value in named.items()):
+            continue
+        if fact.state == "inactive" or not deploy_outcomes.ended(item):
+            item.update(status)
+            return
+        break
+    deployments.insert(0, {**named, "created_at": iso(at), **status})
 
 
 def repository_for(url: str) -> Repository | None:

@@ -242,3 +242,74 @@ class ResourceTests(TestCase):
         # It runs the release production runs, so only the branch ahead of it is said.
         self.assertEqual((release["behind"], release["runs_deployed"]), (True, True))
         self.assertIn("main", release["standing"])
+
+    def test_a_deploy_whose_success_arrives_after_the_read_is_what_every_answer_says_runs(self):
+        from hq.domains.control_plane.models import ReadRequest
+        from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+        from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
+
+        from .. import cadence
+        from ..report_testing import bridged
+        from ..resources import get_resource, list_resource
+        from ..security import cli_principal
+
+        older = "e" * 40
+        # Read while the head's deploy was under way, after its container started.
+        estate(deployments=[deployment(HEAD, outcome="", state="in_progress"), deployment(older, PREVIOUS)])
+        store(
+            "portainer.runtime",
+            {"connection_ref": "example-portainer", "host": "example-box", "container": "app", "started_at": stamp(timedelta(minutes=2))},
+        )  # fmt: skip
+
+        def answers():
+            first, second = own("192.0.2.44")
+            with first, second:
+                return list_resource("hq", {}, principal=cli_principal()), get_resource(
+                    "containers", "example-box:app", principal=cli_principal()
+                )
+
+        hq, _ = answers()
+        self.assertIsNot(
+            hq["release"]["runs_deployed"], False, "a deploy of what runs, not yet ended, is never undeployed"
+        )
+
+        # GitHub's deployment_status event as the Deploy job's success sends it
+        # (docs.github.com, webhook events and payloads, deployment_status).
+        body = {
+            "action": "created",
+            "deployment_status": {
+                "id": 11,
+                "state": "success",
+                "description": "Live: passed its health check, and the host is its release",
+                "environment": "production",
+                "target_url": "https://github.com/example/hq/actions/runs/7/job/8",
+                "log_url": "https://github.com/example/hq/actions/runs/7/job/8",
+                "created_at": stamp(),
+                "updated_at": stamp(),
+            },
+            "deployment": {
+                "id": 10,
+                "sha": HEAD,
+                "ref": "main",
+                "task": "deploy",
+                "payload": {"image": IMAGE},
+                "environment": "production",
+                "created_at": stamp(timedelta(minutes=5)),
+                "updated_at": stamp(),
+            },
+            "repository": {"full_name": "example/hq"},
+        }
+        arrived = {
+            "provider": PROVIDER, "event": "deployment_status.created", "subject": "example/hq",
+            "delivery_id": "c0ffee00-0000-4000-8000-000000000001", "received_at": stamp(),
+            **INBOUND[PROVIDER].facts["deployment_status"].read(body),
+        }  # fmt: skip
+        with mock.patch.object(cadence, "_ring", return_value=True), self.captureOnCommitCallbacks(execute=True):
+            bridged("events", {"source": "worker", "events": [arrived]})
+
+        hq, container = answers()
+        release = hq["release"]
+        self.assertEqual((release["revision"], release["deployed"], container["repository"]["deployed"]), (HEAD,) * 3)
+        self.assertEqual((release["behind"], release["runs_deployed"], hq["count"]), (False, True, 0))
+        # And the read that holds what the deploy verified is asked at once.
+        self.assertIn(REPOSITORY_KIND, ReadRequest.objects.values_list("kind", flat=True))

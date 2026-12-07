@@ -251,12 +251,14 @@ class CodeScanningAlert(ObservationRecord):
 
 class DeploymentStatus(ObservationRecord):
     """One deployment's newest status as its event says it, in GitHub's
-    words: the environment it went to, the run its payload names, its state
-    and the page of its log."""
+    words: the environment it went to, the run or the image its payload
+    names, its state, what its description says and the page of its log."""
 
     environment: str = ""
     run: str = ""
+    image: str = ""
     state: str = ""
+    description: str = ""
     url: str = ""
 
 

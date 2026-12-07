@@ -16,7 +16,7 @@ from django.conf import settings
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
-from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, DeploymentStatus
+from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.provider_adapters.github import (
     DEPLOYMENT_KIND,
     DeploymentState,
@@ -32,7 +32,6 @@ from .sequences import Step
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .github_estate import repositories
-lazy from .inbound_events import told
 lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
 lazy from .projection import read_once
 lazy from .resource_operations import THEN, acting_for, queue_carried, refusal
@@ -104,7 +103,7 @@ def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
 
 def deployed(run: OperationRequest) -> tuple[Step, ...]:
     """How the deployment of each machine an apply ran on stands, as GitHub
-    says: its newest event since the repository's read, else that read, else
+    says (the repository's read, with its events since laid over it), else
     the ask, while GitHub holds none of it yet; refused, where HQ refused to ask."""
 
     repository, sha, hosts = _applied(run)
@@ -114,23 +113,17 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
     # A deployment HQ refused to ask for stands refused, whatever GitHub last held of it.
     if (refused := refusal(run)) is not None:
         return tuple(Step(host, refused, by=GITHUB) for host in hosts)
-    said = read_once(f"app_update_deployments.told.{repository}", lambda: told(GITHUB, {repository: held.read_at}))
     parts = []
     for host in hosts:
-        state, told_it = "", False
-        for each in said.get(repository, {}).get(sha, ()):
-            fact = each.fact
-            if isinstance(fact, DeploymentStatus) and (fact.environment, fact.run) == (host, str(run.pk)):
-                state, told_it = fact.state, True
-        if not state:
-            state = next(
-                (
-                    str(item.get("state") or "")
-                    for item in held.record.deployments
-                    if (item.get("environment"), item.get("sha"), item.get("run")) == (host, sha, str(run.pk))
-                ),
-                "",
-            )
+        found = next(
+            (
+                item
+                for item in held.record.deployments
+                if (item.get("environment"), item.get("sha"), item.get("run")) == (host, sha, str(run.pk))
+            ),
+            {},
+        )
+        state, told_it = str(found.get("state") or ""), bool(found.get("told"))
         page = deployments_page(repository, host)
         if state:
             standing = Standing(_STANDS.get(state, RUNNING), word=capfirst(state.replace("_", " ")), url=page)
