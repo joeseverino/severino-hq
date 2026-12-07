@@ -64,7 +64,7 @@
 /* A key/value table's labels are as wide as the longest, and its values take the room. */
 .data-table:not(:has(> thead)):has(> tbody > tr > th[scope=row]:first-child) { --lead: fit-content(100%); }
 /* Every cell stands at the top of its row, where the row's toggle stands, as tall as the row, and draws the row's rule beneath it. */
-.data-table th, .data-table td { padding: var(--row-pad) var(--cell-pad); text-align: left; border-bottom: 1px solid var(--line-2); font-size: var(--text-sm); overflow-wrap: break-word; }
+.data-table th, .data-table td { padding: var(--row-pad) var(--cell-pad); text-align: left; border-bottom: 1px solid var(--line-2); font-size: var(--text-sm); }
 .data-table thead th { background: var(--surface-2); font-size: var(--text-xs); line-height: var(--heading-line); color: var(--muted); font-weight: 600; }
 /* The heading sticks under the page's chrome while its rows scroll by; a pane's sticks to the pane's own top. Its fill is opaque, so the rows pass under it. The row sticks, since a cell's own row is all it could stick within. */
 .data-table > thead > tr { position: sticky; z-index: 2; inset-block-start: calc(var(--site-header-height) + var(--page-nav-height)); }
@@ -234,7 +234,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A row's first line (`row-line`) is its title, then the marks after it (an urgency's pill, a tip's target), each a box of its own, so a mark that no longer fits wraps under the title whole rather than sit inside a wrapped link's box, where it would be no target of its own ("small targets"). */
 .data-table .row-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); font-weight: 600; }
 /* What a row means (`row-gist`) follows its title on the first line, quiet, and takes a line of its own where the two do not fit, where it wraps whole. Its narrowest is its longest name held whole up to the column's share (base.css), so a name that does not fit beside the title takes the gist to a line of its own, and its column keeps room for it. It stands at the line's top, never on the title's baseline: a name in it that wraps is an inline block, whose baseline is its last line in an engine without `baseline-source` (WebKit), which would push the title down off the row's first line and its toggle. */
-.data-table .row-line > .row-gist { flex: 1 1 var(--row-words); align-self: start; font-weight: 400; overflow-wrap: anywhere; }
+.data-table .row-line > .row-gist { flex: 1 1 var(--row-words); align-self: start; font-weight: 400; }
 /* What the row says under its title stands as close to it as a line's own leading. */
 .data-table .row-line ~ :is(p, .dot-list) { margin: var(--space-1) 0 0; }
 /* A row's words fill each line they are given, as its title does: WebKit's `pretty` evens the rag of a whole paragraph, which in a cell's measure ends every line short of the room beside it. */

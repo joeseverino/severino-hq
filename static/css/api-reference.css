@@ -201,7 +201,7 @@
   inline-size: var(--longest-path);
   max-inline-size: 100%;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* Every heading the viewer draws takes one size, its `--font-size`; each
@@ -232,7 +232,7 @@
   .property-default-value span,
   .endpoint-label-path,
   .composition-selector-label
-) { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+) { white-space: normal; overflow: visible; overflow-wrap: break-word; }
 
 /* A response's description is clamped to one line beside its status; it is
    what the status means here, so it is read whole. */
@@ -242,7 +242,7 @@
    reader on a phone reads the whole request and answer without scrolling
    sideways; copying it still copies the lines as written. Its highlighting
    sets each token's own spacing, so the tokens are told too. */
-[data-vendored] .scalar-app .scalar-code-block :is(pre, pre *) { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-vendored] .scalar-app .scalar-code-block :is(pre, pre *) { white-space: pre-wrap; overflow-wrap: break-word; }
 
 /* A hyphen in a path is held to the character after it, so a line ends
    before the hyphen, where api-reference.js marks it may, and never after.

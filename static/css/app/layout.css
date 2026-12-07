@@ -367,11 +367,11 @@
    far as what it holds (`max-width: max-content`), and a meta too wide to
    stay beside them drops under them instead. */
 .list-rows .row-main { display: flex; align-items: center; gap: var(--space-4); min-width: 0; flex: 1 1 8rem; max-width: max-content; flex-wrap: wrap; }
-.list-rows .row-main > a { min-width: 0; overflow-wrap: anywhere; }
+.list-rows .row-main > a { min-width: 0; }
 /* The title keeps the line its marker is on. Wrapping places a flex item by
    its full content width, so a long name would drop below its dot; a modest
    basis keeps them together and the name wraps inside itself instead. */
-.list-rows .row-main > :is(a, strong) { flex: 1 1 12rem; max-width: max-content; min-width: 0; overflow-wrap: anywhere; }
+.list-rows .row-main > :is(a, strong) { flex: 1 1 12rem; max-width: max-content; min-width: 0; }
 .list-rows .row-meta { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; margin-inline-start: auto; }
 /* A row's actions end its line, after the meta or, with none, in its place. */
 .list-rows .row-actions { margin-inline-start: auto; }
@@ -443,8 +443,8 @@
    a row, the label column as wide as its longest label, up to two fifths of
    the list, the values taking the rest. */
 .facts-list { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); align-items: baseline; gap: var(--space-4) var(--space-6); margin: 0 0 var(--stack-gap); font-size: var(--text-sm); }
-.facts-list dt { color: var(--muted); font-weight: 500; overflow-wrap: break-word; }
-.facts-list dd { min-width: 0; margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.facts-list dt { color: var(--muted); font-weight: 500; }
+.facts-list dd { min-width: 0; margin: 0; color: var(--ink); }
 /* Each fact is a row of the list's columns, its detail under its value, its
    label held to its value by the narrow gap. */
 .facts-list > .fact { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; gap: var(--space-1) var(--space-6); }
@@ -491,7 +491,7 @@
    that are a heading alone stand as a list's rows do. */
 .facts-group { margin: 0 0 var(--space-4); font-size: var(--text-sm); }
 .facts-group:has(> .facts-list) { margin-bottom: var(--stack-gap); }
-.facts-heading { margin: 0; overflow-wrap: anywhere; }
+.facts-heading { margin: 0; }
 .facts-group > .facts-list { margin: var(--space-2) 0 0; }
 /* In a table's row, facts are the row's small print. */
 td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }

@@ -38,8 +38,6 @@
 /* A cell line's quiet second line (`{% cell_line %}`) is a line of its own under the first; either line that holds something to press is a target tall. */
 .cell-detail { display: block; }
 :is(.cell-line:has(+ .cell-detail), .cell-line + .cell-detail):is(a[href], :has(a[href], [tabindex])) { line-height: var(--target-min); }
-/* A value quoted in a cell breaks a word longer than its line wherever it must, marked on the cell when the whole cell is such text; an identifier in it breaks anywhere it must (cuts.css). Its words stay whole, so the column is never narrower than its longest. */
-.data-table :is(td[data-cell~=data], td [data-cell~=data]) { overflow-wrap: break-word; }
 /* A list row's actions (`_record_list.html`) read as several: the span gets the flex box. A table row's are its cell's (tables.css). */
 span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); white-space: nowrap; }
 .chart-grid { stroke: var(--line-2); stroke-width: 1; }
@@ -235,9 +233,9 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
    on the box's columns (subgrid), under the other end's name. */
 .relation-list > ul > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: var(--space-2) var(--space-3); min-width: 0; }
 .relation-list > ul > li > :not(.relation-link) { grid-column: 2 / -1; }
-.relation-values { display: grid; gap: var(--space-2); min-width: 0; margin: 0 0 var(--space-2); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.relation-values { display: grid; gap: var(--space-2); min-width: 0; margin: 0 0 var(--space-2); font-size: var(--text-xs); }
 .relation-values li { display: grid; gap: 1px; min-width: 0; }
-.relation-reading { margin: 0; font-size: var(--text-2xs); overflow-wrap: anywhere; }
+.relation-reading { margin: 0; font-size: var(--text-2xs); }
 .relation-link {
   display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 0 var(--space-3);
   align-items: center; min-width: 0; padding: var(--space-2) var(--space-3);
@@ -371,7 +369,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band .band-icon .icon { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--muted-2); }
 /* The value's line is a target tall (`--target-min`) whatever it holds, and a link in it is a box of that line's height set by its top, so a linked value is a target and stands on the line an unlinked one does, a zero beside a count of 13 alike. A word longer than its line breaks where it overflows (`break-word`), which leaves the fact's least width at its longest word: `anywhere` would size it to a letter, splitting a count from its noun. */
 .facts-band > .fact > dd { margin: 0; }
-.facts-band .fact-value { min-width: 0; color: var(--ink); font-size: var(--text-lg); font-weight: 650; letter-spacing: -.018em; line-height: max(var(--target-min), 1.3em); font-feature-settings: "tnum"; overflow-wrap: break-word; }
+.facts-band .fact-value { min-width: 0; color: var(--ink); font-size: var(--text-lg); font-weight: 650; letter-spacing: -.018em; line-height: max(var(--target-min), 1.3em); font-feature-settings: "tnum"; }
 /* A linked value is a link's color, so the figures that open something read as such; a toned fact's takes its tone (below). */
 .facts-band .fact-value :is(a:not(.figure-dot), [tabindex]) { display: inline-block; min-inline-size: var(--target-min); vertical-align: top; }
 /* A value that is one link or tip, or opens its panel, fills its line, as the fact
