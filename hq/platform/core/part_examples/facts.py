@@ -146,12 +146,12 @@ def _estate():
                 Kpi("Services", str(24 + at), url="/example/services/", icon="layers", drawing=linked(24 + at)),
                 Kpi("Domains", str(3 + at), url="/example/domains/"),
                 Kpi("Renewal", f"{6 + at} months", dotted(f"example{at}.net", f"May {27 - at}, 2027")),
-                # An edge certificate its issuer did not renew, its line in the tone that asks.
+                # An edge certificate its issuer did not renew, the part of its line that asks in its tone.
                 Kpi(
                     "Certificate",
                     f"{24 + at} days",
-                    Phrase(
-                        dotted(Code(f"example{at}.org"), "Edge", f"Nov {5 + at}", "not auto-renewed"), Tone.ATTENTION
+                    dotted(
+                        Code(f"example{at}.org"), "Edge", f"Nov {5 + at}", Phrase("not auto-renewed", Tone.ATTENTION)
                     ),
                     icon="lock",
                 ),
