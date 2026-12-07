@@ -16,6 +16,7 @@ import tempfile
 import time
 import traceback
 from contextlib import ExitStack, redirect_stdout
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn, override
 from unittest import mock
@@ -30,6 +31,7 @@ lazy from playwright.sync_api import Error as BrowserError
 from demo.serve import serving
 from hq.platform.application import fragments
 from hq.platform.core import append_only, seeds
+from hq.platform.core.isolation_testing import clock_from
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.speculation import NOT_A_NAVIGATION
 from hq.platform.core.stalls import stall_watch
@@ -46,7 +48,7 @@ from tools.browser.survey import (
 from tools.browser.widths import (
     WIDTHS,
 )
-from tools.look import shares
+from tools.look import changed, shares
 
 # dev:look runs perf in its share, and perf declares what it draws.
 from tools.look.asked import (
@@ -256,6 +258,9 @@ class Look(States):
         cls.tree_store = Path(store.name)
         cls.tree = tree_of(Path(settings.BASE_DIR), cls.tree_store)
         cls.clock_at = float(_asked().text(_CLOCK) or round(time.time()))
+        # Django's clock starts where the browser's is held, so a base, its
+        # shares and this run draw the same moments.
+        clock_from(datetime.fromtimestamp(cls.clock_at, UTC))
         # Every wait on a page is bounded by the action timeout, so a look idle
         # for twice that is stuck in a call that ignores it (a shot WebKit
         # never finishes): the stall watch fails it there, naming the page and
@@ -329,7 +334,8 @@ class Look(States):
 
     @classmethod
     def rule_asked(cls):
-        return _asked().text("rule") or ("survey" if _asked().text("base") else "")
+        asked = _asked()
+        return asked.text("rule") or ("survey" if asked.text("base") and not asked.switch("only_shots") else "")
 
     @classmethod
     @override
@@ -573,6 +579,8 @@ class Look(States):
             if not self.judged_at and not self.undrawn:
                 failed.append(nothing := JUDGED_NOTHING.format(rule))
                 printed.append(nothing)
+        if self.base is not None and self.shooting:
+            printed += self.drew_differently(found, ref)
         # A page that did not answer was not looked at, here or at a base, so it fails either way.
         unanswered = [
             f"{name} answered {status}, not {posted(name).status if is_post(name) else 200}"
@@ -597,6 +605,15 @@ class Look(States):
             again = [*failed_pages(failing(rule, found)), *(name for (name, _), heard in self.errors.items() if heard)]
             self.tell_the_gate(rule, said[-1], [*again, *self.unanswered_pages, *self.unlooked_pages])
         return [*failed, *unanswered, *self.unlooked]
+
+    def drew_differently(self, found, ref) -> list[str]:
+        """A line for each shot drawn differently at ``ref``, then where the
+        pairs are kept side by side (`changed.write`); a report, failing nothing."""
+
+        looked = [(name, width, _shot(name, width)) for name, width in found]
+        moved = changed.changed(looked, this_run() / BASE_OUT)
+        folder = changed.write(moved, len(looked), this_run(), f"{_commit('HEAD')} against {ref} at {_commit(ref)}")
+        return [*map(changed.line, moved), f"{len(moved)} of {len(looked)} shots drew differently: {_shown(folder)}/"]
 
     def reports(self, rule, found) -> list[str]:
         """Each report the look found, which fails nothing (`Check.role`),
