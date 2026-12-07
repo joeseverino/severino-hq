@@ -233,14 +233,16 @@ class Sequence:
         """Where it stands and the person's next step, each in its few words,
         as the line a card leads with says them: ``Checks running. Approve:
         yours, once checks pass.``; its last step once every step is done.
-        What each says beyond its word is its step's, never repeated here."""
+        What each says beyond its word is its step's, never repeated here,
+        and a next step with a sentence of its own (why its press waits, what
+        it does) says itself in its line, beside its press."""
 
         at, yours = self.at or (self.steps[-1] if self.steps else None), self.next
         if at is None:
             return ""
         lines = (
             at.said if at is not yours else "",
-            f"{yours.title}: {lower_first(yours.standing.label)}" if yours else "",
+            f"{yours.title}: {lower_first(yours.standing.label)}" if yours and not yours.standing.note else "",
         )
         return " ".join(ended(line) for line in lines if line)
 
