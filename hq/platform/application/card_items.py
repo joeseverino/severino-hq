@@ -149,8 +149,8 @@ class Kpi:
             object.__setattr__(self, "label", count.words)
             object.__setattr__(self, "value", count.figure)
             object.__setattr__(self, "is_zero", self.is_zero or not count.count)
-        if self.detail_url and not self.detail:
-            raise ValueError("Kpi detail_url needs a detail: a link is said by its words.")
+        if self.detail_url and not (isinstance(self.detail, str) and self.detail):
+            raise ValueError("Kpi detail_url needs a detail of words: a link is said by its words, one line.")
 
 
 @display

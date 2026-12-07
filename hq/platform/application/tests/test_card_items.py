@@ -6,9 +6,11 @@ from django.test import SimpleTestCase
 class KpiLinkTests(SimpleTestCase):
     def test_a_line_with_a_link_needs_its_words(self):
         from ..card_items import Kpi
+        from ..labels import dotted
 
-        with self.assertRaises(ValueError):
-            Kpi("Expenses", "$120.00", detail_url="/example/expenses/")
+        for detail in ("", dotted("12 example expenses", "3 example refunds")):
+            with self.subTest(detail=detail), self.assertRaises(ValueError):
+                Kpi("Expenses", "$120.00", detail, detail_url="/example/expenses/")
 
 
 class AnswerTests(SimpleTestCase):

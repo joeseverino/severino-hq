@@ -6,6 +6,7 @@ from django import template
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.template_parts import Example, Option, Part, slotted
+lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.pages import PageAction
 
 register = template.Library()
@@ -30,11 +31,15 @@ def notice_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     and its ``data-`` attributes."""
 
     tone = given["tone"]
+    press = given["press"] or None
+    # Its words are the press's reason, so a usable press has none to stand after.
+    if press is not None and not (isinstance(press, PageAction | Ask) and press.refusal):
+        raise TypeError(f"A notice's press is a refused PageAction or Ask, never {press!r}.")
     return {
         "classes": " ".join((TONES[tone], given["css"] or "")).strip(),
         "role": "alert" if tone == "error" else "status",
         "title": given["title"] or "",
-        "press": given["press"] or None,
+        "press": press,
         "data": html_attributes(
             {option.replace("_", "-"): value for option, value in given.items() if option.startswith("data_")}
         ),
@@ -57,8 +62,8 @@ slotted(
         Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
         `<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
         server draws, and no script writes a notice's class. An error page is a page of its own, never
-        this part. A press its words explain the refusal of (`press`, a `PageAction` refused) stands after
-        them and says no reason of its own: the notice is its reason, said once.
+        this part. A press its words explain the refusal of (`press`, a refused `PageAction` or `Ask`, and
+        nothing else) stands after them and says no reason of its own: the notice is its reason, said once.
         """,
         partial=NOTICE_PARTIAL,
         about=(
@@ -72,7 +77,7 @@ slotted(
             "title": Option(about="Its first line, in bold."),
             "css": Option(about="The classes of where it stands."),
             "press": Option(
-                about="A refused `PageAction` its words explain, drawn after them saying no reason of its own."
+                about="A refused `PageAction` or `Ask` its words explain, drawn after them saying no reason of its own."
             ),
         },
         data=True,

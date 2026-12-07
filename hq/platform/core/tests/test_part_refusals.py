@@ -187,6 +187,16 @@ class SectionRefusalTests(SimpleTestCase):
                 SectionPart(**fields)
 
 
+class NoticeRefusalTests(SimpleTestCase):
+    def test_a_notices_press_is_one_its_words_say_the_refusal_of(self):
+        """A usable press, or a thing that is no press, has no reason for the
+        notice's words to be."""
+
+        for press in (PageAction("Update example", "/example/update/"), "Update example"):
+            with self.subTest(press=press), self.assertRaises(TypeError):
+                render("{% notice press=press %}An example reason.{% endnotice %}", press=press)
+
+
 class TableRefusalTests(SimpleTestCase):
     def test_a_table_its_template_does_not_hold_is_refused_as_the_template_writes_it(self):
         with self.assertRaises(TypeError) as refused:

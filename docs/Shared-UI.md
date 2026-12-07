@@ -181,7 +181,7 @@ and those that hold across parts in [Design](Design.md).
 | `muted` | `title` |  |  | Its `title`. |
 | `muted` | `data_*` | | | Each a `data-` attribute. |
 | `notice` | `css` |  |  | The classes of where it stands. |
-| `notice` | `press` |  |  | A refused `PageAction` its words explain, drawn after them saying no reason of its own. |
+| `notice` | `press` |  |  | A refused `PageAction` or `Ask` its words explain, drawn after them saying no reason of its own. |
 | `notice` | `title` |  |  | Its first line, in bold. |
 | `notice` | `tone` |  | `info`, `success`, `warning`, `error` | Its tone, none for a neutral notice; an error is an alert. |
 | `notice` | `data_*` | | | Each a `data-` attribute. |
@@ -1076,8 +1076,8 @@ class="messages">`, base.html) the same part is a toast, set closer; it is never
 Drawn with no body it is the frame a script clones and fills: base.html holds one per tone in a
 `<template data-notice>`. So a line a script adds (`fragment.js`, `demo.js`) is the part the
 server draws, and no script writes a notice's class. An error page is a page of its own, never
-this part. A press its words explain the refusal of (`press`, a `PageAction` refused) stands after
-them and says no reason of its own: the notice is its reason, said once.
+this part. A press its words explain the refusal of (`press`, a refused `PageAction` or `Ask`, and
+nothing else) stands after them and says no reason of its own: the notice is its reason, said once.
 
 ### open_line (host only)
 
