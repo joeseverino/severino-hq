@@ -513,10 +513,13 @@ unreadable cache or a value that does not load all mean the function runs.
 A table a derivation reads beyond its `reads` is learned and keyed on from then
 on. One derivation that calls another must declare the other's tables, or the
 call raises, unless its own reads are learned. What one derivation reads and
-how long it stands passes to whatever asks it, on every call.
+how long it stands passes to whatever asks it, on every call. Who did an act
+is read from the audit row written in the transaction that wrote its record,
+so that read moves with the record's table, which the derivation declares
+(`written_with`).
 
 `test_derivations` holds every declared derivation to its `reads` over the
-bench estate, and writes a row every way Django can to show the revision moves.
+bench estate, each derived uncached as if it had learned nothing, and writes a row every way Django can to show the revision moves.
 It also holds each host derivation to reading the clock only through a
 function that holds what it reads: `reached`, `as_of` (the instant, held until
 the first of some rows lapses), `today`, a `Fresh` or `Elapsed`, and

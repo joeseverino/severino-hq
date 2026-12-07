@@ -29,6 +29,9 @@ class StreamTests(SignedInTestCase):
 
     def setUp(self):
         super().setUp()
+        # Signed in once, before the keeper's first pass: a sign-in writes the
+        # person's row, which the queue's words read.
+        async_to_sync(self.async_client.aforce_login)(self.user)
         self.keeper = ahead.Keeper()
         self.keeper.turn()
 
@@ -44,7 +47,6 @@ class StreamTests(SignedInTestCase):
         ``heard`` (``Last-Event-ID``), or that was drawn after ``after``, opens it."""
 
         async def opened():
-            await self.async_client.aforce_login(self.user)
             headers = {"Last-Event-ID": heard} if heard else {}
             response = await self.async_client.get(reverse("live"), {"after": after} if after else {}, headers=headers)
             try:

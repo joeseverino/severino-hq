@@ -53,19 +53,27 @@ FINDINGS_READS: tuple[str, ...] = (
     "receipts.Receipt",
 )
 
-# The composed queue: the findings, and the held requests.
-QUEUE_READS: tuple[str, ...] = FINDINGS_READS
+# The composed queue: the findings, and the held requests, each said with
+# its asker's account name (``history.asked_by``).
+QUEUE_READS: tuple[str, ...] = (*FINDINGS_READS, "auth.User")
 
 # The queue as one reader reads it (``attention.readable_by``): the composed
-# queue, and whether each held request's asker is paused or blocked, which
-# decides whether it is offered for approval (``approvals.refusals``).
-READER_QUEUE_READS: tuple[str, ...] = (*QUEUE_READS, "core.AgentAccess", "core.AgentIdentity", "core.AgentDevice")
+# queue, whether each held request's asker is paused or blocked, which
+# decides whether it is offered for approval (``approvals.refusals``), and
+# the person a credential signs in as (``security.person_of``).
+READER_QUEUE_READS: tuple[str, ...] = (
+    *QUEUE_READS,
+    "core.AgentAccess",
+    "core.AgentIdentity",
+    "core.AgentDevice",
+    "core.LinkedAccount",
+)
 
 
-# The dashboard's cards and overviews: the findings, which HQ's own service
-# carries in its health, and each record domain's headline reading, which the
-# findings read already.
-DASHBOARD_READS: tuple[str, ...] = FINDINGS_READS
+# The dashboard's cards and overviews: the queue, whose items about HQ its own
+# service carries in its health, and each record domain's headline reading,
+# which the findings read already.
+DASHBOARD_READS: tuple[str, ...] = QUEUE_READS
 
 
 def composed_variant() -> tuple[Any, ...]:

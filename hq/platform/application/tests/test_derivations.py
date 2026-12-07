@@ -18,13 +18,14 @@ from django.utils import timezone
 
 from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.platform.application import answer_clock, derivations, expiry, moments
 from hq.platform.application.code_identity import code_identity
-from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
 from hq.platform.application.expiry import days_until
+from hq.platform.application.history import asked_by
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.host_only import host_only
@@ -385,7 +386,16 @@ class DerivationTests(TestCase):
             UpstreamReading.objects.create(key="example", value={}, observed_at=MOMENT)
             self.assertEqual((count(), len(calls)), (1, 2))
             self.assertEqual((count(), len(calls)), (1, 2))
-            self.assertEqual(derivations.UNDECLARED.pop("test.undeclared"), {READING})
+
+    def test_who_did_each_record_is_read_only_beside_the_records(self):
+        """Who did each act is read from audit rows written with its record, so
+        it moves with the record's table, and a derivation reading it declares that table."""
+
+        with declared("test.askers", reads=("assets.Asset", "auth.User")) as (register, _calls):
+            askers = register(lambda: asked_by(ApprovalRequest, ()))
+
+            with self.assertRaisesMessage(ImproperlyConfigured, ApprovalRequest._meta.db_table):
+                askers()
 
     def test_a_table_read_through_another_derivation_is_learned_by_its_caller(self):
         with (
@@ -400,8 +410,6 @@ class DerivationTests(TestCase):
             # The outer answer is keyed on the table the inner one was seen to read.
             self.assertEqual(outer(), 101)
             self.assertEqual((outer(), len(outer_calls), len(inner_calls)), (101, 2, 2))
-            derivations.UNDECLARED.pop("test.inner", None)
-            derivations.UNDECLARED.pop("test.outer", None)
 
     def test_unreadable_revisions_mean_deriving(self):
         with (
@@ -574,6 +582,26 @@ SAMPLES = {
 }
 
 
+@contextmanager
+def learned_afresh():
+    """Each derivation as one that has learned nothing, derived inside the
+    block without the cache, so every table it reads beyond its ``reads`` is
+    seen there whatever ran before: those tables by derivation name, filled
+    as the block ends. What each learned before is learned again after."""
+
+    before = {name: set(declared._learned) for name, declared in DERIVATIONS.items()}
+    for declared in DERIVATIONS.values():
+        declared._learned.clear()
+    seen: dict[str, frozenset[str]] = {}
+    try:
+        with uncached():
+            yield seen
+        seen.update({name: frozenset(declared._learned) for name, declared in DERIVATIONS.items() if declared._learned})
+    finally:
+        for name, declared in DERIVATIONS.items():
+            declared._learned.update(before.get(name, ()))
+
+
 def _of(module: str, name: str):
     from importlib import import_module
 
@@ -609,11 +637,11 @@ class DeclaredDerivationTests(TestCase):
         self.assertEqual(host, set(SAMPLES))
 
     def test_each_reads_only_the_tables_it_declared(self):
-        derivations.UNDECLARED.clear()
-        for name in SAMPLES:
-            self._run(name)
+        with learned_afresh() as undeclared:
+            for name in SAMPLES:
+                self._run(name)
 
-        self.assertEqual(derivations.UNDECLARED, {})
+        self.assertEqual(undeclared, {})
 
     def test_each_reads_the_clock_only_through_the_primitives(self):
         """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""
