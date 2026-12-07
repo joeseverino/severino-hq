@@ -4,7 +4,7 @@
 @layer components {
 
 /* Free text a person wrote (partials/_linked_text.html), its line breaks kept. */
-.linked-text { white-space: pre-line; }
+.linked-text { white-space: pre-line; overflow-wrap: anywhere; }
 kbd {
   border-bottom-width: 2px;
   background: var(--surface);

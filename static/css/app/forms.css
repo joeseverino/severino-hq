@@ -63,7 +63,7 @@
 .field input, .field select, .field textarea { width: 100%; }
 /* A list box is as wide as its field, so a long option wraps inside it
    rather than running under its edge where no one can scroll to it. */
-.field select:is([multiple], [size]) option { white-space: normal; padding-block: var(--space-1); }
+.field select:is([multiple], [size]) option { white-space: normal; overflow-wrap: anywhere; padding-block: var(--space-1); }
 /* A toned select (`{% select tone= %}`) says its choice in the tone's ink
    (`.toned`), and a choice that is a stand, not the neutral default, is
    edged in it too. */
@@ -289,7 +289,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 }
 .command-center-copy { display: grid; gap: var(--space-1); min-width: 0; }
 .command-center-title { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
-.command-center-title code { color: var(--muted-2); font-size: var(--text-3xs); }
+.command-center-title code { color: var(--muted-2); font-size: var(--text-3xs); overflow-wrap: anywhere; }
 .command-center-evidence {
   display: flex;
   justify-content: flex-end;
@@ -362,7 +362,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .command { display: grid; gap: var(--space-4); width: fit-content; max-width: 100%; min-width: 0; }
 .command > p { margin: 0; font-size: var(--text-sm); }
 .command > .stack-list { margin: 0; gap: var(--space-3); font-size: var(--text-sm); }
-.command > .stack-list > li { min-width: 0; }
+.command > .stack-list > li { min-width: 0; overflow-wrap: anywhere; }
 .command-code { position: relative; justify-self: start; max-width: 100%; min-width: 0; }
 /* It is a ghost, and stands on the code's dark ground in either palette, so
    its colors are the code's in every state: a ghost's own hover fill is a
@@ -378,6 +378,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   padding: var(--space-2) var(--space-5);
   padding-inline-end: 4.5rem;
   white-space: pre-wrap;
+  overflow-wrap: break-word;
   -webkit-user-select: all;
   user-select: all;
   font-size: var(--text-xs);
@@ -476,7 +477,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .ask.ask-quiet[hidden] { display: none; }
 /* The dot's size, which a page's note keeps room for beside its words (cuts.css). */
 .visit-status, .visit-slot { --mark-size: 6px; }
-.visit-status { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
+.visit-status { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; overflow-wrap: anywhere; }
 /* A dot before what it says, in the tone its note carries (ask.js): moving
    while it is read, the way a live reading does (connection.css). A page's
    note stands apart from its ask, so it reads whether the read is under way
@@ -515,6 +516,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   flex-wrap: nowrap; max-inline-size: 100%; block-size: var(--stack-gap); min-block-size: 0;
   line-height: var(--stack-gap); white-space: nowrap;
 }
+.ask-note { overflow-wrap: anywhere; }
 /* A note says its state's word and its sentence (_ask.html): the sentence
    where the line is the row's, the word alone in a table's cell, where it is
    heard and not seen. There the sentence is the button's title, and the
@@ -529,7 +531,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    everywhere else the note says both. */
 .ask-why { display: none; }
 @container style(--cell: open) {
-  .ask-why { display: inline; }
+  .ask-why { display: inline; overflow-wrap: anywhere; }
 }
 .ask-elapsed { font-variant-numeric: tabular-nums; }
 /* A note that says the work went wrong is in its tone; one that went well

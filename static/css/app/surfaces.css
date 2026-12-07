@@ -375,7 +375,7 @@
 .modal-panel > .section + .section { margin-block-start: var(--stack-gap); }
 /* A reading a section holds (raw JSON, a provider's readout) has paths of any
    length: wrapped, so only its height scrolls and never the page sideways. */
-.section-body > pre { max-block-size: 18rem; white-space: pre-wrap; }
+.section-body > pre { max-block-size: 18rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A folded section's mark stands inside the content edge, where a phone's
    gutter cannot cut it, and as close to its heading as a details' mark is. */
 details.section.section-fold > summary.section-head::before { margin-inline-end: calc(var(--space-1) - var(--space-6)); }
