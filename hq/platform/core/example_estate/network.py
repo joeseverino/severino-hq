@@ -27,9 +27,11 @@ from .names import (
     PROXY_REF,
     PUBLIC,
     SERVICES,
+    TABLET_NAME,
     TAILNET,
     TAILNET_V4,
     TAILNET_V6,
+    TV_NAME,
     ZONE,
     hexed,
     iso,
@@ -189,6 +191,19 @@ def zone():
             "status": "active",
             "certificate_authority": "google",
             "expires_on": (now() + timedelta(days=71)).isoformat(),
+        },
+        # An advanced certificate for a name the universal one does not
+        # serve, which its issuer did not renew inside its window and which
+        # runs out in ten days, so the estate says the renewal was missed.
+        {
+            "connection_ref": CLOUDFLARE,
+            "zone": ZONE,
+            "id": hexed("edge-certificate", f"shop.{ZONE}", length=32),
+            "type": "advanced",
+            "hosts": [f"shop.{ZONE}"],
+            "status": "active",
+            "certificate_authority": "lets_encrypt",
+            "expires_on": (now() + timedelta(days=10)).isoformat(),
         },
     )
     # The events Worker, deployed before HQ's routes last changed, answering
@@ -567,6 +582,9 @@ def tailnet():
         ),
         # Off the tailnet since yesterday, so the machines list says it is away.
         device(PHONE_NAME, "iOS", user=OWNER, online=False, last_seen=(at - timedelta(days=1)).isoformat()),
+        # A tablet off the tailnet for a week, and a TV on it, so the machines are a run of six.
+        device(TABLET_NAME, "iOS", user=OWNER, online=False, last_seen=(at - timedelta(days=7)).isoformat()),
+        device(TV_NAME, "tvOS", user=OWNER),
     )
     store(
         "tailscale.policy",
