@@ -9,8 +9,8 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
-from hq.platform.application.labels import Listed
 from hq.platform.application.freshness import reading_age
+from hq.platform.application.labels import Listed
 from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, offered_now
 from hq.platform.application.pieces import Partial

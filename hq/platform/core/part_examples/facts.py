@@ -10,7 +10,7 @@ lazy from hq.platform.application.card_items import Answer, Counted, Kpi
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
-lazy from hq.platform.application.labels import dotted
+lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.pages import Page, PageVisit
 lazy from hq.platform.application.plugins import checked_cards
 lazy from hq.platform.application.tone import Phrase, Tone
@@ -672,7 +672,9 @@ FACTS_STATES = {
             "page_aside": _Drawn(_GLANCE),
             "hours": _hours(),
             # The connection's checks as its fact says them, a run in the tone that asks.
-            "checks": Phrase(dotted("1 example check failed", "2 not confirmed"), Tone.ATTENTION),
+            "checks": Listed(
+                Phrase("1 example check failed", Tone.ATTENTION), Phrase("2 not confirmed", Tone.ATTENTION)
+            ),
         },
         premise=(_WHOLE, ".fact"),
         heads_the_page=True,

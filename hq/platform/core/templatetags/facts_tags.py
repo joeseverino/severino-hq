@@ -11,7 +11,7 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.labels import DOT, capfirst
+from hq.platform.application.labels import DOT, Listed, capfirst
 from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone
@@ -98,6 +98,8 @@ class FactTakes(Part):
             "whole": _whole(value),
         }
         detail = given.get("detail")
+        if isinstance(detail, Listed):
+            return {**given, "detail": "", "lines": _lines((detail,))}
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
         plain = isinstance(detail, str) and not hasattr(detail, "__html__")
@@ -136,7 +138,7 @@ class Line(NamedTuple):
     text: str = ""
     code: bool = False
     links: tuple = ()
-    parts: str = ""
+    parts: str | Listed = ""
 
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
@@ -146,7 +148,9 @@ def _lines(given: Iterable[object]) -> tuple[Line, ...]:
 
     drawn: list[Line] = []
     for line in given:
-        if isinstance(line, Code):
+        if isinstance(line, Listed):
+            drawn.append(Line(parts=line))
+        elif isinstance(line, Code):
             drawn.append(Line(line, code=True))
         elif isinstance(line, str) and not hasattr(line, "__html__") and DOT in line:
             drawn.append(Line(parts=line))

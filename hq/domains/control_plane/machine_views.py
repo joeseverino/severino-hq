@@ -11,7 +11,7 @@ from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
-from hq.platform.application.labels import lower_first
+from hq.platform.application.labels import Listed, lower_first
 from hq.platform.application.machine_context import (
     machine_links,
     problem_parts,
@@ -108,7 +108,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
     """A machine's row: its name and roles, the connections that read it, its
     containers, what it serves and its one state."""
 
-    roles = tuple(Cell.chip(role["label"], role["detail"]) for role in item["roles"])
+    roles = Listed(*(Cell.chip(role["label"], role["detail"]) for role in item["roles"]), join="spaced")
     name = Cell.of(entity_link("machine", item["name"]))
     troubled = item["troubled"]
     if item["containers"]:
@@ -119,7 +119,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
             if item["containers_visible"]
             else Cell("Not visible", muted=True, title="No connection reads containers.")
         )
-    serves = tuple(Cell.of(entity_link("service", hostname)) for hostname in item["hostnames"])
+    serves = Listed(*(Cell.of(entity_link("service", hostname)) for hostname in item["hostnames"]))
     presence = item.get("presence") or {}
     since = moment(presence.get("last_seen")) if presence and not presence.get("online") else None
     return (
@@ -128,7 +128,9 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
             lines=tuple(
                 replace(
                     Cell.of(entity_link("connection", ref)),
-                    parts=(Cell(lower_first(troubled[ref]), muted=True),) if ref in troubled else (),
+                    parts=Listed(
+                        Cell(lower_first(troubled[ref]), muted=True) if ref in troubled else None, join="spaced"
+                    ),
                 )
                 for ref in item["reached_by"]
             )
@@ -293,7 +295,11 @@ def tailnet_tables(found: TailnetContext) -> dict[str, DataTable]:
                     Row(
                         (
                             Cell(row.tag.get("name", ""), readout=True),
-                            Cell("owned by", muted=True, parts=(Cell(", ".join(row.tag.get("owners") or ())),)),
+                            Cell(
+                                "owned by",
+                                muted=True,
+                                parts=Listed(Cell(", ".join(row.tag.get("owners") or ())), join="spaced"),
+                            ),
                             run(Cell.of(link) for link in row.devices)
                             if row.devices or not row.unworn
                             else Cell("no device has this tag", muted=True),

@@ -22,7 +22,7 @@ from hq.platform.application.asks import WAITING
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.entity_links import page_url
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context, runs_here
 from hq.platform.application.references import Kind
@@ -108,8 +108,10 @@ def _sender(submission: dict) -> Cell:
 def _status(submission: dict) -> Cell:
     """Its review state, and that a change to it waits for the controller."""
 
-    waiting = (replace(Cell.toned(WAITING, "attention"), dot=True),)
-    return replace(Cell.toned(submission_state(submission), ""), parts=waiting if submission.get("pending") else ())
+    waiting = Listed(Cell.toned(WAITING, "attention"))
+    return replace(
+        Cell.toned(submission_state(submission), ""), parts=waiting if submission.get("pending") else Listed()
+    )
 
 
 _MESSAGE_COLUMNS = (

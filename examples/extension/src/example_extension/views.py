@@ -1,7 +1,7 @@
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from hq_sdk.pages import page_context
-from hq_sdk.tables import Cell, DataTable, Row, TableColumn, record_link
+from hq_sdk.tables import Cell, DataTable, Listed, Row, TableColumn, record_link
 
 from .models import Note
 
@@ -9,8 +9,8 @@ from .models import Note
 def _row(note: Note) -> Row:
     """A note by its page, and the day it was written with the slug it is filed as."""
 
-    filed = Cell(f"filed as {note.slug}", shows="more", dot=True)
-    return Row((Cell.of(record_link(note)), Cell(moment=note.written_on, form="day", parts=(filed,))))
+    filed = Cell(f"filed as {note.slug}", shows="more")
+    return Row((Cell.of(record_link(note)), Cell(moment=note.written_on, form="day", parts=Listed(filed))))
 
 
 def index(request: HttpRequest) -> HttpResponse:

@@ -24,6 +24,7 @@ lazy from hq.platform.core.network import split_host_port
 from .absence import Absent, Unreadable
 from .card_items import Kpi
 from .entity_links import EntityLink, entity_link, kind_label
+from .labels import Listed
 from .moments import Span, aged, when
 from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
@@ -301,8 +302,8 @@ def _run_record(run: WorkRun, *, by_machine: bool, opens: bool, shows: bool) -> 
         return (Cell(run.title, run.url if opens else command_url(run.kind)), *_run_cells(run, shows=shows))
     state, _asked, *rest = _run_cells(run, shows=shows)
     # Its playbook is the page's, so a preview is said beside when it was asked.
-    previewed = (Cell(str(PREVIEW.title), dot=True),) if run.preview else ()
-    asked = Cell(when(run.created_at), run.url if opens else "", parts=previewed)
+    previewed = Cell(str(PREVIEW.title)) if run.preview else None
+    asked = Cell(when(run.created_at), run.url if opens else "", parts=Listed(previewed))
     return (asked, machines_cell(run.evidence.hosts), state, *rest)
 
 

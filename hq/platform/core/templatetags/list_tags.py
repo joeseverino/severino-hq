@@ -259,7 +259,13 @@ LINE_LEAD = 3
 
 def listed(
     context,
-    items: Annotated[Any, Describe("The items: each a thing's link, or a name; or one line of parts `dotted` joined.")],
+    items: Annotated[
+        Any,
+        Describe(
+            "The items: each a thing's link, or a name; or a `Listed` run, a spaced run in it one item; "
+            "or one line of parts `dotted` joined."
+        ),
+    ],
     kind: Annotated[
         Run,
         Describe(
@@ -284,6 +290,10 @@ def listed(
     says, the part owning what stands between them."""
 
     _own(kind=kind, muted=muted, last=last, mark=mark, counted=counted)
+    if isinstance(items, Listed):
+        # Each item of a dotted run, a spaced run in it one phrase.
+        runs = items.items if items.join == "dots" else (items,)
+        items = [Phrase(" ".join(map(str, run))) if isinstance(run, Listed) else run for run in runs]
     if isinstance(items, str):
         # A line of parts: each part whole, in the line's own tone.
         tone = words_and_tone(items)[1]

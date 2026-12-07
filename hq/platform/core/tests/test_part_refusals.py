@@ -7,6 +7,7 @@ from django import forms
 from django.template import Context, RequestContext, Template, TemplateSyntaxError, engines
 from django.test import RequestFactory, SimpleTestCase
 
+from hq.platform.application.labels import Listed
 from hq.platform.application.page_parts import SectionPart
 from hq.platform.application.pages import PageAction, RowOrder
 from hq.platform.application.printable import Unprintable
@@ -214,7 +215,7 @@ class TableRefusalTests(SimpleTestCase):
         """A cell its row's open line copies holds no field, which the copy
         would draw twice: it stands in place, or moves there whole."""
 
-        held = Cell(field=object(), parts=(Cell("since", shows="more"),))
+        held = Cell(field=object(), parts=Listed(Cell("since", shows="more"), join="spaced"))
         table = DataTable("Things", (TableColumn("Name"), TableColumn("Note")), (Row((Cell("A"), held)),))
         with self.assertRaisesMessage(ValueError, "holds no control"):
             drawn("{% data_table table %}", table=table)

@@ -10,6 +10,7 @@ from django.template import Context, Template
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
+from hq.platform.application.labels import Listed
 from hq.platform.application.machines import MachineState
 from hq.platform.application.markup_testing import with_class
 from hq.platform.application.pages import PageAction
@@ -58,7 +59,7 @@ class RowBytesTests(SimpleTestCase):
                     ),
                     Cell(
                         fit=True,
-                        parts=tuple(Cell(read) for read in reads),
+                        parts=Listed(*(Cell(read) for read in reads)),
                     ),
                     Cell("example-host", url="/example/host/"),
                     replace(Cell.state(MachineState.ONLINE), lines=(Cell("Full access", muted=True, shows="more"),)),

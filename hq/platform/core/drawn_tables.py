@@ -443,14 +443,10 @@ def _linked(value: Cell) -> bool:
 
 
 def _line_length(value: Cell) -> int:
-    """The characters a value and its run show on its line, each part with
-    the join before it, which a value with no words of its own leaves out."""
+    """The characters a value and its run show on its line, each part with the join before it."""
 
-    joined = [(join, part) for join, part in value.parts.joined() if part.shows not in _OFF_LINE]
-    joins = [_JOINS[join] for join, _ in joined]
-    if joins and _bare(value):
-        joins[0] = 0
-    return _length(value) + sum(joins) + sum(_length(part) for _, part in joined)
+    on_line = (_JOINS[join] + _length(part) for join, part in value.parts.joined() if part.shows not in _OFF_LINE)
+    return _length(value) + sum(on_line)
 
 
 def _bare(value: Cell) -> bool:
@@ -473,8 +469,7 @@ def _length(cell: Cell) -> int:
         words = str(money(cell.amount))
     else:
         words = (cell.link.label if cell.link else str(cell.text) or cell.quoted) + cell.after
-    shown = 0 if SAYS_NOTHING.fullmatch(words) else len(" ".join(words.split()))
-    return shown
+    return 0 if SAYS_NOTHING.fullmatch(words) else len(" ".join(words.split()))
 
 
 def _pieces(table: DataTable, drawing: _Drawing) -> dict[Piece, SafeString]:
@@ -608,7 +603,7 @@ def _joined(
     part after it, held to it as ``entity``'s ``lead`` is (`led`), so it
     never ends a line alone."""
 
-    pieces = [] if _bare(first) else [drawn]
+    pieces = [] if parts and _bare(first) else [drawn]
     before = first
     for join, part in parts.joined():
         beside = (first, *(each for each in parts if each is not part))

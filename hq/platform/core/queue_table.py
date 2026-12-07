@@ -14,6 +14,7 @@ from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
+from hq.platform.application.labels import Listed
 from hq.platform.application.pieces import Partial
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
@@ -88,7 +89,9 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     words = Tone(status).urgency
     mark = Cell.toned(words, "", css=css, tip=words)
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
-    name = Cell(entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=(mark, gist))
+    name = Cell(
+        entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=Listed(mark, gist, join="spaced")
+    )
     return Row(
         (name,),
         actions=tuple(remedies(context, entry["lead"])),
@@ -158,14 +161,8 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
     under = item.get("under_way")
     # How the work HQ does on it now stands; since when it stands so is among the row's facts.
     worked = Cell.standing(Standing.of(under), says_its_work=item["says_its_work"]) if under else None
-    lines: tuple[Cell, ...] = (worked,) if worked else ()
-    if said:
-        first, *rest = said
-        lines = (
-            *lines,
-            replace(first, muted=True, parts=tuple(replace(each, dot=True) for each in rest)),
-        )
-    return replace(title, parts=tuple(line), lines=lines, below=_below(item))
+    lines = (*((worked,) if worked else ()), *((Cell(muted=True, parts=Listed(*said)),) if said else ()))
+    return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=_below(item))
 
 
 def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:

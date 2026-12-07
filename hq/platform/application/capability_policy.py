@@ -23,7 +23,7 @@ from .command_fields import Describe
 from .contracts import Effect
 from .default_hold import held_by_default, may_be_held_by_default, needs_approval
 from .doors import interface_label
-from .labels import dotted, field_label, lower_first
+from .labels import Listed, dotted, field_label, lower_first
 from .pieces import Partial
 from .security import (
     AGENT_SURFACES,
@@ -278,7 +278,7 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
 
     def action(row: Row) -> tables.Cell:
         does = tables.Cell.toned(row.effect_label, row.effect.tone)
-        return tables.Cell(row.label, header=True, parts=(does,) if row.effect_label else ())
+        return tables.Cell(row.label, header=True, parts=Listed(does if row.effect_label else None, join="spaced"))
 
     def setting(cell: PolicyCell) -> tables.Cell:
         context = {"cell": cell, "rules_settable": settable}

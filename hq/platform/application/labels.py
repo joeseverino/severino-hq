@@ -184,12 +184,8 @@ class Listed[T]:
     join: Join
 
     def __init__(self, *items: T | Listed[T] | None, join: Join = "dots") -> None:
-        kept: list[T | Listed[T]] = []
-        for item in items:
-            if isinstance(item, Listed):
-                kept += item.items if item.join == join else [item] if item.items else []
-            elif item is not None:
-                kept.append(item)
+        runs = (item.items if isinstance(item, Listed) and item.join == join else (item,) for item in items)
+        kept = (item for run in runs for item in run if item is not None and getattr(item, "items", True))
         object.__setattr__(self, "items", tuple(kept))
         object.__setattr__(self, "join", join)
 
@@ -198,11 +194,9 @@ class Listed[T]:
         own before each of its items, which stands before a nested run's first."""
 
         for item in self.items:
-            if isinstance(item, Listed):
-                for at, (join, each) in enumerate(item.joined()):
-                    yield (join if at else self.join), each
-            else:
-                yield self.join, item
+            inner = item.joined() if isinstance(item, Listed) else iter(((self.join, item),))
+            yield (self.join, next(inner)[1])
+            yield from inner
 
     def __iter__(self) -> Iterator[T]:
         return (each for _, each in self.joined())

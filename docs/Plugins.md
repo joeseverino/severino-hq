@@ -1103,8 +1103,8 @@ the end of this section names.
 
 ```python
 def _row(note: Note) -> Row:
-    filed = Cell(f"filed as {note.slug}", shows="more", dot=True)
-    return Row((Cell.of(record_link(note)), Cell(moment=note.written_on, form="day", parts=(filed,))))
+    filed = Cell(f"filed as {note.slug}", shows="more")
+    return Row((Cell.of(record_link(note)), Cell(moment=note.written_on, form="day", parts=Listed(filed))))
 
 
 notes = DataTable("Notes", (TableColumn("Note"), TableColumn("Written")), tuple(map(_row, Note.objects.all())))
@@ -1114,9 +1114,11 @@ The table derives the width each column leaves at, by rank, from what it
 holds (`TableColumn(kind=)`: `prose`, `identifier`, `numeric`, `status` or
 `control`), unless one says `drop=`; the column that names the row and a
 `key-col` never leave. A cell says what it holds (a link, an entity, a
-moment, an amount, a state), what follows it on its line (`parts`, each after
-a space or its `dot`) and its lines beneath (`lines`); `shows="more"` keeps a
-part for the row's open line. A muted note after a value or beneath it is
+moment, an amount, a state), what follows it on its line (`parts`, a
+`hq_sdk.tables.Listed` run its value leads, joined by dots or, with
+`join="spaced"`, by spaces, a run of the other join one item of it) and its
+lines beneath (`lines`); `shows="more"` keeps a
+part for the row's open line. A muted note beneath a value is
 `hq_sdk.tables.quiet(text)`, which is no cell at all where the text is empty.
 Where a row holds anything back, the table
 draws its toggle. `region` says what it draws with no rows (`empty`) and the

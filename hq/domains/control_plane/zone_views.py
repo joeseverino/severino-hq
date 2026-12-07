@@ -26,6 +26,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.findings.zone import MAIL_CARD
 from hq.platform.application.inventory import inventory_state
+from hq.platform.application.labels import Listed
 from hq.platform.application.mail_policy import mail_overview, parse_spf
 from hq.platform.application.moments import Span
 from hq.platform.application.pages import PageAction, RecordPageMixin, page_context
@@ -400,7 +401,7 @@ def records_table(
 def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cell, ...]:
     summary = record.get("summary")
     name = Cell.of(entity_link("service", record["service"])) if record.get("service") else Cell(record["name"])
-    proxied = (Cell.toned("Proxied", "neutral"),) if record.get("proxied") else ()
+    proxied = Listed(Cell.toned("Proxied", "neutral") if record.get("proxied") else None, join="spaced")
     return (
         replace(name, lines=(Cell(summary, muted=True, role="data", shows="narrow"),) if summary else ()),
         Cell(record["record_type"], readout=True),

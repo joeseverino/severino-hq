@@ -1,5 +1,6 @@
 """Probes of tables: their cells, rows, columns and gutter, and the tables drawn to probe them."""
 
+from hq.platform.application.labels import Listed
 from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Cell, DataTable, Piece, Row, TableColumn
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
@@ -821,7 +822,7 @@ def row_toggle_values() -> dict[str, DataTable]:
             "Folding",
             (TableColumn("Name"), kept),
             (
-                _probed("folded", "Folded", Cell("One", parts=(Cell("Two", shows="more"),))),
+                _probed("folded", "Folded", Cell("One", parts=Listed(Cell("Two", shows="more"), join="spaced"))),
                 _probed("cut-in-a-kept-gutter", "Name", _LONG),
             ),
         ),
@@ -830,15 +831,15 @@ def row_toggle_values() -> dict[str, DataTable]:
             (TableColumn("Name"), TableColumn("Parts", css="key-col")),
             (
                 _probed(
-                    "line-fits", "Fits", Cell(fit=True, parts=tuple(Cell(part) for part in ("One", "Two", "Three")))
+                    "line-fits", "Fits", Cell(fit=True, parts=Listed(*(Cell(part) for part in ("One", "Two", "Three"))))
                 ),
                 _probed(
                     "line-cut",
                     "Cut",
                     Cell(
                         fit=True,
-                        parts=tuple(
-                            Cell(part) for part in ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")
+                        parts=Listed(
+                            *(Cell(part) for part in ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"))
                         ),
                     ),
                 ),

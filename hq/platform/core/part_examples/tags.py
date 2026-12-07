@@ -1000,7 +1000,9 @@ def _every_kind() -> DataTable:
                 "an example note",
                 muted=True,
                 tip="What the note says in full",
-                parts=Listed(Cell("…1234", muted=True, aloud="ending in 1234", data={"example": "digits"}), join="spaced"),
+                parts=Listed(
+                    Cell("…1234", muted=True, aloud="ending in 1234", data={"example": "digits"}), join="spaced"
+                ),
             ),
         ),
         id="example-host-04",
@@ -1057,7 +1059,9 @@ def _queue_kind() -> DataTable:
             piece(OPERATOR_STEPS, steps=item["steps"]),
             piece(ICON_LINKS, **LINKS.given()),
         )
-        title = Cell(item["label"], "/example/", parts=Listed(mark, gist, join="spaced"), below=(tables.Below("", pieces),))
+        title = Cell(
+            item["label"], "/example/", parts=Listed(mark, gist, join="spaced"), below=(tables.Below("", pieces),)
+        )
         return tables.Row((title,))
 
     return DataTable("Example queue", (TableColumn("Item"),), tuple(row(decision(each)) for each in opened_problems()))
@@ -1081,7 +1085,12 @@ def _identifiers() -> DataTable:
                         parts=Listed(
                             *(
                                 Cell(host, f"/example/{host}/")
-                                for host in ("example-lab-server", "ex-cloud-edge-01", "example-edge-02", "example-nas-01")
+                                for host in (
+                                    "example-lab-server",
+                                    "ex-cloud-edge-01",
+                                    "example-edge-02",
+                                    "example-nas-01",
+                                )
                             )
                         ),
                     ),

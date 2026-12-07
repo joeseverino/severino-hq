@@ -17,7 +17,7 @@ from hq.domains.docs_index.services import related_documents
 from hq.platform.application import related
 from hq.platform.application.absence import Absent
 from hq.platform.application.entity_links import entity_link, web_url
-from hq.platform.application.labels import adding, dotted_html
+from hq.platform.application.labels import Listed, adding, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import Span, stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
@@ -32,7 +32,7 @@ def _title(row) -> Cell:
     """The item's title, then on its line its live page, where it is published at a web address."""
 
     url = web_url(row["published_url"])
-    live = (Cell("Live", url, external=True, dot=True),) if url else ()
+    live = Listed(Cell("Live", url, external=True) if url else None)
     return replace(Cell.of(entity_link("writeup", row["slug"], label=row["title"])), parts=live)
 
 

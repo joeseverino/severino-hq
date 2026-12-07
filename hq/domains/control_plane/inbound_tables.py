@@ -11,7 +11,7 @@ from hq.platform.application.hq_context.sight_part import readings_url
 from hq.platform.application.inbound_events import Taken
 from hq.platform.application.inbound_flow import LANDED, Arrived
 from hq.platform.application.inbound_reads import subject_words
-from hq.platform.application.labels import field_label
+from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
@@ -48,8 +48,7 @@ def _made_due(item: dict[str, Any]) -> Cell:
         if said.state == DONE
         else Cell.toned(said.label, said.tone, url=said.url)
     )
-    mark = replace(mark, dot=True)
-    return replace(first, parts=(*(replace(kind, dot=True) for kind in rest), mark))
+    return replace(first, parts=Listed(*rest, mark))
 
 
 def _outcome(item: dict[str, Any]) -> Cell:
@@ -80,7 +79,7 @@ def _kinds(kinds: tuple[str, ...], *, muted: bool = False) -> Cell:
 def _channel(taken: Taken) -> Cell:
     """The channel the events arrive by, and its standing now."""
 
-    return Cell(taken.source.label, parts=(replace(Cell.state(taken.heard), dot=True),))
+    return Cell(taken.source.label, parts=Listed(Cell.state(taken.heard)))
 
 
 def _events(taken: Taken) -> Cell:

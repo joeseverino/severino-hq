@@ -4,6 +4,7 @@ provider that takes it, and how current each is."""
 from dataclasses import dataclass
 from typing import Any
 
+from hq.platform.application.labels import Listed
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
@@ -184,7 +185,7 @@ def _age(row: Standing) -> Cell:
     tried = age_of(row.age, tried=seen.tried_at).note if row.failed and seen.tried_at else ""
     return Cell(
         moment=seen.observed_at,
-        parts=(Cell(tried, muted=True, dot=True),) if tried else (),
+        parts=Listed(Cell(tried, muted=True) if tried else None),
         below=(Below("", (Cell(clock, muted=True),)),) if clock else (),
     )
 
