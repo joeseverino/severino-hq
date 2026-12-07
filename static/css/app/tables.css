@@ -372,15 +372,22 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table[data-wide-columns="7"] { --gone-wide: 7; }
   .data-table[data-wide-columns="8"] { --gone-wide: 8; }
   .data-table[data-wide-columns="9"] { --gone-wide: 9; }
-  /* A field a row fills in (`data-field`, table_layout) stands on a line of its own beneath the row's name, named by its column, so a table of a column per choice stands whole; its heading's track holds nothing. */
-  .data-table > thead > tr > [data-field] { display: none; }
-  .data-table > tbody > tr:has(> [data-field]) {
+  /* A field a row fills in (`data-field`, table_layout) stands on a line of its own beneath the row's name, named by its column, so a table of a column per choice stands whole; its heading's track holds nothing. So does a column beside a long identifier (`data-lined`), so the identifier takes the row's width and breaks only at its seams; its value follows its name. */
+  .data-table > thead > tr > :is([data-field], [data-lined]) { display: none; }
+  /* A packed table's name takes the room its columns on their own lines leave, as an unpacked one's does. */
+  .data-table[data-packed] > * > tr:has(> [data-lined]) > :is(.row-gutter, :first-child:not(.select-column), .select-column + *) { grid-column-end: -1; }
+  .data-table > tbody > tr:has(> :is([data-field], [data-lined])) {
     & > * { border-bottom-width: 0; }
-    & > :not([data-field]) { grid-row: 1; }
-    & > [data-field] { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-start: 0; padding-inline-start: var(--row-gutter); }
-    & > td[data-field] > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
-    & > [data-field]::before { content: attr(data-label) / ""; color: var(--muted); }
-    & > [data-field]:not(:has(~ [data-field])) { border-bottom-width: 1px; }
+    & > :not([data-field], [data-lined]) { grid-row: 1; }
+    & > :is([data-field], [data-lined]) { grid-column: name / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-block-start: 0; padding-inline-start: var(--row-gutter); }
+    /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. As every span, it asks the tracks it spans for no width, which would spread over the empty ones and narrow the name's. */
+    & > [data-lined] { display: flow-root; contain: inline-size; text-align: start; white-space: normal; &::before { float: inline-start; margin-inline-end: var(--space-4); } }
+    & > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
+    & > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); }
+    & > :is([data-field], [data-lined]):not(:has(~ :is([data-field], [data-lined]))) { border-bottom-width: 1px; }
+    /* A blank value says nothing on a line of its own, and a state leaves for the open line below every rank's width, as it does from the row. */
+    & > [data-lined][data-blank] { display: none; }
+    @container table-region (width < 20rem) { & > [data-lined][data-drop="5"] { display: none; } }
   }
   .data-table > tbody > tr:has(> [data-kind] .narrow-more) .row-expand { display: grid; }
   /* Asking its column for nothing, it wraps between its words, a whole part's (`cell-part`) too. */
@@ -402,14 +409,14 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
       --control-rise: 0px; grid-template-rows: repeat(4, auto);
       & > * { grid-row: 1 / -2; border-bottom-width: 0; }
       & > .select-column { grid-row: 1 / -1; border-bottom-width: 1px; }
-      & > [data-kind="control"]:not(.select-column, [data-field]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; gap: var(--space-3) var(--space-4); & > :nth-child(n + 2), & > :nth-child(n + 2) > .btn { margin-inline-start: 0; } }
+      & > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-area: -2 / name / -1 / -1; border-bottom-width: 1px; padding-block-start: 0; padding-inline-start: var(--row-gutter); text-align: start; white-space: normal; display: flex; flex-wrap: wrap; align-content: start; gap: var(--space-3) var(--space-4); & > :nth-child(n + 2), & > :nth-child(n + 2) > .btn { margin-inline-start: 0; } }
       /* Where a row's fields stand apart (above), they stand between its words and its controls. */
       @container table-region (width < 36rem) {
-        &:has(> [data-field]) {
+        &:has(> :is([data-field], [data-lined])) {
           grid-template-rows: none;
-          & > :not([data-field]) { grid-row: 1; }
-          & > [data-field] { grid-row: auto; border-bottom-width: 0; }
-          & > [data-kind="control"]:not(.select-column, [data-field]) { grid-row: auto; order: 1; }
+          & > :not([data-field], [data-lined]) { grid-row: 1; }
+          & > :is([data-field], [data-lined]) { grid-row: auto; border-bottom-width: 0; }
+          & > [data-kind="control"]:not(.select-column, [data-field], [data-lined]) { grid-row: auto; order: 1; }
         }
       }
     }
