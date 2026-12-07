@@ -12,7 +12,7 @@ from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
 from hq.domains.control_plane import inbound_worker
 from hq.domains.control_plane.models import ApprovalRequest, InboundSource, OperationRequest, OperationState
-from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
+from hq.domains.control_plane.observations.cloudflare import EDGE_CERTIFICATE_KIND, WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WEBHOOK_KIND,
@@ -188,7 +188,8 @@ def _swept_since() -> None:
     edge's failed update job started again, each device updated to the
     Tailscale release out and each whose tailnet key runs out signed in
     again, the certificates
-    Nginx Proxy Manager held for no name were deleted, the events Worker was
+    Nginx Proxy Manager held for no name were deleted, Cloudflare's edge
+    certificates renewed, the events Worker was
     deployed again with Tailscale's secret, and the App's webhook secret set
     to the one the Worker checks."""
 
@@ -204,6 +205,7 @@ def _swept_since() -> None:
             {**record, "update_available": False} | ({"key_expires": renewed} if record.get("key_expires") else {})
         ),
         PROXY_CERTIFICATE_KIND: lambda record: record if record["serves"] else None,
+        EDGE_CERTIFICATE_KIND: lambda record: {**record, "expires_on": iso(-timedelta(days=90))},
         WORKER_KIND: _deployed_worker,
         WEBHOOK_KIND: lambda record: {**record, "failing": 0, "newest": {**record["newest"], **_DELIVERED}},
         REPOSITORY_KIND: _repository,

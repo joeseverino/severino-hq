@@ -194,7 +194,7 @@ def zone():
         },
         # An advanced certificate for a name the universal one does not
         # serve, which its issuer did not renew inside its window and which
-        # runs out in ten days, so the estate says the renewal was missed.
+        # ran out three days ago, so the estate says it expired unrenewed.
         {
             "connection_ref": CLOUDFLARE,
             "zone": ZONE,
@@ -203,7 +203,7 @@ def zone():
             "hosts": [f"shop.{ZONE}"],
             "status": "active",
             "certificate_authority": "lets_encrypt",
-            "expires_on": (now() + timedelta(days=10)).isoformat(),
+            "expires_on": (now() - timedelta(days=3)).isoformat(),
         },
     )
     # The events Worker, deployed before HQ's routes last changed, answering
