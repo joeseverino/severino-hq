@@ -1,17 +1,19 @@
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime, timedelta
 from numbers import Number
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, override
 from urllib.parse import parse_qs, unquote, urlsplit
 lazy from dataclasses import replace
 
 from django import template
-from django.template.base import token_kwargs
+from django.http import HttpRequest
+from django.template import Context
+from django.template.base import FilterExpression, Parser, Token, token_kwargs
 from django.template.loader import render_to_string
 from django.utils import dateformat, timezone
 from django.utils.html import conditional_escape
-from django.utils.safestring import SafeData, mark_safe
+from django.utils.safestring import SafeData, SafeString, mark_safe
 lazy from django.conf import settings
 
 from hq.platform.application.absence import Absent, DoesNotApply
@@ -19,6 +21,7 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.display_words import Code
 from hq.platform.application.doors import interface_label as _interface_label
 from hq.platform.application.entity_links import (
+    Addressed,
     EntityLink,
     connection_anchor as anchor,
     declared_link as declared,
@@ -29,6 +32,7 @@ from hq.platform.application.entity_links import (
 )
 from hq.platform.application.labels import (
     DOT_MARKUP,
+    Listed,
     capfirst as _capfirst,
     dotted_html,
     human_bytes,
@@ -64,11 +68,12 @@ from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import freshness, references, security
-lazy from hq.platform.application.freshness import age_of
+lazy from hq.platform.application.freshness import Age, Freshness, age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.problems import problems_about as _problems_about
 lazy from hq.platform.application.references import reference_of
 lazy from hq.platform.application.request import identity as request_identity
+lazy from hq.platform.application.security import Principal
 lazy from hq.platform.application.where_it_runs import named_links as _named_links
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
@@ -84,7 +89,7 @@ OUTSIDE_LINK = "partials/_outside_link.html"
 
 @register.filter
 @reading
-def counted(count, phrases: Annotated[tuple[str, str], Reads(counted_phrases)]):
+def counted(count: Any, phrases: Annotated[tuple[str, str], Reads(counted_phrases)]) -> str:
     """``{{ n|counted:"project needs output,projects need output" }}``.
 
     One word may stand alone (``{{ n|counted:"change" }}``); a phrase gives both
@@ -95,7 +100,7 @@ def counted(count, phrases: Annotated[tuple[str, str], Reads(counted_phrases)]):
 
 
 @register.filter(is_safe=True)
-def ended(text):
+def ended(text: str | Listed[str]) -> str:
     """``{{ lede|ended }}``: a line as a sentence, its full stop added unless
     it has one (``application.ui.ended``); markup stays markup."""
     said = _ended(text)
@@ -104,7 +109,7 @@ def ended(text):
 
 @register.filter
 @reading
-def agreed(count, phrases: Annotated[tuple[str, str], Reads(counted_phrases)]):
+def agreed(count: Any, phrases: Annotated[tuple[str, str], Reads(counted_phrases)]) -> str:
     """``{{ names|length|agreed:"it,them" }}``: ``counted``'s words without the
     figure, for words that agree with a count said elsewhere."""
     return _agreed(int(count or 0), *phrases)
@@ -112,7 +117,7 @@ def agreed(count, phrases: Annotated[tuple[str, str], Reads(counted_phrases)]):
 
 @register.filter
 @reading
-def measured(value, unit: Annotated[tuple[str, int | None], Reads(measured_unit)]):
+def measured(value: Any, unit: Annotated[tuple[str, int | None], Reads(measured_unit)]) -> str:
     """``{{ miles|measured:"mi,2" }}``: a figure and its unit, or a word the
     count leaves alone (``measured:"more"``), as one value, so the word never
     opens a line alone below its number. A count of decimals after a comma
@@ -126,7 +131,7 @@ def measured(value, unit: Annotated[tuple[str, int | None], Reads(measured_unit)
     return held(_measured(value, *unit))
 
 
-def measured_unit(argument) -> tuple[str, int | None]:
+def measured_unit(argument: object) -> tuple[str, int | None]:
     """The filter argument as ``(unit, places)``; ``places`` is None when it is left out."""
 
     unit, comma, places = str(argument).rpartition(",")
@@ -140,14 +145,14 @@ def measured_unit(argument) -> tuple[str, int | None]:
         ) from None
 
 
-def counted_phrases(phrases) -> tuple[str, str]:
+def counted_phrases(phrases: object) -> tuple[str, str]:
     """The filter argument as ``(one, many)``, the plural of a word left out
     spelled for it (``application.ui.counted_forms``)."""
     one, _, many = str(phrases).partition(",")
     return counted_forms(one.strip(), many.strip() or None)
 
 
-def absence(value: Absent):
+def absence(value: Absent) -> SafeString:
     """An absent value as every page draws one: its words muted, its kind
     named for a probe (``absence.Absent``). The one drawing of absence, which
     ``empty_value``, ``or_empty`` and a table's cell all reach."""
@@ -155,13 +160,13 @@ def absence(value: Absent):
     return format_html('<span class="empty-value" data-absent="{}">{}</span>', value.kind, said)
 
 
-def empty_value():
+def empty_value() -> SafeString:
     """The mark for a value that is not there, where there is no value to test:
     a value that does not apply (``absence``)."""
     return absence(DoesNotApply())
 
 
-def dot():
+def dot() -> SafeString:
     """The middle dot between two parts of one line of text, after the first
     part. A no-break space holds it to that part, the drawn template moves it
     into the box that part ends on (``held_values.dots_held``), and the line
@@ -171,14 +176,14 @@ def dot():
     return mark_safe(DOT_MARKUP)  # noqa: S308 - HQ's own literal markup
 
 
-def arrow():
+def arrow() -> SafeString:
     """The arrow that ends a link onward, after its last word, held to it by
     a no-break space and never read: the link's words say where it goes."""
     return mark_safe('<span aria-hidden="true">&nbsp;&rarr;</span>')
 
 
 @register.filter(name="bytes")
-def bytes_(value):
+def bytes_(value: int | float) -> str:
     """``{{ n|bytes }}``: a byte count as ``human_bytes`` says it, the format the
     controller's readings already use. Never ``filesizeformat``, which says the
     same count differently."""
@@ -187,7 +192,7 @@ def bytes_(value):
 
 
 @register.filter(is_safe=True)
-def capfirst(value):
+def capfirst(value: object) -> str:
     """``{{ line|capfirst }}``: ``labels.capfirst`` in place of Django's filter
     of the name, so a template raises a first letter the one way, leaving a
     ``Code`` or ``Quoted`` value and an acronym as written."""
@@ -196,7 +201,7 @@ def capfirst(value):
 
 
 @register.filter
-def short_commit(sha):
+def short_commit(sha: object) -> Code:
     """``{{ release.commit|short_commit }}``: a commit as every page names it
     (``labels.short_commit``)."""
 
@@ -204,7 +209,7 @@ def short_commit(sha):
 
 
 @register.filter
-def money(value):
+def money(value: Any) -> str:
     """``{{ amount|money }}``: "$1,234.50", the one way a page writes an amount.
 
     A negative amount takes a true minus sign and a missing one the mark for a
@@ -216,7 +221,7 @@ def money(value):
 
 
 @register.filter
-def money_whole(value):
+def money_whole(value: Any) -> str:
     """``{{ amount|money_whole }}``: ``money`` without the cents, for a figure
     that is scanned, never reconciled."""
 
@@ -224,7 +229,7 @@ def money_whole(value):
 
 
 @register.filter
-def or_empty(value):
+def or_empty(value: object) -> SafeString | Number:
     """The value, or the one muted mark for a value that is not there.
 
     Built in, so every HQ and extension template has it without a load. What
@@ -256,16 +261,17 @@ def present(content: Callable[[], str], value: Annotated[Any, Describe("The valu
 class PresentNode(template.Node):
     child_nodelists = ("nodelist",)
 
-    def __init__(self, value, nodelist: template.NodeList) -> None:
+    def __init__(self, value: FilterExpression, nodelist: template.NodeList) -> None:
         self.value = value
         self.nodelist = nodelist
 
-    def render(self, context) -> str:
+    @override
+    def render(self, context: Context) -> str:
         return present(lambda: self.nodelist.render(context), self.value.resolve(context))
 
 
 @register.tag("present")
-def present_tag(parser, token) -> PresentNode:
+def present_tag(parser: Parser, token: Token) -> PresentNode:
     bits = token.split_contents()
     if len(bits) != 2:
         raise template.TemplateSyntaxError("present takes one value: {% present value %}...{% endpresent %}")
@@ -274,7 +280,7 @@ def present_tag(parser, token) -> PresentNode:
     return PresentNode(parser.compile_filter(bits[1]), nodelist)
 
 
-def _instant(value) -> date | datetime | None:
+def _instant(value: object) -> date | datetime | None:
     """A datetime, a date, or either as an ISO stamp; None when it names neither."""
 
     if isinstance(value, date):  # a datetime is one too
@@ -284,7 +290,7 @@ def _instant(value) -> date | datetime | None:
     return found if found is not None else stamp_day(text)
 
 
-def _dated_mark(value: date):
+def _dated_mark(value: date) -> SafeString:
     """A day as a mark beside a dated row: its month over its day, and its year
     under them only when it is not this one. A horizon can run years out (a
     passport, a license), and month-and-day alone makes a correctly sorted list
@@ -311,7 +317,7 @@ _WHEN_FORMS = {**_WORDS_FORMS, "mark": _dated_mark}
 
 @register.filter
 @reading
-def when(value, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] = ""):
+def when(value: object, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] = "") -> str:
     """``{{ moment|when }}``: the one way a page shows a moment, a date or an age.
 
     A ``<time>`` whose ``datetime`` is the instant as a machine reads it (what a
@@ -335,14 +341,19 @@ def when(value, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] = ""):
 
 
 @register.filter
-def last_read(value):
+def last_read(value: object) -> SafeString:
     """``{{ moment|last_read }}``: when a reading was taken (``freshness.last_read``), its moment a ``when``."""
 
     return format_html("{} {}", freshness.LAST_READ, when(value))
 
 
 @answers(register)
-def reading_age_of(reading=None, at=None, unread=None, tried=None):
+def reading_age_of(
+    reading: Freshness | None = None,
+    at: datetime | None = None,
+    unread: Absent | None = None,
+    tried: datetime | None = None,
+) -> Age:
     """``{% reading_age_of reading at unread tried as age %}``: a reading's
     age in the one wording every page uses (``freshness.age_of``)."""
 
@@ -351,7 +362,7 @@ def reading_age_of(reading=None, at=None, unread=None, tried=None):
 
 @register.filter
 @reading
-def when_text(value, form: Annotated[str, Reads(one_of(tuple(_WORDS_FORMS)))] = ""):
+def when_text(value: object, form: Annotated[str, Reads(one_of(tuple(_WORDS_FORMS)))] = "") -> str:
     """``{{ moment|when_text }}``: the words ``when`` writes in a form,
     as plain text, where a ``<time>`` cannot stand: an attribute, or a line
     in a table cell, which sorts on the first ``<time>`` it holds. Nothing for
@@ -362,7 +373,7 @@ def when_text(value, form: Annotated[str, Reads(one_of(tuple(_WORDS_FORMS)))] = 
 
 
 @register.filter
-def signed_in(request):
+def signed_in(request: HttpRequest) -> str:
     """``{{ request|signed_in }}``: how long ago this session's sign-in was, in hours or days.
 
     Never minutes: a menu that counts them is a clock nobody asked for. The
@@ -383,7 +394,7 @@ def signed_in(request):
 
 @register.filter
 @reading
-def span(count, unit: Literal["seconds", "minutes", "hours", "days", "weeks"] = "days"):
+def span(count: Any, unit: Literal["seconds", "minutes", "hours", "days", "weeks"] = "days") -> str:
     """``{{ days_left|span }}``, ``{{ run.seconds|span:"seconds" }}``: a count
     of a unit as a length of time, the one way a page says one (``moments.Span``);
     days below nothing are that long overdue."""
@@ -395,14 +406,14 @@ def span(count, unit: Literal["seconds", "minutes", "hours", "days", "weeks"] = 
 
 
 @register.filter
-def expiry(value):
+def expiry(value: object) -> str:
     """``{{ not_after|expiry }}``: "Expires in 87 days · Dec 22", the one phrasing HQ uses for an end date."""
 
     return held(expiry_phrase(str(value or "")))
 
 
 @register.filter
-def readable(value):
+def readable(value: object) -> str:
     """A value that may be an ISO 8601 timestamp: ``when`` if it is, its names held if not."""
 
     if not isinstance(value, str) or "T" not in value:
@@ -411,7 +422,7 @@ def readable(value):
 
 
 @register.filter
-def then(value, marks):
+def then(value: object, marks: object) -> str:
     """``marks`` split at ``|``: the first when ``value`` holds, the second
     (or none) when it does not. The mark a value takes depends on what the
     sentence says after it (``{% with mark=relay|then:"," %}``), and
@@ -421,14 +432,15 @@ def then(value, marks):
     return yes if value else no
 
 
-def _request(context):
+def _request(context: Context) -> HttpRequest | None:
     """The request being drawn: the one a context carries, which an ``{% include ...
     only %}`` keeps, or else the variable a plain ``Context`` was given."""
 
-    return getattr(context, "request", None) or context.get("request")
+    request: HttpRequest | None = getattr(context, "request", None) or context.get("request")
+    return request
 
 
-def _is_this_page(context, url: str) -> bool:
+def _is_this_page(context: Context, url: str) -> bool:
     """Whether ``url`` is the page being rendered, not a fragment of it."""
 
     request = _request(context)
@@ -439,19 +451,21 @@ def _is_this_page(context, url: str) -> bool:
 
 
 @answers(register, takes_context=True)
-def is_this_page(context, url):
+def is_this_page(context: Context, url: object) -> bool:
     """``{% is_this_page url as here %}``: whether ``url`` is the view being
     drawn, its path and its query: a control that would only lead there is
     the view's own state, never a way to it."""
 
-    url = str(url or "")
-    return _is_this_page(context, url) and parse_qs(urlsplit(url).query) == parse_qs(
-        _request(context).META.get("QUERY_STRING", "")
+    address, request = str(url or ""), _request(context)
+    return (
+        request is not None
+        and _is_this_page(context, address)
+        and parse_qs(urlsplit(address).query) == parse_qs(request.META.get("QUERY_STRING", ""))
     )
 
 
 def entity(
-    context,
+    context: Context,
     link: Annotated[
         Any, Describe("The thing's link, as the link builder answered for it or a record's read writes it.")
     ],
@@ -459,7 +473,7 @@ def entity(
     label: Annotated[Any, Describe("The words it is named by, in place of its own.")] = "",
     mark: Annotated[Any, Describe("The punctuation after the name, held to it.")] = "",
     lead: Annotated[Any, Describe('Words said quietly before the name ("at", "by"), held to it.')] = "",
-):
+) -> SafeString:
     """One entity name, as the link builder answered for it.
 
     ``link`` is an ``application.entity_links.EntityLink``, or a record's mapping of one. Every mention of an
@@ -475,11 +489,12 @@ def entity(
     return format_html('<span class="led"><span class="muted">{}</span> {}</span>', lead, named)
 
 
-def _named(context, link, *, code, label, mark):
+def _named(
+    context: Context, given: EntityLink | Mapping[str, Any] | None, *, code: bool, label: object, mark: str
+) -> SafeString:
     """The name ``entity`` draws, before any words it leads with."""
 
-    if isinstance(link, Mapping):
-        link = EntityLink(**link)
+    link = EntityLink(**given) if isinstance(given, Mapping) else given
     if link is None:
         return empty_value() + conditional_escape(mark)
     # A count of nothing is still a name to show.
@@ -488,9 +503,9 @@ def _named(context, link, *, code, label, mark):
     toned = format_html(' class="toned tone-{}"', tone) if tone else ""
     if label is not None and label != "":
         link = replace(link, label=str(label))
-    label = format_html("<code>{}</code>", breakable(link.label, mark)) if code else breakable(link.label, mark)
+    name = format_html("<code>{}</code>", breakable(link.label, mark)) if code else breakable(link.label, mark)
     if link.url and not link.external and _is_this_page(context, link.url):
-        return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, label)
+        return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, name)
     if link.url and link.external:
         return mark_safe(  # noqa: S308 - the template's own escaped output
             render_to_string(
@@ -499,7 +514,7 @@ def _named(context, link, *, code, label, mark):
                     "url": link.url,
                     "arrow": True,
                     "entity": link.kind_label,
-                    "content": label,
+                    "content": name,
                     "css": "toned" if tone else "",
                     "tone": tone,
                 },
@@ -512,12 +527,12 @@ def _named(context, link, *, code, label, mark):
             toned,
             link.kind_label,
             format_html(' title="{}"', link.title) if link.title else "",
-            label,
+            name,
         )
-    return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, label)
+    return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, name)
 
 
-def cell_line(text, url="", *, lines: Literal[1, 2] = 2):
+def cell_line(text: object, url: str = "", *, lines: Literal[1, 2] = 2) -> SafeString:
     """One fact in a table cell written as a line (``.cell-line``), a link when
     ``url`` is given: its names held as ``breakable`` holds them, its words cut
     by the line's own box, and a cut one reads whole as any cut value does
@@ -532,7 +547,7 @@ def cell_line(text, url="", *, lines: Literal[1, 2] = 2):
     return format_html('<span class="cell-line"{}>{}</span>', one, inside)
 
 
-def _cell_line_frame(_name: str, given: dict) -> dict:
+def _cell_line_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """The partial's variables: the first line drawn from ``text`` when the
     tag stands alone (the markup it encloses otherwise), and the second line's
     words held as ``breakable`` holds them unless they are markup already."""
@@ -577,7 +592,7 @@ CELL_LINE = Part(
 
 
 @register.tag(name="cell_line")
-def compile_cell_line(parser, token) -> SlotsNode:
+def compile_cell_line(parser: Parser, token: Token) -> SlotsNode:
     bits = token.split_contents()[1:]
     given = token_kwargs(list(bits), parser)
     if len(given) != len(bits) or not CELL_LINE.admits(set(given)):
@@ -598,17 +613,17 @@ def compile_cell_line(parser, token) -> SlotsNode:
 compile_cell_line.__wrapped__ = CELL_LINE  # type: ignore[attr-defined]  # a function's attribute, which typeshed does not declare
 
 
-def _viewer(context):
+def _viewer(context: Context) -> Principal:
     """Who the page is rendered for, as the application asks about them."""
 
     return security.web_principal(context["request"].user)
 
 
 def reference(
-    context,
+    context: Context,
     row: Annotated[Any, Describe("The record that holds the reference.")],
     field: Annotated[str, Describe("The field it is held in.")],
-):
+) -> EntityLink | None:
     """``{% reference expense "paid_from" as account %}``: the link for the
     reference a row holds, for ``{% entity %}``. None when it holds none, or
     one this viewer may not be told about."""
@@ -617,10 +632,10 @@ def reference(
 
 
 def referenced_by(
-    context,
+    context: Context,
     thing: Annotated[Any, Describe("A record, or the kind of thing it is.")],
     identity: Annotated[Any, Describe("Given a kind, what its page is addressed by.")] = "",
-):
+) -> dict[str, Any]:
     """Everything that names a thing, for that thing's page: a card per kind
     of reference, as every related list is drawn (``partials/_related.html``).
 
@@ -638,7 +653,7 @@ def referenced_by(
 
 
 @register.filter
-def interface_label(value):
+def interface_label(value: str | Iterable[str] | None) -> str:
     """An interface, or a list of them joined, as the audit log names it: ``mcp`` reads "MCP"."""
 
     if isinstance(value, str):
@@ -647,28 +662,28 @@ def interface_label(value):
 
 
 @register.filter
-def kind_label(kind):
+def kind_label(kind: object) -> str:
     """What a registry kind is called in a sentence: ``tailscale.device`` reads "Tailnet device"."""
 
     return label(str(kind or ""))
 
 
 @register.filter
-def entity_of(kind, identity):
+def entity_of(kind: object, identity: object) -> EntityLink:
     """``{% entity "machine"|entity_of:name %}``: the link builder's answer for one thing."""
 
     return entity_link(str(kind), str(identity or ""))
 
 
 @register.filter
-def declared_link(link):
+def declared_link(link: Any) -> EntityLink:
     """A link an emitter declared (a label and a url), as an entity mention."""
 
     return declared(link.label, link.url)
 
 
 @register.filter
-def outside(url):
+def outside(url: object) -> EntityLink:
     """``{% entity url|outside label=name %}``: a page outside HQ, named.
 
     A url that is not a web address leaves the name unlinked, so a page builds
@@ -678,7 +693,7 @@ def outside(url):
 
 
 @register.filter
-def record(row, section=""):
+def record(row: Addressed | None, section: object = "") -> EntityLink | None:
     """``{% entity row|record label=row.name %}``: a record named by its own
     page, which its model declares (``get_absolute_url``), never a route and
     key a template spells; ``row|record:"updates"`` opens it at ``#updates``.
@@ -688,7 +703,7 @@ def record(row, section=""):
 
 
 @register.filter
-def connection_anchor(ref):
+def connection_anchor(ref: object) -> str:
     """The id of a connection's row, the target of its entity link."""
 
     return anchor(str(ref or ""))
@@ -709,7 +724,7 @@ def reads_as_code(text: str) -> bool:
 
 
 @register.filter
-def readout(value):
+def readout(value: object) -> SafeString:
     """A value as a readout shows it: an identifier in code, anything a person
     would write in a sentence (a count, a word, a phrase) as text.
 
@@ -727,31 +742,31 @@ def readout(value):
 
 
 @register.filter
-def host(url):
+def host(url: object) -> str:
     """The host a web address names: what an outside link says it opens."""
 
     return urlsplit(str(url or "")).hostname or ""
 
 
 @register.filter
-def web_url(value):
+def web_url(value: object) -> str:
     """An href from data someone else wrote: http(s) or nothing."""
 
     return _web_url(value)
 
 
 @register.filter
-def named_links(text):
+def named_links(text: str) -> tuple[EntityLink | str, ...]:
     """Free text as plain stretches and the links of the names HQ knows in
     it, for ``partials/_linked_text.html``."""
     return _named_links(text)
 
 
 def open_problems(
-    context,
+    context: Context,
     *,
     otherwise: Annotated[Any, Describe("The queue's rows it draws where nothing is open about the page.")] = (),
-):
+) -> dict[str, Any]:
     """The open problems about the thing this page shows, found by the page's
     own address, as ``partials/_problems.html`` draws them. One read of a
     stored answer, made only by a page that asks."""
@@ -762,13 +777,13 @@ def open_problems(
 
 
 @register.filter
-def urgent(problems):
+def urgent(problems: Iterable[object] | None) -> list[object]:
     """The urgent ones of ``problems``: the only ones framed above a page."""
     return [item for item in problems or () if urgency_tone(item) == Tone.SERIOUS]
 
 
 @register.filter
-def not_urgent(problems):
+def not_urgent(problems: Iterable[object] | None) -> list[object]:
     """The rest of ``problems``, each drawn as a line."""
     return [item for item in problems or () if urgency_tone(item) != Tone.SERIOUS]
 

@@ -3,6 +3,8 @@ is met, unmet or unavailable (``standards.Standing``), and opens to say why:
 the connection panel's path to HQ, and inside each of its hops the checks it
 rests on."""
 
+from typing import Any
+
 from django import template
 
 from hq.platform.application.page_parts import html_attributes
@@ -16,7 +18,7 @@ from hq.platform.core.templatetags.list_tags import LIST
 register = template.Library()
 
 
-def rung_frame(_name: str, given: dict) -> dict:
+def rung_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """What a rung's partial draws from what a page gave: a check's ``result``
     standing and toned as the result is, or a stop's standing, unavailable
     unless given or the stop is one no check reads (an ``icon`` and no state),

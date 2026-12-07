@@ -1,6 +1,7 @@
 """The select: a choice of one, which may say what is chosen in a status tone."""
 
-from typing import Annotated, Literal
+from collections.abc import Iterable
+from typing import Annotated, Any, Literal
 
 from django import template
 
@@ -22,33 +23,33 @@ def _named(name: str) -> str:
 
 def select(
     name: Annotated[str, Reads(_named)],
-    options,
-    chosen=None,
-    label="",
-    id="",
+    options: Iterable[object] | None,
+    chosen: object = None,
+    label: str = "",
+    id: str = "",
     tone: Tone | Literal[""] = "",
-    every="",
-    submit_on_change=False,
-) -> dict:
+    every: str = "",
+    submit_on_change: bool = False,
+) -> dict[str, Any]:
     """A choice of one: its field's name, each option with whether it is the
     chosen one, and the tone's classes."""
 
     tone = Tone(tone) if tone else ""
     # None chooses the option with no value, as a field left at its default does.
-    chosen = str(chosen or "")
+    picked = str(chosen or "")
     # A value alone is its own words: a year, a port, a machine's name.
-    options = tuple(option if isinstance(option, (tuple, list)) else (option, option) for option in options or ())
+    pairs = tuple(option if isinstance(option, (tuple, list)) else (option, option) for option in options or ())
     if every:
         # A choice with no value of its own is a view's or an order's
         # default, named for what it shows, which "Any" would contradict.
-        if any(not value for value, _ in options):
+        if any(not value for value, _ in pairs):
             raise template.TemplateSyntaxError(f"select every= narrows; {name} names its own default, so it picks")
-        options = (("", f"Any {every}"), *options)
+        pairs = (("", f"Any {every}"), *pairs)
     return {
         "name": name,
         "id": id,
         "label": label,
-        "choices": [(str(value or ""), words, str(value or "") == chosen) for value, words in options],
+        "choices": [(str(value or ""), words, str(value or "") == picked) for value, words in pairs],
         "classes": f"toned tone-{tone}" if tone else "",
         "submit_on_change": submit_on_change,
     }

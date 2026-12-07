@@ -2,8 +2,10 @@
 words, a row of buttons, the content column, a list of steps or sentences,
 and a row of chips."""
 
+from typing import Any
+
 from django import template
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import sequence, tags
@@ -14,7 +16,7 @@ from hq.platform.core.templatetags.icon_tags import drawn
 register = template.Library()
 
 
-def framed(given: dict, own: str, named: dict) -> dict:
+def framed(given: dict[str, Any], own: str, named: dict[str, Any]) -> dict[str, Any]:
     """A part's opening and closing tags, its ``element`` the one given (a
     choice its option holds it to), its class ``own`` before the page's
     ``css``, and each ``data_*`` option an attribute. Built here rather than
@@ -32,7 +34,7 @@ def framed(given: dict, own: str, named: dict) -> dict:
     }
 
 
-def card_frame(_name: str, given: dict) -> dict:
+def card_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """A card's opening and closing tags."""
 
     named = {
@@ -46,7 +48,7 @@ def card_frame(_name: str, given: dict) -> dict:
     return framed(given, "card", named)
 
 
-def muted_frame(_name: str, given: dict) -> dict:
+def muted_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """Muted words' opening and closing tags."""
 
     tip = given.get("tip")
@@ -95,7 +97,7 @@ MUTED = Part(
 slotted(MUTED, library=register)
 
 
-def muted(content: str, **given) -> str:
+def muted(content: str, **given: object) -> SafeString:
     """Words drawn already, muted from Python as ``{% muted %}`` mutes them:
     its partial writes the frame its shape builds around them."""
 

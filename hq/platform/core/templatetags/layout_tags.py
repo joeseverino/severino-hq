@@ -1,6 +1,8 @@
 """The layout: how a page lays out a run of its sections, each way one kind
 of one part, so no page writes a layout container of its own."""
 
+from typing import Any
+
 from django import template
 
 from hq.platform.application.page_parts import html_attributes
@@ -18,7 +20,7 @@ KINDS = {
 }
 
 
-def layout_frame(_name: str, given: dict) -> dict:
+def layout_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """The class and attributes the partial draws from what a page gave."""
 
     css = {"flow": "section-flow", "charts": "domain-charts", "pair": "two-col", "split": "split"}

@@ -1,5 +1,7 @@
 """The notice: every banner and message a page shows, in one of its tones."""
 
+from typing import Any
+
 from django import template
 
 from hq.platform.application.page_parts import html_attributes
@@ -22,7 +24,7 @@ TONES = {
 }
 
 
-def notice_frame(_name: str, given: dict) -> dict:
+def notice_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """What the partial draws from what a page gave: the classes of its tone,
     the live region it is (an error interrupts, anything else waits its turn)
     and its ``data-`` attributes."""

@@ -8,7 +8,7 @@ draws ``partials/_filter_bar.html``. A list's table toolbar is the same bar
 import hashlib
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import override
+from typing import Any, override
 
 from django import template
 from django.utils.html import escape
@@ -23,7 +23,7 @@ register = template.Library()
 FILTER_BAR_PARTIAL = "partials/_filter_bar.html"
 
 
-def filter_bar_frame(name: str, given: dict) -> dict:
+def filter_bar_frame(name: str, given: dict[str, Any]) -> dict[str, Any]:
     """What the partial draws from what a page gave: its classes, the verb
     that sends it (Filter unless told, and Apply where it stands with choices
     that fold, so it never stands beside the Filters control that opens

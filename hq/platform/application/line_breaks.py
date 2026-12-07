@@ -174,7 +174,7 @@ def _token(word: str, *, sole: bool) -> str:
 _CLOSING = re.compile(r"(?:</span>)*$")
 
 
-def button_words(value):
+def button_words(value: object) -> SafeString:
     """A control's words as ``breakable`` draws them, in one box when they
     are drawn in more than one piece: a control is a flex box (page.css,
     Buttons), where each run of text and each token would be an item of its
@@ -186,7 +186,7 @@ def button_words(value):
     return format_html('<span class="button-words">{}</span>', words)
 
 
-def breakable(value, mark=""):
+def breakable(value: object, mark: object = "") -> SafeString:
     """``value`` as tokens, one per word: escaped, with a line-break opportunity where an address or a path may wrap.
 
     The one way a template writes an identifier. ``mark`` is the punctuation
@@ -417,7 +417,7 @@ def code_spans(value):
 _BARE_CODE = re.compile(r"(<code(?:\s[^>]*)?>)([^<]+)(</code>)")
 
 
-def code_breaks(value):
+def code_breaks[T](value: T) -> T | SafeString:
     """``value``, a part's markup, with each code element that holds only text
     drawn as ``breakable`` draws it, so an identifier a page wrote bare wraps
     at its seams and never inside a hyphenated name. Text that is not markup

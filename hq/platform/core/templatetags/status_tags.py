@@ -9,6 +9,7 @@ from dataclasses import replace
 from typing import Annotated, Any
 
 from django import template
+from django.utils.safestring import SafeString
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.display_words import Code
@@ -25,15 +26,20 @@ register = template.Library()
 register.filter("tone_class", tone_class)
 
 
-def _field(thing, name: str) -> str:
+def _value(thing: object, name: str) -> object:
     """A queue item's field, from its projection (a mapping) or a record."""
 
-    value = thing.get(name) if isinstance(thing, dict) else getattr(thing, name, None)
-    return value if isinstance(value, dict) else str(value or "")
+    return thing.get(name) if isinstance(thing, dict) else getattr(thing, name, None)
+
+
+def _field(thing: object, name: str) -> str:
+    """A queue item's field in words."""
+
+    return str(_value(thing, name) or "")
 
 
 @register.filter
-def urgency_tone(item):
+def urgency_tone(item: object) -> str:
     """A queue item's tone: a notice reads as news, the rest as how urgent."""
 
     notice, status = _field(item, "notice") not in ("", "False"), _field(item, "status")
@@ -41,16 +47,16 @@ def urgency_tone(item):
 
 
 @register.filter
-def origin_tip(item, mark=""):
+def origin_tip(item: object, mark: str = "") -> str:
     """What a queue item's urgency says on hover: how urgent on a row's mark
     (``item|origin_tip:"mark"``), then why, as its panel leads with it."""
 
-    why = ended(_field(_field(item, "origin") or {}, "why"))
+    why = ended(_field(_value(item, "origin") or {}, "why"))
     return f"{f'{_field(item, "urgency")}. ' if mark else ''}{why} ⌘-click for more."
 
 
 @register.filter
-def drift_tip(reading):
+def drift_tip(reading: Any) -> str:
     """A drifted reading in a sentence: what HQ expects and what is live."""
 
     return f"{reading.label}: HQ expects {reading.desired}, live is {reading.value}"
@@ -72,7 +78,7 @@ def status(
     icon: Annotated[str, Describe("Its words after an icon in its tone."), Reads(drawn)] = "",
     shown: Annotated[bool, Describe("Its words shown; with `False`, its icon alone, the words said aloud.")] = True,
     **data: Annotated[Any, Describe("Each a `data-` attribute.")],
-):
+) -> SafeString:
     """``{% status machine.state %}``: a subject's state as a pill in its
     words and tone, other words in a tone; ``pill``, ``dot``, ``ink``,
     ``icon`` and ``chip`` are ``status_pill``'s, and several parts are one label."""

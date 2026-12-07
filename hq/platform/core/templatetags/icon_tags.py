@@ -21,7 +21,10 @@ SHEET = "img/icons.svg"
 def symbols() -> frozenset[str]:
     """Each symbol the sheet draws, by its id."""
 
-    drawn = Path(finders.find(SHEET)).read_text(encoding="utf-8")
+    sheet = finders.find(SHEET)
+    if sheet is None:
+        raise FileNotFoundError(f"No static finder holds {SHEET}.")
+    drawn = Path(sheet).read_text(encoding="utf-8")
     return frozenset(re.findall(r'<symbol\s+id="([^"]+)"', drawn))
 
 

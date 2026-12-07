@@ -8,10 +8,13 @@ itself a level down.
 """
 
 from dataclasses import Field, fields
+from typing import Any, cast, override
 
 from django import template
+from django.template import Context
+from django.template.base import FilterExpression, Parser, Token
 from django.template.library import TagHelperNode, parse_bits
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application import page_parts
 from hq.platform.application.page_parts import LAST_LEVEL, SECTION_PARTIAL, TOP_LEVEL, SectionPart
@@ -34,7 +37,7 @@ _IDS = "hq.part_tags.ids"
 _FILLED = frozenset({"heading", "data", "level", "template", "context"})
 
 
-def _option(field: Field) -> Option:
+def _option(field: Field[Any]) -> Option:
     return Option(default=field.default, choices=choices_of(field.type), about=field.doc or "")
 
 
@@ -157,19 +160,26 @@ SECTION = _section()
 
 
 class SectionNode(TagHelperNode):
-    def __init__(self, args, kwargs, parts: dict[str, template.NodeList]) -> None:
+    def __init__(
+        self, args: list[FilterExpression], kwargs: dict[str, FilterExpression], parts: dict[str, template.NodeList]
+    ) -> None:
         super().__init__(SECTION, takes_context=False, args=args, kwargs=kwargs)
         SECTION.compiled(kwargs)
         self.child_nodelists = tuple(f"nodelist_{name}" for name in parts)
         for name, nodelist in parts.items():
             setattr(self, f"nodelist_{name}", nodelist)
 
-    def _rendered(self, name: str, context) -> str:
+    def _rendered(self, name: str, context: Context) -> SafeString:
         # Rendered by the page's own template, so escaped already.
-        return mark_safe(getattr(self, f"nodelist_{name}").render(context).strip())  # noqa: S308 - the template's own escaped output
+        nodelist: template.NodeList = getattr(self, f"nodelist_{name}")
+        return mark_safe(nodelist.render(context).strip())  # noqa: S308 - the template's own escaped output
 
-    def render(self, context) -> str:
-        args, options = self.get_resolved_arguments(context)
+    @override
+    def render(self, context: Context) -> str:
+        # Each value as the context holds it, which django-stubs declares as
+        # an int or a SafeString.
+        resolved = cast(tuple[list[Any], dict[str, Any]], self.get_resolved_arguments(context))
+        args, options = resolved
         SECTION.held(options)
         data = {name.removeprefix("data_"): options.pop(name) for name in list(options) if name.startswith("data_")}
         heading = args[0] if args else ""
@@ -177,7 +187,7 @@ class SectionNode(TagHelperNode):
         # A name the context lacks resolves to "", which counts nothing.
         if options.get("counts") == "":
             options["counts"] = None
-        root = context.render_context.dicts[0]
+        root = _kept(context)
         level = root.get(_LEVEL, TOP_LEVEL)
         part = SectionPart(heading=heading, level=level, data=data, **options)
         root[_LEVEL] = min(level + 1, LAST_LEVEL)
@@ -190,17 +200,26 @@ class SectionNode(TagHelperNode):
         )
         if values is None:
             return ""
+        assert context.template is not None  # noqa: S101 - a node draws only inside its template
         return context.template.engine.get_template(SECTION.partial).render(context.new(values)).strip()
 
 
-def drawn_ids(context) -> set[str]:
+def _kept(context: Context) -> dict[str, Any]:
+    """What this drawing of a page keeps across its parts and includes: the
+    render context's first scope, whose values django-stubs declares as words."""
+
+    return cast(dict[str, Any], context.render_context.dicts[0])
+
+
+def drawn_ids(context: Context) -> set[str]:
     """Every id the parts have drawn on this page so far, which the next part
     to draw one numbers its own past."""
 
-    return context.render_context.dicts[0].setdefault(_IDS, set())
+    drawn: set[str] = _kept(context).setdefault(_IDS, set())
+    return drawn
 
 
-def _unique(context, heading_id: str) -> str:
+def _unique(context: Context, heading_id: str) -> str:
     """The heading id this drawing takes: the part's own, numbered past any
     other part on this page drew, so no two share one."""
 
@@ -214,8 +233,10 @@ def _unique(context, heading_id: str) -> str:
 
 
 @register.tag(name="section")
-def compile_section(parser, token) -> SectionNode:
+def compile_section(parser: Parser, token: Token) -> SectionNode:
     options = list(SECTION.options)
+    # Each option's default, which django-stubs narrows to an int.
+    defaults: dict[str, Any] = {name: option.default for name, option in SECTION.options.items()}
     args, kwargs = parse_bits(
         parser,
         token.split_contents()[1:],
@@ -224,7 +245,7 @@ def compile_section(parser, token) -> SectionNode:
         "data",
         tuple(option.default for option in SECTION.ordered.values()),
         options,
-        {name: option.default for name, option in SECTION.options.items()},
+        defaults,
         "section",
     )
     if not args and "moment" not in kwargs:
@@ -250,8 +271,9 @@ class HeadedNode(template.Node):
         self.nodelist = nodelist
         self.top = top
 
-    def render(self, context) -> str:
-        root = context.render_context.dicts[0]
+    @override
+    def render(self, context: Context) -> str:
+        root = _kept(context)
         level = root.get(_LEVEL, TOP_LEVEL)
         root[_LEVEL] = TOP_LEVEL + 1 if self.top else min(level + 1, LAST_LEVEL)
         try:
@@ -261,7 +283,7 @@ class HeadedNode(template.Node):
 
 
 @register.tag(name="headed")
-def compile_headed(parser, token) -> HeadedNode:
+def compile_headed(parser: Parser, token: Token) -> HeadedNode:
     """``{% headed %}body{% endheaded %}`` (its Part's rules)."""
 
     bits = token.split_contents()[1:]

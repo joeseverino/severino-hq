@@ -15,6 +15,7 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, check_drop, column_kind
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, answers, slotted
+lazy from hq.platform.application.cadence_chart import CadenceMatrix
 lazy from hq.platform.core.drawn_tables import drawn
 
 register = template.Library()
@@ -36,7 +37,7 @@ LINE_FRAME = f"<template data-open-line>{_open_line(1, '', [('', '<span data-row
 
 
 @register.simple_block_tag
-def open_line(content):
+def open_line(content: str) -> SafeString:
     """An open line holding one unlabeled entry (``OPEN_LINE``'s rules)."""
 
     return mark_safe(_open_line(1, "", [("", content)]))  # noqa: S308 - the body is rendered template output, escaped there
@@ -72,7 +73,7 @@ def _server_sort(context: Any, ascending: str, descending: str) -> dict[str, str
     }
 
 
-def _one_sort(*, label, sort, local_sort):
+def _one_sort(*, label: str, sort: str, local_sort: object) -> None:
     if sort and local_sort:
         raise ValueError(f"Column {label!r} sorts on the server or on the page, not both.")
 
@@ -138,7 +139,7 @@ def chart_table(chart: Any) -> DataTable:
 
 
 @answers(register)
-def cadence_table(matrix: Any, *, label: str = "", compact: bool = False) -> DataTable:
+def cadence_table(matrix: CadenceMatrix, *, label: str = "", compact: bool = False) -> DataTable:
     """``{% cadence_table matrix label=... compact=... as table %}``: a
     cadence matrix as its table of marks (``CadenceMatrix.table``)."""
 

@@ -145,7 +145,7 @@ def topology_map(focus: str = "") -> dict[str, Any]:
 
 # The whole map, its quiet lane and unlinked card left out until asked, with
 # nothing selected.
-TOPOLOGY_MAP = Example(context=topology_map)
+TOPOLOGY_MAP: Example = Example(context=topology_map)
 
 
 def _one_lane() -> dict[str, Any]:
@@ -162,6 +162,6 @@ def _one_lane() -> dict[str, Any]:
     return TopologyView.drawn(Topology(nodes=nodes, edges=edges))
 
 
-TOPOLOGY_MAP_STATES = {
+TOPOLOGY_MAP_STATES: dict[str, Example] = {
     "one-lane": Example("{% include drawing %}", context=lambda: {**_one_lane(), "drawing": PARTS_MAP.partial})
 }

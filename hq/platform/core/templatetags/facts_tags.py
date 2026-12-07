@@ -2,11 +2,11 @@
 ``{% facts %}`` around each ``{% fact %}``."""
 
 import re
-from collections.abc import Iterable
-from typing import NamedTuple
+from collections.abc import Iterable, Mapping
+from typing import Any, NamedTuple, override
 
 from django import template
-from django.template.base import token_kwargs
+from django.template.base import FilterExpression, Parser, Token, token_kwargs
 from django.utils.safestring import mark_safe
 
 from hq.platform.application.card_items import Answer
@@ -28,7 +28,7 @@ _LONE_LINK = re.compile(r"<small>\s*(<a\b(?:(?!<a\b).)*?</a>)\s*</small>", re.DO
 
 
 @register.filter(is_safe=True)
-def fact_markup(value):
+def fact_markup(value: object) -> object:
     """A fact's value or detail as the part draws it: a link that is the whole
     value or a whole line of its detail stands alone, a link among words is
     one of them (`prose`, which base.css underlines), and code a page wrote
@@ -49,7 +49,7 @@ _LEADING_TONE = re.compile(r'\s*<(?:a|span)\b[^>]*\bclass="(?![^"]*\btoned-ink-c
 
 
 @register.filter
-def leading_tone(value):
+def leading_tone(value: object) -> str:
     """The tone of the words a fact's value in markup opens with, or "": the
     tone a fact drawn as its block takes, so it is only ever its words'."""
 
@@ -68,7 +68,7 @@ LAYOUTS = ("list", "band", "inline")
 SIZES = ("small", "regular", "large", "lead")
 
 
-def _attributes(_name: str, given: dict) -> dict:
+def _attributes(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """What a page gave, each ``data_*`` option as an attribute of the element."""
 
     data = {option.replace("_", "-"): value for option, value in given.items() if option.startswith("data_")}
@@ -82,7 +82,8 @@ class FactTakes(Part):
     """What ``{% fact %}`` takes: its label first, then its options. Given
     ``value``, the option ``bare_with`` names, it encloses nothing."""
 
-    def values(self, given: dict) -> dict:
+    @override
+    def values(self, given: Mapping[str, object]) -> dict[str, Any]:
         given = super().values(given)
         if isinstance(answer := given.get("value"), Answer):
             if given.get("detail"):
@@ -134,8 +135,8 @@ class Line(NamedTuple):
 
     text: str = ""
     code: bool = False
-    links: tuple = ()
-    parts: Listed | None = None
+    links: tuple[object, ...] = ()
+    parts: Listed[Any] | None = None
 
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
@@ -413,7 +414,7 @@ FACT = FactTakes(
 )
 
 
-def _options(part: Part, bits: list[str], parser) -> dict:
+def _options(part: Part, bits: list[str], parser: Parser) -> dict[str, FilterExpression]:
     given = token_kwargs(list(bits), parser)
     if len(given) != len(bits) or not part.admits(set(given)):
         raise template.TemplateSyntaxError(part.refused())
@@ -421,7 +422,7 @@ def _options(part: Part, bits: list[str], parser) -> dict:
 
 
 @register.tag(name="facts")
-def compile_facts(parser, token) -> SlotsNode:
+def compile_facts(parser: Parser, token: Token) -> SlotsNode:
     given = _options(FACTS, token.split_contents()[1:], parser)
     if FACTS.bare_with in given:
         return SlotsNode(FACTS, {}, given)
@@ -433,7 +434,7 @@ def compile_facts(parser, token) -> SlotsNode:
 
 
 @register.tag(name="fact")
-def compile_fact(parser, token) -> SlotsNode:
+def compile_fact(parser: Parser, token: Token) -> SlotsNode:
     bits = token.split_contents()[1:]
     if not bits or "=" in bits[0]:
         raise template.TemplateSyntaxError('fact takes its label first: {% fact "Label" value=... %}')

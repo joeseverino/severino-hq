@@ -1,6 +1,8 @@
 """The switch: a row of links to the same view, one of them current, as a
 reporting window, a status filter, a tool's tabs or a zone's siblings are."""
 
+from typing import Any
+
 from django import template
 
 from hq.platform.core.template_parts import Example, Option, Part, slotted
@@ -11,13 +13,13 @@ SWITCH_PARTIAL = "partials/_switch.html"
 CHOICE_PARTIAL = "partials/_switch.html#choice"
 
 
-def switch_frame(_name: str, given: dict) -> dict:
+def switch_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """The navigation's name, which tells one switch on a page from another."""
 
     return {"label": given["label"]}
 
 
-def choice_frame(_name: str, given: dict) -> dict:
+def choice_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """One choice: where it leads, whether it is the current one, and its
     count, which is drawn for any number given, nought included."""
 

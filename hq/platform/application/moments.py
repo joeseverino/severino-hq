@@ -484,11 +484,11 @@ def days_away(days: int) -> str:
     return Figure(near.get(days) or (f"in {said}" if days > 0 else f"{said} ago"), days)
 
 
-def expiry_words(when: datetime | int) -> Phrase:
+def expiry_words(when: date | int) -> Phrase:
     """When something runs out, from today: "expires in 3 days", "expires today", "expired 4 days ago".
 
-    ``when`` is the moment it runs out, or the days left as ``days_until``
-    counts them. A past expiry is a past tense, never a count below nothing.
+    ``when`` is the moment it runs out, a day read as its start, or the days
+    left as ``days_until`` counts them. A past expiry is a past tense, never a count below nothing.
     The controller's ``expiryWords`` says the same, and
     ``controller/providers/testdata/expiry-words.json`` holds both to one table.
     """
@@ -496,8 +496,11 @@ def expiry_words(when: datetime | int) -> Phrase:
     return Phrase(_expiry_words(when)) if isinstance(when, int) else Reworded(_expiry_words, when)
 
 
-def _expiry_words(when: datetime | int) -> str:
-    days = when if isinstance(when, int) else days_until(when)
+def _expiry_words(when: date | int) -> str:
+    if isinstance(when, int):
+        days = when
+    else:
+        days = days_until(when if isinstance(when, datetime) else datetime.combine(when, datetime.min.time()))
     if days > 0:
         return f"expires in {span(days)}"
     if days == 0:
