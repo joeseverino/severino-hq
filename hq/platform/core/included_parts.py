@@ -44,6 +44,10 @@ CHART = _part(
 
     A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
     tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
+
+    A bar's category label wraps in its bar's column. An axis too crowded for its card thins to
+    every other label, then to its first and last, at the frame width its labels need
+    (`Chart.half_at`, `Chart.ends_at`); the table under the chart names every one.
     """,
     example=charts.CHART,
     states=charts.CHART_STATES,
