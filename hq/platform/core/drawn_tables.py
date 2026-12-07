@@ -9,7 +9,7 @@ from typing import Any
 
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
-from django.utils.text import slugify
+from django.utils.text import get_text_list, slugify
 
 from hq.platform.application.absence import Absent
 from hq.platform.application.labels import dot_after
@@ -273,12 +273,31 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
         drawn_row.facts.cells.append(drawn_row.actions.facts)
         # An ask shows its state's word alone in the row, so its open line
         # says its note whole, where ask.js keeps it (``_ask.html``): how its
-        # work stands, or why its press is refused.
+        # work stands, or why its press is refused. Presses refused for one
+        # reason say it once, under all their labels; a refused one follows no
+        # work, so no script keeps its line.
+        asks = [ask for ask in (*row.asks, *(action.asked for action in row.actions if action.asked)) if ask.said]
+        refused: dict[str, list[str]] = {}
+        for ask in asks:
+            if ask.refusal:
+                refused.setdefault(ask.refusal, []).append(ask.label)
         drawn_row.actions.facts.moved += [
-            Moved("below", ask.label, Below(ask.label, (Cell(said, data={"ask-why": ask.url}),)))
-            for ask in (*row.asks, *(action.asked for action in row.actions if action.asked))
-            if (said := ask.said)
+            *(
+                Moved("below", ask.label, Below(ask.label, (Cell(ask.said, data={"ask-why": ask.url}),)))
+                for ask in asks
+                if not ask.refusal
+            ),
+            *(
+                Moved("below", label, Below(label, (Cell(reason),)))
+                for label, reason in ((get_text_list(labels, "and"), reason) for reason, labels in refused.items())
+            ),
         ]
+        # A change its connection cannot make says why there too, its needs
+        # in the row (``_write_gap.html``).
+        if row.gap:
+            drawn_row.actions.facts.moved.append(
+                Moved("below", row.gap.needs, Below(row.gap.needs, (Cell(row.gap.reason),)))
+            )
     if row.evidence and drawn_row.facts.cells:
         drawn_row.facts.cells[-1].moved.append(Moved("below", "evidence", row.evidence))
     drawn_row.editor = next((cell.editor for cell in cells if cell.editor and cell.editor["open"]), None)

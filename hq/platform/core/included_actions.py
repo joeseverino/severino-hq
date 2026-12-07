@@ -107,8 +107,9 @@ WRITE_GAP = _part(
     "What stands where a change would be offered when its connection cannot make it, from a `WriteGap`.",
     rules="""
     Every page that would offer a change its connection cannot make offers this instead: what the change
-    needs, linked to the setup step that gives it, with the whole reason as its title (`data-write-gap`).
-    A row draws it through `Row(gap=)` and a form through its `gap`.
+    needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
+    after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
+    to, and a form through its `gap`, in its verb's place.
     """,
     example=tags.WRITE_GAP,
     states=tags.WRITE_GAP_STATES,

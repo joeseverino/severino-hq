@@ -85,7 +85,6 @@ and those that hold across parts in [Design](Design.md).
 | `button` | `count` | `None` |  | A count of what it holds, after its words. |
 | `button` | `css` |  |  | Classes in place of its look, for a control not drawn as a button. |
 | `button` | `current` | `False` |  | It names the page being drawn. |
-| `button` | `disabled` | `False` |  | Neither a link nor a form, kept in the tab order. |
 | `button` | `expanded` | `None` |  | Shows or hides what it governs, and which it does now. |
 | `button` | `heard` |  |  | Its name aloud, where its words are a glyph or none and it has no title. |
 | `button` | `hit` | `False` |  | Drawn smaller than a target, so it asks for its hit area. |
@@ -1733,8 +1732,9 @@ healthy estate.
 ### partials/_write_gap.html (host only)
 
 Every page that would offer a change its connection cannot make offers this instead: what the change
-needs, linked to the setup step that gives it, with the whole reason as its title (`data-write-gap`).
-A row draws it through `Row(gap=)` and a form through its `gap`.
+needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
+after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
+to, and a form through its `gap`, in its verb's place.
 
 ### record_history
 

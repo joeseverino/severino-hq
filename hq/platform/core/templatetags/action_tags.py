@@ -175,7 +175,7 @@ def offer_markup(offer, *, look=""):
     return _posting(offer.label, offer, classes=button_classes(look or offer.look))
 
 
-def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, hit=False, context=None):
+def _posting(label, offer, *, classes, title="", pressed=None, hit=False, context=None):
     """The one way HQ writes a button that posts: what ``offer`` sends, to
     where it sends it, through the shared form, or as a form of its own where
     it sends more than one value. The shared form carries the one value its
@@ -203,7 +203,6 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
         value=value,
         css=classes,
         title=title or offer.title,
-        disabled=disabled,
         pressed=pressed,
         hit=hit,
         shared=shared,
@@ -225,7 +224,7 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
     )
 
 
-def _post_button(label, url, *, name, value, css, title, disabled, pressed, hit, shared):
+def _post_button(label, url, *, name, value, css, title, pressed, hit, shared):
     # A button of words is named by them, so its title only describes it; a
     # glyph (an arrow, a star) says nothing aloud and is named by its title.
     # A toggle (`pressed`, true or false) says aloud which way it stands. A
@@ -235,12 +234,11 @@ def _post_button(label, url, *, name, value, css, title, disabled, pressed, hit,
     if pressed is not None:
         attributes["aria-pressed"] = "true" if pressed else "false"
     return format_html(
-        '<button type="submit"{} class="{}"{}{}{}>{}</button>',
+        '<button type="submit"{} class="{}"{}{}>{}</button>',
         format_html(' form="{}" formaction="{}"', POST_FORM_ID, url) if shared else "",
         css,
         format_html_join("", ' {}="{}"', ((key, val) for key, val in attributes.items() if val)),
         mark_safe(" data-hit") if hit else "",
-        mark_safe(" disabled") if disabled else "",
         button_words(label),
     )
 
@@ -321,7 +319,6 @@ def button(
     look: Annotated[str, Describe("How it looks, its words from `ui.BUTTON_LOOKS`."), Reads(_look)] = "",
     css: Annotated[str, Describe("Classes in place of its look, for a control not drawn as a button.")] = "",
     title: Annotated[Any, Describe("Its `title`, read where it stands.")] = "",
-    disabled: Annotated[bool, Describe("Neither a link nor a form, kept in the tab order.")] = False,
     current: Annotated[bool, Describe("It names the page being drawn.")] = False,
     name: Annotated[str, Describe("The field its form's own sends.")] = "",
     value: Annotated[Any, Describe("That field's value.")] = "",
@@ -343,10 +340,11 @@ def button(
     """Every control that looks like a button, and the only thing that writes one.
 
     A link to ``url``; with an ``offer``, one that posts; with ``submit``, its
-    form's own; with neither, one a script acts on (``data_*``). Disabled or
-    ``current``, it stays in the tab order so its title is read. A page posts
-    only through an offer, built where the rule that would refuse the press is
-    read, so no page shows a press its reader may not make.
+    form's own; with neither, one a script acts on (``data_*``). ``current``,
+    it stays in the tab order as the page's state. A page posts only through
+    an offer, built where the rule that would refuse the press is read, so no
+    page shows a press its reader may not make; a refused one is the ask
+    part's, which says why in words (``ask_button``).
     """
 
     posts = offer is not None
@@ -366,16 +364,13 @@ def button(
         raise template.TemplateSyntaxError(f"button takes no {', '.join(unknown)}")
     classes = css or button_classes(look)
     if posts:
-        return _posting(
-            label, offer, classes=classes, title=title, disabled=disabled, pressed=pressed, hit=hit, context=context
-        )
+        return _posting(label, offer, classes=classes, title=title, pressed=pressed, hit=hit, context=context)
     words = _button_words(label, icon, count, arrow, unseen="glyph" in look.split())
     named = {"class": classes, "title": title, "data-hit": hit} | {
         key.replace("_", "-"): val for key, val in attributes.items()
     }
-    if (disabled and not submit) or current:
-        state = {"role": "button", "aria-disabled": "true", "tabindex": "0"} if disabled else {"aria-current": "page"}
-        return format_html("<span{}>{}</span>", html_attributes(named | state), words)
+    if current:
+        return format_html("<span{}>{}</span>", html_attributes(named | {"aria-current": "page"}), words)
     if outside:
         named = {"css": classes, "title": title, "label": title if _glyph(label) else "", "content": words}
         return mark_safe(render_to_string(OUTSIDE_LINK, {"url": url, **named}).strip())  # noqa: S308 - the outside link part's own markup
@@ -391,7 +386,7 @@ def button(
     }
     if checked is not None:
         words = format_html("<span>{}</span>{}", words, mark_safe(SWITCH_TRACK))  # noqa: S308 - the switch's own literal markup
-    kind = {"type": "submit" if submit else "button", "name": name, "value": value, "disabled": bool(disabled)}
+    kind = {"type": "submit" if submit else "button", "name": name, "value": value}
     return format_html("<button{}>{}</button>", html_attributes(kind | named | stands), words)
 
 
