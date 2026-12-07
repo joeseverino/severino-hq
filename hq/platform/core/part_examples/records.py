@@ -51,9 +51,8 @@ def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent
 
 def _month_gone_by() -> CalendarMonth:
     """A month seen from a day in it: each kind of entry on the days gone by,
-    a bar running on past today, each in a series color whose fill sits
-    closest to the ink a day gone by is set in. Every state draws the same
-    month, since each part's ids are its own in its tree."""
+    a bar running on past today. Every state draws the same month, since each
+    part's ids are its own in its tree."""
 
     month = date(2026, 1, 1)
     today = month.replace(day=21)

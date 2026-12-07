@@ -80,8 +80,11 @@
   --ink: light-dark(#18181b, #ececee);
   --ink-2: light-dark(#2a2a2e, #d6d6da);
   /* Words set back that a reader still follows, on a source's tinted fill
-     as well as a surface: a day gone by. --muted reads on a surface alone. */
-  --ink-3: light-dark(#5a5a62, #a4a4ad);
+     as well as a surface: a day gone by. It clears 4.5:1 on the fill any
+     color makes as `--slot-fill` (cuts.css), black in light and white in
+     dark included, so no source's color can fall short of it. --muted reads
+     on a surface alone. */
+  --ink-3: light-dark(#52525a, #bcbcc5);
   --muted: light-dark(#67676f, #a4a4ad);
   --muted-2: light-dark(#6a6a72, #97979f);
   --line: light-dark(#e6e6e1, #303238);

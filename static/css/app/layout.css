@@ -203,7 +203,7 @@
 .month-day.is-weekend { background: color-mix(in srgb, var(--bg-tint) 45%, transparent); }
 .month-day.is-outside .month-date { color: var(--muted-2); }
 /* A day gone by recedes: its words set back in --ink-3, which clears 4.5:1
-   on every source's fill as words still followed must, its dots fainter. */
+   on any source's fill as words still followed must, its dots fainter. */
 .month-day.is-past :is(.month-span, .month-item) { color: var(--ink-3); }
 .month-day.is-past .month-span.is-start { border-left-color: color-mix(in srgb, var(--slot) 62%, var(--surface)); }
 .month-day.is-past .month-mark, .month-day.is-past .month-item::before { opacity: .62; }
@@ -256,7 +256,7 @@
 .month-item time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .month-item:hover > span { color: var(--accent); }
 /* All day: a filled block in its color, as a one-day bar. */
-.month-item.is-all-day { padding: 0 var(--space-3); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--slot) 22%, var(--surface)); font-weight: 600; }
+.month-item.is-all-day { padding: 0 var(--space-3); border-radius: var(--radius-sm); background: var(--slot-fill); font-weight: 600; }
 .month-item.is-all-day::before { content: none; }
 .month-more { display: block; color: var(--muted); font-size: var(--text-3xs); font-weight: 600; text-decoration: none; }
 .month-more:hover { color: var(--accent); }
