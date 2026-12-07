@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache
+from typing import Final
 
 lazy from django.core.exceptions import ImproperlyConfigured
 
@@ -23,8 +24,8 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, op
 
 from .absence import Absent, NotRead
 from .answer_clock import reached
-from .labels import dotted
-from .moments import Reworded, Span, aged, when
+from .labels import dotted, say
+from .moments import Reworded, Span, when
 from .pieces import Partial
 from .process_caches import kept
 from .tone import Phrase, Tone
@@ -38,7 +39,7 @@ STALE = "stale"
 NEVER = "never"
 
 # What every page calls the moment its reading was taken.
-LAST_READ = "Last read"
+LAST_READ: Final = "Last read"
 # What every page calls a reading past its kind's tolerance.
 OUT_OF_DATE = "Out of date"
 # What every page calls a reading whose last try failed.
@@ -47,14 +48,10 @@ COULD_NOT_READ = "Could not be read"
 READ_AGAIN = "Refresh"
 
 
-def last_read(at: datetime | str) -> str:
+def last_read(at: datetime | str) -> Phrase:
     """When a reading was taken, worded as of its reading (``moments.Reworded``)."""
 
-    return Reworded(_last_read, at)
-
-
-def _last_read(at: datetime | str) -> str:
-    return f"{LAST_READ} {when(at)}"
+    return say(t"{LAST_READ} {when(at)}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +103,7 @@ def age_of(
     ``unread`` why there is none."""
 
     if reading is not None:
-        failed = aged("tried ", when(tried)) if tried else ""
+        failed = say(t"tried {when(tried)}") if tried else ""
         if reading.observed_at is None:
             return Age(reading.state, note=failed, absent=reading.absent)
         wrong = COULD_NOT_READ if failed else OUT_OF_DATE * reading.stale

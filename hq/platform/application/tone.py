@@ -7,7 +7,7 @@ a field by it; ``ui`` and ``hq_sdk.ui`` export it.
 from collections import Counter
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import Literal, cast
+from typing import Literal, Self, cast
 
 from django.db.models.enums import ChoicesType, TextChoices
 
@@ -111,7 +111,7 @@ class Phrase(str):
     tone: Tone | Literal[""]
     as_written: bool
 
-    def __new__(cls, words: str, tone: str = "") -> Phrase:
+    def __new__(cls, words: str, tone: str = "") -> Self:
         made = str.__new__(cls, words)
         made.tone = cast(Tone | Literal[""], tone_of(tone))
         made.as_written = isinstance(words, Code | Quoted) or bool(getattr(words, "as_written", False))

@@ -12,6 +12,8 @@ lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
 lazy from hq.platform.core.network import parse_ip
 
 from .connections.lifecycle import Lifecycle
+from .labels import say
+from .quoted import Quoted
 from .references import Kind
 from .topology_model import TopologyNode
 lazy from . import tailnet
@@ -24,7 +26,7 @@ lazy from .connections.reachable import unfinished_work
 lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, connection_facts, inventory_about, snapshots_of
 lazy from .history import near
-lazy from .moments import aged, when
+lazy from .moments import when
 lazy from .tailnet import device_at, may_reach, observer, posture_facts
 lazy from .zones import ZONE_KIND
 
@@ -258,7 +260,7 @@ def _drift_facts(resource) -> tuple[tuple[str, str], ...]:
     others = [item for item in near(since, limit=20) if not _own_bookkeeping(item, resource.key)]
     return (
         ("drift-since", since.isoformat()),
-        *(("drift-near", aged(item.title, " (", when(item.at), ")")) for item in others[:5]),
+        *(("drift-near", say(t"{Quoted(item.title)} ({when(item.at)})")) for item in others[:5]),
     )
 
 

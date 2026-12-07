@@ -9,12 +9,14 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import wraps
+from string.templatelib import Template
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 lazy from django.conf import settings
 lazy from django.utils import dateformat, timezone
 
 from .figured import UNITS, Figure
+from .tone import Phrase
 lazy from .answer_clock import FRAME, holding_nothing, reached, unstored
 lazy from .expiry import days_until
 
@@ -141,7 +143,7 @@ def when_at(value: date) -> str:
     return f"{when_day(value)}, {clock(value)}" if isinstance(value, datetime) else when_day(value)
 
 
-def when(value: date | str | None) -> str:
+def when(value: date | str | None) -> Figure | Phrase:
     """A moment as HQ writes one, on every page and in every sentence.
 
     Within ``NEAR`` of now, how far it lies: "just now", "5 minutes ago", "in
@@ -152,7 +154,7 @@ def when(value: date | str | None) -> str:
 
     found = moment(value) if isinstance(value, str) else value
     if found is None:
-        return "never"
+        return Phrase("never")
     if not isinstance(found, datetime):
         return Figure(when_at(found), epoch(found))
     return Age("when", found)
@@ -164,8 +166,8 @@ class Fresh(str):
     until a table it reads is written, never only until its words next change.
     Inside a derivation they refuse to be copied into other text, where they
     would be fixed and stored stale (``FixedWords``): text that quotes them is
-    a ``Reworded``, which ``aged`` builds, and the text helpers (``rewords``)
-    answer one. On a served page (``SEVERINO_STRICT_PRINT`` off) a copy leaves
+    a ``Reworded``, which ``labels.say`` and the other text helpers
+    (``rewords``) answer. On a served page (``SEVERINO_STRICT_PRINT`` off) a copy leaves
     the answer unstored and is logged, so a site no walk reached costs speed,
     never the page."""
 
@@ -197,7 +199,7 @@ class FixedWords(Exception):
     """``Fresh`` words copied into other text inside a derivation."""
 
     def __init__(self, words: Fresh) -> None:
-        super().__init__(f"{str.__str__(words)!r} is copied into text a derivation keeps; quote it with moments.aged.")
+        super().__init__(f"{str.__str__(words)!r} is copied into text a derivation keeps; say it with labels.say.")
 
 
 class Age(Fresh, Figure):
@@ -217,16 +219,18 @@ class Age(Fresh, Figure):
         return (Age, (self.form, self.at))
 
 
-class Reworded(Fresh):
+class Reworded(Fresh, Phrase):
     """Text that quotes ``Fresh`` words, ``words`` a module-level function of
-    picklable ``args``, run where the clock it reads holds nothing."""
+    picklable ``args``, run where the clock it reads holds nothing: a
+    ``Phrase`` in the tone and kind of the words it makes."""
 
     words: Callable[..., str]
     args: tuple[Any, ...]
 
     def __new__(cls, words: Callable[..., str], *args: Any) -> Self:
         with holding_nothing():
-            said = super().__new__(cls, words(*args))
+            made = words(*args)
+        said = super().__new__(cls, made, getattr(made, "tone", ""))
         said.words, said.args = words, args
         return said
 
@@ -234,30 +238,27 @@ class Reworded(Fresh):
         return (Reworded, (self.words, *self.args))
 
 
-def rewords[**P](words: Callable[P, str]) -> Callable[P, str]:
-    """A text helper (``dotted``, ``ended``, ``capfirst``) that, handed
+def rewords[**P, R: str](words: Callable[P, R]) -> Callable[P, R]:
+    """A text helper (``say``, ``ended``, ``capfirst``) that, handed
     ``Fresh`` words inside a derivation, answers a ``Reworded`` of itself, so
     the text it makes of them is worded afresh as well."""
 
     @wraps(words)
-    def said(*args: P.args, **kwargs: P.kwargs) -> str:
-        if not kwargs and FRAME.get() is not None and any(isinstance(arg, Fresh) for arg in args):
-            return Reworded(said, *args)
+    def said(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not kwargs and FRAME.get() is not None and any(map(_fresh, args)):
+            return cast(R, Reworded(said, *args))
         return words(*args, **kwargs)
 
     return said
 
 
-def aged(*parts: str) -> Reworded:
-    """Words with ages among them (``when``, ``length``, ``since_when``), as a
-    ``Reworded``: the one way text a derived answer keeps quotes an age."""
+def _fresh(value: object) -> bool:
+    """Whether ``value`` holds ``Fresh`` words: is them, or a template or a
+    run (``labels.Listed``) holding them."""
 
-    return Reworded(_joined, *parts)
-
-
-def _joined(*parts: str) -> str:
-    # Joined as written, so an age among them is worded as it was made: afresh when read back.
-    return "".join(parts)
+    if isinstance(value, Template):
+        return any(map(_fresh, value.values))
+    return isinstance(value, Fresh) or getattr(value, "fresh", False) is True
 
 
 # Each form's words as of ``current``, and its figure.
@@ -483,7 +484,7 @@ def days_away(days: int) -> str:
     return Figure(near.get(days) or (f"in {said}" if days > 0 else f"{said} ago"), days)
 
 
-def expiry_words(when: datetime | int) -> str:
+def expiry_words(when: datetime | int) -> Phrase:
     """When something runs out, from today: "expires in 3 days", "expires today", "expired 4 days ago".
 
     ``when`` is the moment it runs out, or the days left as ``days_until``
@@ -492,7 +493,7 @@ def expiry_words(when: datetime | int) -> str:
     ``controller/providers/testdata/expiry-words.json`` holds both to one table.
     """
 
-    return _expiry_words(when) if isinstance(when, int) else Reworded(_expiry_words, when)
+    return Phrase(_expiry_words(when)) if isinstance(when, int) else Reworded(_expiry_words, when)
 
 
 def _expiry_words(when: datetime | int) -> str:
@@ -507,7 +508,7 @@ def _expiry_words(when: datetime | int) -> str:
     return f"expired {span(since)} ago" if since else "expired today"
 
 
-def since_when(value: date) -> str:
+def since_when(value: date) -> Figure | Phrase:
     """Since when a state has held: "since 9:29 AM" today, else "since Oct 3".
 
     The form owns its "since", so a page never writes one before an age
@@ -515,7 +516,7 @@ def since_when(value: date) -> str:
 
     if isinstance(value, datetime):
         return Age("since", value)
-    return f"since {when_day(value)}"
+    return Phrase(f"since {when_day(value)}")
 
 
 # What the ``when`` and ``when_text`` filters can be asked for, and the words each form writes.

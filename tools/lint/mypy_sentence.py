@@ -13,6 +13,12 @@ sentence, so an unannotated value is refused too. A module that names
 ``Sentence`` is held to ``return-value`` and ``assignment``, so a function
 annotated to return one returns only one.
 
+A reader's sentence is said through ``labels.say``, whose t-string is written
+at the call. Each value in it is words HQ wrote or a typed piece whose case and
+stops are its own kind's (``PIECES``), never a plain ``str``, whose case and
+stops would be a guess. Handed to a ``Sentence``, a ``say`` takes only what an
+f-string there may say.
+
 Plain mypy, as an extension runs it, reads ``Sentence`` as the ``str`` it is.
 """
 
@@ -34,6 +40,7 @@ from mypy.nodes import (
     OpExpr,
     RefExpr,
     StrExpr,
+    TemplateStrExpr,
     TypeInfo,
 )
 from mypy.options import Options
@@ -77,6 +84,23 @@ CHOICE_LABEL = re.compile(r"get_\w+_display")
 # ``counted`` says a number with the words it is given, which a page's may be
 # anyone's: in a sentence, its words are held to be sentences too.
 COUNTED = "hq.platform.application.ui.counted"
+# The one function a reader's sentence is said through, and the typed pieces
+# its t-string may say beside words HQ wrote: a value whose case and stops are
+# its own kind's, never guessed from a plain str.
+SAY = "hq.platform.application.labels.say"
+PIECES = (
+    "hq.platform.application.display_words.Code",
+    "hq.platform.application.quoted.Quoted",
+    "hq.platform.application.tone.Phrase",
+    "hq.platform.application.tone.Toned",
+    "hq.platform.application.figured.Figure",
+    "hq.platform.application.moments.Fresh",
+    *FACTS,
+)
+UNTYPED = (
+    "say's t-string is written at the call, each value a typed piece (Code, Quoted, Phrase, Toned, a figure, "
+    "a moment) or words HQ wrote: a plain str's case and stops would be a guess"
+)
 REFUSAL = "hq.platform.application.record_errors.HostRefusal"
 OWN_CONSTRUCTOR = "A refusal is built from its one sentence; it takes HostRefusal's constructor, never its own"
 HELD = (errorcodes.RETURN_VALUE, errorcodes.ASSIGNMENT)
@@ -109,7 +133,8 @@ class SentencePlugin(Plugin):
         return partial(self._relaxed, self._default.get_method_signature_hook(fullname))
 
     def get_function_hook(self, fullname: str) -> Callable[[FunctionContext], Type] | None:
-        return partial(self._judged, self._default.get_function_hook(fullname))
+        judged = partial(self._judged, self._default.get_function_hook(fullname))
+        return partial(_said, judged) if fullname == SAY else judged
 
     def get_method_hook(self, fullname: str) -> Callable[[MethodContext], Type] | None:
         return partial(self._judged, self._default.get_method_hook(fullname))
@@ -134,6 +159,45 @@ class SentencePlugin(Plugin):
                 if kind.is_star() or not _sentence(expression, ctx):
                     ctx.api.fail(NOT_WRITTEN, expression, code=REFUSAL_TEXT)
         return inner(ctx) if inner else ctx.default_return_type
+
+
+def _said(judged: Callable[[FunctionContext], Type], ctx: FunctionContext) -> Type:
+    for expression in ctx.args[0] if ctx.args else ():
+        for unsaid in _unsaid(expression, ctx, strict=False):
+            ctx.api.fail(UNTYPED, unsaid, code=REFUSAL_TEXT)
+    return judged(ctx)
+
+
+def _unsaid(template: Expression, ctx: Call, *, strict: bool) -> list[Expression]:
+    """Each value of a t-string handed to ``say`` that is no piece, or the
+    template itself where it is not written at the call. ``strict``, for a
+    ``Sentence``, takes only what an f-string there may say."""
+
+    if not isinstance(template, TemplateStrExpr):
+        return [template]
+    return [
+        value
+        for item in template.items
+        if isinstance(item, tuple)
+        for value in _values(item[0])
+        if not (_sentence(value, ctx) or (_fact if strict else _piece)(_type(value, ctx)))
+        and not (isinstance(value, TemplateStrExpr) and not _unsaid(value, ctx, strict=strict))
+    ]
+
+
+def _values(expression: Expression) -> list[Expression]:
+    # A value chosen by a condition is either branch.
+    if isinstance(expression, ConditionalExpr):
+        return [*_values(expression.if_expr), *_values(expression.else_expr)]
+    return [expression]
+
+
+def _piece(kind: ProperType) -> bool:
+    if isinstance(kind, UnionType):
+        return all(_piece(get_proper_type(item)) for item in kind.items)
+    if isinstance(kind, NoneType):
+        return False
+    return _is_written(kind) or (isinstance(kind, Instance) and any(kind.type.has_base(base) for base in PIECES))
 
 
 def _one_sentence(ctx: ClassDefContext) -> None:
@@ -172,6 +236,8 @@ def _sentence(expression: Expression, ctx: Call) -> bool:
             return (_sentence(value, ctx) or _fact(_type(value, ctx))) and all(_sentence(s, ctx) for s in spec)
         case CallExpr(callee=MemberExpr(expr=base, name=name), args=[]) if name in CASE:
             return _sentence(base, ctx)
+        case CallExpr(callee=RefExpr(fullname=fullname), args=[template]) if fullname == SAY:
+            return not _unsaid(template, ctx, strict=True)
         case CallExpr(callee=RefExpr(fullname=fullname), args=[count, *words]) if fullname == COUNTED:
             return _fact(_type(count, ctx)) and all(_sentence(word, ctx) for word in words)
         case CallExpr(callee=MemberExpr(expr=base, name=name), args=[]) if CHOICE_LABEL.fullmatch(name):

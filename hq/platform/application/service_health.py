@@ -14,11 +14,12 @@ from django.utils.text import get_text_list
 from hq.platform.application.labels import capfirst, dotted
 
 from .freshness import OUT_OF_DATE
+from .labels import say
 from .projection import read_once
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import agreed, counted, ended
 lazy from . import hq_context
-lazy from .moments import aged, when
+lazy from .moments import when
 lazy from .security import INTERNAL_INTERFACE, Capability, Principal
 lazy from .whereabouts import reads_containers_on
 
@@ -143,7 +144,7 @@ def _as_last_read(found: Health, service: Any) -> Health:
     stale = route.stale_reading if route is not None else None
     if stale is None or found.state is None:
         return found
-    said = aged(f"{found.label} when last read, ", when(stale.observed_at), ".")
+    said = say(t"{Phrase(found.label)} when last read, {when(stale.observed_at)}.")
     return Health(
         Tone.SERIOUS if found.state == Tone.SERIOUS else Tone.ATTENTION,
         OUT_OF_DATE,

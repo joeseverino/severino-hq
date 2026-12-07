@@ -7,17 +7,18 @@ vocabulary without importing the pipeline that collects it."""
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict, cast
 
 from .. import references
 from ..action_links import ActionLink, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
 from ..entity_links import EntityLink, link_url
-from ..moments import aged, moment
+from ..labels import say
+from ..moments import moment
 from ..non_empty import RequiredText, holds_something
 from ..references import Kind, Reference
-from ..tone import Tone, Urgency
+from ..tone import Phrase, Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from .steps import Advice, Do, Does, Plays, Press, Remedy, Runs, Step
 
@@ -272,7 +273,7 @@ class Finding:
         """Its line on every page but that of what it is about: that thing's name, then its claim."""
 
         about = self.part_label or (self.subject_link.label if self.subject_link else "")
-        return aged(about, ": ", self.claim) if about else self.claim
+        return say(t"{Code(about)}: {cast(Phrase, self.claim)}") if about else self.claim
 
     @property
     def said_here(self) -> str:

@@ -12,7 +12,8 @@ from datetime import timedelta
 from .answer_clock import reached
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import Do, Yours
-from .moments import Span, aged, moment, when
+from .labels import say
+from .moments import Span, moment, when
 from .references import Kind
 from .tone import Tone
 from .ui import counted
@@ -48,7 +49,7 @@ def _offline(_estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=Kind.MACHINE.of(machine.name),
                 claim="Offline",
                 severity=Tone.SERIOUS if serves or machine.roles or machine.runs_hq else Tone.ATTENTION,
-                gist=aged("Last seen ", when(seen), f"; it serves {counted(len(serves), 'name')}." if serves else "."),
+                gist=say(t"Last seen {when(seen)}{t'; it serves {counted(len(serves), "name")}' if serves else ''}."),
                 evidence=(("Last seen by Tailscale", when(seen)), *((("Role", what),) if what else ())),
                 primary=opens("Open machine", machine.url),
             )

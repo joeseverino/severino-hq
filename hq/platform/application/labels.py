@@ -1,15 +1,17 @@
 """Human labels for stable machine names: capabilities, providers, kinds."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from string.templatelib import Interpolation, Template, convert
 from typing import TYPE_CHECKING, Literal, cast
 
 lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 
 from .moments import rewords
-lazy from .display_words import Code
+from .tone import Phrase
+lazy from .display_words import Code, refused
 lazy from .quoted import Quoted
 
 if TYPE_CHECKING:
@@ -86,6 +88,63 @@ def capfirst(text: object) -> str:
     if not said or _as_written(said):
         return said
     return said[0].upper() + said[1:]
+
+
+@rewords
+def say(template: Template) -> Phrase:
+    """A sentence HQ says, from a t-string whose values are typed pieces: a
+    ``Code`` name, a ``Quoted`` text, a ``Phrase``, a ``Toned`` state, a
+    figure, a moment, a template of its own as a part of it. The one place a
+    sentence's case and stop are decided: a value that opens it is raised
+    unless its case is its own (``_as_written``), a literal is said as
+    written, and a stop the template writes after a value that ends on one is
+    left out. HQ's mypy refuses a
+    plain ``str`` value (tools/lint/mypy_sentence.py), and a value that is no
+    words at all (None, a bool, a container, ``!r`` of text) is refused here."""
+
+    said: list[str] = []
+    opens: object = ""
+    after_value = False
+    for piece in _pieces(template):
+        if isinstance(piece, str):
+            closed = after_value and said[-1].rstrip()[-1:] in (".", "!", "?")
+            said.append(piece[1:] if closed and piece.startswith(".") else piece)
+            after_value = False
+            continue
+        text = _said(piece)
+        if text and not "".join(said):
+            opens = piece.value
+            text = text if not isinstance(opens, str) or _as_written(opens) else text[0].upper() + text[1:]
+        said.append(text)
+        after_value = bool(text)
+    made = Phrase("".join(said))
+    made.as_written = isinstance(opens, str) and _as_written(opens)
+    return made
+
+
+def _pieces(template: Template) -> Iterator[str | Interpolation]:
+    """A template's pieces, a template among its values said in its place,
+    as a part of the one sentence."""
+
+    for piece in template:
+        if isinstance(piece, Interpolation) and isinstance(piece.value, Template):
+            yield from _pieces(piece.value)
+        else:
+            yield piece
+
+
+def _said(piece: Interpolation) -> str:
+    """One value of a sentence, as its template formats it."""
+
+    value = piece.value
+    text = isinstance(value, str)
+    if (
+        value is None
+        or isinstance(value, bool | bytes | Mapping | list | tuple | set)
+        or (text and (piece.conversion in ("r", "a") or piece.format_spec))
+    ):
+        refused(f"A sentence says typed words, never {piece.expression!r} as it is.", "say was handed no words")
+    return format(convert(value, piece.conversion), piece.format_spec)
 
 
 @rewords

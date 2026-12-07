@@ -18,11 +18,11 @@ from ..connections.credential_findings import UNREPORTED
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
-from ..labels import field_label, lower_first, plural
-from ..moments import Span, aged, length, when
+from ..labels import field_label, lower_first, plural, say
+from ..moments import Span, length, when
 from ..reading_facts import refusals
 from ..references import Kind
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import (
@@ -91,12 +91,8 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
                 **held.placed,
                 claim="Missing from HQ's last read",
                 severity=Tone.SERIOUS,
-                gist=aged(
-                    "Last seen ",
-                    _when("", node.observed_at)[1],
-                    "; others read " if others else "; last read ",
-                    when(newest),
-                    ".",
+                gist=say(
+                    t"Last seen {when(node.observed_at)}{'; others read ' if others else '; last read '}{when(newest)}."
                 ),
                 evidence=(
                     _when("Last seen", node.observed_at),
@@ -210,7 +206,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     else "Portainer lists no containers"
                 ),
                 severity=Tone.SERIOUS,
-                gist=aged(f"Listed {counted(len(containers), 'container')} until ", when(emptied.listed_at), "."),
+                gist=say(t"Listed {counted(len(containers), 'container')} until {when(emptied.listed_at)}."),
                 evidence=(
                     ("Environment", name or machine),
                     *((("Status", str(environment["status"])),) if environment.get("status") else ()),
@@ -266,7 +262,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="kind-never-swept",
                 subject="",
                 scope=kind_key,
-                claim=aged(_many(kind_key), " have not been read for ", length(newest)),
+                claim=say(t"{Phrase(_many(kind_key))} have not been read for {length(newest)}"),
                 severity=Tone.SERIOUS,
                 evidence=(
                     _when(LAST_READ, newest),
@@ -332,7 +328,7 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
         subject=controller,
         claim="The controller stopped reading",
         severity=Tone.SERIOUS,
-        gist=aged(read, " last read ", when(last), ".") if last else ended(f"{read} never read"),
+        gist=say(t"{Phrase(read)} last read {when(last)}.") if last else ended(f"{read} never read"),
         evidence=(
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
             *((_when(LAST_READ, last),) if last else ()),
@@ -544,7 +540,7 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim="Never found",
             severity=Tone.ATTENTION,
-            gist=aged("Others of its kind read ", when(estate.latest_by_kind[node.kind_key]), "."),
+            gist=say(t"Others of its kind read {when(estate.latest_by_kind[node.kind_key])}."),
             evidence=(_when("Last seen", None), _when("Others read", estate.latest_by_kind[node.kind_key])),
             fixes=reconcile_remedy(node),
         )
@@ -572,7 +568,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             **held.placed,
             claim="Could not be checked",
             severity=Tone.ATTENTION,
-            gist=(aged(f"{LAST_READ} ", when(node.observed_at), ".") if node.observed_at else "Never read.")
+            gist=(say(t"{LAST_READ} {when(node.observed_at)}.") if node.observed_at else "Never read.")
             if node.status_label == OUT_OF_DATE
             else "Its reading reports no state of its own.",
             evidence=(_when(LAST_READ, node.observed_at or None),),
@@ -698,7 +694,7 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                 subject=node.id,
                 claim="The controller reports no connections",
                 severity=Tone.SERIOUS,
-                gist=ended(aged("None since ", since)),
+                gist=say(t"None since {since}."),
                 evidence=(
                     *(("Last reported", node_link(each)) for each in sorted(connections, key=lambda each: each.label)),
                     ("None since", since),

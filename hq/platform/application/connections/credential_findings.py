@@ -23,7 +23,7 @@ from ..answer_clock import reached
 from ..entity_links import web_url
 from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours
-from ..moments import aged, moment, when_day
+from ..moments import moment, when_day
 from ..tone import Tone
 from ..ui import counted, ended
 from ..workflow_contracts import ActionLink
@@ -32,6 +32,7 @@ lazy from ..moments import expiry_words
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyNode
+from ..labels import say
 lazy from .credential_mint import address_fields, operator_steps
 
 # Fact keys a connection node carries; ``topology`` writes them.
@@ -191,7 +192,7 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="credential-expiring",
                 subject=node.id,
-                claim=aged("Its token ", expiry_words(when)),
+                claim=say(t"Its token {expiry_words(when)}"),
                 severity=Tone.SERIOUS if expired else Tone.ATTENTION,
                 gist=ended(f"{'Expired' if expired else 'Expires'} {when_day(when)}"),
                 evidence=(("Expiry", expiry_phrase(stamp)),),

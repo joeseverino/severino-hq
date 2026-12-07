@@ -58,7 +58,7 @@ lazy from .finding_flow import FINDING_RUN
 lazy from .findings.runs import finding_run
 lazy from .json_schemas import json_schema
 lazy from .labels import lower_first
-lazy from .moments import Span, aged, moment, since_when
+lazy from .moments import Span, moment, since_when
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
 lazy from .projection import read_once
@@ -442,7 +442,7 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     title = run_title(playbook, automation_adoption.playbook_titles())
     stands = lower_first(str(holding["state_label"]))
     asked_at = moment(holding.get("created_at"))
-    since = aged(stands, " ", since_when(asked_at)) if asked_at else stands
+    since = f"{stands} {since_when(asked_at)}" if asked_at else stands
     machines = [str(host) for host in details.get("machines") or ()]
     shared = [str(host) for host in details.get("shared") or ()]
     if shared:

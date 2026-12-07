@@ -468,7 +468,7 @@ class ClockTests(SimpleTestCase):
         self.assertEqual(self._held(lambda: answer_clock.reached(MOMENT)), (True, None))
 
     def test_a_stored_age_is_worded_as_of_its_reading_and_refuses_to_be_fixed_in_text(self):
-        from ..labels import dotted
+        from ..labels import say
         from ..moments import FixedWords, Reworded, when
 
         seen = MOMENT - timedelta(minutes=5, seconds=20)
@@ -485,7 +485,7 @@ class ClockTests(SimpleTestCase):
                 with self.assertRaises(FixedWords):
                     self._held(written)
             # A text helper handed it answers a Reworded of its own.
-            joined, until = self._held(partial(lambda f: dotted("Seen", f()), fresh))
+            joined, until = self._held(partial(lambda f: say(t"Seen {f()}"), fresh))
             self.assertIsNone(until)
             with frozen(MOMENT + timedelta(hours=2)):
                 self.assertIn("2\xa0hours ago", pickle.loads(pickle.dumps(joined)))

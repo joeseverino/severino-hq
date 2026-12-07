@@ -46,6 +46,39 @@ class CaseTests(SimpleTestCase):
         self.assertEqual(said(status_pill("exited")), "Exited")
 
 
+class SayTests(SimpleTestCase):
+    """A sentence's case and stop are decided by the kind of each value it says."""
+
+    def test_a_value_opening_a_sentence_keeps_its_own_case_and_words_are_raised(self):
+        from ..display_words import Code
+        from ..labels import say
+        from ..quoted import Quoted
+        from ..tone import Phrase
+
+        name = "example-host"
+        self.assertEqual(say(t"{Code(name)} is down."), "example-host is down.")
+        self.assertEqual(say(t"{Quoted('ghcr.io/example')} is private."), "ghcr.io/example is private.")
+        self.assertEqual(say(t"{Phrase('exited')} at noon"), "Exited at noon")
+        self.assertEqual(say(t"Made by {Phrase('exited')}"), "Made by exited")
+        # A sentence that opens on a value whose case is its own keeps that kind.
+        self.assertTrue(say(t"{Code(name)} is down.").as_written)
+
+    def test_a_stop_after_a_value_that_ends_on_one_is_said_once(self):
+        from ..labels import say
+        from ..quoted import Quoted
+
+        self.assertEqual(say(t"Made by {Quoted('Example, Inc.')}."), "Made by Example, Inc.")
+        self.assertEqual(say(t"Made by {Quoted('Example Co')}."), "Made by Example Co.")
+        # A template among the values is part of the one sentence.
+        self.assertEqual(say(t"It is {t'made by {Quoted("Example, Inc.")}'}."), "It is made by Example, Inc.")
+
+    def test_a_value_that_is_no_words_is_refused(self):
+        from ..labels import say
+
+        with self.assertRaises(ValueError):
+            say(t"Held by {None}.")
+
+
 class StopTests(SimpleTestCase):
     def test_a_page_says_its_lede_as_its_view_gave_it(self):
         from django.template.loader import render_to_string

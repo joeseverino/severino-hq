@@ -26,7 +26,7 @@ from .reach import NETWORKS, network_of
 lazy from . import tailnet
 lazy from .facts import loaded, stored_snapshot
 lazy from .inventory import record_inventory
-lazy from .moments import aged, moment, when
+lazy from .moments import moment
 lazy from .request.channel import forwarding_of
 lazy from .tailnet_presence import tailnet_presence
 
@@ -218,12 +218,6 @@ class Arrival:
         if not self.forwarded_by or network_of(self.forwarded_by) == "loopback":
             return way
         return f"{way}, through the proxy at {self.forwarded_by}"
-
-    @property
-    def phrase(self) -> str:
-        """ "3 hours ago, directly over the tailnet"."""
-
-        return aged(when(self.last_seen), ", ", self.how)
 
 
 def arrivals(snapshots=()) -> dict[str, Arrival]:

@@ -120,6 +120,8 @@ from typing import Final
 
 from hq.platform.application.record_errors import InputError, PolicyError, Sentence, worded
 from hq.platform.application.record_errors import PolicyError as Renamed
+from hq.platform.application.display_words import Code
+from hq.platform.application.labels import say
 from hq.platform.application.ui import counted, ended
 
 OFF: Final = "It is switched off."
@@ -168,6 +170,13 @@ def handle(command: Command, flag: bool, untyped) -> None:  # type: ignore[no-un
     Renamed(ended(f"Taken by {command.name}"))  # refused
     PolicyError(f"{counted(1, command.name)} left.")  # refused
     PolicyError(*command.parts)  # refused
+    PolicyError(say(t"{counted(command.days, 'day')} left{t' for now' if flag else ''}."))
+    PolicyError(say(t"{Code(command.name)} is taken."))  # refused
+    say(t"{Code(command.name)} is taken{t', {counted(command.days, 'day')} ago' if flag else ''}.")
+    say(t"{command.name} is taken.")  # refused
+    say(t"Taken by {OFF if flag else Code(command.name)}{t' as {command.name}' if flag else ''}.")  # refused
+    template = t"Taken."
+    say(template)  # refused
 """
 
 

@@ -31,14 +31,16 @@ from hq.domains.control_plane.provider_adapters import INBOUND, github as delive
 from . import dependency_updates
 from .absence import NoneHeld
 from .action_links import ActionLink
+from .display_words import Code
 from .entity_links import web_url
 from .facts import records_for_connection
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
-from .labels import capfirst, lower_first
-from .moments import aged, moment, when, when_at
+from .labels import capfirst, lower_first, say
+from .moments import moment, when, when_at
 from .plugins import installed_plugins
+from .quoted import Quoted
 from .tone import Tone
 from .ui import counted, ended
 
@@ -155,8 +157,10 @@ def _last_delivery(record: Mapping[str, Any]) -> str:
 
     newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
     answer = f"{newest.status_code or ''} {newest.status}".strip()
-    said = f"The last delivery returned {answer}" if answer else "The last delivery got no response"
-    return aged(said, f" for {newest.event}, ", when(newest.delivered_at), ".") if newest.event else ended(said)
+    return say(
+        t"The last delivery {t'returned {Quoted(answer)}' if answer else 'got no response'}"
+        t"{t' for {Code(newest.event)}, {when(newest.delivered_at)}' if newest.event else ''}."
+    )
 
 
 def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:

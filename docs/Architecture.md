@@ -487,14 +487,15 @@ stops being true. The value is stored with Django's cache `timeout=` ending at
 the earliest such moment, so a certificate crosses its warning threshold on
 time, with no write. An age `when`, `since_when`, `length` or a container's
 uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
-and why, `last_read`, `expiry_words`) is a `moments.Reworded`, a finding's
-built by `moments.aged`: each is worded again each time a stored answer
-holding it is read back, so it holds nothing. Both are a `moments.Fresh`,
-which inside a derivation refuses to be copied into plain text (an f-string,
-`+`, `str()`) and raises `moments.FixedWords`, since words fixed there would
-be stored stale. The text helpers (`dotted`, `ended`, `capfirst`,
-`lower_first`, through `moments.rewords`) answer a `Reworded` of themselves
-instead. A served page, where `SEVERINO_STRICT_PRINT` is off, logs the copy
+and why, `last_read`, `expiry_words`) is a `moments.Reworded`, which
+`labels.say` answers for a sentence whose t-string holds one: each is worded
+again each time a stored answer holding it is read back, so it holds nothing.
+Both are a `moments.Fresh`, which inside a derivation refuses to be copied
+into plain text (an f-string, `+`, `str()`) and raises `moments.FixedWords`,
+since words fixed there would be stored stale. The text helpers (`say`,
+`ended`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
+`Reworded` of themselves instead, and a run (`labels.Listed`) holds an age as
+the value it is. A served page, where `SEVERINO_STRICT_PRINT` is off, logs the copy
 and leaves that answer unstored.
 Ages a template prints (`|when`) are rendered per request from the stored
 timestamp.

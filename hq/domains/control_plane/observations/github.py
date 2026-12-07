@@ -18,9 +18,10 @@ from pydantic import Field, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.display_words import Code
+from hq.platform.application.labels import say
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application import dependency_updates
-lazy from hq.platform.application.moments import aged, moment, since_when, when
+lazy from hq.platform.application.moments import moment, since_when, when
 lazy from hq.platform.application.ui import counted
 
 from .. import github_permissions
@@ -653,15 +654,14 @@ def with_others_spent(last: Iterable[Mapping[str, Any]], records: list[dict[str,
 def _allowance(record: Mapping[str, Any]) -> str:
     """The hour as one line: "4,210 of 5,000 left, resets 2:00 PM; HQ spent 12, others 30"."""
 
-    said = [f"{int(record.get('remaining') or 0):,} of {int(record.get('limit') or 0):,} left"]
-    if (resets := moment(record.get("resets_at"))) is not None:
-        said += [", resets ", when(resets)]
-    said.append(f"; HQ spent {int(record.get('spent') or 0):,}")
-    if (others := record.get("others_spent")) is not None:
-        said.append(f", others {int(others):,}")
-        if (since := moment(record.get("others_since"))) is not None:
-            said += [" ", since_when(since)]
-    return aged(*said)
+    resets = moment(record.get("resets_at"))
+    others = record.get("others_spent")
+    since = moment(record.get("others_since")) if others is not None else None
+    return say(
+        t"{int(record.get('remaining') or 0):,} of {int(record.get('limit') or 0):,} left"
+        t"{t', resets {when(resets)}' if resets is not None else ''}; HQ spent {int(record.get('spent') or 0):,}"
+        t"{t', others {int(others):,}' if others is not None else ''}{t' {since_when(since)}' if since else ''}"
+    )
 
 
 OBSERVATIONS: tuple[ObservationSpec, ...] = (

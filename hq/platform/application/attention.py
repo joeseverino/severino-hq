@@ -23,13 +23,12 @@ from .findings.derived import estate_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
-from .labels import capfirst, dotted, lower_first
-from .moments import aged
+from .labels import capfirst, dotted, lower_first, say
 from .projection import read_once
 from .references import Kind
 from .security import cli_principal, internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
 lazy from .answer_clock import reached
@@ -61,8 +60,8 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     if not bar:
         return finding.gist
     crossed = ended(capfirst(bar))
-    # Joined as ages are, so a gist that quotes one is worded afresh here too.
-    return aged(finding.gist, " ", crossed) if finding.gist else crossed
+    # Said, so a gist that quotes an age is worded afresh here too.
+    return say(t"{cast(Phrase, finding.gist)} {Phrase(crossed)}") if finding.gist else crossed
 
 
 def rated(severity: str, bar: str) -> str:

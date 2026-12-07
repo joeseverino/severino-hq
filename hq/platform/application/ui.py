@@ -106,7 +106,9 @@ def agreed(count: int, one: str, many: str | None = None) -> str:
     return one if count == 1 else many
 
 
-def measured(value: Decimal | float | str | None, unit: str, places: int | None = None, *, plus: bool = False) -> str:
+def measured(
+    value: Decimal | float | str | None, unit: str, places: int | None = None, *, plus: bool = False
+) -> Figure | Phrase:
     """A figure and its unit: "4.25 mi", "1,250 ft", "12%", "72°", "3 more", or with no unit the figure alone.
 
     ``places`` rounds half away from zero, as ``floatformat`` does, a negative
@@ -116,11 +118,11 @@ def measured(value: Decimal | float | str | None, unit: str, places: int | None 
     """
 
     if no_value(value):
-        return DoesNotApply().words
+        return Phrase(DoesNotApply().words)
     joint = "" if unit in ("%", "°", "") else " "
     number = _figure(value)
     if number is None:
-        return f"{value}{joint}{unit}"
+        return Phrase(f"{value}{joint}{unit}")
 
     # Decimals are settled by the figure before it is signed, so zero is
     # written to the same decimals and a figure that rounds to it reads as zero.
