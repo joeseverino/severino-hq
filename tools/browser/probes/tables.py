@@ -620,13 +620,16 @@ STATE_LEFT = (
   }
   for (const head of document.querySelectorAll('main table.data-table > thead > tr:last-child')) {
     if (!head.closest('table').checkVisibility()) continue;
-    // A column on each row's own line (a field, a value beside a long identifier) stands there, its heading put away.
-    const cells = [...head.cells].filter((th) => !th.matches('[data-blank-column], .wide-only, [data-field], [data-lined]'));
+    // A column on each row's own line (a field, a value beside a long identifier) stands there, its heading put away, so its rows say whether it stands.
+    const rows = [...head.closest('table').tBodies].flatMap((body) => [...body.rows]).filter((row) => !row.matches('.row-detail') && row.checkVisibility());
+    const stands = (th) => !th.matches('[data-field], [data-lined]') ? th.checkVisibility()
+      : rows.every((row) => !row.cells[th.cellIndex] || row.cells[th.cellIndex].matches('[data-blank]') || row.cells[th.cellIndex].checkVisibility());
+    const cells = [...head.cells].filter((th) => !th.matches('[data-blank-column], .wide-only'));
     const keys = cells.filter((th) => th.matches('.key-col'));
     const closing = cells.findLast((th) => !th.matches('[data-kind="control"]'));
     const read = keys.length ? keys : closing && closing.matches('[data-kind="numeric"]') ? [closing] : [];
     for (const key of read) {
-      if (!key.checkVisibility()) found.push(`${describe(key)} "${key.textContent.trim().slice(0, 30)}" leaves, though its rows are read by it`);
+      if (!stands(key)) found.push(`${describe(key)} "${key.textContent.trim().slice(0, 30)}" leaves, though its rows are read by it`);
     }
   }
   return found;
@@ -798,6 +801,23 @@ _FIVE_IN_A_DIALOG = (
 )
 
 
+# A table whose key column stands on each row's own line beside a long
+# identifier in a narrow box, and the rank that lets such a line go below
+# every rank's width put on its cells, as no key column may carry.
+_LINED_KEY = "{% data_table lined %}"
+
+
+def _lined_key_values() -> dict[str, DataTable]:
+    columns = (TableColumn("Name", kind="identifier"), TableColumn("Size", css="key-col", kind="numeric"))
+    rows = tuple(Row((Cell(f"example-{n:02}-a-long-identifier.example.com"), Cell(f"{n} GB"))) for n in (1, 2))
+    return {"lined": DataTable("Lined", columns, rows)}
+
+
+_DROP_THE_KEY = (
+    """() => document.querySelectorAll('main tbody td:nth-child(2)').forEach((cell) => { cell.dataset.drop = '5'; })"""
+)
+
+
 # The survey checks these probes answer (`probes/__init__.py`); the table
 # checks (`table=True`) are read again by the sweep of every width
 # (`BrowserGate.table_defects_at_every_width`) at the first width of each shape
@@ -868,6 +888,8 @@ CHECKS = {
         table=True,
         role=Role.GATE,
         reader_sees="a row's state, key or field gone with a column a narrow box let go",
+        plants=(Plant(_LINED_KEY, width=320, values=_lined_key_values(), setup=_DROP_THE_KEY, finds=("leaves",)),),
+        clear=(Example(_LINED_KEY, width=320, values=_lined_key_values()),),
     ),
     "table promises": Check(
         (TABLE_PROMISES, SELECTORS["table_scroll"]),
