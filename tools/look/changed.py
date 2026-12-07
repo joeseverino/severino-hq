@@ -7,18 +7,89 @@ a pixel that moved. Comparing the files needs no image library: Playwright's
 Python port has no screenshot assertion of its own (``toHaveScreenshot`` is
 @playwright/test's), and a decoded pixel diff would only say how much moved,
 which the shots beside each other say better.
+
+A catalog entry is shot only where the change can draw it differently: its
+markup differs between the two trees, or a static file its page loads does
+(`unchanged`). The two sides' markup is read alike, each by its own catalog
+in a process of its own on the run's clock, so an entry neither side shoots
+is one whose drawing nothing in the change reaches.
 """
 
+import hashlib
+import json
+import os
 import shutil
 import struct
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from unittest import mock
+
+from tools import task
+lazy from hq.platform.core.tests.browser import catalog
+lazy from tools.look.reach import reach
 
 # The folder of a run a look against a base fills with each changed pair,
 # named before and after, and its summary: what CI keeps as the pull
 # request's artifact and job summary.
 CHANGED = "changed"
 SUMMARY = "summary.md"
+
+
+# Run in a tree's own Django, each catalog entry named on stdin drawn on the
+# clock in MARKUP_AT, held before the catalog is imported, and its markup's
+# digest printed as JSON by name.
+_MARKUP = """
+import hashlib, json, os, sys
+from datetime import UTC, datetime
+from hq.platform.application import derivation_testing
+at = datetime.fromtimestamp(float(os.environ["MARKUP_AT"]), UTC)
+derivation_testing.hold(lambda: at)
+from hq.platform.core.tests.browser import catalog
+names = [name for name in sys.stdin.read().split() if name in catalog.CATALOG]
+print(json.dumps({name: hashlib.sha256(catalog.page(name).encode()).hexdigest() for name in names}))
+"""
+
+
+def markup(names: list[str], python: list[str], tree: Path, env: dict[str, str], at: float) -> dict[str, str]:
+    """The digest of each of ``names`` the catalog at ``tree`` draws, by name;
+    one it does not hold is left out. ``python`` runs Python there with its settings."""
+
+    done = subprocess.run(
+        [*python, "-c", _MARKUP],
+        input="\n".join(names),
+        cwd=tree,
+        env=env | {"MARKUP_AT": str(at)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def _static(tree: Path) -> dict[str, str]:
+    """Each file under ``tree``'s static/ git does not ignore, by its path, with its digest."""
+
+    listed = task.names("ls-files", "--cached", "--others", "--exclude-standard", "--", "static", root=tree)
+    return {path: hashlib.sha256((tree / path).read_bytes()).hexdigest() for path in listed if (tree / path).is_file()}
+
+
+def unchanged(names: list[str], here: dict[str, str], there: dict[str, str], base: Path, commit: str) -> set[str]:
+    """Each catalog entry of ``names`` both trees draw alike: the same markup
+    (``here`` and ``there``, by `markup`) and no static file changed that it
+    can load. A changed sheet reaches the entries one of its changed rules can
+    match (`reach`, against ``commit``); any other static file, a script or a
+    face, reaches every entry."""
+
+    ours, theirs = _static(task.ROOT), _static(base)
+    moved = sorted(path for path in ours.keys() | theirs.keys() if ours.get(path) != theirs.get(path))
+    reached: set[str] = set()
+    for path in moved:
+        if not path.endswith(".css"):
+            return set()
+        with mock.patch.dict(os.environ, {task.FAST_BASE: commit}):
+            reached |= set(reach(path).entries) if path in ours else set(catalog.CATALOG)
+    return {name for name in names if name in here and here[name] == there.get(name) and name not in reached}
 
 
 @dataclass(frozen=True)
