@@ -210,9 +210,8 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
 # drawing's least width, each inside its cell; of three or four led by the
 # first, all share one row wherever the band holds the lead at two cells'
 # least width and each other at one, the lead no wider than that or its
-# content's least, and elsewhere the lead has a row of its
-# own and the others share the row under it wherever it holds each at its
-# widest line, so the lead never shares its row with only some of them.
+# content's least, and elsewhere the lead has a row of its own, so the lead
+# never shares its row with only some of them.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
   const width = Math.round(band.getBoundingClientRect().width), found = [];
@@ -250,15 +249,6 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
       facts[0].style.cssText = was;
       if (lead.width > least + 1) found.push('its lead stands wider than its least width, beside figures that could take the room');
     }
-    const widest = facts.slice(1).map((fact) => {
-      const was = fact.style.cssText;
-      fact.style.cssText += ';inline-size:max-content;flex:none;justify-self:start';
-      const width = fact.getBoundingClientRect().width;
-      fact.style.cssText = was;
-      return width;
-    });
-    const room = band.clientWidth - (rest.length - 1) * parseFloat(getComputedStyle(band).columnGap);
-    if (new Set(rest.map((box) => Math.round(box.top))).size > 1 && widest.reduce((a, b) => a + b) <= room) found.push('the figures after its lead take more than one row where one holds them');
   }
   for (const figure of band.matches('.is-large, .is-lead') ? band.querySelectorAll('.fact-figure') : []) {
     const value = figure.querySelector(':scope > .fact-shown').getBoundingClientRect(), cell = figure.closest('.fact').getBoundingClientRect();
@@ -299,6 +289,26 @@ _WHOLE = """(facts) => [...document.querySelectorAll(facts)].flatMap((fact) => {
 
 # A press lands on each target, and each band stands even and whole (both above).
 _WHOLE_AND_EVEN = f"(facts) => [...({_WHOLE})(facts), ...({_EVEN_AND_WHOLE})('.facts-band')]"
+
+# A band led by the first of three or four: the lead shares its row with
+# every figure after it or with none, its value stands inside its cell, and a
+# lead alone on its row draws its bar of parts across the row.
+_LEAD_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
+  const facts = [...band.querySelectorAll(':scope > .fact')], found = [];
+  const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
+  const sharing = rest.filter((box) => box.top < lead.bottom - 1).length;
+  if (sharing && sharing < rest.length) found.push('its lead shares its row with some of the figures after it');
+  for (const fact of facts) {
+    const text = document.createRange();
+    text.selectNodeContents(fact.querySelector('.fact-shown'));
+    if (text.getBoundingClientRect().right > fact.getBoundingClientRect().right + 1) found.push(`${fact.querySelector('.fact-label').textContent.trim()}'s value runs past its cell`);
+  }
+  for (const bar of sharing ? [] : facts[0].querySelectorAll('.allocation')) {
+    if (bar.getBoundingClientRect().width < facts[0].getBoundingClientRect().width - 1) found.push('its lead stands alone, its bar short of the row');
+  }
+  return found;
+})"""
+
 
 FACTS_STATES = {
     # One thing kept as two records: what they agree on said once, what one
@@ -374,6 +384,41 @@ FACTS_STATES = {
         '{% section "Example standing" %}{% facts layout="band" size="large" items=items %}{% endsection %}',
         _standing,
         premise=(_WHOLE_AND_EVEN, ".fact"),
+    ),
+    # A lead of three near the width it shares its line at, the figures after
+    # it wordy: they wrap in their shares rather than one taking a row alone.
+    "figure-lead-wordy": Example(
+        '<div style="inline-size: 450px; max-inline-size: 100%">{% section "Example runs" %}'
+        '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
+        lambda: {
+            "items": [
+                Kpi("Example distance", "1,284 mi", "Across 52 example runs"),
+                Kpi("Example longest streak", "14 days", "Since the example spring season"),
+                Kpi("Example average pace", "8:12 /mi", "Across every example run this year"),
+            ]
+        },
+        premise=(_LEAD_WHOLE, ".facts-band"),
+    ),
+    # A lead whose figure is wider than two cells' least width, near the same
+    # width: it takes its figure's width, the two after it what it leaves.
+    "figure-lead-wide": Example(
+        '<div style="inline-size: 450px; max-inline-size: 100%">{% section "Example worth" %}'
+        '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
+        lambda: {
+            "items": [
+                Kpi("Example net worth", "$1,284,560"),
+                Kpi("Example income", "$8,410"),
+                Kpi("Example saved", "31%"),
+            ]
+        },
+        premise=(_LEAD_WHOLE, ".facts-band"),
+    ),
+    # A lead with its bar of parts on a row of its own: the bar takes the row.
+    "figure-parts-alone": Example(
+        '<div style="inline-size: 640px; max-inline-size: 100%">{% section "Example standing" %}'
+        '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
+        _standing,
+        premise=(_LEAD_WHOLE, ".facts-band"),
     ),
     "figure-parts-lead": Example(
         '{% section "Example standing" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',

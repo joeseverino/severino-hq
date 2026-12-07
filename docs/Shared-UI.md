@@ -845,9 +845,10 @@ as wide as an identifier, anything else a short figure's. Of three or four led b
 stand on one line where the band holds the lead at two such floors and each other at one: the
 lead at those two, or its figure's width where wider, its bar of parts no longer than two, and
 the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
-bar across it, and the others share the row under it in even shares. Each of the others is
-never narrower than its longest word and wraps its words in its share, so none is pushed to a
-row alone. A headline's run of dots stands under
+bar across it, and the others share the rows under it in even shares: two share a row only
+where each holds two floors, and take a row each where not; three stand three across. Beside
+the lead each of the others is never narrower than its longest word and wraps its words in
+its share, so none is pushed to a row alone. A headline's run of dots stands under
 its value. Every `large` value is one size, and a figure alone on a row
 narrower than it wraps at its words.
 
