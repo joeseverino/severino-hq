@@ -20,7 +20,7 @@ and those that hold across parts in [Design](Design.md).
 | --- | --- | --- | --- |
 | `partials/_activity_calendar.html` | `calendar` | `calendar_id` | One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`. |
 | `partials/_allocation.html` | `allocation` | `legend`, `stacked` | Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`. |
-| `partials/_ask.html` | `ask` | `explained`, `extra`, `heard`, `place`, `stands` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
+| `partials/_ask.html` | `ask` | `extra`, `heard`, `place`, `said_by`, `stands` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
 | `partials/_cadence.html` | `cadence` | nothing | Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`. |
 | `partials/_cadence_matrix.html` | `matrix` | `compact`, `label` | Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`. |
 | `partials/_chart.html` | `chart` | nothing | A measure over time from `hq_sdk.ui.line_chart`, or quantities that add up from `hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`. |
@@ -299,7 +299,7 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit
 
 An ask's button is drawn by `partials/_ask.html` alone, around its note. While its work is live it
 is `aria-disabled`, which keeps its focus, and its title says what the work said, where a cell
-shows only its word.
+shows only its word. Refused, it is `aria-disabled` too and described by the words that say why (`said_by`).
 
 ### button
 
@@ -1125,7 +1125,9 @@ in, reserved before anything is said. In a page's head it takes no room: the hea
 keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
 drawn again, its line saying the new reading's age. A head with no reading line says it on one
-line in the gap beneath the head, as wide as the head, cut there and whole in its title. Its copy in
+line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
+one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
+head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
 the head's menu says nothing until there is something to say, then says it at the menu's inset. The
 head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
 section's heading (a queue's Refresh) it says it on its button's line, before the button.
@@ -1157,6 +1159,9 @@ each time it tries the stream.
   that cannot be had does the page load again, though never while the operator is using it and
   never twice running; then it offers the reading as a link.
 - A failure is said in the note, where it was asked.
+- A refused control is described by what says why (`aria-describedby`): its note, which takes
+  the id a refused ask, following no work, has no use for, or the words of the part drawing it
+  (`said_by`, a step's sentence, a notice), where it draws no note.
 
 In a table's row the note takes no line: it is heard alone, saying the state's word ("Waiting",
 "Failed"), and the button says the state in its own box, busy while the work is live and, once it
@@ -1375,7 +1380,7 @@ passes where the head draws it to the ask (`head`, `menu`).
 
 A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
 back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-stands: its note alone (a head's line, a menu's), the line its row opens to, or, `explained`, the
+stands: its note alone (a head's line, a menu's), the line its row opens to, or, `said_by`, the
 step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
 in a title alone. One that names the view it is
 drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
@@ -1938,7 +1943,7 @@ is one line, its word and how many stand where, folding its parts (`{% section l
 on a line of its own, its mark and state in its tone, its name linked, then the step's own title
 linked to the page that holds it, where one does, since the line is the fold's toggle and holds no
 link. The person's press stands under that fold for the same reason, drawn whether the fold is open
-or closed. A failed part opens the fold
+or closed, and a refused one says its own reason there. A failed part opens the fold
 as it is drawn. A part an event told HQ of since its record was read says who told it, until the
 next read replaces it.
 

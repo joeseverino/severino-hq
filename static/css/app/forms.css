@@ -509,8 +509,12 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    beneath it, at its end (the head is its containing block, page.css): drawn
    over nothing and taking no room, so a press moves nothing. A long one is cut
    (cuts.css). A head with a reading line says it there instead, and the note
-   is heard alone (`heard`). */
-.ask-in-head > .ask-said {
+   is heard alone (`heard`). A refused one's note is drawn by the server and
+   never changes, so it takes its room instead: the box holding the head's
+   controls steps aside, so the note is the head's item, a line as wide as the
+   head after its words (page.css), wrapping. */
+:has(> .ask-in-head.is-refused) { display: contents; }
+.ask-in-head:not(.is-refused) > .ask-said {
   position: absolute; inset-block-start: 100%; inset-inline-end: 0; contain: none;
   flex-wrap: nowrap; max-inline-size: 100%; block-size: var(--stack-gap); min-block-size: 0;
   line-height: var(--stack-gap); white-space: nowrap;

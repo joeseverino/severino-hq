@@ -6,14 +6,17 @@ work is drawn from changes (`ask.follows`, core.live). How it behaves is
 docs/Design.md's "Asked-for work is an ask"; ask.js reads its data- hooks. `heard` hides the note where a
 line of its own says it: the head's reading line, a panel's, a row's button
 and the line it opens to. A refused one (`ask.refusal`) says why in its note,
-the line a row opens to included, and is seen in a head; `explained` leaves
-the reason to the part drawing it (a step, a notice), whose own line says it.
-It has no work to follow, so it is no region and takes no id.
+the line a row opens to included, and is seen in a head, where it wraps.
+`said_by`, the id of the words of the part drawing it that say why (a step's,
+a notice's), leaves the reason to them and draws no note. It has no work to
+follow, so it is no region: its note takes the id instead, and its control is
+described by what says why, wherever it stands.
 `place` tells apart
 copies of one ask a page draws in several places, each a region of its own.
 `stands` is where a page's head draws it: `head` beside the title, its note
-on one line under the head, and `menu` in the head's menu, at the menu's
-inset; both say nothing until there is something to say.
+on one line under the head (a refused one's wrapping at the head's foot), and
+`menu` in the head's menu, at the menu's inset; both say nothing until there
+is something to say.
 
   {% include "partials/_ask.html" with ask=ask %}
 
@@ -22,10 +25,10 @@ What ask.js writes beyond the control is each piece drawn here empty
 press refused at once, the line a row opens to, and the offer of a newer
 reading.
 {% endcomment %}
-<span class="ask{% if stands == "head" %} ask-in-head{% elif stands == "menu" %} ask-in-menu{% endif %}{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}"{% if not ask.refusal %} id="{{ ask.anchor }}{% if place %}-{{ place }}{% endif %}{% if stands == "menu" %}-menu{% endif %}"{% endif %}{% live_region ask.follows ask.following until=ask.standing.left %} data-ask data-ask-state="{{ ask.standing.state }}"{% if ask.refresh %} data-ask-refresh="{{ ask.refresh }}"{% endif %}{% if ask.outcome %} data-ask-outcome{% endif %}{% if ask.standing.live %} aria-busy="true"{% endif %}>
-  {% ask_button ask extra|default:"" %}
-  {% if not ask.refusal or not explained %}<span class="ask-said"{% if heard and stands != "head" or heard and not ask.refusal %} data-heard{% endif %}>
-    <span class="ask-note{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}" role="status" data-ask-note data-ask-word>{% if ask.refusal %}<span class="ask-sentence">{{ ask.refusal }}</span>{% elif ask.standing.state == "idle" %}{% elif ask.standing.note %}{% partial said %}{% else %}{{ ask.standing.label }}{% endif %}</span>
+{% ask_spot ask place stands as spot %}<span class="ask{% if stands == "head" %} ask-in-head{% elif stands == "menu" %} ask-in-menu{% endif %}{% if ask.refusal %} is-refused{% endif %}{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}"{% if not ask.refusal %} id="{{ spot }}"{% endif %}{% live_region ask.follows ask.following until=ask.standing.left %} data-ask data-ask-state="{{ ask.standing.state }}"{% if ask.refresh %} data-ask-refresh="{{ ask.refresh }}"{% endif %}{% if ask.outcome %} data-ask-outcome{% endif %}{% if ask.standing.live %} aria-busy="true"{% endif %}>
+  {% ask_button ask extra|default:"" said_by=said_by|default:spot %}
+  {% if not ask.refusal or not said_by %}<span class="ask-said"{% if heard and stands != "head" or heard and not ask.refusal %} data-heard{% endif %}>
+    <span class="ask-note{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}"{% if ask.refusal %} id="{{ spot }}"{% endif %} role="status" data-ask-note data-ask-word>{% if ask.refusal %}<span class="ask-sentence">{{ ask.refusal }}</span>{% elif ask.standing.state == "idle" %}{% elif ask.standing.note %}{% partial said %}{% else %}{{ ask.standing.label }}{% endif %}</span>
     <span class="ask-elapsed" data-ask-elapsed aria-hidden="true"{% if ask.standing.live %} data-seconds="{{ ask.standing.seconds }}"{% endif %}></span>
   </span>{% endif %}
   {% if ask.said and not ask.refusal %}{% partial why %}{% endif %}

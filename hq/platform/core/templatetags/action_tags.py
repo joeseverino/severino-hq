@@ -25,6 +25,7 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, answers, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
+from hq.platform.core.templatetags.part_tags import unique_id
 lazy from hq.platform.application import action_items, asks, decisions
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
@@ -589,16 +590,36 @@ def live_region(
     return html_attributes({"data-fragment-live": name if drawn else "", "data-fragment-until": due, **fetched})
 
 
+@answers(register, takes_context=True)
+def ask_spot(context: Context, ask: Any, place: str = "", stands: str = "") -> str:
+    """``{% ask_spot ask place stands as spot %}``: the id one copy of an ask
+    takes on its page, the same each time the page draws it: the control's
+    while its work can move, its note's once refused."""
+
+    spot = "-".join(part for part in (ask.anchor, place, "menu" if stands == "menu" else "") if part)
+    if not ask.refusal:
+        return spot
+    # A refused one is no region, so nothing asks for it by its id, and one
+    # press refused on many rows (each finding's) is numbered past the others.
+    return unique_id(context, spot)
+
+
 def ask_button(
     ask: Annotated[Any, Describe("The `application.asks.Ask` it asks for.")],
     extra: Annotated[str, Describe("Looks it takes beside the ask's own.")] = "",
+    said_by: Annotated[str, Describe("The id of the words that say why it is refused.")] = "",
 ) -> SafeString:
     """The button of an ask (its Part's rules)."""
 
     # A refused one is no form's, and keeps its focus as a disabled button
-    # does; its note, or the part drawing it, says why.
+    # does; its note says why, and describes it.
     if ask.refusal:
-        held = {"class": button_classes(f"{ask.look} {extra}"), "role": "button", "aria-disabled": "true"}
+        held = {
+            "class": button_classes(f"{ask.look} {extra}"),
+            "role": "button",
+            "aria-disabled": "true",
+            "aria-describedby": said_by,
+        }
         return format_html('<span{} tabindex="0">{}</span>', html_attributes(held), button_words(ask.label))
     attributes = {
         "name": ask.name,
@@ -715,7 +736,7 @@ slotted(
         rules="""
         An ask's button is drawn by `partials/_ask.html` alone, around its note. While its work is live it
         is `aria-disabled`, which keeps its focus, and its title says what the work said, where a cell
-        shows only its word.
+        shows only its word. Refused, it is `aria-disabled` too and described by the words that say why (`said_by`).
         """,
         function=ask_button,
         example=Example(

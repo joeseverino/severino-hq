@@ -130,7 +130,7 @@ slotted(
         on a line of its own, its mark and state in its tone, its name linked, then the step's own title
         linked to the page that holds it, where one does, since the line is the fold's toggle and holds no
         link. The person's press stands under that fold for the same reason, drawn whether the fold is open
-        or closed. A failed part opens the fold
+        or closed, and a refused one says its own reason there. A failed part opens the fold
         as it is drawn. A part an event told HQ of since its record was read says who told it, until the
         next read replaces it.
         """,

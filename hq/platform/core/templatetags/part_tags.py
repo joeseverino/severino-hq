@@ -196,7 +196,7 @@ class SectionNode(TagHelperNode):
         finally:
             root[_LEVEL] = level
         values = part.drawn(
-            body=body, aside=aside, empty=empty, foot=foot, heading_id=_unique(context, part.heading_id)
+            body=body, aside=aside, empty=empty, foot=foot, heading_id=unique_id(context, part.heading_id)
         )
         if values is None:
             return ""
@@ -219,15 +219,15 @@ def drawn_ids(context: Context) -> set[str]:
     return drawn
 
 
-def _unique(context: Context, heading_id: str) -> str:
-    """The heading id this drawing takes: the part's own, numbered past any
-    other part on this page drew, so no two share one."""
+def unique_id(context: Context, own: str) -> str:
+    """The id this drawing takes (a heading's, a refused ask's note): its own,
+    numbered past any other part on this page drew, so no two share one."""
 
     drawn = drawn_ids(context)
-    unique, number = heading_id, 1
+    unique, number = own, 1
     while unique in drawn:
         number += 1
-        unique = f"{heading_id}-{number}"
+        unique = f"{own}-{number}"
     drawn.add(unique)
     return unique
 

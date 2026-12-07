@@ -41,7 +41,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .page-head [data-reading-age][data-ask-said]:is(.tone-attention, .tone-serious)::after { color: var(--tone-mark); }
 /* An ask beside a head's title says its note on the one line beneath the
    head (forms.css), cut there and whole in its title (ask.js). */
-.ask-in-head > .ask-said > .ask-note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.ask-in-head:not(.is-refused) > .ask-said > .ask-note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A page's note ends the head's first line (page.css), and a script fills it
    once the page is drawn. Its slot is at least as wide as its unseen strut
    (_visit_refresh.html), the offer of a newer reading with the dot's room

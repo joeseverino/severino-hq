@@ -482,6 +482,26 @@ ASK_STATES: dict[str, Example] = {
         },
         heads_the_page=True,
     ),
+    # Refused beside the title, its reason a page's real length: said whole
+    # at the head's foot, wrapping where a phone's head is narrower.
+    "in-the-head-refused": Example(
+        '{% include "partials/_page_head.html" %}',
+        lambda: {
+            "page": Page(
+                title="Example connections",
+                lede="Example banks HQ reads.",
+                actions=(
+                    PageAction(
+                        "Connect an example",
+                        "/example/connect/",
+                        primary=True,
+                        refusal="HQ has no example sign-in. HQ has no key to open the stored example sign-ins.",
+                    ),
+                ),
+            )
+        },
+        heads_the_page=True,
+    ),
 }
 
 
