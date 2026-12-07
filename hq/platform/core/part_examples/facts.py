@@ -125,7 +125,8 @@ def _standing():
 # headline figures, two of them runs of dots past their limit with the rest
 # counted after them, and detail lines as long as a domain's renewal says;
 # beside it a lead of four with a six-figure amount. Each card's values are
-# its own, so no value repeats down the page.
+# its own, so no value repeats down the page. Under them a lead of three, as
+# a domain whose overview leads with a moving figure and two beside it.
 def _estate():
     def linked(count):
         return Dots(
@@ -166,6 +167,16 @@ def _estate():
                 Kpi("Spending", f"$5,3{at}6"),
                 Kpi("Saved", f"3{at}%"),
             ],
+            "moving": [
+                Kpi(
+                    "Distance",
+                    f"{1284 + at:,} mi",
+                    f"Across {52 + at} example runs",
+                    drawing=Trend((31.0, 36.0, 29.0, 40.0 + at)),
+                ),
+                Kpi("Runs", str(12 + at)),
+                Kpi("Pace", f"8:{12 + at} /mi"),
+            ],
         }
 
     # The two-column card's machines are a run that fits beside its value,
@@ -173,6 +184,7 @@ def _estate():
     widths = (
         ("a phone's", "290px", 10),
         ("a narrow window's", "370px", 11),
+        ("a domain's", "410px", 9),
         ("a two-column", "464px", 6),
         ("a Mac window's", "575px", 12),
         ("the page's", "100%", 13),
@@ -352,6 +364,7 @@ FACTS_STATES = {
         '{% for card in cards %}<div style="inline-size: {{ card.width }}; max-inline-size: 100%">{% section card.title %}'
         '{% facts layout="band" size="lead" items=card.estate %}{% endsection %}'
         '{% section card.title|add:", its finance" %}{% facts layout="band" size="lead" items=card.finance %}'
+        '{% endsection %}{% section card.title|add:", its runs" %}{% facts layout="band" size="lead" items=card.moving %}'
         "{% endsection %}</div>{% endfor %}",
         _estate,
         premise=(_EVEN_AND_WHOLE, ".facts-band"),
