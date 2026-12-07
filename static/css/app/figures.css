@@ -426,9 +426,6 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
    run and opening the next's are each hit through their own square. */
 .facts-band.is-lead { --band-column-gap: max(var(--space-6), calc(var(--target-min) - 10px)); }
 .facts-band:is(.is-large, .is-lead) .fact-shown { font-size: var(--text-4xl); line-height: max(var(--target-min), 1.3em); }
-/* A headline figure's run of dots stands under its value in every cell, from its start, so a run's count never stands beside the next cell's value. A line of readings keeps the value's line while it fits there (surfaces.css). */
-.facts-band:is(.is-large, .is-lead) .fact-figure:has(> .figure-dots) { flex-direction: column; align-items: start; }
-.facts-band:is(.is-large, .is-lead) .fact-figure > .figure-dots { flex: none; inline-size: 100%; margin-inline-start: 0; }
 .facts-band.is-lead .fact-shown { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
 /* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px). The rest of the whole counted after them takes a target's width a target further on (surfaces.css), so a run with its count is seven targets wide. */
 .facts-band:has(.figure-dots > a:nth-child(5)) { --band-floor: calc(5 * var(--target-min) + 10px); }

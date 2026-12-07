@@ -205,9 +205,9 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
 # Each band's cells stand in even rows on columns every row shares, nothing
 # overflows it, and each label, value, detail line, part of a detail's run
 # (which wraps between its parts) and legend entry holds one line, as does
-# each run of dots; in a headline band a run of dots stands under its value
-# and a line of readings beside it wherever the line holds both at the
-# drawing's least width, each inside its cell; of three or four led by the
+# each run of dots; in a headline band a run of dots or a line of readings
+# stands beside its value wherever the line holds both at the drawing's least
+# width, each inside its cell; of three or four led by the
 # first, all share one row wherever the band holds the lead at two cells'
 # least width and each other at one, the lead no wider than that or its
 # content's least, and elsewhere the lead has a row of its own, so the lead
@@ -256,8 +256,7 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
       const box = drawing.getBoundingClientRect(), label = figure.closest('.fact').querySelector('.fact-label').textContent.trim();
       const beside = box.top < value.bottom - 1;
       const room = figure.getBoundingClientRect().width - value.width - parseFloat(getComputedStyle(figure).columnGap) - (parseFloat(getComputedStyle(drawing).flexBasis) || box.width);
-      if (drawing.matches('.figure-dots') && beside) found.push(`${label}'s dots stand beside its value`);
-      if (drawing.matches('.figure-trend') && !beside && room >= 1) found.push(`${label}'s line stands under its value with room beside it`);
+      if (drawing.matches('.figure-dots, .figure-trend') && !beside && room >= 1) found.push(`${label}'s drawing stands under its value with room beside it`);
       if (box.right > cell.right + 1 || [...drawing.children].some((part) => part.getBoundingClientRect().right > cell.right + 1)) found.push(`${label}'s drawing runs past its cell`);
     }
   }

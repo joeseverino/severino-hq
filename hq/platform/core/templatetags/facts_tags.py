@@ -196,9 +196,10 @@ FACTS = Part(
     bar across it, and the others share the rows under it in even shares: two share a row only
     where each holds two floors, and take a row each where not; three stand three across. Beside
     the lead each of the others is never narrower than its longest word and wraps its words in
-    its share, so none is pushed to a row alone. A headline's run of dots stands under
-    its value. Every `large` value is one size, and a figure alone on a row
-    narrower than it wraps at its words.
+    its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
+    readings, stands beside its value as any figure's does, and takes the line under it, whole,
+    only where the line does not hold both. Every `large` value is one size, and a figure alone on
+    a row narrower than it wraps at its words.
 
     **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
     figure the same size, in its contributor's order. Values, context and links render once from the
