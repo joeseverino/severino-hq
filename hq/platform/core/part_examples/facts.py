@@ -205,7 +205,8 @@ def _estate():
 # and a line of readings beside it wherever the line holds both at the
 # drawing's least width, each inside its cell; of three or four led by the
 # first, all share one row wherever the band holds the lead at two cells'
-# least width and each other at one, and elsewhere the lead has a row of its
+# least width and each other at one, the lead no wider than that or its
+# content's least, and elsewhere the lead has a row of its
 # own and the others share the row under it wherever it holds each at its
 # widest line, so the lead never shares its row with only some of them.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
@@ -238,6 +239,13 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     probe.remove();
     if (sharing && sharing < rest.length) found.push('its lead shares its row with some of the figures after it');
     if (!sharing && band.clientWidth > (facts.length + 1) * floor + (facts.length - 1) * gap + 1) found.push('its lead stands alone where one row holds every figure at its least width');
+    if (sharing === rest.length) {
+      const was = facts[0].style.cssText;
+      facts[0].style.cssText += ';inline-size:min-content;flex:none';
+      const least = Math.max(2 * floor, facts[0].getBoundingClientRect().width);
+      facts[0].style.cssText = was;
+      if (lead.width > least + 1) found.push('its lead stands wider than its least width, beside figures that could take the room');
+    }
     const widest = facts.slice(1).map((fact) => {
       const was = fact.style.cssText;
       fact.style.cssText += ';inline-size:max-content;flex:none;justify-self:start';
