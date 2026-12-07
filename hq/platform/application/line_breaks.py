@@ -298,11 +298,12 @@ def led(lead: str, words: str) -> SafeString:
     mark): inside the boxes a name they open with starts with, before the text
     a cell cuts there, since a name held whole could only drop to the next line
     and leave the lead alone; the name then opens with it (`data-led`). Before
-    any other words, a space between."""
+    any other words, held to the first by a no-break space, so a line never
+    ends on the lead alone."""
 
     opens = _BOXES.match(words)
     if not opens:
-        return mark_safe(f"{lead} {words}")  # noqa: S308 - both drawn already
+        return mark_safe(f"{lead}\xa0{words}")  # noqa: S308 - both drawn already
     boxes = opens.group()
     if "data-led" not in boxes:
         boxes = boxes.replace('"token"', '"token" data-led', 1)

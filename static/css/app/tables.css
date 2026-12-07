@@ -129,10 +129,10 @@
 .data-table[data-spares="4"] { --spares: 4; }
 /* A short value's box is no box on the open line, unless it is the value's own list, and nor is a state's. */
 .cell-short:not(ul, ol), .cell-state { display: contents; }
-/* A state keeps its line; one of several parts (`cell-part`) keeps it up to its share, as a short value does, and past it wraps only between them, its one track `fit-content()` of the share (below). */
-.data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long], :has(.cell-part)) { white-space: nowrap; }
+/* A state keeps its line, up to its share and spare where it is one box (`cell-state`, below); one of several parts (`cell-part`) keeps it up to its share, as a short value does, and past it wraps only between them, its one track `fit-content()` of the share (below). */
+.data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long], :has(.cell-part, > .cell-state)) { white-space: nowrap; }
 .data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long]) .stack-list:has(.cell-part) { display: inline-grid; grid-template-columns: fit-content(var(--share)); inline-size: max-content; }
-/* A state's value is one box (`cell-state`, table_layout) holding one item, as wide as it says up to its share and the spare kept for it (`--spares`), and never narrower than what it cannot break: its one track is `fit-content()` of those. So its column asks for its line, and a note under it for its words, before the naming column takes the rest, and past it the value wraps where it may, between its parts or, in the narrowest box, its words. */
+/* A state's value is one box (`cell-state`, table_layout) holding one item, as wide as it says up to its share and the spare kept for it (`--spares`), and never narrower than what it cannot break: its one track is `fit-content()` of those. So its column asks for its line, and a note under it for its words, before the naming column takes the rest, and past it the value wraps where it may, between its parts or its words. */
 .data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-state { display: inline-grid; grid-template-columns: fit-content(calc(2 * var(--share) + 2 * var(--cell-pad))); inline-size: max-content; vertical-align: top; }
 /* A short value (`cell-short`, table_layout: an address and its port, a host, a mailbox, a project's name) is one box its column starts at whole, up to its share, and grows to hold whole past it (above): broken, it reads as two. A longer value starts at the least it wraps to, so it gives way before a short one breaks; past its share a short one wraps inside its box. A heading is held as a short value is. A value that is one list is its own box, a block already. */
 .data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-short, .data-table > thead > tr > th > :is(.table-sort-link, .heading-words) { inline-size: max-content; max-inline-size: var(--share); min-inline-size: 100%; }
@@ -242,8 +242,6 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 
 /* A pill sits at the top of the cell's line, so a row holding one is no taller than one without. */
 .data-table td .pill { vertical-align: top; }
-/* A state told by an icon and a value holds both on one line, so its column is as wide as the two and the icon never stands alone above what it marks. */
-.data-table > tbody > tr > [data-kind="status"] .toned:has(.icon) { white-space: nowrap; }
 /* An identifier the row is read by, among many columns, wraps at its seams with a chip on each line. */
 .data-table td code.cell-whole { display: inline; white-space: normal; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .data-table td code.cell-whole :is(.token, .whole) { display: inline; }

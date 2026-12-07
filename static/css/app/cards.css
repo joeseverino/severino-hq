@@ -92,10 +92,9 @@
    wraps within its own end-aligned column, so it never drops under the label
    where it would read as the card's heading. */
 .insight-head { display: flex; align-items: baseline; gap: var(--space-5); }
-.insight-head > :not(.insight-value) { flex: none; }
 /* A reading wraps only where it is longer than its line, at the seams
    `breakable` marks, as a list of mail servers is: a figure fits whole. */
-.insight-value { min-width: 0; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
+.insight-value { margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
 .insight-body { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--ink-2); }

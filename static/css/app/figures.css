@@ -385,7 +385,6 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band .fact-shown > .dot-list { display: inline-flex; max-inline-size: 100%; vertical-align: top; }
 /* A value drawn as well as said: the drawing beside it where there is room, under it where not (surfaces.css, the drawing's). */
 .facts-band .fact-figure { display: flex; flex-wrap: wrap; align-content: start; align-items: center; gap: var(--space-4) var(--space-6); }
-.facts-band .fact-figure > .fact-shown { min-width: 0; }
 .facts-band .fact:is(.tone-good, .tone-attention, .tone-serious) :is(.band-icon .icon, .fact-value, .fact-value a:not(.figure-dot)) { color: var(--tone-ink); }
 /* A linked fact, in a band or a line, tints under the pointer and the focus on its value, the tint reaching into the gap as a shadow, so nothing moves. */
 :is(.facts-band, .facts-inline) > .fact:has(> .fact-value a:is(:hover, :focus-visible)) { border-radius: var(--radius-sm); background: var(--surface-2); outline: var(--space-3) solid var(--surface-2); }
