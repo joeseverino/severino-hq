@@ -14,7 +14,7 @@ one frame draws both. `data_open` draws its data's fold open.
     {% if not chart.empty %}{% include "partials/_chart_path.html" %}{% endif %}
   {% elif not chart.empty %}
     <div class="chart-scroll">
-      <div class="chart-frame{% if chart.dense %} chart-frame-dense{% elif chart.cramped %} chart-frame-cramped{% endif %}">
+      <div class="chart-frame{% if chart.half_at %} chart-half-{{ chart.half_at }}{% endif %}{% if chart.ends_at %} chart-ends-{{ chart.ends_at }}{% endif %}">
       {% comment %}
       aria-hidden in effect: the exact numbers are in the table below, which a
       screen reader can navigate. Announcing ninety points or sixty bars one at
@@ -56,7 +56,15 @@ one frame draws both. `data_open` draws its data's fold open.
           {% for tick in chart.axis_y %}<text class="chart-axis chart-tick" x="{{ chart.gutter }}%" y="{{ tick.at }}%">{{ tick.label }}</text>{% endfor %}
           {% if chart.axis_unit %}<text class="chart-axis chart-unit" x="{{ chart.gutter }}%" y="{{ chart.top_row }}%">{{ chart.axis_unit }}</text>{% endif %}
           {% if not chart.stacked %}{% for mark in chart.axis_marks %}<text class="chart-axis chart-mark-label" x="{{ mark.at }}%" y="{{ chart.top_row }}%" text-anchor="{{ mark.anchor }}">{{ mark.label }}</text>{% endfor %}{% endif %}
+          {% if chart.stacked %}
+          {% comment %}
+          A bar's label is the browser's line in its bar's column, so one
+          longer than the column wraps there rather than running into the next.
+          {% endcomment %}
+          <foreignObject x="{{ chart.gutter }}%" y="{{ chart.bottom_row }}%" width="{{ chart.plot_share }}%" height="{{ chart.below_plot }}%"><div class="chart-cats">{% for category in chart.categories %}<span class="chart-axis chart-category">{{ category.label }}</span>{% endfor %}</div></foreignObject>
+          {% else %}
           <g class="chart-cats">{% for category in chart.axis_x %}<text class="chart-axis chart-category" x="{{ category.at }}%" y="100%">{{ category.label }}</text>{% endfor %}</g>
+          {% endif %}
         </svg>
       </div>
     </div>

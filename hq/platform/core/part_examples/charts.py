@@ -170,6 +170,20 @@ CHART_STATES = {
             )
         },
     ),
+    # More terms than a narrow card holds side by side, as the card beside
+    # another draws them: each label wraps in its column, then thins.
+    "crowded": Example(
+        '<div style="inline-size: 340px; max-inline-size: 100%">{% include "partials/_chart.html" %}</div>',
+        lambda: {
+            "chart": stacked_bar_chart(
+                "Example credits by term",
+                "",
+                tuple(f"{season} {year}" for year in (2025, 2026, 2027) for season in ("Spring", "Summer", "Fall")),
+                (ChartSeries("Credits", (3, 3, 6, 3, 3, 3, 3, 3, 5), 1),),
+                unit="credits",
+            )
+        },
+    ),
 }
 ACTIVITY_CALENDAR = Example(context=lambda: {"calendar": _month()})
 # Whether a thing happened, week by week: hits, a miss, a week counted more

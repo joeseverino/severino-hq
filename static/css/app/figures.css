@@ -55,18 +55,25 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
 }
 /* Bar and line charts stretch to their card, so their frame has no cap either. */
 .chart-frame:has(> .bar-chart), .chart-frame:has(> .line-chart) { max-width: none; }
-/* A crowded axis in a narrow card: the template counts the labels, only the container query knows the card is narrow; the first and last survive since they say the range, and every period is still named in the table under the chart. */
-@container chart (max-width: 460px) {
-  .chart-frame-dense .chart-category { display: none; }
-  .chart-frame-dense .chart-cats .chart-category:first-child,
-  .chart-frame-dense .chart-cats .chart-category:last-child { display: inline; }
+/* A crowded axis in a narrow card: the chart says how wide its labels want the frame (`Chart.half_at`, `Chart.ends_at`), only the container query knows how wide the card is. Every other label stands first, then only the first and last, which say the range; every period is still named in the table under the chart. A hidden label keeps its column, so the rest stay over their bars, and has no width there, so a shown one may widen into it. */
+@container chart (width <= 300px) {
+  .chart-half-300 .chart-cats .chart-category:nth-child(even),
+  .chart-ends-300 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 }
-/* Labels that fit a phone's card but not a 320px screen's thin out there the same way. */
-@container chart (max-width: 300px) {
-  .chart-frame-cramped .chart-category { display: none; }
-  .chart-frame-cramped .chart-cats .chart-category:first-child,
-  .chart-frame-cramped .chart-cats .chart-category:last-child { display: inline; }
+@container chart (width <= 460px) {
+  .chart-half-460 .chart-cats .chart-category:nth-child(even),
+  .chart-ends-460 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 }
+@container chart (width <= 640px) {
+  .chart-half-640 .chart-cats .chart-category:nth-child(even),
+  .chart-ends-640 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
+}
+@container chart (width <= 960px) {
+  .chart-half-960 .chart-cats .chart-category:nth-child(even),
+  .chart-ends-960 .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
+}
+.chart-half-always .chart-cats .chart-category:nth-child(even),
+.chart-ends-always .chart-cats .chart-category:not(:first-child, :last-child) { visibility: hidden; inline-size: 0; min-inline-size: 0; }
 /* Where a label goes is computed from the data and arrives as its x and y; everything about how it looks is here. */
 .chart-frame .chart-axis {
   color: var(--muted);
@@ -88,7 +95,17 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
 /* Right-aligned against the plot's left edge, in a gutter given as the same share of the width the geometry uses, so the two agree at any card size. */
 .chart-labels .chart-tick { text-anchor: end; transform: translateX(calc(-1 * var(--space-3))); }
 /* Every label is centered on its point, its line on the frame's bottom edge. */
-.chart-labels .chart-category { text-anchor: middle; transform: translateY(-.5em); }
+.chart-labels text.chart-category { text-anchor: middle; transform: translateY(-.5em); }
+/* A bar chart's labels are the columns its bars stand in, under the plot; a word wider than its column widens its box evenly past both sides, as a centered point's does. */
+.chart-labels foreignObject { overflow: visible; }
+foreignObject > .chart-cats {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: var(--space-2) 0 0;
+}
+foreignObject > .chart-cats > .chart-category { justify-self: center; inline-size: 100%; min-inline-size: min-content; line-height: 1.2; text-align: center; text-wrap: balance; white-space: normal; }
 /* A line's last point is the plot's right edge, which is the drawing's, so its label ends there rather than hanging past the frame, whatever its length; a bar's is centered on its bar, half a column in. */
 .chart-frame:has(> .line-chart) .chart-cats .chart-category:last-child { text-anchor: end; }
 /* A picture of a document (a receipt's scan or photo), whose size HQ does not

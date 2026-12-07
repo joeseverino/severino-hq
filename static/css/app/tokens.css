@@ -341,7 +341,7 @@
 
      There is deliberately no matching floor: `.two-col` lays out at
      `minmax(320px, 1fr)`, so a floor would only ever add a scrollbar. Label
-     collision is instead measured: `Chart.dense` sums the width the labels
+     collision is instead measured: `Chart.half_at` sums the width the labels
      need, and a container query asks how wide the card is. */
   --chart-max: 640px;
   /* How far along one mark is, as a share, set on the element by the script
