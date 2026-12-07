@@ -122,6 +122,14 @@ class VerdictTests(SimpleTestCase):
 
         self.assertEqual(code, 0, said)
 
+    def test_a_changed_return_type_without_the_version_fails(self):
+        """A caller typed against the old return breaks under mypy, as it would on a removed name."""
+
+        code, said = self.judge(shapes=SHAPES.replace(") -> str:", ") -> list[str]:"))
+
+        self.assertEqual(code, 1)
+        self.assertIn("lookup: Return types are incompatible", said)
+
     def test_a_display_constructor_is_compared(self):
         """A class made by a dataclass_transform decorator gets its constructor compared, so
         reordering its fields breaks a positional call."""
