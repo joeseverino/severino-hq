@@ -188,8 +188,11 @@ def _estate():
 # Each band's cells stand in even rows on columns every row shares, nothing
 # overflows it, and each label, value, detail line, part of a detail's run
 # (which wraps between its parts) and legend entry holds one line, as does
-# each run of dots; in a headline band each drawing stands under
-# its value, inside its cell.
+# each run of dots; in a headline band a run of dots stands under its value
+# and a line of readings beside it wherever the line holds both at the
+# drawing's least width, each inside its cell; of three or four led by the
+# first, the lead has a row of its own and the others share the row under it
+# wherever it holds each at its widest line.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
   const width = Math.round(band.getBoundingClientRect().width), found = [];
@@ -210,11 +213,28 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     const boxes = [...run.children].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
     if (boxes.some((box) => box.top >= boxes[0].bottom - 1)) found.push('a run of dots takes two lines');
   }
+  const facts = [...band.children].filter((child) => child.matches('.fact'));
+  if (band.matches('.is-lead') && [3, 4].includes(facts.length)) {
+    const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
+    if (rest.some((box) => box.top < lead.bottom - 1)) found.push('its lead shares its row');
+    const widest = facts.slice(1).map((fact) => {
+      const was = fact.style.cssText;
+      fact.style.cssText += ';inline-size:max-content;flex:none;justify-self:start';
+      const width = fact.getBoundingClientRect().width;
+      fact.style.cssText = was;
+      return width;
+    });
+    const room = band.clientWidth - (rest.length - 1) * parseFloat(getComputedStyle(band).columnGap);
+    if (new Set(rest.map((box) => Math.round(box.top))).size > 1 && widest.reduce((a, b) => a + b) <= room) found.push('the figures after its lead take more than one row where one holds them');
+  }
   for (const figure of band.matches('.is-large, .is-lead') ? band.querySelectorAll('.fact-figure') : []) {
     const value = figure.querySelector(':scope > .fact-shown').getBoundingClientRect(), cell = figure.closest('.fact').getBoundingClientRect();
     for (const drawing of [...figure.children].filter((child) => !child.matches('.fact-shown'))) {
       const box = drawing.getBoundingClientRect(), label = figure.closest('.fact').querySelector('.fact-label').textContent.trim();
-      if (box.top < value.bottom - 1) found.push(`${label}'s drawing stands beside its value`);
+      const beside = box.top < value.bottom - 1;
+      const room = figure.getBoundingClientRect().width - value.width - parseFloat(getComputedStyle(figure).columnGap) - (parseFloat(getComputedStyle(drawing).flexBasis) || box.width);
+      if (drawing.matches('.figure-dots') && beside) found.push(`${label}'s dots stand beside its value`);
+      if (drawing.matches('.figure-trend') && !beside && room >= 1) found.push(`${label}'s line stands under its value with room beside it`);
       if (box.right > cell.right + 1 || [...drawing.children].some((part) => part.getBoundingClientRect().right > cell.right + 1)) found.push(`${label}'s drawing runs past its cell`);
     }
   }

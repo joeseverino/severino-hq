@@ -195,8 +195,10 @@ FACTS = Part(
     needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
     needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
     dots with the rest counted after it is seven targets wide, a legend's entry or a line of parts
-    as wide as an identifier, anything else a short figure's. Of four led by the first, the other
-    three stand three across under it. Every `large` value is one size, and a figure alone on a row
+    as wide as an identifier, anything else a short figure's. Of three or four led by the first, the
+    lead takes a row of its own: three after it stand three across, and two share the row under it
+    while each keeps its widest line, one to a row where not. A headline's run of dots stands under
+    its value. Every `large` value is one size, and a figure alone on a row
     narrower than it wraps at its words.
 
     **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
@@ -346,8 +348,9 @@ FACT = FactTakes(
       they take the line under it, whole, so a figure's dots never reach the figure beside it (the
       survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
       piece of scheduled work's recent runs.
-    - `Trend`, recent readings oldest first, drawn as a line where the card has room, each reading
-      saying what it is when pointed at.
+    - `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,
+      narrowing toward its least width before it takes the line under it, each reading saying what it
+      is when pointed at.
     - `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its
       legend set one under another (`partials/_allocation.html`), each part linking where it has a
       page. In a card the line and the parts share the line's row, so the figures beside it keep their

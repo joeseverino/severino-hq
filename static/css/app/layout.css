@@ -35,6 +35,18 @@
 .section-flow, .domain-charts { --flow-basis: 22rem; display: flex; flex-wrap: wrap; gap: var(--layout-gap); margin: 0 0 var(--stack-gap); }
 .domain-charts { --flow-basis: 30rem; }
 .section-flow > *, .domain-charts > * { flex: 1 1 var(--flow-basis); min-width: 0; margin: 0; }
+/* Four to six sections are counted into rows as a band's cells are
+   (figures.css), so none is left alone under a fuller row: four stand four
+   across, two over two or one to a row, five three over two, six three over
+   three. Two and three keep the flow's rows, where the only rows with no lone
+   section would stack them one to a row. */
+.section-flow {
+  --tracks-floor: var(--flow-basis);
+  --tracks-gutter: var(--layout-gap);
+  &:has(> :nth-child(4 of section):nth-last-child(1 of section)) > section { flex-basis: var(--tracks-4-2-1); }
+  &:has(> :nth-child(5 of section):nth-last-child(1 of section)) > section { flex-basis: var(--tracks-5-3-1); }
+  &:has(> :nth-child(6 of section):nth-last-child(1 of section)) > section { flex-basis: var(--tracks-6-3-2-1); }
+}
 /* Cards in a row share its height: every layout stretches its members to
    the row's tallest, so their bottom edges line up and the row reads as one
    band. The added room goes to what draws taller truthfully, a chart

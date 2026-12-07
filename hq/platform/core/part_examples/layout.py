@@ -34,10 +34,24 @@ _LONG = (
 )
 
 
+# Each flow's sections stand in rows none of which holds one alone under a
+# fuller one.
+_NONE_ALONE = """(flows) => [...document.querySelectorAll(flows)].flatMap((flow) => {
+  const rows = new Map();
+  for (const member of flow.querySelectorAll(':scope > section')) {
+    const top = Math.round(member.getBoundingClientRect().top);
+    rows.set(top, (rows.get(top) ?? 0) + 1);
+  }
+  const counts = [...rows.values()];
+  return counts.at(-1) === 1 && Math.max(...counts) > 1 ? [`its sections stand ${counts.join(' over ')}`] : [];
+})"""
+
+
 LAYOUT_STATES = {
     # Sibling sections in the flow: two, three and four narrow ones share a
-    # row as far as the box holds them, and a wide one, written ahead of the
-    # narrow ones, takes the row before they share theirs.
+    # row as far as the box holds them, four as four, two over two or one to
+    # a row, and a wide one, written ahead of the narrow ones, takes the row
+    # before they share theirs.
     "flow-two": Example(_flow(("Example identity", NARROW), ("Example link", NARROW))),
     "flow-three": Example(_flow(("Example identity 2", NARROW), ("Example link 2", NARROW), ("Example path", NARROW))),
     "flow-four": Example(
@@ -46,7 +60,8 @@ LAYOUT_STATES = {
             ("Example link 3", NARROW),
             ("Example path 2", NARROW),
             ("Example device", NARROW),
-        )
+        ),
+        premise=(_NONE_ALONE, ".section-flow"),
     ),
     "flow-wide": Example(
         _flow(("Example hosts", _WIDE), ("Example identity 4", NARROW), ("Example link 4", NARROW)), _hosts

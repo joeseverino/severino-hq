@@ -8,6 +8,8 @@
   /* A band says its gaps (`--band-row-gap`, `--band-column-gap`: a band of facts in a frame, below) and whether it draws edges (`--band-rules`); its cells' least width is `--band-floor`. */
   --band-floor: 11rem;
   --band-gutter: var(--band-column-gap, 0px);
+  --tracks-floor: var(--band-floor);
+  --tracks-gutter: var(--band-gutter);
   gap: var(--band-row-gap, 0px) var(--band-gutter);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the band clips its cells' outer rim, not their text */
   overflow: clip;
@@ -16,13 +18,7 @@
     --surface-inset: initial;
   }
 
-  /* Every band (facts and insights alike) lays out as whole even rows by how many cells it has, read off the band itself, so no page says how many it holds and none is left with three over one; cells are counted, not children. A count's columns are the divisors it fills rows with (five, a prime, three over two before one, so a band in a dialog's width keeps more than one to a row), and N stand in a row once the band holds N floors and the gaps between them: each track below is the width of N in a row, `(x - 100%) * 999` a step, hugely positive below x and negative above it, so clamp() lands on one end or the other. Small figures read across (`is-small`) lay out their own way (below). */
-  --tracks-2-1: clamp(calc((100% - 1 * var(--band-gutter)) / 2 - .1px), (2 * var(--band-floor) + 1 * var(--band-gutter) - 100%) * 999, 100%);
-  --tracks-3-1: clamp(calc((100% - 2 * var(--band-gutter)) / 3 - .1px), (3 * var(--band-floor) + 2 * var(--band-gutter) - 100%) * 999, 100%);
-  --tracks-4-2-1: clamp(clamp(calc((100% - 3 * var(--band-gutter)) / 4 - .1px), (4 * var(--band-floor) + 3 * var(--band-gutter) - 100%) * 999, calc((100% - 1 * var(--band-gutter)) / 2 - .1px)), (2 * var(--band-floor) + 1 * var(--band-gutter) - 100%) * 999, 100%);
-  --tracks-5-3-1: clamp(clamp(calc((100% - 4 * var(--band-gutter)) / 5 - .1px), (5 * var(--band-floor) + 4 * var(--band-gutter) - 100%) * 999, calc((100% - 2 * var(--band-gutter)) / 3 - .1px)), (3 * var(--band-floor) + 2 * var(--band-gutter) - 100%) * 999, 100%);
-  --tracks-6-3-2-1: clamp(clamp(clamp(calc((100% - 5 * var(--band-gutter)) / 6 - .1px), (6 * var(--band-floor) + 5 * var(--band-gutter) - 100%) * 999, calc((100% - 2 * var(--band-gutter)) / 3 - .1px)), (3 * var(--band-floor) + 2 * var(--band-gutter) - 100%) * 999, calc((100% - 1 * var(--band-gutter)) / 2 - .1px)), (2 * var(--band-floor) + 1 * var(--band-gutter) - 100%) * 999, 100%);
-  --tracks-6-4-3-2-1: clamp(clamp(clamp(clamp(calc((100% - 5 * var(--band-gutter)) / 6 - .1px), (6 * var(--band-floor) + 5 * var(--band-gutter) - 100%) * 999, calc((100% - 3 * var(--band-gutter)) / 4 - .1px)), (4 * var(--band-floor) + 3 * var(--band-gutter) - 100%) * 999, calc((100% - 2 * var(--band-gutter)) / 3 - .1px)), (3 * var(--band-floor) + 2 * var(--band-gutter) - 100%) * 999, calc((100% - 1 * var(--band-gutter)) / 2 - .1px)), (2 * var(--band-floor) + 1 * var(--band-gutter) - 100%) * 999, 100%);
+  /* Every band (facts and insights alike) lays out as whole even rows by how many cells it has, read off the band itself, so no page says how many it holds and none is left with three over one; cells are counted, not children. A count's columns are the divisors it fills rows with (five, a prime, three over two before one, so a band in a dialog's width keeps more than one to a row), and N stand in a row once the band holds N floors and the gaps between them: each track the width of N in a row (the tracks, below). Small figures read across (`is-small`) lay out their own way (below). */
   /* stylelint-disable declaration-property-value-disallowed-list -- a band's cells in one frame, counted into whole rows */
   &:not(.is-small):has(> :nth-child(1 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: 100%; }
   &:not(.is-small):has(> :nth-child(2 of :not(dialog)):nth-last-child(1 of :not(dialog))) { grid-template-columns: repeat(auto-fit, minmax(var(--tracks-2-1), 1fr)); }
@@ -34,6 +30,15 @@
     grid-template-columns: repeat(auto-fill, var(--tracks-6-4-3-2-1));
     /* stylelint-enable declaration-property-value-disallowed-list */
   }
+}
+/* The width of N cells in a row of a frame counted into whole rows (a band, above; a flow of sections, layout.css), read against the frame's own width: N stand in a row once the frame holds N of its least width (`--tracks-floor`) and the gaps between them (`--tracks-gutter`), `(x - 100%) * 999` a step, hugely positive below x and negative above it, so clamp() lands on one end or the other. */
+:is([data-band], .section-flow) {
+  --tracks-2-1: clamp(calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
+  --tracks-3-1: clamp(calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, 100%);
+  --tracks-4-2-1: clamp(clamp(calc((100% - 3 * var(--tracks-gutter)) / 4 - .1px), (4 * var(--tracks-floor) + 3 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
+  --tracks-5-3-1: clamp(clamp(calc((100% - 4 * var(--tracks-gutter)) / 5 - .1px), (5 * var(--tracks-floor) + 4 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, 100%);
+  --tracks-6-3-2-1: clamp(clamp(clamp(calc((100% - 5 * var(--tracks-gutter)) / 6 - .1px), (6 * var(--tracks-floor) + 5 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
+  --tracks-6-4-3-2-1: clamp(clamp(clamp(clamp(calc((100% - 5 * var(--tracks-gutter)) / 6 - .1px), (6 * var(--tracks-floor) + 5 * var(--tracks-gutter) - 100%) * 999, calc((100% - 3 * var(--tracks-gutter)) / 4 - .1px)), (4 * var(--tracks-floor) + 3 * var(--tracks-gutter) - 100%) * 999, calc((100% - 2 * var(--tracks-gutter)) / 3 - .1px)), (3 * var(--tracks-floor) + 2 * var(--tracks-gutter) - 100%) * 999, calc((100% - 1 * var(--tracks-gutter)) / 2 - .1px)), (2 * var(--tracks-floor) + 1 * var(--tracks-gutter) - 100%) * 999, 100%);
 }
 /* A cell line's quiet second line (`{% cell_line %}`) is a line of its own under the first; either line that holds something to press is a target tall. */
 .cell-detail { display: block; }
@@ -404,18 +409,23 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
    run and opening the next's are each hit through their own square. */
 .facts-band.is-lead { --band-column-gap: max(var(--space-6), calc(var(--target-min) - 10px)); }
 .facts-band:is(.is-large, .is-lead) .fact-shown { font-size: var(--text-4xl); line-height: max(var(--target-min), 1.3em); }
-/* A headline figure's drawing (a run of dots, a line of readings) stands under its value in every cell, from its start, so the cells of a band draw alike and a run's count never stands beside the next cell's value. */
-.facts-band:is(.is-large, .is-lead) .fact-figure { flex-direction: column; align-items: start; }
-.facts-band:is(.is-large, .is-lead) .fact-figure > :not(.fact-shown) { flex: none; inline-size: 100%; margin-inline-start: 0; }
+/* A headline figure's run of dots stands under its value in every cell, from its start, so a run's count never stands beside the next cell's value. A line of readings keeps the value's line while it fits there (surfaces.css). */
+.facts-band:is(.is-large, .is-lead) .fact-figure:has(> .figure-dots) { flex-direction: column; align-items: start; }
+.facts-band:is(.is-large, .is-lead) .fact-figure > .figure-dots { flex: none; inline-size: 100%; margin-inline-start: 0; }
 .facts-band.is-lead .fact-shown { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
 /* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px). The rest of the whole counted after them takes a target's width a target further on (surfaces.css), so a run with its count is seven targets wide. */
 .facts-band:has(.figure-dots > a:nth-child(5)) { --band-floor: calc(5 * var(--target-min) + 10px); }
 .facts-band:has(.figure-dots > a ~ .figure-dots-more) { --band-floor: calc(7 * var(--target-min)); }
-/* Headline figures led by the first: of four, the lead takes a row of its own over the other three, which stand three across, larger and in the accent, a rule under it. */
+/* Headline figures led by the first: of three or four, the lead takes a row of its own, larger and in the accent, a rule under it. Three after it stand three across; two share the row under it while each keeps its widest line, and take a row each where not, so neither row is ever uneven. */
 .facts-band.is-lead:has(> .fact:nth-child(4):last-child) { --tracks-4-2-1: calc((100% - 2 * var(--band-gutter)) / 3 - .1px); }
-.facts-band.is-lead:has(> .fact:nth-child(4):last-child) > .fact:first-child { grid-column: 1 / -1; padding-block-end: var(--space-8); border-block-end: 1px solid var(--line-2); }
-.facts-band.is-lead:has(> .fact:nth-child(4):last-child) > .fact:first-child :is(.fact-value, .fact-shown) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
-.facts-band.is-lead:has(> .fact:nth-child(4):last-child) > .fact:first-child .figure-trend { height: 40px; }
+.facts-band.is-lead:has(> :first-child:nth-last-child(3 of :not(dialog))) {
+  display: flex; flex-wrap: wrap;
+  & > .fact { flex: 1 1 max-content; }
+  & > .fact:first-child { flex-basis: 100%; }
+}
+.facts-band.is-lead > :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))) { grid-column: 1 / -1; padding-block-end: var(--space-8); border-block-end: 1px solid var(--line-2); }
+.facts-band.is-lead > :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))) :is(.fact-value, .fact-shown) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
+.facts-band.is-lead > :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))) .figure-trend { height: 40px; }
 /* Small figures read across, as a forecast's hours are: as many to a line as the band holds, each centered over its few characters, and a note under one marked, since one is said only where something stands out. */
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- small figures read across, each a column of one strip */
 .facts-band.is-small { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); --band-row-gap: var(--space-4); --band-column-gap: 0px; }
