@@ -28,6 +28,8 @@ ESTATE_READS: tuple[str, ...] = (
     "control_plane.CertificateMaterial",
     "control_plane.CapabilityRule",
     "control_plane.RefusedReport",
+    # What the providers' events told since each reading, laid over it.
+    "control_plane.InboundFact",
     # The adopted playbooks, which offer themselves as a finding's remedy.
     "control_plane.AdoptedCatalog",
     "core.UpstreamReading",
@@ -98,7 +100,7 @@ def estate_variant(principal: Any = None) -> tuple[Any, ...]:
 # (``core.live``) asks for it again when one of the set's tables changes.
 def _reads() -> dict[str, tuple[str, ...]]:
     return {
-        "estate": (*ESTATE_READS, "control_plane.InboundFact"),
+        "estate": ESTATE_READS,
         "queue": READER_QUEUE_READS,
         "dashboard": (*DASHBOARD_READS, "control_plane.DashboardRefreshRequest"),
         "run": (
