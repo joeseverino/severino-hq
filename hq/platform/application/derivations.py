@@ -93,7 +93,7 @@ def written_with(table: str, records: frozenset[str]) -> Iterator[None]:
     if frame is not None and not records <= frame.tables:
         if not frame.learns:
             missing = ", ".join(sorted(records - frame.tables))
-            raise ImproperlyConfigured(f"A derivation reads {table} with {missing} without declaring it.")
+            raise _refused(ImproperlyConfigured(f"A derivation reads {table} with {missing} without declaring it."))
         frame.undeclared |= records - frame.tables
     with _WRITTEN_WITH.set(_WRITTEN_WITH.get() | {table}):
         yield
