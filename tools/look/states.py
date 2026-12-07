@@ -615,7 +615,9 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         cut = shoot_page(self.page, shot, extent=extent, animations="disabled")
         said = [shows, cut]
         files: list[Band] = []
-        for number, band in enumerate(_bands(tall, self.page.viewport_size["height"]), start=1):
+        # Shots only compared (`changed`) are read side by side whole, so they are cut into no bands.
+        cuts = [] if _asked().switch("only_shots") else _bands(tall, self.page.viewport_size["height"])
+        for number, band in enumerate(cuts, start=1):
             path = shot.with_name(f"{shot.stem}.band-{number:02}.png")
             try:
                 shoot_page(self.page, path, extent=(wide, tall), band=band, animations="disabled")
