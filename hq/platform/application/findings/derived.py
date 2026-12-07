@@ -514,9 +514,9 @@ def rule_of(item_key: str) -> str:
 
 
 class FindingFacts(TypedDict):
-    """What a finding says the same at every door: what it is about, what it
-    rests on, and why HQ cannot help where it cannot. Each door adds its steps
-    and actions."""
+    """What a finding says the same at every door: what it is about and why
+    HQ cannot help where it cannot. Each door adds what it rests on, its steps
+    and its actions, each as that door follows them."""
 
     id: Annotated[
         str,
@@ -538,7 +538,6 @@ class FindingFacts(TypedDict):
         str,
         Describe("What was read of this one, in a short sentence under its title. Empty where the title says it all."),
     ]
-    evidence: Annotated[list[FindingEvidence], Describe("What it rests on, a labeled line each.")]
     no_help_reason: WrittenReason
     since: Annotated[
         str | None,
@@ -549,6 +548,7 @@ class FindingFacts(TypedDict):
 class SerializedFinding(FindingFacts):
     """One finding as the API answers it; MCP's `get_findings` makes its actions tool calls."""
 
+    evidence: Annotated[list[FindingEvidence], Describe("What it rests on, a labeled line each.")]
     steps: WrittenSteps
     offers: Annotated[list[WrittenAction], Describe("Reads of its subject this reader may run before acting.")]
     investigations: Annotated[
@@ -558,11 +558,7 @@ class SerializedFinding(FindingFacts):
 
 
 def _computed(finding: Finding) -> dict[str, Any]:
-    return {
-        "id": finding_id(finding),
-        "title": finding.said,
-        "evidence": [written_fact(*fact) for fact in finding.evidence],
-    }
+    return {"id": finding_id(finding), "title": finding.said}
 
 
 def finding_facts(finding: Finding) -> FindingFacts:
@@ -570,7 +566,8 @@ def finding_facts(finding: Finding) -> FindingFacts:
 
 
 def serialize_finding(finding: Finding) -> SerializedFinding:
-    return row(finding, SerializedFinding, **_computed(finding))
+    evidence = [written_fact(*fact) for fact in finding.evidence]
+    return row(finding, SerializedFinding, **_computed(finding), evidence=evidence)
 
 
 # Built from the declarations, so a type checker reads each as a value.

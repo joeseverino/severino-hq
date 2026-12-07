@@ -35,13 +35,19 @@ if TYPE_CHECKING:
 Fact = tuple[str, str | EntityLink]
 
 
-class FindingEvidence(TypedDict):
-    """One line of what a finding rests on."""
+class SaidEvidence(TypedDict):
+    """One line of what a finding rests on, a record it names said by its
+    name alone: what a door that follows no page answers, as MCP does."""
 
     label: Annotated[str, Describe("What this line of evidence is, as a problem card labels it.")]
     value: Annotated[str, Describe("What was found, most often a name or a sentence.")]
-    url: Annotated[str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")]
     code: Annotated[bool, Describe("Whether the value is what a machine wrote (a digest, a path), to read exactly.")]
+
+
+class FindingEvidence(SaidEvidence):
+    """One line of what a finding rests on, with the page of what it names."""
+
+    url: Annotated[str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")]
 
 
 def matter_key(rule: str, about: str, part: str = "") -> str:
@@ -95,12 +101,17 @@ class Notice:
         return self.occurrence.isoformat() if isinstance(self.occurrence, date) else self.occurrence
 
 
-def written_fact(label: str, value: str | EntityLink) -> FindingEvidence:
-    """A line of evidence as every door answers it, a record with its page."""
+def said_fact(label: str, value: str | EntityLink) -> SaidEvidence:
+    """A line of evidence as an agent reads it, a record by its name."""
 
-    if isinstance(value, str):
-        return {"label": label, "value": value, "url": "", "code": isinstance(value, Code)}
-    return {"label": label, "value": value.label, "url": link_url(value.url), "code": False}
+    said = value if isinstance(value, str) else value.label
+    return {"label": label, "value": said, "code": isinstance(value, Code)}
+
+
+def written_fact(label: str, value: str | EntityLink) -> FindingEvidence:
+    """A line of evidence as a page or the API answers it, a record with its page."""
+
+    return {**said_fact(label, value), "url": "" if isinstance(value, str) else link_url(value.url)}
 
 
 # Why a finding HQ settles by a command offers this reader no press.
