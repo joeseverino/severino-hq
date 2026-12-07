@@ -2,7 +2,7 @@
 
 ``breakable`` and ``code_spans`` are value_tags' filters, registered there; the
 seams and boxes they draw are this module's, read by the stylesheet's
-``.seam``, ``.token``, ``.whole``, ``.part``, ``.joined`` and ``.mark``.
+``.seam``, ``.token``, ``.whole``, ``.part`` and ``.mark``.
 """
 
 import functools
@@ -30,17 +30,17 @@ _BREAK_AFTER = re.compile(r"(/|:+|\?|&amp;|(?<!\d)\.|\.(?!\d))(?=[^/:])")
 _SEAM = '<span class="seam"></span>'
 
 
-# A part with a hyphen inside it ("nginx-proxy-manager") is kept on one line:
-# a browser breaks after a hyphen, and a name split there reads as two. A flag
-# ("-a") has nothing before its hyphen to break from.
+# A part with a hyphen inside it ("nginx-proxy-manager") is a name, a box of
+# its own that breaks after its hyphens only where it alone is longer than
+# its line. A flag ("-a") has nothing before its hyphen to break from.
 _INNER_HYPHEN = re.compile(r"[^-\s]-")
 # A name joined by an underscore ("infrastructure_change") is an identifier,
-# however short, with no place a browser breaks it: held as a hyphenated part
-# is, a cell cuts it rather than widen its column to its length.
+# however short, with no place a browser breaks it: a box of its own, as a
+# hyphenated part is.
 _INNER_UNDERSCORE = re.compile(r"[^\W_]_+[^\W_]")
 # A run longer than any word of a sentence (a digest, a key, a subject) has no
-# seam to wrap at, so it is held on one line as a hyphenated part is: a cell
-# cuts it at its edge rather than widening its column to fit it.
+# seam to wrap at and no word in it, so it breaks anywhere once it alone is
+# longer than its line (`data-run`, base.css).
 _UNBROKEN = 24
 # A seam inside a word, between two of its letters or digits: an address, a
 # path, a host name. A dot after a bracket ("(.zip)") is punctuation.
@@ -55,10 +55,8 @@ _FIGURE = re.compile(r"\W*\d+(?:[.:,]\d+)*(?:–\d+(?:[.:,]\d+)*)?(?:/(?:[^\W\d_
 # amount or count, a percent, a share ("5/5") or a rate ("9:59/mi"). An
 # address of digits or a version is a name standing alone, so it is not one.
 _QUANTITY = re.compile(r"[+−-]?\u2060?\$?\d+(?:,\d{3})*(?:\.\d+)?(?:%|/\d+)?|\d+(?::\d{2})+/[^\W\d_]+")
-# Where a browser may break a hyphenated part: after each inner hyphen.
-_AFTER_HYPHEN = re.compile(r"(?<=[^-\s]-)")
-# A piece of a name shorter than this, alone on a line ("1" under
-# "portainer-agent-"), reads as a stray mark rather than part of the name.
+# A piece of a name between seams shorter than this, alone on a line ("v1"
+# under "example.com/"), reads as a stray mark rather than part of the name.
 _SCRAP = 3
 
 
@@ -105,44 +103,31 @@ def _labels_held(pieces: list[str]) -> list[str]:
     return out
 
 
-def _joined(text: str) -> str:
-    return f'<span class="joined">{text}</span>'
-
-
-def _held(group: list[str], *, first: bool, last: bool) -> str:
-    """A group at an end of its part, held together. The hold's edges sit
-    before a hyphen, where no line may break, never after one: a browser
-    decides a break at an element's edge by the box around both sides, and
-    where the part is text with no box of its own (a name cut in a cell),
-    that box would let the line break there."""
-
-    text = "".join(group)
-    if len(group) == 1:
-        return text
-    if first and last:
-        return _joined(text)
-    if first:
-        return _joined(text[:-1]) + "-"
-    return group[0][:-1] + _joined("-" + "".join(group[1:]))
-
-
 def _named(part: str) -> bool:
     """Whether a part reads as a name: a hyphen or an underscore inside it."""
 
     return bool(_INNER_HYPHEN.search(part) or _INNER_UNDERSCORE.search(part))
 
 
+def _run(part: str) -> bool:
+    """Whether a part holds a run longer than any word with no hyphen to
+    break after (a key, a verification token): it breaks anywhere once it
+    alone is longer than its line."""
+
+    return max(map(len, unescape(part).split("-"))) > _UNBROKEN
+
+
 def _kept(part: str) -> bool:
-    """Whether a part is held on one line: a name, or a run too long to be a
+    """Whether a part is a box of its own: a name, or a run too long to be a
     word."""
 
     return _named(part) or len(unescape(part)) > _UNBROKEN
 
 
 def _whole(part: str, *, boxed: bool = False) -> str:
-    """A part, kept on one line when it is ``_kept``. Where it must break
-    after a hyphen all the same, a scrap at either end stays with its
-    neighbor; one inside it has words on both sides to share its line.
+    """A part, a box of its own when it is ``_kept``: it moves to the next
+    line whole, and a hyphenated one breaks after its hyphens where it alone
+    is longer than its line, as a browser breaks any hyphenated word.
 
     ``boxed`` puts its text in a box of its own (``.part``), which a table
     cell cuts at the cell's edge while the part around it asks for its whole
@@ -153,14 +138,8 @@ def _whole(part: str, *, boxed: bool = False) -> str:
 
     if not _kept(part):
         return part
-    groups = _glued(_AFTER_HYPHEN.split(part))
-    last = len(groups) - 1
-    held = "".join(
-        _held(group, first=at == 0, last=at == last) if at in (0, last) else "".join(group)
-        for at, group in enumerate(groups)
-    )
-    inner = f'<span class="part">{held}</span>' if boxed else held
-    run = "" if _named(part) else " data-run"
+    inner = f'<span class="part">{part}</span>' if boxed else part
+    run = " data-run" if _run(part) else ""
     return f'<span class="whole"{run}>{inner}</span>'
 
 
