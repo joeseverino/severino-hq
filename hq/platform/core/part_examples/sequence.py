@@ -1,7 +1,8 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
 with its checks folded, a check failing that opens its fold and names it, one that ran to
-its end with a part that failed, one stopped on the host, and one whose
-person's step is refused, its press in that step's line."""
+its end with a part that failed, one stopped on the host, one whose
+person's step is refused, its press in that step's line, and one whose
+person's step folds its parts, its press under the fold."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -134,12 +135,36 @@ def _held() -> dict[str, object]:
     return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
 
 
+def _retry() -> dict[str, object]:
+    """An apply that failed on a machine, the person's to take again: the
+    step folds its deployment, and its press stands under the fold."""
+
+    deployment = Step("example-host", Standing(FAILED, word="Failure", url=_DEPLOYMENTS), by=GITHUB)
+    steps = (
+        _opened(),
+        Step(
+            "Checks",
+            Standing(DONE, "1 of 1 passed", word="Passed"),
+            (_check("validate", DONE, "Passed", "58 s"),),
+            by=GITHUB,
+        ),
+        Step("Approve", Standing(DONE, word="Approved"), by=PERSON),
+        Step("Preview", Standing(DONE, word="Passed", url="/example/runs/1/"), by=HOST),
+        Step("Merge", Standing(DONE, word="Done", url=_PULL), by=GITHUB),
+        Step("Apply", Standing(FAILED, word="Failed", url="/example/runs/2/"), (deployment,), by=PERSON),
+        *_waiting(_LATER[1]),
+    )
+    press = PageAction("Apply example", "/example/apply/")
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
+
+
+_PRESSED = '{% section "Example update" %}{% steps of=sequence press=press %}{% endsection %}'
+
 STATES = {
     "sequence": Example(_DRAWN, _under_way),
     "sequence-failing": Example(_DRAWN, _failing),
     "sequence-ended": Example(_DRAWN, _ended),
     "sequence-failed": Example(_DRAWN, _failed),
-    "sequence-held": Example(
-        '{% section "Example update" %}{% steps of=sequence press=press %}{% endsection %}', _held
-    ),
+    "sequence-held": Example(_PRESSED, _held),
+    "sequence-retry": Example(_PRESSED, _retry),
 }
