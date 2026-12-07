@@ -609,10 +609,7 @@ class ApproveUpdateTests(TestCase):
                 source=InboundSource.WORKER,
                 received_at=timezone.now(),
                 outcome=InboundOutcome.APPLIED,
-                about=about,
-                said_at=timezone.now(),
-                fact=fact,
-            )
+            ).told(about=about, said_at=timezone.now(), fact=fact).save()
         self.merged_on_main()
         steps = {step.title: step for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
         (part,) = steps["Apply"].parts

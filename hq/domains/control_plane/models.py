@@ -1,8 +1,8 @@
 """Desired state and operation queue; credentials live only in the controller."""
 
 import uuid
-from datetime import timedelta
-from typing import override
+from datetime import datetime, timedelta
+from typing import Any, override
 
 from django.conf import settings
 from django.db import models
@@ -350,22 +350,21 @@ class InboundOutcome(TonedChoices):
     IGNORED = "ignored", Tone.NEUTRAL, "Ignored"
 
 
-def told_fact(event: InboundEvent) -> BaseModel | None:
-    """What ``event``'s body said, as its declaration's fact reads it, or
-    None for an event with no fact."""
+def told_fact(told: InboundFact) -> BaseModel | None:
+    """What ``told``'s body said, as its event's declaration reads it, or
+    None for an event no declaration gives a fact."""
 
-    spec = INBOUND.get(event.provider)
-    declared = spec.facts.get(spec.declared(event.event)) if spec else None
-    return declared.shape.model_validate(event.fact) if declared and event.fact else None
+    spec = INBOUND.get(told.provider)
+    declared = spec.facts.get(spec.declared(told.event)) if spec else None
+    return declared.shape.model_validate(told.fact) if declared and told.fact else None
 
 
 class InboundEvent(TimestampedModel):
     """One event a provider or HQ's host said happened, once per delivery.
 
     It holds the event's names and never its body: what changed is read again
-    with HQ's own credentials (``application.inbound``). An event its
-    declaration gives a fact also holds what its body said, which a page shows
-    as told until the next read (``inbound_events.told``).
+    with HQ's own credentials (``application.inbound``). What the body of an
+    event its declaration gives a fact said is its ``InboundFact``.
     """
 
     provider = models.CharField(max_length=64)
@@ -381,11 +380,6 @@ class InboundEvent(TimestampedModel):
     outcome = models.CharField(max_length=16, choices=InboundOutcome.choices)
     # The reading kinds it made due.
     reads = models.JSONField(default=list, blank=True)
-    # Its fact: what it is about, when its signed body says it was said, and
-    # each value, read through its declaration's shape (``told_fact``).
-    about = models.CharField(max_length=255, blank=True)
-    said_at = models.DateTimeField(null=True, blank=True)
-    fact = StoredJSONField(default=dict, blank=True, load="hq.domains.control_plane.models.told_fact")
     # The chain it arrived in, which the reads it asked join, as a W3C ``traceparent``.
     traceparent = queued_chain()
 
@@ -409,6 +403,50 @@ class InboundEvent(TimestampedModel):
         """An event is read on Events, searched by its delivery."""
 
         return with_query(reverse("control_plane:events"), {"q": self.delivery_id})
+
+    def told(self, *, about: str, said_at: datetime, fact: dict[str, Any]) -> InboundFact:
+        """What its body said, as its ``InboundFact``, unsaved."""
+
+        return InboundFact(
+            inbound_event=self,
+            provider=self.provider,
+            event=self.event,
+            subject=self.subject,
+            about=about,
+            said_at=said_at,
+            fact=fact,
+        )
+
+
+class InboundFact(models.Model):
+    """What the body of an event its declaration gives a fact said, which a
+    page shows as told until the next read of what it is about
+    (``inbound_events.told``).
+
+    A table apart from its event, carrying the names it is read by, so what
+    is derived from what was told is keyed on this table alone and stands
+    when an event that tells nothing arrives (docs/Architecture.md, Derived
+    once per change).
+    """
+
+    inbound_event = models.OneToOneField(InboundEvent, on_delete=models.CASCADE, primary_key=True, related_name="said")
+    provider = models.CharField(max_length=64)
+    event = models.CharField(max_length=120)
+    subject = models.CharField(max_length=255, blank=True)
+    # What it is about (the commit a check ran on), when its signed body says
+    # it was said, and each value, read through its declaration's shape.
+    about = models.CharField(max_length=255)
+    said_at = models.DateTimeField()
+    fact = StoredJSONField(load="hq.domains.control_plane.models.told_fact")
+
+    class Meta:
+        constraints = [
+            has_text("about", "inbound_fact_says_what_it_is_about", "A fact says what it is about."),
+        ]
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.provider} {self.event} about {self.about}"
 
 
 class DashboardConfiguration(TimestampedModel):

@@ -299,6 +299,38 @@ class ApplyEventsTests(TestCase):
                     walked += 1
         self.assertTrue(walked, "a declaration gives an event a fact")
 
+    def test_what_is_derived_from_what_was_told_stands_until_an_event_tells_something(self):
+        from hq.domains.control_plane.provider_spec import pointed
+
+        from ..derivations import DERIVATIONS, derivation
+        from ..inbound_events import told
+        from ..projection import projection_scope
+
+        spec = INBOUND[PROVIDER]
+        fact = spec.facts["deployment_status"]
+        subject = pointed(fact.example, spec.subject_pointer)
+        action = pointed(fact.example, spec.action_pointer)
+        telling = {**PUSH, "event": f"deployment_status.{action}", "subject": subject, **fact.read(fact.example)}
+        derived = []
+
+        def standing():
+            derived.append(told(PROVIDER, {subject: None}))
+
+        answer = derivation("test.told", reads=(), learns=True)(standing)
+        self.addCleanup(DERIVATIONS.pop, "test.told", None)
+
+        def ask():
+            with projection_scope():
+                answer()
+            return len(derived)
+
+        ask()
+        self.assertEqual(self.apply(worker({**PUSH, "subject": subject}))["applied"], 1)
+        self.assertEqual(ask(), 1, "an event that tells nothing leaves it standing")
+        self.assertEqual(self.apply(worker({**telling, "delivery_id": "telling"}))["applied"], 1)
+        self.assertEqual(ask(), 2, "an event that tells something derives it again")
+        self.assertIn(subject, derived[-1])
+
     def test_events_stored_before_the_routine_window_are_deleted_whatever_their_sender_said(self):
         from hq.domains.control_plane.models import InboundEvent
 

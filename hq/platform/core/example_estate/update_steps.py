@@ -95,6 +95,7 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
             source=InboundSource.WORKER,
             received_at=timezone.now(),
             outcome=InboundOutcome.APPLIED,
+        ).told(
             about=merged,
             said_at=timezone.now(),
             fact={
@@ -104,7 +105,7 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
                 "state": state,
                 "url": log,
             },
-        )
+        ).save()
         return
     held = {"environment": MACHINE, "sha": merged, "run": run, "state": state, "url": log, "created_at": iso()}
     deployment = {**held, "verified": [], "check_failed": False}
@@ -390,7 +391,8 @@ def checks_running() -> None:
         source=InboundSource.WORKER,
         received_at=timezone.now(),
         outcome=InboundOutcome.APPLIED,
+    ).told(
         about=update["head"],
         said_at=timezone.now(),
         fact={**said["fact"], "name": "scan", "started_at": started, "url": queued["url"]},
-    )
+    ).save()

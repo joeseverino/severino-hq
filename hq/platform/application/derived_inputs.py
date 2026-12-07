@@ -98,14 +98,14 @@ def estate_variant(principal: Any = None) -> tuple[Any, ...]:
 # (``core.live``) asks for it again when one of the set's tables changes.
 def _reads() -> dict[str, tuple[str, ...]]:
     return {
-        "estate": (*ESTATE_READS, "control_plane.InboundEvent"),
+        "estate": (*ESTATE_READS, "control_plane.InboundFact"),
         "queue": READER_QUEUE_READS,
         "dashboard": (*DASHBOARD_READS, "control_plane.DashboardRefreshRequest"),
         "run": (
             "jobs.Job",
             "control_plane.OperationRequest",
             "control_plane.OperationHost",
-            "control_plane.InboundEvent",
+            "control_plane.InboundFact",
         ),
     }
 
