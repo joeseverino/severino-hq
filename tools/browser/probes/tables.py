@@ -621,8 +621,7 @@ STATE_LEFT = (
   }
   for (const head of document.querySelectorAll('main table.data-table > thead > tr:last-child')) {
     if (!head.closest('table').checkVisibility()) continue;
-    // A column on each row's own line (a field, a value beside a long identifier) stands there, its heading put away.
-    const cells = [...head.cells].filter((th) => !th.matches('[data-blank-column], .wide-only, [data-field], [data-lined]'));
+    const cells = [...head.cells].filter((th) => !th.matches('[data-blank-column], .wide-only'));
     const keys = cells.filter((th) => th.matches('.key-col'));
     const closing = cells.findLast((th) => !th.matches('[data-kind="control"]'));
     const read = keys.length ? keys : closing && closing.matches('[data-kind="numeric"]') ? [closing] : [];

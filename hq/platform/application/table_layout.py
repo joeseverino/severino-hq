@@ -181,6 +181,8 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
     # beneath the row's name (tables.css): its share is counted over neither.
     wide = {at for at, cell in enumerate(heads[-1] if heads else []) if "wide-only" in cell.classes}
     fielded = _fielded(heads[-1] if heads else [], kinds, named, records)
+    if columns > 1 and (narrow := min(columns - 1, len((wide | set(fielded)) - empty))):
+        table.marks.append(f' data-wide-columns="{narrow}"')
     drops = _drops(heads[-1] if heads else [])
     # The columns no heading's rank takes away: what a row is (a cell said
     # by its pills alone; a pill beside a value is a note on it), what it
@@ -225,23 +227,6 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
     last = max((level for level in levels.values() if level <= RANKS), default=1)
     levels |= dict.fromkeys(declared - kept - empty, last)
     table.levels = levels
-    # The columns holding an identifier longer than a short value, which never
-    # stands whole beside another column in a narrow box.
-    wider = {
-        place
-        for row in records
-        for place, cell in _placed(row)
-        if kinds.get(place) == "identifier" and not cell.spans and not cell.says_nothing and cell.longest > SHORT
-    }
-    lined = _lined(
-        heading,
-        named,
-        wider,
-        named_by_identifier=kinds.get(named) == "identifier",
-        apart=set(fielded) | wide | empty | does | set(_left(levels)),
-    )
-    if columns > 1 and (narrow := min(columns - 1, len((wide | set(fielded) | set(lined)) - empty))):
-        table.marks.append(f' data-wide-columns="{narrow}"')
     # A table whose rows can hold anything back (a column that leaves, a
     # value a narrow box clamps, a part only the open line shows, a fold)
     # keeps the gutter in the column that names each row, so every such
@@ -255,7 +240,7 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
         # A value is clamped only where its row's toggle opens it whole.
         toggle_cell = None if gutter is None else _at_place(row.cells, gutter)
         toggled = toggle_cell is not None and not toggle_cell.folds
-        _mark_cells(row, kinds, named, empty, levels, wide, fielded | lined, toggled=toggled, lined=set(lined))
+        _mark_cells(row, kinds, named, empty, levels, wide, fielded, toggled=toggled)
         if row.section == "thead":
             _mark_long_heads(row, longs)
         _name(row, kinds, named)
@@ -295,13 +280,11 @@ def _mark_cells(
     fielded: dict[int, str],
     *,
     toggled: bool,
-    lined: set[int],
 ) -> None:
     """What each cell says of itself: blank, its whole column blank, the
     width its column leaves at, that it stands only in a wide box as its
     heading does (`wide-only`), that it holds a long chip its row's record
     shows whole (`data-chip`), that its column holds a field (`data-field`)
-    or stands on a line of its own beside a long identifier (`data-lined`),
     and in the body the heading's words, and in the body its kind and its
     clamp."""
 
@@ -317,8 +300,7 @@ def _mark_cells(
             marks += [" data-wide-only"] if body and at in wide else []
             marks += [" data-chip"] if body and record and cell.chip else []
             if at in fielded:
-                mark = " data-lined" if at in lined else " data-field"
-                marks.append(f'{mark} data-label="{escape(fielded[at])}"' if body else mark)
+                marks.append(f' data-field data-label="{escape(fielded[at])}"' if body else " data-field")
             if row.section != "thead":
                 marks += _body_marks(cell, _kind_at(at, kinds, named), body=body, toggled=toggled)
         cell.marks.extend(marks)
@@ -501,29 +483,6 @@ def _fielded(heading: list[CellFacts], kinds: dict[int, str], named: int, record
         ):
             found[place] = head.label
     return found
-
-
-def _left(levels: dict[int, int]) -> list[int]:
-    """The columns a narrow box has let go: each one ranked to leave above it."""
-
-    return [at for at, level in levels.items() if level <= RANKS]
-
-
-def _lined(
-    heading: list[CellFacts], named: int, wider: set[int], *, named_by_identifier: bool, apart: set[int]
-) -> dict[int, str]:
-    """The heading's words of each column that stands on a line of its own
-    beneath the row's name in a narrow box (`data-lined`, tables.css): a
-    column of identifiers ``wider`` than a short value, and every column the
-    box still draws beside a name that is one, or beside a name of
-    identifiers sharing its line with two more, which a phone's line never
-    holds whole. An identifier then breaks only at its seams and takes the
-    row's width rather than share it. ``apart`` is what stands apart
-    already: a field, a control, a column the box does not draw."""
-
-    beside = [at for at in range(len(heading)) if at != named and at not in apart]
-    every = named in wider or (named_by_identifier and len(beside) >= 2)
-    return {at: heading[at].label for at in beside if every or at in wider}
 
 
 def _narrow_levels(heading: list[CellFacts], kinds: dict[int, str], kept: set[int], *, after: int) -> dict[int, int]:

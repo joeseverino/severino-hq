@@ -1095,32 +1095,6 @@ def _identifiers() -> DataTable:
     )
 
 
-def _long_identifiers() -> DataTable:
-    """Image references longer than a line of words naming each row, beside
-    the words of the host each runs on and its state."""
-
-    return table(
-        "Example images",
-        (
-            TableColumn("Image", kind="identifier"),
-            TableColumn("Runs as", css="key-col"),
-            TableColumn("State", kind="status"),
-        ),
-        (
-            Cell(
-                "registry.example.net/example-builds/example-automation-server:2026.11.3-example2404-ls45", readout=True
-            ),
-            "example-automation on example-host-01",
-            "Running",
-        ),
-        (
-            Cell("ghcr.io/example-app/example-server:v1.120.0", readout=True),
-            "example-server on example-host-01",
-            "Stopped",
-        ),
-    )
-
-
 DATA_TABLE_STATES = {
     # Every kind of absence, each saying why, beside cells that hold values.
     "absent": Example("{% data_table table %}", context=lambda: {"table": absences()}),
@@ -1130,10 +1104,6 @@ DATA_TABLE_STATES = {
     # grant and a directive in a sentence: no name breaks at a hyphen or a
     # dot while its share holds it whole.
     "identifiers": Example("{% data_table table %}", context=lambda: {"table": _identifiers()}),
-    # A name longer than a line of words, which a narrow box gives the row's
-    # width, each other column on a line of its own beneath it: it breaks only
-    # at its seams.
-    "long-identifiers": Example("{% data_table table %}", context=lambda: {"table": _long_identifiers()}),
     # A statement true of every row, beneath them once.
     "note": Example(
         "{% data_table table %}",
