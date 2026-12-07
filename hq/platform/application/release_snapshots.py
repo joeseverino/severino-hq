@@ -153,7 +153,9 @@ def _settling() -> _Settling | None:
     production = (running.repository.running if running.repository is not None else None) or {}
     commit = str(production.get("sha") or "")
     since = moment(production.get("ended_at")) or moment(production.get("created_at"))
-    if not commit or since is None:
+    # What a release keeps of its deploy (its subject) is the read's, which an
+    # event carries none of, and the event that ended it asked for that read.
+    if not commit or since is None or production.get("told"):
         return None
     snapshot = ReleaseSnapshot.objects.filter(commit=commit).first()
     kept = loaded(snapshot) if snapshot is not None else None
