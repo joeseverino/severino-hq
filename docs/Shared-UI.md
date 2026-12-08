@@ -841,12 +841,17 @@ row (a phone's head: label beside value, over a note whose run wraps whole parts
 needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
 needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
 linked dots counts each dot as a target, a legend's entry or a line of parts
-as wide as an identifier, anything else a short figure's. Of three or four led by the first, all
+as wide as an identifier, anything else a short figure's. That floor widens only the cell that
+needs it: where the band would hold one cell to a row on it, a cell that cannot share (a run of
+dots beside its value, a legend, a value wider than half the row) keeps a row of its own, and
+the others share rows two to a row on a short figure's floor, one left over taking its row
+whole, so no row is left half empty. Of three or four led by the first, all
 stand on one line where the band holds the lead at two such floors and each other at one: the
 lead at those two, or its figure's width where wider, its bar of parts no longer than two, and
 the others in even shares of what it leaves. Where not, the lead takes a row of its own, its
-bar across it, and the others share the rows under it in even shares: two share a row only
-where each holds two floors, and take a row each where not; three stand three across. Beside
+bar across it, and the others share the rows under it in even shares: two share a row where
+each holds a short figure's floor, a detail wrapping at its words, and take a row each where
+not; three stand three across. Beside
 the lead each of the others is never narrower than its longest word and wraps its words in
 its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
 readings, stands beside its value as any figure's does, and takes the line under it, whole,

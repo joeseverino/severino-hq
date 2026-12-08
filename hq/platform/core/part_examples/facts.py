@@ -238,8 +238,12 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
     }
 
 
-# Each band's cells stand in even rows on columns every row shares, nothing
-# overflows it, and each label, value, detail line, part of a detail's run
+# Each band's cells stand in even rows on columns every row shares, a cell
+# that takes its row whole (one whose run of dots or value needs more than its
+# share) standing apart from the count, and two cells in a row never take a row
+# each where both values stand whole on half of one, nothing overflows it, and each label,
+# value, detail line (but under a lead, where the figures after it share a
+# phone's row and a detail wraps at its word seams), part of a detail's run
 # (which wraps between its parts) and legend entry holds one line, as does
 # each run of dots; in a headline band a run of dots or a line of readings
 # stands beside its value wherever the line holds both at the drawing's least
@@ -253,15 +257,23 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
   const width = Math.round(band.getBoundingClientRect().width), found = [];
   const rows = new Map(), facts = [...band.children].filter((child) => child.matches('.fact'));
   const led = band.matches('.is-lead') && [3, 4].includes(facts.length);
-  for (const cell of [...band.children].filter((c) => !(led && c === facts[0]))) {
+  const whole = band.getBoundingClientRect().width - 1;
+  for (const cell of [...band.children].filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width < whole)) {
     const box = cell.getBoundingClientRect(), top = Math.round(box.top);
     rows.set(top, [...(rows.get(top) ?? []), Math.round(box.left)]);
+  }
+  const alone = facts.filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width >= whole && !c.querySelector('.figure-dots > a:nth-child(5), .chart-legend'));
+  const least = (cell) => { const value = cell.querySelector('.fact-value'), was = value.style.cssText; value.style.cssText += ';inline-size:max-content'; const at = value.getBoundingClientRect().width; value.style.cssText = was; return at; };
+  const half = (whole + 1 - parseFloat(getComputedStyle(band).columnGap)) / 2;
+  for (const [cell, next] of alone.map((c) => [c, c.nextElementSibling]).filter(([, n]) => alone.includes(n))) {
+    if (least(cell) <= half && least(next) <= half) found.push(`${cell.querySelector('.fact-label').textContent.trim()} and ${next.querySelector('.fact-label').textContent.trim()} take a row each where they would share one`);
   }
   const counts = [...rows.values()].map((lefts) => lefts.length);
   if (new Set(counts).size > 1) found.push(`its cells stand ${counts.join(' over ')}`);
   else if (new Set([...rows.values()].map((lefts) => lefts.join())).size > 1) found.push('its rows share no columns');
   if (band.scrollWidth > band.clientWidth + 1) found.push(`it overflows by ${band.scrollWidth - band.clientWidth}px`);
   for (const phrase of band.querySelectorAll('.fact-label, .fact-shown, .fact-detail > :not(.dot-list), .fact-detail > .dot-list > *, .chart-legend > *')) {
+    if (led && !facts[0].contains(phrase) && phrase.matches('.fact-detail > :not(.dot-list)')) continue;
     const style = getComputedStyle(phrase), line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
     if (phrase.getBoundingClientRect().height >= 1.5 * line) found.push(`"${phrase.textContent.trim().replace(/\\s+/g, ' ')}" breaks`);
   }
