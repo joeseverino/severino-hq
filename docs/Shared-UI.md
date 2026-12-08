@@ -840,8 +840,7 @@ takes a line of its own under the label where it does not. Small figures keep th
 row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
 needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
 needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
-linked dots counts each dot as a target and the rest counted after it at that count's own
-width, since it is words and no target, a legend's entry or a line of parts
+linked dots counts each dot as a target, a legend's entry or a line of parts
 as wide as an identifier, anything else a short figure's. Of three or four led by the first, all
 stand on one line where the band holds the lead at two such floors and each other at one: the
 lead at those two, or its figure's width where wider, its bar of parts no longer than two, and
@@ -1238,9 +1237,9 @@ own box.
 **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
 whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
 lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
-run. Of a whole longer than the run, or one only some of which have a dot (`whole=`), a mark
-after the dots counts the rest ("+4"), so a reader never counts the dots against the figure. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
-table's cell.
+run. The figure beside the dots says the whole, so nothing after them counts the rest.
+`partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
+cell.
 
 ### partials/_empty_state.html
 

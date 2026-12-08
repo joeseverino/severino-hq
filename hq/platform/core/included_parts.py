@@ -191,14 +191,14 @@ DOTS = Part(
     name="",
     partial=Partial.DOTS,
     about="A count as a row of dots, those it reached filled.",
-    classes=("is-filled", "figure-dot", "figure-dots", "figure-dots-more"),
+    classes=("is-filled", "figure-dot", "figure-dots"),
     rules="""
     **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
     whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
     lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
-    run. Of a whole longer than the run, or one only some of which have a dot (`whole=`), a mark
-    after the dots counts the rest ("+4"), so a reader never counts the dots against the figure. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
-    table's cell.
+    run. The figure beside the dots says the whole, so nothing after them counts the rest.
+    `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
+    cell.
     """,
     example=records.DOTS,
     states=records.DOTS_STATES,

@@ -188,8 +188,7 @@ FACTS = Part(
     row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
     needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
     needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
-    linked dots counts each dot as a target and the rest counted after it at that count's own
-    width, since it is words and no target, a legend's entry or a line of parts
+    linked dots counts each dot as a target, a legend's entry or a line of parts
     as wide as an identifier, anything else a short figure's. Of three or four led by the first, all
     stand on one line where the band holds the lead at two such floors and each other at one: the
     lead at those two, or its figure's width where wider, its bar of parts no longer than two, and

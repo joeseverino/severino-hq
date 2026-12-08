@@ -220,7 +220,7 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
 
     # The two-column card's machines are a run that fits beside its value,
     # beside services' run that does not. The third-width card's services, a
-    # two-digit count with six dots and the rest after them, fit beside it.
+    # two-digit count drawn as six dots, fit beside it.
     widths = (
         ("a phone's", "290px", 10, 24),
         ("a narrow window's", "370px", 11, 25),
