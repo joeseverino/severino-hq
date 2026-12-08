@@ -104,14 +104,15 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    held. WebKit lays a value's boxes out past the clamp, so
    the box holds three lines too. A column's copy on the open line is whole,
    so nothing there is clamped. */
+/* A long value that holds something to press has lines a target tall, held or whole, so each link on its lines is hit through one. */
+.cell-clamp:not(.row-detail *):has(a[href], [tabindex]) { line-height: var(--target-min); & * { line-height: inherit; } }
 @container table-region (width < 36rem) {
   .cell-clamp:not(:has([data-cell]), .row-detail *) { display: -webkit-box; }
   .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole) { display: -webkit-inline-box; vertical-align: top; }
   .cell-clamp:not(:has([data-cell]), .row-detail *), .cell-clamp:not(.row-detail *) [data-cell]:not([data-cell] *, .cell-whole) {
     -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; max-block-size: 3lh; overflow: hidden;
     /* Each of its lines is one of its own line-heights tall, so three of them
-       fill the box; one that holds something to press has lines a target tall. */
-    &:has(a[href], [tabindex]) { line-height: var(--target-min); }
+       fill the box. */
     & * { line-height: inherit; }
     &:is(.is-expanded *) { -webkit-line-clamp: none; line-clamp: none; max-block-size: none; }
   }
