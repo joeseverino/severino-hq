@@ -202,9 +202,9 @@ FACTS = Part(
     not; three stand three across. Beside
     the lead each of the others is never narrower than its longest word and wraps its words in
     its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
-    readings, stands beside its value as any figure's does, a run of dots three over three where
-    six do not fit, and takes the line under it, whole, only where the line does not hold even
-    that. Every `large` value is one size, and a figure alone on
+    readings, stands beside its value as any figure's does, a run of dots in two rows at most where
+    one does not hold it, and takes the line under it only where the line does not hold even one dot.
+    Every `large` value is one size, and a figure alone on
     a row narrower than it wraps at its words.
 
     **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
@@ -348,9 +348,10 @@ FACT = FactTakes(
 
     - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
       count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-      itself when pointed at and links there, beside the figure's own link on its value. They hold
-      one line, or three over three where six do not fit, as the `dots` part's rules say. Where the
-      column has no room for even three beside the value they take the line under it, whole, so a figure's dots never reach the figure beside it (the
+      itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
+      whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
+      keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
+      value they take the line under it, so a figure's dots never reach the figure beside it (the
       survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
       piece of scheduled work's recent runs.
     - `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,

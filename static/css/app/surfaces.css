@@ -87,7 +87,7 @@
   @supports (appearance: base-select) { select:not([multiple], [size])::picker(select) { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); } }
   /* A ring round a mark, dashed for what is not known or not yet; a lift with no edge. */
   :where(.figure-dot, .cadence-mark, .calendar-dot:is(.is-missed, .is-planned), .dropzone) { border: 1.5px solid var(--line); }
-  :where(.cadence-mark.is-no-data, .calendar-dot.is-planned, .dropzone) { border-style: dashed; }
+  :where(.figure-dot.is-unread, .cadence-mark.is-no-data, .calendar-dot.is-planned, .dropzone) { border-style: dashed; }
   :where(.switch-knob) { box-shadow: var(--shadow-knob); } :where(.menu-theme-option[aria-pressed="true"]) { box-shadow: var(--shadow-sm); }
   /* A menu row that toggles (`{% button look="menu" pressed=... %}`, the
      calendar's sources): its box drawn before its words, in the series color
@@ -109,25 +109,54 @@
      (page.css), beside it or under it. Dots that do not fit beside the value
      take the line under it, so they never reach past the figure's column, and
      the figure's lines pack at the top of its row so the values stand level. */
-  .figure-dots, .figure-dots-three { display: inline-flex; gap: var(--space-3); }
-  /* A run stands on one line where its line holds it, and three over three
-     where not: each three wraps whole. Beside a value it takes the room the
-     value leaves, no less than one three, so it takes the line under the value
-     only where not even three fit beside it, and asks of its cell no more
-     room than one three (`inline-size`, which its basis overrides). They
-     keep to the top, at least the value's line tall, so a single row of them
-     stands at the middle of the value's line. */
-  .figure-dots { flex-wrap: wrap; }
-  .fact-figure > .figure-dots { flex: 1 1 0; inline-size: min-content; min-inline-size: min-content; align-self: flex-start; min-block-size: 1lh; align-content: center; align-items: center; }
+  /* A run fills each row with as many dots as its room allows. Beside a value
+     it takes the room the value leaves and asks of its cell no more than one
+     dot, so it takes the line under the value only where not one dot fits
+     beside it. It keeps to the top, at least the value's line tall, so a
+     single row of dots stands at the middle of the value's line. */
+  .figure-dots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+  .fact-figure > .figure-dots { container: figure-dots / inline-size; flex: 1 1 0; inline-size: 10px; min-inline-size: 10px; align-self: flex-start; min-block-size: 1lh; align-content: center; }
   /* Dots may wrap into rows taller than the value: it keeps to the top of its
      line, level with the values beside it, rather than at their middle. */
   .fact-figure:has(> .figure-dots) > .fact-shown { align-self: flex-start; }
   .figure-dot { --mark-size: 10px; position: relative; display: block; border-color: var(--muted-2); background: none; }
   .figure-dot.is-filled { border-color: var(--tone-mark); background: var(--tone-mark); }
+  .figure-dot.is-unread { border-color: var(--tone-mark); }
   /* A dot that leads somewhere is hit through a square around it (page.css),
-     so dots that lead somewhere are set a square apart. */
-  .figure-dots:has(a), .figure-dots-three:has(> a) { gap: calc(var(--target-min) - 10px); }
+     so dots that lead somewhere are set a square apart, and a run's line ends
+     where the last square does, inside its cell. */
+  .figure-dots:has(a) { gap: calc(var(--target-min) - 10px); }
+  .fact-figure > .figure-dots:has(a) { margin-inline-end: calc((var(--target-min) - 10px) / 2); }
   a.figure-dot:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* Beside a value a run fills two rows at most. A dot is drawn where a row
+     holds as many dots as it needs (`data-need`, which keeps the dots that
+     need a reader): N dots a square apart and the gaps between them are
+     24N - 14px (`--target-min`), which plain dots, set closer, hold too. One
+     needing more than the widest step is never drawn. */
+  @container figure-dots (width >= 0) { .figure-dot:not([data-need="1"]) { display: none; } }
+  @container figure-dots (width >= 34px) { .figure-dot[data-need="2"] { display: block; } }
+  @container figure-dots (width >= 58px) { .figure-dot[data-need="3"] { display: block; } }
+  @container figure-dots (width >= 82px) { .figure-dot[data-need="4"] { display: block; } }
+  @container figure-dots (width >= 106px) { .figure-dot[data-need="5"] { display: block; } }
+  @container figure-dots (width >= 130px) { .figure-dot[data-need="6"] { display: block; } }
+  @container figure-dots (width >= 154px) { .figure-dot[data-need="7"] { display: block; } }
+  @container figure-dots (width >= 178px) { .figure-dot[data-need="8"] { display: block; } }
+  @container figure-dots (width >= 202px) { .figure-dot[data-need="9"] { display: block; } }
+  @container figure-dots (width >= 226px) { .figure-dot[data-need="10"] { display: block; } }
+  @container figure-dots (width >= 250px) { .figure-dot[data-need="11"] { display: block; } }
+  @container figure-dots (width >= 274px) { .figure-dot[data-need="12"] { display: block; } }
+  @container figure-dots (width >= 298px) { .figure-dot[data-need="13"] { display: block; } }
+  @container figure-dots (width >= 322px) { .figure-dot[data-need="14"] { display: block; } }
+  @container figure-dots (width >= 346px) { .figure-dot[data-need="15"] { display: block; } }
+  @container figure-dots (width >= 370px) { .figure-dot[data-need="16"] { display: block; } }
+  @container figure-dots (width >= 394px) { .figure-dot[data-need="17"] { display: block; } }
+  @container figure-dots (width >= 418px) { .figure-dot[data-need="18"] { display: block; } }
+  @container figure-dots (width >= 442px) { .figure-dot[data-need="19"] { display: block; } }
+  @container figure-dots (width >= 466px) { .figure-dot[data-need="20"] { display: block; } }
+  @container figure-dots (width >= 490px) { .figure-dot[data-need="21"] { display: block; } }
+  @container figure-dots (width >= 514px) { .figure-dot[data-need="22"] { display: block; } }
+  @container figure-dots (width >= 538px) { .figure-dot[data-need="23"] { display: block; } }
+  @container figure-dots (width >= 562px) { .figure-dot[data-need="24"] { display: block; } }
   .figure-trend { flex: 1 1 6rem; min-width: 0; max-width: 260px; height: 28px; margin-left: auto; overflow: visible; }
   .figure-trend polyline { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
   .figure-trend-hit { fill: transparent; }
@@ -260,7 +289,6 @@
       & .fact-detail { grid-column: 1 / -1; }
       /* A value's dots stand before it, so the value keeps the right edge. */
       & .fact-figure { flex-direction: row-reverse; }
-      & .figure-dots { justify-content: end; }
     }
   }
 

@@ -627,10 +627,10 @@ _DOTS_DRAWN = '{% include "partials/_dots.html" with dots=dots only %}'
 
 
 DOTS_STATES = {
-    # A whole of ten, three hollow: one line of six, the hollow ones among them.
-    "whole-past-six": Example(_DOTS_DRAWN, lambda: {"dots": hosts()}),
-    # A history of nine: its latest six.
-    "history-past-six": Example(
+    # A whole of ten: the filled, then the hollow, then the one nothing read.
+    "whole": Example(_DOTS_DRAWN, lambda: {"dots": hosts()}),
+    # A history of nine, oldest first.
+    "history": Example(
         _DOTS_DRAWN,
         lambda: {
             "dots": Dots(

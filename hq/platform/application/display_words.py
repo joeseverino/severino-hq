@@ -135,7 +135,8 @@ def as_members(view: Any) -> None:
 def said_in_words(view: Any) -> None:
     """Refuse a view model whose text a machine wrote, or a value that is not text.
 
-    A field typed ``str`` holds a str, a flag is only a field typed ``bool``,
+    A field typed ``str`` holds a str, a flag is only a field typed ``bool``
+    (or ``bool | None``, a flag that may be unknown),
     and each str a field holds, in a tuple too, is words. A field named
     ``label`` or ``…_label`` is a label. A field marked ``QUOTED``, or
     ``quoted_when`` its flag is set, holds a record's own text, shown as it
@@ -186,7 +187,7 @@ def _fields_of(kind: type) -> tuple[_Field, ...]:
                 field.name,
                 f"{kind.__name__}.{field.name}",
                 holds,
-                field.type is bool,
+                bool in options and str not in options,
                 field.metadata.get("quoted", False),
                 field.name.endswith("label"),
             )

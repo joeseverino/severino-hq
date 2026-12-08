@@ -788,9 +788,10 @@ drawn beside its value or under its detail:
 
 - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
   count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-  itself when pointed at and links there, beside the figure's own link on its value. They hold
-  one line, or three over three where six do not fit, as the `dots` part's rules say. Where the
-  column has no room for even three beside the value they take the line under it, whole, so a figure's dots never reach the figure beside it (the
+  itself when pointed at and links there, beside the figure's own link on its value. A `Dot`
+  whose `filled` is None is one nothing read. Beside a value the dots fill two rows at most,
+  keeping those that need a reader, as the `dots` part's rules say. Where the column has no room for even one beside the
+  value they take the line under it, so a figure's dots never reach the figure beside it (the
   survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
   piece of scheduled work's recent runs.
 - `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,
@@ -853,9 +854,9 @@ each holds a short figure's floor, a detail wrapping at its words, and take a ro
 not; three stand three across. Beside
 the lead each of the others is never narrower than its longest word and wraps its words in
 its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
-readings, stands beside its value as any figure's does, a run of dots three over three where
-six do not fit, and takes the line under it, whole, only where the line does not hold even
-that. Every `large` value is one size, and a figure alone on
+readings, stands beside its value as any figure's does, a run of dots in two rows at most where
+one does not hold it, and takes the line under it only where the line does not hold even one dot.
+Every `large` value is one size, and a figure alone on
 a row narrower than it wraps at its words.
 
 **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
@@ -1239,10 +1240,16 @@ own box.
 
 ### partials/_dots.html (host only)
 
-**A run of dots holds one line where its line holds it, and three over three where not.** It draws at most six (`Dots.LIMIT`), whatever it counts, in threes that each wrap whole, so a run never stands four over two. Of a
-whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
-lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
-run. The figure beside the dots says the whole, so nothing after them counts the rest.
+**Beside a value a run of dots fills two rows at most, each as full as its room allows.** The
+dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
+container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
+count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
+past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
+`Dots.drawn`: the hollow, then those nothing read (`filled=None`, a dashed ring in the neutral
+tone), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
+the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
+the line under the value only where not one fits beside it. In a table's cell a run is drawn
+whole. The figure beside the dots says the whole.
 `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
 cell.
 

@@ -135,8 +135,8 @@ def _standing() -> dict[str, list[Kpi]]:
 
 # A domain's overview as the dashboard's third card of a row draws it, in a
 # phone's card, a narrow window's, a Mac window's and the page's width: six
-# headline figures, two of them runs of dots past their limit with the rest
-# counted after them, and detail lines as long as a domain's renewal says;
+# headline figures, two of them runs of a dot for each machine and service,
+# and detail lines as long as a domain's renewal says;
 # beside it a lead of four with a six-figure amount. Each card's values are
 # its own, so no value repeats down the page. Under them a lead of three, as
 # a domain whose overview leads with a moving figure and two beside it, which
@@ -162,7 +162,8 @@ class _Service:
 
 def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
     def estate(at: int, machines: int, services: int) -> tuple[Kpi, ...]:
-        # Every machine but each fifth online, that one away (no reader needed); every service healthy but each fifth.
+        # Every machine but each fifth online, that one away (no reader needed); every service healthy but
+        # each fifth, down, and each seventh, a DNS record only, whose health nothing reads.
         now = timezone.now()
         ran_out = Expiry(f"example{at}.org", "Edge", now + timedelta(days=-(3 + at) if at % 2 == 0 else 20 + at))
         return figures(
@@ -179,6 +180,8 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
                         f"app{index}.example.com",
                         service_health.Health(Tone.SERIOUS, "Down")
                         if index % 5 == 0
+                        else service_health.Health(None, "DNS record only")
+                        if index % 7 == 0
                         else service_health.Health(Tone.GOOD, "Healthy"),
                     )
                     for index in range(1, services + 1)
@@ -218,16 +221,16 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
             ],
         }
 
-    # The two-column card's machines are a run that fits beside its value,
-    # beside services' run that does not. The third-width card's services, a
-    # two-digit count drawn as six dots, fit beside it.
+    # A phone's estate card holds six machines and ten services, each run
+    # beside its value in half the card; the rest are an estate's runs, short
+    # and long, in each card's width.
     widths = (
         ("a phone's", "290px", 10, 24),
-        ("a narrow window's", "370px", 11, 25),
+        ("a narrow window's", "370px", 6, 10),
         ("a domain's", "410px", 9, 26),
-        ("a third-width", "447px", 6, 10),
+        ("a third-width", "447px", 11, 25),
         ("a two-column", "464px", 6, 27),
-        ("a Mac window's", "575px", 12, 28),
+        ("a Mac window's", "575px", 14, 24),
         ("the page's", "100%", 13, 29),
     )
     return {
@@ -245,7 +248,8 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
 # value, detail line (but under a lead, where the figures after it share a
 # phone's row and a detail wraps at its word seams), part of a detail's run
 # (which wraps between its parts) and legend entry holds one line, each run of
-# dots one line or three over three; in a headline band a run of dots or a line of readings
+# dots two rows at most, the first full, leaving dots out only where both
+# are full; in a headline band a run of dots or a line of readings
 # stands beside its value wherever the line holds both at the drawing's least
 # width, each inside its cell; of three or four led by the
 # first, all share one row wherever the band holds the lead at two cells'
@@ -280,7 +284,9 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
   for (const run of band.querySelectorAll('.figure-dots')) {
     const boxes = [...run.querySelectorAll('.figure-dot')].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
     const lines = boxes.reduce((rows, box) => { if (!rows.length || box.top >= rows.at(-1).bottom - 1) rows.push({bottom: box.bottom, count: 0}); rows.at(-1).count += 1; return rows; }, []);
-    if (lines.slice(0, -1).some((line) => line.count !== 3)) found.push(`a run of dots stands ${lines.map((line) => line.count).join(' over ')}`);
+    // Two rows at most, the first as full as its room allows, and dots left out only where both are full.
+    const counts = lines.map((line) => line.count), left = run.querySelectorAll('.figure-dot').length - boxes.length;
+    if (counts.length > 2 || counts[1] > counts[0] || (left && counts[1] !== counts[0])) found.push(`a run of dots stands ${counts.join(' over ')}, ${left} left out`);
   }
   if (led) {
     const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
@@ -304,7 +310,7 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     for (const drawing of [...figure.children].filter((child) => !child.matches('.fact-shown'))) {
       const box = drawing.getBoundingClientRect(), label = figure.closest('.fact').querySelector('.fact-label').textContent.trim();
       const beside = box.top < value.bottom - 1;
-      const room = figure.getBoundingClientRect().width - value.width - parseFloat(getComputedStyle(figure).columnGap) - (drawing.matches('.figure-dots') ? drawing.firstElementChild.getBoundingClientRect().width : parseFloat(getComputedStyle(drawing).flexBasis) || box.width);
+      const room = figure.getBoundingClientRect().width - value.width - parseFloat(getComputedStyle(figure).columnGap) - (drawing.matches('.figure-dots') ? drawing.querySelector('.figure-dot').getBoundingClientRect().width : parseFloat(getComputedStyle(drawing).flexBasis) || box.width);
       if (drawing.matches('.figure-dots, .figure-trend') && !beside && room >= 1) found.push(`${label}'s drawing stands under its value with room beside it`);
       if (box.right > cell.right + 1 || [...drawing.children].some((part) => part.getBoundingClientRect().right > cell.right + 1)) found.push(`${label}'s drawing runs past its cell`);
     }

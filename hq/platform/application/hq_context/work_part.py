@@ -333,8 +333,9 @@ def _every(span: timedelta) -> str:
     return f"Every {Span(span)}"
 
 
-# Recent runs shown per piece of work: as many dots as Dots draws.
-RECENT = Dots.LIMIT
+# Recent runs shown per piece of work, a dot each: enough to see a pattern,
+# few enough to sit beside its name in a table's cell.
+RECENT = 6
 
 
 def _run_dot(job: Any) -> Dot:

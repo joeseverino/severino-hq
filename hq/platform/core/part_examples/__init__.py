@@ -35,11 +35,13 @@ def runs() -> Dots:
 
 
 def hosts() -> Dots:
-    """Ten hosts, three of them offline, each leading to its page: a whole longer than a run draws."""
+    """Ten hosts, three of them offline and one nothing reads, each leading to its page."""
 
     return Dots(
         tuple(
-            Dot(filled=index % 3 != 0, tip=f"example-{index:02}", url=f"/example/hosts/{index}/")
+            Dot(
+                filled=None if index == 7 else index % 3 != 0, tip=f"example-{index:02}", url=f"/example/hosts/{index}/"
+            )
             for index in range(1, 11)
         )
     )

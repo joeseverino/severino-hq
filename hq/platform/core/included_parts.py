@@ -191,12 +191,18 @@ DOTS = Part(
     name="",
     partial=Partial.DOTS,
     about="A count as a row of dots, those it reached filled.",
-    classes=("is-filled", "figure-dot", "figure-dots", "figure-dots-three"),
+    classes=("is-filled", "is-unread", "figure-dot", "figure-dots"),
     rules="""
-    **A run of dots holds one line where its line holds it, and three over three where not.** It draws at most six (`Dots.LIMIT`), whatever it counts, in threes that each wrap whole, so a run never stands four over two. Of a
-    whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
-    lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
-    run. The figure beside the dots says the whole, so nothing after them counts the rest.
+    **Beside a value a run of dots fills two rows at most, each as full as its room allows.** The
+    dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
+    container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
+    count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
+    past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
+    `Dots.drawn`: the hollow, then those nothing read (`filled=None`, a dashed ring in the neutral
+    tone), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
+    the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
+    the line under the value only where not one fits beside it. In a table's cell a run is drawn
+    whole. The figure beside the dots says the whole.
     `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
     cell.
     """,

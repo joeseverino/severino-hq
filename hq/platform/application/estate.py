@@ -347,10 +347,6 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
     and the catalog from example inputs."""
 
     shown = _cards(estate, total)
-    # A service is drawn when HQ reads its health, as a machine is when a
-    # connection reaches it: one with no health reading (a DNS record only,
-    # hosted elsewhere) is neither up nor down, and a hollow dot would say down.
-    checked = tuple(service for service in estate.services if service.health.state is not None)
     # A part of a whole is drawn as well as said: one dot a machine or a
     # service, naming it when pointed at and leading to its page. On the
     # overview only: the cards are also a transport payload, which carries no
@@ -369,13 +365,14 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
         "hq.estate.services": Dots(
             tuple(
                 # Filled for what the services page calls healthy, so a dot is
-                # never greener than the State it leads to.
+                # never greener than the State it leads to, and unread for one
+                # HQ reads no health of (a DNS record only, hosted elsewhere).
                 Dot(
-                    filled=service.health.state == Tone.GOOD,
+                    filled=None if service.health.state is None else service.health.state == Tone.GOOD,
                     tip=str(dotted(service.hostname, service.faults[0] if service.faults else service.health.label)),
                     url=entity_link("service", service.hostname).url,
                 )
-                for service in checked
+                for service in estate.services
             ),
         ),
     }
