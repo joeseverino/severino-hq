@@ -774,8 +774,8 @@ warning. A value in markup takes the tone of the words it opens with: a `{% stat
 A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
 A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`), is a run of whole
-parts, wrapping only between them, each part as written. What a fact holds past its lines (its record list, a disclosure
+or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`) or a record's list of them, is a run of whole
+parts, wrapping only between them, each part as written; the run's text is refused. What a fact holds past its lines (its record list, a disclosure
 of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
 never a grid of its own. A line naming something longer than its cell (an image's path) is its
 `cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than

@@ -15,7 +15,7 @@ from .display_words import QUOTED, display, refused
 from .drawings import AllocationBar, Dots, Trend
 from .labels import Listed, dotted, restates
 from .non_empty import RequiredText, holds_something
-from .tone import Tone, words_and_tone
+from .tone import Phrase, Tone, words_and_tone
 lazy from .ui import agreed, counted, counted_forms, ended
 
 
@@ -57,18 +57,20 @@ class Answer:
     because: tuple[str | Listed[str] | RowLink, ...] = ()
 
     @classmethod
-    def of(cls, *phrases: str, because: tuple[str | Listed[str] | RowLink, ...] = ()) -> Answer:
+    def of(cls, *phrases: str | Listed[str], because: tuple[str | Listed[str] | RowLink, ...] = ()) -> Answer:
         """What a thing's phrases come to: the most severe that asks
         something of a reader leads, else the first, and the rest follow it
         as one run, then ``because``. So a fact's tone is always the tone of
-        the words it leads with."""
+        the words it leads with. A phrase that is a run (``dotted``) leads as
+        its text and follows as its parts."""
 
-        said = [phrase for phrase in phrases if words_and_tone(phrase)[0]]
-        tones = [words_and_tone(phrase)[1] for phrase in said]
+        said = [phrase for phrase in phrases if _spoken(phrase)[0]]
+        tones = [_spoken(phrase)[1] for phrase in said]
         asking = [at for at, tone in enumerate(tones) if tone and Tone(tone).acted_on]
         lead = min(asking, key=lambda at: Tone(tones[at]).rank) if asking else 0
-        rest = dotted(*(words_and_tone(phrase)[0] for at, phrase in enumerate(said) if at != lead))
-        return cls(said[lead], (rest, *because))
+        rest = dotted(*(_spoken(phrase)[0] for at, phrase in enumerate(said) if at != lead))
+        first = said[lead]
+        return cls(Phrase(str(first), tones[lead]) if isinstance(first, Listed) else first, (rest, *because))
 
     @property
     def short(self) -> str:
@@ -103,6 +105,15 @@ class Answer:
 
         reasons = [line for line in self.because if isinstance(line, str | Listed)]
         return " ".join(ended(part) for part in (self.short, *reasons)) if reasons else self.short
+
+
+def _spoken(phrase: str | Listed[str]) -> tuple[str | Listed[str], Tone | Literal[""]]:
+    """What a phrase says and its tone: a run's the first of its parts that has one."""
+
+    if isinstance(phrase, Listed):
+        spoken = [words_and_tone(part) for part in phrase]
+        return Listed(*(words for words, _ in spoken)), next((tone for _, tone in spoken if tone), "")
+    return words_and_tone(phrase)
 
 
 @display

@@ -120,14 +120,14 @@ def _proxy_hop(found: Connection) -> Hop | None:
     return Hop("ingress", "Proxy", found.forwarder_name, entity_link("machine", found.forwarder_name))
 
 
-def _whose(found: Connection) -> str:
+def _whose(found: Connection) -> Listed[str]:
     device = found.caller_device
     # An agent's approved device is linked to its person, never the reader's own.
     if found.identity.corroborated and not found.identity.agent and not found.untrusted_forwarding:
         owner = "yours"
     else:
         owner = owned_by(device)
-    return str(dotted(device.os, owner))
+    return dotted(device.os, owner)
 
 
 def _device_gap(found: Connection) -> str:
@@ -685,7 +685,7 @@ def serialize_request_path(found: RequestPath) -> dict[str, Any]:
             "address": connection.address,
             "channel": connection.channel.id,
             "channel_label": connection.channel.label,
-            "summary": connection.summary,
+            "summary": str(connection.summary),
             "transport": connection.transport_path,
             "forwarded": connection.forwarded,
             "untrusted_forwarding": connection.untrusted_forwarding,

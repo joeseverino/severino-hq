@@ -220,6 +220,16 @@ DOT = "\u00a0· "
 DOT_MARKUP = '<span aria-hidden="true">&nbsp;·</span> '
 
 
+def unflattened[T](given: T) -> T:
+    """``given`` as a part that draws a run takes it (a fact's detail, a hop's
+    detail): a run is the ``Listed`` ``dotted`` gives, drawn part by part, so
+    its text, which holds ``DOT``, is refused there."""
+
+    if isinstance(given, str) and DOT in given:
+        raise TypeError(f"A run reached a part that draws runs as its text, {given!r}: hand it the run itself.")
+    return given
+
+
 def _drawn(part: object) -> bool:
     return part is not None and part != ""
 

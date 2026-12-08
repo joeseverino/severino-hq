@@ -23,7 +23,7 @@ lazy from hq.platform.core.network import split_host_port
 from .entity_links import EntityLink, entity_link, kind_label, record_name
 from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
-from .labels import dotted, lower_first, short_commit
+from .labels import Listed, dotted, lower_first, short_commit
 from .locate import host_of, split_endpoint
 from .moments import Span, expiry_words
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
@@ -611,7 +611,7 @@ def _machine_source(name: str) -> HopSource | None:
     return HopSource("machine", declared=machine.declaration) if machine.declaration else None
 
 
-def _container_reading(name: str, host: str) -> tuple[HopSource | None, str]:
+def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[str]]:
     """The container reading that lists ``name`` on ``host``, and what it says
     is running: how long it has been up, the commit it runs, and whether that
     is current and safe, as the step's line under its name."""
@@ -619,11 +619,11 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, str]:
     machine = next((item for item in machines.machines_once() if item.name == host), None)
     running = next((item for item in machine.containers if item.name == name), None) if machine else None
     if running is None or running.state is ContainerState.UNLISTED:
-        return None, ""
+        return None, Listed()
     found = container_on(machine, running)
     # The standing says what the deploy verified and more: a newer release
     # out, or an advisory against this version.
-    said = str(dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else ""))
+    said = dotted(found.uptime, short_commit(found.commit), found.standing.summary if running.image else "")
     return HopSource(CONTAINER_KIND, running.connection_ref, running.observed_at), said
 
 

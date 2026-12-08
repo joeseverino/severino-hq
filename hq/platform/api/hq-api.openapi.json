@@ -18908,8 +18908,18 @@
             "type": "string"
           },
           "value": {
-            "description": "What HQ found, in a few words.",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "What HQ found, in a few words, or the parts of a line of them."
           }
         },
         "required": [
@@ -32350,9 +32360,19 @@
         "description": "One fact of the service's summary: what it is, where it runs, whether it is healthy.",
         "properties": {
           "detail": {
-            "description": "What backs it, each a line.",
+            "description": "What backs it, each a line: words, or a line of parts as a list of them.",
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
             },
             "type": "array"
           },

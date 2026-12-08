@@ -59,7 +59,7 @@ def services_table(
 def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[Cell, ...]:
     exposure = service.exposure
     by_id = {facet.id: facet for facet in service.facets}
-    health = [Cell.toned(words, tone, title=service.health.detail) for tone, words in service.health.parts]
+    health = [Cell.toned(words, tone, title=str(service.health.detail)) for tone, words in service.health.parts]
     return (
         Cell.of(entity_link("service", service.hostname)),
         Cell.toned(exposure.short, exposure.tone, title=exposure.sentence, data={"exposure": exposure.level}),

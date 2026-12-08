@@ -11,7 +11,7 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
-from hq.platform.application.labels import capfirst, dotted
+from hq.platform.application.labels import Listed, capfirst, dotted
 
 from .freshness import OUT_OF_DATE
 from .labels import say
@@ -29,7 +29,7 @@ class Health:
     # None when nothing reads its health.
     state: Tone | None
     label: str
-    detail: str = ""
+    detail: str | Listed[str] = ""
     # Each part of a label that counts several kinds, in its own tone, so a
     # row says them as separate states that wrap between them.
     counts: tuple[tuple[Tone, str], ...] = ()
@@ -158,10 +158,10 @@ def _undeclared(service: Any) -> Health:
     path = service.path
     if not path.observed_line:
         return Health(None, "Nothing set up in HQ")
-    said = [path.observed_line]
+    said: list[str | Listed[str]] = [path.observed_line]
     if not path.routes and path.gaps:
         said.append(_dns_state(path.gaps[0]))
-    return Health(None, "Read only", str(dotted(*said)))
+    return Health(None, "Read only", dotted(*said))
 
 
 def _dns_state(gap: str) -> str:

@@ -11,7 +11,7 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
-from hq.platform.application.labels import Listed, capfirst, longest_run
+from hq.platform.application.labels import Listed, capfirst, longest_run, unflattened
 from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone
@@ -102,7 +102,8 @@ class FactTakes(Part):
         if isinstance(detail, Listed):
             return {**given, "detail": "", "lines": _lines((detail,))}
         if isinstance(detail, list | tuple):
-            return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
+            return {**given, "detail": "", "lines": _lines(unflattened(line) for line in detail if line)}
+        unflattened(detail)
         return given
 
 
@@ -144,8 +145,8 @@ def _lines(given: Iterable[object]) -> tuple[Line, ...]:
 
     drawn: list[Line] = []
     for line in given:
-        if isinstance(line, Listed):
-            drawn.append(Line(parts=line))
+        if isinstance(line, Listed | list):
+            drawn.append(Line(parts=line if isinstance(line, Listed) else Listed(*line)))
         elif isinstance(line, Code):
             drawn.append(Line(line, code=True))
         elif isinstance(line, str):
@@ -328,8 +329,8 @@ FACT = FactTakes(
     A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
     A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
-    or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`), is a run of whole
-    parts, wrapping only between them, each part as written. What a fact holds past its lines (its record list, a disclosure
+    or a `detail=` given as a list. A line of parts, a `Listed` run (`dotted(...)`) or a record's list of them, is a run of whole
+    parts, wrapping only between them, each part as written; the run's text is refused. What a fact holds past its lines (its record list, a disclosure
     of what runs now) follows them in the detail, so a page's summary cards are a band of facts too,
     never a grid of its own. A line naming something longer than its cell (an image's path) is its
     `cut`, the detail's first line, held to one line and cut at its end, so its cell is no taller than

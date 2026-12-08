@@ -22,6 +22,7 @@ from .answer_clock import unstored
 from .card_items import Counted
 from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, provided_under
 from .derivations import forget
+from .labels import Listed
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
 from .quoted import Quoted
@@ -636,7 +637,16 @@ def card_tone(card: Mapping[str, Any]) -> str:
 
 
 def _tone_of_words(said: object) -> str:
+    if isinstance(said, Listed):
+        return next((tone for part in said if (tone := _tone_of_words(part))), "")
     return words_and_tone(said)[1] if isinstance(said, str) else ""
+
+
+def carried(card: Mapping[str, Any]) -> dict[str, Any]:
+    """A card as a transport carries it: a run under its figure (a ``Listed``)
+    as its text, which the dashboard draws part by part."""
+
+    return {**card, "detail": str(card["detail"])} if "detail" in card else dict(card)
 
 
 def checked_overview(source_id: str, overview: Any) -> DomainOverview | None:

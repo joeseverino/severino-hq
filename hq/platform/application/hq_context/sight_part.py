@@ -105,18 +105,22 @@ class HqSight:
         return sum(row.failed for row in self.rows)
 
     @property
+    def behind(self) -> Listed[Phrase]:
+        """Each way the readings fall behind, in the tone that asks."""
+
+        return dotted(
+            Phrase(f"{self.stale} {OUT_OF_DATE.lower()}", Tone.ATTENTION) if self.stale else None,
+            Phrase(f"{self.failing} could not be read", Tone.ATTENTION) if self.failing else None,
+            Phrase(f"{self.owed} never read", Tone.ATTENTION) if self.owed else None,
+        )
+
+    @property
     def said(self) -> Phrase:
         """How current the readings are, in the one wording HQ's page and the
         Controller's say it, and its tone."""
 
-        behind = str(
-            dotted(
-                f"{self.stale} {OUT_OF_DATE.lower()}" if self.stale else "",
-                f"{self.failing} could not be read" if self.failing else "",
-                f"{self.owed} never read" if self.owed else "",
-            )
-        )
-        return Phrase(behind, Tone.ATTENTION) if behind else Phrase("All current", Tone.GOOD)
+        behind = self.behind
+        return Phrase(str(behind), Tone.ATTENTION) if behind else Phrase("All current", Tone.GOOD)
 
     @property
     def anchor(self) -> str:
@@ -258,7 +262,7 @@ def _sight() -> HqSight:
 
 
 def sight_tile(seen: HqSight) -> Kpi:
-    return Kpi("Sees", Answer.of(seen.sees, seen.said), url=readings_url(), icon="eye")
+    return Kpi("Sees", Answer.of(seen.sees, *(seen.behind or (seen.said,))), url=readings_url(), icon="eye")
 
 
 def sight_json(seen: HqSight) -> dict[str, Any]:

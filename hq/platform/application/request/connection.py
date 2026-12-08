@@ -14,7 +14,7 @@ from hq.platform.core.network import split_host_port
 
 from .. import tailnet
 from ..absence import NotRead
-from ..labels import dotted, human_bytes
+from ..labels import Listed, dotted, human_bytes
 from ..reach import network_of, on_link_networks
 from ..standards import CheckResult, Measurement, Standing
 from ..tone import Phrase, Tone
@@ -186,7 +186,7 @@ class Connection:
         return Tone.ATTENTION if self.verdict == "failing" else Tone.NEUTRAL
 
     @property
-    def summary(self) -> Phrase:
+    def summary(self) -> Phrase | Listed[Phrase]:
         """How the checks stand, in attention while one fails; one left open
         quietly is counted, never failed."""
 
@@ -202,7 +202,7 @@ class Connection:
             parts.append(f"{len(self.failing)} failed")
         if self.unverified:
             parts.append(f"{len(self.unverified)} not confirmed")
-        return Phrase(str(dotted(*parts)), Tone.ATTENTION if self.failing else "")
+        return dotted(*(Phrase(part, Tone.ATTENTION if self.failing else "") for part in parts))
 
     @property
     def request_line(self) -> str:

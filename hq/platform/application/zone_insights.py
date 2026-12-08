@@ -20,7 +20,7 @@ from hq.domains.control_plane.provider_adapters.tls import (
     UPLOADED_CERTIFICATE_KIND,
     certificate_expiry,
 )
-from hq.domains.control_plane.provider_spec import expiry_phrase
+from hq.domains.control_plane.provider_spec import expiry_phrase, expiry_run
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
 from hq.platform.application.labels import dotted, lower_first
 from hq.platform.application.routes import reverse
@@ -450,7 +450,7 @@ def registration(zone) -> ZoneInsight | None:
     registrar = str(found.get("registrar", "") or "").strip()
     return ZoneInsight(
         label="Registration",
-        value=expiry_phrase(when),
+        value=expiry_run(when),
         detail=(
             ended(f"Renews itself through {registrar or 'the registrar'}")
             if renews
@@ -493,14 +493,14 @@ def _public_registration(subject, refused: str, refusal: str = "") -> ZoneInsigh
 
     index = stored_readings()
     public = index.about(subject, facets=("registration",))
-    expires = _earliest(item.expires for item in public)
+    expires = moment(_earliest(item.expires for item in public))
     note, note_title = _registrar_note(refused, refusal)
     if expires:
         registrar = next((item.title for item in public if item.title), "")
         source = f"From the public registry, via {registrar}" if registrar else ("From the public registry")
         return ZoneInsight(
             label="Registration",
-            value=expiry_phrase(expires),
+            value=expiry_run(expires),
             detail=f"{ended(source)} Auto-renew is unknown without registrar access.",
             note=note,
             note_title=note_title,

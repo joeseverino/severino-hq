@@ -290,7 +290,7 @@ class RegistrationFallbackTests(TestCase):
 
         card = registration(self.zone)
 
-        self.assertIn("80\xa0days", card.value)
+        self.assertIn("80\xa0days", str(card.value))
         self.assertIn("Example Registrar", card.detail)
         self.assertIn(Cloudflare.REGISTRAR_DOMAINS_READ, card.note)
         self.assertIn("Authentication error", card.note_title)

@@ -24,7 +24,7 @@ from pydantic import (
 from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.labels import capfirst, dotted, field_label, plural
+from hq.platform.application.labels import Listed, capfirst, dotted, field_label, plural
 from hq.platform.application.moments import expiry_words, moment, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
@@ -996,7 +996,13 @@ def expiry_phrase(stamp: str | datetime) -> str:
     expires = stamp if isinstance(stamp, datetime) else moment(stamp)
     if expires is None:
         return str(stamp or "")
-    return capfirst(str(dotted(expiry_words(expires), when_day(expires))))
+    return str(expiry_run(expires))
+
+
+def expiry_run(expires: datetime) -> Listed[str]:
+    """``expiry_phrase`` as a run, for a part that draws its two parts apart."""
+
+    return dotted(capfirst(expiry_words(expires)), when_day(expires))
 
 
 def named_page(route: str, resource: Any, field: str) -> str:

@@ -395,13 +395,13 @@ def service_summary(service) -> tuple[SummaryItem, ...]:
     )
 
 
-def lines(*parts: str) -> tuple[str, ...]:
+def lines(*parts: str | Listed[str]) -> tuple[str | Listed[str], ...]:
     """The parts of a fact's detail that say something, each a line."""
 
     return tuple(part for part in parts if part)
 
 
-def _health_detail(service) -> tuple[str, ...]:
+def _health_detail(service) -> tuple[str | Listed[str], ...]:
     """What the health rests on, and what the container itself says: its
     uptime and its own health check."""
 

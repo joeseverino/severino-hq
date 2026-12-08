@@ -14,7 +14,7 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.labels import Listed
+from hq.platform.application.labels import Listed, unflattened
 from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
@@ -297,7 +297,7 @@ def listed(
         items = [Phrase(" ".join(map(str, run))) if isinstance(run, Listed) else run for run in runs]
     if isinstance(items, str):
         items = [items]
-    links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
+    links = [entity_link(of, str(item)) if of else unflattened(item) for item in items or () if item not in (None, "")]
     if not links:
         return ""
     code = code or kind == "codes"

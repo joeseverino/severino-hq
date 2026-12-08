@@ -277,7 +277,7 @@ def _cards(estate: Estate, total: ConnectionTotal) -> tuple[dict[str, Any], ...]
                     "label": label,
                     "value": Phrase("Expired", Tone.SERIOUS) if first.lapsed else span(first.days),
                     "url": first.url or reverse(listed),
-                    "detail": Phrase(str(_expiry_line(first, missed=missed)), Tone.ATTENTION if missed else ""),
+                    "detail": _expiry_line(first, missed=missed),
                 }
             )
     if total.total:
@@ -308,7 +308,7 @@ def _connections_card(estate: Estate, total: ConnectionTotal) -> dict[str, Any]:
         "url": reverse("control_plane:connections"),
     }
     if total.built_in:
-        card["detail"] = str(dotted(f"{total.added or 'None'} added", f"{total.built_in} built in"))
+        card["detail"] = dotted(f"{total.added or 'None'} added", f"{total.built_in} built in")
     if len(troubled) == 1:
         # One leads to its own row; several to the page that lists them.
         card |= {
@@ -391,10 +391,10 @@ def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
         if not expiries:
             continue
         first = expiries[0]
-        missed = first in estate.missed
         # One that runs out on its own says what and when; one whose renewal
-        # was missed says where it is served and that it was missed.
-        notes[card_id] = _expiry_line(first, missed=True) if missed else dotted(first.subject, when_day(first.expires))
+        # was missed keeps its card's line: where it is served and that it was missed.
+        if first not in estate.missed:
+            notes[card_id] = dotted(first.subject, when_day(first.expires))
         if first.covers:
             tips[card_id] = f"Covers {get_text_list(list(first.covers), 'and')}"
     icons = {

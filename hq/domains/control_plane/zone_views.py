@@ -109,7 +109,10 @@ def _answered(domain, principal) -> list[dict]:
         about = About(urls=(entity_link("zone", domain["name"]).url,), cards=(insight["card"],))
         problems = problems_of(about, principal) if insight["card"] else ()
         phrases = [Phrase(item["claim"], item["status"]) for item in problems]
-        shown.append({**insight, "said": Answer.of(insight["value"], *phrases) if phrases else None})
+        # A value that is a run leads as its text and follows a problem as its parts.
+        run = Listed(*insight["value"]) if isinstance(insight["value"], list) else None
+        value = str(run) if run is not None else insight["value"]
+        shown.append({**insight, "value": value, "said": Answer.of(run or value, *phrases) if phrases else None})
     return shown
 
 

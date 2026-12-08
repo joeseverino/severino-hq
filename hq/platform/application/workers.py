@@ -12,7 +12,7 @@ lazy from hq.domains.control_plane.observations import stored_record
 
 from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer, Kpi
-from .labels import dotted, say
+from .labels import Listed, dotted, say
 from .moments import when
 from .projection import read_once
 from .tables import Cell
@@ -75,7 +75,7 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
             *((f"p99 {_ms(worker.cpu_time_p99_us)}",) if worker.cpu_time_p99_us is not None else ()),
         ),
         _fact("Custom domains", get_text_list(list(worker.domains), "and") or NoneHeld("custom domain")),
-        _fact("workers.dev", worker.workers_dev or _off(), str(dotted("Preview URLs", _on(worker.previews)))),
+        _fact("workers.dev", worker.workers_dev or _off(), dotted("Preview URLs", _on(worker.previews))),
         _fact(
             "Bindings",
             counted(len(worker.bindings), "binding") if worker.bindings else NoneHeld("bindings"),
@@ -86,7 +86,7 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
     )
 
 
-def _fact(label: str, value: str | Absent, *lines: str) -> Kpi:
+def _fact(label: str, value: str | Absent, *lines: str | Listed[str]) -> Kpi:
     """One fact, the lines beneath its value its answer's reasons."""
 
     return Kpi(label, Answer(value, lines) if lines and isinstance(value, str) else value)

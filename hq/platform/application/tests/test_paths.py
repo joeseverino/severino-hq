@@ -262,7 +262,7 @@ class PathTests(TestCase):
 
         # The uptime alone: the health check is the verdict's evidence, said
         # once in the band.
-        self.assertEqual(said, str(dotted(up_for("Up 12 days (healthy)", started, running=True), "0123456")))
+        self.assertEqual(said, dotted(up_for("Up 12 days (healthy)", started, running=True), "0123456"))
 
     def test_only_the_certificate_the_ingress_names_serves_the_name(self):
         from ..services import certificates_serving
@@ -567,10 +567,10 @@ class ObservedNameTests(TestCase):
         (hop,) = path.observed
         self.assertEqual((hop.step, hop.label, hop.name), ("observed", "Behind Access", "Admin"))
         self.assertEqual(hop.source.connection, CLOUDFLARE)
-        self.assertEqual(path.observed_line, hop.label)
+        self.assertEqual(str(path.observed_line), hop.label)
 
     def test_a_redirect_observer_names_where_it_sends(self):
-        self.assertIn("example.com", self.walk("example.net").observed_line)
+        self.assertIn("example.com", str(self.walk("example.net").observed_line))
 
     def test_the_page_says_no_record_and_access_first(self):
         response = self.client.get(reverse("control_plane:service", args=["admin.example.com"]))
@@ -579,7 +579,8 @@ class ObservedNameTests(TestCase):
         path = self.walk("admin.example.com")
 
         self.assertEqual(summary["Health"]["tone"], Tone.NEUTRAL)
-        self.assertIn(path.observed_line, " ".join(summary["Health"]["detail"]))
+        said = [part for line in summary["Health"]["detail"] for part in (line if isinstance(line, list) else [line])]
+        self.assertLessEqual(set(path.observed_line), set(said))
         self.assertIn("Admin", summary["What it is"]["value"])
         section = page[page.index('id="path"') : page.index('id="parts"')]
         missing, unread = path.gaps
