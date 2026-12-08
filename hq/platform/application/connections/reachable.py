@@ -59,6 +59,7 @@ lazy from ..resource_refusals import READINGS
 lazy from ..zones import zone_names
 lazy from . import context as connection_context
 lazy from .answers import ConnectionStandingRecord, ConnectionStandingRow, CredentialRecord, CredentialRow
+lazy from .credential_mint import credential_fixes
 lazy from .credential_sight import fed_kinds, sight_by_connection
 lazy from .reach import machines_by_name
 lazy from .rows import connection_rows
@@ -274,6 +275,20 @@ def unfinished_work() -> dict[tuple[str, str], tuple[str, ...]]:
     return found
 
 
+def _change_grant(kind: str, providers: tuple[str, ...]) -> dict:
+    """How a change of ``kind`` proves its authority, from the credentials of
+    the providers it acts through: what a scoped one is issued with to change
+    things (``ConnectionKind.writes``), else the whole account."""
+
+    held = [CONNECTION_KINDS[provider] for provider in providers if provider in CONNECTION_KINDS]
+    writes = {each.writes for each in held if each.credential == "scoped"}
+    if len(writes) > 1:
+        raise ValueError(f"{kind} acts through scoped credentials that need different permissions to change it.")
+    if writes:
+        return {"grant": "scoped", "required_scopes": tuple(writes.pop())}
+    return {"grant": "coarse"} if held else {}
+
+
 def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], dict[str, tuple[str, ...]]]:
     """Derive abilities and their connection kinds in one provider scan."""
 
@@ -290,6 +305,7 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], dict[str, tup
                 effect=Effect.DESTRUCTIVE if spec.destructive else Effect.INFRASTRUCTURE_CHANGE,
                 governs_kinds=(kind,),
                 subject_resource="infrastructure",
+                **_change_grant(kind, spec.connection_providers),
             )
         )
         for provider in spec.connection_providers:
@@ -307,6 +323,8 @@ def _controller_contract() -> tuple[tuple[ConnectionAbility, ...], dict[str, tup
                     summary=observer.summary,
                     effect=Effect.READ,
                     subject_resource=observer.subject_resource,
+                    required_scopes=observer.requires,
+                    grant=carried.credential,
                 )
             )
             by_provider.setdefault(provider, []).append(observer.name)
@@ -337,6 +355,7 @@ def _controller_instances(
     readings = connection_readings()
     name_controller = len({item.controller_id for item in readings}) > 1
     sights, _ = sight_by_connection()
+    fixes = credential_fixes()
     for reading in readings:
         targets, dependencies = _depends(reading)
         sight = sights.get(reading.connection_ref)
@@ -382,7 +401,9 @@ def _controller_instances(
                 # declared once beside the providers.
                 credential_model=connection_credential(reading.provider),
                 granted_scopes=sight.granted if sight else (),
-                refused_scopes=sight.missing if sight else (),
+                # What it lacks, the one judgment its row's fix says too: what
+                # its service refused and what its listed grants fall short of.
+                refused_scopes=fixes[reading.connection_ref].missing if reading.connection_ref in fixes else (),
             )
         )
     return tuple(instances)

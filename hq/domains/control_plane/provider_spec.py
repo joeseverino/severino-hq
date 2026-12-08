@@ -157,6 +157,8 @@ class Observes:
     label: str
     summary: str
     subject_resource: str
+    # The permissions a scoped credential needs for it.
+    requires: tuple[Permission, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

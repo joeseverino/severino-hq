@@ -542,10 +542,10 @@ class GrantEvidenceTests(TestCase):
         self.assertEqual(by_ref["a-ssh"]["credential_model"], "coarse")
         self.assertEqual(by_ref["a-ssh"]["authority"], "whole_account")
         self.assertTrue(all(a["evidence"] == "coarse" for a in _abilities(by_ref["a-ssh"])))
-        # A scoped token nobody has asked about, with the debt named.
+        # A scoped token whose service has not said what it holds, said so.
         self.assertEqual(by_ref["a-cloudflare_dns"]["credential_model"], "scoped")
-        self.assertEqual(by_ref["a-cloudflare_dns"]["authority"], "undeclared")
-        self.assertTrue(all(a["evidence"] == "unverified" for a in _abilities(by_ref["a-cloudflare_dns"])))
+        self.assertEqual(by_ref["a-cloudflare_dns"]["authority"], "unknown")
+        self.assertTrue(all(a["evidence"] == "unknown" for a in _abilities(by_ref["a-cloudflare_dns"])))
 
     def test_keyless_gateways_prove_themselves_without_a_credential(self):
         lookup = Principal("lookup", "test", frozenset({Capability.READ, Capability.LOOK_UP_PUBLIC_RECORDS}))
