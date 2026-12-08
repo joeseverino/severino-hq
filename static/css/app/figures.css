@@ -483,8 +483,8 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 :is(.facts-band, .facts-list) .fact-value :is(:is(code, kbd, samp, .token):first-child, :is(code, .token):first-child .whole):is(:not(td *), [popover] *, dialog *) { display: inline; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 /* Chromium fits a line without the padding a cloned chip draws again at the line's end, so the value keeps that padding's width (code's own, base.css) free at its end, and a chip's wrapped line stays inside its column in any face. */
 :is(.facts-band, .facts-list) .fact-value:has(code):is(:not(td *), [popover] *, dialog *) { padding-inline-end: var(--space-2); }
-/* A value holding a pill's link or a panel's button sets its lines a target tall (`--target-min`), so the area it is hit through (page.css) stays in its own line, clear of a link on the line above; the button is then as tall as its lines, never a control's height spilling onto the fact under it. */
-.facts-list .fact-value:has(.pill[href], .fact-open) { line-height: var(--target-min); }
+/* A value holding a pill's link or a panel's button, or that is one link, sets its lines a target tall (`--target-min`), as a run of links does (page.css), so the area it is hit through stays in its own line, clear of a link on the line above, and facts of one link and of several stand alike; the button is then as tall as its lines, never a control's height spilling onto the fact under it. */
+.facts-list .fact-value:has(.pill[href], .fact-open, .fact-shown > a[href]:only-child) { line-height: var(--target-min); }
 .facts-list .fact-open { min-height: 0; }
 /* A button's baseline is its last line, so a value whose button wraps is a flex box, whose baseline is its first line: the value starts on its label's line. */
 .facts-list .fact-shown:has(> .fact-open) { display: flex; }
