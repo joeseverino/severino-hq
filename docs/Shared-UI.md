@@ -789,8 +789,8 @@ drawn beside its value or under its detail:
 - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
   count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
   itself when pointed at and links there, beside the figure's own link on its value. They hold
-  one line, as the `dots` part's rules say. Where the column has no room for them beside the value
-  they take the line under it, whole, so a figure's dots never reach the figure beside it (the
+  one line, or three over three where six do not fit, as the `dots` part's rules say. Where the
+  column has no room for even three beside the value they take the line under it, whole, so a figure's dots never reach the figure beside it (the
   survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
   piece of scheduled work's recent runs.
 - `Trend`, recent readings oldest first, drawn as a line beside its value, a headline's too,
@@ -839,11 +839,10 @@ value beside its label; a value holding an identifier stays there only while it 
 takes a line of its own under the label where it does not. Small figures keep their grid, and a band beside a page's title its counted rows, two to a
 row (a phone's head: label beside value, over a note whose run wraps whole parts to the lines it
 needs). Headline figures (`large` and `lead`) count their rows on the floor what they hold
-needs, so each label, value, legend entry, line of parts and run of dots stands whole: a run of
-linked dots counts each dot as a target, a legend's entry or a line of parts
-as wide as an identifier, anything else a short figure's. That floor widens only the cell that
-needs it: where the band would hold one cell to a row on it, a cell that cannot share (a run of
-dots beside its value, a legend, a value wider than half the row) keeps a row of its own, and
+needs, so each label, value, legend entry and line of parts stands whole: a legend's entry or a
+line of parts as wide as an identifier, anything else a short figure's. That floor widens only
+the cell that needs it: where the band would hold one cell to a row on it, a cell that cannot
+share (a legend, a value wider than half the row) keeps a row of its own, and
 the others share rows two to a row on a short figure's floor, one left over taking its row
 whole, so no row is left half empty. Of three or four led by the first, all
 stand on one line where the band holds the lead at two such floors and each other at one: the
@@ -854,8 +853,9 @@ each holds a short figure's floor, a detail wrapping at its words, and take a ro
 not; three stand three across. Beside
 the lead each of the others is never narrower than its longest word and wraps its words in
 its share, so none is pushed to a row alone. A headline's drawing, a run of dots or a line of
-readings, stands beside its value as any figure's does, and takes the line under it, whole,
-only where the line does not hold both. Every `large` value is one size, and a figure alone on
+readings, stands beside its value as any figure's does, a run of dots three over three where
+six do not fit, and takes the line under it, whole, only where the line does not hold even
+that. Every `large` value is one size, and a figure alone on
 a row narrower than it wraps at its words.
 
 **A band's values are one size.** A domain's overview is a band of facts at `size="large"`, every
@@ -1239,7 +1239,7 @@ own box.
 
 ### partials/_dots.html (host only)
 
-**A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
+**A run of dots holds one line where its line holds it, and three over three where not.** It draws at most six (`Dots.LIMIT`), whatever it counts, in threes that each wrap whole, so a run never stands four over two. Of a
 whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
 lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
 run. The figure beside the dots says the whole, so nothing after them counts the rest.
