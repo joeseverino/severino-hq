@@ -58,11 +58,12 @@ from hq.platform.core.example_estate import (
     doors,
     infra,
     network,
+    rehearsals,
     update_steps,
     work,
 )
 from hq.platform.core.example_estate.agents import ASSISTANT
-from hq.platform.core.example_estate.names import EDGE, LAPTOP_NAME, MACHINE, iso, stamp
+from hq.platform.core.example_estate.names import EDGE, HQ, LAPTOP_NAME, MACHINE, SERVICES, iso, stamp
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
 from hq.platform.core.models import AgentDevice
 
@@ -218,6 +219,9 @@ def _swept_since() -> None:
         payload[kind] = {"ok": True, "records": [{**record, "read_at": now} for record in kept if record]}
     with doors.controller(READINGS_ACTION):
         bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
+    # The deploy approved above runs: HQ's container is recreated on its image.
+    (container,) = (each for name, each, _port, _image in SERVICES if name == HQ)
+    docker.recreated(container, rehearsals.APPROVED.image)
     # The host health playbook's next run on the edge, after its agent's
     # update job was started again and ran.
     (edge,) = (
