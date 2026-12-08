@@ -161,7 +161,7 @@ class _Service:
 
 
 def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
-    def estate(at: int, machines: int) -> tuple[Kpi, ...]:
+    def estate(at: int, machines: int, services: int) -> tuple[Kpi, ...]:
         # Every machine but each fifth online, that one away (no reader needed); every service healthy but each fifth.
         now = timezone.now()
         ran_out = Expiry(f"example{at}.org", "Edge", now + timedelta(days=-(3 + at) if at % 2 == 0 else 20 + at))
@@ -181,7 +181,7 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
                         if index % 5 == 0
                         else service_health.Health(Tone.GOOD, "Healthy"),
                     )
-                    for index in range(1, 25 + at)
+                    for index in range(1, services + 1)
                 ),
                 domains=tuple(f"example{index}.com" for index in range(3 + at)),
                 registrations=(Expiry(f"example{at}.net", "Registration", now + timedelta(days=30 * (6 + at) + 15)),),
@@ -190,11 +190,11 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
             ConnectionTotal(total=19 + at, built_in=4),
         )
 
-    def card(at: int, title: str, width: str, machines: int) -> dict[str, Any]:
+    def card(at: int, title: str, width: str, machines: int, services: int) -> dict[str, Any]:
         return {
             "title": title,
             "width": width,
-            "estate": estate(at, machines),
+            "estate": estate(at, machines, services),
             "finance": [
                 Kpi(
                     "Net worth",
@@ -219,19 +219,21 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
         }
 
     # The two-column card's machines are a run that fits beside its value,
-    # beside services' run that does not.
+    # beside services' run that does not. The third-width card's services, a
+    # two-digit count with six dots and the rest after them, fit beside it.
     widths = (
-        ("a phone's", "290px", 10),
-        ("a narrow window's", "370px", 11),
-        ("a domain's", "410px", 9),
-        ("a two-column", "464px", 6),
-        ("a Mac window's", "575px", 12),
-        ("the page's", "100%", 13),
+        ("a phone's", "290px", 10, 24),
+        ("a narrow window's", "370px", 11, 25),
+        ("a domain's", "410px", 9, 26),
+        ("a third-width", "447px", 6, 10),
+        ("a two-column", "464px", 6, 27),
+        ("a Mac window's", "575px", 12, 28),
+        ("the page's", "100%", 13, 29),
     )
     return {
         "cards": tuple(
-            card(at, f"Example estate in {where} card", width, machines)
-            for at, (where, width, machines) in enumerate(widths)
+            card(at, f"Example estate in {where} card", width, machines, services)
+            for at, (where, width, machines, services) in enumerate(widths)
         )
     }
 
