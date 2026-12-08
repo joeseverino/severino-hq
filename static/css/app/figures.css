@@ -430,16 +430,14 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band.is-lead { --band-column-gap: max(var(--space-6), calc(var(--target-min) - 10px)); }
 .facts-band:is(.is-large, .is-lead) .fact-shown { font-size: var(--text-4xl); line-height: max(var(--target-min), 1.3em); }
 .facts-band.is-lead .fact-shown { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
-/* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px), and a headline band pairs its other cells where that floor would stack them (below). */
-.facts-band:has(.figure-dots > a:nth-child(5)) { --band-floor: calc(5 * var(--target-min) + 10px); }
-/* Headline figures counted into rows (any but a lead of three or four, below) flow as wrapped lines, each cell as wide as its count's track (`--band-track`), so one cell can take a row where the others share theirs: a grid spans tracks by count, never by the band's width. A cell's own need widens only that cell: where the band's floor is raised (a run of dots, a line of parts, a legend, a value held whole) and its count's rows would hold one cell each, the cells share rows two to a row on the facts' own floor instead (`--band-pair`). A cell that cannot share keeps a row of its own: one whose run of dots stands beside its value, or whose legend holds its entries whole, at its track, and any other whose value's line (its label and detail wrap, `contain`) is wider than a half. A cell with no partner left on its line grows to the row's end, so no row is left half empty. */
+/* Headline figures counted into rows (any but a lead of three or four, below) flow as wrapped lines, each cell as wide as its count's track (`--band-track`), so one cell can take a row where the others share theirs: a grid spans tracks by count, never by the band's width. A cell's own need widens only that cell: where the band's floor is raised (a line of parts, a legend, a value held whole) and its count's rows would hold one cell each, the cells share rows two to a row on the facts' own floor instead (`--band-pair`). A cell that cannot share keeps a row of its own: one whose legend holds its entries whole, at its track, and any other whose value's line (its label and detail wrap, `contain`; a run of dots three over three) is wider than a half. A cell with no partner left on its line grows to the row's end, so no row is left half empty. */
 .facts-band:is(.is-large, .is-lead):not(.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))))) {
   display: flex; flex-wrap: wrap;
   --band-pair: clamp(calc((100% - var(--band-gutter)) / 2 - .1px), (2 * var(--facts-floor) + var(--band-gutter) - 100%) * 999, 100%);
   /* A pair counts only where the floor is raised past the facts' own: elsewhere the count's tracks already stand on that floor. */
   & > .fact { flex: 1 1 min(var(--band-track), max(var(--band-pair), (var(--facts-floor) - var(--band-floor) + 1px) * 99999)); min-inline-size: fit-content; }
   & > .fact > :is(dt, .fact-detail) { contain: inline-size; }
-  & > .fact:has(.figure-dots > a:nth-child(5), .chart-legend) { flex-basis: var(--band-track); min-inline-size: 0; }
+  & > .fact:has(.chart-legend) { flex-basis: var(--band-track); min-inline-size: 0; }
   /* Past six, the last row's cells keep their track's width, as the grid's do. */
   &:has(> :nth-child(7 of :not(dialog))) > .fact { flex-grow: 0; }
 }

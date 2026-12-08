@@ -109,18 +109,24 @@
      (page.css), beside it or under it. Dots that do not fit beside the value
      take the line under it, so they never reach past the figure's column, and
      the figure's lines pack at the top of its row so the values stand level. */
-  .figure-dots { display: inline-flex; flex-wrap: wrap; gap: var(--space-3); }
+  .figure-dots, .figure-dots-three { display: inline-flex; gap: var(--space-3); }
+  /* A run stands on one line where its line holds it, and three over three
+     where not: each three wraps whole. Beside a value it takes the room the
+     value leaves, no less than one three, so it takes the line under the value
+     only where not even three fit beside it, and asks of its cell no more
+     room than one three (`inline-size`, which its basis overrides). They
+     keep to the top, at least the value's line tall, so a single row of them
+     stands at the middle of the value's line. */
+  .figure-dots { flex-wrap: wrap; }
+  .fact-figure > .figure-dots { flex: 1 1 0; inline-size: min-content; min-inline-size: min-content; align-self: flex-start; min-block-size: 1lh; align-content: center; align-items: center; }
   /* Dots may wrap into rows taller than the value: it keeps to the top of its
      line, level with the values beside it, rather than at their middle. */
   .fact-figure:has(> .figure-dots) > .fact-shown { align-self: flex-start; }
-  /* The dots keep to the top as well, at least the value's line tall, so a
-     single row of them stands at the middle of the value's line. */
-  .fact-figure > .figure-dots { align-self: flex-start; min-block-size: 1lh; align-content: center; align-items: center; }
   .figure-dot { --mark-size: 10px; position: relative; display: block; border-color: var(--muted-2); background: none; }
   .figure-dot.is-filled { border-color: var(--tone-mark); background: var(--tone-mark); }
   /* A dot that leads somewhere is hit through a square around it (page.css),
      so dots that lead somewhere are set a square apart. */
-  .figure-dots:has(> a) { gap: calc(var(--target-min) - 10px); }
+  .figure-dots:has(a), .figure-dots-three:has(> a) { gap: calc(var(--target-min) - 10px); }
   a.figure-dot:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
   .figure-trend { flex: 1 1 6rem; min-width: 0; max-width: 260px; height: 28px; margin-left: auto; overflow: visible; }
   .figure-trend polyline { fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }

@@ -239,13 +239,13 @@ def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
 
 
 # Each band's cells stand in even rows on columns every row shares, a cell
-# that takes its row whole (one whose run of dots or value needs more than its
+# that takes its row whole (one whose legend or value needs more than its
 # share) standing apart from the count, and two cells in a row never take a row
 # each where both values stand whole on half of one, nothing overflows it, and each label,
 # value, detail line (but under a lead, where the figures after it share a
 # phone's row and a detail wraps at its word seams), part of a detail's run
-# (which wraps between its parts) and legend entry holds one line, as does
-# each run of dots; in a headline band a run of dots or a line of readings
+# (which wraps between its parts) and legend entry holds one line, each run of
+# dots one line or three over three; in a headline band a run of dots or a line of readings
 # stands beside its value wherever the line holds both at the drawing's least
 # width, each inside its cell; of three or four led by the
 # first, all share one row wherever the band holds the lead at two cells'
@@ -262,7 +262,7 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     const box = cell.getBoundingClientRect(), top = Math.round(box.top);
     rows.set(top, [...(rows.get(top) ?? []), Math.round(box.left)]);
   }
-  const alone = facts.filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width >= whole && !c.querySelector('.figure-dots > a:nth-child(5), .chart-legend'));
+  const alone = facts.filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width >= whole && !c.querySelector('.chart-legend'));
   const least = (cell) => { const value = cell.querySelector('.fact-value'), was = value.style.cssText; value.style.cssText += ';inline-size:max-content'; const at = value.getBoundingClientRect().width; value.style.cssText = was; return at; };
   const half = (whole + 1 - parseFloat(getComputedStyle(band).columnGap)) / 2;
   for (const [cell, next] of alone.map((c) => [c, c.nextElementSibling]).filter(([, n]) => alone.includes(n))) {
@@ -278,8 +278,9 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     if (phrase.getBoundingClientRect().height >= 1.5 * line) found.push(`"${phrase.textContent.trim().replace(/\\s+/g, ' ')}" breaks`);
   }
   for (const run of band.querySelectorAll('.figure-dots')) {
-    const boxes = [...run.children].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
-    if (boxes.some((box) => box.top >= boxes[0].bottom - 1)) found.push('a run of dots takes two lines');
+    const boxes = [...run.querySelectorAll('.figure-dot')].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
+    const lines = boxes.reduce((rows, box) => { if (!rows.length || box.top >= rows.at(-1).bottom - 1) rows.push({bottom: box.bottom, count: 0}); rows.at(-1).count += 1; return rows; }, []);
+    if (lines.slice(0, -1).some((line) => line.count !== 3)) found.push(`a run of dots stands ${lines.map((line) => line.count).join(' over ')}`);
   }
   if (led) {
     const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
@@ -303,7 +304,7 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     for (const drawing of [...figure.children].filter((child) => !child.matches('.fact-shown'))) {
       const box = drawing.getBoundingClientRect(), label = figure.closest('.fact').querySelector('.fact-label').textContent.trim();
       const beside = box.top < value.bottom - 1;
-      const room = figure.getBoundingClientRect().width - value.width - parseFloat(getComputedStyle(figure).columnGap) - (parseFloat(getComputedStyle(drawing).flexBasis) || box.width);
+      const room = figure.getBoundingClientRect().width - value.width - parseFloat(getComputedStyle(figure).columnGap) - (drawing.matches('.figure-dots') ? drawing.firstElementChild.getBoundingClientRect().width : parseFloat(getComputedStyle(drawing).flexBasis) || box.width);
       if (drawing.matches('.figure-dots, .figure-trend') && !beside && room >= 1) found.push(`${label}'s drawing stands under its value with room beside it`);
       if (box.right > cell.right + 1 || [...drawing.children].some((part) => part.getBoundingClientRect().right > cell.right + 1)) found.push(`${label}'s drawing runs past its cell`);
     }
