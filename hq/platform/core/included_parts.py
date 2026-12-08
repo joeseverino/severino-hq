@@ -198,8 +198,8 @@ DOTS = Part(
     container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
     count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
     past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
-    `Dots.drawn`: the hollow, then those nothing read (`filled=None`, a dashed ring in the neutral
-    tone), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
+    `Dots.drawn`: the hollow, then those nothing read (`filled=None`, a solid dot in the hollow
+    ring's gray), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
     the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
     the line under the value only where not one fits beside it. In a table's cell a run is drawn
     whole. The figure beside the dots says the whole.

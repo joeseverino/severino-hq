@@ -275,7 +275,12 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
   const counts = [...rows.values()].map((lefts) => lefts.length);
   if (new Set(counts).size > 1) found.push(`its cells stand ${counts.join(' over ')}`);
   else if (new Set([...rows.values()].map((lefts) => lefts.join())).size > 1) found.push('its rows share no columns');
+  // A target's hit square (page.css) may reach past its cell, as a dot ending a row's does: it is no content.
+  const unhit = new CSSStyleSheet();
+  unhit.replaceSync('[data-hit]::after { display: none !important; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, unhit];
   if (band.scrollWidth > band.clientWidth + 1) found.push(`it overflows by ${band.scrollWidth - band.clientWidth}px`);
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== unhit);
   for (const phrase of band.querySelectorAll('.fact-label, .fact-shown, .fact-detail > :not(.dot-list), .fact-detail > .dot-list > *, .chart-legend > *')) {
     if (led && !facts[0].contains(phrase) && phrase.matches('.fact-detail > :not(.dot-list)')) continue;
     const style = getComputedStyle(phrase), line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
@@ -287,6 +292,9 @@ _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((b
     // Two rows at most, the first as full as its room allows, and dots left out only where both are full.
     const counts = lines.map((line) => line.count), left = run.querySelectorAll('.figure-dot').length - boxes.length;
     if (counts.length > 2 || counts[1] > counts[0] || (left && counts[1] !== counts[0])) found.push(`a run of dots stands ${counts.join(' over ')}, ${left} left out`);
+    // A run that wraps or leaves dots out has no room for one more dot after its first row's last.
+    const room = run.parentElement.getBoundingClientRect().right - boxes[counts[0] - 1].right, pitch = boxes[0].width + parseFloat(getComputedStyle(run).columnGap);
+    if ((counts.length > 1 || left) && room >= pitch) found.push(`a run of dots leaves room for another after ${counts[0]}`);
   }
   if (led) {
     const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());

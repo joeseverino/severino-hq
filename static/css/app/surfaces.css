@@ -87,7 +87,7 @@
   @supports (appearance: base-select) { select:not([multiple], [size])::picker(select) { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); } }
   /* A ring round a mark, dashed for what is not known or not yet; a lift with no edge. */
   :where(.figure-dot, .cadence-mark, .calendar-dot:is(.is-missed, .is-planned), .dropzone) { border: 1.5px solid var(--line); }
-  :where(.figure-dot.is-unread, .cadence-mark.is-no-data, .calendar-dot.is-planned, .dropzone) { border-style: dashed; }
+  :where(.cadence-mark.is-no-data, .calendar-dot.is-planned, .dropzone) { border-style: dashed; }
   :where(.switch-knob) { box-shadow: var(--shadow-knob); } :where(.menu-theme-option[aria-pressed="true"]) { box-shadow: var(--shadow-sm); }
   /* A menu row that toggles (`{% button look="menu" pressed=... %}`, the
      calendar's sources): its box drawn before its words, in the series color
@@ -102,7 +102,8 @@
   :where(.posture-repos li, .timeline-item, .data-table > thead > tr > th) { box-shadow: var(--rules); }
   /* What a figure looks like, beside it: dots for a part of a whole, a line
      for a direction. A filled dot is solid and an empty one is a ring, so the
-     count does not rest on color. The line takes the room the value leaves,
+     count does not rest on color; one nothing read is solid in the ring's
+     gray, unknown rather than counted or short. The line takes the room the value leaves,
      or the line under the value where less is left than a direction reads in,
      so it is drawn at any width. */
   /* The gap keeps a short value's hit area and the first dot's apart
@@ -122,12 +123,11 @@
   .fact-figure:has(> .figure-dots) > .fact-shown { align-self: flex-start; }
   .figure-dot { position: relative; display: block; margin-block: calc(var(--dot-gap) / 2); border-color: var(--muted-2); background: none; }
   .figure-dot.is-filled { border-color: var(--tone-mark); background: var(--tone-mark); }
-  .figure-dot.is-unread { border-color: var(--tone-mark); }
+  .figure-dot.is-unread { background: var(--muted-2); }
   /* A dot that leads somewhere is hit through a square around it (page.css),
-     so dots that lead somewhere are set a square apart, and a run's line ends
-     where the last square does, inside its cell. */
+     so dots that lead somewhere are set a square apart. A row runs to its
+     cell's edge, the last square reaching into the gap or padding past it. */
   .figure-dots:has(a) { --dot-gap: calc(var(--target-min) - var(--mark-size)); }
-  .fact-figure > .figure-dots:has(a) { margin-inline-end: calc(var(--dot-gap) / 2); }
   a.figure-dot:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* Beside a value a run fills two rows at most. A dot is drawn where a row
      holds as many dots as it needs (`data-need`, which keeps the dots that
