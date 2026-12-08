@@ -15,7 +15,7 @@ from django.urls import reverse
 
 from hq.platform.application.markup_testing import all_elements, elements, select
 from hq.platform.core import design_gallery
-from hq.platform.core.models import AuditLog
+from hq.platform.core.models import AuditLog, ServerError
 from hq.platform.core.testing import SignedInTestCase
 from hq.platform.core.tests.browser import catalog
 from hq.platform.core.tests.browser.catalog.common import alone
@@ -95,17 +95,20 @@ class DesignPageTests(SignedInTestCase):
         self.assertEqual({form.attrs.get("method") for form in forms}, {"dialog"})
 
     def test_a_signed_in_reader_is_drawn_what_the_build_drew_and_nothing_is_written(self):
-        recorded = AuditLog.objects.count()
+        # Drawn live, each example is drawn inside the request, where a logged
+        # exception would be kept on Errors.
+        recorded = AuditLog.objects.count(), ServerError.objects.count()
 
-        with override_settings(SEVERINO_DESIGN_GALLERY=self.built):
-            page = self.client.get(reverse("design"))
+        for gallery in (self.built, None):
+            with self.subTest(gallery=gallery), override_settings(SEVERINO_DESIGN_GALLERY=gallery):
+                page = self.client.get(reverse("design"))
 
-        self.assertEqual(page.status_code, 200)
-        # Each part that heads its own page draws its heading in its own tree.
-        self.assertEqual([element.words for element in _light(page) if element.tag == "h1"], ["Design"])
-        self.assertEqual(elements(page, "iframe"), [])
-        self.assertIn(self.gallery, page.content.decode())
-        self.assertEqual(AuditLog.objects.count(), recorded)
+                self.assertEqual((AuditLog.objects.count(), ServerError.objects.count()), recorded)
+                self.assertEqual(page.status_code, 200)
+                # Each part that heads its own page draws its heading in its own tree.
+                self.assertEqual([element.words for element in _light(page) if element.tag == "h1"], ["Design"])
+                self.assertEqual(elements(page, "iframe"), [])
+                self.assertIn(self.gallery, page.content.decode())
 
     def test_a_build_with_no_gallery_says_so_and_never_draws_one(self):
         absent = self.built.with_name("absent.html")

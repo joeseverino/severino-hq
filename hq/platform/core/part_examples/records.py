@@ -37,10 +37,11 @@ lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
-lazy from hq.platform.application.plugins import gather_attention
+lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.tables import Cell, DataTable, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
+lazy from hq.platform.core.models import ServerError
 
 
 def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent, ...]]:
@@ -1036,20 +1037,23 @@ def _glance() -> dict[str, Any]:
 
 def _unreadable() -> dict[str, Any]:
     """Three sections whose items could not be read: two raised one error, said as one row
-    naming both, and one raised another, each opening its error's page on Errors."""
+    naming both, and one raised another, each opening its error's page on Errors.
 
-    def raising(error: Exception) -> Callable[[], Iterable[Finding]]:
-        def provider() -> Iterable[Finding]:
-            raise error
-
-        return provider
+    Each error is stated, never raised, so drawing it logs and keeps nothing."""
 
     raised = (
         ("example.ledger", "Example ledger", RuntimeError("The example store answered 503.")),
         ("example.notes", "Example notes", RuntimeError("The example store answered 503.")),
         ("example.photos", "Example photos", ValueError("The example reading names no album.")),
     )
-    gathered = gather_attention((source_id, label, raising(error), ()) for source_id, label, error in raised)
+
+    def unreadable(source_id: str, label: str, error: Exception) -> Callable[[], Iterable[Finding]]:
+        kept = ServerError(error_id=f"example-{type(error).__name__.lower()}", **ServerError.told(error))
+        return lambda: unreadable_attention(source_id, label, kept)
+
+    gathered = gather_attention(
+        (source_id, label, unreadable(source_id, label, error), ()) for source_id, label, error in raised
+    )
     return {"items": gathered_rows(gathered), "grouped": True}
 
 

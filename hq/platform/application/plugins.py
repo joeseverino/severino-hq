@@ -485,38 +485,46 @@ def said(error: ServerError) -> Quoted:
     return Quoted(Truncator(error.said).chars(160))
 
 
+def unreadable_attention(
+    source_id: str, label: str, error: ServerError, read_capabilities: tuple[str, ...] = ()
+) -> tuple[Finding, ...]:
+    """The item a source's attention items stand as when asking raised
+    ``error``, opening the error's page on Errors where it has an address.
+
+    It is told to a reader of the source (``read_capabilities``) who may also
+    read what Errors keeps, since it says the error's own words.
+    """
+
+    page = open_link(exception_class(error.exception), error.get_absolute_url() if error.error_id else "")
+    return (
+        finding_model.Finding(
+            rule=UNREADABLE,
+            subject=Kind.SECTION.of(source_id),
+            subject_link=read_link("subject", label, ""),
+            severity=Tone.ATTENTION,
+            claim=said(error),
+            primary=page[0] if page else None,
+            remedy=finding_steps.Outside(
+                finding_steps.Do("Read its traceback.", label=page[0].label),
+                "No command of HQ's fixes it.",
+                lambda *_: page[0],
+            )
+            if page
+            else None,
+            read_capabilities=(*read_capabilities, Capability.READ_AUDIT_LOG),
+        ),
+    )
+
+
 def source_attention(
     source_id: str, label: str, provider: Callable[[], Iterable[Any]], read_capabilities: tuple[str, ...] = ()
 ) -> tuple[Any, ...]:
-    """A source's attention items, or one item saying what it raised.
-
-    The stand-in is told to a reader of the source (``read_capabilities``)
-    who may also read what Errors keeps, since it says the error's own words.
-    """
-
-    def unreadable(error: ServerError) -> tuple[Finding, ...]:
-        page = open_link(exception_class(error.exception), error.get_absolute_url() if error.pk else "")
-        return (
-            finding_model.Finding(
-                rule=UNREADABLE,
-                subject=Kind.SECTION.of(source_id),
-                subject_link=read_link("subject", label, ""),
-                severity=Tone.ATTENTION,
-                claim=said(error),
-                primary=page[0] if page else None,
-                remedy=finding_steps.Outside(
-                    finding_steps.Do("Read its traceback.", label=page[0].label),
-                    "No command of HQ's fixes it.",
-                    lambda *_: page[0],
-                )
-                if page
-                else None,
-                read_capabilities=(*read_capabilities, Capability.READ_AUDIT_LOG),
-            ),
-        )
+    """A source's attention items, or ``unreadable_attention`` for what it raised."""
 
     return read_source(
-        source_id, lambda: distinct_attention(source_id, checked_attention(source_id, tuple(provider()))), unreadable
+        source_id,
+        lambda: distinct_attention(source_id, checked_attention(source_id, tuple(provider()))),
+        lambda error: unreadable_attention(source_id, label, error, read_capabilities),
     )
 
 
