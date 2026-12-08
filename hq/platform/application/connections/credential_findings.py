@@ -152,6 +152,11 @@ def _host(endpoint: str) -> str:
     return text.rsplit(":", 1)[0] if text.count(":") == 1 else text
 
 
+# The finding a credential short of a permission raises, which HQ's standard
+# points at rather than raising its own.
+MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE = "credential-missing-permissions", "Token missing permissions"
+
+
 def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
     """A valid credential the provider refuses some readings, named by permission."""
 
@@ -160,7 +165,7 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
         unseen = fact_values(node, UNSEEN)
         found.append(
             Finding(
-                rule="credential-missing-permissions",
+                rule=MISSING_PERMISSIONS,
                 subject=node.id,
                 claim=f"Its token is missing {counted(len(missing), 'permission')}",
                 severity=Tone.ATTENTION,
@@ -207,8 +212,8 @@ _CANNOT_ISSUE = "HQ cannot issue a token."
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
-        "credential-missing-permissions",
-        "Token missing permissions",
+        MISSING_PERMISSIONS,
+        MISSING_PERMISSIONS_TITLE,
         Tone.ATTENTION,
         missing_permissions,
         remedy=Outside(

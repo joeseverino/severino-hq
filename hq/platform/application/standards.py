@@ -86,6 +86,9 @@ class Reading:
     rules: tuple[str, ...] = ()
     # What it read, by what holds of each, where its evidence counts them.
     counts: tuple[Counted, ...] = ()
+    # The rule of the finding that already states what leaves it unmet, so its
+    # standard raises no second item for one fact.
+    stated_by: str = ""
 
     @classmethod
     def met(
@@ -110,6 +113,9 @@ class Reading:
         detail: str = "",
         rules: tuple[str, ...] = (),
         counts: tuple[Counted, ...] = (),
+        stated_by: str = "",
+        fix: str = "",
+        fix_url: str = "",
     ) -> Self:
         return cls(
             standing=Standing.UNMET,
@@ -118,6 +124,9 @@ class Reading:
             detail=detail,
             rules=rules,
             counts=counts,
+            stated_by=stated_by,
+            fix=fix,
+            fix_url=fix_url,
         )
 
     @classmethod

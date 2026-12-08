@@ -85,7 +85,10 @@ class Standard:
     def raised(self, subjects: Iterable[Measured]) -> tuple[Finding, ...]:
         measured = tuple(subjects)
         unmet = [
-            (item, result) for item in measured for result in item.measurement.unmet if result.check in self.checks
+            (item, result)
+            for item in measured
+            for result in item.measurement.unmet
+            if result.check in self.checks and not result.reading.stated_by
         ]
         groups: list[tuple[list[tuple[Measured, CheckResult]], Measured | None]] = (
             [([pair for pair in unmet if pair[1].check is check], None) for check in self.checks]
