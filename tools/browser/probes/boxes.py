@@ -1,5 +1,7 @@
 """Probes of boxes: what escapes the page, frames, overlaps, targets, the map and the chrome's insets."""
 
+import json
+
 from hq.platform.core.included_parts import TOPOLOGY_MAP
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -63,7 +65,8 @@ SIDEWAYS = (
 ANY_SCROLLER = None
 
 # A target a pointer cannot reliably hit: one under another target of its own
-# layer, which takes its press, or one under 24 by 24 CSS px (WCAG 2.5.8) with
+# layer, which takes its press, or under a box pinned in the window that no
+# scroll or focus moves it clear of, or one under 24 by 24 CSS px (WCAG 2.5.8) with
 # none of the criterion's exceptions it can be measured for. The area a
 # target is hit through is its box, grown by a pseudo-element it positions
 # over the space beside it, and for a tick box by the labels that tick it.
@@ -176,6 +179,34 @@ SMALL_TARGETS = (
   // layer is never a neighbor of one in another (WCAG 2.5.8 leaves out a
   // target "while obscured by content displayed as a result of a user
   // interaction" and measures the new content's own).
+  // Pinned: held at one place in the window (`position: fixed`) on the page
+  // itself, outside the floating panels, as a saved demo's corner chip is.
+  // The page scrolls under it, so a target it covers is in reach once
+  // scrolled clear, and is judged as it is then: it is under the pinned box
+  // only where the page cannot scroll it clear (no room past it at the
+  // page's end, or it is pinned too), or where focus would leave it there,
+  // the scroller's scroll-padding on that side short of the pinned box's
+  // reach into the window (WCAG 2.4.11).
+  const pinnedOf = (el) => {
+    for (let up = el; up; up = up.parentElement) {
+      if (getComputedStyle(up).position === 'fixed') return layerOf(up, floating) ? null : up;
+    }
+    return null;
+  };
+  const scroller = document.scrollingElement;
+  const padding = getComputedStyle(scroller);
+  const unclear = (el, r, pin) => {
+    if (pinnedOf(el)) return 'which no scroll moves it from';
+    const over = pin.getBoundingClientRect();
+    const height = scroller.clientHeight;
+    const foot = over.top + over.bottom > height;
+    const need = foot ? r.bottom - over.top : over.bottom - r.top;
+    const room = foot ? scroller.scrollHeight - height - scroller.scrollTop : scroller.scrollTop;
+    if (need > room + .5) return 'with no room for the page to scroll it clear';
+    const reach = foot ? height - over.top : over.bottom;
+    const kept = px(foot ? padding.scrollPaddingBottom : padding.scrollPaddingTop) || 0;
+    return kept < reach - .5 ? `where focus leaves it, ${Math.round(kept)}px of scroll-padding for ${Math.round(reach)}px` : '';
+  };
   try {
     const targets = [];
     // Under a panel shown over the page: out of reach until it is dismissed,
@@ -190,18 +221,29 @@ SMALL_TARGETS = (
       // no room for): no pointer reaches it until what holds it shows it.
       if (clippedAway(el, drawn)) continue;
       if (covered(el, drawn)) {
+        const over = document.elementFromPoint((drawn.left + drawn.right) / 2, (drawn.top + drawn.bottom) / 2);
+        const pin = pinnedOf(over);
+        const why = pin ? unclear(el, drawn, pin) : 'which takes its press';
+        if (!why) {
+          targets.push({el, drawn, r: area(el), layer: layerOf(el, floating), pin: null});
+          continue;
+        }
         // Under another target of its own layer (a full-size input over the
         // zone that holds it): a press at its center reaches that one instead.
-        const taker = document.elementFromPoint((drawn.left + drawn.right) / 2, (drawn.top + drawn.bottom) / 2)
-          .closest(selector);
+        const taker = over.closest(selector);
         if (taker && layerOf(taker, floating) === layerOf(el, floating)) {
-          found.push(`${describe(el)} in ${describe(el.parentElement)} lies under ${describe(taker)}, which takes its press`);
+          found.push(`${describe(el)} in ${describe(el.parentElement)} lies under ${describe(taker)}, ${why}`);
         }
         beneath.push(el);
-      } else targets.push({el, drawn, r: area(el), layer: layerOf(el, floating)});
+      } else targets.push({el, drawn, r: area(el), layer: layerOf(el, floating), pin: pinnedOf(el)});
     }
-    // Neither's neighbor: one holds the other, or they lie in different layers.
-    const apart = (a, b) => a.el.contains(b.el) || b.el.contains(a.el) || a.layer !== b.layer;
+    // A target is judged scrolled clear of a pinned box it can be scrolled
+    // clear of, so the two are never neighbors.
+    const scrolledApart = (pinned, other) => Boolean(pinned.pin && !other.pin && !unclear(other.el, other.drawn, pinned.pin));
+    // Neither's neighbor: one holds the other, they lie in different layers,
+    // or one is pinned and the other scrolls clear of it.
+    const apart = (a, b) => a.el.contains(b.el) || b.el.contains(a.el) || a.layer !== b.layer
+      || scrolledApart(a, b) || scrolledApart(b, a);
     const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > .5
       && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > .5;
     // An area two targets share is neither's: one hung over another
@@ -488,6 +530,33 @@ def _cover(top, width, height):
     )
 
 
+# A link a tick box's size in the page's flow, ``after`` its end, and a box
+# pinned at the window's foot laid over it once the page is scrolled to put
+# the link under it, with ``padding`` of scroll-padding at the window's foot
+# (none for None).
+def _pinned(after, padding):
+    return Example(
+        '<div style="height: 1200px"></div><a href="#" class="example-last" style="display: block; width: 16px; '
+        f'height: 16px">x</a><div style="height: {after}"></div><a href="#" class="example-pinned" '
+        'style="position: fixed; left: 0; bottom: 8px; display: block; width: 200px; height: 40px">Example pinned</a>',
+        setup=f"""() => {{
+  document.documentElement.style.scrollPaddingBottom = {json.dumps(padding or "")};
+  const pin = document.querySelector('.example-pinned').getBoundingClientRect();
+  const last = document.querySelector('.example-last').getBoundingClientRect();
+  scrollBy(0, (last.top + last.bottom - pin.top - pin.bottom) / 2);
+  const shown = document.querySelector('.example-last').getBoundingClientRect();
+  document.querySelector('.example-pinned').style.bottom = `${{innerHeight - shown.bottom - 5}}px`;
+}}""",
+    )
+
+
+def _pinned_plant(after, found):
+    """``_pinned`` with no scroll-padding, a plant that finds ``found``."""
+
+    example = _pinned(after, None)
+    return Plant(example.markup, setup=example.setup, finds=(found,))
+
+
 # A zone a file input covers whole, a link in its corner styled by ``link``.
 _UNDER_AN_INPUT = (
     '<div style="position: relative; width: 300px; height: 120px">'
@@ -573,7 +642,7 @@ CHECKS = {
     "small targets": Check(
         (SMALL_TARGETS, [SELECTORS["target"], TARGET_MIN, SELECTORS["floating"], SELECTORS["table_scroll"]]),
         role=Role.GATE,
-        reader_sees="a control too small to hit, or under another that takes its press",
+        reader_sees="a control too small to hit, or under another that takes its press where no scroll moves it clear",
         # Each pair of small targets side by side, so neither is spaced clear
         # of the other.
         plants=(
@@ -645,8 +714,18 @@ CHECKS = {
             # A link in a zone a transparent file input covers: a press on it
             # opens the picker. Stood over the input, it takes its own.
             Plant(_UNDER_AN_INPUT.format(link=""), finds=("a.example-under in div lies under input",)),
+            # A link under a box pinned in the window, at the page's very end
+            # with no room past it, or with room but no scroll-padding that
+            # keeps it clear of the box when focused: no scroll frees it.
+            _pinned_plant("0px", "lies under a.example-pinned, with no room"),
+            _pinned_plant("200px", "lies under a.example-pinned, where focus leaves it"),
         ),
-        clear=(Example(_UNDER_AN_INPUT.format(link="position: relative; z-index: 1")),),
+        # The same link with room past it and scroll-padding as tall as the
+        # box's reach is in reach once scrolled, spaced clear of the box.
+        clear=(
+            Example(_UNDER_AN_INPUT.format(link="position: relative; z-index: 1")),
+            _pinned("200px", "64px"),
+        ),
     ),
     "cut rings": Check(
         (CUT_RINGS, SELECTORS["target"]), role=Role.GATE, reader_sees="a focus ring cut off by what holds its control"

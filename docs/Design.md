@@ -622,7 +622,12 @@ A target another element is drawn over at its center (an open menu lying on
 the page) is not reachable there, so it is not measured, and neither is a
 disabled one or one an open modal makes inert. One that another target of
 its own layer covers (a full-size file input over the link a dropzone holds)
-fails, since a press on it reaches the other. A panel shown over the page (a
+fails, since a press on it reaches the other. A box pinned in the window on
+the page itself (`position: fixed`, as a saved demo's corner chip is) covers
+nothing a scroll moves clear: a target under it is measured as it is once
+scrolled clear, and fails only where the page has no room past it to scroll
+it clear, or where the scroller's scroll-padding on that side is short of
+the pinned box's reach, so focus would leave it covered (WCAG 2.4.11). A panel shown over the page (a
 menu's, a popover, a dialog) is a layer of its own. A target in it is never
 measured against the page's beneath, as the criterion leaves out a target
 "while obscured by content displayed as a result of a user interaction". A
