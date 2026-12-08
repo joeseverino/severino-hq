@@ -109,24 +109,25 @@
      (page.css), beside it or under it. Dots that do not fit beside the value
      take the line under it, so they never reach past the figure's column, and
      the figure's lines pack at the top of its row so the values stand level. */
-  /* A run fills each row with as many dots as its room allows. Beside a value
-     it takes the room the value leaves and asks of its cell no more than one
-     dot, so it takes the line under the value only where not one dot fits
-     beside it. It keeps to the top, at least the value's line tall, so a
-     single row of dots stands at the middle of the value's line. */
-  .figure-dots { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-  .fact-figure > .figure-dots { container: figure-dots / inline-size; flex: 1 1 0; inline-size: 10px; min-inline-size: 10px; align-self: flex-start; min-block-size: 1lh; align-content: center; }
+  /* A run fills each row with as many dots as its room allows, each row a dot
+     and its gap tall with the dot at its middle. Beside a value it takes the
+     room the value leaves and asks of its cell no more than one dot, so it
+     takes the line under the value only where not one dot fits beside it. Set
+     in the value's type, its line (`1lh`) is the value's, and its first row
+     stands at that line's middle however many rows follow. */
+  .figure-dots { --mark-size: 10px; --dot-gap: var(--space-3); display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: var(--dot-gap); }
+  .fact-figure > .figure-dots { container: figure-dots / inline-size; flex: 1 1 0; inline-size: var(--mark-size); min-inline-size: var(--mark-size); align-self: flex-start; margin-block-start: calc((1lh - var(--mark-size) - var(--dot-gap)) / 2); }
   /* Dots may wrap into rows taller than the value: it keeps to the top of its
      line, level with the values beside it, rather than at their middle. */
   .fact-figure:has(> .figure-dots) > .fact-shown { align-self: flex-start; }
-  .figure-dot { --mark-size: 10px; position: relative; display: block; border-color: var(--muted-2); background: none; }
+  .figure-dot { position: relative; display: block; margin-block: calc(var(--dot-gap) / 2); border-color: var(--muted-2); background: none; }
   .figure-dot.is-filled { border-color: var(--tone-mark); background: var(--tone-mark); }
   .figure-dot.is-unread { border-color: var(--tone-mark); }
   /* A dot that leads somewhere is hit through a square around it (page.css),
      so dots that lead somewhere are set a square apart, and a run's line ends
      where the last square does, inside its cell. */
-  .figure-dots:has(a) { gap: calc(var(--target-min) - 10px); }
-  .fact-figure > .figure-dots:has(a) { margin-inline-end: calc((var(--target-min) - 10px) / 2); }
+  .figure-dots:has(a) { --dot-gap: calc(var(--target-min) - var(--mark-size)); }
+  .fact-figure > .figure-dots:has(a) { margin-inline-end: calc(var(--dot-gap) / 2); }
   a.figure-dot:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
   /* Beside a value a run fills two rows at most. A dot is drawn where a row
      holds as many dots as it needs (`data-need`, which keeps the dots that

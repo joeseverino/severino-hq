@@ -428,8 +428,8 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
    cells stand at least as far apart as linked dots do (surfaces.css), so the dots ending one cell's
    run and opening the next's are each hit through their own square. */
 .facts-band.is-lead { --band-column-gap: max(var(--space-6), calc(var(--target-min) - 10px)); }
-.facts-band:is(.is-large, .is-lead) .fact-shown { font-size: var(--text-4xl); line-height: max(var(--target-min), 1.3em); }
-.facts-band.is-lead .fact-shown { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
+.facts-band:is(.is-large, .is-lead) :is(.fact-shown, .figure-dots) { font-size: var(--text-4xl); line-height: max(var(--target-min), 1.3em); }
+.facts-band.is-lead :is(.fact-shown, .figure-dots) { font-size: clamp(var(--text-lg), 5cqi, var(--text-4xl)); }
 /* Headline figures counted into rows (any but a lead of three or four, below) flow as wrapped lines, each cell as wide as its count's track (`--band-track`), so one cell can take a row where the others share theirs: a grid spans tracks by count, never by the band's width. A cell's own need widens only that cell: where the band's floor is raised (a line of parts, a legend, a value held whole) and its count's rows would hold one cell each, the cells share rows two to a row on the facts' own floor instead (`--band-pair`). A cell that cannot share keeps a row of its own: one whose legend holds its entries whole, at its track, and any other whose value's line (its label and detail wrap, `contain`; a run of dots three over three) is wider than a half. A cell with no partner left on its line grows to the row's end, so no row is left half empty. */
 .facts-band:is(.is-large, .is-lead):not(.is-lead:has(> :first-child:is(:nth-last-child(3 of :not(dialog)), :nth-last-child(4 of :not(dialog))))) {
   display: flex; flex-wrap: wrap;
@@ -453,7 +453,7 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
     padding-block-end: clamp(0px, (var(--lead-room) - 100cqi) * 999, var(--space-8));
     border-block-end: clamp(0px, (var(--lead-room) - 100cqi) * 999, 1px) solid var(--line-2);
   }
-  & > .fact:first-child :is(.fact-value, .fact-shown) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
+  & > .fact:first-child :is(.fact-value, .fact-shown, .figure-dots) { color: var(--accent); font-size: var(--text-display); letter-spacing: -.04em; line-height: 1.1; }
   & > .fact:first-child .figure-trend { height: 40px; }
   /* A whole's bar is read by its parts' shares, so beside the figures after it it is as long as the lead stands at its least; on a row of its own it takes the row. */
   & > .fact:first-child .allocation { max-inline-size: clamp(2 * var(--band-floor), (var(--lead-room) - 100cqi) * 999, 100%); }
