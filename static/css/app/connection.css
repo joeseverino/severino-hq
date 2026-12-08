@@ -89,6 +89,8 @@ textarea.code {
 /* A live reading, so it reads as a measurement being taken rather than a
    number that was true once. */
 .conn-live { display: inline-flex; align-items: center; gap: var(--space-4); }
+/* The reading ticks in place, so its figures keep one width and the samples beside it stay put. */
+.conn-live > strong { font-variant-numeric: tabular-nums; }
 .conn-pulse { background: var(--tone-mark); animation: conn-pulse 1.8s ease-in-out infinite; }
 @keyframes conn-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
