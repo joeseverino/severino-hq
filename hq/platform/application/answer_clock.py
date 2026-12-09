@@ -24,6 +24,9 @@ class Frame:
     undeclared: set[str] = field(default_factory=set)
     # Whether what it reads is learned as it reads, not declared ahead.
     learns: bool = False
+    # Why one of its reads was refused, kept so a catch between the refusal
+    # and this frame still fails it (``derivations._refused``).
+    refused: str | None = None
 
     def hold_until(self, moment: datetime) -> None:
         if self.until is None or moment < self.until:

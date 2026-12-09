@@ -14,7 +14,7 @@ from .answer_fields import PageUrl
 from .command_fields import Day, RequiredText
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListToggle, ResourceSpec
-from .projection import day_span, guarded, iso, page_of
+from .projection import answered, day_span, guarded, iso, page_of
 from .record_errors import RecordNotFound
 from .records.fields import RecordId
 from .resources import BoundedQuery, SearchText
@@ -88,6 +88,10 @@ def _change(event: AuditLog) -> AuditChange:
     }
 
 
+# The fields of an item its operation's line words.
+_LINED = frozenset({"url", "action", "action_label", "message", "title", "by", "changed", "more"})
+
+
 def _item(event: AuditLog, line: history.HistoryLine | None = None) -> dict[str, Any]:
     """One row, titled and attributed by its line: an operation's, else its own."""
 
@@ -142,6 +146,9 @@ def list_audit(
         return history.heads(found)
 
     page = page_of(rows, limit, then=heads)
+    # A reader keeping nothing a line words, as a page drawing its records does, is answered without them.
+    if (asked := answered(AuditItem)) is not None and asked.isdisjoint(_LINED):
+        return {**page, "items": [_item(event) for event in page["items"]]}
     lines = history.entries(page["items"], within=kept[0]) if page["items"] else []
     line_of = {row.pk: line for line in lines for row in line.events}
     return {**page, "items": [_item(event, line_of.get(event.pk)) for event in page["items"]]}

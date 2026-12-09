@@ -9,7 +9,7 @@ ASK = _part(
     "ask",
     "A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`.",
     *("ask", "ask-elapsed", "ask-in-head", "ask-in-menu", "ask-note", "ask-said"),
-    *("ask-sentence", "ask-why", "ask-word"),
+    *("ask-sentence", "ask-why", "ask-word", "is-refused"),
     public=True,
     rules="""
     **Asked-for work is an ask.** A button that starts work which outlives the request is this part,
@@ -20,7 +20,9 @@ ASK = _part(
     keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
     line, whole in its title. The note is then heard and not seen, and once the work lands the head is
     drawn again, its line saying the new reading's age. A head with no reading line says it on one
-    line in the gap beneath the head, as wide as the head, cut there and whole in its title. Its copy in
+    line in the gap beneath the head, as wide as the head, cut there and whole in its title. A refused
+    one's reason is drawn with the page and never changes, so it takes its room instead: a line at the
+    head's foot as wide as the head, wrapping, never cut, since a phone has no title to hover. Its copy in
     the head's menu says nothing until there is something to say, then says it at the menu's inset. The
     head tells the two apart by `stands` (`head`, `menu`), the one way a place restyles an ask. Beside a
     section's heading (a queue's Refresh) it says it on its button's line, before the button.
@@ -52,6 +54,9 @@ ASK = _part(
       that cannot be had does the page load again, though never while the operator is using it and
       never twice running; then it offers the reading as a link.
     - A failure is said in the note, where it was asked.
+    - A refused control is described by what says why (`aria-describedby`): its note, which takes
+      the id a refused ask, following no work, has no use for, or the words of the part drawing it
+      (`said_by`, a step's sentence, a notice), where it draws no note.
 
     In a table's row the note takes no line: it is heard alone, saying the state's word ("Waiting",
     "Failed"), and the button says the state in its own box, busy while the work is live and, once it
@@ -90,8 +95,11 @@ PAGE_ACTION = _part(
     copy beside the title, whose ask is heard there and seen on the head's reading line, and `stands`
     passes where the head draws it to the ask (`head`, `menu`).
 
-    A disabled one, by any method, is never a link or a form: it stays in the tab order
-    (`aria-disabled`) so its reason, the title, is read where it stands. One that names the view it is
+    A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
+    back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
+    stands: its note alone (a head's line, a menu's), the line its row opens to, or, `said_by`, the
+    step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
+    in a title alone. One that names the view it is
     drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,
     unless it opens a dialog: then it is the dialog's one way in. A POST one is the button's `offer`,
     which sends what it carries.
@@ -104,8 +112,9 @@ WRITE_GAP = _part(
     "What stands where a change would be offered when its connection cannot make it, from a `WriteGap`.",
     rules="""
     Every page that would offer a change its connection cannot make offers this instead: what the change
-    needs, linked to the setup step that gives it, with the whole reason as its title (`data-write-gap`).
-    A row draws it through `Row(gap=)` and a form through its `gap`.
+    needs, linked to the setup step that gives it (`data-write-gap`), and the whole reason in words
+    after it, never in a title. A row draws it through `Row(gap=)`, its reason on the line the row opens
+    to, and a form through its `gap`, in its verb's place.
     """,
     example=tags.WRITE_GAP,
     states=tags.WRITE_GAP_STATES,

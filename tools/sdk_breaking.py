@@ -1,10 +1,12 @@
 """lint:sdk-breaking: a change that breaks what ``hq_sdk`` offers an extension
 fails, unless ``PLUGIN_API_VERSION`` moves with it.
 
-Griffe's ``find_breaking_changes`` judges it. Its ``check`` command would
-compare names alone, since the exports are re-exported from ``hq``, and it
-checks the base out on a branch two worktrees cannot both create. A break is
-admitted by a version other than the base's or the released extensions'.
+Griffe's ``find_breaking_changes`` judges it, and ``changed_types`` the annotations
+griffe leaves alone. Griffe's ``check`` command would compare names alone,
+since the exports are re-exported from ``hq``, and it checks the base out on a
+branch two worktrees cannot both create. A break is admitted by a version other
+than the base's or the released extensions'. A branch moves the version once, to
+main's next, so every break a release makes asks each extension to move once.
 """
 
 import io
@@ -14,8 +16,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import griffe
 
@@ -79,6 +82,93 @@ def transforms(cls: griffe.Class, path: str) -> bool:
     )
 
 
+def spelled(annotation: str | griffe.Expr, collection: griffe.ModulesCollection) -> str:
+    """An annotation as the objects its names finally resolve to, so a renamed import, a dotted
+    module path, a re-export or ``Optional[X]`` against ``X | None`` reads as the same type, and a
+    re-export repointed at another class reads as another."""
+
+    if not isinstance(annotation, griffe.Expr):
+        return annotation
+    annotation = annotation.modernize()
+    if isinstance(annotation, griffe.ExprName | griffe.ExprAttribute):
+        path = annotation.canonical_path
+        try:
+            found = target(collection[path])
+        except KeyError:
+            return path
+        return found.path if found else path
+    return "".join(spelled(part, collection) for part in annotation.iterate(flat=False))
+
+
+class ParameterChangedTypeBreakage(griffe.Breakage):
+    """A parameter whose annotation names another type, titled by the parameter as griffe titles
+    a moved one. Griffe has no kind for it, so it borrows the attribute's words."""
+
+    kind = griffe.BreakageKind.ATTRIBUTE_CHANGED_TYPE
+
+    @property
+    @override
+    def _relative_path(self) -> str:
+        return f"{super()._relative_path}({self.details})"
+
+
+def changed_types(
+    old: griffe.Object | griffe.Alias, new: griffe.Object | griffe.Alias, seen: set[str]
+) -> Iterator[griffe.Breakage]:
+    """Each public return, parameter or attribute (a property, a dataclass field) under ``old``
+    whose annotation names another type in ``new``, walked as griffe's ``find_breaking_changes``
+    walks members. Griffe 2.4.1 takes two differing annotations as compatible (its diff.py,
+    ``_returns_are_compatible``, "TODO: Support annotation breaking changes", issue 113), so this
+    goes the day griffe judges them. It over-reports a change that keeps what callers get (``str |
+    None`` to ``str``, a class to ``Self``), which a version move admits; a member or parameter
+    gained or dropped stays griffe's."""
+
+    for name, member in old.all_members.items():
+        if not member.is_public or name not in new.all_members:
+            continue
+        before, after = target(member), target(new.all_members[name])
+        if before is None or after is None or before.path in seen or before.kind is not after.kind:
+            continue
+        seen.add(before.path)
+        if before.is_module or before.is_class:
+            yield from changed_types(before, after, seen)
+        else:
+            yield from retyped(before, after)
+
+
+type Annotation = str | griffe.Expr | None
+
+
+def retyped(before: griffe.Object, after: griffe.Object) -> Iterator[griffe.Breakage]:
+    """Each annotation of ``before`` that names another type in ``after``."""
+
+    pairs: list[tuple[type[griffe.Breakage], str, Annotation, Annotation]] = []
+    if isinstance(before, griffe.Attribute) and isinstance(after, griffe.Attribute):
+        pairs.append((griffe.AttributeChangedTypeBreakage, "", before.annotation, after.annotation))
+    elif isinstance(before, griffe.Function) and isinstance(after, griffe.Function):
+        pairs.append((griffe.ReturnChangedTypeBreakage, "", before.returns, after.returns))
+        pairs.extend(
+            (ParameterChangedTypeBreakage, parameter.name, parameter.annotation, after.parameters[name].annotation)
+            for parameter in before.parameters
+            if (name := parameter.name) in after.parameters
+        )
+    for breakage, name, was, now in pairs:
+        if was is None or now is None:
+            continue
+        spoken = spelled(was, before.modules_collection), spelled(now, after.modules_collection)
+        if spoken[0] != spoken[1]:
+            yield breakage(after, *spoken, details=name)
+
+
+def target(member: griffe.Object | griffe.Alias) -> griffe.Object | None:
+    """What ``member`` names, or None for an alias griffe cannot follow, which its own walk skips."""
+
+    try:
+        return member.final_target if isinstance(member, griffe.Alias) else member
+    except griffe.AliasResolutionError:
+        return None
+
+
 def load(root: Path) -> griffe.Module:
     return griffe.load(
         PACKAGE,
@@ -107,7 +197,8 @@ def breakages(base: str, root: Path) -> tuple[list[str], str]:
             if (root / name).is_file():
                 (after / name).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(root / name, after / name)
-        found = griffe.find_breaking_changes(load(before), load(after))
+        old, new = load(before), load(after)
+        found = [*griffe.find_breaking_changes(old, new), *changed_types(old, new, set())]
         lines = [_COLOR.sub("", breakage.explain(style=griffe.ExplanationStyle.ONE_LINE)) for breakage in found]
         return lines, plugin_api_version(before)
 
@@ -127,11 +218,21 @@ def main(argv: list[str]) -> int:
     base = merge_base(argv[0] if argv and argv[0] else None)
     print(f"lint:sdk-breaking: {PACKAGE} against {base[:9]}", flush=True)
     found, at_base = breakages(base, ROOT)
-    current = plugin_api_version(ROOT)
+    # A pull request into main is checked out as its merge commit alone, whose first parent, the
+    # base, is main's tip.
+    current, on_main = plugin_api_version(ROOT), released(ROOT) or at_base
+    if int(current) not in {int(on_main), int(on_main) + 1}:
+        print(
+            f"lint:sdk-breaking: PLUGIN_API_VERSION is {current}, and main speaks {on_main}, so this branch"
+            f" already moved it: a release moves it once, to {int(on_main) + 1}. Set it to that in"
+            " hq/platform/application/plugins.py and in every extension's declared api_version.",
+            file=sys.stderr,
+        )
+        return 1
     if not found:
         return 0
     print("\n".join(found), flush=True)
-    moved = [version for version in (at_base, released(ROOT)) if version is not None and version != current]
+    moved = [version for version in (at_base, on_main) if version != current]
     if moved:
         print(f"lint:sdk-breaking: {len(found)} breaks above, admitted by PLUGIN_API_VERSION {moved[0]} -> {current}")
         return 0

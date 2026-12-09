@@ -42,6 +42,7 @@ from ..domains import records_of
 from ..host_sections import load
 from ..integration_specs import TARGET_KINDS, Kept, keeps
 from ..json_schemas import Written, as_written
+from ..labels import Listed
 from ..record_errors import RecordConflict, RecordNotFound, Sentence
 from ..security import Principal
 from .declaration import Records
@@ -217,6 +218,9 @@ def _reader(hint: Any) -> Callable[[Any], Any]:
     if origin is UnionType and NoneType in args and len(args) == 2:
         read = _reader(next(arg for arg in args if arg is not NoneType))
         return lambda value: None if value is None or value == "" else read(value)
+    if origin is UnionType and list[str] in args:
+        # A line that is a run (``Listed``), as its parts.
+        return lambda value: list(map(str, value)) if isinstance(value, Listed) else _plain(value)
     if origin is list:
         each = _reader(args[0])
         return lambda value: [each(item) for item in value]
@@ -226,8 +230,8 @@ def _reader(hint: Any) -> Callable[[Any], Any]:
 
 
 def _plain(value: Any) -> Any:
-    # An answer is JSON, so an absence a view model holds is said in its words.
-    if isinstance(value, Absent | Decimal | UUID):
+    # An answer is JSON, so an absence or a run a view model holds is said in its words.
+    if isinstance(value, Absent | Listed | Decimal | UUID):
         return str(value)
     if isinstance(value, date):
         return iso(value)

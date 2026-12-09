@@ -63,7 +63,7 @@
 .field input, .field select, .field textarea { width: 100%; }
 /* A list box is as wide as its field, so a long option wraps inside it
    rather than running under its edge where no one can scroll to it. */
-.field select:is([multiple], [size]) option { white-space: normal; overflow-wrap: anywhere; padding-block: var(--space-1); }
+.field select:is([multiple], [size]) option { white-space: normal; padding-block: var(--space-1); }
 /* A toned select (`{% select tone= %}`) says its choice in the tone's ink
    (`.toned`), and a choice that is a stand, not the neutral default, is
    edged in it too. */
@@ -289,7 +289,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 }
 .command-center-copy { display: grid; gap: var(--space-1); min-width: 0; }
 .command-center-title { display: flex; align-items: baseline; gap: var(--space-4); min-width: 0; }
-.command-center-title code { color: var(--muted-2); font-size: var(--text-3xs); overflow-wrap: anywhere; }
+.command-center-title code { color: var(--muted-2); font-size: var(--text-3xs); }
 .command-center-evidence {
   display: flex;
   justify-content: flex-end;
@@ -362,7 +362,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .command { display: grid; gap: var(--space-4); width: fit-content; max-width: 100%; min-width: 0; }
 .command > p { margin: 0; font-size: var(--text-sm); }
 .command > .stack-list { margin: 0; gap: var(--space-3); font-size: var(--text-sm); }
-.command > .stack-list > li { min-width: 0; overflow-wrap: anywhere; }
+.command > .stack-list > li { min-width: 0; }
 .command-code { position: relative; justify-self: start; max-width: 100%; min-width: 0; }
 /* It is a ghost, and stands on the code's dark ground in either palette, so
    its colors are the code's in every state: a ghost's own hover fill is a
@@ -378,7 +378,6 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   padding: var(--space-2) var(--space-5);
   padding-inline-end: 4.5rem;
   white-space: pre-wrap;
-  overflow-wrap: break-word;
   -webkit-user-select: all;
   user-select: all;
   font-size: var(--text-xs);
@@ -394,13 +393,15 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   /* What its folded choices open under (below). */
   anchor-name: --filter-bar; anchor-scope: --filter-bar;
 }
-/* The controls wrap in a box of their own, and the button that sends them, with Clear, stands in a column beside it at the controls' last line, so it never takes a line alone. That column takes no more than a share of a narrow bar, Clear wrapping under the button, so the controls keep the room their words need. The count follows, its own margin carrying it to the row's end. */
+/* The controls wrap in a box of their own, and the button that sends them, with Clear, stands beside it at the controls' last line, so it never takes a line alone. Each asks first for its narrowest (the widest control whole; Clear wrapped under the button), so the button moves under the controls only where the line cannot hold both whole, and a control is never cut beside it. The room the line has past that goes to both, the button's column taking no more than its one line. The count follows, its own margin carrying it to the row's end. */
 .filter-bar-query {
   flex: 1 1 auto; min-width: 0;
-  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(40%); align-items: end; gap: var(--space-4);
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4);
 }
 .filter-bar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); min-width: 0; }
 .filter-bar-send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.filter-bar-query > :is(.filter-bar-controls, .filter-bar-send) { flex: 1 1 min-content; }
+.filter-bar-query > .filter-bar-send { max-inline-size: max-content; }
 /* The search alone grows, taking what its line leaves: it asks first for its whole placeholder, or what is typed in it (`field-sizing`), so the controls beside it wrap, or fold, before it is cut. Every other control is as wide as what it says, as a native control is. */
 .filter-bar-controls > input[type=search] { flex: 1 1 auto; field-sizing: content; min-width: 0; }
 /* A choice is as wide as its longest option, so the bar holds still as the choice changes (never `field-sizing`, which follows the option chosen), and narrower only in a bar too narrow for it. */
@@ -477,7 +478,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .ask.ask-quiet[hidden] { display: none; }
 /* The dot's size, which a page's note keeps room for beside its words (cuts.css). */
 .visit-status, .visit-slot { --mark-size: 6px; }
-.visit-status { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; overflow-wrap: anywhere; }
+.visit-status { margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.4; }
 /* A dot before what it says, in the tone its note carries (ask.js): moving
    while it is read, the way a live reading does (connection.css). A page's
    note stands apart from its ask, so it reads whether the read is under way
@@ -510,13 +511,16 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    beneath it, at its end (the head is its containing block, page.css): drawn
    over nothing and taking no room, so a press moves nothing. A long one is cut
    (cuts.css). A head with a reading line says it there instead, and the note
-   is heard alone (`heard`). */
-.ask-in-head > .ask-said {
+   is heard alone (`heard`). A refused one's note is drawn by the server and
+   never changes, so it takes its room instead: the box holding the head's
+   controls steps aside, so the note is the head's item, a line as wide as the
+   head after its words (page.css), wrapping. */
+:has(> .ask-in-head.is-refused) { display: contents; }
+.ask-in-head:not(.is-refused) > .ask-said {
   position: absolute; inset-block-start: 100%; inset-inline-end: 0; contain: none;
   flex-wrap: nowrap; max-inline-size: 100%; block-size: var(--stack-gap); min-block-size: 0;
   line-height: var(--stack-gap); white-space: nowrap;
 }
-.ask-note { overflow-wrap: anywhere; }
 /* A note says its state's word and its sentence (_ask.html): the sentence
    where the line is the row's, the word alone in a table's cell, where it is
    heard and not seen. There the sentence is the button's title, and the
@@ -531,7 +535,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    everywhere else the note says both. */
 .ask-why { display: none; }
 @container style(--cell: open) {
-  .ask-why { display: inline; overflow-wrap: anywhere; }
+  .ask-why { display: inline; }
 }
 .ask-elapsed { font-variant-numeric: tabular-nums; }
 /* A note that says the work went wrong is in its tone; one that went well

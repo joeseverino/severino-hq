@@ -56,7 +56,7 @@ class Absent:
     def words(self) -> str:
         """It in plain text: its head, then its detail after a dot."""
 
-        return dotted(self.head, self.detail)
+        return str(dotted(self.head, self.detail))
 
     def __str__(self) -> str:
         return self.words

@@ -236,7 +236,7 @@ class AnExtensionActionAnswersAtOnceTests(ComposedExample):
 
     def test_work_that_cannot_be_asked_for_says_so_before_any_job(self):
         control = ask(example.LOOKUP, example.ARCHIVED)
-        self.assertEqual((control.disabled, control.title), (True, "An archived note is not looked up."))
+        self.assertEqual(control.refusal, "An archived note is not looked up.")
 
         with held_jobs() as held:
             response = self.press(example.ARCHIVED, headers=SCRIPT)

@@ -140,13 +140,13 @@ class Step:
     def line(self) -> str:
         """Its word and its detail as one line, where it folds its parts under it."""
 
-        return dotted(self.standing.label, self.detail)
+        return str(dotted(self.standing.label, self.detail))
 
     @property
     def detail(self) -> str:
         """Its sentence and what its work said, then who told HQ of it while an event says more than the last read."""
 
-        return dotted(self.standing.note, self.standing.stated, self.told_by)
+        return str(dotted(self.standing.note, self.standing.stated, self.told_by))
 
     @property
     def told_by(self) -> str:
@@ -233,14 +233,16 @@ class Sequence:
         """Where it stands and the person's next step, each in its few words,
         as the line a card leads with says them: ``Checks running. Approve:
         yours, once checks pass.``; its last step once every step is done.
-        What each says beyond its word is its step's, never repeated here."""
+        What each says beyond its word is its step's, never repeated here,
+        and a next step with a sentence of its own (why its press waits, what
+        it does) says itself in its line, beside its press."""
 
         at, yours = self.at or (self.steps[-1] if self.steps else None), self.next
         if at is None:
             return ""
         lines = (
             at.said if at is not yours else "",
-            f"{yours.title}: {lower_first(yours.standing.label)}" if yours else "",
+            f"{yours.title}: {lower_first(yours.standing.label)}" if yours and not yours.standing.note else "",
         )
         return " ".join(ended(line) for line in lines if line)
 
@@ -333,7 +335,7 @@ class Lines:
 
 
 # What a person does about work HQ or a provider carries on its own.
-UNLESS_STALLED = Do("Nothing, unless it stalls: then open its run and read why.", label="Open its run")
+UNLESS_STALLED: Do = Do("Nothing, unless it stalls: then open its run and read why.", label="Open its run")
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,7 +404,7 @@ class StepSpec[Subject]:
             read.until if read.until is not None and not read.reached(read.until) else None,
         )
         if until is not None:
-            standing = replace(standing, state=IDLE, word=f"Until {when_at(read.until)}")
+            standing = replace(standing, state=IDLE, word=f"Until {when_at(until)}")
         elif (
             self.stalls_after
             and standing.state in _UNDER_WAY
@@ -410,7 +412,7 @@ class StepSpec[Subject]:
             and read.reached(standing.since + self.stalls_after)
         ):
             stood = f"{standing.label} for more than {Span(self.stalls_after)}"
-            standing = replace(standing, state=FAILED, word=STALLED, note=dotted(stood, standing.note))
+            standing = replace(standing, state=FAILED, word=STALLED, note=str(dotted(stood, standing.note)))
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press
@@ -426,9 +428,9 @@ class Example:
 
     seed: str
     key: str
-    at: StepSpec | None = None
+    at: StepSpec[Any] | None = None
     state: str = ""
-    yours: StepSpec | None = None
+    yours: StepSpec[Any] | None = None
 
     def __post_init__(self) -> None:
         if (self.at is None) != (self.state == "") or (self.at is not None and self.state not in _OPEN):
@@ -679,7 +681,7 @@ def follow_on(then: dict[str, Any], action: str, *, started: bool = False) -> Fo
     return (found.starts if started else found.follow_ons).get(action) if found else None
 
 
-def named(name: str) -> SequenceSpec | None:
+def named(name: str) -> SequenceSpec[Any] | None:
     """The workflow called ``name``, None where none is."""
 
     found = [spec for spec in declared() if spec.name == name]
@@ -688,7 +690,7 @@ def named(name: str) -> SequenceSpec | None:
     return found[0] if found else None
 
 
-def record_way(kind: str) -> SequenceSpec | None:
+def record_way(kind: str) -> SequenceSpec[Any] | None:
     """The workflow whose subjects are records of ``kind``, None where none is."""
 
     return next((spec for spec in declared() if spec.record == kind), None)
@@ -731,7 +733,7 @@ def ways_of_operation(operation: OperationRequest) -> tuple[Sequence, ...]:
     return tuple(found)
 
 
-def declared() -> tuple[SequenceSpec, ...]:
+def declared() -> tuple[SequenceSpec[Any], ...]:
     """Every workflow the host's domains and the installed extensions declare."""
 
     return (*host_specs("sequences"), *plugin_sequences())

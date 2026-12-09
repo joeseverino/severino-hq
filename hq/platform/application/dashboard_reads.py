@@ -13,6 +13,7 @@ from .dashboard import listed_item, operating_snapshot
 from .projection import MAX_PAGE_SIZE, page_of
 from .resources import PageNumber, ResourceQuery, readable, resource_registry
 from .security import Principal
+lazy from .plugins import carried
 
 # The queue's first page as a machine is answered it: every domain, an
 # extension's too, raises items into the queue, so the glance and MCP's
@@ -76,7 +77,7 @@ def read_dashboard(*, limit: int, principal: Principal) -> dict[str, Any]:
         "upstreams": snapshot["upstreams"],
         "year": snapshot["year"],
         "kpis": snapshot["kpis"],
-        "cards": snapshot["cards"],
+        "cards": [carried(card) for card in snapshot["cards"]],
         "unread": snapshot["unread"],
         "lists": _lists(principal),
     }

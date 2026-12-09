@@ -19,7 +19,6 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest, ProviderConnection, ReadRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
-from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import channel_heard, connection, declare
 
@@ -552,7 +551,7 @@ class DefaultCadenceTests(TestCase):
     """With the shipped cadence settings, on HQ's clock: a quarter hour of use."""
 
     def test_use_counts_for_a_quarter_hour_from_when_it_was_last_noted(self):
-        with clock_still() as clock, mock.patch.object(cadence, "wake") as wake:
+        with frozen() as clock, mock.patch.object(cadence, "wake") as wake:
             note_activity()
             self.assertTrue(wake.called, "the first use after none wakes the doorbell")
             wake.reset_mock()

@@ -1,1 +1,1 @@
-{% comment %}Where a change its connection cannot make would be offered, from `gap`, an `adoption.WriteGap` (its Part's rules).{% endcomment %}{% button gap.needs gap.setup_url look="quiet" title=gap.reason data_write_gap=True %}
+{% comment %}Where a change its connection cannot make would be offered, from `gap`, an `adoption.WriteGap` (its Part's rules); in a row (`in_row`) its reason is the open line's.{% endcomment %}{% button gap.needs gap.setup_url look="quiet" data_write_gap=True %}{% if not in_row %} {% muted %}{{ gap.reason }}{% endmuted %}{% endif %}

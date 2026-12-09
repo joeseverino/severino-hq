@@ -17,10 +17,7 @@ lazy from .providers import provider_reads
 # them. Everything else is derived from those declarations.
 UNREGISTERED_READS: Mapping[str, tuple[tuple[Permission, str], ...]] = frozendict(
     {
-        "cloudflare_api": (
-            (Cloudflare.ACCOUNT_SETTINGS_READ, "The account and its analytics sites"),
-            (Cloudflare.ACCOUNT_ANALYTICS_READ, "Site analytics"),
-        ),
+        "cloudflare_api": ((Cloudflare.ACCOUNT_SETTINGS_READ, "The account and its analytics sites"),),
         "tailscale": (
             (Tailscale.DEVICES_CORE_READ, "Tailnet devices"),
             (Tailscale.DEVICES_ROUTES_READ, "Advertised and approved routes"),
@@ -39,6 +36,8 @@ def observer_permissions(provider: str) -> tuple[Permission, ...]:
 
     found = {name for read in provider_reads().get(provider, ()) for name in read.permissions}
     found.update(name for name, _ in UNREGISTERED_READS.get(provider, ()))
+    if kind := CONNECTION_KINDS.get(provider):
+        found.update(name for observer in kind.observes for name in observer.requires)
     return tuple(sorted(found))
 
 

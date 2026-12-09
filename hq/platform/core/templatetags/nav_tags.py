@@ -38,7 +38,7 @@ slotted(
 
 
 @register.filter
-def dictkey(mapping, key):
+def dictkey(mapping: Any, key: object) -> object:
     """One value out of a mapping, by a key the template holds in a variable.
 
     Django deliberately has no syntax for this, and the alternative is building

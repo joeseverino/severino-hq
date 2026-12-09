@@ -1030,7 +1030,26 @@ def _composed(record, state: str) -> dict:
 
     if state != "failed" or record["repository"] != "example/hq":
         return {}
-    return {"checks": {"state": "failure", "total": 4, "failing": ["Compose"], "running": 0}}
+    # Its log ends on the suite's teardown, and its check run's annotations say what failed.
+    failure = {
+        "step": "Run the composed suite",
+        "error": "Process completed with exit code 1.",
+        "log": ["Ran 812 tests in 41.2s", "FAILED (failures=1)", "Destroying test database for alias 'default'..."],
+        "annotations": [
+            {"path": "example/alpha/tests.py", "line": 12, "level": "failure", "message": "FAIL: test_routes"},
+            {"path": ".github", "level": "failure", "message": "composed suite: FAILED"},
+            {"path": ".github", "level": "failure", "message": "Process completed with exit code 1."},
+        ],
+    }
+    return {
+        "checks": {
+            "state": "failure",
+            "total": 4,
+            "failing": ["Compose"],
+            "running": 0,
+            "failures": {"Compose": failure},
+        }
+    }
 
 
 def rehearsal_refused() -> None:

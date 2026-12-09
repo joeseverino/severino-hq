@@ -234,10 +234,11 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             show_action_count=True,
             dashboard_cards=highlights["compact"],
             dashboard_highlights=highlights["highlights"],
+            dashboard_below=highlights["below"],
             # Each domain's leading chart; its own calendar is read on its pages.
             dashboard_charts=[
                 chart
-                for section in highlights["highlights"]
+                for section in (*highlights["highlights"], *highlights["below"])
                 if section["overview"] is not None
                 for chart in section["overview"].charts[:1]
             ],

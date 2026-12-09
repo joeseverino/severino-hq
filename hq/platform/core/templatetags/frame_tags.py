@@ -2,8 +2,10 @@
 words, a row of buttons, the content column, a list of steps or sentences,
 and a row of chips."""
 
+from typing import Any
+
 from django import template
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.part_examples import sequence, tags
@@ -14,7 +16,7 @@ from hq.platform.core.templatetags.icon_tags import drawn
 register = template.Library()
 
 
-def framed(given: dict, own: str, named: dict) -> dict:
+def framed(given: dict[str, Any], own: str, named: dict[str, Any]) -> dict[str, Any]:
     """A part's opening and closing tags, its ``element`` the one given (a
     choice its option holds it to), its class ``own`` before the page's
     ``css``, and each ``data_*`` option an attribute. Built here rather than
@@ -32,7 +34,7 @@ def framed(given: dict, own: str, named: dict) -> dict:
     }
 
 
-def card_frame(_name: str, given: dict) -> dict:
+def card_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """A card's opening and closing tags."""
 
     named = {
@@ -46,7 +48,7 @@ def card_frame(_name: str, given: dict) -> dict:
     return framed(given, "card", named)
 
 
-def muted_frame(_name: str, given: dict) -> dict:
+def muted_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """Muted words' opening and closing tags."""
 
     tip = given.get("tip")
@@ -95,7 +97,7 @@ MUTED = Part(
 slotted(MUTED, library=register)
 
 
-def muted(content: str, **given) -> str:
+def muted(content: str, **given: object) -> SafeString:
     """Words drawn already, muted from Python as ``{% muted %}`` mutes them:
     its partial writes the frame its shape builds around them."""
 
@@ -118,14 +120,17 @@ slotted(
 
         A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
         which encloses nothing: one list read down at every width, each step numbered, its title linked to
-        the page that holds it, its state's word and its sentence. While a step of it is under way it is
+        the page that holds it, its state's word and its sentence. The press that takes the person's step
+        (`press`, `Sequence.yours`) stands in that step's line, a refused one saying no reason of its own,
+        since the step's sentence is it. While a step of it is under way it is
         drawn again as its read set (`Sequence.follows`) commits, found by the id its key gives it
         (`Sequence.anchor`), on every page that draws it, so no page says when it is live and two ways on
         one page are each drawn again alone. A step made of parts (a check, an app)
         is one line, its word and how many stand where, folding its parts (`{% section line=True %}`): each
         on a line of its own, its mark and state in its tone, its name linked, then the step's own title
         linked to the page that holds it, where one does, since the line is the fold's toggle and holds no
-        link. A failed part opens the fold
+        link. The person's press stands under that fold for the same reason, drawn whether the fold is open
+        or closed, and a refused one says its own reason there. A failed part opens the fold
         as it is drawn. A part an event told HQ of since its record was read says who told it, until the
         next read replaces it.
         """,
@@ -137,6 +142,9 @@ slotted(
         options={
             "numbered": Option(about="Steps done in order: one column, each its number in place of its icon."),
             "of": Option(about="A `sequences.Sequence`, drawn whole, each step numbered with its parts."),
+            "press": Option(
+                about="With `of`, the `PageAction` its step the person takes (`Sequence.yours`) draws in its line."
+            ),
         },
         bare_with="of",
         states={**tags.STEPS_STATES, **sequence.STATES},

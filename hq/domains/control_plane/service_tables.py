@@ -8,10 +8,10 @@ from typing import Any
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
 from hq.platform.application.freshness import never_read, reading_age
-from hq.platform.application.labels import capfirst
+from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
 from hq.platform.core.templatetags.status_tags import drift_tip
 
 from .cells import run
@@ -59,7 +59,7 @@ def services_table(
 def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[Cell, ...]:
     exposure = service.exposure
     by_id = {facet.id: facet for facet in service.facets}
-    health = [Cell.toned(words, tone, title=service.health.detail) for tone, words in service.health.parts]
+    health = [Cell.toned(words, tone, title=str(service.health.detail)) for tone, words in service.health.parts]
     return (
         Cell.of(entity_link("service", service.hostname)),
         Cell.toned(exposure.short, exposure.tone, title=exposure.sentence, data={"exposure": exposure.level}),
@@ -88,12 +88,12 @@ def _facet(service: Any, facet: Any) -> Cell:
                 Cell(
                     certificate.role,
                     title=certificate.statement,
-                    parts=(Cell(note, muted=True, dot=True),) if note else (),
+                    parts=Listed(Cell(note, muted=True) if note else None),
                 )
             )
     else:
         lines += [
-            Cell(line.label, title=line.hint, parts=(Cell(line.detail, muted=True, dot=True),) if line.detail else ())
+            Cell(line.label, title=line.hint, parts=Listed(Cell(line.detail, muted=True) if line.detail else None))
             for line in facet.reading_lines
         ]
         if not facet.claims and not facet.readings and service.is_observed and facet.id == DNS_FACET:
@@ -109,14 +109,14 @@ def _runs_on(service: Any) -> Cell:
     if service.is_observed and path.observed:
         return Cell(lines=tuple(Cell.of(replace(hop.link, label=hop.source.short)) for hop in path.observed))
     if path.redirects_to:
-        return Cell("Redirects to", parts=(Cell.of(entity_link("service", path.redirects_to)),))
+        return Cell("Redirects to", parts=Listed(Cell.of(entity_link("service", path.redirects_to)), join="spaced"))
     if path.ends_at is not None and path.ends_at.step == "origin":
-        unread = (Cell("redirect not read", muted=True, dot=True),) if path.ends_at.unread else ()
-        return Cell(path.ends_at.label, parts=unread)
+        unread = Cell("redirect not read", muted=True) if path.ends_at.unread else None
+        return Cell(path.ends_at.label, parts=Listed(unread))
     if service.origin:
         runtime = next((facet for facet in service.facets if facet.id == RUNTIME_FACET), None)
         url = runtime.claims[0].url if runtime and runtime.claims else ""
-        qualifier = (Cell(service.origin.qualifier, muted=True),) if service.origin.qualifier else ()
+        qualifier = Listed(*quiet(service.origin.qualifier), join="spaced")
         return Cell(service.origin.headline, url, cut=True, parts=qualifier)
     if service.served_by:
         return Cell(lines=tuple(Cell(name, cut=True) for name in service.served_by))
@@ -220,25 +220,23 @@ def _part_name(part: Any) -> Cell:
     else:
         value = Cell(part.detail)
     certificate = hop.certificate
-    marks = ()
+    marks = None
     if certificate is not None and not certificate.unread:
-        marks = (
-            Cell.toned(
-                certificate.statement,
-                "good" if certificate.attestation else "neutral",
-                icon="check-circle",
-                shown=False,
-                tip=certificate.tip,
-                data={"tip-host": certificate.confirmed_on},
-            ),
+        marks = Cell.toned(
+            certificate.statement,
+            "good" if certificate.attestation else "neutral",
+            icon="check-circle",
+            shown=False,
+            tip=certificate.tip,
+            data={"tip-host": certificate.confirmed_on},
         )
     lines = (
         *((Cell(part.detail, muted=True, shows="narrow-more"),) if part.detail and named else ()),
         *((Cell(certificate.line, muted=True),) if certificate is not None and certificate.unread else ()),
-        *(Cell(relation, muted=True, parts=(Cell.of(link),)) for relation, link in hop.overlays),
-        *((Cell(capfirst(hop.unread), muted=True),) if hop.unread else ()),
+        *(Cell(relation, muted=True, parts=Listed(Cell.of(link), join="spaced")) for relation, link in hop.overlays),
+        *quiet(capfirst(hop.unread)),
     )
-    return replace(value, parts=marks, lines=lines)
+    return replace(value, parts=Listed(marks, join="spaced"), lines=lines)
 
 
 def _part_states(part: Any) -> list[Cell]:
@@ -271,13 +269,17 @@ def _read_from(part: Any) -> Cell:
     if source is not None and source.declared:
         return Cell("In HQ, not read", muted=True)
     if source:
-        age = (
-            (Cell(piece=reading_age(source.freshness), muted=True, dot=True),)
+        age = Listed(
+            Cell(piece=reading_age(source.freshness), muted=True)
             if source.freshness and source.freshness.said
-            else ()
+            else None
         )
         if source.connection:
-            through = Cell("through", muted=True, parts=(Cell.of(entity_link("connection", source.connection)),))
+            through = Cell(
+                "through",
+                muted=True,
+                parts=Listed(Cell.of(entity_link("connection", source.connection)), join="spaced"),
+            )
             return Cell(source.label, parts=age, lines=(through,))
         return Cell(source.label, parts=age)
     return Cell("In HQ, not on the path", muted=True) if part.hop is None else Cell()

@@ -17,7 +17,7 @@ from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
 from hq.platform.application.release_measures import Testbed
 from hq.platform.application.releases import RELEASES
-from hq.platform.application.tables import Cell, DataTable, TableColumn
+from hq.platform.application.tables import Cell, DataTable, TableColumn, quiet
 from hq.platform.application.tone import Phrase
 lazy from hq.platform.application import (
     deploy_outcomes,
@@ -41,7 +41,7 @@ RAISED = (
         cell=lambda row: replace(
             COLUMNS[0].cell(row),
             lines=(
-                *((Cell(row["repeated"], muted=True),) if row["repeated"] else ()),
+                *quiet(row["repeated"]),
                 *(
                     (Cell(f"Fixed by {row['fixed_by']['short']}", row["fixed_by"]["url"], muted=True),)
                     if row["fixed_by"]

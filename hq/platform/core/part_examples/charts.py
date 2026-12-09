@@ -1,16 +1,21 @@
 """The chart parts' examples: a line, a month, a cadence and a week's plan."""
 
 from datetime import UTC, date, datetime, timedelta
+from typing import Literal
 
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.cadence_chart import Cadence, CadenceMatrix, CadenceRow, CadenceWeek
+lazy from hq.platform.application.drawings import SERIES_SLOTS
+lazy from hq.platform.application.moments import when_day
 lazy from hq.platform.application.tone import Tone
 lazy from hq.platform.application.ui import (
     ActivityCalendar,
     CalendarDay,
     ChartSeries,
+    LineChart,
     PlannedDay,
     PlanNote,
+    StackedBarChart,
     WeekPlan,
     line_chart,
     stacked_bar_chart,
@@ -20,7 +25,14 @@ lazy from hq.platform.application.ui import (
 WEEK = date(2026, 1, 5)
 
 
-def readings(title, lede, *names, unit="min", marks=(), days=7):
+def readings(
+    title: str,
+    lede: str,
+    *names: str,
+    unit: str = "min/km",
+    marks: tuple[tuple[date, str], ...] = (),
+    days: int = 7,
+) -> LineChart:
     """A line chart of a run of daily readings, a week unless ``days`` says, one line for each name."""
 
     return line_chart(
@@ -28,14 +40,14 @@ def readings(title, lede, *names, unit="min", marks=(), days=7):
         lede,
         tuple(
             (name, tuple((WEEK + timedelta(days=day), float((day * slot) % 5 + slot)) for day in range(days)), slot)
-            for slot, name in enumerate(names, 1)
+            for slot, name in zip(SERIES_SLOTS[: len(names)], names, strict=True)
         ),
         unit=unit,
         marks=marks,
     )
 
 
-def weeks(title, lede):
+def weeks(title: str, lede: str) -> StackedBarChart:
     """A stacked bar chart of four weeks, two kinds in each."""
 
     return stacked_bar_chart(
@@ -47,12 +59,14 @@ def weeks(title, lede):
     )
 
 
-def matrix():
+def matrix() -> CadenceMatrix:
     """Three things over the same six weeks, one a link with a line about it."""
 
-    def marked(*marks):
+    states: dict[str, Literal["hit", "miss", "no-data"]] = {"x": "hit", "-": "miss", ".": "no-data"}
+
+    def marked(*marks: str) -> tuple[CadenceWeek, ...]:
         return tuple(
-            CadenceWeek(label, {"x": "hit", "-": "miss", ".": "no-data"}[mark], detail=f"Week of {label}")
+            CadenceWeek(label, states[mark], detail=f"Week of {label}")
             for label, mark in zip(("Jan 5", "Jan 12", "Jan 19", "Jan 26", "Feb 2", "Feb 9"), marks, strict=True)
         )
 
@@ -76,7 +90,7 @@ CADENCE_MARK = Example(
 )
 
 
-def _month():
+def _month() -> ActivityCalendar:
     """A month of plan against what was done, paged, with its period."""
 
     first = WEEK
@@ -154,6 +168,35 @@ CHART_STATES = {
                     ChartSeries("Not started", (0, 0, 3, 6), Tone.NEUTRAL),
                 ),
                 unit="credits",
+            )
+        },
+    ),
+    # More terms than a narrow card holds side by side, as the card beside
+    # another draws them: each label wraps in its column, then thins.
+    "crowded": Example(
+        '<div style="inline-size: 340px; max-inline-size: 100%">{% include "partials/_chart.html" %}</div>',
+        lambda: {
+            "chart": stacked_bar_chart(
+                "Example credits by term",
+                "",
+                tuple(f"{season} {year}" for year in (2025, 2026, 2027) for season in ("Spring", "Summer", "Fall")),
+                (ChartSeries("Credits", (3, 3, 6, 3, 3, 3, 3, 3, 5), 1),),
+                unit="credits",
+            )
+        },
+    ),
+    # A quarter's weeks, each labeled by its first day as pages write a day
+    # (a no-break space inside it), in a card two to a row hold: the labels
+    # thin once a day no longer fits its column.
+    "weekly": Example(
+        '<div style="inline-size: 520px; max-inline-size: 100%">{% include "partials/_chart.html" %}</div>',
+        lambda: {
+            "chart": stacked_bar_chart(
+                "Example minutes each week",
+                "",
+                tuple(when_day(WEEK + timedelta(weeks=week)) for week in range(12)),
+                (ChartSeries("Minutes", (90, 120, 60, 150, 90, 30, 120, 180, 90, 60, 120, 150), 1),),
+                unit="min",
             )
         },
     ),

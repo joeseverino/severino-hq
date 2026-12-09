@@ -343,16 +343,14 @@ def _totals_section(totals) -> list[str]:
         "## Totals",
         "",
         (
-            "- "
-            + dotted(
+            _item(
                 f"Expenses: {totals['expenses_count']} records",
                 f"{money(totals['expenses_total'])} total, "
                 f"{money(totals['expenses_deductible_total'])} estimated deductible",
             )
         ),
         (
-            "- "
-            + dotted(
+            _item(
                 f"Assets purchased this year: {totals['assets_count']}",
                 f"{money(totals['assets_total'])} total, "
                 f"{money(totals['assets_deductible_total'])} estimated deductible",
@@ -362,21 +360,26 @@ def _totals_section(totals) -> list[str]:
     ]
 
 
+def _item(*parts: object) -> str:
+    """A list item of the export: its parts on one line, a dot between each."""
+
+    return f"- {dotted(*parts)!s}"
+
+
 def _category_line(row) -> str:
     return f"- **{row['category']}** {money(row['total'])} ({money(row['deductible'])} deductible)"
 
 
 def _expense_line(row) -> str:
     return (
-        "- "
-        + dotted(row["date"] or UNREPORTED, row["vendor"], row["item"])
+        _item(row["date"] or UNREPORTED, row["vendor"], row["item"])
         + f" (`{row['category']}`) **{money(row['total_cost'])}**"
     )
 
 
 def _project_line(p) -> str:
     techs = ", ".join(p["technologies"]) or NoneHeld("technologies").words
-    return "- " + dotted(f"**{p['name']}** (`{p['slug']}`, {p['category']}, {p['status']})", techs)
+    return _item(f"**{p['name']}** (`{p['slug']}`, {p['category']}, {p['status']})", techs)
 
 
 def _content_line(c) -> str:
@@ -387,7 +390,7 @@ def _content_line(c) -> str:
         bits.append("projects=" + ",".join(c["related_projects"]))
     if c["related_documentation"]:
         bits.append("docs=" + ",".join(c["related_documentation"]))
-    return "- " + dotted(f"**{c['title']}** (`{c['slug']}`)", *bits)
+    return _item(f"**{c['title']}** (`{c['slug']}`)", *bits)
 
 
 def _documentation_line(d) -> str:
@@ -403,11 +406,11 @@ def _documentation_line(d) -> str:
         bits.append(f"github=`{d['github_path']}`")
     if d["last_reviewed"]:
         bits.append(f"changed {d['last_reviewed']}")
-    return "- " + dotted(f"**{d['doc_id']}**", d["title"], *bits)
+    return _item(f"**{d['doc_id']}**", d["title"], *bits)
 
 
 def _asset_line(a) -> str:
-    return "- " + dotted(
+    return _item(
         f"**{a['item_name']}** (`{a['slug']}`, {a['category']}, {a['status']})",
         f"{money(a['total_cost'])} on {a['purchase_date'] or UNREPORTED} "
         f"({measured(a['business_use_percentage'], '%')} business, "

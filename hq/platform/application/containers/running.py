@@ -32,6 +32,7 @@ from hq.domains.control_plane.observations.public_registry import (
 from ..display_words import Code, as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
+from ..labels import say
 from ..moments import Age, moment, when
 from ..projection import projection_scope, read_once
 from ..standards import Check, Examples
@@ -178,7 +179,7 @@ class Running:
         other: what HQ knows of it is its name and when it was last listed."""
 
         found = cls.of(spec, observed_at, watchers)
-        return replace(found, state=ContainerState.UNLISTED, status=f"Last listed {when(observed_at)}")
+        return replace(found, state=ContainerState.UNLISTED, status=say(t"Last listed {when(observed_at)}"))
 
     def __post_init__(self) -> None:
         as_members(self)

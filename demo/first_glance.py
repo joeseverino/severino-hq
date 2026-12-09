@@ -12,7 +12,7 @@ from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
 from hq.domains.control_plane import inbound_worker
 from hq.domains.control_plane.models import ApprovalRequest, InboundSource, OperationRequest, OperationState
-from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
+from hq.domains.control_plane.observations.cloudflare import EDGE_CERTIFICATE_KIND, WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WEBHOOK_KIND,
@@ -58,11 +58,12 @@ from hq.platform.core.example_estate import (
     doors,
     infra,
     network,
+    rehearsals,
     update_steps,
     work,
 )
 from hq.platform.core.example_estate.agents import ASSISTANT
-from hq.platform.core.example_estate.names import EDGE, LAPTOP_NAME, MACHINE, iso, stamp
+from hq.platform.core.example_estate.names import EDGE, HQ, LAPTOP_NAME, MACHINE, SERVICES, iso, stamp
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
 from hq.platform.core.models import AgentDevice
 
@@ -188,7 +189,8 @@ def _swept_since() -> None:
     edge's failed update job started again, each device updated to the
     Tailscale release out and each whose tailnet key runs out signed in
     again, the certificates
-    Nginx Proxy Manager held for no name were deleted, the events Worker was
+    Nginx Proxy Manager held for no name were deleted, Cloudflare's edge
+    certificates renewed, the events Worker was
     deployed again with Tailscale's secret, and the App's webhook secret set
     to the one the Worker checks."""
 
@@ -204,6 +206,7 @@ def _swept_since() -> None:
             {**record, "update_available": False} | ({"key_expires": renewed} if record.get("key_expires") else {})
         ),
         PROXY_CERTIFICATE_KIND: lambda record: record if record["serves"] else None,
+        EDGE_CERTIFICATE_KIND: lambda record: {**record, "expires_on": iso(-timedelta(days=90))},
         WORKER_KIND: _deployed_worker,
         WEBHOOK_KIND: lambda record: {**record, "failing": 0, "newest": {**record["newest"], **_DELIVERED}},
         REPOSITORY_KIND: _repository,
@@ -216,6 +219,9 @@ def _swept_since() -> None:
         payload[kind] = {"ok": True, "records": [{**record, "read_at": now} for record in kept if record]}
     with doors.controller(READINGS_ACTION):
         bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
+    # The deploy approved above runs: HQ's container is recreated on its image.
+    (container,) = (each for name, each, _port, _image in SERVICES if name == HQ)
+    docker.recreated(container, rehearsals.APPROVED.image)
     # The host health playbook's next run on the edge, after its agent's
     # update job was started again and ran.
     (edge,) = (

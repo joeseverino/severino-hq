@@ -206,7 +206,7 @@ class AuditLog(models.Model):
         if actor := metadata.get("actor"):
             return str(actor)
         if source := metadata.get("source"):
-            return dotted("unauthenticated", source)
+            return str(dotted("unauthenticated", source))
         return "system"
 
     @property

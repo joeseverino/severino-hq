@@ -7,14 +7,16 @@ inside another form without belonging to it: HTML has no nested forms, and a
 form written inside another silently detaches every control after it.
 """
 
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Any
 from urllib.parse import parse_qsl, urlsplit
-lazy from dataclasses import asdict, is_dataclass
+lazy from dataclasses import asdict
 
 from django import template
 from django.middleware.csrf import get_token
+from django.template import Context
 from django.template.loader import render_to_string
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.routes import reverse
@@ -23,17 +25,21 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, answers, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
+from hq.platform.core.templatetags.part_tags import unique_id
 lazy from hq.platform.application import action_items, asks, decisions
-lazy from hq.platform.application.asks import Ask
+lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
-lazy from hq.platform.application.dashboard import gathered_rows
+lazy from hq.platform.application.dashboard import QueueItem, gathered_rows
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, offered_now
 lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
+lazy from hq.platform.application.tables import DataTable
+lazy from hq.platform.application.tone import Phrase
 lazy from hq.platform.application.ui import button_classes
 lazy from hq.platform.application.url_query import with_query
+lazy from hq.platform.application.workflow_contracts import ActionLink
 lazy from hq.platform.core import live as live_reads, queue_table as queue_tables
 lazy from hq.platform.core.templatetags.value_tags import (
     OUTSIDE_LINK,
@@ -51,14 +57,16 @@ POST_FORM_ID = "hq-post"
 
 
 @register.filter
-def row_value(item):
+def row_value(item: dict[str, Any]) -> str:
     """``{{ item|row_value }}``: what a queue row's own button names, from its one owner."""
 
     return action_items.row_value(item)
 
 
 @answers(register)
-def triage(item=None, *, sorts=True, family="", url=""):
+def triage(
+    item: dict[str, Any] | None = None, *, sorts: object = True, family: str = "", url: str = ""
+) -> PageAction | None:
     """``{% triage item sorts=triage as away %}``: the reader's own way to sort
     a queue row, Dismiss, or Restore once it is dismissed, posting the row's
     key; none where the queue is not the reader's to sort (``sorts``) or the
@@ -71,25 +79,27 @@ def triage(item=None, *, sorts=True, family="", url=""):
         # ``url`` is the part's own, whose query says which rows it shows.
         shown = dict(parse_qsl(urlsplit(url).query))
         return PageAction.command(action_items.SET_ASIDE, query={**shown, "family": family})
+    if item is None:
+        return None
     command = action_items.RESTORE if item.get("aside") else action_items.SET_ASIDE
     return PageAction.post(command, sends={"key": action_items.row_value(item)})
 
 
 @answers(register, takes_context=True)
 def queue_table(
-    context,
-    items=(),
+    context: Context,
+    items: Iterable[Mapping[str, Any]] | None = (),
     *,
-    groups=None,
-    fold=False,
-    grouped=False,
-    here=False,
-    triage=False,
-    glance=False,
-    prefix="",
-    aside_url="",
-    titled=True,
-):
+    groups: Iterable[Any] | None = None,
+    fold: object = False,
+    grouped: object = False,
+    here: object = False,
+    triage: object = False,
+    glance: object = False,
+    prefix: str | None = "",
+    aside_url: str | None = "",
+    titled: object = True,
+) -> DataTable:
     """``{% queue_table items ... as table %}``: the queue as its declared
     table (``queue_table.Where`` says each option), or with ``groups`` under
     its domains, for ``{% data_table %}`` to draw."""
@@ -108,7 +118,9 @@ def queue_table(
 
 
 @answers(register, takes_context=True)
-def queue_refresh(context, *lists, groups=()):
+def queue_refresh(
+    context: Context, *lists: Iterable[Mapping[str, Any]] | None, groups: Iterable[Mapping[str, Any]] | None = ()
+) -> Ask | None:
     """``{% queue_refresh items as refresh %}``: the one Refresh over the
     queue's rows (each list given, and ``groups``' rows), for the card that
     holds them to draw at its top (``queue_table.refresh``); none where
@@ -116,7 +128,7 @@ def queue_refresh(context, *lists, groups=()):
 
     request = _request(context)
     user = signed_in(request)
-    if user is None:
+    if request is None or user is None:
         return None
     rows = [
         *(item for rows in lists for item in rows or ()),
@@ -126,26 +138,26 @@ def queue_refresh(context, *lists, groups=()):
 
 
 @register.filter
-def families(items, fold):
+def families(items: Iterable[dict[str, Any]] | None, fold: object) -> list[dict[str, Any]]:
     """``{{ items|families:fold }}``: the queue's entries, a family folded under its name when ``fold``."""
 
     return action_items.families(list(items or ()), fold=bool(fold))
 
 
 @register.filter
-def decision(item):
+def decision(item: Mapping[str, Any]) -> dict[str, Any]:
     return decisions.decision(item)
 
 
 @register.filter
-def queue_entries(entries):
+def queue_entries(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
     """The entries ``plugin_attention_items`` gathers as the queue's rows."""
 
     return gathered_rows(entries)
 
 
 @register.filter
-def workflow_action(action):
+def workflow_action(action: ActionLink | PageAction) -> PageAction:
     """An emitted ActionLink uses the same renderer as a page action, so one
     the command would refuse now is drawn unusable, saying why."""
 
@@ -153,7 +165,7 @@ def workflow_action(action):
 
 
 @answers(register, takes_context=True)
-def remedies(context, actions):
+def remedies(context: Context, actions: Iterable[ActionLink | PageAction] | None) -> list[PageAction]:
     """``{% remedies actions as shown %}``: the actions a page draws, each as a
     page action. A remedy is a way somewhere else, so one that leads only to
     the view it is drawn on is left out; a post still acts there. One its
@@ -168,14 +180,23 @@ def remedies(context, actions):
     ]
 
 
-def offer_markup(offer, *, look=""):
+def offer_markup(offer: PageAction, *, look: str = "") -> SafeString:
     """The button ``button`` draws for ``offer``, for Python that builds a
     page's markup."""
 
     return _posting(offer.label, offer, classes=button_classes(look or offer.look))
 
 
-def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, hit=False, context=None):
+def _posting(
+    label: object,
+    offer: object,
+    *,
+    classes: str,
+    title: object = "",
+    pressed: bool | None = None,
+    hit: bool = False,
+    context: Context | None = None,
+) -> SafeString:
     """The one way HQ writes a button that posts: what ``offer`` sends, to
     where it sends it, through the shared form, or as a form of its own where
     it sends more than one value. The shared form carries the one value its
@@ -185,6 +206,10 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
     if not isinstance(offer, PageAction) or offer.method != "post":
         raise template.TemplateSyntaxError(
             "A button posts only what an offer sends: PageAction.post or command, or a RowOrder's or RowMark's press."
+        )
+    if offer.refusal:
+        raise template.TemplateSyntaxError(
+            f"{offer.label} is refused, so the ask part draws it, saying why: partials/_page_action.html."
         )
     # The button sends the first value, and a form of its own the rest; the
     # shared form sends its own ``next``.
@@ -199,7 +224,6 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
         value=value,
         css=classes,
         title=title or offer.title,
-        disabled=disabled or offer.disabled,
         pressed=pressed,
         hit=hit,
         shared=shared,
@@ -209,6 +233,8 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
     if context is None:
         raise ValueError(f"{offer.label} sends fields of its own, so it is drawn in a template, as a form.")
     request = _request(context)
+    if request is None:
+        raise ValueError(f"{offer.label} sends fields of its own, so it is drawn for a request.")
     sent = {"next": request.get_full_path(), **dict(rest)}
     with context.push(csrf_token=get_token(request)):
         token = write_token(context)
@@ -221,7 +247,18 @@ def _posting(label, offer, *, classes, title="", disabled=False, pressed=None, h
     )
 
 
-def _post_button(label, url, *, name, value, css, title, disabled, pressed, hit, shared):
+def _post_button(
+    label: object,
+    url: str,
+    *,
+    name: str,
+    value: object,
+    css: str,
+    title: object,
+    pressed: bool | None,
+    hit: bool,
+    shared: bool,
+) -> SafeString:
     # A button of words is named by them, so its title only describes it; a
     # glyph (an arrow, a star) says nothing aloud and is named by its title.
     # A toggle (`pressed`, true or false) says aloud which way it stands. A
@@ -231,12 +268,11 @@ def _post_button(label, url, *, name, value, css, title, disabled, pressed, hit,
     if pressed is not None:
         attributes["aria-pressed"] = "true" if pressed else "false"
     return format_html(
-        '<button type="submit"{} class="{}"{}{}{}>{}</button>',
+        '<button type="submit"{} class="{}"{}{}>{}</button>',
         format_html(' form="{}" formaction="{}"', POST_FORM_ID, url) if shared else "",
         css,
         format_html_join("", ' {}="{}"', ((key, val) for key, val in attributes.items() if val)),
         mark_safe(" data-hit") if hit else "",
-        mark_safe(" disabled") if disabled else "",
         button_words(label),
     )
 
@@ -247,13 +283,15 @@ def _post_button(label, url, *, name, value, css, title, disabled, pressed, hit,
 BUTTON_ATTRIBUTES = frozenset({"popovertarget", "command", "commandfor", "aria_haspopup", "hidden"})
 
 
-def _glyph(label):
+def _glyph(label: object) -> bool:
     """Whether ``label`` is a glyph (an arrow, a star), which says nothing aloud."""
 
     return not any(character.isalnum() for character in str(label))
 
 
-def _button_words(label, icon="", count=None, onward=False, *, unseen=False):
+def _button_words(
+    label: object, icon: str = "", count: object = None, onward: bool = False, *, unseen: bool = False
+) -> SafeString:
     # A glyph button with an icon shows the icon alone; its words name it.
     words = button_words(label)
     if unseen and icon:
@@ -277,12 +315,12 @@ def _look(look: str) -> str:
 # The pairings of a button's options it cannot draw (``Part.refuses``).
 
 
-def _one_look(*, look, css):
+def _one_look(*, look: str, css: str) -> None:
     if css and look:
         raise template.TemplateSyntaxError("button takes look= or css=, not both")
 
 
-def _one_way(*, url, offer, submit, current):
+def _one_way(*, url: object, offer: object, submit: bool, current: bool) -> None:
     posts = offer is not None
     if posts + submit + bool(current) > 1 or ((posts or submit or current) and url):
         raise template.TemplateSyntaxError(
@@ -291,12 +329,22 @@ def _one_way(*, url, offer, submit, current):
         )
 
 
-def _outside(*, outside, url, modal):
+def _outside(*, outside: bool, url: object, modal: str) -> None:
     if outside and (not url or modal):
         raise template.TemplateSyntaxError("button leads outside (outside=True) to a url, with no hooks or modal")
 
 
-def _sent(*, offer, url, current, name, value, checked, expanded, heard):
+def _sent(
+    *,
+    offer: object,
+    url: object,
+    current: bool,
+    name: str,
+    value: object,
+    checked: bool | None,
+    expanded: bool | None,
+    heard: object,
+) -> None:
     """A posting button sends what its offer says; a link or this page's name holds no state."""
 
     unknown = ["name", "value"] if offer is not None and (name or value != "") else []
@@ -307,7 +355,7 @@ def _sent(*, offer, url, current, name, value, checked, expanded, heard):
 
 
 def button(
-    context,
+    context: Context,
     label: Annotated[Any, Describe("Its words.")],
     url: Annotated[Any, Describe("Where it leads.")] = "",
     *,
@@ -317,7 +365,6 @@ def button(
     look: Annotated[str, Describe("How it looks, its words from `ui.BUTTON_LOOKS`."), Reads(_look)] = "",
     css: Annotated[str, Describe("Classes in place of its look, for a control not drawn as a button.")] = "",
     title: Annotated[Any, Describe("Its `title`, read where it stands.")] = "",
-    disabled: Annotated[bool, Describe("Neither a link nor a form, kept in the tab order.")] = False,
     current: Annotated[bool, Describe("It names the page being drawn.")] = False,
     name: Annotated[str, Describe("The field its form's own sends.")] = "",
     value: Annotated[Any, Describe("That field's value.")] = "",
@@ -335,14 +382,15 @@ def button(
     **attributes: Annotated[
         Any, Describe("Each `data_*` hook, and the popover, dialog command or `hidden` a script acts on.")
     ],
-):
+) -> SafeString:
     """Every control that looks like a button, and the only thing that writes one.
 
     A link to ``url``; with an ``offer``, one that posts; with ``submit``, its
-    form's own; with neither, one a script acts on (``data_*``). Disabled or
-    ``current``, it stays in the tab order so its title is read. A page posts
-    only through an offer, built where the rule that would refuse the press is
-    read, so no page shows a press its reader may not make.
+    form's own; with neither, one a script acts on (``data_*``). ``current``,
+    it stays in the tab order as the page's state. A page posts only through
+    an offer, built where the rule that would refuse the press is read, so no
+    page shows a press its reader may not make; a refused one is the ask
+    part's, which says why in words (``ask_button``).
     """
 
     posts = offer is not None
@@ -362,16 +410,13 @@ def button(
         raise template.TemplateSyntaxError(f"button takes no {', '.join(unknown)}")
     classes = css or button_classes(look)
     if posts:
-        return _posting(
-            label, offer, classes=classes, title=title, disabled=disabled, pressed=pressed, hit=hit, context=context
-        )
+        return _posting(label, offer, classes=classes, title=title, pressed=pressed, hit=hit, context=context)
     words = _button_words(label, icon, count, arrow, unseen="glyph" in look.split())
     named = {"class": classes, "title": title, "data-hit": hit} | {
         key.replace("_", "-"): val for key, val in attributes.items()
     }
-    if (disabled and not submit) or current:
-        state = {"role": "button", "aria-disabled": "true", "tabindex": "0"} if disabled else {"aria-current": "page"}
-        return format_html("<span{}>{}</span>", html_attributes(named | state), words)
+    if current:
+        return format_html("<span{}>{}</span>", html_attributes(named | {"aria-current": "page"}), words)
     if outside:
         named = {"css": classes, "title": title, "label": title if _glyph(label) else "", "content": words}
         return mark_safe(render_to_string(OUTSIDE_LINK, {"url": url, **named}).strip())  # noqa: S308 - the outside link part's own markup
@@ -387,14 +432,14 @@ def button(
     }
     if checked is not None:
         words = format_html("<span>{}</span>{}", words, mark_safe(SWITCH_TRACK))  # noqa: S308 - the switch's own literal markup
-    kind = {"type": "submit" if submit else "button", "name": name, "value": value, "disabled": bool(disabled)}
+    kind = {"type": "submit" if submit else "button", "name": name, "value": value}
     return format_html("<button{}>{}</button>", html_attributes(kind | named | stands), words)
 
 
 SWITCH_TRACK = '<span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>'
 
 
-def _way(state):
+def _way(state: bool | None) -> str:
     """A state ARIA reads as ``"true"`` or ``"false"``, or none where it is not given."""
 
     return "" if state is None else ("true" if state else "false")
@@ -407,7 +452,7 @@ BESIDE_THE_TITLE = 2
 MOST_BESIDE = 4
 
 
-def _ranked(actions):
+def _ranked(actions: Iterable[PageAction]) -> list[PageAction]:
     """The controls in the order a head reaches for them, by what each is for
     rather than where it stands: never a destructive one while another is
     offered, then one that can be pressed, then the page's primary, then the
@@ -418,13 +463,15 @@ def _ranked(actions):
         action
         for _at, action in sorted(
             enumerate(actions),
-            key=lambda pair: (pair[1].danger, pair[1].disabled, not pair[1].primary, pair[0]),
+            key=lambda pair: (pair[1].danger, bool(pair[1].refusal), not pair[1].primary, pair[0]),
         )
     ]
 
 
 @answers(register, takes_context=True)
-def head_split(context, actions):
+def head_split(
+    context: Context, actions: Iterable[PageAction] | None
+) -> tuple[tuple[PageAction, ...], tuple[PageAction, ...], tuple[PageAction, ...]]:
     """``{% head_split page.actions as split %}``: ``head_actions`` with as
     many beside the title as the page names (``page_beside``), two where it
     names none."""
@@ -432,7 +479,9 @@ def head_split(context, actions):
     return head_actions(actions, context.get("page_beside", ""))
 
 
-def head_actions(actions, beside=""):
+def head_actions(
+    actions: Iterable[PageAction] | None, beside: object = ""
+) -> tuple[tuple[PageAction, ...], tuple[PageAction, ...], tuple[PageAction, ...]]:
     """``(beside, copies, rest)``: the controls a head draws beside its
     title, the first it reaches for (``BESIDE_THE_TITLE``, or ``beside`` where
     the page names more); the menu's copies of each of those but the lead;
@@ -440,30 +489,30 @@ def head_actions(actions, beside=""):
     only where the head is too narrow for the controls beside its title, and
     folds those in."""
 
-    most = int(beside) if beside else BESIDE_THE_TITLE
+    most = int(str(beside)) if beside else BESIDE_THE_TITLE
     if not BESIDE_THE_TITLE <= most <= MOST_BESIDE:
         raise ValueError(f"A head keeps {BESIDE_THE_TITLE} to {MOST_BESIDE} controls beside its title, not {most}.")
-    actions = tuple(actions or ())
-    shown = tuple(_ranked(actions)[:most])
+    every = tuple(actions or ())
+    shown = tuple(_ranked(every)[:most])
     if not shown:
         return (), (), ()
-    rest = tuple(action for action in actions if all(action is not drawn for drawn in shown))
+    rest = tuple(action for action in every if all(action is not drawn for drawn in shown))
     return shown, shown[1:], rest
 
 
 @register.filter
-def as_ask(action):
+def as_ask(action: ActionLink | Mapping[str, Any]) -> Ask:
     """An emitted ActionLink that asks for a read now, as the control that
     follows it: a row's Refresh, standing as the read it asks for does."""
 
-    values = asdict(action) if is_dataclass(action) else action
+    values = asdict(action) if isinstance(action, ActionLink) else action
     return asks.read_ask(values["label"], values["url"], title=values.get("reason", ""), compact=True)
 
 
 def words(
     capability: Annotated[Any, Describe("The command, by name.")],
     variant: Annotated[str, Describe("Which of its words, where it has more than one.")] = "",
-):
+) -> str:
     """``{% words "name" %}``: what a button for that command says, from its
     declaration, for prose that tells a person which one to press."""
 
@@ -471,21 +520,21 @@ def words(
 
 
 @answers(register)
-def waiting():
+def waiting() -> Phrase:
     """``{% waiting %}``: what asked-for work says while it waits its turn."""
 
     return asks.WAITING
 
 
 @answers(register)
-def refreshing():
+def refreshing() -> str:
     """``{% refreshing %}``: what a reading says while it is fetched again."""
 
     return asks.REFRESHING
 
 
 @answers(register)
-def refused():
+def refused() -> Standing:
     """``{% refused as failed %}``: how a press refused at once stands, which
     nothing stores, so the script says it in these words and this tone."""
 
@@ -493,7 +542,7 @@ def refused():
 
 
 @answers(register)
-def newer_reading():
+def newer_reading() -> str:
     """``{% newer_reading %}``: what a page says of a newer reading it could
     not draw in place, before the link that loads it."""
 
@@ -501,7 +550,7 @@ def newer_reading():
 
 
 @answers(register, takes_context=True)
-def live_stream(context):
+def live_stream(context: Context) -> str:
     """``{% live_stream %}``: where the page hears what commits, from the
     change it was drawn after (``core.live``); nowhere for a page drawn for no
     request, which no stream of this process can answer once it is served."""
@@ -514,14 +563,16 @@ def live_stream(context):
 
 
 @answers(register)
-def show_newer():
+def show_newer() -> str:
     """``{% show_newer %}``: the link that loads a newer reading."""
 
     return asks.SHOW_NEWER
 
 
 def _read_set(name: str) -> str:
-    return name and region(name) and name
+    if name:
+        region(name)
+    return name
 
 
 def live_region(
@@ -531,7 +582,7 @@ def live_region(
     until: Annotated[
         int | None, Describe("Seconds until it reads otherwise with no change to hear, when the page asks again.")
     ] = None,
-):
+) -> SafeString:
     """The hooks of a part of a page drawn from a read set (its Part's rules)."""
 
     fetched = {} if at is None else {"data-fragment": at or True}
@@ -539,12 +590,37 @@ def live_region(
     return html_attributes({"data-fragment-live": name if drawn else "", "data-fragment-until": due, **fetched})
 
 
+@answers(register, takes_context=True)
+def ask_spot(context: Context, ask: Any, place: str = "", stands: str = "") -> str:
+    """``{% ask_spot ask place stands as spot %}``: the id one copy of an ask
+    takes on its page, the same each time the page draws it: the control's
+    while its work can move, its note's once refused."""
+
+    spot = "-".join(part for part in (ask.anchor, place, "menu" if stands == "menu" else "") if part)
+    if not ask.refusal:
+        return spot
+    # A refused one is no region, so nothing asks for it by its id, and one
+    # press refused on many rows (each finding's) is numbered past the others.
+    return unique_id(context, spot)
+
+
 def ask_button(
     ask: Annotated[Any, Describe("The `application.asks.Ask` it asks for.")],
     extra: Annotated[str, Describe("Looks it takes beside the ask's own.")] = "",
-):
+    said_by: Annotated[str, Describe("The id of the words that say why it is refused.")] = "",
+) -> SafeString:
     """The button of an ask (its Part's rules)."""
 
+    # A refused one is no form's, and keeps its focus as a disabled button
+    # does; its note says why, and describes it.
+    if ask.refusal:
+        held = {
+            "class": button_classes(f"{ask.look} {extra}"),
+            "role": "button",
+            "aria-disabled": "true",
+            "aria-describedby": said_by,
+        }
+        return format_html('<span{} tabindex="0">{}</span>', html_attributes(held), button_words(ask.label))
     attributes = {
         "name": ask.name,
         "value": ask.value,
@@ -556,12 +632,11 @@ def ask_button(
         "aria-disabled": "true" if ask.standing.live else "",
     }
     return format_html(
-        '<button type="submit" form="{}" formaction="{}" class="{}" data-ask-button{}{}>{}</button>',
+        '<button type="submit" form="{}" formaction="{}" class="{}" data-ask-button{}>{}</button>',
         POST_FORM_ID,
         ask.url,
         button_classes(f"{ask.look} {extra}"),
         format_html_join("", ' {}="{}"', ((key, val) for key, val in attributes.items() if val)),
-        mark_safe(" disabled") if ask.disabled else "",
         button_words(ask.label),
     )
 
@@ -572,7 +647,7 @@ _LINK_ICONS = {"topology": "network", "impact": "layers"}
 
 
 @register.filter
-def link_icon(link):
+def link_icon(link: object) -> str:
     """The icon a card draws for ``link`` in place of its words, or ""."""
     name = link.get("name", "") if isinstance(link, dict) else getattr(link, "name", "")
     return _LINK_ICONS.get(name, "")
@@ -661,7 +736,7 @@ slotted(
         rules="""
         An ask's button is drawn by `partials/_ask.html` alone, around its note. While its work is live it
         is `aria-disabled`, which keeps its focus, and its title says what the work said, where a cell
-        shows only its word.
+        shows only its word. Refused, it is `aria-disabled` too and described by the words that say why (`said_by`).
         """,
         function=ask_button,
         example=Example(

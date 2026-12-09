@@ -144,7 +144,6 @@
 /* A status drawn as its words alone (`{% status ... pill=False %}`): a figure
    colored by which way it went, with the sign and the number carrying the
    meaning, so the color is never the only thing saying it. */
-.toned { font-variant-numeric: tabular-nums; }
 .toned:where(:not(.toned-ink-context)) { color: var(--tone-mark); }
 /* A standing state (`dot=True`): a dot in the state's tone leads its words,
    which take that tone too, or with `ink="context"` the ink around them, as a

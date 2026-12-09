@@ -30,6 +30,7 @@ from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
+from hq.platform.application.labels import Listed
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin, RecordPageMixin
@@ -38,7 +39,7 @@ from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
@@ -114,7 +115,7 @@ def _updates(row) -> tuple[Cell, ...]:
         kept = Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True)
         if pulls := len(repository.update_pulls) if repository else 0:
             opened = Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates")))
-            kept = replace(kept, parts=(replace(opened, dot=True),))
+            kept = replace(kept, parts=Listed(opened))
         found.append(kept)
     if repository and repository.open_alerts:
         found.append(Cell.toned(counted(repository.open_alerts, "open alert", "open alerts"), "attention"))
@@ -125,7 +126,7 @@ def _chips(names) -> Cell:
     """Each of a project's technologies, a chip."""
 
     chips = [Cell.chip(name) for name in names]
-    return replace(chips[0], parts=tuple(chips[1:])) if chips else Cell()
+    return replace(chips[0], parts=Listed(*chips[1:], join="spaced")) if chips else Cell()
 
 
 # A repository HQ's GitHub App was not given: only a refresh reads it, by its public page.
@@ -136,7 +137,7 @@ def _repository(row) -> tuple[Cell, ...]:
     """When its repository was last pushed to, and whether its checks fail."""
 
     if row["pushed_at"]:
-        found = [Cell("Pushed", muted=True, parts=(Cell(moment=row["pushed_at"], muted=True),))]
+        found = [Cell("Pushed", muted=True, parts=Listed(Cell(moment=row["pushed_at"], muted=True), join="spaced"))]
     elif row["repository"]:
         found = [Cell(NoneHeld("pushes"))]
     else:
@@ -310,7 +311,13 @@ def _published(at) -> Cell:
 def _release(repo) -> Cell:
     if not (release := repo["release"]):
         return Cell()
-    return Cell(release["tag"], release["url"], external=True, role="prose", parts=(_published(release["published"]),))
+    return Cell(
+        release["tag"],
+        release["url"],
+        external=True,
+        role="prose",
+        parts=Listed(_published(release["published"]), join="spaced"),
+    )
 
 
 def _advisories(repo) -> Cell:
@@ -321,17 +328,18 @@ def _advisories(repo) -> Cell:
     lines = [
         replace(
             Cell.state(Severity.of(item.get("severity"))),
-            parts=(
+            parts=Listed(
                 Cell(item["id"], item["url"], external=True),
                 Cell(Quoted(Truncator(item["summary"]).chars(90))),
                 _published(item["published"]),
+                join="spaced",
             ),
         )
         for item in advisories[:2]
     ]
     if len(advisories) > 2:
         more = Cell(f"{len(advisories) - 2} more", f"{repo['url']}/security/advisories", external=True)
-        lines.append(Cell("and", muted=True, parts=(more,)))
+        lines.append(Cell("and", muted=True, parts=Listed(more, join="spaced")))
     return Cell(lines=tuple(lines), role="prose")
 
 
@@ -341,7 +349,7 @@ def _starred(repo) -> Cell:
         repo["name"],
         repo["url"],
         external=True,
-        lines=(Cell(description, muted=True),) if description else (),
+        lines=quiet(description),
     )
 
 
@@ -481,16 +489,16 @@ def _access(subject) -> Cell:
     )
     parts = []
     for key in access.deploy_keys:
-        parts.append(replace(Cell.toned(key.title, "", icon="lock", ink="context"), dot=True))
+        parts.append(Cell.toned(key.title, "", icon="lock", ink="context"))
         if not key.read_only:
-            parts.append(replace(Cell.toned("Can write", "serious"), dot=True))
-        parts.append(Cell(f"used {when(key.last_used)}" if key.last_used else "never used", dot=True))
+            parts.append(Cell.toned("Can write", "serious"))
+        parts.append(Cell(f"used {when(key.last_used)}" if key.last_used else "never used"))
     if not access.deploy_keys:
-        parts.append(Cell("no deploy keys", dot=True))
+        parts.append(Cell("no deploy keys"))
     if variables := subject.variables:
         named = counted(len(variables), "Actions variable", "Actions variables")
-        parts.append(Cell(f"{named}: {', '.join(variables)}", dot=True))
-    return replace(reach, muted=True, parts=tuple(replace(part, muted=True) for part in parts))
+        parts.append(Cell(f"{named}: {', '.join(variables)}"))
+    return replace(reach, muted=True, parts=Listed(*(replace(part, muted=True) for part in parts)))
 
 
 def _met(posture) -> Cell:

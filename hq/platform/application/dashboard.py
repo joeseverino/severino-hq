@@ -35,7 +35,7 @@ from .findings.model import PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, wr
 from .findings.rules import rule_for
 from .findings.steps import WrittenStep
 from .json_schemas import as_written
-from .plugins import source_overview
+from .plugins import DashboardPlace, source_overview
 from .projection import iso, projection_scope
 from .security import Capability, Principal
 from .workflows import WrittenAction
@@ -60,14 +60,16 @@ def dashboard_highlights(principal: Principal) -> dict[str, Any]:
     """
 
     domains = {domain.id: domain for domain in all_domains()}
-    highlights, compact = [], []
+    placed: dict[DashboardPlace, list[dict[str, Any]]] = {place: [] for place in DashboardPlace}
+    compact = []
     for section in domain_dashboard_sections(principal):
-        overview = _overview(domains[section["id"]], principal) if len(section["cards"]) > 1 else None
+        domain = domains[section["id"]]
+        overview = _overview(domain, principal) if len(section["cards"]) > 1 else None
         if not _holds_a_card(section["cards"], overview):
             compact.extend(section["cards"])
             continue
-        highlights.append({**section, "overview": overview})
-    return {"highlights": highlights, "compact": compact}
+        placed[domain.integration.dashboard_place].append({**section, "overview": overview})
+    return {"highlights": placed[DashboardPlace.TOP], "below": placed[DashboardPlace.BOTTOM], "compact": compact}
 
 
 # A highlight card pairs with the one beside it. Fewer figures than this leave

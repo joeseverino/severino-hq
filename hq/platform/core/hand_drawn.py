@@ -718,7 +718,7 @@ SHAPES = (
         keeps=(
             '<p>Runs on {% listed hosts kind="words" of="machine" mark="." %}</p>',
             '{% list kind="dots" %}{% for x in xs %}<li>{{ x }}</li>{% endfor %}{% endlist %}',
-            "{% for x in xs %}{% button x disabled=forloop.last %}{% endfor %}",
+            "{% for x in xs %}{% button x current=forloop.last %}{% endfor %}",
         ),
     ),
     Shape(

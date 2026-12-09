@@ -284,9 +284,8 @@ sentence (the figure-in-chip shape, `hq/platform/core/hand_drawn.py`). One that 
 state says it in ink, as `.figure` with its tone class
 (`<span class="figure tone-attention">`).
 
-An address, a path or a command breaks only where `|breakable` lets it (after
-a dot or a slash, before a port); in a table's cell it breaks elsewhere only
-where its column lacks room for it. A length of time
+An address, a path or a command breaks where any identifier does (Tables and
+names, below). A length of time
 is said in the one unit it holds whole (`moments.Span`, `{{ n|span }}`),
 its count kept with that unit, and a time of day always with its minutes.
 
@@ -303,11 +302,6 @@ A list's commas are `{% listed %}`'s.
 A seam is an empty `.seam` whose generated text is a zero-width space, never a
 `<wbr>`: Chromium breaks at a `<wbr>` even under `white-space: nowrap`, and
 WebKit does not.
-
-Chromium also breaks a part held to one line (`.whole`) that has no box
-(`display: contents`) at an element's edge inside it, when the box around the
-part has `overflow-wrap: break-word`. So a box that cuts such a part sets
-`overflow-wrap: normal`.
 
 **A link is underlined only among words.** WCAG 1.4.1 asks that a link set in a
 sentence, a definition, help text or a muted line differ from the words around
@@ -461,7 +455,8 @@ lint:ast-grep rules it names.
 A link to a command (an `ActionLink`) is drawn by
 `partials/_action_links.html` through `_page_action.html`. One whose command
 would refuse now carries the refusal: it stands as an `aria-disabled` control,
-focusable, with the reason as its title, never a link or a form.
+focusable, never a link or a form, drawn by the ask part, which says the reason
+in words where it stands (`_page_action.html`'s rules), never in a title alone.
 *Gate:* `hq/platform/application/tests/test_refused_links.py`.
 
 **A frame is filled.** A frame across the page is filled by what it holds,
@@ -627,7 +622,12 @@ A target another element is drawn over at its center (an open menu lying on
 the page) is not reachable there, so it is not measured, and neither is a
 disabled one or one an open modal makes inert. One that another target of
 its own layer covers (a full-size file input over the link a dropzone holds)
-fails, since a press on it reaches the other. A panel shown over the page (a
+fails, since a press on it reaches the other. A box pinned in the window on
+the page itself (`position: fixed`, as a saved demo's corner chip is) covers
+nothing a scroll moves clear: a target under it is measured as it is once
+scrolled clear, and fails only where the page has no room past it to scroll
+it clear, or where the scroller's scroll-padding on that side is short of
+the pinned box's reach, so focus would leave it covered (WCAG 2.4.11). A panel shown over the page (a
 menu's, a popover, a dialog) is a layer of its own. A target in it is never
 measured against the page's beneath, as the criterion leaves out a target
 "while obscured by content displayed as a result of a user interaction". A
@@ -663,10 +663,13 @@ Tables and names:
 - A table row stays a few lines tall; a cell that would make it a column of
   text gives the rest to the open row.
 - An identifier that fits its line moves to the next line whole, and one
-  longer breaks only at a seam `|breakable` marks, never at a hyphen. A run
-  with neither (a digest, a key) breaks anywhere once it alone is longer than
-  its line, so it never holds the box it stands in wider than that line.
-- No identifier leaves a scrap of one or two characters alone on a line.
+  longer breaks at a seam `|breakable` marks (after a dot or a slash, before
+  a port) and after a hyphen, never inside a word, so a column holding it is
+  as wide as its longest piece. A run with neither (a digest, a key) breaks
+  anywhere once it alone is longer than its line, so it never holds the box
+  it stands in wider than that line (`base.css`).
+- A seam never leaves a piece of one or two characters alone on a line: the
+  piece is held to its neighbor.
 - A mark that closes or opens what it punctuates stays on that word's line.
 - A name's parts are one run that wraps, never side-by-side items of a flex or
   grid box.

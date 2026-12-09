@@ -1,6 +1,8 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
-with its checks folded, a check failing that opens its fold, one that ran to
-its end with a part that failed, and one stopped on the host."""
+with its checks folded, a check failing that opens its fold and names it, one that ran to
+its end with a part that failed, one stopped on the host, one whose
+person's step is refused, its press in that step's line, and one whose
+person's step folds its parts, its press under the fold."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -11,6 +13,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 lazy from hq.domains.control_plane.observations.host import PROVIDER as HOST
 lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
+lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.sequences import PERSON, Sequence, Step
 
 _PULL = "https://github.com/example/apps/pull/58"
@@ -38,8 +41,13 @@ def _opened() -> Step:
 
 def _checking(*checks: Step) -> dict[str, Sequence]:
     passed = f"{sum(check.done for check in checks)} of {len(checks)} passed"
-    failing = any(check.standing.state == FAILED for check in checks)
-    standing = Standing(FAILED if failing else RUNNING, passed, word="Failing" if failing else "Running")
+    failed = next((check for check in checks if check.standing.state == FAILED), None)
+    # A failure names its check and why; the check's own line leads to its run.
+    standing = (
+        Standing(FAILED, f"Failing check: {failed.title}. Cause unknown", word="Failed")
+        if failed
+        else Standing(RUNNING, passed, word="Running")
+    )
     steps = (
         _opened(),
         Step("Checks", standing, checks, by=GITHUB),
@@ -109,9 +117,54 @@ def _failed() -> dict[str, Sequence]:
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
+_REASON = "An example reason it waits."
+
+
+def _held() -> dict[str, object]:
+    """The person's step refused, its press in its line saying no reason of
+    its own, since the step's sentence is the reason."""
+
+    checks = (_check("validate", DONE, "Passed", "58 s"),)
+    steps = (
+        _opened(),
+        Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
+        Step("Approve", Standing(IDLE, _REASON, word="Needs an example"), by=PERSON),
+        *_waiting(*_AFTER, *_LATER),
+    )
+    press = PageAction("Approve example", "/example/approve/", refusal=_REASON)
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
+
+
+def _retry() -> dict[str, object]:
+    """An apply that failed on a machine, the person's to take again: the
+    step folds its deployment, and its press stands under the fold."""
+
+    deployment = Step("example-host", Standing(FAILED, word="Failure", url=_DEPLOYMENTS), by=GITHUB)
+    steps = (
+        _opened(),
+        Step(
+            "Checks",
+            Standing(DONE, "1 of 1 passed", word="Passed"),
+            (_check("validate", DONE, "Passed", "58 s"),),
+            by=GITHUB,
+        ),
+        Step("Approve", Standing(DONE, word="Approved"), by=PERSON),
+        Step("Preview", Standing(DONE, word="Passed", url="/example/runs/1/"), by=HOST),
+        Step("Merge", Standing(DONE, word="Done", url=_PULL), by=GITHUB),
+        Step("Apply", Standing(FAILED, word="Failed", url="/example/runs/2/"), (deployment,), by=PERSON),
+        *_waiting(_LATER[1]),
+    )
+    press = PageAction("Apply example", "/example/apply/")
+    return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
+
+
+_PRESSED = '{% section "Example update" %}{% steps of=sequence press=press %}{% endsection %}'
+
 STATES = {
     "sequence": Example(_DRAWN, _under_way),
     "sequence-failing": Example(_DRAWN, _failing),
     "sequence-ended": Example(_DRAWN, _ended),
     "sequence-failed": Example(_DRAWN, _failed),
+    "sequence-held": Example(_PRESSED, _held),
+    "sequence-retry": Example(_PRESSED, _retry),
 }

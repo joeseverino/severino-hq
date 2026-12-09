@@ -22,10 +22,11 @@ from hq.domains.control_plane.observations.host import (
 from .. import unit_timers
 from ..absence import UNREPORTED
 from ..freshness import behind, missed
-from ..moments import Span, aged, moment, since_when, when
+from ..labels import say
+from ..moments import Span, moment, since_when, when
 from ..projection import iso
 from ..reading_facts import ReadingRow, stated, unjudged
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode
 from ..ui import ended
 from .model import (
@@ -244,7 +245,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim=f"Could not refresh its credentials: {reasons}",
                 severity=Tone.SERIOUS if stale else Tone.ATTENTION,
-                gist=aged("Last refreshed ", when(failed[0].confirmed_at), ".") if last_good is not None else "",
+                gist=say(t"Last refreshed {when(failed[0].confirmed_at)}.") if last_good is not None else "",
                 evidence=tuple(
                     item
                     for rendering in failed
@@ -283,7 +284,7 @@ def _stale_claim(stale: tuple[Rendering, ...]) -> str:
     since = moment(stamp)
     if since is None:
         return f"Has never {did}"
-    return f"Has not {did} {since_when(since)}"
+    return say(t"Has not {Phrase(did)} {since_when(since)}")
 
 
 def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -346,7 +347,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                 scope=RENDER_STATUS_KIND,
                 claim="1Password Connect has stopped syncing",
                 severity=Tone.ATTENTION,
-                gist=aged("Connect last read ", when(stalled[0].sync_read_at), "."),
+                gist=say(t"Connect last read {when(stalled[0].sync_read_at)}."),
                 evidence=tuple(
                     item
                     for rendering in stalled

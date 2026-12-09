@@ -180,7 +180,7 @@ def status(problems: Iterable[Mapping[str, Any]]) -> tuple[Tone, str]:
     found = counts(problems)
     if not found:
         return Tone.GOOD, "Running"
-    return found[0][0], dotted(*(words for _, words in found))
+    return found[0][0], str(dotted(*(words for _, words in found)))
 
 
 def counts(problems: Iterable[Mapping[str, Any]]) -> tuple[tuple[Tone, str], ...]:

@@ -33,7 +33,7 @@ lazy from hq.platform.application.run_pages import run_context
 lazy from hq.platform.application.run_reads import evidence_of
 lazy from hq.platform.application.work_runs import RUN, cancel_action, run_word
 
-from .models import Job, JobState
+from .models import LIVE, Job, JobState
 
 
 def _ran_for(seconds: float | None) -> str:
@@ -134,7 +134,7 @@ class RunView(RecordPageMixin, TemplateView):
 
     @property
     def following_run(self) -> bool:
-        return self.record["state"] in {JobState.QUEUED, JobState.RUNNING}
+        return self.record["state"] in LIVE
 
     @override
     def get_page_title(self):

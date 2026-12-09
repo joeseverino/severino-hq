@@ -223,7 +223,7 @@ def _dns_title(record: Mapping[str, Any]) -> str:
         parts.append("protection off")
     if record.get("filtering_enabled") is False:
         parts.append("filtering off")
-    return dotted(*parts)
+    return str(dotted(*parts))
 
 
 def _listen_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:

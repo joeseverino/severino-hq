@@ -9,8 +9,11 @@ import copy
 from typing import Annotated, Any
 
 from django import template
+from django.forms import BaseForm
 from django.forms.widgets import Input, Select
+from django.template import Context
 from django.template.defaulttags import CsrfTokenNode
+from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import slugify
 
 from hq.platform.application.describe import Describe
@@ -27,12 +30,12 @@ register = template.Library()
 ROW_EDIT = "edit"
 
 
-def write_token(context):
+def write_token(context: Context) -> SafeString:
     key = format_html('<input type="hidden" name="{}" value="{}">', RETRY_KEY_FIELD, new_key())
     # The CSRF node draws safe markup, or a plain empty string where no token
     # is in context, which would make the sum plain text.
     csrf = CsrfTokenNode().render(context)
-    return csrf + key if csrf else key
+    return mark_safe(csrf) + key if csrf else key  # noqa: S308 - the CSRF node's own escaped markup
 
 
 # A control that takes a line of words or one choice; a box to tick, a set of
@@ -41,11 +44,11 @@ _NOT_ONE_LINE = frozenset({"checkbox", "file", "hidden"})
 
 
 @register.filter
-def asks_one_question(form):
+def asks_one_question(form: BaseForm | None) -> bool:
     """One visible field, and that field one line: a text, number or date
     input, or a single choice."""
 
-    fields = form.visible_fields() if form else ()
+    fields = form.visible_fields() if form else []
     if len(fields) != 1:
         return False
     widget = fields[0].field.widget
@@ -54,27 +57,29 @@ def asks_one_question(form):
     return isinstance(widget, Input) and widget.input_type not in _NOT_ONE_LINE
 
 
-def _with_ids(form, auto_id: str):
+def _with_ids[F: BaseForm](form: F, auto_id: str) -> F:
     """``form`` drawn with its ids written as ``auto_id`` says, its errors
     naming them too."""
 
     drawn = copy.copy(form)
     drawn.auto_id = auto_id
     # A copy shares the bound fields its form already drew, with their ids
-    # and values; Django offers no public way to draw them afresh.
-    drawn._bound_fields_cache = {}
+    # and values; Django offers no public way to draw them afresh, and
+    # django-stubs declares none of the form's state set here.
+    private: Any = drawn
+    private._bound_fields_cache = {}
     if form.is_bound:
         # Each field's errors carry the id they were found under, which
         # their list is drawn with and the control's aria-describedby names.
-        drawn._errors = copy.copy(form.errors)
-        for name in drawn.fields.keys() & drawn._errors.keys():
-            drawn._errors[name] = drawn._errors[name].copy()
-            drawn._errors[name].field_id = drawn[name].auto_id
+        private._errors = copy.copy(form.errors)
+        for name in drawn.fields.keys() & private._errors.keys():
+            private._errors[name] = private._errors[name].copy()
+            private._errors[name].field_id = drawn[name].auto_id
     return drawn
 
 
 @answers(register, takes_context=True)
-def own_ids(context, form):
+def own_ids[F: BaseForm](context: Context, form: F | None) -> F | None:
     """``{% own_ids form as form %}``: ``form`` with ids no other part on this page drew: its own where they
     are free, else numbered past them (``id_ended_on-2``), so a label's
     ``for`` names its own control when a page draws two forms that share a
@@ -92,7 +97,7 @@ def own_ids(context, form):
 
 
 def row_editor(
-    context,
+    context: Context,
     form: Annotated[Any, Describe("The one form the view declares for the table's editors.")],
     key: Annotated[Any, Describe("The row's key, which its ids and the address that opens it carry.")],
     *,
@@ -100,7 +105,7 @@ def row_editor(
     action: Annotated[str, Describe("Where the editor posts.")],
     verb: Annotated[str, Describe("Its button's words.")],
     **initial: Annotated[Any, Describe("The row's values, each by its field's name.")],
-):
+) -> dict[str, Any]:
     """The way into a row's editor, and the editor itself where the page's address opens it (``?edit=<key>``).
 
     ``form`` is drawn for the open row alone, with its ``initial`` values

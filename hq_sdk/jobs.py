@@ -4,10 +4,11 @@ The extension owns the work and the host owns its running, so no extension
 invents a thread of its own that leaves no record when the process restarts
 under it. ``start(kind, label, work, requested_by=...)`` runs ``work(progress)``
 and stores what it returns on the job; one job of a kind is live at a time, held
-by the database, so a second start is refused as a conflict.
+by the database, so a second start is refused as a conflict. A page asks for
+the ``live`` job of its kind, or the ``latest``, never the model's rows.
 """
 
-from hq.domains.jobs.models import Job
+from hq.domains.jobs.models import Job, latest, live
 
 # progress may be called as often as the work likes: it limits its own writes and
 # is the heartbeat that says the process lives. start marks a stopped job of its
@@ -16,4 +17,4 @@ from hq.domains.jobs.models import Job
 # writes nothing.
 from hq.domains.jobs.runner import Progress, start
 
-__all__ = ["Job", "Progress", "start"]
+__all__ = ["Job", "Progress", "latest", "live", "start"]

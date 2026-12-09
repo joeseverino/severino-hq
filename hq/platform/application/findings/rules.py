@@ -36,6 +36,7 @@ from ..action_links import read_link
 from ..connections import credential_findings, findings as connection_findings
 from ..containers import findings as container_findings
 from ..display_words import refused
+from ..labels import say
 from ..tone import Tone
 from . import (
     backup as backup_findings,
@@ -256,9 +257,9 @@ class Coverage:
 
     @property
     def sentence(self) -> str:
-        return (
-            f"{counted(self.rules, 'check')} over {counted(self.machines, 'machine')} and "
-            f"{counted(self.services, 'service')}, from readings {when(self.read_at)}."
+        return say(
+            t"{counted(self.rules, 'check')} over {counted(self.machines, 'machine')} and "
+            t"{counted(self.services, 'service')}, from readings {when(self.read_at)}."
         )
 
 

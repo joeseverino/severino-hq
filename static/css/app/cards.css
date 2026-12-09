@@ -88,14 +88,13 @@
   padding: var(--space-7) var(--space-8);
   min-width: 0;
 }
-/* The label and its reading share one line at every length: a long reading
-   wraps within its own end-aligned column, so it never drops under the label
-   where it would read as the card's heading. */
-.insight-head { display: flex; align-items: baseline; gap: var(--space-5); }
-.insight-head > :not(.insight-value) { flex: none; }
-/* A reading wraps only where it is longer than its line, at the seams
-   `breakable` marks, as a list of mail servers is: a figure fits whole. */
-.insight-value { min-width: 0; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; overflow-wrap: break-word; }
+/* The label and its reading share a line where both fit whole; where not,
+   the reading drops onto a line of its own under the label, so a word is
+   never broken to keep it beside. It stands at the line's end either way. */
+.insight-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-5); }
+/* A reading longer than its line wraps only at the seams `breakable` marks,
+   as a list of mail servers is: a figure fits whole. */
+.insight-value { flex: 0 1 auto; margin-inline-start: auto; text-align: end; text-wrap: balance; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.015em; font-feature-settings: "tnum"; }
 .insight-title { margin: 0; font-size: var(--text-md); font-weight: 650; }
 .insight-title a { color: inherit; }
 .insight-body { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--ink-2); }
@@ -115,7 +114,7 @@
 /* How old the reading behind it is: quiet while current, in the attention
    tone once out of date. */
 /* The reason it cannot be done from here, in a row's opened line. */
-[data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
+[data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); }
 /* What raised an item, opened from its urgency: a small modal over the page,
    titled with the item it explains. */
 .modifier-held [data-origin] { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; outline: 1px solid var(--tone-line, var(--line)); outline-offset: 1px; }

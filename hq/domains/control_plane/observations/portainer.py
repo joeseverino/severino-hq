@@ -260,7 +260,7 @@ def _network(record: Mapping[str, Any]) -> str:
     parts = [str(record.get("driver", "") or ""), *(str(subnet) for subnet in record.get("subnets") or ())]
     if record.get("internal"):
         parts.append("internal, no route out")
-    return dotted(*parts)
+    return str(dotted(*parts))
 
 
 def image_title(record: Mapping[str, Any]) -> str:

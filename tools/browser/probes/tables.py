@@ -1,7 +1,6 @@
 """Probes of tables: their cells, rows, columns and gutter, and the tables drawn to probe them."""
 
-from hq.platform.application.pieces import Partial
-from hq.platform.application.tables import Cell, DataTable, Piece, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Example, Plant, Role
@@ -621,12 +620,16 @@ STATE_LEFT = (
   }
   for (const head of document.querySelectorAll('main table.data-table > thead > tr:last-child')) {
     if (!head.closest('table').checkVisibility()) continue;
+    // A column on each row's own line (a field, a value beside a long identifier) stands there, its heading put away, so its rows say whether it stands.
+    const rows = [...head.closest('table').tBodies].flatMap((body) => [...body.rows]).filter((row) => !row.matches('.row-detail') && row.checkVisibility());
+    const stands = (th) => !th.matches('[data-field], [data-lined]') ? th.checkVisibility()
+      : rows.every((row) => !row.cells[th.cellIndex] || row.cells[th.cellIndex].matches('[data-blank]') || row.cells[th.cellIndex].checkVisibility());
     const cells = [...head.cells].filter((th) => !th.matches('[data-blank-column], .wide-only'));
     const keys = cells.filter((th) => th.matches('.key-col'));
     const closing = cells.findLast((th) => !th.matches('[data-kind="control"]'));
     const read = keys.length ? keys : closing && closing.matches('[data-kind="numeric"]') ? [closing] : [];
     for (const key of read) {
-      if (!key.checkVisibility()) found.push(`${describe(key)} "${key.textContent.trim().slice(0, 30)}" leaves, though its rows are read by it`);
+      if (!stands(key)) found.push(`${describe(key)} "${key.textContent.trim().slice(0, 30)}" leaves, though its rows are read by it`);
     }
   }
   return found;
@@ -660,22 +663,6 @@ UNSEEN_COLUMNS = (
   return {read, found};
 }"""
 )
-
-
-SORT_BY = """([scroll, column]) => {
-  const table = document.querySelector('main ' + scroll + ' > table');
-  const heading = table.querySelectorAll('thead th')[column];
-  const control = heading.querySelector('button');
-  if (!control) return null;
-  control.click();
-  return {
-    sort: heading.getAttribute('aria-sort'),
-    values: [...table.querySelectorAll('tbody')].map((body) =>
-      [...body.querySelectorAll(':scope > tr')]
-        .filter((row) => row.children.length > column && !row.querySelector('[colspan]'))
-        .map((row) => row.children[column].textContent.trim().replace(/\\s+/g, ' '))),
-  };
-}"""
 
 
 # Nothing reaches past the content's side gutter: drawn there, it touches the
@@ -775,77 +762,6 @@ PAST_THE_GUTTER = (
 )
 
 
-COLUMNS_SHOWN = """() => [...document.querySelectorAll('thead th')]
-  .filter((th) => getComputedStyle(th).display !== 'none').map((th) => th.textContent.replace(/[^A-Za-z ]/g, '').trim())"""
-
-
-# Three tables whose every row the server made openable, each keeping its
-# value's column on the row as a key (a narrow box sends any other column to
-# the open line), so a row holds back only what the probe plants. In the
-# first a narrow box drops a column: one row has something in it, one has a
-# dash there. One row's only clipped text is for screen readers, beside a
-# decoration hidden from them, and one row's value is longer than a line of
-# its column (`data-long`). In the second a row folds part of a list, and a
-# row's value is that long too. In the third a run of parts (`line_list`)
-# holds only the parts that size its column, and another holds a rest past
-# them.
-ROW_TOGGLE_TABLES = "{% data_table dropping %}{% data_table folding %}{% data_table lining %}"
-
-
-_LONG = "a value far too long to show whole on one line of its column"
-
-
-def _probed(probe: str, *cells: Cell | str) -> Row:
-    return Row(tuple(each if isinstance(each, Cell) else Cell(each) for each in cells), data={"probe": probe})
-
-
-def row_toggle_values() -> dict[str, DataTable]:
-    """The three tables ``ROW_TOGGLE_TABLES`` draws."""
-
-    said = {"hit": True, "count": 1, "said": "One session in the week of Aug 10, said in full"}
-    mark = Cell(piece=Piece(Partial.CADENCE_MARK, {"week": said}, words=""))
-    kept = TableColumn("Value", css="key-col")
-    return {
-        "dropping": DataTable(
-            "Dropping",
-            (TableColumn("Name"), kept, TableColumn("Note", drop=1)),
-            (
-                _probed("dropped", "Dropped", "Short", "Something too wide for a phone to keep"),
-                _probed("dropped-blank", "Blank", "Short", "–"),
-                _probed("screen-reader", "Chest", mark, "–"),
-                _probed("cut", "Name", _LONG, "–"),
-            ),
-        ),
-        "folding": DataTable(
-            "Folding",
-            (TableColumn("Name"), kept),
-            (
-                _probed("folded", "Folded", Cell("One", parts=(Cell("Two", shows="more"),))),
-                _probed("cut-in-a-kept-gutter", "Name", _LONG),
-            ),
-        ),
-        "lining": DataTable(
-            "Lining",
-            (TableColumn("Name"), TableColumn("Parts", css="key-col")),
-            (
-                _probed(
-                    "line-fits", "Fits", Cell(fit=True, parts=tuple(Cell(part) for part in ("One", "Two", "Three")))
-                ),
-                _probed(
-                    "line-cut",
-                    "Cut",
-                    Cell(
-                        fit=True,
-                        parts=tuple(
-                            Cell(part) for part in ("One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight")
-                        ),
-                    ),
-                ),
-            ),
-        ),
-    }
-
-
 # A heading longer than its figures beside a column of room: sorted where two
 # rows are, plain where one is, and squeezed by a width of its own.
 _HEADED = "{% data_table two %}{% data_table one %}"
@@ -885,12 +801,21 @@ _FIVE_IN_A_DIALOG = (
 )
 
 
-ROW_TOGGLES = """() => [...document.querySelectorAll('tbody tr:not([data-row-detail])')].map((row) => ({
-  probe: row.dataset.probe,
-  toggles: row.querySelectorAll('button[aria-expanded]').length,
-  shown: [...row.querySelectorAll('button[aria-expanded]')].some((toggle) => toggle.checkVisibility()),
-  beside_name: row.querySelector('button[aria-expanded]')?.parentElement === row.cells[0],
-}))"""
+# A table whose key column stands on each row's own line beside a long
+# identifier in a narrow box, and the rank that lets such a line go below
+# every rank's width put on its cells, as no key column may carry.
+_LINED_KEY = "{% data_table lined %}"
+
+
+def _lined_key_values() -> dict[str, DataTable]:
+    columns = (TableColumn("Name", kind="identifier"), TableColumn("Size", css="key-col", kind="numeric"))
+    rows = tuple(Row((Cell(f"example-{n:02}-a-long-identifier.example.com"), Cell(f"{n} GB"))) for n in (1, 2))
+    return {"lined": DataTable("Lined", columns, rows)}
+
+
+_DROP_THE_KEY = (
+    """() => document.querySelectorAll('main tbody td:nth-child(2)').forEach((cell) => { cell.dataset.drop = '5'; })"""
+)
 
 
 # The survey checks these probes answer (`probes/__init__.py`); the table
@@ -963,6 +888,8 @@ CHECKS = {
         table=True,
         role=Role.GATE,
         reader_sees="a row's state, key or field gone with a column a narrow box let go",
+        plants=(Plant(_LINED_KEY, width=320, values=_lined_key_values(), setup=_DROP_THE_KEY, finds=("leaves",)),),
+        clear=(Example(_LINED_KEY, width=320, values=_lined_key_values()),),
     ),
     "table promises": Check(
         (TABLE_PROMISES, SELECTORS["table_scroll"]),

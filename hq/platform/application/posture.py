@@ -21,8 +21,10 @@ from .findings.steps import Do, Yours
 from .standards import Check, Counted, Measurement, Reading, Standing, measure, tallied
 from .tone import Tone
 from .ui import counted
+from .url_query import with_query
 lazy from . import cadence, page_reads, tailnet
 lazy from .connections.catalog import connection_catalog
+lazy from .connections.credential_findings import MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE
 lazy from .connections.credential_sight import standing as reading_standing
 lazy from .connections.rows import connection_rows
 lazy from .connections.security import estate_readings, ingress_kinds, tailnet_policy_reading
@@ -158,6 +160,10 @@ def _scope(inputs) -> Reading:
     if missing or broad:
         found = (named("missing a permission", missing), named("with full account access", broad))
         counts = tuple(each for each in found if each.names)
+        # A permission missing is the credential's own finding to raise, so
+        # this check raises one only for full account access a scoped token
+        # would narrow, and otherwise points at that finding.
+        stated = "" if broad else MISSING_PERMISSIONS
         return Reading.unmet(
             tallied(counts),
             read_capabilities=_gates_of(group for group, _connection in (*missing, *broad)),
@@ -165,6 +171,9 @@ def _scope(inputs) -> Reading:
             if missing
             else "A credential has full account access where its service offers a scoped token.",
             counts=counts,
+            stated_by=stated,
+            fix=MISSING_PERMISSIONS_TITLE if stated else "",
+            fix_url=with_query(reverse("control_plane:findings"), {"rule": stated}) if stated else "",
         )
     if not pairs:
         return Reading.unavailable(

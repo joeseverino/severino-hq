@@ -35,7 +35,7 @@ class CatalogDrawsEachFormTests(SimpleTestCase):
         drawn = {
             name
             for entry in entries
-            for each in all_elements(render(entry.template, **entry.context))
+            for each in all_elements(render(entry.template, **entry.given()))
             for name in each.classes
         }
         drawn_tones = {tone for tone, classes in TONES.items() if tone and classes.split()[-1] in drawn}

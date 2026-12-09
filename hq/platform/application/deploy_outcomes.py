@@ -22,6 +22,8 @@ _STATES = {
     "inactive": ("Replaced", Tone.ATTENTION),
 }
 _GOING = ("Deploying", Tone.ATTENTION)
+# GitHub's states of a deployment whose deploy ended.
+ENDED_STATES = frozenset(_STATES)
 
 
 @cache
@@ -40,7 +42,16 @@ def outcome(deployment: Mapping[str, Any]) -> Mapping[str, Any] | None:
 def ended(deployment: Mapping[str, Any]) -> bool:
     """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
 
-    return outcome(deployment) is not None or str(deployment.get("state") or "") in _STATES
+    return outcome(deployment) is not None or str(deployment.get("state") or "") in ENDED_STATES
+
+
+def reported(state: str, description: str) -> str:
+    """The outcome deploy/outcomes.json declares for a status of ``state``
+    and ``description``, as the Deploy workflow writes it; "" for none."""
+
+    return next(
+        (name for name, each in declared().items() if (each["state"], each["description"]) == (state, description)), ""
+    )
 
 
 def production(deployment: Mapping[str, Any]) -> str:
@@ -59,6 +70,12 @@ def deployed(deployment: Mapping[str, Any], at: datetime | None = None) -> relea
     after it, and ``at``, when its deploy said so, where the reader needs it."""
 
     return release_timeline.Deployed(str(deployment.get("sha") or ""), production(deployment), at)
+
+
+def digest(deployment: Mapping[str, Any]) -> str:
+    """The digest the image its payload names is pinned by; "" for none."""
+
+    return str(deployment.get("image") or "").partition("@")[2]
 
 
 def went_live(deployment: Mapping[str, Any]) -> bool:

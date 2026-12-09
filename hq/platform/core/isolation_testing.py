@@ -8,7 +8,7 @@ import os
 import sys
 import tempfile
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import LazyImportType, SimpleNamespace
@@ -21,11 +21,11 @@ from django.utils import timezone
 lazy import jwt
 
 from hq.config.sandbox import DOORBELL
+from hq.platform.application import derivation_testing
 lazy from hq.platform.application import (
     agent_limits,
     automation_adoption,
     cadence,
-    derivation_testing,
     derivations,
     plugins,
     process_caches,
@@ -183,42 +183,22 @@ def _hold_markers(held: dict[str, tuple[bytes, int]]) -> None:
         os.utime(path, ns=(mtime, mtime))
 
 
-# How far HQ's clock moves at each read in a test, unless one holds it still.
-TICK = timedelta(microseconds=1)
-
 # One of PyJWT's checks of a token's times: the decoder, the claims, now and the leeway.
 type _TimeCheck = Callable[[Any, dict[str, Any], float, float], None]
 
-
-class _Clock:
-    """HQ's clock in a test: held at a moment and a ``TICK`` on at each read,
-    so how long a run takes never shows in what a test writes or reads, while
-    its acts keep their order."""
-
-    at = datetime.min.replace(tzinfo=UTC)
-    step = TICK
-
-    def __call__(self) -> datetime:
-        self.at += self.step
-        return self.at
-
-    def shift(self, by: timedelta) -> None:
-        """Move the clock on ``by``, as that much time passing would."""
-
-        self.at += by
-
-    def holding(self, check: _TimeCheck) -> _TimeCheck:
-        """``check``, one of PyJWT's checks of a token's times, made at this clock's moment."""
-
-        return lambda pyjwt, claims, now, leeway: check(pyjwt, claims, self().timestamp(), leeway)
+# HQ's clock in a test.
+_CLOCK = derivation_testing.Clock()
 
 
-_CLOCK = _Clock()
+def _holding(check: _TimeCheck) -> _TimeCheck:
+    """``check``, one of PyJWT's checks of a token's times, made at ``_CLOCK``'s moment."""
+
+    return lambda pyjwt, claims, now, leeway: check(pyjwt, claims, _CLOCK().timestamp(), leeway)
 
 
 def _hold_clock() -> None:
-    """Every reader of HQ's clock reads the one ``derivation_testing``
-    holds, ``_CLOCK`` unless a test holds another: Django's (``timezone.now``,
+    """Every reader of HQ's clock reads ``_CLOCK``, which
+    ``derivation_testing.frozen`` holds still: Django's (``timezone.now``,
     every field's default and the database cache's expiry), the derived
     cache's expiry, which Django stamps from ``time.time``
     (``django/core/cache/backends/base.py``), and PyJWT's checks of a token's
@@ -231,21 +211,15 @@ def _hold_clock() -> None:
     # django-stubs leave out the names this module imports.
     cache_base.time = SimpleNamespace(time=lambda: timezone.now().timestamp())  # type: ignore[attr-defined]
     for name in ("_validate_iat", "_validate_nbf", "_validate_exp"):
-        setattr(jwt.PyJWT, name, _CLOCK.holding(getattr(jwt.PyJWT, name)))
+        setattr(jwt.PyJWT, name, _holding(getattr(jwt.PyJWT, name)))
 
 
-@contextlib.contextmanager
-def clock_still(at: datetime | None = None) -> Iterator[_Clock]:
-    """HQ's clock held still for the block, at ``at`` or where it stands, and
-    moved only by the ``shift`` of the clock it yields."""
+def clock_from(at: datetime) -> None:
+    """HQ's clock moved to ``at``, ticking on from there: where a run whose
+    sides are drawn apart (a look and its base) starts each, so both read the
+    same moments."""
 
-    if at is not None:
-        _CLOCK.at = at
-    _CLOCK.step = timedelta(0)
-    try:
-        yield _CLOCK
-    finally:
-        _CLOCK.step = TICK
+    _CLOCK.at = at
 
 
 def fresh() -> None:
@@ -268,7 +242,7 @@ def fresh() -> None:
     cadence._used = None
     _hold_markers({})
     _hold_clock()
-    _CLOCK.at, _CLOCK.step = datetime.now(tz=UTC), TICK
+    _CLOCK.at, _CLOCK.step = datetime.now(tz=UTC), derivation_testing.TICK
 
 
 class CompositionIsolation:
@@ -287,6 +261,7 @@ class CompositionIsolation:
     _class_limits: Limits | None = None
     _class_markers: dict[str, tuple[bytes, int]] | None = None
     _class_moment: datetime = _CLOCK.at
+    _class_step: timedelta = derivation_testing.TICK
     _class_used: datetime | None = None
 
     def startTest(self, test):
@@ -298,11 +273,11 @@ class CompositionIsolation:
             # The first of its class: what the set holds is what its setup left.
             self._class, self._class_limits = type(test), agent_limits.limits()
             self._class_markers = _markers_held()
-            self._class_moment, self._class_used = _CLOCK.at, cadence._used
+            self._class_moment, self._class_step, self._class_used = _CLOCK.at, _CLOCK.step, cadence._used
         else:
             _hold_markers(self._class_markers or {})
             cadence._used = self._class_used
-            _CLOCK.at, _CLOCK.step = self._class_moment, TICK
+            _CLOCK.at, _CLOCK.step = self._class_moment, self._class_step
         agent_limits._LIMITS = _copied(self._class_limits)
         return super().startTest(test)
 

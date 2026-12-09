@@ -564,7 +564,7 @@ def standing_of(run: WorkRun) -> Standing:
 
     state = FAILED if run.word == NOT_STARTED else JobState(run.state).stands
     now = get_text_list(
-        [dotted(str(event.get("task") or ""), event["message"]) for event in run.evidence.under_way], "and"
+        [str(dotted(str(event.get("task") or ""), event["message"])) for event in run.evidence.under_way], "and"
     )
     note = run.note or now
     word = Phrase(run.word.label, run.tone)

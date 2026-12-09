@@ -85,8 +85,8 @@
               "facts",
               "facts.label",
               "facts.value",
-              "facts.url",
               "facts.code",
+              "facts.url",
               "links",
               "links.name",
               "links.label",
@@ -3078,13 +3078,13 @@
               "findings.title",
               "findings.severity",
               "findings.gist",
+              "findings.no_help_reason",
+              "findings.since",
               "findings.evidence",
               "findings.evidence.label",
               "findings.evidence.value",
-              "findings.evidence.url",
               "findings.evidence.code",
-              "findings.no_help_reason",
-              "findings.since",
+              "findings.evidence.url",
               "findings.steps",
               "findings.steps.link",
               "findings.steps.link.name",
@@ -16159,67 +16159,57 @@
       },
       "FindingEvidence": {
         "additionalProperties": false,
-        "description": "One line of what a finding rests on.",
+        "description": "One line of what a finding rests on, with the page of what it names.",
         "properties": {
           "code": {
-            "description": "Whether the value is what a machine wrote (a digest, a path), to read exactly.",
-            "type": "boolean"
+            "$ref": "#/components/schemas/SaidEvidence/properties/code"
           },
           "label": {
-            "description": "What this line of evidence is, as a problem card labels it.",
-            "type": "string"
+            "$ref": "#/components/schemas/SaidEvidence/properties/label"
           },
           "url": {
             "description": "The page of what it names: a path in HQ, or an outside address. Empty for none.",
             "type": "string"
           },
           "value": {
-            "description": "What was found, most often a name or a sentence.",
-            "type": "string"
+            "$ref": "#/components/schemas/SaidEvidence/properties/value"
           }
         },
         "required": [
           "label",
           "value",
-          "url",
-          "code"
+          "code",
+          "url"
         ],
         "type": "object"
       },
       "FindingEvidencePartial": {
         "additionalProperties": false,
-        "description": "One line of what a finding rests on.",
+        "description": "One line of what a finding rests on, with the page of what it names.",
         "properties": {
           "code": {
-            "$ref": "#/components/schemas/FindingEvidence/properties/code"
+            "$ref": "#/components/schemas/SaidEvidencePartial/properties/code"
           },
           "label": {
-            "$ref": "#/components/schemas/FindingEvidence/properties/label"
+            "$ref": "#/components/schemas/SaidEvidencePartial/properties/label"
           },
           "url": {
             "$ref": "#/components/schemas/FindingEvidence/properties/url"
           },
           "value": {
-            "$ref": "#/components/schemas/FindingEvidence/properties/value"
+            "$ref": "#/components/schemas/SaidEvidencePartial/properties/value"
           }
         },
         "type": "object"
       },
       "FindingFacts": {
         "additionalProperties": false,
-        "description": "What a finding says the same at every door: what it is about, what it\nrests on, and why HQ cannot help where it cannot. Each door adds its steps\nand actions.",
+        "description": "What a finding says the same at every door: what it is about and why\nHQ cannot help where it cannot. Each door adds what it rests on, its steps\nand its actions, each as that door follows them.",
         "properties": {
           "affected_scopes": {
             "description": "Other record types or reading types it bears on.",
             "items": {
               "type": "string"
-            },
-            "type": "array"
-          },
-          "evidence": {
-            "description": "What it rests on, a labeled line each.",
-            "items": {
-              "$ref": "#/components/schemas/FindingEvidence"
             },
             "type": "array"
           },
@@ -16289,7 +16279,6 @@
           "title",
           "severity",
           "gist",
-          "evidence",
           "no_help_reason",
           "since"
         ],
@@ -16297,17 +16286,10 @@
       },
       "FindingFactsPartial": {
         "additionalProperties": false,
-        "description": "What a finding says the same at every door: what it is about, what it\nrests on, and why HQ cannot help where it cannot. Each door adds its steps\nand actions.",
+        "description": "What a finding says the same at every door: what it is about and why\nHQ cannot help where it cannot. Each door adds what it rests on, its steps\nand its actions, each as that door follows them.",
         "properties": {
           "affected_scopes": {
             "$ref": "#/components/schemas/FindingFacts/properties/affected_scopes"
-          },
-          "evidence": {
-            "description": "What it rests on, a labeled line each.",
-            "items": {
-              "$ref": "#/components/schemas/FindingEvidencePartial"
-            },
-            "type": "array"
           },
           "gist": {
             "$ref": "#/components/schemas/FindingFacts/properties/gist"
@@ -18926,8 +18908,18 @@
             "type": "string"
           },
           "value": {
-            "description": "What HQ found, in a few words.",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "description": "What HQ found, in a few words, or the parts of a line of them."
           }
         },
         "required": [
@@ -30153,6 +30145,46 @@
         },
         "type": "object"
       },
+      "SaidEvidence": {
+        "additionalProperties": false,
+        "description": "One line of what a finding rests on, a record it names said by its\nname alone: what a door that follows no page answers, as MCP does.",
+        "properties": {
+          "code": {
+            "description": "Whether the value is what a machine wrote (a digest, a path), to read exactly.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "What this line of evidence is, as a problem card labels it.",
+            "type": "string"
+          },
+          "value": {
+            "description": "What was found, most often a name or a sentence.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "code"
+        ],
+        "type": "object"
+      },
+      "SaidEvidencePartial": {
+        "additionalProperties": false,
+        "description": "One line of what a finding rests on, a record it names said by its\nname alone: what a door that follows no page answers, as MCP does.",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/SaidEvidence/properties/code"
+          },
+          "label": {
+            "$ref": "#/components/schemas/SaidEvidence/properties/label"
+          },
+          "value": {
+            "$ref": "#/components/schemas/SaidEvidence/properties/value"
+          }
+        },
+        "type": "object"
+      },
       "ScanChange": {
         "additionalProperties": false,
         "properties": {
@@ -30688,7 +30720,11 @@
             "$ref": "#/components/schemas/FindingFacts/properties/affected_scopes"
           },
           "evidence": {
-            "$ref": "#/components/schemas/FindingFacts/properties/evidence"
+            "description": "What it rests on, a labeled line each.",
+            "items": {
+              "$ref": "#/components/schemas/FindingEvidence"
+            },
+            "type": "array"
           },
           "gist": {
             "$ref": "#/components/schemas/FindingFacts/properties/gist"
@@ -30744,9 +30780,9 @@
           "title",
           "severity",
           "gist",
-          "evidence",
           "no_help_reason",
           "since",
+          "evidence",
           "steps",
           "offers",
           "investigations"
@@ -30761,7 +30797,11 @@
             "$ref": "#/components/schemas/FindingFactsPartial/properties/affected_scopes"
           },
           "evidence": {
-            "$ref": "#/components/schemas/FindingFactsPartial/properties/evidence"
+            "description": "What it rests on, a labeled line each.",
+            "items": {
+              "$ref": "#/components/schemas/FindingEvidencePartial"
+            },
+            "type": "array"
           },
           "gist": {
             "$ref": "#/components/schemas/FindingFactsPartial/properties/gist"
@@ -32320,9 +32360,19 @@
         "description": "One fact of the service's summary: what it is, where it runs, whether it is healthy.",
         "properties": {
           "detail": {
-            "description": "What backs it, each a line.",
+            "description": "What backs it, each a line: words, or a line of parts as a list of them.",
             "items": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                }
+              ]
             },
             "type": "array"
           },

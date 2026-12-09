@@ -9,12 +9,13 @@ lazy from uuid import UUID
 
 from django import forms
 lazy from django.contrib.auth import get_user_model
+lazy from django.http import HttpRequest
 lazy from django.test import RequestFactory
 
 from hq.platform.application.doors import NOBODY, Attribution
 from hq.platform.core.part_examples import DRAWN_AT, table
-from hq.platform.core.template_parts import Example
-lazy from hq.domains.control_plane.models import ApprovalRequest
+from hq.platform.core.template_parts import Example, Part
+lazy from hq.domains.control_plane.models import ApprovalRequest, ApprovalState
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
@@ -34,7 +35,7 @@ lazy from hq.platform.application.connections.credential_mint import CredentialF
 lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
-lazy from hq.platform.application.labels import dotted
+lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import ChangeRow
@@ -82,7 +83,7 @@ def _list_insert() -> tuple[dict[str, str], dict[str, str]]:
 _LIST_INSERT = _list_insert()
 
 
-def _policy():
+def _policy() -> dict[str, DataTable]:
     """Agents' rules as the Agents page draws them for one agent: a row per
     action, its rule in every state a rule can be in, and a cell past the
     agent's grant. The catalog draws without script, which drops no column,
@@ -91,7 +92,7 @@ def _policy():
     options = (("", "Default"), *Rule.choices)
     column = Column("example-agent", "example-agent", "MCP", AgentIdentity(client_id="example-agent"))
 
-    def row(name, label, effect, default, rule, unavailable=""):
+    def row(name: str, label: str, effect: Effect, default: str, rule: str | None, unavailable: str = "") -> Row:
         cell = PolicyCell(
             f"example-agent-{name}",
             column.label,
@@ -132,7 +133,17 @@ def _policy():
     return {"table": capability_policy.table("Example rules", (column,), groups, settable=True)}
 
 
-def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", work=None, runs=False, **decided):
+def _approval(
+    state: ApprovalState,
+    decided_by: Attribution = NOBODY,
+    *,
+    offered: tuple[str, ...] | None = None,
+    withheld: str = "",
+    ends: str = "",
+    work: Standing | None = None,
+    runs: bool = False,
+    **decided: Any,
+) -> dict[str, Any]:
     """An approval card's entry (approvals.review()) for a request an agent
     asked with its reason, in ``state``, with what its decision said: while
     it waits, the decisions ``offered`` (both, unless named), why any other
@@ -204,13 +215,13 @@ class _ExampleDistance(forms.Form):
 
 
 # A table whose rows each open an editor under them (`Cell(editor=)`).
-def _edited_rows(name, first, second):
-    """A section holding a table named ``name`` whose rows ``first`` and ``second`` each open an editor."""
+def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
+    """A section holding a table named ``name`` whose rows ``first`` and ``second`` each open an editor, drawn at ``address``."""
 
-    def context():
+    def context() -> dict[str, DataTable]:
         form = _ExampleDistance()
 
-        def row(key, miles):
+        def row(key: str, miles: str) -> tuple[str, Cell, Cell]:
             editor = tables.RowEditor(
                 form, key, "Correct distance", "/example/distance/", "Save distance", {"distance_miles": miles}
             )
@@ -219,11 +230,11 @@ def _edited_rows(name, first, second):
         columns = ("Run", TableColumn("Miles", kind="numeric"), TableColumn("Distance check", kind="control"))
         return {"table": table(name, columns, row(first, "3.10"), row(second, "5.00"))}
 
-    return f'{{% section "{name}" %}}{{% data_table table %}}{{% endsection %}}', context
+    return Example(f'{{% section "{name}" %}}{{% data_table table %}}{{% endsection %}}', context, address=address)
 
 
 # What each part's default entry, its Part.example, is given (catalog.default_name).
-def _signed_in_request():
+def _signed_in_request() -> HttpRequest:
     """A viewer signed in with no role, for a part that asks what its viewer may see."""
 
     request = RequestFactory().get("/example/")
@@ -342,7 +353,7 @@ BUTTON_STATES = {
         '{% section "Example section" %}{% for extra in looks %}<p><code>example.com</code> {% include '
         '"partials/_page_action.html" with action=edit extra=extra only %}</p>{% endfor %}{% endsection %}',
         lambda: {
-            "edit": PageAction("Edit example", "/example/edit/", disabled=True, title="An example reason it waits."),
+            "edit": PageAction("Edit example", "/example/edit/", refusal="An example reason it waits."),
             "looks": ("", "quiet"),
         },
     ),
@@ -359,7 +370,7 @@ PAGE_ACTION = Example(
         "actions": (
             PageAction("Open example", "/example/"),
             PageAction._built(label="Restart example", url="/example/restart/", method="post"),
-            PageAction("Upgrade example", "/example/upgrade/", disabled=True, title="An example reason it waits."),
+            PageAction("Upgrade example", "/example/upgrade/", refusal="An example reason it waits."),
             PageAction("This page", "/component-catalog/"),
         )
     },
@@ -399,7 +410,7 @@ PAGE_ACTION_STATES = {
 }
 
 
-def _gap():
+def _gap() -> dict[str, WriteGap]:
     """A row whose connection cannot make its change, its action a gap."""
 
     return {
@@ -454,7 +465,7 @@ WRITE_GAP_STATES = {
 }
 
 
-def _approved(work, *, runs=False):
+def _approved(work: Standing, *, runs: bool = False) -> dict[str, Any]:
     """A request ``example-person`` approved, its run standing as ``work`` says."""
 
     return _approval(
@@ -466,10 +477,10 @@ def _approved(work, *, runs=False):
     )
 
 
-def _ran(*standing, **said):
+def _ran(state: str, note: str = "", *, word: str = "") -> dict[str, Any]:
     """An approved request for a run, its run standing as given, on the run's page."""
 
-    return _approved(Standing(*standing, url="/jobs/runs/example/", **said), runs=True)
+    return _approved(Standing(state, note, word=word, url="/jobs/runs/example/"), runs=True)
 
 
 # A held request: one waiting, its reason below its change and its
@@ -561,18 +572,23 @@ CHANGE_TABLE = Example(
 )
 
 
+def _queued_change() -> ChangePreview:
+    """A change an approved request's queued work is making."""
+
+    queued = Standing(QUEUED)
+    return replace(
+        compare({"example_timeout_seconds": 60}, {"example_timeout_seconds": 300}, label="", amends=True),
+        stands=Phrase(queued.label, queued.tone),
+    )
+
+
 CHANGE_TABLE_STATES = {
     # Its rows in the section around them, as an approval card holds them,
     # once approved: each row says how the work making it stands.
     "in-section": Example(
         '{% section "example-agent wants to change the example timeout" %}'
         "{% change_table preview section=False %}{% endsection %}",
-        lambda: {
-            "preview": replace(
-                compare({"example_timeout_seconds": 60}, {"example_timeout_seconds": 300}, label="", amends=True),
-                stands=Standing(QUEUED).label,
-            )
-        },
+        lambda: {"preview": _queued_change()},
     ),
     "empty": Example(
         '{% section "Example request 3" %}<p>An example start, which changes no field.</p>'
@@ -606,7 +622,7 @@ CHANGE_TABLE_STATES = {
                             "example.third": {
                                 SUMMARY: {
                                     "label": "An example record",
-                                    "value": dotted("Changes an example thing", "Any example machine", "No sudo"),
+                                    "value": str(dotted("Changes an example thing", "Any example machine", "No sudo")),
                                 },
                                 **_CHANGED_AFTER,
                             },
@@ -684,7 +700,7 @@ def _check_results() -> dict[str, Any]:
     not read with only why."""
 
     def result(label: str, reading: Reading) -> CheckResult:
-        check = Check("example", label, lambda _subject: reading, "an example stranger reaching HQ", "", unmet=label)
+        check = Check("example", label, lambda _subject: reading, "an example stranger reaching HQ", None, unmet=label)
         return CheckResult(check, reading)
 
     counts = (
@@ -797,14 +813,8 @@ ROW_EDITOR = Example(
 ROW_EDITOR_STATES = {
     # A row's editor: the way in, closed, and the address that opens the
     # first row's form in the line beneath it.
-    "states": Example(
-        *_edited_rows("Example runs to correct", "example-01", "example-02"),
-        address="/example/runs/",
-    ),
-    "open": Example(
-        *_edited_rows("Example runs corrected", "example-11", "example-12"),
-        address="/example/runs/?edit=example-11",
-    ),
+    "states": _edited_rows("Example runs to correct", "example-01", "example-02", "/example/runs/"),
+    "open": _edited_rows("Example runs corrected", "example-11", "example-12", "/example/runs/?edit=example-11"),
 }
 
 
@@ -933,7 +943,7 @@ def _every_kind() -> DataTable:
     id, data, mark, order and ask, a run of parts as far as its line holds,
     a blank cell, a total in the foot, and a region of its own height."""
 
-    def row(name: str, **options) -> tables.Row:
+    def row(name: str, **options: Any) -> tables.Row:
         return tables.Row(
             (
                 Cell(name, f"/example/{name}/", readout=True, name=True, fold=bool(options.get("folds"))),
@@ -953,22 +963,23 @@ def _every_kind() -> DataTable:
             replace(
                 head.cells[0],
                 count=2,
-                lines=(Cell("Machine", muted=True, parts=(Cell("Online", dot=True, shows="narrow"),)),),
+                lines=(Cell("Machine", muted=True, parts=Listed(Cell("Online", shows="narrow"))),),
             ),
             *head.cells[1:4],
             Cell(
-                "Up 1 week,",
-                parts=(
-                    Cell("healthy", muted=True, title="An example health check"),
-                    Cell("example check", muted=True, dot=True, shows="narrow-more"),
-                ),
+                parts=Listed(
+                    Listed(
+                        Cell("Up 1 week,"), Cell("healthy", muted=True, title="An example health check"), join="spaced"
+                    ),
+                    Cell("example check", muted=True, shows="narrow-more"),
+                )
             ),
             *head.cells[5:],
         ),
     )
     rest = tables.Row((Cell("1 more change", "/example/rest/"),), folded="example-fold", across=True)
     blank = row("example-host-03")
-    run = tuple(Cell.chip(name) for name in ("Debian", "Caddy", "Tailscale", "SQLite"))
+    run = Listed(*(Cell.chip(name) for name in ("Debian", "Caddy", "Tailscale", "SQLite")))
     blank = replace(blank, cells=(blank.cells[0], Cell(fit=True, parts=run), *blank.cells[2:-1], Cell(blank=True)))
     from hq.platform.application.pieces import Partial
 
@@ -977,7 +988,7 @@ def _every_kind() -> DataTable:
             Cell(
                 "example-host-04",
                 title="An example host",
-                parts=(Cell.chip("Edge"),),
+                parts=Listed(Cell.chip("Edge"), join="spaced"),
                 below=(
                     tables.Below("", (Cell("An example note kept for the open line."),)),
                     tables.Below("Also sees", (Cell("example-zone", data={"example": "zone"}), Cell("example-bucket"))),
@@ -999,7 +1010,9 @@ def _every_kind() -> DataTable:
                 "an example note",
                 muted=True,
                 tip="What the note says in full",
-                parts=(Cell("…1234", muted=True, aloud="ending in 1234", data={"example": "digits"}),),
+                parts=Listed(
+                    Cell("…1234", muted=True, aloud="ending in 1234", data={"example": "digits"}), join="spaced"
+                ),
             ),
         ),
         id="example-host-04",
@@ -1043,11 +1056,11 @@ def _queue_kind() -> DataTable:
     from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
     from hq.platform.core.part_examples.records import ICON_LINKS as LINKS, opened_problems
 
-    def piece(part, **given) -> Cell:
+    def piece(part: Part, **given: Any) -> Cell:
         # Each says on its line what it is about, so its line says something.
         return Cell(piece=tables.Piece(Partial(part.partial), given, words=part.about))
 
-    def row(item: dict) -> tables.Row:
+    def row(item: dict[str, Any]) -> tables.Row:
         css = "is-mark" if item["status"] == "serious" else "is-mark visually-hidden"
         mark = Cell.toned(item["urgency"], item["status"], css=css)
         gist = Cell(item["detail"], shows="gist", data={"example": "gist"})
@@ -1056,7 +1069,9 @@ def _queue_kind() -> DataTable:
             piece(OPERATOR_STEPS, steps=item["steps"]),
             piece(ICON_LINKS, **LINKS.given()),
         )
-        title = Cell(item["label"], "/example/", parts=(mark, gist), below=(tables.Below("", pieces),))
+        title = Cell(
+            item["label"], "/example/", parts=Listed(mark, gist, join="spaced"), below=(tables.Below("", pieces),)
+        )
         return tables.Row((title,))
 
     return DataTable("Example queue", (TableColumn("Item"),), tuple(row(decision(each)) for each in opened_problems()))
@@ -1077,9 +1092,16 @@ def _identifiers() -> DataTable:
                     Cell(
                         "example-host-01",
                         "/example/host/",
-                        parts=tuple(
-                            Cell(host, f"/example/{host}/", dot=True)
-                            for host in ("example-lab-server", "ex-cloud-edge-01", "example-edge-02", "example-nas-01")
+                        parts=Listed(
+                            *(
+                                Cell(host, f"/example/{host}/")
+                                for host in (
+                                    "example-lab-server",
+                                    "ex-cloud-edge-01",
+                                    "example-edge-02",
+                                    "example-nas-01",
+                                )
+                            )
                         ),
                     ),
                     Cell("example.read", readout=True),
@@ -1095,6 +1117,32 @@ def _identifiers() -> DataTable:
     )
 
 
+def _long_identifiers() -> DataTable:
+    """Image references longer than a line of words naming each row, beside
+    the words of the host each runs on and its state."""
+
+    return table(
+        "Example images",
+        (
+            TableColumn("Image", kind="identifier"),
+            TableColumn("Runs as", css="key-col"),
+            TableColumn("State", kind="status"),
+        ),
+        (
+            Cell(
+                "registry.example.net/example-builds/example-automation-server:2026.11.3-example2404-ls45", readout=True
+            ),
+            "example-automation on example-host-01",
+            "Running",
+        ),
+        (
+            Cell("ghcr.io/example-app/example-server:v1.120.0", readout=True),
+            "example-server on example-host-01",
+            "Stopped",
+        ),
+    )
+
+
 DATA_TABLE_STATES = {
     # Every kind of absence, each saying why, beside cells that hold values.
     "absent": Example("{% data_table table %}", context=lambda: {"table": absences()}),
@@ -1104,6 +1152,10 @@ DATA_TABLE_STATES = {
     # grant and a directive in a sentence: no name breaks at a hyphen or a
     # dot while its share holds it whole.
     "identifiers": Example("{% data_table table %}", context=lambda: {"table": _identifiers()}),
+    # A name longer than a line of words, which a narrow box gives the row's
+    # width, each other column on a line of its own beneath it: it breaks only
+    # at its seams.
+    "long-identifiers": Example("{% data_table table %}", context=lambda: {"table": _long_identifiers()}),
     # A statement true of every row, beneath them once.
     "note": Example(
         "{% data_table table %}",

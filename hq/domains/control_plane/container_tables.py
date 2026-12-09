@@ -13,9 +13,9 @@ from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
 from hq.platform.application.figured import Figure
-from hq.platform.application.labels import capfirst
+from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
-from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn, quiet
 from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
 
@@ -58,7 +58,7 @@ def status_cell(container: Any, up: str) -> Cell:
     up = up or container.status
     # How long it has been up orders the column, where HQ counted it (``up_for``).
     lasted = str(up.figure) if isinstance(up, Figure) else ""
-    checked = (Cell(str(check), muted=True, title=capfirst(check.said)),) if check else ()
+    checked = Listed(Cell(str(check), muted=True, title=capfirst(check.said)) if check else None, join="spaced")
     said = Cell(f"{up},", parts=checked, sort=lasted) if check else Cell(up)
     return replace(Cell.state(container.state), lines=(said,)) if not container.state.running else said
 
@@ -94,7 +94,7 @@ def machine_containers(label: str, found: Sequence[Any], items: Mapping[str, Any
             else Cell(container.image_label, readout=True)
         )
         return (
-            replace(name, lines=(Cell(stack, muted=True),) if stack else ()),
+            replace(name, lines=quiet(stack)),
             image,
             *(standing_cells(item) if item else (Cell(), Cell())),
             Cell(container.published),
@@ -132,7 +132,7 @@ def every_container(found: Sequence[Any]) -> DataTable:
                     Cell(
                         item.running.name,
                         item.url,
-                        lines=(Cell("on", muted=True, parts=(Cell.of(item.machine.link),)),),
+                        lines=(Cell("on", muted=True, parts=Listed(Cell.of(item.machine.link), join="spaced")),),
                     ),
                     _image(item.standing),
                     *standing_cells(item),
@@ -150,16 +150,16 @@ def _image(standing: Any) -> Cell:
     """The image by its short name, then its tag, how it is pinned and when it was built."""
 
     if standing.pinned:
-        pinned = Cell("locked", tip="Pinned to its digest, so a moved tag does not change it.", dot=True)
+        pinned = Cell("locked", tip="Pinned to its digest, so a moved tag does not change it.")
     elif standing.built_here:
-        pinned = Cell("built on its host", dot=True)
+        pinned = Cell("built on its host")
     else:
-        pinned = Cell("tag only", tip="It runs whatever the tag pointed at when it was pulled.", dot=True)
-    built = (Cell(f"built {when(standing.built)}", dot=True),) if standing.built else ()
+        pinned = Cell("tag only", tip="It runs whatever the tag pointed at when it was pulled.")
+    built = Cell(f"built {when(standing.built)}") if standing.built else None
     return Cell(
         standing.image.short,
         readout=True,
-        lines=(Cell(standing.tag or "no version tag", muted=True, parts=(pinned, *built)),),
+        lines=(Cell(standing.tag or "no version tag", muted=True, parts=Listed(pinned, built)),),
     )
 
 
@@ -218,7 +218,7 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     elif standing.state != VULNERABLE:
         known = Cell()
     runs = tuple(
-        Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
+        Cell(item.running.name, item.url, muted=True, parts=Listed(Cell("on"), Cell(item.machine.name), join="spaced"))
         for item in group["containers"]
     )
     if (working := group.get("working")) and (worked := Cell.standing(working)):
@@ -257,9 +257,10 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
         replace(
             Cell.state(Severity.of(advisory["severity"])),
             role="prose" if advisory.get("summary") else "",
-            parts=(
+            parts=Listed(
                 Cell.of(declared_link(advisory["id"], web_url(advisory.get("url", "")), kind="dependency")),
-                *((Cell(advisory["summary"]),) if advisory.get("summary") else ()),
+                Cell(advisory["summary"]) if advisory.get("summary") else None,
+                join="spaced",
             ),
         )
         for advisory in standing.advisories
@@ -267,10 +268,11 @@ def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
     urgent = tuple(
         replace(
             Cell.toned(Severity.of(finding["severity"]), "serious"),
-            parts=(
+            parts=Listed(
                 Cell.of(declared_link(finding["id"], web_url(finding.get("url", "")), kind="dependency")),
                 Cell(finding["package"], readout=True),
                 change(finding["installed"], get_text_list(list(finding["fixed"]), "or")),
+                join="spaced",
             ),
         )
         for finding in standing.urgent[:_URGENT_SHOWN]

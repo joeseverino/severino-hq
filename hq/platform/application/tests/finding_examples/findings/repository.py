@@ -95,6 +95,21 @@ SEALED = {
         }
     ],
 }
+# A job whose step marks only its exit, its log's last lines output before
+# the failure, and whose check run's failure annotations say what failed.
+ANNOTATED = {
+    "step": "Run the composed suite",
+    "error": "Process completed with exit code 1.",
+    "log": ["Ran 812 tests in 41.2s", "Destroying test database for alias 'default'..."],
+    "annotations": [
+        {"path": "example/alpha/tests.py", "line": 12, "level": "failure", "message": "FAIL: test_routes\nTraceback"},
+        {"path": ".github", "level": "warning", "message": "Node.js 20 actions are deprecated."},
+        {"path": ".github", "level": "failure", "message": "composed suite: FAILED"},
+        {"path": ".github", "level": "failure", "message": "Process completed with exit code 1."},
+    ],
+}
+# A job whose log says nothing of why it failed.
+UNSAID = {"step": "Run tests", "error": "Process completed with exit code 1.", "log": ["Ran 812 tests in 41.2s"]}
 # A check no workflow owns, as its output says why: its title and summary.
 DENIED = {"error": "1 dependency has a denied license", "log": ["example-lib 1.2.0: GPL-3.0 is denied"]}
 
@@ -133,7 +148,9 @@ EXAMPLES = (
             # its log was read.
             alpha(
                 checks={"state": "failure", "failing": ["lint", "test"], "failures": {"test": {"step": "Run tests"}}},
-                raises=(Raised("alpha: Failing on main", gist="Failing jobs: lint, test (at Run tests)"),),
+                raises=(
+                    Raised("alpha: Failing on main", gist="Failing jobs: lint, test (at Run tests). Cause unknown"),
+                ),
             ),
             # A check no workflow owns says why in its own output.
             alpha(
@@ -149,6 +166,28 @@ EXAMPLES = (
                         "alpha: Failing on main",
                         gist="Failing job: ci (at Install tools). mise ERROR Failed to install"
                         " aqua:astral-sh/uv@0.13.10: uv@0.13.10 is not in the lockfile",
+                    ),
+                ),
+            ),
+            # Its check run's failure annotations say why, over the output before the failure;
+            # with nothing that says, it says so, and still leads to the run.
+            alpha(
+                **failed(compose=ANNOTATED),
+                raises=(
+                    Raised(
+                        "alpha: Failing on main",
+                        gist="Failing job: compose (at Run the composed suite). FAIL: test_routes; composed suite: FAILED",
+                        primary=("Open run", "https://github.com/example/alpha/actions/runs/1"),
+                    ),
+                ),
+            ),
+            alpha(
+                **failed(test=UNSAID),
+                raises=(
+                    Raised(
+                        "alpha: Failing on main",
+                        gist="Failing job: test (at Run tests). Cause unknown",
+                        primary=("Open run", "https://github.com/example/alpha/actions/runs/1"),
                     ),
                 ),
             ),

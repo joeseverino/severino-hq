@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 lazy from django.utils.text import get_text_list
 
 from hq.domains.control_plane.provider_spec import expiry_phrase
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import Listed, dotted
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.names import in_zone
 
@@ -225,7 +225,10 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
     their capabilities permit; every other figure is the shared reading.
     """
 
-    estate = estate_reading()
+    return _cards(estate_reading(), connection_total(principal=principal))
+
+
+def _cards(estate: Estate, total: ConnectionTotal) -> tuple[dict[str, Any], ...]:
     if estate.empty:
         return ()
     incomplete = sum(1 for service in estate.services if service.faults)
@@ -274,20 +277,24 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                     "label": label,
                     "value": Phrase("Expired", Tone.SERIOUS) if first.lapsed else span(first.days),
                     "url": first.url or reverse(listed),
-                    "detail": Phrase(
-                        dotted(
-                            first.subject,
-                            first.source,
-                            when_day(first.expires) if first.lapsed else "",
-                            "not auto-renewed" if missed else "",
-                        ),
-                        Tone.ATTENTION if missed else "",
-                    ),
+                    "detail": _expiry_line(first, missed=missed),
                 }
             )
-    if (total := connection_total(principal=principal)).total:
+    if total.total:
         found.append(_connections_card(estate, total))
     return tuple(found)
+
+
+def _expiry_line(first: Expiry, *, missed: bool) -> Listed[str]:
+    """What runs out and where, the day it ran out, and that its renewal was
+    missed, the one part that asks in its tone."""
+
+    return dotted(
+        first.subject,
+        first.source,
+        when_day(first.expires) if first.lapsed else "",
+        Phrase("not auto-renewed", Tone.ATTENTION) if missed else "",
+    )
 
 
 def _connections_card(estate: Estate, total: ConnectionTotal) -> dict[str, Any]:
@@ -313,7 +320,7 @@ def _connections_card(estate: Estate, total: ConnectionTotal) -> dict[str, Any]:
     return card
 
 
-def _answers_at(machine) -> str:
+def _answers_at(machine: Any) -> str:
     """Where a machine answers, as few addresses as say it.
 
     Loopback is left out, since it is true of every machine and reaches none of
@@ -327,13 +334,19 @@ def _answers_at(machine) -> str:
     return ", ".join((typed or reachable)[:2])
 
 
-def overview(*, principal: Principal):
-    shown = cards(principal=principal)
-    estate = estate_reading()
-    # A service is drawn when HQ reads its health, as a machine is when a
-    # connection reaches it: one with no health reading (a DNS record only,
-    # hosted elsewhere) is neither up nor down, and a hollow dot would say down.
-    checked = tuple(service for service in estate.services if service.health.state is not None)
+def overview(*, principal: Principal) -> DomainOverview:
+    return DomainOverview(
+        description="Machines, services, domains and connections.",
+        url=reverse("control_plane:topology"),
+        kpis=figures(estate_reading(), connection_total(principal=principal)),
+    )
+
+
+def figures(estate: Estate, total: ConnectionTotal) -> tuple[Kpi, ...]:
+    """The estate card's figures, as the dashboard draws them from the reading
+    and the catalog from example inputs."""
+
+    shown = _cards(estate, total)
     # A part of a whole is drawn as well as said: one dot a machine or a
     # service, naming it when pointed at and leading to its page. On the
     # overview only: the cards are also a transport payload, which carries no
@@ -343,7 +356,7 @@ def overview(*, principal: Principal):
             tuple(
                 Dot(
                     filled=machine.state is MachineState.ONLINE,
-                    tip=dotted(machine.name, _answers_at(machine), machine.state),
+                    tip=str(dotted(machine.name, _answers_at(machine), machine.state)),
                     url=entity_link("machine", machine.name).url,
                 )
                 for machine in estate.machines
@@ -352,31 +365,35 @@ def overview(*, principal: Principal):
         "hq.estate.services": Dots(
             tuple(
                 # Filled for what the services page calls healthy, so a dot is
-                # never greener than the State it leads to.
+                # never greener than the State it leads to, and unread for one
+                # HQ reads no health of (a DNS record only, hosted elsewhere).
                 Dot(
-                    filled=service.health.state == Tone.GOOD,
-                    tip=dotted(service.hostname, service.faults[0] if service.faults else service.health.label),
+                    filled=None if service.health.state is None else service.health.state == Tone.GOOD,
+                    tip=str(dotted(service.hostname, service.faults[0] if service.faults else service.health.label)),
                     url=entity_link("service", service.hostname).url,
                 )
-                for service in checked
+                for service in estate.services
             ),
-            whole=len(estate.services),
         ),
     }
     # One word each, so a label and its mark fit a narrow column; the note
     # carries the rest. For a date that runs out, the note is what and when.
     labels = {"hq.estate.registration": "Renewal", "hq.estate.certificate": "Certificate"}
-    notes, tips = {}, {}
+    notes: dict[str, Listed[str]] = {}
+    tips: dict[str, str] = {}
     for card_id, expiries in (
         ("hq.estate.registration", estate.registrations),
         ("hq.estate.certificate", estate.operator_certificates),
     ):
-        if expiries and expiries[0] not in estate.missed:
-            first = expiries[0]
-            # The value says it lapsed, so the note gives the day alone.
+        if not expiries:
+            continue
+        first = expiries[0]
+        # One that runs out on its own says what and when; one whose renewal
+        # was missed keeps its card's line: where it is served and that it was missed.
+        if first not in estate.missed:
             notes[card_id] = dotted(first.subject, when_day(first.expires))
-        if expiries and expiries[0].covers:
-            tips[card_id] = f"Covers {get_text_list(list(expiries[0].covers), 'and')}"
+        if first.covers:
+            tips[card_id] = f"Covers {get_text_list(list(first.covers), 'and')}"
     icons = {
         "hq.estate.machines": "server",
         "hq.estate.services": "layers",
@@ -385,21 +402,17 @@ def overview(*, principal: Principal):
         "hq.estate.certificate": "lock",
         "hq.estate.connections": "link",
     }
-    return DomainOverview(
-        description="Machines, services, domains and connections.",
-        url=reverse("control_plane:topology"),
-        kpis=tuple(
-            Kpi(
-                label=labels.get(card["id"], card["label"]),
-                value=card.get("value", ""),
-                detail=notes.get(card["id"]) or card.get("detail", ""),
-                url=card["url"],
-                icon=icons.get(card["id"], ""),
-                drawing=drawings.get(card["id"]),
-                tip=tips.get(card["id"], ""),
-            )
-            for card in shown
-        ),
+    return tuple(
+        Kpi(
+            label=labels.get(card["id"], card["label"]),
+            value=card.get("value", ""),
+            detail=notes.get(card["id"]) or card.get("detail", ""),
+            url=card["url"],
+            icon=icons.get(card["id"], ""),
+            drawing=drawings.get(card["id"]),
+            tip=tips.get(card["id"], ""),
+        )
+        for card in shown
     )
 
 

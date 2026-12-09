@@ -7,7 +7,7 @@ from typing import Any
 
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, AgentStanding, DeviceRow, Streams
 from hq.platform.application.agent_devices import DeviceStanding
-from hq.platform.application.labels import capfirst
+from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
 from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
@@ -45,7 +45,7 @@ def agents(found: Sequence[tuple[AgentStanding, Any]]) -> DataTable:
 def _agent(standing: AgentStanding, actions: Any) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id}
-    blocked = (Cell.toned(DeviceStanding.BLOCKED, "attention"),) if identity.blocked_at else ()
+    blocked = Listed(Cell.toned(DeviceStanding.BLOCKED, "attention") if identity.blocked_at else None, join="spaced")
     if identity.blocked_at:
         data["blocked"] = ""
     name = Cell(
@@ -102,14 +102,22 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
             lines.append(Cell(said, data={"role": "none"}))
         else:
             confirmed = Cell(moment=standing.role_confirmed)
-            lines.append(Cell("Role confirmed", parts=(confirmed,), data={"role": standing.role}))
+            lines.append(Cell("Role confirmed", parts=Listed(confirmed, join="spaced"), data={"role": standing.role}))
     streams = standing.streams
     if streams.open and not streams.full:
         said = f"{streams.open} of {counted(streams.cap, 'live update stream,live update streams')} open."
         lines.append(Cell(said, data={"streams": "open"}))
     for watched in streams.watching:
-        changed = (Cell("changed"), Cell(moment=watched.changed_at)) if watched.changed_at else ()
-        lines.append(Cell("Watching", parts=(_code(watched.resource), *changed), data={"watching": watched.resource}))
+        changed = (
+            Listed(Cell("changed"), Cell(moment=watched.changed_at), join="spaced") if watched.changed_at else None
+        )
+        lines.append(
+            Cell(
+                "Watching",
+                parts=Listed(_code(watched.resource), changed, join="spaced"),
+                data={"watching": watched.resource},
+            )
+        )
     if standing.in_force:
         lines.append(Cell("Permissions:", parts=_codes(standing.in_force)))
     if standing.beyond_role:
@@ -117,17 +125,18 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
         lines.append(Cell(said, parts=_codes(standing.beyond_role)))
     if standing.missing:
         lines.append(Cell("Not granted:", parts=_codes(standing.missing), data={"missing": ""}))
-        grant = (
+        grant = Listed(
             _code(identity.client_id),
             Cell("in your sign-in service, then sign it in again."),
             Cell("Client setup", CLIENT_SETUP, external=True),
+            join="spaced",
         )
         lines.append(Cell(f"Grant {agreed(len(standing.missing), 'it,them')} to", parts=grant, data={"missing": ""}))
     return (Below("", tuple(lines)),) if lines else ()
 
 
-def _codes(names: Iterable[str]) -> tuple[Cell, ...]:
-    return tuple(_code(name) for name in names)
+def _codes(names: Iterable[str]) -> Listed[Cell]:
+    return Listed(*(_code(name) for name in names), join="spaced")
 
 
 def _code(name: str) -> Cell:
@@ -143,7 +152,7 @@ def _by(said: str, person: Any) -> str:
 def _dotted(said: list[Cell]) -> tuple[Cell, ...]:
     """Words said in a muted line, each a whole part past a dot."""
 
-    return (Cell(muted=True, fit=True, parts=tuple(said)),) if said else ()
+    return (Cell(muted=True, fit=True, parts=Listed(*said)),) if said else ()
 
 
 def _activity(activity: Activity, streams: Streams | None) -> Cell:
@@ -156,13 +165,13 @@ def _activity(activity: Activity, streams: Streams | None) -> Cell:
         too_much = "for calling too much"
         if activity.limited and activity.limited != activity.refused:
             too_much = f"{activity.limited} {too_much}"
-        reason = (Cell(too_much, muted=True),) if activity.limited else ()
+        reason = Listed(Cell(too_much, muted=True) if activity.limited else None, join="spaced")
         lines.append(replace(refused, parts=reason))
     if streams is not None and streams.full:
         full = Cell.toned(
             f"{streams.open} of {counted(streams.cap, 'stream')} open", "attention", data={"streams": "full"}
         )
-        lines.append(replace(full, parts=(Cell("so another is refused", muted=True),)))
+        lines.append(replace(full, parts=Listed(Cell("so another is refused", muted=True), join="spaced")))
     return Cell(lines=tuple(lines), sort=str(activity.changes))
 
 
@@ -257,10 +266,10 @@ def offers(endpoint: Any) -> DataTable:
 
 
 def _offered(item: Any) -> Row:
-    reads = (Cell("Reads only", muted=True, dot=True),) if item.reads_only else ()
+    reads = Listed(Cell("Reads only", muted=True) if item.reads_only else None)
     more = (Below("", tuple(Cell(quoted=paragraph) for paragraph in item.more)),) if item.more else ()
     name = replace(_code(item.name), header=True, parts=reads, below=more)
     summary = Cell(quoted=item.summary, role="data")
     if item.title:
-        summary = Cell(item.title, name=True, role="data", parts=(Cell(quoted=item.summary),))
+        summary = Cell(item.title, name=True, role="data", parts=Listed(Cell(quoted=item.summary), join="spaced"))
     return Row((name, summary))

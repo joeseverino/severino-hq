@@ -12,7 +12,7 @@ lazy from hq.domains.control_plane.observations import stored_record
 
 from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer, Kpi
-from .labels import dotted
+from .labels import Listed, dotted, say
 from .moments import when
 from .projection import read_once
 from .tables import Cell
@@ -63,8 +63,8 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
     return (
         _fact(
             "Version",
-            dotted(*(version.number for version in deployment.versions)) if deployment else NoneHeld("deployment"),
-            *((f"Deployed {when(deployment.created_on)}",) if deployment and deployment.created_on else ()),
+            str(dotted(*(version.number for version in deployment.versions))) if deployment else NoneHeld("deployment"),
+            *((say(t"Deployed {when(deployment.created_on)}"),) if deployment and deployment.created_on else ()),
         ),
         _fact("Requests this month", REFUSED if worker.requests is None else f"{worker.requests:,}"),
         _fact("Errors this month", REFUSED if worker.errors is None else f"{worker.errors:,}"),
@@ -86,7 +86,7 @@ def facts(worker: WorkerRecord) -> tuple[Kpi, ...]:
     )
 
 
-def _fact(label: str, value: str | Absent, *lines: str) -> Kpi:
+def _fact(label: str, value: str | Absent, *lines: str | Listed[str]) -> Kpi:
     """One fact, the lines beneath its value its answer's reasons."""
 
     return Kpi(label, Answer(value, lines) if lines and isinstance(value, str) else value)
@@ -112,7 +112,7 @@ def deployment_rows(worker: WorkerRecord) -> tuple[tuple[Cell, ...], ...]:
 
 def _deployment_row(deployment: WorkerDeploymentRecord) -> tuple[Cell, ...]:
     return (
-        Cell(dotted(*(_version(each.number, each.tag) for each in deployment.versions))),
+        Cell(parts=dotted(*(Cell(_version(each.number, each.tag)) for each in deployment.versions))),
         Cell(deployment.source),
         Cell(deployment.author_email),
         Cell(moment=deployment.created_on, muted=True),

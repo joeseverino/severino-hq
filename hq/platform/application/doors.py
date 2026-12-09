@@ -137,7 +137,7 @@ class Attribution:
     def words(self) -> str:
         """The whole of it on one line: "example-agent, over MCP · approved by joe"."""
 
-        return dotted(self.asker, self.approved)
+        return str(dotted(self.asker, self.approved))
 
     @property
     def approved(self) -> str:

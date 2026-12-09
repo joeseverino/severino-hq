@@ -12,7 +12,8 @@ from ..findings.model import (
     reconcile_remedy,
 )
 from ..findings.steps import Do, Yours
-from ..moments import aged, when
+from ..labels import say
+from ..moments import when
 from ..tone import Tone
 from ..ui import agreed, ended
 from . import credential_findings
@@ -55,7 +56,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION,
                 gist=ended(error)
                 if error
-                else aged("Last checked ", when(node.observed_at), ".")
+                else say(t"Last checked {when(node.observed_at)}.")
                 if node.observed_at
                 else "",
                 evidence=(

@@ -18,7 +18,7 @@ from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
 from hq.platform.core.example_estate.docker import UP_FOR
 from hq.platform.core.example_estate.names import HQ_PULL_HEAD, stamp
-from hq.platform.core.example_estate.sweep import store
+from hq.platform.core.example_estate.sweep import amend, store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
 
@@ -110,7 +110,8 @@ class SettleTests(TestCase):
             self.assertLessEqual({UNIT_KIND, RUNTIME_KIND, REHEARSAL_KIND}, set(read["kinds"]))
 
         # The pass it starts reads them, and keeps production's figures at that uptime.
-        with frozen(settles + timedelta(minutes=1)) as now:
+        now = settles + timedelta(minutes=1)
+        with frozen(now):
             self.up(started, now)
             ProviderInventory.objects.filter(kind__in=read["kinds"]).update(read_at=now, observed_at=now)
             self.assertIsNotNone(self.settle())
@@ -150,3 +151,41 @@ class SettleTests(TestCase):
 
         self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
         self.assertTrue(taken.pages_unread)
+
+    def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
+        from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
+        from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+        from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
+
+        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
+        live = timezone.now() - rehearsals.ended(rehearsals.RUNNING)
+        held = {}
+
+        def read_without_it(record):
+            held.update(next(each for each in record["deployments"] if each["sha"] == RUNNING))
+            deployments = [each for each in record["deployments"] if each["sha"] != RUNNING]
+            return {**record, "deployments": deployments, "read_at": (live - timedelta(minutes=1)).isoformat()}
+
+        # Read before the release's deploy began, and its success told since.
+        amend(REPOSITORY_KIND, change=read_without_it, repository="example/hq")
+        status = INBOUND[PROVIDER].facts["deployment_status"]
+        success = status.read(status.asking)["fact"]
+        InboundEvent.objects.create(
+            provider=PROVIDER,
+            event="deployment_status.created",
+            subject="example/hq",
+            delivery_id="c0ffee00-0000-4000-8000-000000000002",
+            source=InboundSource.WORKER,
+            received_at=live,
+            outcome=InboundOutcome.APPLIED,
+        ).told(about=RUNNING, said_at=live, fact={**success, "image": rehearsals.RUNNING.image}).save()
+        self.assertIsNone(self.settle())
+
+        # The read its success asked for lands.
+        amend(
+            REPOSITORY_KIND,
+            change=lambda record: {**record, "deployments": [held, *record["deployments"]], "read_at": stamp()},
+            repository="example/hq",
+        )
+
+        self.assertEqual(self.settle().subject, rehearsals.RUNNING.subject)

@@ -79,7 +79,9 @@ def _side(row: ChangeRow, side: str, *, whole: bool) -> Cell:
     return Cell(getattr(row, side), role="data", blank=whole)
 
 
-def _cells(row: ChangeRow, preview: ChangePreview, *, whole: bool, status: bool = True, **head: Any) -> tuple:
+def _cells(
+    row: ChangeRow, preview: ChangePreview, *, whole: bool, status: bool = True, **head: Any
+) -> tuple[Cell, ...]:
     sides = (_side(row, "before", whole=whole),) if preview.compares else ()
     after = _side(row, "after", whole=whole)
     tail = (_status(row.change, preview) if status else Cell(blank=True),) if preview.compares else ()
@@ -110,8 +112,8 @@ def change_table(
                 for row in group.rows
             )
             # A record with no fields to fold is still the row its id names.
-            named_by = {"folds": folds} if group.rows else {"id": folds}
-            bodies.append(Group("", (Row(named, attention=group.widens, **named_by), *fields)))
+            row = Row(named, attention=group.widens, folds=folds if group.rows else "", id="" if group.rows else folds)
+            bodies.append(Group("", (row, *fields)))
     sides = (
         (TableColumn("Before"), TableColumn("After", css="key-col"))
         if preview.compares

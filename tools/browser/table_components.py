@@ -12,14 +12,14 @@ from tools.browser.probes.settle import (
     PRESS_EVERY_SHOWN,
     SETTLE,
 )
-from tools.browser.probes.tables import (
+from tools.browser.probes.table_presses import (
     COLUMNS_SHOWN,
     ROW_TOGGLE_TABLES,
     ROW_TOGGLES,
     SORT_BY,
-    TABLES_THAT_DO_NOT_FIT,
     row_toggle_values,
 )
+from tools.browser.probes.tables import TABLES_THAT_DO_NOT_FIT
 from tools.browser.reading import probe
 from tools.browser.widths import PHONE_SCREEN, WIDE
 

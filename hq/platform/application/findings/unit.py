@@ -17,13 +17,15 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
 from ..action_links import ActionLink
+from ..display_words import Code
+from ..figured import Figure
 from ..freshness import behind
-from ..labels import capfirst
-from ..moments import Span, aged, moment, when
+from ..labels import capfirst, say
+from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
 from ..security import Capability
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted, ended
 from ..unit_flow import OVERDUE_AFTER, STALLED_RULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
@@ -270,7 +272,7 @@ def stopped_reporting(
         read_capabilities=WORKER_READ,
         claim=claim,
         severity=severity,
-        gist=aged("Last seen ", when(seen_at), "."),
+        gist=say(t"Last seen {when(seen_at)}."),
         evidence=(("Last seen", when(seen_at)),),
         fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start the worker"),
         primary=primary,
@@ -286,8 +288,8 @@ def _ended(unit: UnitState) -> str:
     return f"{result}, status {unit.main_status}" if unit.main_status else result
 
 
-def _failed_when(machine: str, unit: UnitState) -> str:
-    return when(unit.ended_at) if unit.ended_at else f"before {machine} last started"
+def _failed_when(machine: str, unit: UnitState) -> Figure | Phrase:
+    return when(unit.ended_at) if unit.ended_at else say(t"before {Code(machine)} last started")
 
 
 def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
@@ -295,8 +297,8 @@ def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
 
     last = max(failed, key=lambda unit: moment(unit.ended_at) or datetime.min.replace(tzinfo=UTC))
     if len(failed) == 1:
-        return ended(f"Ended {_ended(last)}, {_failed_when(machine, last)}")
-    return ended(f"None has run since the last of them failed {_failed_when(machine, last)}")
+        return say(t"Ended {Quoted(_ended(last))}, {_failed_when(machine, last)}.")
+    return say(t"None has run since the last of them failed {_failed_when(machine, last)}.")
 
 
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -373,7 +375,7 @@ _failed_by_name = OnEachMachine(
         if len(rows[0].failed) == 1
         else f"{counted(len(rows[0].failed), 'unit')} failed"
     ),
-    gist=lambda rows: aged("Failed when read ", when(rows[0].read_at), "."),
+    gist=lambda rows: say(t"Failed when read {when(rows[0].read_at)}."),
     evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
     fixes=lambda node, row: tuple(
         step

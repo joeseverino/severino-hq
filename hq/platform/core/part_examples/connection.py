@@ -1,18 +1,27 @@
 """The examples of the connection panel's parts: the peering, the identity and the link."""
 
-from hq.platform.application.request.channel import NETWORK_CHANNEL, TAILNET_CHANNEL
+lazy from collections.abc import Iterable
+
+from hq.platform.application.request.channel import NETWORK_CHANNEL, TAILNET_CHANNEL, Channel
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.request.connection import Connection, Peering
 lazy from hq.platform.application.request.headers import RESPONSE_CHECKS
 lazy from hq.platform.application.request.identity import Identity
 lazy from hq.platform.application.request.standard import RequestFacts, ServingDeviceResolution
-lazy from hq.platform.application.standards import Check, Reading, measure
+lazy from hq.platform.application.standards import Check, Measurement, Reading, measure
 lazy from hq.platform.application.tailnet import Device
 lazy from hq.platform.application.tailnet_presence import Presence
 
 
-def _connection(channel=TAILNET_CHANNEL, *, path="direct", held=True, linked=True, failing=False):
+def _connection(
+    channel: Channel = TAILNET_CHANNEL,
+    *,
+    path: str = "direct",
+    held: bool = True,
+    linked: bool = True,
+    failing: bool = False,
+) -> Connection:
     """A request as the connection panel reads it: from an example laptop to
     an example HQ, over ``path`` (``direct``, ``relayed``, or ``""`` for no
     tailnet reading), its checks confirmed when ``held`` and one not yet
@@ -51,7 +60,7 @@ def _connection(channel=TAILNET_CHANNEL, *, path="direct", held=True, linked=Tru
         if held
         else Reading.unavailable(detail=detail)
     )
-    check = Check("example-check", "Example check", lambda _facts: reading, "", "", unmet="")
+    check = Check("example-check", "Example check", lambda _facts: reading, "", None, unmet="")
     return Connection(
         facts,
         measure(facts, (check,)),
@@ -60,13 +69,13 @@ def _connection(channel=TAILNET_CHANNEL, *, path="direct", held=True, linked=Tru
     )
 
 
-def _posture(met, *, advanced=True):
+def _posture(met: Iterable[bool | None], *, advanced: bool = True) -> Measurement:
     """The estate's posture, one example check for each reading in ``met``:
     met, not met, or ``None`` for not read."""
 
-    def check(index, held):
+    def check(index: int, held: bool | None) -> Check:
         reading = Reading.unavailable() if held is None else Reading.judged(held)
-        return Check(f"example-{index}", f"Example check {index}", lambda _subject: reading, "", "", unmet="")
+        return Check(f"example-{index}", f"Example check {index}", lambda _subject: reading, "", None, unmet="")
 
     return measure(None, tuple(check(index, held) for index, held in enumerate(met, 1)), enforced=advanced)
 
@@ -82,7 +91,7 @@ IDENTITY = Example(
 )
 
 
-IDENTITY_STATES = {
+IDENTITY_STATES: dict[str, Example] = {
     # An account named as whose it is, in a card beside its band of counts, as
     # the Starred page draws your GitHub profile: its picture, its name with
     # a state beside it, its handle and a line in its own words. The card lays

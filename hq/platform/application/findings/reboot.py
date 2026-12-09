@@ -11,6 +11,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, REBOOT_KIND
 
+from ..labels import say
 from ..moments import moment, since_when, when_at
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
@@ -75,7 +76,7 @@ def _waiting(rows: tuple[RebootState, ...]) -> str:
 
     (row, *_) = rows
     since = moment(row.since)
-    waited = f"Waiting {since_when(since)}" if row.pending and since else ""
+    waited = say(t"Waiting {since_when(since)}") if row.pending and since else ""
     packages = (
         f"for {get_text_list(list(row.packages[:3]) + ([counted(len(row.packages) - 3, 'more', 'more')] if len(row.packages) > 3 else []), 'and')}"
         if row.packages

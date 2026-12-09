@@ -25,6 +25,7 @@ from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
 
+from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import Truncator
 from pydantic import (
@@ -361,7 +362,7 @@ class SourceStanding:
         return self.proposal if self.proposal is not None and self.proposal.pending else None
 
 
-def _scans():
+def _scans() -> QuerySet[SeenRun]:
     """The source's scans, each with the state Runs shows it in."""
 
     return seen_as_runs(
@@ -671,12 +672,14 @@ class HeadWay:
         preview = self.asked[0]
         if preview is None:
             return ""
-        return dotted(
-            *(
-                RECAP_KIND.says(record).clause
-                for each in stated(preview.result or {})
-                if each["kind"] == RECAP
-                for record in each["records"]
+        return str(
+            dotted(
+                *(
+                    RECAP_KIND.says(record).clause
+                    for each in stated(preview.result or {})
+                    if each["kind"] == RECAP
+                    for record in each["records"]
+                )
             )
         )
 
@@ -786,7 +789,7 @@ HEAD = SequenceSpec(
 RULES = HEAD.rules()
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows the playbooks domain declares."""
 
     return (HEAD,)

@@ -20,7 +20,7 @@ from ..contracts import SCOPE_NAME, endpoint_has_private_parts
 from ..effects import Effect
 from ..freshness import freshness, last_read
 from ..integrations import held_graph
-from ..labels import dotted
+from ..labels import dotted, say
 from ..moments import when
 from ..projection import read_once
 from ..security import Principal
@@ -223,7 +223,7 @@ class ConnectionView:
         if self.says_missing:
             return permissions_missing(len(self.missing_scopes))
         if self.lifecycle == Lifecycle.UNREPORTED:
-            return f"Last reported {when(observed)}" if observed else ""
+            return say(t"Last reported {when(observed)}") if observed else ""
         if self.lifecycle in (Lifecycle.REVOKED, Lifecycle.UNAUTHORIZED):
             return ""
         if self.lifecycle == Lifecycle.STALE:
@@ -231,7 +231,7 @@ class ConnectionView:
         if self.lifecycle == Lifecycle.READ_FAILED:
             return "; ".join(seen.failure for seen in self.unread)
         if self.lifecycle == Lifecycle.UNREACHABLE:
-            return f"Last tried {when(observed)}" if observed else ""
+            return say(t"Last tried {when(observed)}") if observed else ""
         if self.keyless_use:
             return ""
         return AUTHORITY_LABELS[self.authority]
@@ -249,7 +249,7 @@ class ConnectionView:
         oldest = min(((seen.observed_at, seen.label) for seen in aged if seen.observed_at), default=None)
         if oldest is None:
             return last_read(observed) if observed else ""
-        return dotted(oldest[1], last_read(oldest[0]))
+        return str(dotted(oldest[1], last_read(oldest[0])))
 
     @property
     def unread(self) -> tuple[Sight, ...]:

@@ -71,7 +71,7 @@ class LinkGroupPart(TypedDict):
 
 class InsightPart(TypedDict):
     label: Annotated[str, Describe("What the insight is about, in a few words.")]
-    value: Annotated[str, Describe("What HQ found, in a few words.")]
+    value: Annotated[str | list[str], Describe("What HQ found, in a few words, or the parts of a line of them.")]
     detail: Annotated[str, Describe("More on it, in a sentence; empty for none.")]
     url: Annotated[str, Describe("Where to look into it; empty for none.")]
     rows: Annotated[list[InsightRowPart], Describe("The whole list a counted `value` stands for; empty for none.")]

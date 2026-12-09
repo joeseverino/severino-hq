@@ -1,6 +1,7 @@
 """The examples of the parts that draw records: lists, readings, calendars and changes."""
 
-lazy from collections.abc import Callable
+from typing import Any
+lazy from collections.abc import Callable, Iterable
 lazy from dataclasses import asdict
 lazy from datetime import UTC, date, datetime, timedelta
 
@@ -14,11 +15,17 @@ lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneH
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
 lazy from hq.platform.application.asks import FAILED, RUNNING, Ask, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
-lazy from hq.platform.application.calendar import CalendarEvent, CalendarSource, SourceView, calendar_month
+lazy from hq.platform.application.calendar import (
+    CalendarEvent,
+    CalendarMonth,
+    CalendarSource,
+    SourceView,
+    calendar_month,
+)
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
 lazy from hq.platform.application.connections.context import Read
 lazy from hq.platform.application.connections.credential_sight import Sight
-lazy from hq.platform.application.dashboard import finding_rows, gathered_rows
+lazy from hq.platform.application.dashboard import QueueItem, finding_rows, gathered_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
@@ -27,12 +34,14 @@ lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
+lazy from hq.platform.application.labels import Listed
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
-lazy from hq.platform.application.plugins import gather_attention
+lazy from hq.platform.application.plugins import gather_attention, unreadable_attention
 lazy from hq.platform.application.relationships import Relationships
-lazy from hq.platform.application.tables import Cell, Piece, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
+lazy from hq.platform.core.models import ServerError
 
 
 def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent, ...]]:
@@ -41,11 +50,10 @@ def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent
     return lambda _first, _last: (entry,)
 
 
-def _month_gone_by():
+def _month_gone_by() -> CalendarMonth:
     """A month seen from a day in it: each kind of entry on the days gone by,
-    a bar running on past today, each in a series color whose fill sits
-    closest to the ink a day gone by is set in. Every state draws the same
-    month, since each part's ids are its own in its tree."""
+    a bar running on past today. Every state draws the same month, since each
+    part's ids are its own in its tree."""
 
     month = date(2026, 1, 1)
     today = month.replace(day=21)
@@ -71,7 +79,7 @@ HOST = "example-host-01"
 HOST_PAGE = f"/example/{HOST}/"
 
 
-def _problems(*claims, about=HOST, family="", status="attention"):
+def _problems(*claims: str, about: str = HOST, family: str = "", status: Tone = Tone.ATTENTION) -> list[QueueItem]:
     """The queue's items about a thing, each with its meaning: on that
     thing's page each says its claim alone, and elsewhere the thing's name
     leads it."""
@@ -96,7 +104,7 @@ def _problems(*claims, about=HOST, family="", status="attention"):
     )
 
 
-def _paged(number):
+def _paged(number: int) -> dict[str, dict[str, int | None]]:
     """A list's page ``number`` of three, as ``ListPageMixin.pages`` says it."""
 
     return {
@@ -109,11 +117,11 @@ def _paged(number):
     }
 
 
-def _images():
+def _images() -> DataTable:
     """Images each told as the change it made: one that links its release notes,
     and one whose note runs long."""
 
-    def change(old, new, url=""):
+    def change(old: str, new: str, url: str = "") -> Cell:
         words = f"{old} to {new}"
         return Cell(piece=Piece(Partial.CHANGE, {"from": old, "to": new, "url": url, "code": True}, words=words))
 
@@ -129,7 +137,7 @@ def _images():
     )
 
 
-def _toolbar():
+def _toolbar() -> dict[str, Any]:
     """A list's table as its view hands it to the toolbar: words searched for,
     one filter with an option chosen, a toggle set and a sort."""
 
@@ -156,7 +164,7 @@ def _toolbar():
 
 # Each provider's last sweep, as ``inventory.inventory_state`` hands it over:
 # one current, one out of date, one unreachable.
-def _inventory() -> tuple[dict, ...]:
+def _inventory() -> tuple[dict[str, Any], ...]:
     hourly = ReadCadence(timedelta(hours=1), timedelta(hours=1))
     return (
         {
@@ -201,7 +209,7 @@ def _inventory() -> tuple[dict, ...]:
 PROBLEMS = Example(
     context=lambda: {
         "problems": [
-            *_problems("Out of disk", status="serious"),
+            *_problems("Out of disk", status=Tone.SERIOUS),
             *_problems("example-web-01 runs an image by tag alone"),
             *_problems("Restarts often", about="example-worker-02"),
         ]
@@ -212,7 +220,7 @@ PROBLEMS = Example(
 
 # Drawn for no page, so nothing is found open and it draws what it was given otherwise.
 OPEN_PROBLEMS = Example(
-    "{% open_problems otherwise=problems %}", lambda: {"problems": _problems("Out of disk", status="serious")}
+    "{% open_problems otherwise=problems %}", lambda: {"problems": _problems("Out of disk", status=Tone.SERIOUS)}
 )
 
 
@@ -245,8 +253,8 @@ RECORD_LIST = Example(
 
 
 RECORD_LIST_STATES = {
-    # A list of records, each row's actions ending its line: one that cannot
-    # be pressed, glyphs named by their titles, and a word; a row with a
+    # A list of records, each row's actions ending its line: a glyph named
+    # by its title, and a word; a row with a
     # state, a line of meta and a day, and one leaving HQ.
     "actions": Example(
         '{% section "Example groups" %}{% include "partials/_record_list.html" %}{% endsection %}',
@@ -256,14 +264,6 @@ RECORD_LIST_STATES = {
                     RowTitle("Example savings"),
                     detail="3 example accounts",
                     actions=(
-                        PageAction._built(
-                            label="↑",
-                            url="/example/group/",
-                            method="post",
-                            sends={"action": "up"},
-                            title="Move up",
-                            disabled=True,
-                        ),
                         PageAction._built(
                             label="↓", url="/example/group/", method="post", sends={"action": "down"}, title="Move down"
                         ),
@@ -400,7 +400,7 @@ ALLOCATION = Example(context=ALLOCATION_STATES["legend"].given)
 EMPTY_STATE = Example(context={"message": "No example hosts yet."})
 
 
-def absences():
+def absences() -> DataTable:
     """A table with a value beside each kind of absence, each saying why it is
     not there (``data_table``'s "absent" state)."""
 
@@ -588,6 +588,23 @@ INSIGHT_GRID_STATES = {
             ]
         },
     ),
+    # A one-word reading with no room beside its label in a narrow card: it
+    # drops onto a line of its own, whole.
+    "long-word": Example(
+        '<div style="inline-size: 240px; max-inline-size: 100%">'
+        '{% include "partials/_insight_grid.html" with label="Example states" level=2 %}</div>',
+        lambda: {
+            "items": [
+                Insight(
+                    Tone.ATTENTION,
+                    "Example readiness",
+                    "Is the example record ready?",
+                    "Misconfigured",
+                    "An example interpretation.",
+                ),
+            ]
+        },
+    ),
 }
 
 
@@ -611,10 +628,10 @@ _DOTS_DRAWN = '{% include "partials/_dots.html" with dots=dots only %}'
 
 
 DOTS_STATES = {
-    # A whole of ten, three hollow: one line of six, the hollow ones among them.
-    "whole-past-six": Example(_DOTS_DRAWN, lambda: {"dots": hosts()}),
-    # A history of nine: its latest six.
-    "history-past-six": Example(
+    # A whole of ten: the filled, then the hollow, then the one nothing read.
+    "whole": Example(_DOTS_DRAWN, lambda: {"dots": hosts()}),
+    # A history of nine, oldest first.
+    "history": Example(
         _DOTS_DRAWN,
         lambda: {
             "dots": Dots(
@@ -807,7 +824,7 @@ METER_STATES = {
 }
 
 
-def _read(label, state="readable", records=0, **given):
+def _read(label: str, state: str = "readable", records: int = 0, **given: Any) -> Read:
     """One thing an example connection reads, as its last sweep found it."""
 
     sight = Sight(
@@ -816,11 +833,11 @@ def _read(label, state="readable", records=0, **given):
     return Read(label, sight=sight, **given)
 
 
-def _reads(*reads):
+def _reads(*reads: Read) -> DataTable:
     """An example connection's Reads, each drawn as its part, opened where it says more."""
 
-    pieces = tuple(
-        Cell(piece=Piece(Partial.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads
+    pieces = Listed(
+        *(Cell(piece=Piece(Partial.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads)
     )
     return table(
         "Example connections",
@@ -898,7 +915,7 @@ _INVESTIGATIONS = (
 )
 
 
-def opened_problems():
+def opened_problems() -> list[QueueItem]:
     """Rows that open onto what was read and what to do: commands whose
     labels differ in length, and one step alone between the facts and the
     reason it cannot be done from here."""
@@ -959,7 +976,7 @@ def opened_problems():
     )
 
 
-def _opened(key: str):
+def _opened(key: str) -> Callable[[], dict[str, Any]]:
     """What the first opened row's decision holds under ``key``, as its open line draws it."""
 
     return lambda: {key: decision(opened_problems()[0])[key]}
@@ -986,7 +1003,7 @@ ICON_LINKS_STATES = {
 }
 
 
-def _glance():
+def _glance() -> dict[str, Any]:
     """The dashboard's short queue: a held request said in its playbook's words, one approved
     whose run failed, its card become the run's outcome, then two failing runs, the first
     being run again, its standing linked to that run among the words after it."""
@@ -1018,22 +1035,25 @@ def _glance():
     return {"items": items, "grouped": True, "triage": True, "glance": True}
 
 
-def _unreadable():
+def _unreadable() -> dict[str, Any]:
     """Three sections whose items could not be read: two raised one error, said as one row
-    naming both, and one raised another, each opening its error's page on Errors."""
+    naming both, and one raised another, each opening its error's page on Errors.
 
-    def raising(error):
-        def provider():
-            raise error
-
-        return provider
+    Each error is stated, never raised, so drawing it logs and keeps nothing."""
 
     raised = (
         ("example.ledger", "Example ledger", RuntimeError("The example store answered 503.")),
         ("example.notes", "Example notes", RuntimeError("The example store answered 503.")),
         ("example.photos", "Example photos", ValueError("The example reading names no album.")),
     )
-    gathered = gather_attention((source_id, label, raising(error), ()) for source_id, label, error in raised)
+
+    def unreadable(source_id: str, label: str, error: Exception) -> Callable[[], Iterable[Finding]]:
+        kept = ServerError(error_id=f"example-{type(error).__name__.lower()}", **ServerError.told(error))
+        return lambda: unreadable_attention(source_id, label, kept)
+
+    gathered = gather_attention(
+        (source_id, label, unreadable(source_id, label, error), ()) for source_id, label, error in raised
+    )
     return {"items": gathered_rows(gathered), "grouped": True}
 
 

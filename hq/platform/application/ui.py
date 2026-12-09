@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import cached_property
 from itertools import pairwise
 from numbers import Number
-from typing import ClassVar
+from typing import ClassVar, override
 
 # A day with its year, in the layout moments declares and config.formats hands
 # Django: ui stays below moments, which reaches the workflow engine.
@@ -28,7 +28,8 @@ from .chart_numbers import (
 from .display_words import Code, display, refused
 from .drawings import LegendKey, SeriesColor, SeriesSlot
 from .figured import UNITS, Figure
-from .labels import dotted, plural
+from .labels import Listed, dotted, longest_run, plural
+from .moments import rewords
 from .money import signed_number
 from .quoted import Quoted
 from .tone import Phrase, Tone
@@ -105,7 +106,9 @@ def agreed(count: int, one: str, many: str | None = None) -> str:
     return one if count == 1 else many
 
 
-def measured(value: Decimal | float | str | None, unit: str, places: int | None = None, *, plus: bool = False) -> str:
+def measured(
+    value: Decimal | float | str | None, unit: str, places: int | None = None, *, plus: bool = False
+) -> Figure | Phrase:
     """A figure and its unit: "4.25 mi", "1,250 ft", "12%", "72°", "3 more", or with no unit the figure alone.
 
     ``places`` rounds half away from zero, as ``floatformat`` does, a negative
@@ -115,11 +118,11 @@ def measured(value: Decimal | float | str | None, unit: str, places: int | None 
     """
 
     if no_value(value):
-        return DoesNotApply().words
+        return Phrase(DoesNotApply().words)
     joint = "" if unit in ("%", "°", "") else " "
     number = _figure(value)
     if number is None:
-        return f"{value}{joint}{unit}"
+        return Phrase(f"{value}{joint}{unit}")
 
     # Decimals are settled by the figure before it is signed, so zero is
     # written to the same decimals and a figure that rounds to it reads as zero.
@@ -174,7 +177,8 @@ def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
     return one, many
 
 
-def ended(text: str) -> str:
+@rewords
+def ended(text: str | Listed[str]) -> str:
     """``text`` as a sentence: a full stop added unless it already ends in one.
 
     For sentences that end on a value HQ did not write, which may carry its
@@ -250,20 +254,18 @@ PLOT_LEFT, PLOT_TOP, PLOT_WIDTH, PLOT_HEIGHT = 48.0, 12.0, 654.0, 202.0
 STANDARD_SVG = round(PLOT_LEFT + PLOT_WIDTH)
 STANDARD_HEIGHT = 260
 # What an axis label costs, in pixels, at the 11px it is rendered at: roughly
-# six per character, plus a gap before the next one. Decides whether a set of
-# labels fits a narrow card: a count cannot, because "Jan 2026" needs half
-# again what "Jul 6" does.
+# six per character, plus a gap before the next one. Decides at which card
+# widths a set of labels stands apart: a count cannot, because "Jan 2026"
+# needs half again what "Jul 6" does.
 LABEL_CHAR_PX = 6.0
 LABEL_GAP_PX = 8.0
-# The plot of the narrowest card an axis is expected to fill: `.two-col`'s
-# 320px column less the frame's sides, of which the plot is its share of the
-# drawing. Labels wanting more are `dense`, and the container query that acts
-# on it (figures.css) keeps only the end labels in any narrow card.
-NARROW_PLOT_PX = 284.0 * PLOT_WIDTH / STANDARD_SVG
-# The plot of a card on a 320px screen, whose frame the page's inset and the
-# card's sides leave 254px wide. Labels wanting more are `cramped`: they fit a
-# phone's wider card but keep only the end labels in one that narrow.
-SCREEN_PLOT_PX = 254.0 * PLOT_WIDTH / STANDARD_SVG
+# The frame of a card on a 320px screen, the narrowest any chart draws in:
+# labels that fit it never thin.
+SCREEN_FRAME_PX = 254.0
+# The frame widths figures.css asks its container queries at: an axis thins
+# at or below the first of them its labels need, or at every width past the
+# last.
+THIN_STEPS = (300, 460, 640, 960)
 
 
 @display
@@ -365,35 +367,47 @@ class Chart:
     # line's does, rather than centering on it.
     ends_last: ClassVar[bool] = False
 
-    @property
-    def _labels_px(self) -> float:
-        """The plot width the axis labels want to stand clear of each other,
-        measured rather than counted: for each neighboring pair, what half of
-        each label's text and the gap between them cost, over the share of the
-        plot between their points, the last label whole where it ends there."""
+    def _label_chars(self, label: str) -> int:
+        """The characters of a label that stand on one line: all of them, in a
+        line chart's axis, whose label marks a point and has no room to wrap."""
+        return len(label)
 
-        last = len(self.categories) - 2
+    def _frame_px(self, categories: tuple[ChartCategory, ...]) -> float:
+        """The frame width these labels want to stand clear of each other,
+        measured rather than counted: for each neighboring pair, what half of
+        each label's line and the gap between them cost, over the share of the
+        drawing between their points, the last label whole where it ends there."""
+
         wanted = 0.0
-        for index, (left, right) in enumerate(pairwise(self.categories)):
-            ends = self.ends_last and index == last
-            text = (len(left.label) / 2 + len(right.label) * (1 if ends else 0.5)) * LABEL_CHAR_PX
-            wanted = max(wanted, (text + LABEL_GAP_PX) * PLOT_WIDTH / max(right.x - left.x, 1.0))
+        for left, right in pairwise(categories):
+            ends = self.ends_last and right is self.categories[-1]
+            text = (
+                self._label_chars(left.label) / 2 + self._label_chars(right.label) * (1 if ends else 0.5)
+            ) * LABEL_CHAR_PX
+            wanted = max(wanted, (text + LABEL_GAP_PX) * self.width / max(right.x - left.x, 1.0))
         return wanted
 
-    @property
-    def dense(self) -> bool:
-        """Whether these labels can fit a narrow card side by side.
+    @staticmethod
+    def _step(wanted: float) -> str:
+        """The container query step at or below which labels wanting this frame thin."""
+        if wanted <= SCREEN_FRAME_PX:
+            return ""
+        return next((str(step) for step in THIN_STEPS if wanted <= step), "always")
 
-        This says the half knowable here, that the labels want more than a
-        narrow card has; a container query says whether the card is that narrow.
+    @property
+    def half_at(self) -> str:
+        """The frame width at or below which every other label stands alone.
+
+        This says the half knowable here, how wide the labels want the frame;
+        a container query (figures.css) says whether the card is that narrow.
         """
-        return self._labels_px > NARROW_PLOT_PX
+        return self._step(self._frame_px(self.categories))
 
     @property
-    def cramped(self) -> bool:
-        """Whether labels that fit a narrow card want more than a 320px screen's card has."""
-
-        return self._labels_px > SCREEN_PLOT_PX
+    def ends_at(self) -> str:
+        """The frame width at or below which even every other label touches,
+        so only the first and last, which say the range, stand."""
+        return self._step(self._frame_px(self.categories[::2]))
 
     @property
     def gutter(self) -> float:
@@ -441,6 +455,21 @@ class Chart:
         return axis_words(self.unit)
 
     @property
+    def plot_share(self) -> float:
+        """The plot's width, as a share of the drawing: a bar chart's labels
+        divide it into the columns its bars stand in."""
+        return (self.plot_right - self.plot_left) / self.width * 100
+
+    @property
+    def bottom_row(self) -> float:
+        """Where the plot ends and its category labels begin, as a share of the drawing's height."""
+        return self.plot_bottom / self.height * 100
+
+    @property
+    def below_plot(self) -> float:
+        return 100 - self.bottom_row
+
+    @property
     def top_row(self) -> float:
         """Where the axis's unit and a line's mark labels stand: on the plot's
         top edge, which they clear upward (figures.css)."""
@@ -454,6 +483,12 @@ class StackedBarChart(Chart):
     series: tuple[ChartSeries, ...]
     bars: tuple[ChartBar, ...]
     stacked: ClassVar[bool] = True
+
+    @override
+    def _label_chars(self, label: str) -> int:
+        """A bar's label wraps within its bar's column, so its longest word is
+        what must fit there."""
+        return longest_run(label)
 
 
 @display
@@ -689,7 +724,7 @@ def _placed_line(series: DatedSeries, plot: DatePlot, *, unit: str, trend: bool)
             y=plot.y(value),
             value=value,
             label=plot.said(day),
-            tooltip=dotted(plot.said(day), f"{label}: {_format_reading(value, unit)}"),
+            tooltip=str(dotted(plot.said(day), f"{label}: {_format_reading(value, unit)}")),
         )
         for day, value in points
     )
@@ -994,7 +1029,7 @@ def _stacked_column(
                 value=value,
                 label=item.label,
                 slot=item.slot,
-                tooltip=dotted(label, f"{item.label}: {_format_reading(value, unit)}"),
+                tooltip=str(dotted(label, f"{item.label}: {_format_reading(value, unit)}")),
             )
         )
     return bars

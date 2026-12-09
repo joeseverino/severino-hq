@@ -11,11 +11,13 @@ import os
 import re
 import shlex
 import socket
+import subprocess
 import sys
 import tempfile
 import time
 import traceback
 from contextlib import ExitStack, redirect_stdout
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn, override
 from unittest import mock
@@ -29,7 +31,9 @@ lazy from playwright.sync_api import Error as BrowserError
 
 from demo.serve import serving
 from hq.platform.application import fragments
+from hq.platform.application.ui import counted
 from hq.platform.core import append_only, seeds
+from hq.platform.core.isolation_testing import clock_from
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.speculation import NOT_A_NAVIGATION
 from hq.platform.core.stalls import stall_watch
@@ -46,7 +50,7 @@ from tools.browser.survey import (
 from tools.browser.widths import (
     WIDTHS,
 )
-from tools.look import shares
+from tools.look import changed, shares
 
 # dev:look runs perf in its share, and perf declares what it draws.
 from tools.look.asked import (
@@ -231,6 +235,10 @@ class Look(States):
     base_kept: list[str]
     # Why a base asked for was not looked at (`BASE_UNFIT`), or "".
     base_unfit = ""
+    # The pages the shares and a base are asked, shell-quoted, and how many
+    # catalog entries both trees draw alike and neither shoots (`unchanged_left_out`).
+    pages_asked: str
+    left_alike: int
     tree_store: Path
     # Each estate page asked for by its address, the pages followed added.
     addresses: dict[str, str]
@@ -256,6 +264,9 @@ class Look(States):
         cls.tree_store = Path(store.name)
         cls.tree = tree_of(Path(settings.BASE_DIR), cls.tree_store)
         cls.clock_at = float(_asked().text(_CLOCK) or round(time.time()))
+        # Django's clock starts where the browser's is held, so a base, its
+        # shares and this run draw the same moments.
+        clock_from(datetime.fromtimestamp(cls.clock_at, UTC))
         # Every wait on a page is bounded by the action timeout, so a look idle
         # for twice that is stuck in a call that ignores it (a shot WebKit
         # never finishes): the stall watch fails it there, naming the page and
@@ -278,14 +289,17 @@ class Look(States):
         )
         # Every page asked, and this process's share of them (`shares`).
         cls.dealt = asked.pages
+        # What the shares are asked, which a base's narrowing replaces (`unchanged_left_out`).
+        cls.pages_asked, cls.left_alike = _asked().text(_ASKED), 0
         cls.share_at = shares.this_share() or (1, _processes(len(asked.pages), shares.granted()))
         cls.asked = shares.mine(asked.pages, cls.share_at)
         # The base next, while nothing of this run's holds memory but Django.
         cls.base, cls.base_measured, cls.base_errors, cls.base_kept, cls.base_unfit = None, {}, {}, [], ""
         if ref := _asked().text("base"):
             try:
+                narrow = cls.unchanged_left_out if _asked().switch("only_shots") else None
                 cls.base, cls.base_measured, cls.base_errors, cls.base_kept = look_at(
-                    ref, cls.rule_asked(), cls.clock_at
+                    ref, cls.rule_asked(), cls.clock_at, narrow
                 )
             except AssertionError as refused:
                 cls.refuse(str(refused))
@@ -309,10 +323,38 @@ class Look(States):
 
         env = {name: value for name, value in os.environ.items() if name != f"{PREFIX}base"}
         return env | {
+            f"{PREFIX}{_ASKED}": cls.pages_asked,
             f"{PREFIX}rule": cls.rule_asked(),
             PREFIX + _CLOCK: str(cls.clock_at),
             f"{PREFIX}shots": "true" if _shooting(cls.rule_asked()) else "false",
         }
+
+    @classmethod
+    def unchanged_left_out(cls, tree, python, env, commit) -> str:
+        """The pages both sides draw: those asked, less each catalog entry the
+        two trees draw alike (`changed.unchanged`), which neither shoots."""
+
+        entries = [name for name in cls.dealt if name in catalog.CATALOG]
+        here_env = env | {"SEVERINO_DATABASE_PATH": str(tree.parent / "here.sqlite3")}
+        # This checkout's catalog failing is this run's to fail, never the base's to be judged without.
+        try:
+            here = changed.markup(entries, python, Path(settings.BASE_DIR), here_env, cls.clock_at)
+        except subprocess.CalledProcessError as broke:
+            said = (broke.stderr.strip().splitlines() or ["it said nothing"])[-1]
+            raise AssertionError(f"this checkout's catalog could not be drawn: {said}") from None
+        there = changed.markup(entries, python, tree, env, cls.clock_at)
+        alike = changed.unchanged(entries, here, there, tree, commit)
+        cls.left_alike = len(alike)
+        cls.dealt = [name for name in cls.dealt if name not in alike]
+        cls.asked = shares.mine(cls.dealt, cls.share_at)
+        # Beside the entries kept, each word asked that names none (estate/all), as asked.
+        named = [
+            word
+            for word in _asked().repeated(_ASKED)
+            if not any(entry == word or entry.startswith((f"{word}/", f"{word}-")) for entry in catalog.CATALOG)
+        ]
+        cls.pages_asked = shlex.join([*(name for name in cls.dealt if name in catalog.CATALOG), *named])
+        return cls.pages_asked
 
     @classmethod
     def refuse(cls, said: str) -> NoReturn:
@@ -329,7 +371,8 @@ class Look(States):
 
     @classmethod
     def rule_asked(cls):
-        return _asked().text("rule") or ("survey" if _asked().text("base") else "")
+        asked = _asked()
+        return asked.text("rule") or ("survey" if asked.text("base") and not asked.switch("only_shots") else "")
 
     @classmethod
     @override
@@ -573,6 +616,8 @@ class Look(States):
             if not self.judged_at and not self.undrawn:
                 failed.append(nothing := JUDGED_NOTHING.format(rule))
                 printed.append(nothing)
+        if self.base is not None and self.shooting:
+            printed += self.drew_differently(found, ref)
         # A page that did not answer was not looked at, here or at a base, so it fails either way.
         unanswered = [
             f"{name} answered {status}, not {posted(name).status if is_post(name) else 200}"
@@ -597,6 +642,18 @@ class Look(States):
             again = [*failed_pages(failing(rule, found)), *(name for (name, _), heard in self.errors.items() if heard)]
             self.tell_the_gate(rule, said[-1], [*again, *self.unanswered_pages, *self.unlooked_pages])
         return [*failed, *unanswered, *self.unlooked]
+
+    def drew_differently(self, found, ref) -> list[str]:
+        """A line for each shot drawn differently at ``ref``, then where the
+        pairs are kept side by side (`changed.write`); a report, failing nothing."""
+
+        looked = [(name, width, _shot(name, width)) for name, width in found]
+        moved = changed.changed(looked, this_run() / BASE_OUT)
+        said = f"{_commit('HEAD')} against {ref} at {_commit(ref)}"
+        alike = f"{counted(self.left_alike, 'catalog entry', 'catalog entries')} left unshot: markup, policy and sheets alike"
+        folder = changed.write(moved, len(looked), this_run(), f"{said}; {alike}")
+        drew = f"{len(moved)} of {len(looked)} shots drew differently ({alike}): {_shown(folder)}/"
+        return [*map(changed.line, moved), drew]
 
     def reports(self, rule, found) -> list[str]:
         """Each report the look found, which fails nothing (`Check.role`),

@@ -2,10 +2,11 @@
 declares, and any other table declared whole (``DataTable``) for ``{% data_table %}`` to draw, its
 entity cells named by the host's link builders (``Cell.of(record_link(row))``)."""
 
-from hq.platform.application.entity_links import EntityLink, declared_link, record_link
+from hq.platform.application.entity_links import EntityLink, record_link
+from hq.platform.application.labels import Listed
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.page_reads import Remedy
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, RowEditor, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, RowEditor, TableColumn, quiet
 
 __all__ = [
     "Below",
@@ -14,10 +15,11 @@ __all__ = [
     "EntityLink",
     "Group",
     "ListPageMixin",
+    "Listed",
     "Remedy",
     "Row",
     "RowEditor",
     "TableColumn",
-    "declared_link",
+    "quiet",
     "record_link",
 ]

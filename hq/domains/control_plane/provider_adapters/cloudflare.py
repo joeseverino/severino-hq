@@ -761,6 +761,7 @@ CONNECTIONS = {
                     "browsers, operating systems) and Core Web Vitals."
                 ),
                 subject_resource="analytics",
+                requires=(Cloudflare.ACCOUNT_ANALYTICS_READ,),
             ),
         ),
     ),

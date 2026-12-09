@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from enum import Enum
 from itertools import chain
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin, get_type_hints
 
 from django.template import TemplateSyntaxError
 from django.template.base import FilterExpression, Node, NodeList, Variable
@@ -110,7 +110,7 @@ def read(reader: Reader, value: Any, name: str) -> Any:
         raise TemplateSyntaxError(f"{name} {error}") from None
 
 
-def reading(function: Callable) -> Callable:
+def reading[F: Callable[..., Any]](function: F) -> F:
     """``function``, each argument a parameter reads (``readers``) read before
     it is called: the one place a filter's or a tag's argument is read."""
 
@@ -124,7 +124,8 @@ def reading(function: Callable) -> Callable:
                 kwargs[name] = read(reader, kwargs[name], f"{function.__name__} {name}=")
         return function(*given, **kwargs)
 
-    return called
+    # What it wraps, called alike: its arguments read, its signature kept.
+    return cast(F, called)
 
 
 def literal(value: Any, bound: Mapping[str, Any] | None = None) -> tuple[bool, Any]:

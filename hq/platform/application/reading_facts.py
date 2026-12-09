@@ -19,11 +19,11 @@ from hq.domains.control_plane.observations import ObservationRecord, stored_reco
 from .findings.model import Finding, FindingEstate, LookInto
 from .findings.steps import Advice, Remedy, read_again
 from .freshness import LAST_READ, freshness
-from .moments import aged, when
+from .labels import say
+from .moments import when
 from .references import Kind
-from .tone import Tone
+from .tone import Phrase, Tone
 from .topology_model import TopologyNode, derived_id
-from .ui import ended
 lazy from .connections.credential_sight import standing
 lazy from .facts import snapshots_of
 lazy from .refused_reports import READINGS_ACTION, open_refusals
@@ -241,8 +241,10 @@ class Unjudged:
     def gist(self) -> str:
         """When it was last read, and what refused it since, where something did."""
 
-        refused = ended(f"; HQ refuses its reports: {self.refusal.detail}") if self.refusal else "."
-        return aged(f"{LAST_READ} ", when(self.taken), refused)
+        return say(
+            t"{LAST_READ} {when(self.taken)}"
+            t"{t'; HQ refuses its reports: {Phrase(self.refusal.detail)}' if self.refusal else ''}."
+        )
 
     @property
     def evidence(self) -> tuple[tuple[str, str], ...]:

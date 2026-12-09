@@ -6,10 +6,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from functools import wraps
 from types import ModuleType
-from typing import Annotated, Any, Literal, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Literal, get_args, get_origin, get_type_hints, override
 
 from django import template
-from django.template.base import token_kwargs
+from django.template.base import FilterExpression, Parser, Token, token_kwargs
+from django.template.context import Context
 from django.utils.safestring import SafeData, SafeString, mark_safe
 
 from hq.platform.application.describe import Describe
@@ -20,7 +21,7 @@ class SlotsNode(template.Node):
     """A block tag drawn by its partial, each part it encloses handed over as
     the variable it is named for (``slotted``)."""
 
-    def __init__(self, part: Part, parts: dict[str, template.NodeList], options: dict) -> None:
+    def __init__(self, part: Part, parts: dict[str, template.NodeList], options: dict[str, FilterExpression]) -> None:
         # Built as the template compiles, so what its shape refuses of the
         # options together is refused there too when each is a literal.
         written = part.compiled(options)
@@ -32,7 +33,8 @@ class SlotsNode(template.Node):
         for name, nodelist in parts.items():
             setattr(self, f"nodelist_{name}", nodelist)
 
-    def render(self, context) -> str:
+    @override
+    def render(self, context: Context) -> str:
         values = self.part.values({name: value.resolve(context) for name, value in self.options.items()})
         for attribute in self.child_nodelists:
             # Rendered by the page's own template, so escaped already. A part
@@ -41,6 +43,7 @@ class SlotsNode(template.Node):
             name = attribute.removeprefix("nodelist_")
             if drawn or name not in values:
                 values[name] = drawn
+        assert context.template is not None  # noqa: S101 - a node draws only inside its template
         return context.template.engine.get_template(self.part.partial).render(context.new(values)).strip()
 
 
@@ -73,7 +76,7 @@ def about_of(annotation: Any) -> str:
     return next((marker.text for marker in get_args(annotation)[1:] if isinstance(marker, Describe)), "")
 
 
-def _read_options(function: Callable) -> tuple[dict[str, Option], dict[str, Option]]:
+def _read_options(function: Callable[..., object]) -> tuple[dict[str, Option], dict[str, Option]]:
     """A function tag's options, read from its signature: each parameter
     with no default, in order, then the rest by name (``*name`` and
     ``**name`` for what it gathers), each with its default, the choices its
@@ -103,7 +106,9 @@ def _read_options(function: Callable) -> tuple[dict[str, Option], dict[str, Opti
     return ordered, options
 
 
-type Shape = Callable[[str, dict], dict]
+type Shape = Callable[[str, dict[str, Any]], dict[str, Any]]
+# A tag's compile function, as Django's ``Library.tag`` registers it.
+type Compiler = Callable[[Parser, Token], Any]
 
 
 @dataclass(frozen=True)
@@ -146,7 +151,7 @@ class Part:
     about: str
     rules: str = ""
     partial: str = ""
-    function: Callable | None = None
+    function: Callable[..., object] | None = None
     parts: tuple[str, ...] = ("content",)
     ordered: Mapping[str, Option] = field(default_factory=dict)
     options: Mapping[str, Option] = field(default_factory=dict)
@@ -199,7 +204,7 @@ class Part:
             object.__setattr__(self, "options", options)
             object.__setattr__(self, "__signature__", inspect.signature(self.function))
             return
-        keyword, ordered = inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD
+        keyword, positional = inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD
 
         def parameter(name: str, option: Option, kind: inspect._ParameterKind) -> inspect.Parameter:
             default = inspect.Parameter.empty if option.required else option.default
@@ -208,8 +213,8 @@ class Part:
         # What the template contract records as the tag's parameters.
         signature = inspect.Signature(
             [
-                inspect.Parameter("content", ordered),
-                *(parameter(name, option, ordered) for name, option in self.ordered.items()),
+                inspect.Parameter("content", positional),
+                *(parameter(name, option, positional) for name, option in self.ordered.items()),
                 *(parameter(name, self.options[name], keyword) for name in sorted(self.options)),
                 *([inspect.Parameter("data", inspect.Parameter.VAR_KEYWORD)] if self.data else []),
             ]
@@ -239,7 +244,7 @@ class Part:
 
         return self.owned().union(*(part.owned() for part in self.draws))
 
-    def __call__(self, *args, **kwargs) -> None:
+    def __call__(self, *args: object, **kwargs: object) -> None:
         raise TypeError(f"{self.name} is a template tag, drawn by {self.partial}")
 
     def admits(self, names: set[str]) -> bool:
@@ -256,19 +261,19 @@ class Part:
 
         return sorted(name for name, option in self.options.items() if option.required and name not in names)
 
-    def held(self, values: Mapping[str, object]) -> dict:
+    def held(self, values: Mapping[str, object]) -> dict[str, object]:
         """``values``, each read as its option reads it (``Option.reads``):
         the one reading of an option, for every part."""
 
-        every = self.ordered | self.options
+        every = {**self.ordered, **self.options}
         return {
-            name: read(every[name].reads, value, f"{self.name} {name}=")
-            if name in every and every[name].reads and value != every[name].default
+            name: read(option.reads, value, f"{self.name} {name}=")
+            if (option := every.get(name)) and option.reads and value != option.default
             else value
             for name, value in values.items()
         }
 
-    def compiled(self, given: Mapping[str, Any]) -> dict:
+    def compiled(self, given: Mapping[str, Any]) -> dict[str, object]:
         """What a use writes as literals of the options ``given`` as its
         template compiles them, each read as its option reads it: the one
         place a tag reads a literal (``template_literals``)."""
@@ -279,7 +284,7 @@ class Part:
         """Refuse what a rule (``refuses``) refuses of a use's options, when
         each it reads is ``written`` as a literal or left out (at its default)."""
 
-        every = self.ordered | self.options
+        every = {**self.ordered, **self.options}
         for rule in self.refuses:
             names = inspect.signature(rule).parameters
             if any(name in given and name not in written for name in names):
@@ -289,11 +294,13 @@ class Part:
             except (ValueError, template.TemplateSyntaxError) as error:
                 raise template.TemplateSyntaxError(str(error)) from None
 
-    def values(self, given: dict) -> dict:
+    def values(self, given: Mapping[str, object]) -> dict[str, Any]:
         """What a page gave, each option it left out at its default and each
         one with choices held to them, as the partial's variables."""
 
-        values = self.held({name: option.default for name, option in (self.ordered | self.options).items()} | given)
+        values = self.held(
+            {**{name: option.default for name, option in {**self.ordered, **self.options}.items()}, **given}
+        )
         return self.shape(self.name, values) if self.shape else values
 
 
@@ -317,22 +324,23 @@ def _paired(words: Any, said: Any) -> bool:
     return bool(owner) and tuple(getattr(words.var, "lookups", None) or ())[: len(owner)] == owner
 
 
-def _placed(compile_: Callable, part: Part) -> Callable:
+def _placed(compile_: Compiler, part: Part) -> Compiler:
     """A function tag's ``compile_``: each literal its use writes read as it
     compiles (``template_literals``), and its failure as it draws noted with
     the tag as its template writes it, since the value it was handed no
     longer says which variable it was read from."""
 
-    def compiled(parser, token):
+    def compiled(parser: Parser, token: Token) -> Any:
         node = compile_(parser, token)
-        option = part.paired[0] if part.paired else ""
-        if option in node.kwargs and not (node.args and _paired(node.args[0], node.kwargs[option])):
-            raise template.TemplateSyntaxError(part.paired[1])
+        if part.paired:
+            option, refusal = part.paired
+            if option in node.kwargs and not (node.args and _paired(node.args[0], node.kwargs[option])):
+                raise template.TemplateSyntaxError(refusal)
         given = _given(part, node)
         part.ruled(part.compiled(given), set(given))
-        render = node.render
+        render: Callable[[Context], str] = node.render
 
-        def rendered(context):
+        def rendered(context: Context) -> str:
             try:
                 return render(context)
             except Exception as error:
@@ -369,7 +377,7 @@ def slotted(part: Part, *, library: template.Library) -> None:
 
     end = f"end{part.name}"
 
-    def compile_(parser, token) -> SlotsNode:
+    def compile_(parser: Parser, token: Token) -> SlotsNode:
         bits = token.split_contents()
         given = token_kwargs(bits[1:], parser)
         if len(given) != len(bits) - 1 or not part.admits(set(given)):
@@ -401,15 +409,15 @@ def enclosed(part: Part, content: str, **given: Any) -> SafeString:
     return mark_safe(drawn.strip())  # noqa: S308 - the part's own escaped output
 
 
-def answers(library: template.Library, *, takes_context: bool = False) -> Callable[[Callable], Callable]:
+def answers[F: Callable[..., object]](library: template.Library, *, takes_context: bool = False) -> Callable[[F], F]:
     """Register the function as a tag that answers a value (a word, a record, a
     choice), written `as` a name or drawn as text, never markup: a piece of
     markup is a Part's, and a tag that answers some is refused as it draws.
     Every host tag is a Part or one of these (``template_contract.parts``)."""
 
-    def register(function: Callable) -> Callable:
+    def register(function: F) -> F:
         @wraps(function)
-        def answered(*args, **kwargs):
+        def answered(*args: object, **kwargs: object) -> object:
             value = function(*args, **kwargs)
             if isinstance(value, SafeData):
                 raise TypeError(f"The tag {function.__name__} answers a value; markup is drawn by a Part.")
@@ -422,7 +430,7 @@ def answers(library: template.Library, *, takes_context: bool = False) -> Callab
     return register
 
 
-def included(partial: str, about: str, *classes: str, **declared) -> Part:
+def included(partial: str, about: str, *classes: str, **declared: Any) -> Part:
     """A part with no tag, which a template includes as ``partials/_<partial>.html``,
     writing ``classes``."""
 

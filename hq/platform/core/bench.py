@@ -644,6 +644,11 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
     _store("adguard.rewrite", rewrites)
     _store("caddy.route", routes)
     _store("portainer.container", containers)
+    # A repository the GitHub App reads, which the estate lays its events over.
+    _store(
+        "github.repository",
+        [{"connection_ref": "example-github", "repository": "example/repo-0", "default_branch": "main"}],
+    )
     return sorted([*hosts, *resources], key=lambda resource: (resource.kind, resource.key))
 
 

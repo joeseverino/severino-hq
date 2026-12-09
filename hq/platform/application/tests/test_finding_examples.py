@@ -15,7 +15,6 @@ from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
-from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.testing import connection
 
 from .. import hq_self
@@ -23,7 +22,7 @@ from ..action_items import item_key
 from ..action_links import READ_NOW_CAPABILITY, read_now_payload
 from ..attention import finding_why
 from ..dashboard import estate_rows, work_queue
-from ..derivation_testing import uncached
+from ..derivation_testing import frozen, uncached
 from ..findings import rules
 from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
 from ..findings.model import Finding, FindingRule
@@ -184,7 +183,7 @@ class EveryRuleTests(TestCase):
     that the reading would not raise, as if a failure read as nothing there."""
 
     def setUp(self):
-        self.enterContext(clock_still(AT))
+        self.enterContext(frozen(AT))
         # An example states its whole estate, so no extension the suite
         # composes adds to what a rule reads.
         self.enterContext(installed(alone=True))

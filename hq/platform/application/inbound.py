@@ -39,7 +39,7 @@ from django.db import transaction
 from django.utils import timezone
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
+from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import readings
@@ -90,6 +90,7 @@ def apply_events(batch: InboundBatch) -> dict[str, Any]:
         )
     )
     new: dict[tuple[str, str], InboundEvent] = {}
+    facts: dict[tuple[str, str], dict[str, Any]] = {}
     unwanted = 0
     for arrived in arrivals:
         delivery = (arrived["provider"], arrived["delivery_id"])
@@ -113,12 +114,14 @@ def apply_events(batch: InboundBatch) -> dict[str, Any]:
             received_at=moment(arrived["received_at"]),
             outcome=InboundOutcome.APPLIED if kinds or told or settled else InboundOutcome.IGNORED,
             reads=list(kinds),
-            **told,
         )
+        if told:
+            facts[delivery] = told
         asked.setdefault(new[delivery].subject, {}).update(dict.fromkeys(kinds))
     # One statement for the batch; a delivery stored meanwhile by another
     # batch is the one event, as the constraint says.
     InboundEvent.objects.bulk_create(new.values(), ignore_conflicts=True)
+    _tell(new, facts)
     counts = {
         "applied": sum(event.outcome == InboundOutcome.APPLIED for event in new.values()),
         "repeated": len(arrivals) - len(new) - unwanted,
@@ -131,15 +134,30 @@ def apply_events(batch: InboundBatch) -> dict[str, Any]:
     return {"ok": True, **counts, "asked": list(dict.fromkeys(kind for kinds in asked.values() for kind in kinds))}
 
 
+def _tell(new: dict[tuple[str, str], InboundEvent], facts: dict[tuple[str, str], dict[str, Any]]) -> None:
+    """Store each fact beside the event that holds it."""
+
+    if not facts:
+        return
+    # Stored ignoring conflicts, so each event's id is read back.
+    stored = InboundEvent.objects.filter(delivery_id__in={delivery for _, delivery in facts})
+    told = []
+    for provider, delivery, pk in stored.values_list("provider", "delivery_id", "pk"):
+        if (event := new.get((provider, delivery))) is not None and (fact := facts.get((provider, delivery))):
+            event.pk = pk
+            told.append(event.told(**fact))
+    InboundFact.objects.bulk_create(told, ignore_conflicts=True)
+
+
 def _told(arrived: InboundArrival) -> dict[str, Any]:
-    """The fact ``arrived`` holds, as ``InboundEvent`` stores it: one its
+    """The fact ``arrived`` holds, as ``InboundFact`` stores it: one its
     declaration's shape reads, said at a time its body states; else none,
     and the event is only its names."""
 
     spec = INBOUND[arrived["provider"]]
     declared = spec.facts.get(spec.declared(arrived["event"]))
     said_at = moment(arrived.get("said_at", ""))
-    if not declared or not arrived.get("fact") or not arrived.get("about") or said_at is None:
+    if not declared or not arrived.get("fact") or not arrived.get("about", "").strip() or said_at is None:
         return {}
     try:
         declared.shape.model_validate(arrived["fact"])
@@ -153,5 +171,6 @@ def prune_events(_progress: Any = None) -> dict[str, Any]:
     arrived, and the readings it asked for hold what changed."""
 
     days = int(settings.SEVERINO_AUDIT_ROUTINE_DAYS)
-    deleted, _ = InboundEvent.objects.filter(applied_at__lt=timezone.now() - timedelta(days=days)).delete()
-    return {"deleted": deleted, "days": days}
+    # Django's total counts each event's fact deleted with it.
+    _, deleted = InboundEvent.objects.filter(applied_at__lt=timezone.now() - timedelta(days=days)).delete()
+    return {"deleted": deleted.get(InboundEvent._meta.label, 0), "days": days}

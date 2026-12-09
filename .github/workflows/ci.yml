@@ -149,6 +149,14 @@ jobs:
           # merge commit merges into, on main the commit before the squash.
           # lint:sdk-breaking compares hq_sdk with that one.
           fetch-depth: 2
+      # Into an integration branch, lint:sdk-breaking also reads the
+      # PLUGIN_API_VERSION main spoke where the branch left it
+      # (tools/gate/chain.py, released_fork), which takes main and the history
+      # down to their fork. Whole objects: a partial clone would fetch a
+      # missing blob on read, which lint:source's read-only checkout refuses.
+      - name: Fetch main to the fork
+        if: github.base_ref != '' && github.base_ref != 'main'
+        run: git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
       - uses: ./.github/actions/toolchain
         with:
           # The structural bar builds its Go inspector from the controller's
@@ -235,7 +243,7 @@ jobs:
     # CDN (BrowserInstallTests holds the two versions together). As its CI
     # guide runs it: the runner's user, which owns the workspace, and the
     # host's IPC namespace, without which Chromium runs out of shared memory.
-    container:
+    container: &playwright
       image: mcr.microsoft.com/playwright/python:v1.65.2-resolute@sha256:8c0e5d0ff77103dd1c3552d514fa98a86ceaa30aa50e4263573df81c716e11e0
       options: --user 1001 --ipc=host
     strategy:
@@ -287,6 +295,60 @@ jobs:
           name: browser-failures-${{ matrix.gate }}-${{ strategy.job-index }}
           path: var/browser-failures/
           if-no-files-found: ignore
+
+  # What a pull request draws differently from the branch it merges into
+  # (browser:changes). A report read before layout work is called done, never
+  # a gate: nothing waits for it, and its own failure leaves the run passing,
+  # which the push's proof reads (tools/pipeline/proven-on-pr.sh).
+  browser-changes:
+    name: Browser changes
+    needs: legs
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.legs.outputs.browser != 'false' }}
+    continue-on-error: true
+    runs-on: ubuntu-26.04
+    # Every entry and page is shot twice, here and at the base.
+    timeout-minutes: 40
+    # The Browser job's image, as it runs it.
+    container: *playwright
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+        with:
+          npm: true
+      - name: Browser changes
+        env:
+          GATE: browser:changes
+          CHECK_BASE: HEAD^1
+        run: mise run "$GATE"
+      # Its pairs, each shot drawn differently before and after,
+      # and its table in the job summary linking them.
+      - name: Layout changes
+        id: changes
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: layout-changes
+          path: var/look/*/changed/
+          if-no-files-found: ignore
+      - name: Layout changes summary
+        if: ${{ !cancelled() }}
+        env:
+          PAIRS: ${{ steps.changes.outputs.artifact-url }}
+        run: |
+          for summary in var/look/*/changed/summary.md; do
+            if [ -f "$summary" ]; then
+              cat "$summary"
+              [ -z "$PAIRS" ] || printf '\nEach shot before and after: %s\n' "$PAIRS"
+            else
+              printf '## Layout changes\n\nThe look compared nothing: its log in this job says why.\n'
+            fi
+          done >> "$GITHUB_STEP_SUMMARY"
 
   # The catalog in macOS's own fonts, in WebKit, as Safari draws it: its
   # monospace face is wider than Linux's, so a part that fits in the Browser

@@ -12,11 +12,12 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from uuid import uuid7
+from uuid import NAMESPACE_URL, uuid5, uuid7
 
 from django.apps import apps
 from django.conf import settings
 from django.db import transaction
+lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.test import override_settings
 
 lazy from hq.config import sandbox
@@ -38,6 +39,10 @@ _DEMO_OWNER: ContextVar[Any] = ContextVar("hq_seed_demo_owner", default=None)
 # Records are what HQ's domains keep. Users, sessions and the platform's own
 # bookkeeping are not.
 _DOMAINS = "hq.domains."
+# The namespaces the extensions' demos and a set's own writes draw their ids
+# from (``example_estate.automation.numbered``), apart from the estate's.
+_DEMOS = uuid5(NAMESPACE_URL, "https://example.com/demos")
+_PLANTED = uuid5(NAMESPACE_URL, "https://example.com/planted")
 
 
 class SeedRefused(Exception):
@@ -106,17 +111,18 @@ def demo_pages() -> list[str]:
     ]
 
 
-def _estate(owner) -> None:
+def _estate(owner: AbstractBaseUser) -> None:
     """The example estate, and each installed extension's demo beside it."""
 
     demos = _demos()
     example_estate.build(owner)
-    for demo in demos:
-        with _DEMO_OWNER.set(owner), outside_every_door():
-            demo(owner)
+    with example_estate.automation.numbered(_DEMOS):
+        for demo in demos:
+            with _DEMO_OWNER.set(owner), outside_every_door():
+                demo(owner)
 
 
-def _read_empty(owner) -> None:
+def _read_empty(owner: AbstractBaseUser) -> None:
     """The example estate the moment its Docker environment answered a read
     with no containers, so the claim HQ makes about that is drawn."""
 
@@ -124,7 +130,7 @@ def _read_empty(owner) -> None:
     example_estate.infra.glance_failed()
 
 
-def _reading(owner) -> None:
+def _reading(owner: AbstractBaseUser) -> None:
     """The example estate with every connection only reading, as an HQ whose
     credentials may not make changes runs: each page that offers a change
     says what it needs instead."""
@@ -132,14 +138,14 @@ def _reading(owner) -> None:
     apps.get_model("control_plane", "ProviderConnection").objects.update(manages=False)
 
 
-def _hq_as_run(owner) -> None:
+def _hq_as_run(owner: AbstractBaseUser) -> None:
     """The example estate with HQ as production runs it (``work.hq_as_run``),
     so its release and how it is run say what that leaves HQ to read."""
 
     example_estate.work.hq_as_run()
 
 
-def _images_left(owner) -> None:
+def _images_left(owner: AbstractBaseUser) -> None:
     """The example estate with images nothing runs on its machine, so the
     finding about those HQ can remove, and its silence about those it keeps,
     are drawn."""
@@ -147,14 +153,14 @@ def _images_left(owner) -> None:
     example_estate.docker.images_left()
 
 
-def _shell_free(owner) -> None:
+def _shell_free(owner: AbstractBaseUser) -> None:
     """The example estate with a container whose image holds no shell and
     runs no health check, so what HQ says Docker cannot check is drawn."""
 
     example_estate.docker.shell_free()
 
 
-def _advised(owner) -> None:
+def _advised(owner: AbstractBaseUser) -> None:
     """The example estate with advisories against what runs and newer
     releases, so each upgrade a card can offer, or say is not worth making,
     is drawn."""
@@ -162,48 +168,48 @@ def _advised(owner) -> None:
     example_estate.docker.advised()
 
 
-def _rescanned(owner) -> None:
+def _rescanned(owner: AbstractBaseUser) -> None:
     """The example estate once a later scan found the commit adopted, so
     the procedures page has nothing to adopt."""
 
     example_estate.automation.rescanned()
 
 
-def _unadoptable(owner) -> None:
+def _unadoptable(owner: AbstractBaseUser) -> None:
     """The example estate once a later scan read a commit HQ can't adopt,
     so the Playbooks page says why for the commit and each playbook."""
 
     example_estate.automation.unadoptable()
 
 
-def _partly_adoptable(owner) -> None:
+def _partly_adoptable(owner: AbstractBaseUser) -> None:
     """The example estate once a later scan read a commit HQ can adopt all
     but one playbook of, so the Playbooks page offers adopting the rest."""
 
     example_estate.automation.partly_adoptable()
 
 
-def _unattended(owner) -> None:
+def _unattended(owner: AbstractBaseUser) -> None:
     """The example estate once its playbook worker stopped reporting, so the
     Playbooks page and the run that waits say what is missing."""
 
     example_estate.automation.unattended()
 
 
-def _unreached(owner) -> None:
+def _unreached(owner: AbstractBaseUser) -> None:
     """The example estate with a machine the playbook worker has no login
     to, and a second shell connection whose sweep reads no Caddy route."""
 
     example_estate.infra.unreached()
 
 
-def _fix_from_finding(owner) -> None:
+def _fix_from_finding(owner: AbstractBaseUser) -> None:
     """The example estate once a playbook that fixes a finding ran from it, and left it standing."""
 
     example_estate.automation.fixed_from_finding(owner)
 
 
-def _held_run_moved(owner) -> None:
+def _held_run_moved(owner: AbstractBaseUser) -> None:
     """The example estate once the newest commit was adopted past the runs
     an agent asked for, so each held run says it changed and offers no
     Approve."""
@@ -215,13 +221,13 @@ def _held_run_approved(ended: str) -> Callable[[Any], None]:
     """The example estate with an agent's held run waiting for the owner, or
     approved by them with its run left as ``ended`` says (``example_estate.automation.approved_held``)."""
 
-    def seed(owner) -> None:
+    def seed(owner: AbstractBaseUser) -> None:
         example_estate.automation.approved_held(owner, ended)
 
     return seed
 
 
-def _worker_image_missing(owner) -> None:
+def _worker_image_missing(owner: AbstractBaseUser) -> None:
     """The example estate once a release stopped short on HQ's machine: the
     playbook worker's image is not there, so its unit failed and it stopped
     reporting, and the journal's mount never started."""
@@ -238,28 +244,28 @@ def _started(ended: str) -> Callable[[Any], None]:
     """The stopped on-demand container (``_retired``) asked to start from
     its finding, and left as ``ended`` says (``example_estate.infra.started``)."""
 
-    def seed(owner) -> None:
+    def seed(owner: AbstractBaseUser) -> None:
         _retired(owner)
         example_estate.infra.started(owner, ended)
 
     return seed
 
 
-def _neglected_domain(owner) -> None:
+def _neglected_domain(owner: AbstractBaseUser) -> None:
     """The example estate with its domain left to drift, so each finding
     about a domain is drawn on its page and its Email page."""
 
     example_estate.infra.observe(example_estate.network.neglected())
 
 
-def _posture_short(owner) -> None:
+def _posture_short(owner: AbstractBaseUser) -> None:
     """The example estate with a repository short of the rules it is held
     to, so Repo rules draws a count under its total and the rules it fails."""
 
     example_estate.work.posture_short()
 
 
-def _readings_aged(owner) -> None:
+def _readings_aged(owner: AbstractBaseUser) -> None:
     """The example estate with a reading out of date, one failing and one
     read with a part refused, so each standing the Controller page lists a
     reading in is drawn, and the images' readings out of date."""
@@ -267,14 +273,14 @@ def _readings_aged(owner) -> None:
     example_estate.work.readings_aged()
 
 
-def _events_unread(owner) -> None:
+def _events_unread(owner: AbstractBaseUser) -> None:
     """The example estate with an event whose read is still to come and one
     whose read never came, so each way an event stands in is drawn."""
 
     example_estate.events.unread()
 
 
-def _connection_aged(owner) -> None:
+def _connection_aged(owner: AbstractBaseUser) -> None:
     """The example estate with a connection nobody read for weeks, its token
     run out, so the connections page draws a row out of date and an expiry
     past."""
@@ -285,7 +291,7 @@ def _connection_aged(owner) -> None:
 def _certificate(days: int) -> Callable[[Any], None]:
     """The example estate with its certificate ``days`` from expiring."""
 
-    def seed(owner) -> None:
+    def seed(owner: AbstractBaseUser) -> None:
         example_estate.infra.certificate_expires_in(days)
 
     return seed
@@ -294,17 +300,17 @@ def _certificate(days: int) -> Callable[[Any], None]:
 def _renewal(ended: str) -> Callable[[Any], None]:
     """The example estate with its certificate's renewal left as ``ended`` says (``example_estate.infra.certificate_renewal``)."""
 
-    def seed(owner) -> None:
+    def seed(owner: AbstractBaseUser) -> None:
         example_estate.infra.certificate_renewal(ended)
 
     return seed
 
 
-def _not_saved(owner) -> None:
+def _not_saved(owner: AbstractBaseUser) -> None:
     example_estate.infra.certificate_not_saved()
 
 
-def _retired(owner) -> None:
+def _retired(owner: AbstractBaseUser) -> None:
     """The example estate with an on-demand container stopped and another
     removed, each still proxied by name, so the machine's page and its
     containers are drawn with only what is listed there placed."""
@@ -312,7 +318,7 @@ def _retired(owner) -> None:
     example_estate.infra.retired()
 
 
-def _short_named(owner) -> None:
+def _short_named(owner: AbstractBaseUser) -> None:
     """The example estate with the machine's tailnet device named as the LAN
     names a service, so the machine's page is drawn beside a DNS name
     spelled as one of its own names."""
@@ -320,7 +326,7 @@ def _short_named(owner) -> None:
     example_estate.network.short_named()
 
 
-def _loopback_granted(owner) -> None:
+def _loopback_granted(owner: AbstractBaseUser) -> None:
     """The example estate with the tailnet grant opening the proxy's admin
     port, which the proxy binds only to loopback, so the machine's page, the
     policy page and the finding draw a port that reaches nothing, and the
@@ -330,21 +336,21 @@ def _loopback_granted(owner) -> None:
     example_estate.agents.asks_to_remove_loopback_ports()
 
 
-def _glance_aged(owner) -> None:
+def _glance_aged(owner: AbstractBaseUser) -> None:
     """The example estate as the dashboard finds it after nobody looked for a
     while: the machine's reading due again, nothing asked yet."""
 
     example_estate.infra.glance_aged()
 
 
-def _glance_unanswered(owner) -> None:
+def _glance_unanswered(owner: AbstractBaseUser) -> None:
     """The example estate with the dashboard's ask for the machine's reading
     left unanswered, so the reading is out of date."""
 
     example_estate.infra.glance_unanswered()
 
 
-def _glance_asked(owner) -> None:
+def _glance_asked(owner: AbstractBaseUser) -> None:
     """The example estate as the dashboard opens on it cold: the machine's
     reading a day old and the forecast never read, each asked for by the
     dashboard itself and still under way."""
@@ -352,21 +358,21 @@ def _glance_asked(owner) -> None:
     example_estate.infra.glance_asked()
 
 
-def _refreshes_asked(owner) -> None:
+def _refreshes_asked(owner: AbstractBaseUser) -> None:
     """The example estate with refreshes asked of the controller and not
     yet answered beside the changes queued for it."""
 
     example_estate.infra.refreshes_asked()
 
 
-def _stop_held(owner) -> None:
+def _stop_held(owner: AbstractBaseUser) -> None:
     """The example estate with a container stop an agent queued, held from
     the controller because the owner then paused every agent."""
 
     example_estate.agents.stop_held_by_the_pause(owner)
 
 
-def _policy_change(owner) -> None:
+def _policy_change(owner: AbstractBaseUser) -> None:
     """The example estate with an agent's change to the tailnet policy held,
     one that opens a port and drops the test that kept it shut, so the
     approval says so first."""
@@ -374,7 +380,7 @@ def _policy_change(owner) -> None:
     example_estate.agents.asks_to_open_the_policy()
 
 
-def _told_again(owner) -> None:
+def _told_again(owner: AbstractBaseUser) -> None:
     """A fresh install with one problem, its playbook worker stopped, and a
     notice of a draft its owner dismissed, which a newer draft has since told
     again."""
@@ -393,14 +399,14 @@ def _approved(ended: str, *, paired: bool = False) -> Callable[[Any], None]:
     container's Upgrade card draws that standing; given ``paired``, its pull
     request moves a second app too."""
 
-    def seed(owner) -> None:
+    def seed(owner: AbstractBaseUser) -> None:
         example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
         update_steps.approval(owner, ended, paired=paired)
 
     return seed
 
 
-def _unlisted(owner) -> None:
+def _unlisted(owner: AbstractBaseUser) -> None:
     example_estate.work.unlisted()
 
 
@@ -408,21 +414,21 @@ def _deploying(state: str) -> Callable[[Any], None]:
     """The example estate with HQ's deploy at the controller's stage ``state``
     (``example_estate.work.deploying``), or live given ""."""
 
-    def seed(owner) -> None:
+    def seed(owner: AbstractBaseUser) -> None:
         example_estate.work.deploying(state)
 
     return seed
 
 
-def _rehearsal_refused(owner) -> None:
+def _rehearsal_refused(owner: AbstractBaseUser) -> None:
     example_estate.work.rehearsal_refused()
 
 
-def _deploying_next(owner) -> None:
+def _deploying_next(owner: AbstractBaseUser) -> None:
     example_estate.work.deploying_next()
 
 
-def _updates_out(_owner=None) -> None:
+def _updates_out(_owner: AbstractBaseUser | None = None) -> None:
     """The example estate with an update of each app in a state of its own
     (``example_estate.work.update_states``): one open, one merged, one held."""
 
@@ -430,7 +436,7 @@ def _updates_out(_owner=None) -> None:
     example_estate.work.update_states(example_estate.docker.UPDATES)
 
 
-def _updates(owner, on: str = "") -> None:
+def _updates(owner: AbstractBaseUser, on: str = "") -> None:
     """The updates (``_updates_out``) applied by a playbook written for its
     machine, or, given ``on``, only for that other machine; the agent's
     approval of the DNS server's update waits for a person."""
@@ -441,7 +447,7 @@ def _updates(owner, on: str = "") -> None:
     example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
 
 
-def _updates_elsewhere(owner) -> None:
+def _updates_elsewhere(owner: AbstractBaseUser) -> None:
     """The updates (``_updates``) applied only by a playbook written for the edge machine."""
 
     _updates(owner, example_estate.names.EDGE)
@@ -451,14 +457,14 @@ def _opening(at: str) -> Callable[[Any], None]:
     """The update of each app (``_updates``), the one Renovate holds asked to
     open and left as ``at`` says (``update_steps.opening``)."""
 
-    def seed(owner) -> None:
+    def seed(owner: AbstractBaseUser) -> None:
         _updates(owner)
         update_steps.opening(owner, at)
 
     return seed
 
 
-def _login_refused(owner) -> None:
+def _login_refused(owner: AbstractBaseUser) -> None:
     """The update of each app (``_updates``), on a machine that refused the
     login its apply plays as when the worker last tried it."""
 
@@ -466,9 +472,14 @@ def _login_refused(owner) -> None:
     example_estate.automation.logins(refused=example_estate.names.MACHINE)
 
 
-def _checks_running(owner) -> None:
+def _checks_running(owner: AbstractBaseUser) -> None:
     _updates(owner)
     update_steps.checks_running()
+
+
+def _checks_failed(owner: AbstractBaseUser) -> None:
+    _updates(owner)
+    update_steps.checks_failed()
 
 
 @contextmanager
@@ -589,6 +600,8 @@ SEEDS: dict[str, Seed] = {
     **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),
+    # The open app update's checks failed, with nothing that says why.
+    "app-update-checks-failed": _on_estate(_checks_failed),
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(_updates_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.
@@ -620,7 +633,7 @@ def _refuse_held() -> None:
         )
 
 
-def plant(name: str, owner, scale: float | None = None) -> None:
+def plant(name: str, owner: AbstractBaseUser, scale: float | None = None) -> None:
     """The named set written into this database, owned by ``owner``, at
     ``scale`` where given; refused whole, before anything is written, by a
     database that holds a record or a scale the set does not have."""
@@ -630,7 +643,8 @@ def plant(name: str, owner, scale: float | None = None) -> None:
     if scale is None:
         if seed.on_estate:
             _estate(owner)
-        seed.plant(owner)
+        with example_estate.automation.numbered(_PLANTED):
+            seed.plant(owner)
     elif seed.at_scale is None:
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
     else:
@@ -662,7 +676,8 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
             for name in members:
                 with transaction.atomic():
                     if on_estate:
-                        get(name).plant(owner)
+                        with example_estate.automation.numbered(_PLANTED):
+                            get(name).plant(owner)
                     else:
                         plant(name, owner)
                     yield name, owner

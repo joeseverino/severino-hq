@@ -7,17 +7,18 @@ vocabulary without importing the pipeline that collects it."""
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Annotated, NotRequired, TypedDict, cast
 
 from .. import references
 from ..action_links import ActionLink, read_link
 from ..describe import Describe
 from ..display_words import Code, as_members, in_words
 from ..entity_links import EntityLink, link_url
+from ..labels import say
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
 from ..references import Kind, Reference
-from ..tone import Tone, Urgency
+from ..tone import Phrase, Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from .steps import Advice, Do, Does, Plays, Press, Remedy, Runs, Step
 
@@ -34,13 +35,19 @@ if TYPE_CHECKING:
 Fact = tuple[str, str | EntityLink]
 
 
-class FindingEvidence(TypedDict):
-    """One line of what a finding rests on."""
+class SaidEvidence(TypedDict):
+    """One line of what a finding rests on, a record it names said by its
+    name alone: what a door that follows no page answers, as MCP does."""
 
     label: Annotated[str, Describe("What this line of evidence is, as a problem card labels it.")]
     value: Annotated[str, Describe("What was found, most often a name or a sentence.")]
-    url: Annotated[str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")]
     code: Annotated[bool, Describe("Whether the value is what a machine wrote (a digest, a path), to read exactly.")]
+
+
+class FindingEvidence(SaidEvidence):
+    """One line of what a finding rests on, with the page of what it names."""
+
+    url: Annotated[str, Describe("The page of what it names: a path in HQ, or an outside address. Empty for none.")]
 
 
 def matter_key(rule: str, about: str, part: str = "") -> str:
@@ -94,12 +101,17 @@ class Notice:
         return self.occurrence.isoformat() if isinstance(self.occurrence, date) else self.occurrence
 
 
-def written_fact(label: str, value: str | EntityLink) -> FindingEvidence:
-    """A line of evidence as every door answers it, a record with its page."""
+def said_fact(label: str, value: str | EntityLink) -> SaidEvidence:
+    """A line of evidence as an agent reads it, a record by its name."""
 
-    if isinstance(value, str):
-        return {"label": label, "value": value, "url": "", "code": isinstance(value, Code)}
-    return {"label": label, "value": value.label, "url": link_url(value.url), "code": False}
+    said = value if isinstance(value, str) else value.label
+    return {"label": label, "value": said, "code": isinstance(value, Code)}
+
+
+def written_fact(label: str, value: str | EntityLink) -> FindingEvidence:
+    """A line of evidence as a page or the API answers it, a record with its page."""
+
+    return {**said_fact(label, value), "url": "" if isinstance(value, str) else link_url(value.url)}
 
 
 # Why a finding HQ settles by a command offers this reader no press.
@@ -272,7 +284,7 @@ class Finding:
         """Its line on every page but that of what it is about: that thing's name, then its claim."""
 
         about = self.part_label or (self.subject_link.label if self.subject_link else "")
-        return f"{about}: {self.claim}" if about else self.claim
+        return say(t"{Code(about)}: {cast(Phrase, self.claim)}") if about else self.claim
 
     @property
     def said_here(self) -> str:
@@ -377,6 +389,13 @@ class FindingRule:
 Gathered = Mapping[str, tuple[Finding, ...]]
 
 
+class Placed(TypedDict):
+    """Where a finding about a held record stands: its ``subject`` and ``part``."""
+
+    subject: str
+    part: str
+
+
 @dataclass(frozen=True, slots=True)
 class Held:
     """A record HQ keeps, and the node the map draws it on: itself, or the
@@ -386,10 +405,10 @@ class Held:
     node: TopologyNode
 
     @property
-    def placed(self) -> dict[str, str]:
+    def placed(self) -> Placed:
         """A finding's subject, and its part when the record is one of a real thing's."""
 
-        return {"subject": self.node.id} | ({} if self.record is self.node else {"part": self.record.label})
+        return Placed(subject=self.node.id, part="" if self.record is self.node else self.record.label)
 
 
 def records_by_part(topology: Topology) -> dict[tuple[str, str], TopologyNode]:

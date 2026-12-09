@@ -55,11 +55,7 @@ def _row_actions() -> DataTable:
         (
             "example-03",
             "An example note that wraps on a phone.",
-            (
-                PageAction._built(
-                    label="Spam", url="/example/3/", method="post", disabled=True, title="An example reason."
-                ),
-            ),
+            (PageAction._built(label="Spam", url="/example/3/", method="post", refusal="An example reason."),),
         ),
     )
     return DataTable(

@@ -135,7 +135,8 @@ def providers_derived_again(plugin_id: str, *, window: tuple[date, date] | None 
 
     # Held at noon, so an answer that lapses with the clock is not mistaken
     # for one that was never kept, nor a day's for an instant's.
-    with frozen(timezone.make_aware(datetime.combine(timezone.localdate(), time(12)))) as noon:
+    noon = timezone.make_aware(datetime.combine(timezone.localdate(), time(12)))
+    with frozen(noon):
         stored, again = {}, []
         for name, ask in questions().items():
             with projection_scope():

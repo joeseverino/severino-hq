@@ -20,7 +20,7 @@ from hq.platform.application.security import cli_principal
 from hq.platform.application.ui import ChartSeries, DomainOverview, stacked_bar_chart
 
 
-def contributor(number, *, overview=None):
+def contributor(number, *, overview=None, **placed):
     return Domain(
         id=f"example.section{number}",
         label=f"Example {number}",
@@ -34,6 +34,7 @@ def contributor(number, *, overview=None):
                 )
             ),
             overview=overview,
+            **placed,
         ),
     )
 
@@ -52,6 +53,19 @@ class DashboardHighlightTests(SimpleTestCase):
         domain.integration.dashboard.assert_called_once()
         self.assertEqual(highlights["highlights"][0]["label"], "Example 1")
         self.assertEqual(highlights["highlights"][0]["cards"], cards)
+
+    def test_a_section_declared_for_the_bottom_is_drawn_there_and_the_rest_lead(self):
+        from hq.platform.application.plugins import DashboardPlace
+
+        domains = (contributor(1, dashboard_place=DashboardPlace.BOTTOM), contributor(2), contributor(3))
+        with (
+            patch("hq.platform.application.domains.all_domains", return_value=domains),
+            patch("hq.platform.application.dashboard.all_domains", return_value=domains),
+            uncached(),
+        ):
+            result = dashboard_highlights(cli_principal())
+        self.assertEqual([section["label"] for section in result["highlights"]], ["Example 2", "Example 3"])
+        self.assertEqual([section["label"] for section in result["below"]], ["Example 1"])
 
     def test_cross_domain_card_collisions_are_still_rejected(self):
         domain = contributor(1)
@@ -125,15 +139,20 @@ class FigureDrawingTests(SimpleTestCase):
         self.assertEqual(dots.attrs.get("aria-hidden"), "true")
         self.assertIn("2 offline", text(html))
 
-    def test_a_run_longer_than_a_line_draws_six_keeping_the_hollow_and_the_latest(self):
-        # Of a whole, every hollow dot is kept before a filled one, up to six.
-        for filled, whole, hollow in ((7, 10, 3), (2, 90, 6), (90, 90, 0)):
-            shown = with_class(self.render(Kpi("Records", str(filled), drawing=Dots.of(filled, whole))), "figure-dot")
-            self.assertEqual(len(shown), 6)
-            self.assertEqual(sum("is-filled" not in dot.classes for dot in shown), hollow)
-        # Of a history, the latest, in its order.
+    def test_every_thing_counted_is_a_dot_however_many(self):
+        self.assertEqual(len(with_class(self.render(Kpi("Records", "2", drawing=Dots.of(2, 90))), "figure-dot")), 90)
+        # Of a whole, the filled lead, and one nothing read, last, is drawn as neither filled nor hollow.
+        whole = Dots((Dot(filled=None), Dot(filled=False), Dot(filled=True)))
+        shown = with_class(self.render(Kpi("Records", "1", drawing=whole)), "figure-dot")
+        drawn = [("is-filled" in dot.classes, "is-unread" in dot.classes) for dot in shown]
+        self.assertEqual(drawn, [(True, False), (False, False), (False, True)])
+        # Two rows hold a run, so where they cannot hold all, the dots that need a reader are kept:
+        # a row of one keeps the hollow and the unread, and the filled needs a row of two.
+        self.assertEqual([dot.attrs["data-need"] for dot in shown], ["2", "1", "1"])
+        self.assertEqual([need for _dot, need in Dots(whole.dots[:2] * 3, ordered=True).drawn], [3, 3, 2, 2, 1, 1])
+        # Of a history, every run, in its order.
         history = Dots(tuple(Dot(filled=True, tip=f"run {index}") for index in range(9)), ordered=True)
-        self.assertEqual([dot.tip for dot in history.shown], [f"run {index}" for index in range(3, 9)])
+        self.assertEqual([dot.tip for dot in history.shown], [f"run {index}" for index in range(9)])
         self.assertEqual(with_class(self.render(Kpi("Records", "0", drawing=Dots.of(0, 0))), "figure-dot"), [])
 
     def test_a_part_larger_than_its_whole_is_refused(self):

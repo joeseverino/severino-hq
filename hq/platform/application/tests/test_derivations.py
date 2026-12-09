@@ -18,13 +18,14 @@ from django.utils import timezone
 
 from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import answer_clock, derivations, expiry, moments
+from hq.platform.application import answer_clock, derivations, expiry, moments, plugins
 from hq.platform.application.code_identity import code_identity
-from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.derivation_testing import frozen, uncached
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
 from hq.platform.application.expiry import days_until
+from hq.platform.application.history import asked_by
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.host_only import host_only
@@ -370,6 +371,24 @@ class DerivationTests(TestCase):
             with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
                 outer()
 
+    def test_a_refusal_caught_on_its_way_out_still_fails_the_one_asking(self):
+        """A misdeclaration is the host's defect, so a source that stands in for
+        what it could not read never turns one into an unreadable source."""
+
+        with (
+            declared("test.wide", reads=("core.UpstreamReading", "assets.Asset")) as (wide, _),
+            declared("test.narrow", reads=("core.UpstreamReading",)) as (narrow, _calls),
+            declared("test.asking", reads=("core.UpstreamReading",)) as (asking, _asked),
+        ):
+            inner = wide(_readings)
+            outer = narrow(lambda: plugins.read_source("example.source", inner, lambda error: None))
+            asker = asking(lambda: plugins.read_source("example.outer", outer, lambda error: None))
+
+            with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
+                outer()
+            with self.assertRaisesMessage(ImproperlyConfigured, "assets_asset"):
+                asker()
+
     def test_a_table_it_did_not_declare_is_learned_and_keyed_on(self):
         """An installed extension's table cannot be named by the host. The
         first read of one is noticed, and the answer moves with it from then on."""
@@ -385,7 +404,16 @@ class DerivationTests(TestCase):
             UpstreamReading.objects.create(key="example", value={}, observed_at=MOMENT)
             self.assertEqual((count(), len(calls)), (1, 2))
             self.assertEqual((count(), len(calls)), (1, 2))
-            self.assertEqual(derivations.UNDECLARED.pop("test.undeclared"), {READING})
+
+    def test_who_did_each_record_is_read_only_beside_the_records(self):
+        """Who did each act is read from audit rows written with its record, so
+        it moves with the record's table, and a derivation reading it declares that table."""
+
+        with declared("test.askers", reads=("assets.Asset", "auth.User")) as (register, _calls):
+            askers = register(lambda: asked_by(ApprovalRequest, ()))
+
+            with self.assertRaisesMessage(ImproperlyConfigured, ApprovalRequest._meta.db_table):
+                askers()
 
     def test_a_table_read_through_another_derivation_is_learned_by_its_caller(self):
         with (
@@ -400,8 +428,6 @@ class DerivationTests(TestCase):
             # The outer answer is keyed on the table the inner one was seen to read.
             self.assertEqual(outer(), 101)
             self.assertEqual((outer(), len(outer_calls), len(inner_calls)), (101, 2, 2))
-            derivations.UNDECLARED.pop("test.inner", None)
-            derivations.UNDECLARED.pop("test.outer", None)
 
     def test_unreadable_revisions_mean_deriving(self):
         with (
@@ -467,8 +493,9 @@ class ClockTests(SimpleTestCase):
         self.assertEqual(self._held(lambda: answer_clock.reached(later)), (False, later))
         self.assertEqual(self._held(lambda: answer_clock.reached(MOMENT)), (True, None))
 
-    def test_a_stored_age_is_worded_as_of_its_reading_and_holds_only_text_made_from_it(self):
-        from ..moments import Reworded, when
+    def test_a_stored_age_is_worded_as_of_its_reading_and_refuses_to_be_fixed_in_text(self):
+        from ..labels import say
+        from ..moments import FixedWords, Reworded, when
 
         seen = MOMENT - timedelta(minutes=5, seconds=20)
         kept, until = self._held(lambda: (when(seen),))
@@ -477,10 +504,17 @@ class ClockTests(SimpleTestCase):
         self.assertIsNone(until)
         with frozen(MOMENT + timedelta(hours=2)):
             self.assertEqual(pickle.loads(pickle.dumps(kept)), ("2\xa0hours ago",))
-        # Written into other text, its words are fixed there, which holds until they change.
-        self.assertEqual(
-            self._held(lambda: f"Seen {when(seen)}"), ("Seen 5\xa0minutes ago", seen + timedelta(minutes=6))
-        )
+        # Written into other text a derivation keeps, its words would be stored stale, so it refuses.
+        # So does text that quotes it, and both are quoted by a Reworded instead.
+        for fresh in (partial(when, seen), partial(Reworded, _seen, seen)):
+            for written in (lambda f=fresh: f"Seen {f()}", lambda f=fresh: "Seen " + f()):
+                with self.assertRaises(FixedWords):
+                    self._held(written)
+            # A text helper handed it answers a Reworded of its own.
+            joined, until = self._held(partial(lambda f: say(t"Seen {f()}"), fresh))
+            self.assertIsNone(until)
+            with frozen(MOMENT + timedelta(hours=2)):
+                self.assertIn("2\xa0hours ago", pickle.loads(pickle.dumps(joined)))
         # Quoted in a Reworded, it holds nothing, and the text reads as of its reading too.
         quoted_text, until = self._held(lambda: Reworded(_seen, seen))
         self.assertEqual((quoted_text, until), ("Seen 5\xa0minutes ago", None))
@@ -527,6 +561,21 @@ class ClockTests(SimpleTestCase):
         self.assertFalse(answer_clock.reached(timezone.now() + timedelta(days=1)))
 
 
+class FrozenForTheClassTests(SimpleTestCase):
+    """A clock held still for a class stays still for each of its tests."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.enterClassContext(frozen(MOMENT))
+
+    def test_one_test_reads_the_held_moment(self):
+        self.assertEqual(timezone.now(), MOMENT)
+
+    def test_another_reads_it_too(self):
+        self.assertEqual(timezone.now(), MOMENT)
+
+
 # One call of every derivation the host declares, over the seeded estate.
 SAMPLES = {
     "estate.topology": lambda s: _of("topology", "_derive")(cli_principal()),
@@ -549,6 +598,26 @@ SAMPLES = {
         for name in ("certificates", "registrations", "deploys", "containers", "changes")
     },
 }
+
+
+@contextmanager
+def learned_afresh():
+    """Each derivation as one that has learned nothing, derived inside the
+    block without the cache, so every table it reads beyond its ``reads`` is
+    seen there whatever ran before: those tables by derivation name, filled
+    as the block ends. What each learned before is learned again after."""
+
+    before = {name: set(declared._learned) for name, declared in DERIVATIONS.items()}
+    for declared in DERIVATIONS.values():
+        declared._learned.clear()
+    seen: dict[str, frozenset[str]] = {}
+    try:
+        with uncached():
+            yield seen
+        seen.update({name: frozenset(declared._learned) for name, declared in DERIVATIONS.items() if declared._learned})
+    finally:
+        for name, declared in DERIVATIONS.items():
+            declared._learned.update(before.get(name, ()))
 
 
 def _of(module: str, name: str):
@@ -586,11 +655,11 @@ class DeclaredDerivationTests(TestCase):
         self.assertEqual(host, set(SAMPLES))
 
     def test_each_reads_only_the_tables_it_declared(self):
-        derivations.UNDECLARED.clear()
-        for name in SAMPLES:
-            self._run(name)
+        with learned_afresh() as undeclared:
+            for name in SAMPLES:
+                self._run(name)
 
-        self.assertEqual(derivations.UNDECLARED, {})
+        self.assertEqual(undeclared, {})
 
     def test_each_reads_the_clock_only_through_the_primitives(self):
         """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""

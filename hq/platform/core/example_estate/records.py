@@ -213,8 +213,7 @@ def calendar():
     _subscribed(today)
 
 
-# Two subscribed calendars: a school's, its feed read, and a team's whose last
-# read was refused.
+# Two subscribed calendars, a school's and a team's, both feeds read.
 SCHOOL_FEED = "feed-example-school"
 TEAM_FEED = "feed-example-team"
 
@@ -259,17 +258,21 @@ def _subscribed(today):
         },
         {"uid": "break-4@example.com", "starts": day(12), "ends": day(17), "title": "Winter break"},
     ]
-    refused = {
-        "part": "",
-        "connection_ref": "",
-        "scope": TEAM_FEED,
-        "refusal": "permission",
-        "reason": "The feed answered 403 Forbidden",
-    }
+    team = [
+        {
+            "uid": "match-5@example.com",
+            "starts": f"{day(4)}T23:00:00Z",
+            "ends": f"{day(5)}T01:00:00Z",
+            "title": "League match",
+            "location": "Field 2",
+        },
+    ]
     report = {
         "ok": True,
-        "records": [{"subscription": SCHOOL_FEED, **event} for event in events],
-        "refused_parts": [refused],
+        "records": [
+            *({"subscription": SCHOOL_FEED, **event} for event in events),
+            *({"subscription": TEAM_FEED, **event} for event in team),
+        ],
     }
     record_inventory({FEED_KIND: report}, controller_id="example-controller")
     store_events()

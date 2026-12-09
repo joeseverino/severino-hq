@@ -39,7 +39,7 @@ class LegendKey:
     def said(self) -> str:
         """Its name and its share, one line."""
 
-        return dotted(self.label, self.share)
+        return str(dotted(self.label, self.share))
 
 
 @display
@@ -47,10 +47,11 @@ class Dot:
     """One of the things a figure counts: a machine among the machines.
 
     Named so it can be pointed at: what it says when hovered, and where it
-    leads when it is a thing with a page of its own.
+    leads when it is a thing with a page of its own. ``filled`` is None for
+    one nothing has read, which is neither the one nor the other.
     """
 
-    filled: bool
+    filled: bool | None
     tip: str = ""
     url: str = ""
 
@@ -68,13 +69,8 @@ class Dots:
     # Drawn in the order given, as a history is, oldest first; otherwise the
     # filled ones lead, as a part of a whole reads.
     ordered: bool = False
-    # How many the figure counts, where only some have a dot (the services HQ
-    # checks among all it knows); the rest are counted after the dots.
-    whole: int | None = None
 
     kind: ClassVar[str] = "dots"
-    # As many as hold one line; the figure beside them says the whole.
-    LIMIT: ClassVar[int] = 6
 
     @classmethod
     def of(cls, filled: int, whole: int) -> Dots:
@@ -86,21 +82,26 @@ class Dots:
 
     @property
     def shown(self) -> tuple[Dot, ...]:
-        """The dots as drawn, ``LIMIT`` at most: a history's latest; of a whole, the hollow ones
-        first, so none that needs a reader is left out, then drawn with the filled leading."""
+        """Every dot, in the order drawn: a history's as given; of a whole, the filled, then the
+        hollow, then those nothing read."""
 
         if self.ordered:
-            return self.dots[-self.LIMIT :]
-        chosen = sorted(self.dots, key=lambda dot: dot.filled)[: self.LIMIT]
-        return tuple(sorted(chosen, key=lambda dot: not dot.filled))
+            return self.dots
+        return tuple(sorted(self.dots, key=lambda dot: (dot.filled is not True, dot.filled is None)))
 
     @property
-    def more(self) -> int:
-        """How many of the whole the drawn dots leave out, which a mark after
-        them says, so a reader never counts the dots against the figure; a
-        history draws its latest and leaves nothing out of a whole."""
+    def drawn(self) -> tuple[tuple[Dot, int], ...]:
+        """Each dot as drawn, with how many dots a row must hold for it to be drawn: beside a value
+        a run holds two rows (``partials/_dots.html``), so the dots kept are those that need a
+        reader, the hollow then those nothing read, and of a history the latest."""
 
-        return 0 if self.ordered else max(self.whole or 0, len(self.dots)) - len(self.shown)
+        shown = self.shown
+        if self.ordered:
+            kept = range(len(shown) - 1, -1, -1)
+        else:
+            kept = sorted(range(len(shown)), key=lambda at: (shown[at].filled is not False, shown[at].filled is True))
+        needs = {at: rank // 2 + 1 for rank, at in enumerate(kept)}
+        return tuple((dot, needs[at]) for at, dot in enumerate(shown))
 
     @property
     def links(self) -> bool:

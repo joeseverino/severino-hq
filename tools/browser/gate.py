@@ -196,6 +196,9 @@ def start_driver(owner, sync_playwright):
         os.close(handle)
         owner.addClassCleanup(os.unlink, log)
         environment = {"DEBUG": DRIVER_DEBUG, "DEBUG_FILE": log}
+        # The trace is the driver's alone: Playwright's client builds its own logger from DEBUG
+        # when this module first loads, and would print every call to this process's stderr.
+        import playwright._impl.utils.debug_logger  # noqa: F401 - loaded before DEBUG is set
     with mock.patch.object(sys, "stderr", said), mock.patch.dict(os.environ, environment):
         driver = sync_playwright().start()
     if environment:

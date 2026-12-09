@@ -22,14 +22,14 @@ from hq.platform.application.findings.derived import (
     finding_facts,
     narrowed_findings,
 )
-from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.model import Finding, SaidEvidence, said_fact
 from hq.platform.application.findings.steps import ByHand, Do, Press
 from hq.platform.application.json_schemas import Written, as_written
 from hq.platform.application.security import Principal
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
-AGENT_FINDINGS_SCHEMA_VERSION = 6
+AGENT_FINDINGS_SCHEMA_VERSION = 7
 
 _CLOSED = ConfigDict(extra="forbid")
 
@@ -139,6 +139,10 @@ type AgentStep = AgentPress | Annotated[dict[str, Any], Written(ByHand)] | Annot
 class AgentFinding(FindingFacts):
     """One finding, its every action a tool call."""
 
+    evidence: Annotated[
+        list[SaidEvidence],
+        Describe("What it rests on, a labeled line each, naming a record by its name alone."),
+    ]
     steps: Annotated[
         list[AgentStep],
         Describe(
@@ -227,6 +231,7 @@ def _step(step: Press | ByHand | Do) -> AgentStep:
 def agent_finding(finding: Finding) -> AgentFinding:
     return {
         **finding_facts(finding),
+        "evidence": [said_fact(*fact) for fact in finding.evidence],
         "steps": [_step(step) for step in finding.steps],
         "check": _check(finding),
         "offers": _unique([_read(link, finding) for link in finding.offers]),

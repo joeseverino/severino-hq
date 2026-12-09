@@ -34,7 +34,7 @@ def _identity(action: ActionLink) -> tuple[str, str]:
     return (action.method, action.url)
 
 
-def _next_step(item: dict[str, Any], actions: list[ActionLink]) -> tuple[list[ActionLink], str]:
+def _next_step(item: Mapping[str, Any], actions: list[ActionLink]) -> tuple[list[ActionLink], str]:
     """The owner's named next step: a link to where it is done, or a sentence;
     nothing where a button already is it, by its address or by its words, as
     a press it leads with is (``dashboard._queue_item``)."""
@@ -50,7 +50,7 @@ def _next_step(item: dict[str, Any], actions: list[ActionLink]) -> tuple[list[Ac
     return [read_link("open", said, url)], ""
 
 
-def _late(item: dict[str, Any]) -> Freshness | None:
+def _late(item: Mapping[str, Any]) -> Freshness | None:
     """The reading a row is drawn from, said on the row only once it is out
     of date for its kind."""
 
@@ -83,7 +83,7 @@ def _facts(facts: Any) -> list[dict[str, Any]]:
     return [{"label": label, "values": values} for label, values in grouped.items()]
 
 
-def _origin(item: dict[str, Any]) -> dict[str, Any]:
+def _origin(item: Mapping[str, Any]) -> dict[str, Any]:
     """Why an item is as urgent as it is, in its raiser's words (``Insight.why``)
     and what clears it (``Insight.clears``), then what raised it: the domain and
     the key it raised it under, and for a finding its rule and where that is
@@ -113,7 +113,7 @@ def _digest(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
-def _own_page(item: dict[str, Any], subject: dict[str, Any], anchor: str) -> str:
+def _own_page(item: Mapping[str, Any], subject: Mapping[str, Any], anchor: str) -> str:
     """The page that shows an item's whole card: the thing it is about, the
     held request it describes (``Insight.held``), or the queue with its card
     in view."""
@@ -136,7 +136,7 @@ def _buttons(item: Any) -> list[ActionLink]:
     return actions
 
 
-def decision(item: dict[str, Any]) -> dict[str, Any]:
+def decision(item: Mapping[str, Any]) -> dict[str, Any]:
     actions = _buttons(item)
     subject = item.get("subject") or {}
     links, advice = _next_step(item, actions)

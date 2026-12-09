@@ -24,7 +24,7 @@ from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
 from hq.platform.application.inventory import service_hostnames
-from hq.platform.application.labels import field_label
+from hq.platform.application.labels import Listed, field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context
 from hq.platform.application.payload_words import value_words
@@ -57,7 +57,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.sequences import of_record
 from hq.platform.application.service_context import operation_history
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn, quiet
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.work_runs import WorkRun, run_rows
@@ -307,7 +307,11 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     since = moment(standing.get("since"))
     lines = (
         *((Cell(row["summary"], muted=True, role="data"),) if row["summary"] else ()),
-        *((Cell("on", muted=True, parts=(Cell.of(entity_link("machine", machine["name"])),)),) if machine else ()),
+        *(
+            (Cell("on", muted=True, parts=Listed(Cell.of(entity_link("machine", machine["name"])), join="spaced")),)
+            if machine
+            else ()
+        ),
     )
     return (
         replace(Cell.of(entity_link("resource", row["key"], label=row["name"])), lines=lines),
@@ -327,7 +331,7 @@ def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
         # A record a change ended (a pull request its merge closed) is gone, the change kept.
         Cell.of(asked.record) if asked.record else Cell("Record ended", muted=True),
         Cell(asked.title),
-        replace(Cell.state(asked.word), parts=(Cell(note),) if note else ()),
+        replace(Cell.state(asked.word), parts=Listed(Cell(note) if note else None, join="spaced")),
         Cell(asked.by.words),
         Cell(moment=asked.created_at, muted=True),
     )
@@ -560,7 +564,7 @@ def _saved(publication: dict) -> Cell:
         *(("certificate", "key") if publication.get("material") == "written" else ()),
         *(field.lower() for field in publication.get("fields") or ()),
     ]
-    return replace(Cell.toned("Saved", "good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
+    return replace(Cell.toned("Saved", "good"), lines=quiet(", ".join(fields)))
 
 
 # Each ``(connection, names checked there)`` a certificate is installed through.

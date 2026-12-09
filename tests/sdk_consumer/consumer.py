@@ -12,7 +12,6 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, override
 
-from django import forms
 from django.db import models
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse_lazy
@@ -80,12 +79,6 @@ def amounts() -> None:
     money.MINUS  # type: ignore[attr-defined]  # noqa: B018 - the access is the case
 
 
-def signs(pace: float, beats: int, unread: float | None) -> None:
-    money.signed_number("1.5", str)  # type: ignore[type-var]
-    money.signed_number(pace, lambda minutes: minutes)  # type: ignore[arg-type,return-value]
-    money.signed_number(pace, str, True)  # type: ignore[call-arg]
-
-
 def measures(pace: float, beats: int, unread: float | None) -> None:
     ui.measured(pace, "mi", "2")  # type: ignore[arg-type]
     ui.measured(pace, "mi", 2, True)  # type: ignore[call-arg]
@@ -94,13 +87,7 @@ def measures(pace: float, beats: int, unread: float | None) -> None:
 
 def sentences(registrar: str) -> None:
     ui.ended(None)  # type: ignore[arg-type]
-    ui.status_pill("+3 bpm", pill="no")  # type: ignore[arg-type]
-    ui.status_pill("Allowed", dot="yes")  # type: ignore[arg-type]
-    ui.status_pill("Tailnet", dot=True, ink="page")  # type: ignore[arg-type]
-    ui.status_pill("1 serious", pill=False, icon=True)  # type: ignore[arg-type]
-    ui.status_pill("django", chip="yes")  # type: ignore[arg-type]
     ui.Kpi("Net worth", "$1.00", tone="good")  # type: ignore[call-arg]
-    ui.Answer("Waiting", tone="attention")  # type: ignore[call-arg]
     ui.Phrase("Behind", tone=3)  # type: ignore[arg-type]
     ui.Kpi("Notes", 3)  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Group"), actions=("Up",))  # type: ignore[arg-type]
@@ -136,6 +123,8 @@ def work() -> None:
 
     jobs.start("example.import", "Import", no_progress)  # type: ignore[arg-type]
     jobs.start("example.import", "Import")  # type: ignore[call-arg]
+    # A job's state is one the host declares, never a word written by hand.
+    jobs.latest("example.import", state="succeeded")  # type: ignore[arg-type]
 
 
 def as_someone(principal: capabilities.Principal) -> None:
@@ -169,24 +158,12 @@ def from_a_form(request: HttpRequest) -> None:
     testing.form_keyed(["x"])  # type: ignore[arg-type]
 
 
-def a_refused_answer(request: HttpRequest, form: forms.Form, answer: dict[str, Any]) -> HttpResponse:
-    capabilities.refused(request, answer, form)  # type: ignore[call-arg]
-    capabilities.refused(request, ["x"])  # type: ignore[arg-type]
-    return capabilities.refusal_response(answer)
-
-
 def a_refusal_a_person_reads(starts_on: str) -> None:
     capabilities.InputError()  # type: ignore[call-arg]
 
 
 def a_person_holding() -> None:
     testing.holding(["example.read"])  # type: ignore[arg-type]
-
-
-def catalogs(principal: capabilities.Principal) -> None:
-    resources.describe_resources(principal)  # type: ignore[call-arg]
-    resources.describe_resources(name=1)  # type: ignore[arg-type]
-    connections.describe_connections(principal="example")  # type: ignore[arg-type]
 
 
 def a_connection() -> None:
@@ -229,7 +206,6 @@ class Noting:
     project: Annotated[str, capabilities.Names("example.projects"), capabilities.Describe(api="The project's slug.")]
     owner: Annotated[str, capabilities.Names("example.people", key="email")]
     tone: Annotated[str, capabilities.Choices((("plain", "Plain"), ("loud", "Loud")))]
-    about: Annotated[str, capabilities.Refers(Note, "about")]
 
 
 def noting(command: Noting, *, principal: capabilities.Principal) -> dict[str, Any]:
@@ -250,7 +226,6 @@ def a_command_that_starts_somewhere() -> None:
     capabilities.Describe("The project it is for.", api=None)  # type: ignore[arg-type]
     capabilities.Names(resource=1)  # type: ignore[arg-type]
     capabilities.Choices(("plain", "loud"))  # type: ignore[arg-type]
-    capabilities.Refers("example.note", "about")  # type: ignore[arg-type]
     capabilities.CapabilitySpec(
         "example.pin.toggle",
         "Pin.",
@@ -324,8 +299,6 @@ def reading_a_page(response: HttpResponse) -> None:
     testing.text(3)  # type: ignore[arg-type]
     testing.select(response, "data-row-key", 3)  # type: ignore[arg-type]
     testing.elements(response)  # type: ignore[call-arg]
-    testing.all_elements(response, "a")  # type: ignore[call-arg]
-    testing.with_class(response)  # type: ignore[call-arg]
 
 
 class Unnamed(writes.CapabilityCommandMixin):
@@ -420,15 +393,6 @@ def a_finding_press() -> None:
     # A press names a command HQ has and the record it runs on by its identity; no command line is handed out.
     findings.Does("example.grade.record", target=3)  # type: ignore[arg-type]
     findings.Does("example.grade.record", by_hand="example-cli grade")  # type: ignore[arg-type]
-
-
-def a_section(hosts: int) -> None:
-    ui.SectionPart("Pace", figure="yes")  # type: ignore[arg-type]
-    ui.SectionPart("Hosts", foot=("Counted daily.",))  # type: ignore[arg-type]
-    ui.SectionPart("Hosts", head=True)  # type: ignore[arg-type]
-    ui.SectionPart("Hosts", moment="2026-11-01")  # type: ignore[arg-type]
-    ui.SectionPart("Hosts", counts=3)  # type: ignore[arg-type]
-    ui.SectionPart("Hosts", template=("example/_hosts.html",))  # type: ignore[arg-type]
 
 
 def an_allocation(cash: Decimal, owed: Decimal) -> None:

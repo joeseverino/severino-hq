@@ -15,8 +15,9 @@ from itertools import count
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db.models.signals import pre_save
+from django.db.models import UUIDField
 from django.utils import timezone
 from pydantic import MISSING
 
@@ -990,21 +991,38 @@ def _ran(
 
 @contextmanager
 def numbered(namespace: UUID = _RUNS) -> Iterator[None]:
-    """Give each operation written in the block an id drawn from its place in
-    the order they are written, so every build of the estate gives a run the
-    same one and a run's page a look found on one build is found on the server's."""
+    """Draw each UUID a record made in the block takes by default, every
+    model's, from its field and its place among that field's, so every build
+    of the estate gives a record the same address: a page one build found
+    (dev:look's walk, each of its shares, a base) is the page another build
+    answers. The default is swapped while the block lasts, so an id read
+    before its row is saved, or written by ``bulk_create``, is the drawn one
+    too; an inner block draws its own until it ends."""
 
-    written = count()
-
-    def name(sender: type, instance: OperationRequest, **_: Any) -> None:
-        if instance._state.adding:
-            instance.pk = uuid5(namespace, str(next(written)))
-
-    pre_save.connect(name, sender=OperationRequest, weak=False)
+    fields = [
+        (field, field.default)
+        for model in apps.get_models()
+        for field in model._meta.concrete_fields
+        if isinstance(field, UUIDField) and callable(field.default)
+    ]
     try:
+        for field, _ in fields:
+            _defaults_to(field, _drawn(namespace, f"{field.model._meta.label}.{field.name}"))
         yield
     finally:
-        pre_save.disconnect(name, sender=OperationRequest)
+        for field, default in fields:
+            _defaults_to(field, default)
+
+
+def _drawn(namespace: UUID, field: str) -> Callable[[], UUID]:
+    written = count()
+    return lambda: uuid5(namespace, f"{field}:{next(written)}")
+
+
+def _defaults_to(field: UUIDField, default: Callable[[], UUID]) -> None:
+    field.default = default
+    # Django caches the function a field draws its default from (``Field._get_default``).
+    vars(field).pop("_get_default", None)
 
 
 def _claimed(run: OperationRequest) -> None:

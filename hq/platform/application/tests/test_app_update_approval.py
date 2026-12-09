@@ -251,7 +251,7 @@ class ApproveUpdateTests(TestCase):
         page = self.container_page()
         approve = page.context["container"]["act"]
 
-        self.assertFalse(approve.disabled, approve.title)
+        self.assertFalse(approve.refusal, approve.refusal)
         # Beside it, what the press does.
         self.assertEqual(
             page.context["container"]["state"].approval.said, f"Merges #7 and applies its merge commit on {APP}."
@@ -504,7 +504,7 @@ class ApproveUpdateTests(TestCase):
                 page = self.container_page()
                 # Drawn unusable, saying why, rather than refused once pressed.
                 act, state = page.context["container"]["act"], page.context["container"]["state"]
-                self.assertEqual((act.disabled, act.title), (True, state.approval.held))
+                self.assertEqual(act.refusal, state.approval.held)
                 transaction.set_rollback(True)
 
     def built_after(self, *commits):
@@ -609,10 +609,7 @@ class ApproveUpdateTests(TestCase):
                 source=InboundSource.WORKER,
                 received_at=timezone.now(),
                 outcome=InboundOutcome.APPLIED,
-                about=about,
-                said_at=timezone.now(),
-                fact=fact,
-            )
+            ).told(about=about, said_at=timezone.now(), fact=fact).save()
         self.merged_on_main()
         steps = {step.title: step for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
         (part,) = steps["Apply"].parts

@@ -94,8 +94,9 @@ code { font-family: var(--font-mono); font-size: .88em; background: var(--bg-tin
 pre code { background: transparent; padding: 0; color: inherit; }
 /* An identifier (`|breakable`, or code): an address, a path, a key, an image.
    One that fits on its line moves to the next line whole; one longer than its
-   line wraps at the seams the filter marks; a hyphenated part (`.whole`) or one
-   with no seams breaks inside only when it alone is longer than its line. A
+   line wraps at the seams the filter marks and after a hyphen, never inside a
+   word, so a column holding it is as wide as its longest piece. A run with
+   no seams and no word in it (`data-run`) breaks anywhere. A
    part that cuts it instead (a chip cut at its end, cuts.css) sets it inline.
    What a row's toggle opens (its open line) lays out its own identifiers
    (figures.css), except code in a sentence there; a row's gist wraps whole,
@@ -105,7 +106,7 @@ pre code { background: transparent; padding: 0; color: inherit; }
    held inside the box after it instead (`data-led`, line_breaks). */
 :is(code, .token, .whole):not(pre *, .led *, tr.row-detail *),
 tr.row-detail :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose]) :is(code, code .token, code .whole):not(pre *) {
-  display: inline-block; max-width: 100%; overflow-wrap: break-word; text-decoration: inherit;
+  display: inline-block; max-width: 100%; text-decoration: inherit;
   /* As wide as what it says: a sized item is not stretched to its column,
      and still sits where its container aligns its items. */
   inline-size: fit-content;
@@ -122,22 +123,23 @@ tr.row-detail :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data
      the baseline of the words around it; set from the top instead, a chip in
      a smaller face would sit off the line. */
   baseline-source: first;
-  /* A run held only for its length (a digest, a key: `data-run`) reads as no
-     word, so it asks no box it stands in for its length: a grid or flex item
-     sized by what it holds would grow past its line to keep it whole. */
-  &[data-run] { overflow-wrap: anywhere; }
 }
+/* A run held only for its length (a digest, a key: `data-run`) reads as no
+   word, so it asks no box it stands in for its length, wherever it is drawn:
+   a grid or flex item sized by what it holds would grow past its line to
+   keep it whole. */
+/* stylelint-disable-next-line declaration-property-value-disallowed-list -- a digest or a key has no word to keep whole */
+[data-run] { overflow-wrap: anywhere; }
 /* In a chip the chip is the box held to the share, its padding inside it;
    the words it holds ask nothing more. */
 code :is(.token, .whole) { --share: initial; }
-:is(code, .token):is(td *, th *) { overflow-wrap: break-word; }
 /* Where the filter lets a token break (line_breaks._SEAM): a zero-width space,
    so `white-space` governs it as it does any text, kept out of the name a
    reader hears. */
 .seam::after { content: "\200B" / ""; }
-/* A scrap of a part ("1" in "example-agent-1") never stands alone on a line.
-   It holds its neighbor with no box of its own, so nothing about it can reach
-   past a cell or open a break where the part around it is held whole. */
+/* A dot held to the painted box before it (`labels.dot_after`), so the dot
+   never opens a line. It has no box of its own, so nothing about it can reach
+   past a cell or open a break inside what it holds. */
 .joined { display: contents; white-space: nowrap; }
 /* A link held to the dot after it (`labels.dot_after`) wraps inside as it does anywhere: only the break before the dot is held. */
 .joined > a { white-space: normal; }

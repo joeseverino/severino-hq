@@ -24,6 +24,7 @@ lazy from hq.platform.core.network import split_host_port
 from .absence import Absent, Unreadable
 from .card_items import Kpi
 from .entity_links import EntityLink, entity_link, kind_label
+from .labels import Listed, say
 from .moments import Span, when
 from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
@@ -301,8 +302,8 @@ def _run_record(run: WorkRun, *, by_machine: bool, opens: bool, shows: bool) -> 
         return (Cell(run.title, run.url if opens else command_url(run.kind)), *_run_cells(run, shows=shows))
     state, _asked, *rest = _run_cells(run, shows=shows)
     # Its playbook is the page's, so a preview is said beside when it was asked.
-    previewed = (Cell(str(PREVIEW.title), dot=True),) if run.preview else ()
-    asked = Cell(when(run.created_at), run.url if opens else "", parts=previewed)
+    previewed = Cell(str(PREVIEW.title)) if run.preview else None
+    asked = Cell(when(run.created_at), run.url if opens else "", parts=Listed(previewed))
     return (asked, machines_cell(run.evidence.hosts), state, *rest)
 
 
@@ -333,7 +334,7 @@ def _traffic(service) -> SummaryItem | None:
     # is the best number available and still not a count.
     basis = "counted" if interval <= 1 else f"sampled 1 in {interval}"
     return SummaryItem(
-        dotted("Traffic", Span(timedelta(days=HOST_TRAFFIC_DAYS))),
+        str(dotted("Traffic", Span(timedelta(days=HOST_TRAFFIC_DAYS)))),
         counted(measured["pageviews"], "pageview"),
         detail=lines(counted(measured["visits"], "visit"), basis),
         icon="eye",
@@ -394,13 +395,13 @@ def service_summary(service) -> tuple[SummaryItem, ...]:
     )
 
 
-def lines(*parts: str) -> tuple[str, ...]:
+def lines(*parts: str | Listed[str]) -> tuple[str | Listed[str], ...]:
     """The parts of a fact's detail that say something, each a line."""
 
     return tuple(part for part in parts if part)
 
 
-def _health_detail(service) -> tuple[str, ...]:
+def _health_detail(service) -> tuple[str | Listed[str], ...]:
     """What the health rests on, and what the container itself says: its
     uptime and its own health check."""
 
@@ -502,7 +503,7 @@ def _project(service) -> SummaryItem | None:
             _repository_detail(repo)
             or (_repository_label(project.repository_url) if project and project.repository_url else "",)
         ),
-        f"pushed {when(pushed)}" if project and (pushed := last_push(project)) else "",
+        say(t"pushed {when(pushed)}") if project and (pushed := last_push(project)) else "",
     )
     return SummaryItem("Project", service.project["name"], link, lines(*parts), icon="commit")
 
@@ -596,7 +597,7 @@ def _part_row(hops, index: int, claims: dict[str, Any]) -> PartRow:
         certificate_claim=certificate_claim,
         observed_health=None if claim is not None else _observed_health(hops, index),
         read_from=hop.source or _read_from(hops, index),
-        detail="" if hop.detail in neighbors else hop.detail,
+        detail="" if str(hop.detail) in neighbors else str(hop.detail),
     )
 
 
@@ -605,7 +606,7 @@ def _shown(hop) -> str:
 
     if hop.link is not None and hop.link.url:
         return hop.link.label
-    return hop.name or hop.detail
+    return hop.name or str(hop.detail)
 
 
 def _read_from(hops, index: int):
@@ -652,7 +653,7 @@ def _on_the_tailnet(hop) -> bool:
     """Whether a network hop is the tailnet, the one link HQ reads: the
     machine's tailnet device says nothing of its home-network link."""
 
-    return network_of(hop.detail) == "tailnet"
+    return network_of(str(hop.detail)) == "tailnet"
 
 
 def _link_health(hops, index: int) -> tuple[str, Tone] | None:

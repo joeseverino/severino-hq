@@ -8,8 +8,10 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 
+from django.apps import apps
 from django.conf import settings
 from django.db import transaction
+from django.db.models import UUIDField
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -68,6 +70,24 @@ class BuiltTests(TestCase):
             self.assertEqual(owner.username, OWNER_USERNAME)
 
         self.assertEqual(settings.SEVERINO_POSTURE, "")
+
+    def test_every_build_of_a_set_gives_each_record_the_same_address(self):
+        # A page found on one build (a look's walk, each of its shares) is the
+        # page another build answers only where every id in an address agrees.
+        def ids():
+            with transaction.atomic(), throwaway_media(), seeds.built("held-run-asked"):
+                drawn = {
+                    (model._meta.label, field.name): set(model.objects.values_list(field.attname, flat=True))
+                    for model in apps.get_models()
+                    for field in model._meta.concrete_fields
+                    if isinstance(field, UUIDField)
+                }
+                transaction.set_rollback(True)
+            return drawn
+
+        first = ids()
+        self.assertTrue(first[("control_plane.ApprovalRequest", "id")])
+        self.assertEqual(ids(), first)
 
     def test_only_a_set_that_scales_is_planted_at_a_scale(self):
         with self.assertRaises(seeds.SeedRefused):

@@ -487,11 +487,16 @@ stops being true. The value is stored with Django's cache `timeout=` ending at
 the earliest such moment, so a certificate crosses its warning threshold on
 time, with no write. An age `when`, `since_when`, `length` or a container's
 uptime words is a `moments.Age`, and text that quotes ages (a finding's gist
-and why, `last_read`, `expiry_words`) is a `moments.Reworded`, a finding's
-built by `moments.aged`: each is worded again each time a stored answer
-holding it is read back, so it holds nothing. Words copied out of an age into
-plain text hold the answer until they next change, which across several
-findings is seconds, too short for the answer to be stored.
+and why, `last_read`, `expiry_words`) is a `moments.Reworded`, which
+`labels.say` answers for a sentence whose t-string holds one: each is worded
+again each time a stored answer holding it is read back, so it holds nothing.
+Both are a `moments.Fresh`, which inside a derivation refuses to be copied
+into plain text (an f-string, `+`, `str()`) and raises `moments.FixedWords`,
+since words fixed there would be stored stale. The text helpers (`say`,
+`ended`, `capfirst`, `lower_first`, through `moments.rewords`) answer a
+`Reworded` of themselves instead, and a run (`labels.Listed`) holds an age as
+the value it is. A served page, where `SEVERINO_STRICT_PRINT` is off, logs the copy
+and leaves that answer unstored.
 Ages a template prints (`|when`) are rendered per request from the stored
 timestamp.
 
@@ -508,13 +513,16 @@ unreadable cache or a value that does not load all mean the function runs.
 A table a derivation reads beyond its `reads` is learned and keyed on from then
 on. One derivation that calls another must declare the other's tables, or the
 call raises, unless its own reads are learned. What one derivation reads and
-how long it stands passes to whatever asks it, on every call.
+how long it stands passes to whatever asks it, on every call. Who did an act
+is read from the audit row written in the transaction that wrote its record,
+so that read moves with the record's table, which the derivation declares
+(`written_with`).
 
 `test_derivations` holds every declared derivation to its `reads` over the
-bench estate, and writes a row every way Django can to show the revision moves.
+bench estate, each derived uncached as if it had learned nothing, and writes a row every way Django can to show the revision moves.
 It also holds each host derivation to reading the clock only through a
 function that holds what it reads: `reached`, `as_of` (the instant, held until
-the first of some rows lapses), `today`, an `Age` or `Elapsed`, and
+the first of some rows lapses), `today`, a `Fresh` or `Elapsed`, and
 `expiry.days_until`.
 
 **An extension's part.** What an extension contributes to a shared composition

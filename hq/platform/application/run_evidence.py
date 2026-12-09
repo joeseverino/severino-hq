@@ -167,7 +167,7 @@ class RunEvidence:
 
         # The task and what Ansible warned of it are the playbook's own words.
         return tuple(
-            (Quoted(dotted(str(event.get("task") or ""), get_text_list(event["warnings"], "and"))), Tone.ATTENTION)
+            (Quoted(str(dotted(str(event.get("task") or ""), get_text_list(event["warnings"], "and")))), Tone.ATTENTION)
             for event in self.events
             if event.get("warnings")
         )
@@ -258,14 +258,14 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
         case Ending.CANCELLED:
             # Why HQ called it off, where it did (``infrastructure.CALLED_OFF``).
             tallied = evidence.tallied
-            said = dotted(found["message"], f"Cancelled after {tallied}" if tallied else "")
+            said = str(dotted(found["message"], f"Cancelled after {tallied}" if tallied else ""))
         case Ending.PAUSED:
             said = "Stopped while its asker is paused or blocked"
         case Ending.LEASE_LOST:
-            said = dotted("Stopped when its lease could not be renewed", message)
+            said = str(dotted("Stopped when its lease could not be renewed", message))
         case Ending.UNKNOWN:
             said = STOPPED_REPORTING
-    return dotted(said, result.get(LEFT_OUT) or "")
+    return str(dotted(said, result.get(LEFT_OUT) or ""))
 
 
 def run_events(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:

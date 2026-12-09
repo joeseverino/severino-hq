@@ -524,8 +524,8 @@ class SbomAttestationTests(SimpleTestCase):
         self.assertLessEqual({"ci.yml", "compose.yml"}, signers)
 
 
-# The jobs in ci.yml that gate nothing: the three cache writers and the two verdicts.
-NOT_GATES = {"build-cache", "caches", "upgrade-estate", "ready", "release"}
+# The jobs in ci.yml that gate nothing: the three cache writers, the layout report and the two verdicts.
+NOT_GATES = {"build-cache", "caches", "upgrade-estate", "browser-changes", "ready", "release"}
 # Gates Ready waits for and Release does not: code scanning holds a merge, not a release.
 MERGE_ONLY = {"scan"}
 
@@ -784,10 +784,17 @@ class WorkflowSecrecyTests(SimpleTestCase):
 class GateReferenceTests(SimpleTestCase):
     def test_every_browser_gate_has_a_leg_and_every_leg_a_gate(self):
         """The Browser job and its macOS legs run each ``browser:*`` gate,
-        whole or in shares; a gate with no leg never runs in CI, and a split
-        gate runs each of its shares in each engine, 1/n through n/n, once
-        (``shards``)."""
+        whole or in shares, and a report is a job of its own; a gate with no
+        leg never runs in CI, and a split gate runs each of its shares in each
+        engine, 1/n through n/n, once (``shards``)."""
         ci = jobs(workflow("ci.yml"))
+        alone = {
+            step["env"]["GATE"]
+            for job in ci.values()
+            if "strategy" not in job
+            for step in job.get("steps", [])
+            if "GATE" in step.get("env", {})
+        }
         every = []
         for job in ("browser", "browser-macos"):
             legs = ci[job]["strategy"]["matrix"]["include"]
@@ -803,7 +810,7 @@ class GateReferenceTests(SimpleTestCase):
                 whole = [None] if said == [None] else [f"{index}/{len(said)}" for index in range(1, len(said) + 1)]
                 self.assertCountEqual(said, whole, (job, run))
         self.assertEqual(
-            {f"browser:{leg['gate']}" for leg in every},
+            {f"browser:{leg['gate']}" for leg in every} | alone,
             {name for name in mise_tasks() if name.startswith("browser:")},
         )
 

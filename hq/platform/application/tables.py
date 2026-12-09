@@ -20,6 +20,7 @@ from .absence import Absent, DoesNotApply
 from .describe import Describe
 from .display_words import QUOTED, display, quoted_when
 from .figured import Figure
+from .labels import Listed
 from .moments import epoch
 from .pieces import Partial
 from .status_pill import Ink, pilled, status_pill
@@ -232,15 +233,14 @@ class Cell:
     moment: datetime | date | None = None
     form: str = ""
     amount: Decimal | None = None
-    # A dot before it, joining it to what stands before it on its line.
-    dot: bool = False
     # How many it stands for, after it: a group's rows, an event's changes.
     count: int | None = None
     # It leads with the toggle that opens the rows folded under its row.
     fold: bool = False
-    # What follows it on its line, then its lines beneath, each one value.
-    parts: tuple[Cell, ...] = ()
-    # Its parts run as a line list draws them (``{% line_list %}``, dots):
+    # What follows it on its line, a run its value leads as the run's first
+    # item; then its lines beneath, each one value.
+    parts: Listed[Cell] = Listed()
+    # Its parts, a dotted run, run as a line list draws them (``{% line_list %}``):
     # the first few size the column, the rest show as far as the line holds.
     fit: bool = False
     lines: tuple[Cell, ...] = ()
@@ -281,8 +281,10 @@ class Cell:
         within = (*self.parts, *self.lines, *(line for block in self.below for line in block.lines))
         nested = [part.parts for part in self.parts] + [part.lines or part.below for part in within]
         held = [part.fold or part.field is not None or part.editor is not None for part in within]
-        if any(nested) or any(held):
-            raise ValueError("A cell's parts are each one value, and each of its lines one value and its parts.")
+        if any(nested) or any(held) or (self.fit and any(join != "dots" for join, _ in self.parts.joined())):
+            raise ValueError(
+                "A cell's parts are each one value, a line list's dotted, and each of its lines one value and its parts."
+            )
         beneath = within[len(self.parts) :]
         apart = (*(self.parts if self.fit else ()), *beneath, *(part for line in beneath for part in line.parts))
         if any(part.shows == "gist" for part in apart):
@@ -318,8 +320,8 @@ class Cell:
 
         if says_its_work and not standing.url:
             return None
-        note = (cls(standing.note, dot=True),) if standing.note and not says_its_work else ()
-        return replace(cls.toned(standing.label, standing.tone, standing.url), parts=note)
+        note = cls(standing.note) if standing.note and not says_its_work else None
+        return replace(cls.toned(standing.label, standing.tone, standing.url), parts=Listed(note))
 
     @classmethod
     def chip(cls, name: str, title: str = "") -> Cell:
@@ -390,6 +392,12 @@ class Cell:
         if isinstance(words, Figure):
             return str(words.figure)
         return "" if words else next((said for each in (*self.parts, *self.lines) if (said := each.sort_value)), "")
+
+
+def quiet(text: str) -> tuple[Cell, ...]:
+    """A muted note beneath a value, or after it in a run, or none where it says nothing."""
+
+    return (Cell(text, muted=True),) if text else ()
 
 
 @display

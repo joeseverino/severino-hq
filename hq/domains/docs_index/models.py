@@ -107,7 +107,7 @@ class DocumentationRecord(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        return dotted(self.doc_id, self.title)
+        return str(dotted(self.doc_id, self.title))
 
     def get_absolute_url(self) -> str:
         return page_url(Kind.DOCUMENT, self.doc_id)

@@ -95,6 +95,7 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
             source=InboundSource.WORKER,
             received_at=timezone.now(),
             outcome=InboundOutcome.APPLIED,
+        ).told(
             about=merged,
             said_at=timezone.now(),
             fact={
@@ -104,7 +105,7 @@ def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
                 "state": state,
                 "url": log,
             },
-        )
+        ).save()
         return
     held = {"environment": MACHINE, "sha": merged, "run": run, "state": state, "url": log, "created_at": iso()}
     deployment = {**held, "verified": [], "check_failed": False}
@@ -390,7 +391,29 @@ def checks_running() -> None:
         source=InboundSource.WORKER,
         received_at=timezone.now(),
         outcome=InboundOutcome.APPLIED,
+    ).told(
         about=update["head"],
         said_at=timezone.now(),
         fact={**said["fact"], "name": "scan", "started_at": started, "url": queued["url"]},
-    )
+    ).save()
+
+
+def checks_failed() -> None:
+    """The open app update's head checked again: validate passed, and scan
+    failed with nothing in its log that says why."""
+
+    failed = {
+        "checks": {
+            "state": "failure",
+            "total": 2,
+            "failing": ["scan"],
+            "running": 0,
+            "names": ["validate", "scan"],
+            "failures": {"scan": {"step": "Scan", "error": "Process completed with exit code 1.", "log": []}},
+        },
+        "check_runs": [
+            check_run("validate", "success", timedelta(hours=1), seconds=58),
+            check_run("scan", "failure", timedelta(hours=1), seconds=131),
+        ],
+    }
+    amend(PULL_REQUEST_KIND, change=failed, number=app_update(APPS)["number"])

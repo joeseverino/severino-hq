@@ -44,7 +44,7 @@
       "action": "created",
       "deployment_status": {
         "id": 3,
-        "state": "success",
+        "state": "in_progress",
         "description": "",
         "environment": "web-01",
         "target_url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/",
@@ -74,7 +74,7 @@
       "fact": {
         "environment": "web-01",
         "run": "00000000-0000-4000-8000-000000000001",
-        "state": "success",
+        "state": "in_progress",
         "url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/"
       }
     }

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 
 from .cadence import WorkerStanding, automation_profiles, automation_standing
+from .labels import Listed
 from .projection import read_once
 from .tables import Cell, DataTable, TableColumn
 lazy from .entity_links import entity_link
@@ -57,7 +58,7 @@ def reached_by_profile() -> dict[str, tuple[str, ...]]:
 def machines_cell(machines: tuple[str, ...]) -> Cell:
     """Each of ``machines`` linked, run on one line as far as it holds."""
 
-    return Cell(parts=tuple(Cell.of(entity_link("machine", name)) for name in machines), fit=True)
+    return Cell(parts=Listed(*(Cell.of(entity_link("machine", name)) for name in machines)), fit=True)
 
 
 def workers_table(workers: tuple[ProfileWorker, ...]) -> DataTable:

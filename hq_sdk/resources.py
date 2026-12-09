@@ -6,7 +6,6 @@ from hq.platform.application.resources import (
     BoundedQuery,
     ResourceSpec,
     SearchText,
-    describe_resources,
     get_resource,
     list_resource,
 )
@@ -20,7 +19,6 @@ __all__ = [
     "ListToggle",
     "ResourceSpec",
     "SearchText",
-    "describe_resources",
     "get_resource",
     "list_resource",
     "listing",

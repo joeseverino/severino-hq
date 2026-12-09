@@ -31,7 +31,7 @@ class Alike[T]:
 
         if self.count < 2:
             return ""
-        return dotted(counted(self.count, "time"), since_when(self.earliest) if self.earliest else "")
+        return str(dotted(counted(self.count, "time"), since_when(self.earliest) if self.earliest else ""))
 
 
 def alike[T](

@@ -38,6 +38,7 @@ from .contracts import Effect
 from .entity_links import entity_link
 from .infrastructure import enabled_resources, resource_health
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
+from .labels import Listed
 from .record_errors import PolicyError, RecordNotFound
 from .resources import BoundedQuery
 from .security import Capability, Principal
@@ -192,7 +193,7 @@ class ZoneInsight:
     label: str
     # The answer, set in the card's headline type, so short enough to read at a
     # glance: an explanation there renders as a paragraph of bold text.
-    value: str | Absent
+    value: str | Listed[str] | Absent
     # The caption, for anything needing a sentence.
     detail: str = ""
     url: str = ""

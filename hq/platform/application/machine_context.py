@@ -19,6 +19,7 @@ lazy from hq.domains.control_plane.providers import service_facets
 from . import docker_sections
 from .absence import DoesNotApply
 from .entity_links import entity_link, kind_label, node_link, provider_label
+from .labels import Listed
 from .moments import Span
 from .projection import projection_scope
 from .references import Kind
@@ -111,7 +112,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         if worst is None:
             return Cell.of(link)
         said = Cell.toned(worst["label"].removeprefix(link.label).strip(), worst["status"])
-        return replace(Cell.of(link), parts=(said,), role="prose")
+        return replace(Cell.of(link), parts=Listed(said, join="spaced"), role="prose")
 
     def traffic(hostname: str) -> Cell:
         reading = measured.get(normalized_hostname(hostname))
@@ -134,7 +135,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
     any_measured = any(measured.get(normalized_hostname(host)) for host in hostnames)
     label = "Serves"
     if any_measured:
-        label = dotted(label, f"traffic over {Span(timedelta(days=HOST_TRAFFIC_DAYS))}")
+        label = str(dotted(label, f"traffic over {Span(timedelta(days=HOST_TRAFFIC_DAYS))}"))
     return ServiceSection(
         id="names",
         label=label,

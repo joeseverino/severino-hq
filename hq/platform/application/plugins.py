@@ -8,6 +8,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
+from enum import StrEnum
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,7 @@ from .answer_clock import unstored
 from .card_items import Counted
 from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, provided_under
 from .derivations import forget
+from .labels import Listed
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
 from .quoted import Quoted
@@ -43,7 +45,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 46
+PLUGIN_API_VERSION = 47
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -135,6 +137,15 @@ class NavigationGroup:
         holds_something(self)
 
 
+class DashboardPlace(StrEnum):
+    """Where a domain's section sits on the dashboard: in the top row, or at
+    the foot of the page above its links, for figures that move too rarely to
+    lead it."""
+
+    TOP = "top"
+    BOTTOM = "bottom"
+
+
 @dataclass(frozen=True, slots=True)
 class PluginIntegration:
     """One extension's complete, lazy executable contribution to HQ."""
@@ -143,6 +154,7 @@ class PluginIntegration:
     resources: Callable[[], Iterable[Any]] | None = None
     connections: Callable[[], Iterable[Any]] | None = None
     dashboard: Callable[[], Iterable[dict[str, Any]]] | None = None
+    dashboard_place: DashboardPlace = DashboardPlace.TOP
     overview: Callable[[], DomainOverview] | None = None
     # The finding rules the domain raises, as the host's own are declared
     # (``findings.rules``): their findings reach every door that reads
@@ -473,38 +485,46 @@ def said(error: ServerError) -> Quoted:
     return Quoted(Truncator(error.said).chars(160))
 
 
+def unreadable_attention(
+    source_id: str, label: str, error: ServerError, read_capabilities: tuple[str, ...] = ()
+) -> tuple[Finding, ...]:
+    """The item a source's attention items stand as when asking raised
+    ``error``, opening the error's page on Errors where it has an address.
+
+    It is told to a reader of the source (``read_capabilities``) who may also
+    read what Errors keeps, since it says the error's own words.
+    """
+
+    page = open_link(exception_class(error.exception), error.get_absolute_url() if error.error_id else "")
+    return (
+        finding_model.Finding(
+            rule=UNREADABLE,
+            subject=Kind.SECTION.of(source_id),
+            subject_link=read_link("subject", label, ""),
+            severity=Tone.ATTENTION,
+            claim=said(error),
+            primary=page[0] if page else None,
+            remedy=finding_steps.Outside(
+                finding_steps.Do("Read its traceback.", label=page[0].label),
+                "No command of HQ's fixes it.",
+                lambda *_: page[0],
+            )
+            if page
+            else None,
+            read_capabilities=(*read_capabilities, Capability.READ_AUDIT_LOG),
+        ),
+    )
+
+
 def source_attention(
     source_id: str, label: str, provider: Callable[[], Iterable[Any]], read_capabilities: tuple[str, ...] = ()
 ) -> tuple[Any, ...]:
-    """A source's attention items, or one item saying what it raised.
-
-    The stand-in is told to a reader of the source (``read_capabilities``)
-    who may also read what Errors keeps, since it says the error's own words.
-    """
-
-    def unreadable(error: ServerError) -> tuple[Finding, ...]:
-        page = open_link(exception_class(error.exception), error.get_absolute_url() if error.pk else "")
-        return (
-            finding_model.Finding(
-                rule=UNREADABLE,
-                subject=Kind.SECTION.of(source_id),
-                subject_link=read_link("subject", label, ""),
-                severity=Tone.ATTENTION,
-                claim=said(error),
-                primary=page[0] if page else None,
-                remedy=finding_steps.Outside(
-                    finding_steps.Do("Read its traceback.", label=page[0].label),
-                    "No command of HQ's fixes it.",
-                    lambda *_: page[0],
-                )
-                if page
-                else None,
-                read_capabilities=(*read_capabilities, Capability.READ_AUDIT_LOG),
-            ),
-        )
+    """A source's attention items, or ``unreadable_attention`` for what it raised."""
 
     return read_source(
-        source_id, lambda: distinct_attention(source_id, checked_attention(source_id, tuple(provider()))), unreadable
+        source_id,
+        lambda: distinct_attention(source_id, checked_attention(source_id, tuple(provider()))),
+        lambda error: unreadable_attention(source_id, label, error, read_capabilities),
     )
 
 
@@ -625,7 +645,16 @@ def card_tone(card: Mapping[str, Any]) -> str:
 
 
 def _tone_of_words(said: object) -> str:
+    if isinstance(said, Listed):
+        return next((tone for part in said if (tone := _tone_of_words(part))), "")
     return words_and_tone(said)[1] if isinstance(said, str) else ""
+
+
+def carried(card: Mapping[str, Any]) -> dict[str, Any]:
+    """A card as a transport carries it: a run under its figure (a ``Listed``)
+    as its text, which the dashboard draws part by part."""
+
+    return {**card, "detail": str(card["detail"])} if "detail" in card else dict(card)
 
 
 def checked_overview(source_id: str, overview: Any) -> DomainOverview | None:

@@ -56,8 +56,9 @@ SERVED: Counter[str] = Counter()
 
 # The tables a statement reads, as Django and this repository's own SQL quote them.
 _TABLES_READ = re.compile(r'(?:FROM|JOIN)\s+"(\w+)"')
-# Read by a derivation that never declared them, by derivation name.
-UNDECLARED: dict[str, set[str]] = {}
+# Tables the block in progress reads as written with what its derivation
+# reads (``written_with``).
+_WRITTEN_WITH: ContextVar[frozenset[str]] = ContextVar("hq_derivation_written_with", default=frozenset())
 
 
 def _bookkeeping() -> frozenset[str]:
@@ -75,9 +76,27 @@ def _note(frame: Frame, execute: Callable, sql: str, params: Any, many: bool, co
     """Record a table read that the derivation in ``frame`` did not declare."""
 
     for table in _TABLES_READ.findall(sql):
-        if table not in frame.tables and table not in _bookkeeping():
+        if table not in frame.tables and table not in _bookkeeping() and table not in _WRITTEN_WITH.get():
             frame.undeclared.add(table)
     return execute(sql, params, many, context)
+
+
+@contextmanager
+def written_with(table: str, records: frozenset[str]) -> Iterator[None]:
+    """Read ``table`` in the block as a function of the rows of ``records``:
+    each of its rows the block reads is written in the transaction that
+    writes a row of ``records``, and changes after only with a table the
+    derivation in progress reads, so its answer moves with them. That
+    derivation declares ``records``; one whose reads are learned learns them."""
+
+    frame = FRAME.get()
+    if frame is not None and not records <= frame.tables:
+        if not frame.learns:
+            missing = ", ".join(sorted(records - frame.tables))
+            raise _refused(ImproperlyConfigured(f"A derivation reads {table} with {missing} without declaring it."))
+        frame.undeclared |= records - frame.tables
+    with _WRITTEN_WITH.set(_WRITTEN_WITH.get() | {table}):
+        yield
 
 
 _UNCACHED: ContextVar[bool] = ContextVar("hq_derivation_uncached", default=False)
@@ -224,7 +243,35 @@ def _may_ask(declared: Derivation) -> None:
     if parent is None or parent.learns or declared.declared <= parent.tables:
         return
     missing = ", ".join(sorted(declared.declared - parent.tables))
-    raise ImproperlyConfigured(f"A derivation calls {declared.name!r} without declaring what it reads: {missing}.")
+    raise _refused(
+        ImproperlyConfigured(f"A derivation calls {declared.name!r} without declaring what it reads: {missing}.")
+    )
+
+
+def _refused(misdeclared: ImproperlyConfigured) -> ImproperlyConfigured:
+    """The refusal of the derivation in progress for reading what it did not declare.
+
+    A misdeclaration is the host's defect, so it fails every derivation up to
+    the one first asked, whatever catches it on its way out (a source that
+    stands in for what it could not read): the frame keeps it, and
+    ``_computing`` raises it again as the frame ends.
+    """
+
+    if (frame := FRAME.get()) is not None and frame.refused is None:
+        frame.refused = str(misdeclared)
+    return misdeclared
+
+
+@contextmanager
+def _computing(frame: Frame) -> Iterator[None]:
+    """Run the block as the derivation in ``frame``, failed by any refusal made in it."""
+
+    try:
+        with FRAME.set(frame):
+            yield
+    finally:
+        if frame.refused is not None:
+            raise _refused(ImproperlyConfigured(frame.refused))
 
 
 def _tell(declared: Derivation, until: datetime | None) -> None:
@@ -486,7 +533,7 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     """
 
     frame = Frame(declared.tables, learns=declared.learns)
-    with FRAME.set(frame):
+    with _computing(frame):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.
@@ -497,7 +544,6 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     COMPUTED[declared.name] += 1
     learned = declared.learn(frame.undeclared)
     if learned:
-        UNDECLARED.setdefault(declared.name, set()).update(frame.undeclared)
         logger.info(
             "Derivation %s also reads %s; its answers are keyed on them from now on.",
             declared.name,

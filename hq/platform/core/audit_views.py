@@ -58,6 +58,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
         )
     )
     table_search_placeholder = "Search what changed, ids and messages…"
+    draws_records = True
 
     @override
     def get_page_actions(self):
@@ -73,7 +74,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
             actions.append(PageAction("All entries", listing, primary=not awaiting))
             actions.append(
                 PageAction(
-                    dotted("Waiting for your approval", waiting),
+                    str(dotted("Waiting for your approval", waiting)),
                     f"{listing}?awaiting=1",
                     primary=awaiting,
                 )
@@ -306,7 +307,7 @@ class AuditLogDetailView(PageMixin, DetailView):
             return "Approval"
         # What happened, and to what kind of thing.
         event = self.object
-        return dotted(event.get_action_display(), event.object_type and event.type_label)
+        return str(dotted(event.get_action_display(), event.object_type and event.type_label))
 
     @override
     def get_page_actions(self):

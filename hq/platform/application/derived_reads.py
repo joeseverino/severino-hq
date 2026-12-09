@@ -13,6 +13,7 @@ from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 
 from .json_schemas import as_written
+from .labels import Listed
 from .own_addresses import tailnet_sightings
 from .projection import page_of, page_size, projection_scope
 from .record_errors import RecordNotFound, one_of
@@ -38,7 +39,7 @@ lazy from .hq_self import serving
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
 lazy from .paths import path_to
-lazy from .plugins import card_tone, checked_cards
+lazy from .plugins import card_tone, carried, checked_cards
 lazy from .projection import iso
 lazy from .records.saves import row
 lazy from .relationships import readout_records, relationships_for
@@ -76,7 +77,7 @@ def list_estate(*, principal: Principal) -> dict[str, Any]:
                     "id": card["id"],
                     "label": card["label"],
                     "value": str(card["value"]),
-                    "detail": card.get("detail", ""),
+                    "detail": carried(card).get("detail", ""),
                     "status": card_tone(card),
                     "url": card["url"],
                 }
@@ -240,7 +241,7 @@ def get_domain(name: str) -> DomainRecord:
                 insight,
                 InsightPart,
                 # An absence answers in its words, its reason with it.
-                value=str(insight.value),
+                value=insight.value if isinstance(insight.value, Listed) else str(insight.value),
                 links=[
                     {"label": label, "links": [as_written(link) for link in links]} for label, links in insight.links
                 ],
@@ -292,10 +293,10 @@ def serialize_hop(hop: Any) -> HopRow:
 
     overlays = [{"relation": relation, "link": as_written(link) if link else None} for relation, link in hop.overlays]
     if hop.check is None and not hop.checks:
-        return row(hop, HopRow, overlays=overlays)
+        return row(hop, HopRow, overlays=overlays, detail=str(hop.detail))
     layers = [serialize_check(result) for result in hop.checks]
     checked = {"check": hop.check} if hop.check is not None else {}
-    return row(hop, HopRow, overlays=overlays, evidence=hop.evidence, layers=layers, **checked)
+    return row(hop, HopRow, overlays=overlays, detail=str(hop.detail), evidence=hop.evidence, layers=layers, **checked)
 
 
 def serialize_check(result: CheckResult) -> CheckPart:

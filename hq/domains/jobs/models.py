@@ -58,6 +58,9 @@ class JobState(TonedChoices):
 # was already running. The bridge contract carries them as ``JobState``.
 ANSWERED_STATES = (JobState.SUCCEEDED, JobState.FAILED, JobState.LOST, JobState.RUNNING)
 
+# The states of a job still under way, which one job of a kind holds at a time.
+LIVE = (JobState.QUEUED, JobState.RUNNING)
+
 
 # A live job nothing has heard from for too long has stopped early: running
 # with no heartbeat since, or queued and never started (the process that
@@ -133,7 +136,7 @@ class Job(models.Model):
 
     @property
     def is_live(self) -> bool:
-        return self.state in {self.State.QUEUED, self.State.RUNNING}
+        return self.state in LIVE
 
     @property
     def is_stale(self) -> bool:
@@ -160,3 +163,16 @@ class Job(models.Model):
             return None
         end = self.finished_at or self.heartbeat_at or timezone.now()
         return (end - self.started_at).total_seconds()
+
+
+def latest(kind: str, *, state: JobState | None = None) -> Job | None:
+    """The newest job of ``kind``, in ``state`` where one is named, or None."""
+
+    jobs = Job.objects.filter(kind=kind)
+    return (jobs if state is None else jobs.filter(state=state)).first()
+
+
+def live(kind: str) -> Job | None:
+    """The job of ``kind`` queued or running, or None: the database holds one at most."""
+
+    return Job.objects.filter(kind=kind, state__in=LIVE).first()

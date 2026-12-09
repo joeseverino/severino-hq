@@ -1,28 +1,41 @@
 """The facts part's examples: a band, a list, and the figures a band leads with."""
 
-lazy from datetime import date
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+lazy from datetime import date, timedelta
+
+lazy from django.template import Context
+lazy from django.utils import timezone
+lazy from django.utils.safestring import SafeString
 
 from hq.platform.core import held_values
 from hq.platform.core.part_examples import hosts, runs
 from hq.platform.core.template_parts import Example
+lazy from hq.platform.application import machines as machine_states, service_health
 lazy from hq.platform.application.absence import NOT_SET_UP, NotRead
 lazy from hq.platform.application.card_items import Answer, Counted, Kpi
+lazy from hq.platform.application.connections.catalog import ConnectionTotal
 lazy from hq.platform.application.display_words import Code
-lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share, Trend
+lazy from hq.platform.application.drawings import AllocationBar, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
-lazy from hq.platform.application.labels import dotted
+lazy from hq.platform.application.estate import Estate, Expiry, figures
+lazy from hq.platform.application.labels import Listed, dotted
 lazy from hq.platform.application.pages import Page, PageVisit
 lazy from hq.platform.application.plugins import checked_cards
 lazy from hq.platform.application.tone import Phrase, Tone
+
+if TYPE_CHECKING:
+    from hq.platform.application.machines import MachineState
+    from hq.platform.application.service_health import Health
 
 
 class _Drawn:
     """A template's source, which a page head's ``page_aside`` draws as it would a template's name."""
 
-    def __init__(self, source):
+    def __init__(self, source: str) -> None:
         self.source = source
 
-    def render(self, context):
+    def render(self, context: Context) -> SafeString:
         return held_values.template(self.source).render(context)
 
 
@@ -88,7 +101,7 @@ _GLANCE_EMPTY = (
 
 # A forecast's hours, a strip of small figures: one with a note and one
 # without, side by side, more than one line holds in a narrow box.
-def _hours():
+def _hours() -> tuple[Kpi, ...]:
     return tuple(
         Kpi(f"{hour} PM", f"{80 - hour}°", "40%" if hour % 3 == 0 else "", tip="Example showers")
         for hour in range(1, 13)
@@ -98,7 +111,7 @@ def _hours():
 # Headline figures, the first a whole drawn as its parts in the tones of done,
 # under way and not started, its legend under it, beside a figure with a line
 # in its tone and a value of two words.
-def _standing():
+def _standing() -> dict[str, list[Kpi]]:
     return {
         "items": [
             Kpi(
@@ -122,39 +135,69 @@ def _standing():
 
 # A domain's overview as the dashboard's third card of a row draws it, in a
 # phone's card, a narrow window's, a Mac window's and the page's width: six
-# headline figures, two of them runs of dots past their limit with the rest
-# counted after them, and detail lines as long as a domain's renewal says;
+# headline figures, two of them runs of a dot for each machine and service,
+# and detail lines as long as a domain's renewal says;
 # beside it a lead of four with a six-figure amount. Each card's values are
-# its own, so no value repeats down the page.
-def _estate():
-    def linked(count):
-        return Dots(
-            tuple(
-                Dot(filled=index % 5 != 0, tip=f"example-{index:02}", url=f"/example/{index}/")
-                for index in range(1, count + 1)
-            )
+# its own, so no value repeats down the page. Under them a lead of three, as
+# a domain whose overview leads with a moving figure and two beside it, which
+# the page's card gives the room to stand on one line.
+@dataclass(frozen=True, slots=True)
+class _Machine:
+    """A machine as the estate's figures read one."""
+
+    name: str
+    state: MachineState
+    address: str = ""
+    addresses: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Service:
+    """A service as the estate's figures read one."""
+
+    hostname: str
+    health: Health
+    faults: tuple[str, ...] = ()
+
+
+def _estate() -> dict[str, tuple[dict[str, Any], ...]]:
+    def estate(at: int, machines: int, services: int) -> tuple[Kpi, ...]:
+        # Every machine but each fifth online, that one away (no reader needed); every service healthy but
+        # each fifth, down, and each seventh, a DNS record only, whose health nothing reads.
+        now = timezone.now()
+        ran_out = Expiry(f"example{at}.org", "Edge", now + timedelta(days=-(3 + at) if at % 2 == 0 else 20 + at))
+        return figures(
+            Estate(
+                machines=tuple(
+                    _Machine(
+                        f"example-{index:02}",
+                        machine_states.MachineState.AWAY if index % 5 == 0 else machine_states.MachineState.ONLINE,
+                    )
+                    for index in range(1, machines + 1)
+                ),
+                services=tuple(
+                    _Service(
+                        f"app{index}.example.com",
+                        service_health.Health(Tone.SERIOUS, "Down")
+                        if index % 5 == 0
+                        else service_health.Health(None, "DNS record only")
+                        if index % 7 == 0
+                        else service_health.Health(Tone.GOOD, "Healthy"),
+                    )
+                    for index in range(1, services + 1)
+                ),
+                domains=tuple(f"example{index}.com" for index in range(3 + at)),
+                registrations=(Expiry(f"example{at}.net", "Registration", now + timedelta(days=30 * (6 + at) + 15)),),
+                missed=(ran_out,),
+            ),
+            ConnectionTotal(total=19 + at, built_in=4),
         )
 
-    def card(at, title, width, machines):
+    def card(at: int, title: str, width: str, machines: int, services: int) -> dict[str, Any]:
         return {
             "title": title,
             "width": width,
-            "estate": [
-                Kpi("Machines", str(machines), url="/example/machines/", icon="server", drawing=linked(machines)),
-                Kpi("Services", str(24 + at), url="/example/services/", icon="layers", drawing=linked(24 + at)),
-                Kpi("Domains", str(3 + at), url="/example/domains/"),
-                Kpi("Renewal", f"{6 + at} months", dotted(f"example{at}.net", f"May {27 - at}, 2027")),
-                # An edge certificate its issuer did not renew, its line in the tone that asks.
-                Kpi(
-                    "Certificate",
-                    f"{24 + at} days",
-                    Phrase(
-                        dotted(Code(f"example{at}.org"), "Edge", f"Nov {5 + at}", "not auto-renewed"), Tone.ATTENTION
-                    ),
-                    icon="lock",
-                ),
-                Kpi("Connections", str(19 + at), dotted(f"{15 + at} added", "4 built in"), icon="network"),
-            ],
+            "estate": estate(at, machines, services),
             "finance": [
                 Kpi(
                     "Net worth",
@@ -166,55 +209,117 @@ def _estate():
                 Kpi("Spending", f"$5,3{at}6"),
                 Kpi("Saved", f"3{at}%"),
             ],
+            "moving": [
+                Kpi(
+                    "Distance",
+                    f"{1284 + at:,} mi",
+                    f"Across {52 + at} example runs",
+                    drawing=Trend((31.0, 36.0, 29.0, 40.0 + at)),
+                ),
+                Kpi("Runs", str(12 + at)),
+                Kpi("Pace", f"8:{12 + at} /mi"),
+            ],
         }
 
-    # The two-column card's machines are a run that fits beside its value,
-    # beside services' run that does not.
+    # A phone's estate card holds six machines and ten services, each run
+    # beside its value in half the card; the rest are an estate's runs, short
+    # and long, in each card's width.
     widths = (
-        ("a phone's", "290px", 10),
-        ("a narrow window's", "370px", 11),
-        ("a two-column", "464px", 6),
-        ("a Mac window's", "575px", 12),
-        ("the page's", "100%", 13),
+        ("a phone's", "290px", 10, 24),
+        ("a narrow window's", "370px", 6, 10),
+        ("a domain's", "410px", 9, 26),
+        ("a third-width", "447px", 11, 25),
+        ("a two-column", "464px", 6, 27),
+        ("a Mac window's", "575px", 14, 24),
+        ("the page's", "100%", 13, 29),
     )
     return {
         "cards": tuple(
-            card(at, f"Example estate in {where} card", width, machines)
-            for at, (where, width, machines) in enumerate(widths)
+            card(at, f"Example estate in {where} card", width, machines, services)
+            for at, (where, width, machines, services) in enumerate(widths)
         )
     }
 
 
-# Each band's cells stand in even rows on columns every row shares, nothing
-# overflows it, and each label, value, detail line, part of a detail's run
-# (which wraps between its parts) and legend entry holds one line, as does
-# each run of dots; in a headline band each drawing stands under
-# its value, inside its cell.
+# Each band's cells stand in even rows on columns every row shares, a cell
+# that takes its row whole (one whose legend or value needs more than its
+# share) standing apart from the count, and two cells in a row never take a row
+# each where both values stand whole on half of one, nothing overflows it, and each label,
+# value, detail line (but under a lead, where the figures after it share a
+# phone's row and a detail wraps at its word seams), part of a detail's run
+# (which wraps between its parts) and legend entry holds one line, each run of
+# dots two rows at most, the first full, leaving dots out only where both
+# are full; in a headline band a run of dots or a line of readings
+# stands beside its value wherever the line holds both at the drawing's least
+# width, each inside its cell; of three or four led by the
+# first, all share one row wherever the band holds the lead at two cells'
+# least width and each other at one, the lead no wider than that or its
+# content's least, and elsewhere the lead has a row of its own, so the lead
+# never shares its row with only some of them.
 _EVEN_AND_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
   const name = band.closest('section, .section')?.querySelector('h2, h3')?.textContent.trim() ?? 'a band';
   const width = Math.round(band.getBoundingClientRect().width), found = [];
-  const rows = new Map();
-  for (const cell of [...band.children].filter((c) => getComputedStyle(c).gridColumnEnd !== '-1')) {
+  const rows = new Map(), facts = [...band.children].filter((child) => child.matches('.fact'));
+  const led = band.matches('.is-lead') && [3, 4].includes(facts.length);
+  const whole = band.getBoundingClientRect().width - 1;
+  for (const cell of [...band.children].filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width < whole)) {
     const box = cell.getBoundingClientRect(), top = Math.round(box.top);
     rows.set(top, [...(rows.get(top) ?? []), Math.round(box.left)]);
+  }
+  const alone = facts.filter((c) => !(led && c === facts[0]) && c.getBoundingClientRect().width >= whole && !c.querySelector('.chart-legend'));
+  const least = (cell) => { const value = cell.querySelector('.fact-value'), was = value.style.cssText; value.style.cssText += ';inline-size:max-content'; const at = value.getBoundingClientRect().width; value.style.cssText = was; return at; };
+  const half = (whole + 1 - parseFloat(getComputedStyle(band).columnGap)) / 2;
+  for (const [cell, next] of alone.map((c) => [c, c.nextElementSibling]).filter(([, n]) => alone.includes(n))) {
+    if (least(cell) <= half && least(next) <= half) found.push(`${cell.querySelector('.fact-label').textContent.trim()} and ${next.querySelector('.fact-label').textContent.trim()} take a row each where they would share one`);
   }
   const counts = [...rows.values()].map((lefts) => lefts.length);
   if (new Set(counts).size > 1) found.push(`its cells stand ${counts.join(' over ')}`);
   else if (new Set([...rows.values()].map((lefts) => lefts.join())).size > 1) found.push('its rows share no columns');
+  // A target's hit square (page.css) may reach past its cell, as a dot ending a row's does: it is no content.
+  const unhit = new CSSStyleSheet();
+  unhit.replaceSync('[data-hit]::after { display: none !important; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, unhit];
   if (band.scrollWidth > band.clientWidth + 1) found.push(`it overflows by ${band.scrollWidth - band.clientWidth}px`);
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== unhit);
   for (const phrase of band.querySelectorAll('.fact-label, .fact-shown, .fact-detail > :not(.dot-list), .fact-detail > .dot-list > *, .chart-legend > *')) {
+    if (led && !facts[0].contains(phrase) && phrase.matches('.fact-detail > :not(.dot-list)')) continue;
     const style = getComputedStyle(phrase), line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
     if (phrase.getBoundingClientRect().height >= 1.5 * line) found.push(`"${phrase.textContent.trim().replace(/\\s+/g, ' ')}" breaks`);
   }
   for (const run of band.querySelectorAll('.figure-dots')) {
-    const boxes = [...run.children].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
-    if (boxes.some((box) => box.top >= boxes[0].bottom - 1)) found.push('a run of dots takes two lines');
+    const boxes = [...run.querySelectorAll('.figure-dot')].map((dot) => dot.getBoundingClientRect()).filter((box) => box.width);
+    const lines = boxes.reduce((rows, box) => { if (!rows.length || box.top >= rows.at(-1).bottom - 1) rows.push({bottom: box.bottom, count: 0}); rows.at(-1).count += 1; return rows; }, []);
+    // Two rows at most, the first as full as its room allows, and dots left out only where both are full.
+    const counts = lines.map((line) => line.count), left = run.querySelectorAll('.figure-dot').length - boxes.length;
+    if (counts.length > 2 || counts[1] > counts[0] || (left && counts[1] !== counts[0])) found.push(`a run of dots stands ${counts.join(' over ')}, ${left} left out`);
+    // A run that wraps or leaves dots out has no room for one more dot after its first row's last.
+    const room = run.parentElement.getBoundingClientRect().right - boxes[counts[0] - 1].right, pitch = boxes[0].width + parseFloat(getComputedStyle(run).columnGap);
+    if ((counts.length > 1 || left) && room >= pitch) found.push(`a run of dots leaves room for another after ${counts[0]}`);
+  }
+  if (led) {
+    const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
+    const sharing = rest.filter((box) => box.top < lead.bottom - 1).length, gap = parseFloat(getComputedStyle(band).columnGap);
+    const probe = facts[0].appendChild(document.createElement('div'));
+    probe.style.cssText = 'position:absolute;inline-size:var(--band-floor)';
+    const floor = probe.getBoundingClientRect().width;
+    probe.remove();
+    if (sharing && sharing < rest.length) found.push('its lead shares its row with some of the figures after it');
+    if (!sharing && band.clientWidth > (facts.length + 1) * floor + (facts.length - 1) * gap + 1) found.push('its lead stands alone where one row holds every figure at its least width');
+    if (sharing === rest.length) {
+      const was = facts[0].style.cssText;
+      facts[0].style.cssText += ';inline-size:min-content;flex:none';
+      const least = Math.max(2 * floor, facts[0].getBoundingClientRect().width);
+      facts[0].style.cssText = was;
+      if (lead.width > least + 1) found.push('its lead stands wider than its least width, beside figures that could take the room');
+    }
   }
   for (const figure of band.matches('.is-large, .is-lead') ? band.querySelectorAll('.fact-figure') : []) {
     const value = figure.querySelector(':scope > .fact-shown').getBoundingClientRect(), cell = figure.closest('.fact').getBoundingClientRect();
     for (const drawing of [...figure.children].filter((child) => !child.matches('.fact-shown'))) {
       const box = drawing.getBoundingClientRect(), label = figure.closest('.fact').querySelector('.fact-label').textContent.trim();
-      if (box.top < value.bottom - 1) found.push(`${label}'s drawing stands beside its value`);
+      const beside = box.top < value.bottom - 1;
+      const room = figure.getBoundingClientRect().width - value.width - parseFloat(getComputedStyle(figure).columnGap) - (drawing.matches('.figure-dots') ? drawing.querySelector('.figure-dot').getBoundingClientRect().width : parseFloat(getComputedStyle(drawing).flexBasis) || box.width);
+      if (drawing.matches('.figure-dots, .figure-trend') && !beside && room >= 1) found.push(`${label}'s drawing stands under its value with room beside it`);
       if (box.right > cell.right + 1 || [...drawing.children].some((part) => part.getBoundingClientRect().right > cell.right + 1)) found.push(`${label}'s drawing runs past its cell`);
     }
   }
@@ -246,6 +351,26 @@ _WHOLE = """(facts) => [...document.querySelectorAll(facts)].flatMap((fact) => {
 
 # A press lands on each target, and each band stands even and whole (both above).
 _WHOLE_AND_EVEN = f"(facts) => [...({_WHOLE})(facts), ...({_EVEN_AND_WHOLE})('.facts-band')]"
+
+# A band led by the first of three or four: the lead shares its row with
+# every figure after it or with none, its value stands inside its cell, and a
+# lead alone on its row draws its bar of parts across the row.
+_LEAD_WHOLE = """(bands) => [...document.querySelectorAll(bands)].flatMap((band) => {
+  const facts = [...band.querySelectorAll(':scope > .fact')], found = [];
+  const [lead, ...rest] = facts.map((fact) => fact.getBoundingClientRect());
+  const sharing = rest.filter((box) => box.top < lead.bottom - 1).length;
+  if (sharing && sharing < rest.length) found.push('its lead shares its row with some of the figures after it');
+  for (const fact of facts) {
+    const text = document.createRange();
+    text.selectNodeContents(fact.querySelector('.fact-shown'));
+    if (text.getBoundingClientRect().right > fact.getBoundingClientRect().right + 1) found.push(`${fact.querySelector('.fact-label').textContent.trim()}'s value runs past its cell`);
+  }
+  for (const bar of sharing ? [] : facts[0].querySelectorAll('.allocation')) {
+    if (bar.getBoundingClientRect().width < facts[0].getBoundingClientRect().width - 1) found.push('its lead stands alone, its bar short of the row');
+  }
+  return found;
+})"""
+
 
 FACTS_STATES = {
     # One thing kept as two records: what they agree on said once, what one
@@ -322,6 +447,41 @@ FACTS_STATES = {
         _standing,
         premise=(_WHOLE_AND_EVEN, ".fact"),
     ),
+    # A lead of three near the width it shares its line at, the figures after
+    # it wordy: they wrap in their shares rather than one taking a row alone.
+    "figure-lead-wordy": Example(
+        '<div style="inline-size: 450px; max-inline-size: 100%">{% section "Example runs" %}'
+        '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
+        lambda: {
+            "items": [
+                Kpi("Example distance", "1,284 mi", "Across 52 example runs"),
+                Kpi("Example longest streak", "14 days", "Since the example spring season"),
+                Kpi("Example average pace", "8:12 /mi", "Across every example run this year"),
+            ]
+        },
+        premise=(_LEAD_WHOLE, ".facts-band"),
+    ),
+    # A lead whose figure is wider than two cells' least width, near the same
+    # width: it takes its figure's width, the two after it what it leaves.
+    "figure-lead-wide": Example(
+        '<div style="inline-size: 450px; max-inline-size: 100%">{% section "Example worth" %}'
+        '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
+        lambda: {
+            "items": [
+                Kpi("Example net worth", "$1,284,560"),
+                Kpi("Example income", "$8,410"),
+                Kpi("Example saved", "31%"),
+            ]
+        },
+        premise=(_LEAD_WHOLE, ".facts-band"),
+    ),
+    # A lead with its bar of parts on a row of its own: the bar takes the row.
+    "figure-parts-alone": Example(
+        '<div style="inline-size: 640px; max-inline-size: 100%">{% section "Example standing" %}'
+        '{% facts layout="band" size="lead" items=items %}{% endsection %}</div>',
+        _standing,
+        premise=(_LEAD_WHOLE, ".facts-band"),
+    ),
     "figure-parts-lead": Example(
         '{% section "Example standing" %}{% facts layout="band" size="lead" items=items %}{% endsection %}',
         _standing,
@@ -332,6 +492,7 @@ FACTS_STATES = {
         '{% for card in cards %}<div style="inline-size: {{ card.width }}; max-inline-size: 100%">{% section card.title %}'
         '{% facts layout="band" size="lead" items=card.estate %}{% endsection %}'
         '{% section card.title|add:", its finance" %}{% facts layout="band" size="lead" items=card.finance %}'
+        '{% endsection %}{% section card.title|add:", its runs" %}{% facts layout="band" size="lead" items=card.moving %}'
         "{% endsection %}</div>{% endfor %}",
         _estate,
         premise=(_EVEN_AND_WHOLE, ".facts-band"),
@@ -672,7 +833,9 @@ FACTS_STATES = {
             "page_aside": _Drawn(_GLANCE),
             "hours": _hours(),
             # The connection's checks as its fact says them, a run in the tone that asks.
-            "checks": Phrase(dotted("1 example check failed", "2 not confirmed"), Tone.ATTENTION),
+            "checks": Listed(
+                Phrase("1 example check failed", Tone.ATTENTION), Phrase("2 not confirmed", Tone.ATTENTION)
+            ),
         },
         premise=(_WHOLE, ".fact"),
         heads_the_page=True,
@@ -684,7 +847,7 @@ FACTS_STATES = {
             "page": Page(title="Example glance", lede="An example lede long enough to take the head's line."),
             "page_dateline": date(2026, 11, 18),
             "page_visit": PageVisit("page", "dashboard"),
-            "page_facts": dotted("An example fact", "another example fact"),
+            "page_facts": str(dotted("An example fact", "another example fact")),
             "page_aside": _Drawn(_GLANCE_EMPTY),
             "not_set_up": NOT_SET_UP,
             "never": NotRead("Example"),

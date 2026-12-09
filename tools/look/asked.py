@@ -517,6 +517,8 @@ def _measured_after() -> int:
     """The tokens of the perf run that follows the look (dev:look's --perf, on by default with --base), or 0."""
 
     asked = _asked()
+    if asked.switch("only_shots"):
+        return 0
     if {"true": True, "false": False}.get(asked.text("perf"), bool(asked.text("base"))):
         return perf_tokens(base=bool(asked.text("base")), image=False)
     return 0

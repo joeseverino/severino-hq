@@ -28,7 +28,7 @@ CHART = _part(
     "A measure over time from `hq_sdk.ui.line_chart`, or quantities that add up from "
     "`hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`.",
     *("bar-chart", "chart-axis", "chart-band-*", "chart-category", "chart-cats", "chart-dot", "chart-frame"),
-    *("chart-frame-cramped", "chart-frame-dense", "chart-grid", "chart-hit", "chart-labels", "chart-legend"),
+    *("chart-ends-*", "chart-grid", "chart-half-*", "chart-hit", "chart-labels", "chart-legend"),
     *("chart-line", "chart-mark", "chart-mark-label", "chart-path", "chart-path-frame", "chart-path-marker"),
     *("chart-path-scale", "chart-path-segment", "chart-scroll", "chart-tick", "chart-trend", "chart-unit"),
     *("line-chart", "series-*", "stacked"),
@@ -44,6 +44,12 @@ CHART = _part(
 
     A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
     tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
+
+    A bar's category label wraps in its bar's column, between its words and never at a no-break
+    space (a day as `when_day` writes it). An axis too crowded for its card thins to every other
+    label, then to its first and last, at the frame width its labels need (`Chart.half_at`,
+    `Chart.ends_at`, reading the longest run a line keeps whole, `labels.longest_run`); the
+    table under the chart names every one.
     """,
     example=charts.CHART,
     states=charts.CHART_STATES,
@@ -185,14 +191,20 @@ DOTS = Part(
     name="",
     partial=Partial.DOTS,
     about="A count as a row of dots, those it reached filled.",
-    classes=("is-filled", "figure-dot", "figure-dots", "figure-dots-more"),
+    classes=("is-filled", "is-unread", "figure-dot", "figure-dots"),
     rules="""
-    **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
-    whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
-    lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
-    run. Of a whole longer than the run, or one only some of which have a dot (`whole=`), a mark
-    after the dots counts the rest ("+4"), so a reader never counts the dots against the figure. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
-    table's cell.
+    **Beside a value a run of dots fills two rows at most, each as full as its room allows.** The
+    dots wrap in a row with a gap, a target apart where they lead somewhere. The run is a size
+    container, and the step table in `surfaces.css` (one `@container figure-dots` rule for each
+    count a row holds, from that count's dots and gaps) draws the dots two such rows hold; a dot
+    past them is not drawn (`display: none`), so no hidden link is reached. Which are kept is
+    `Dots.drawn`: the hollow, then those nothing read (`filled=None`, a solid dot in the hollow
+    ring's gray), then the filled, and of a history (`ordered=True`, in its given order, oldest first)
+    the latest. Drawn, the filled lead. Beside a value a run asks for one dot's room, so it takes
+    the line under the value only where not one fits beside it. In a table's cell a run is drawn
+    whole. The figure beside the dots says the whole.
+    `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a table's
+    cell.
     """,
     example=records.DOTS,
     states=records.DOTS_STATES,
@@ -683,7 +695,7 @@ PARTS = (
         A row of a record list (`.list-rows`) reads as one line: its meta follows its name a gap after,
         never at the row's far side across an empty middle. What can be done to the record ends its line:
         `ListRow.actions`, each a `PageAction`, drawn as compact controls, a POST through `{% button %}`,
-        a glyph named aloud by its `title`, and one that cannot be pressed as `disabled`. A row that names
+        a glyph named aloud by its `title`, and a refused one saying why (`refusal`). A row that names
         a thing HQ links (a related record, a project) is named by its `EntityLink`, in place of a
         `RowTitle`, and draws it as every mention of a thing is drawn. Its `state` is a `Badge`, words in
         their tone, so state is never color alone. A project's row gives its

@@ -461,7 +461,7 @@ def _widens(
 def _summary(procedure: AdoptedProcedure) -> str:
     """Its Effect, Runs on and Access, in the Playbooks table's words."""
 
-    return dotted(procedure.effect.label, ", ".join(reachable(procedure)), access_words(procedure.privilege))
+    return str(dotted(procedure.effect.label, ", ".join(reachable(procedure)), access_words(procedure.privilege)))
 
 
 def _shown(procedure: AdoptedProcedure, named: str) -> dict[str, Any]:

@@ -16,7 +16,7 @@ from django.db.models import Q
 from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
-from hq.domains.control_plane.models import InboundEvent, InboundSource, told_fact
+from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -369,11 +369,12 @@ def told(provider: str, read_at: Mapping[str, datetime | None]) -> dict[str, dic
         operator.or_,
         (Q(subject=subject) if at is None else Q(subject=subject, said_at__gt=at) for subject, at in read_at.items()),
     )
-    events = InboundEvent.objects.filter(since, provider=provider, said_at__isnull=False).exclude(about="")
+    # Read apart from the events, so an event that tells nothing leaves what was told standing.
+    facts = InboundFact.objects.filter(since, provider=provider)
     found: dict[str, dict[str, list[Told]]] = {}
-    for event in events.order_by("said_at", "applied_at"):
-        if (fact := told_fact(event)) is not None:
-            found.setdefault(event.subject, {}).setdefault(event.about, []).append(Told(event.said_at, fact))
+    for each in facts.order_by("said_at", "pk"):
+        if (fact := told_fact(each)) is not None:
+            found.setdefault(each.subject, {}).setdefault(each.about, []).append(Told(each.said_at, fact))
     return {subject: {about: tuple(facts) for about, facts in said.items()} for subject, said in found.items()}
 
 
@@ -386,10 +387,10 @@ def told_of(provider: str, event: str, read_at: Mapping[str, datetime | None]) -
 
     events = InboundEvent.objects.filter(provider=provider, subject__in=read_at, event__startswith=event)
     found: dict[str, set[str]] = {}
-    for subject, name, about, applied_at in events.values_list("subject", "event", "about", "applied_at"):
+    for subject, name, about, applied_at in events.values_list("subject", "event", "said__about", "applied_at"):
         # Stored with its action after a dot.
         if name.partition(".")[0] != event:
             continue
         if (since := read_at[subject]) is None or applied_at > since:
-            found.setdefault(subject, set()).add(about)
+            found.setdefault(subject, set()).add(about or "")
     return found

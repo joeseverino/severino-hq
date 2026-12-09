@@ -26,6 +26,12 @@
   min-block-size: calc(100dvh - var(--site-header-height));
   margin: 0;
 }
+.content > [data-document-page] > .page-lede {
+  inline-size: 100%;
+  max-inline-size: var(--content-max);
+  margin: var(--space-4) auto 0;
+  padding-inline: var(--content-pad);
+}
 
 h1 { font-size: var(--font-h1); margin: 0 0 var(--space-2); letter-spacing: -.012em; font-weight: 650; }
 /* A section heading reads as a heading: ink, sentence case, a step above body,

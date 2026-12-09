@@ -13,9 +13,9 @@ from typing import Literal, Protocol
 from .absence import Absent
 from .display_words import QUOTED, display, refused
 from .drawings import AllocationBar, Dots, Trend
+from .labels import Listed, dotted, restates
 from .non_empty import RequiredText, holds_something
-from .tone import Tone, words_and_tone
-lazy from .labels import dotted, restates
+from .tone import Phrase, Tone, words_and_tone
 lazy from .ui import agreed, counted, counted_forms, ended
 
 
@@ -54,21 +54,23 @@ class Answer:
     ``asks.Standing`` drops one."""
 
     lead: str
-    because: tuple[str | RowLink, ...] = ()
+    because: tuple[str | Listed[str] | RowLink, ...] = ()
 
     @classmethod
-    def of(cls, *phrases: str, because: tuple[str | RowLink, ...] = ()) -> Answer:
+    def of(cls, *phrases: str | Listed[str], because: tuple[str | Listed[str] | RowLink, ...] = ()) -> Answer:
         """What a thing's phrases come to: the most severe that asks
         something of a reader leads, else the first, and the rest follow it
         as one run, then ``because``. So a fact's tone is always the tone of
-        the words it leads with."""
+        the words it leads with. A phrase that is a run (``dotted``) leads as
+        its text and follows as its parts."""
 
-        said = [phrase for phrase in phrases if words_and_tone(phrase)[0]]
-        tones = [words_and_tone(phrase)[1] for phrase in said]
+        said = [phrase for phrase in phrases if _spoken(phrase)[0]]
+        tones = [_spoken(phrase)[1] for phrase in said]
         asking = [at for at, tone in enumerate(tones) if tone and Tone(tone).acted_on]
         lead = min(asking, key=lambda at: Tone(tones[at]).rank) if asking else 0
-        rest = dotted(*(words_and_tone(phrase)[0] for at, phrase in enumerate(said) if at != lead))
-        return cls(said[lead], (rest, *because))
+        rest = dotted(*(_spoken(phrase)[0] for at, phrase in enumerate(said) if at != lead))
+        first = said[lead]
+        return cls(Phrase(str(first), tones[lead]) if isinstance(first, Listed) else first, (rest, *because))
 
     @property
     def short(self) -> str:
@@ -82,7 +84,7 @@ class Answer:
         kept = tuple(
             line
             for line in self.because
-            if line and not (isinstance(line, str) and restates(line, self.short, opening=True))
+            if line and not (isinstance(line, str | Listed) and restates(str(line), self.short, opening=True))
         )
         object.__setattr__(self, "because", kept)
         if re.search(r"[.:;!?](?:\s|\Z)", self.short):
@@ -101,8 +103,17 @@ class Answer:
         """The answer and its reasons as one line of prose says them, where
         nothing draws the two apart (a message, a finding's evidence)."""
 
-        reasons = [line for line in self.because if isinstance(line, str)]
+        reasons = [line for line in self.because if isinstance(line, str | Listed)]
         return " ".join(ended(part) for part in (self.short, *reasons)) if reasons else self.short
+
+
+def _spoken(phrase: str | Listed[str]) -> tuple[str | Listed[str], Tone | Literal[""]]:
+    """What a phrase says and its tone: a run's the first of its parts that has one."""
+
+    if isinstance(phrase, Listed):
+        spoken = [words_and_tone(part) for part in phrase]
+        return Listed(*(words for words, _ in spoken)), next((tone for _, tone in spoken if tone), "")
+    return words_and_tone(phrase)
 
 
 @display
@@ -122,7 +133,7 @@ class Kpi:
     value: str | Answer | Absent = ""
     # The line under it; a ``Phrase`` where the value is a level and the line
     # says how it moved ("+$120 in 30 days").
-    detail: str = ""
+    detail: str | Listed[str] = ""
     url: str = ""
     is_zero: bool = False
     # A mark before the label, by its symbol in ``static/img/icons.svg``: what
@@ -149,8 +160,8 @@ class Kpi:
             object.__setattr__(self, "label", count.words)
             object.__setattr__(self, "value", count.figure)
             object.__setattr__(self, "is_zero", self.is_zero or not count.count)
-        if self.detail_url and not self.detail:
-            raise ValueError("Kpi detail_url needs a detail: a link is said by its words.")
+        if self.detail_url and not (isinstance(self.detail, str) and self.detail):
+            raise ValueError("Kpi detail_url needs a detail of words: a link is said by its words, one line.")
 
 
 @display
@@ -216,8 +227,8 @@ class RowAction(Protocol):
         """The HTTP method it sends with."""
 
     @property
-    def disabled(self) -> bool:
-        """Whether it is drawn but cannot be pressed."""
+    def refusal(self) -> str:
+        """Why it cannot be pressed now, "" while it can."""
 
 
 @display

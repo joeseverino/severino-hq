@@ -19,11 +19,11 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
-from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.testing import managing_everything
 
 from ..adoption import AdoptCommand, adopt
 from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..derivation_testing import frozen
 from ..findings.derived import derive_findings
 from ..infrastructure import ManagedResourceCommand, save_managed_resource
 from ..inventory import record_identity
@@ -86,7 +86,7 @@ if HYPOTHESIS:
             # from the test's own rows. Opened last: Hypothesis tears down only
             # a machine it has, and a savepoint left open would end the test's
             # own transaction in place of it.
-            self._clock = clock_still()
+            self._clock = frozen()
             self._moment = self._clock.__enter__()
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()

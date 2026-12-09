@@ -54,6 +54,9 @@ class _Run(HTMLParser):
 def among_words(markup: str) -> bool:
     """Whether ``markup`` sets a link among its words."""
 
+    # Most markup holds no link, which settles it without parsing.
+    if "<a" not in markup:
+        return False
     run = _Run()
     run.feed(markup)
     return run.link and run.words and not run.block

@@ -56,7 +56,7 @@ def open_update(command: OpenUpdateCommand) -> AskedAnswer | RefusalEnvelope:
     # the same request: answered with where it stands, never refused.
     opening = (UpdateKind.HELD, UpdateKind.UNOPENED)
     if under_way := next((state.pull for state in states if state.pull and state.pull.live), None):
-        return Asked(under_way, message=ended(f"Already asked. {dotted(under_way.label, under_way.note)}")).answer()
+        return Asked(under_way, message=ended(f"Already asked. {dotted(under_way.label, under_way.note)!s}")).answer()
     if not kinds & set(opening):
         if kinds & {UpdateKind.OPEN, UpdateKind.MERGED}:
             return Asked(Standing(DONE, OPENED), message=OPENED).answer()
@@ -81,7 +81,7 @@ def open_standing(repository: str, app: str) -> Standing | None:
     if run.seen == JobState.RUNNING:
         return _opening("Renovate is running")
     if run.seen != JobState.SUCCEEDED:
-        return Standing(FAILED, dotted(RENOVATE, run.seen.label, ASKS_AGAIN), word="Failed")
+        return Standing(FAILED, str(dotted(RENOVATE, run.seen.label, ASKS_AGAIN)), word="Failed")
     branch = app_branch(repository, app)
     if branch is None or branch.pull_request is None:
         return None
@@ -99,7 +99,7 @@ OPENED = "Renovate has opened its pull request."
 def _opening(*lines: str) -> Standing:
     """A Create PR under way, and the step it is at."""
 
-    return Standing(RUNNING, dotted(*lines), word=OPENING)
+    return Standing(RUNNING, str(dotted(*lines)), word=OPENING)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

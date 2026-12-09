@@ -514,7 +514,5 @@ class SpansRowSourceTests(SimpleTestCase):
         from ..service_context import ROW_COLUMNS
 
         css = (STATIC / "css" / "app" / "layout.css").read_text(encoding="utf-8")
-        wide = re.findall(
-            r"\.section-flow > section:has\(table(?::not\([^)]*\))? > thead > tr > :nth-child\((\d+)\)\)", css
-        )
-        self.assertEqual(wide, [str(ROW_COLUMNS)])
+        counts = set(re.findall(r"table(?::not\([^)]*\))? > thead > tr > :nth-child\((\d+)\)", css))
+        self.assertEqual(counts, {str(ROW_COLUMNS)})

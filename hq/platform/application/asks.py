@@ -206,8 +206,9 @@ class Ask:
     title: str = ""
     primary: bool = False
     compact: bool = False
-    # Shown but not usable, with ``title`` saying why.
-    disabled: bool = False
+    # Why it is refused now, "" while it is usable: its note says it, or
+    # the part drawing it does (a step, a notice), never a title alone.
+    refusal: str = ""
     # The ``refresh`` part draws how the work ended, failure included.
     outcome: bool = False
     # Its work ended well and the reading that shows what it changed is not
@@ -238,6 +239,15 @@ class Ask:
         """Whether the page asks for it again as ``follows`` changes."""
 
         return self.standing.live or self.settling
+
+    @property
+    def said(self) -> str:
+        """Its note whole, as the line a row opens to says it: why it is
+        refused, else how its work stands; "" with nothing to say."""
+
+        if self.refusal:
+            return self.refusal
+        return self.standing.said if self.standing.state != IDLE and self.standing.note else ""
 
     @property
     def anchor(self) -> str:

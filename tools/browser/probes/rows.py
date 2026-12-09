@@ -111,7 +111,9 @@ OPENS_NOTHING = (
 # holding text that neither it nor anything up to its cell cuts: each that
 # moved or changed width once the row opened, as text. Opening a row only
 # lifts cuts, so a part that was whole keeps its box. The row is closed again,
-# and the time it stood open kept as the check's own move (`PROBE_MOVES`).
+# and the time it stood open kept as the check's own move (`PROBE_MOVES`), on
+# the document's timeline, the clock a layout shift's start is read on: the
+# gates' fixed clock moves performance.now() off it.
 WHOLE_PARTS_MOVED_BY_OPENING = (
     "async (scroll) => {"
     + f"const moves = {json.dumps(PROBE_MOVES)};"
@@ -142,7 +144,7 @@ WHOLE_PARTS_MOVED_BY_OPENING = (
         && [...part.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())
         && whole(part, cell)));
     const before = parts.map(edges);
-    const began = performance.now();
+    const began = document.timeline.currentTime;
     toggle.click();
     await frame();
     parts.forEach((part, at) => {
@@ -151,7 +153,8 @@ WHOLE_PARTS_MOVED_BY_OPENING = (
     });
     toggle.click();
     await frame();
-    (window[moves] ??= []).push([began, performance.now()]);
+    await frame();
+    (window[moves] ??= []).push([began, document.timeline.currentTime]);
   }
   return moved;
 }"""

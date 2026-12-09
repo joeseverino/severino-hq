@@ -6,14 +6,14 @@ an agent asked for that waits on a person. Each is a ``Finding`` and reaches a
 page worded by ``dashboard.finding_rows``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.platform.application.routes import reverse
 from hq.platform.core.lapses import Lapse
@@ -23,17 +23,17 @@ from .findings.derived import estate_findings
 from .findings.model import Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
-from .labels import capfirst, dotted, lower_first
-from .moments import aged
+from .labels import capfirst, dotted, lower_first, say
 from .projection import read_once
 from .references import Kind
-from .security import cli_principal, internal_principal
+from .security import Principal, cli_principal, internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
 lazy from .answer_clock import reached
-lazy from .approval_review import ENDS_ON, asked, ends, preview
+lazy from .answers.managed import HealthPart
+lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
 lazy from .derivations import as_of
 lazy from .domains import all_domains
@@ -61,8 +61,8 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     if not bar:
         return finding.gist
     crossed = ended(capfirst(bar))
-    # Joined as ages are, so a gist that quotes one is worded afresh here too.
-    return aged(finding.gist, " ", crossed) if finding.gist else crossed
+    # Said, so a gist that quotes an age is worded afresh here too.
+    return say(t"{cast(Phrase, finding.gist)} {Phrase(crossed)}") if finding.gist else crossed
 
 
 def rated(severity: str, bar: str) -> str:
@@ -113,7 +113,9 @@ def raising_section(finding: Finding) -> str:
     return (rule.domain if rule is not None else "") or INFRASTRUCTURE
 
 
-def _findings_to_raise(resources, health_by_key: dict[str, dict[str, str]]) -> tuple[Any, ...]:
+def _findings_to_raise(
+    resources: Sequence[ManagedResource], health_by_key: Mapping[str, HealthPart]
+) -> tuple[Finding, ...]:
     """The estate's findings whose subject HQ can speak for now."""
 
     actionable_keys = {
@@ -143,7 +145,7 @@ def _subject_confirmed(finding: Any, actionable_keys: set[str], actionable_kinds
     return bool(finding.subject) or not finding.scope or finding.scope in actionable_kinds
 
 
-def _approval_entry(held) -> str:
+def _approval_entry(held: ApprovalRequest) -> str:
     return reverse("core:approval_entry", kwargs={"approval_id": held.id})
 
 
@@ -188,7 +190,7 @@ def _applying() -> tuple[Finding, ...]:
                 severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
                 claim=str(asked(held, who=askers.get(str(held.pk)))),
                 why="An operator approved this change.",
-                gist=dotted(lines.sequence.said, lines.explanation),
+                gist=str(dotted(lines.sequence.said, lines.explanation)),
                 primary=opens("Open run", work.url),
                 since=held.decided_at,
                 under_way=lines.under_way,
@@ -225,7 +227,7 @@ def _pending() -> tuple[Finding, ...]:
     return tuple(items)
 
 
-def devices_awaiting(principal) -> tuple[Finding, ...]:
+def devices_awaiting(principal: Principal) -> tuple[Finding, ...]:
     """One item per device whose agent waits for ``principal``'s approval
     (``agent_devices.awaiting``). Its calls do nothing until a person
     approves or blocks it, so it is decided, never dismissed."""
@@ -250,7 +252,7 @@ def devices_awaiting(principal) -> tuple[Finding, ...]:
 DEVICE_HELD = "Its agent's calls from it do nothing until you approve or block it."
 
 
-def readable_by[Item: Mapping[str, Any]](principal, items: list[Item]) -> list[Item]:
+def readable_by[Item: Mapping[str, Any]](principal: Principal, items: list[Item]) -> list[Item]:
     """The composed queue as ``principal`` may read it.
 
     The queue is composed once at the operator's authority, so each door to one
@@ -269,7 +271,7 @@ def readable_by[Item: Mapping[str, Any]](principal, items: list[Item]) -> list[I
     return [_offering(item, offered[held[item["url"]].pk]) if item.get("url") in held else item for item in items]
 
 
-def _told[Item: Mapping[str, Any]](principal, item: Item) -> list[Item]:
+def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Item]:
     """``item`` as ``principal`` may read it: without the lines of what
     follows from it that it may not read, or, where it may not read the item,
     each thing that follows from it that it may, so no reader loses one."""
@@ -291,7 +293,7 @@ def _offering[Item: Mapping[str, Any]](item: Item, offer: Offer) -> Item:
     return cast(Item, {**item, "actions": [*item.get("actions", ()), *map(asdict, offer.actions)], "facts": facts})
 
 
-def _asked_change(shown) -> str:
+def _asked_change(shown: ChangePreview) -> str:
     """What an asked-for change would do, as far as its first three fields."""
 
     moves = [
@@ -353,13 +355,13 @@ def _subjects() -> dict[str, Approved]:
     for operation in first.values():
         if (done := operation.completed_at) is not None and reached(done + OUTCOME_SHOWN):
             continue
-        if not ways_of_operation(operation):
-            found[str(operation.pk)] = Approved(operation.approval, operation)
+        if (held := operation.approval) is not None and not ways_of_operation(operation):
+            found[str(operation.pk)] = Approved(held, operation)
     return found
 
 
 # The example estate's approved package upgrade (``example_estate.automation.approved_held``).
-_UPGRADE = "faba619f-ef26-5bb7-9f20-7fff2cc72dcb"
+_UPGRADE = "6d299881-5ab0-57fa-a476-caa6c89b0c0a"
 
 APPROVED = SequenceSpec(
     "approved",
@@ -373,7 +375,7 @@ APPROVED = SequenceSpec(
 )
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflow an approved change's work goes through."""
 
     return (APPROVED,)

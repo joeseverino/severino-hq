@@ -40,7 +40,7 @@ class ReadingLine:
 
     @property
     def hint(self) -> str:
-        return dotted(self.relation, f"earliest {lower_first(self.expiry)}") if self.expiry else self.relation
+        return str(dotted(self.relation, f"earliest {lower_first(self.expiry)}")) if self.expiry else self.relation
 
 
 @dataclass(frozen=True, slots=True)

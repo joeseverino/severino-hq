@@ -14,7 +14,7 @@ from hq.platform.application.asks import Ask, Standing, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
-from hq.platform.application.pages import PageAction
+from hq.platform.application.labels import Listed
 from hq.platform.application.pieces import Partial
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
@@ -89,7 +89,9 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     words = Tone(status).urgency
     mark = Cell.toned(words, "", css=css, tip=words)
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
-    name = Cell(entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=(mark, gist))
+    name = Cell(
+        entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=Listed(mark, gist, join="spaced")
+    )
     return Row(
         (name,),
         actions=tuple(remedies(context, entry["lead"])),
@@ -111,7 +113,7 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
         row = _id(item, where)
         offers = tuple(remedies(context, item["actions"]))
         yield Row(
-            (_said(item, title, where, _refused(offers)),),
+            (_said(item, title, where),),
             actions=offers,
             put_away=away,
             id=row,
@@ -119,13 +121,6 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
             data={"attention-item": "", **region("queue", bool(item.get("under_way")))},
             folded=folded,
         )
-
-
-def _refused(offers: tuple[PageAction, ...]) -> str:
-    """Why a row's press would be refused now, said on the row beside it:
-    a held control's title alone is never seen."""
-
-    return next((offer.title for offer in offers if offer.disabled and offer.title), "")
 
 
 def _id(item: Mapping[str, Any], where: Where) -> str:
@@ -144,10 +139,9 @@ def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     return Cell(words, url, role="prose", lead=True, data={"attention-title": ""})
 
 
-def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: str) -> Cell:
+def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
     """The row's line (its title, its urgency and what HQ read of it), what
-    raised it, how old its reading is, why its press is held, and what its
-    open line holds."""
+    raised it, how old its reading is, and what its open line holds."""
 
     dialog = f"modal-{item['origin']['panel']}"
     quiet = where.glance or item.get("notice") or item["status"] != "serious"
@@ -167,21 +161,13 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where, refused: str) -> C
     under = item.get("under_way")
     # How the work HQ does on it now stands; since when it stands so is among the row's facts.
     worked = Cell.standing(Standing.of(under), says_its_work=item["says_its_work"]) if under else None
-    lines: tuple[Cell, ...] = (worked,) if worked else ()
-    if refused:
-        lines = (*lines, Cell(refused, muted=True, data={"attention-reason": ""}))
-    if said:
-        first, *rest = said
-        lines = (
-            *lines,
-            replace(first, muted=True, parts=tuple(replace(each, dot=True) for each in rest)),
-        )
-    return replace(title, parts=tuple(line), lines=lines, below=_below(item, refused))
+    lines = (*((worked,) if worked else ()), *((Cell(muted=True, parts=Listed(*said)),) if said else ()))
+    return replace(title, parts=Listed(*line, join="spaced"), lines=lines, below=_below(item))
 
 
-def _below(item: Mapping[str, Any], refused: str) -> tuple[Below, ...]:
-    """What was read, what to do and why it cannot be done here (unless its
-    row says it), and the pages that help."""
+def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:
+    """What was read, what to do and why it cannot be done here, and the
+    pages that help."""
 
     lines = []
     if item["facts"]:
@@ -190,7 +176,7 @@ def _below(item: Mapping[str, Any], refused: str) -> tuple[Below, ...]:
         lines.append(Cell(item["advice"]))
     if item["steps"]:
         lines.append(Cell(piece=Piece(Partial.OPERATOR_STEPS, {"steps": item["steps"]}, words=OPERATOR_STEPS.about)))
-    if item["reason"] and item["reason"] != refused:
+    if item["reason"]:
         lines.append(Cell(item["reason"], data={"attention-reason": ""}))
     if item.get("links"):
         lines.append(Cell(piece=Piece(Partial.ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))

@@ -5,6 +5,8 @@ component catalog draws each as an entry of its own (`docs/Development.md`).
 An example's context is built only as the catalog draws it, so loading a
 part's examples builds nothing of HQ's records."""
 
+from typing import Any
+
 from django.utils import timezone
 
 lazy from hq.platform.application.drawings import Dot, Dots
@@ -20,7 +22,7 @@ NARROW = (
 )
 
 
-def runs():
+def runs() -> Dots:
     """The last six runs of a piece of work, oldest first, each leading to its run."""
 
     return Dots(
@@ -32,18 +34,22 @@ def runs():
     )
 
 
-def hosts():
-    """Ten hosts, three of them offline, each leading to its page: a whole longer than a run draws."""
+def hosts() -> Dots:
+    """Ten hosts, three of them offline and one nothing reads, each leading to its page."""
 
     return Dots(
         tuple(
-            Dot(filled=index % 3 != 0, tip=f"example-{index:02}", url=f"/example/hosts/{index}/")
+            Dot(
+                filled=None if index == 7 else index % 3 != 0, tip=f"example-{index:02}", url=f"/example/hosts/{index}/"
+            )
             for index in range(1, 11)
         )
     )
 
 
-def table(label: str, columns: tuple, *rows: tuple, **options) -> DataTable:
+def table(
+    label: str, columns: tuple[str | TableColumn, ...], *rows: tuple[str | Cell, ...], **options: Any
+) -> DataTable:
     """An example's table, declared: each column a heading's words or a
     ``TableColumn``, each row its cells as words or ``Cell``s."""
 

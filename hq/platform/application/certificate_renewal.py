@@ -9,6 +9,8 @@ holds that record, so what the renewal raises is about the certificate."""
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
+from typing import Any
+from uuid import UUID
 
 from django.db.models import OuterRef, Subquery
 
@@ -81,11 +83,16 @@ class Certificate:
         an authority sets no later than its issue."""
 
         renewal, issued = self.renewal, moment(str((self.record.status or {}).get("not_before") or ""))
-        succeeded = renewal is not None and renewal.state == OperationRequest.State.SUCCEEDED
-        return succeeded and issued is not None and renewal.completed_at is not None and renewal.completed_at >= issued
+        return (
+            renewal is not None
+            and renewal.state == OperationRequest.State.SUCCEEDED
+            and issued is not None
+            and renewal.completed_at is not None
+            and renewal.completed_at >= issued
+        )
 
 
-def _renewals() -> dict[int, tuple[OperationRequest, Standing]]:
+def _renewals() -> dict[UUID, tuple[OperationRequest, Standing]]:
     """Each certificate's newest renewal and its run, by the certificate's id."""
 
     renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW)
@@ -104,7 +111,7 @@ def _issued(certificate: Certificate) -> Read:
     issued, issuer = moment(str(status.get("not_before") or "")), str(status.get("issuer") or "")
     by = f"By {issuer}" if issuer else ""
     renewal = certificate.renewal if certificate.renewed else None
-    said = dotted("Renewed by HQ", lower_first(by)) if renewal else by
+    said = str(dotted("Renewed by HQ", lower_first(by))) if renewal else by
     url = run_url(str(renewal.pk)) if renewal else ""
     return Read(Standing(DONE, said, word=when_day(issued) if issued else "Done", url=url))
 
@@ -176,7 +183,7 @@ RENEWALS = SequenceSpec(
 RULES = RENEWALS.rules()
 
 
-def sequences() -> tuple[SequenceSpec, ...]:
+def sequences() -> tuple[SequenceSpec[Any], ...]:
     """The workflows the estate's certificates declare."""
 
     return (RENEWALS,)

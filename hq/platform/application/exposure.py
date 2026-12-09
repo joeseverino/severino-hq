@@ -239,7 +239,7 @@ def route_reach(route: Route) -> Reach:
 
 
 def _answer_reach(route: Route) -> Reach:
-    answers = tuple(hop.detail for hop in route.hops if hop.step == "network")
+    answers = tuple(str(hop.detail) for hop in route.hops if hop.step == "network")
     networks = {network_of(answer) for answer in answers}
     through_edge = any(hop.step == "edge" for hop in route.hops)
     if "public" in networks or (through_edge and public_name(route)):

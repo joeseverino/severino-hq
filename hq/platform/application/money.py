@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import overload
 
 from .figured import Figure
+from .tone import Phrase
 lazy from .absence import DoesNotApply
 
 CENTS = Decimal("0.01")
@@ -69,7 +70,9 @@ def signed(figure: str, *, negative: bool, plus: bool = False) -> str:
     return f"{sign}{WORD_JOINER}{figure}" if sign else figure
 
 
-def signed_number[N: (Decimal, float, int)](value: N | None, figure: Callable[[N], str], *, plus: bool = False) -> str:
+def signed_number[N: (Decimal, float, int)](
+    value: N | None, figure: Callable[[N], str], *, plus: bool = False
+) -> Figure | Phrase:
     """``value`` written by ``figure`` and signed by the rule every amount is.
 
     ``figure`` writes a magnitude in its own units ("1:15/mi", "29 bpm"), never
@@ -79,12 +82,12 @@ def signed_number[N: (Decimal, float, int)](value: N | None, figure: Callable[[N
     """
 
     if value is None:
-        return DoesNotApply().words
+        return Phrase(DoesNotApply().words)
     written = figure(abs(value))
     return Figure(signed(written, negative=value < 0 and written != figure(value - value), plus=plus), value)
 
 
-def money(value: Decimal | int | float | None, *, cents: bool = True, plus: bool = False) -> str:
+def money(value: Decimal | int | float | None, *, cents: bool = True, plus: bool = False) -> Figure | Phrase:
     """An amount as every page writes one: "$1,234.50", and "\u2212$5.00" when negative.
 
     ``cents=False`` is for a figure that is scanned, never reconciled: a

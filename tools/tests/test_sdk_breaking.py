@@ -13,8 +13,9 @@ from tools.gate.tests.base import fixture_git
 
 PLUGINS = "hq/platform/application/plugins.py"
 SHAPES = """\
+import datetime
 from dataclasses import dataclass
-from typing import dataclass_transform
+from typing import Optional, dataclass_transform
 
 
 @dataclass_transform(frozen_default=True)
@@ -28,13 +29,24 @@ class Card:
     detail: str = ""
 
 
+class Panel:
+    @property
+    def label(self) -> str: ...
+
+
 def lookup(name: str, *, limit: int = 10) -> str:
     return name
+
+
+def when() -> datetime.datetime: ...
+
+
+def maybe() -> Optional[int] | str: ...
 """
 SDK = """\
-from hq.platform.application.shapes import Card, lookup
+from hq.platform.application.shapes import Card, Panel, lookup, maybe, when
 
-__all__ = ["Card", "lookup"]
+__all__ = ["Card", "Panel", "lookup", "maybe", "when"]
 """
 
 
@@ -42,10 +54,16 @@ class VerdictTests(SimpleTestCase):
     """Griffe judges a planted host and SDK in a fixture repository, as the gate runs it on the real one."""
 
     def judge(
-        self, *, shapes: str = SHAPES, sdk: str = SDK, version: int = 1, stacked_on: int | None = None
+        self,
+        *,
+        shapes: str = SHAPES,
+        sdk: str = SDK,
+        version: int = 1,
+        stacked_on: int | None = None,
+        trunk: str = "main",
     ) -> tuple[int, str]:
-        """The gate's verdict on the change, against a base on main, or with ``stacked_on`` against
-        a branch off main whose one commit already moved the version to it."""
+        """The gate's verdict on the change, against a base on ``trunk``, or with ``stacked_on``
+        against a branch off it whose one commit already moved the version to it."""
 
         from tools import sdk_breaking
 
@@ -63,7 +81,7 @@ class VerdictTests(SimpleTestCase):
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_text(text)
         git = fixture_git(root)
-        git("init", "-q", "-b", "main")
+        git("init", "-q", "-b", trunk)
         git("add", ".")
         git("commit", "-q", "-m", "base")
         if stacked_on is not None:
@@ -106,13 +124,38 @@ class VerdictTests(SimpleTestCase):
         self.assertEqual(code, 0, said)
         self.assertIn("lookup(limit)", said)
 
+    def test_a_second_move_on_one_branch_fails(self):
+        """A release moves the version once, to main's next, whatever its changes break."""
+
+        code, said = self.judge(shapes=SHAPES.replace(", *, limit: int = 10", ""), version=3, stacked_on=2)
+
+        self.assertEqual(code, 1)
+        self.assertIn("already moved", said)
+
+    def test_a_second_move_into_main_fails(self):
+        """A pull request into main is checked out as its merge commit alone, with no main to read
+        the released version from, and its base is main's tip."""
+
+        code, said = self.judge(version=3, trunk="pull")
+
+        self.assertEqual(code, 1)
+        self.assertIn("already moved", said)
+
     def test_an_addition_passes(self):
         added = SHAPES.replace("limit: int = 10", "limit: int = 10, page: int = 1") + "\n\ndef more() -> None: ...\n"
         code, said = self.judge(
-            shapes=added, sdk=SDK.replace('"lookup"]', '"lookup", "more"]').replace("lookup\n", "lookup, more\n")
+            shapes=added, sdk=SDK.replace('"when"]', '"when", "more"]').replace("when\n", "when, more\n")
         )
 
         self.assertEqual(code, 0, said)
+
+    def test_a_changed_return_type_without_the_version_fails(self):
+        """A caller typed against the old return breaks under mypy, as it would on a removed name."""
+
+        code, said = self.judge(shapes=SHAPES.replace(") -> str:", ") -> list[str]:"))
+
+        self.assertEqual(code, 1)
+        self.assertIn("lookup: Return types are incompatible", said)
 
     def test_a_display_constructor_is_compared(self):
         """A class made by a dataclass_transform decorator gets its constructor compared, so
@@ -125,3 +168,26 @@ class VerdictTests(SimpleTestCase):
 
         self.assertEqual(code, 1)
         self.assertIn("Card.__init__(title)", said)
+
+    def test_a_changed_parameter_or_property_type_without_the_version_fails(self):
+        changed = SHAPES.replace("lookup(name: str", "lookup(name: bytes").replace(
+            "def label(self) -> str", "def label(self) -> int"
+        )
+        code, said = self.judge(shapes=changed)
+
+        self.assertEqual(code, 1)
+        self.assertIn("lookup(name)", said)
+        self.assertIn("Panel.label", said)
+
+    def test_a_type_spelled_another_way_passes(self):
+        """An imported name against its dotted module path, and ``Optional[X]`` within a union
+        against ``X | None``, read as the same type."""
+
+        respelled = (
+            SHAPES.replace("import datetime\n", "from datetime import datetime\n")
+            .replace("-> datetime.datetime", "-> datetime")
+            .replace("Optional[int] | str", "int | None | str")
+        )
+        code, said = self.judge(shapes=respelled)
+
+        self.assertEqual(code, 0, said)

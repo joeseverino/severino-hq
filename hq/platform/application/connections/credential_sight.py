@@ -22,10 +22,10 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
-from ..labels import capfirst, lower_first
+from ..labels import capfirst, lower_first, say
 from ..moments import since_when
 from ..projection import projection_scope, read_once
-from ..tone import Tally, Tone, TonedChoices
+from ..tone import Phrase, Tally, Tone, TonedChoices
 lazy from ..facts import emptied_through, records_through, stored_snapshots
 lazy from ..freshness import STALE, Freshness, freshness
 lazy from .rows import connection_rows
@@ -135,7 +135,9 @@ class Sight:
         if self.state == EMPTIED:
             parts = get_text_list([found.part for found in self.emptied if found.part], "and")
             since = max(found.listed_at for found in self.emptied)
-            return f"{self.label}: none listed{f' on {parts}' if parts else ''} {since_when(since)}"
+            return say(
+                t"{Phrase(self.label)}: none listed{t' on {Phrase(parts)}' if parts else ''} {since_when(since)}"
+            )
         return f"{self.label}: {lower_first(self.error) if self.error else 'could not be read'}"
 
     @property

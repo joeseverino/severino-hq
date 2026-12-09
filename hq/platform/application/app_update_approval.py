@@ -14,7 +14,7 @@ import hashlib
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, NamedTuple
 
 from django.db import transaction
 from django.utils.text import get_text_list
@@ -37,6 +37,7 @@ from .run_readings import Stated, StatedKind
 from .security import Capability
 from .tone import Tone
 from .ui import counted, ended
+from .workflow_contracts import ActionLink
 lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
@@ -271,8 +272,7 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     if updates[0].head != command.head_sha:
         raise PolicyError("The update has a new head commit since you reviewed it. Review it again.")
     for update in updates:
-        reason, _clears = _unapprovable(update)
-        if reason:
+        if reason := _unapprovable(update).why:
             raise PolicyError(reason)
     # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
     targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
@@ -511,26 +511,41 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     )
 
 
-def _unapprovable(update: AppUpdate) -> tuple[Sentence, str]:
-    """Why ``update`` cannot be approved as it stands, and the few words on
-    the control of what clears it; both "" where it can."""
+class _Refused(NamedTuple):
+    """Why an update cannot be approved as it stands, the few words on the
+    control of what clears it, both "" where it can, and the run that shows
+    why, where one does."""
+
+    why: Sentence
+    clears: str
+    run: ActionLink | None = None
+
+
+def _unapprovable(update: AppUpdate) -> _Refused:
+    """Why ``update`` cannot be approved as it stands (``_Refused``)."""
 
     review = "Review it on GitHub"
     if not update.renovates:
-        return worded("HQ's Renovate run did not open it from this repository. Review it on GitHub."), review
+        return _Refused(worded("HQ's Renovate run did not open it from this repository. Review it on GitHub."), review)
     if not update.whole:
-        return worded("HQ could not read every file it changes. Review it on GitHub."), review
+        return _Refused(worded("HQ could not read every file it changes. Review it on GitHub."), review)
     if not update.within_apps:
-        return worded("It changes files outside the apps it updates. Review it on GitHub."), review
+        return _Refused(worded("It changes files outside the apps it updates. Review it on GitHub."), review)
     if not update.readable:
-        return worded(
-            "HQ could not read the images this update moves from its Compose files. Review it on GitHub."
-        ), review
+        return _Refused(
+            worded("HQ could not read the images this update moves from its Compose files. Review it on GitHub."),
+            review,
+        )
     if (checks := update.checks.state if update.checks else "") == "pending":
-        return worded("Its checks are running. Approve it once they pass."), "Wait for its checks"
+        return _Refused(worded("Its checks are running. Approve it once they pass."), "Wait for its checks")
     if checks != "success":
-        return worded("Its checks are not passing. Approve it once they pass."), "Open its checks"
-    return worded(""), ""
+        failed = update.checks_said.run
+        return _Refused(
+            worded("Its checks are not passing. Approve it once they pass."),
+            "Open its checks",
+            opens("Open failing check", failed) if failed else None,
+        )
+    return _Refused("", "")
 
 
 # Why GitHub refused a merge (``github.MergeRefusal``), as the update says it.
@@ -616,7 +631,7 @@ def _pulled(record: Mapping[str, Any]) -> Stated:
     "Released example-app 1.2, healthy"."""
 
     project, service = str(record.get("project") or ""), str(record.get("service") or "")
-    title = dotted(project, service) if service not in ("", project) else project
+    title = str(dotted(project, service)) if service not in ("", project) else project
     release = _read(AppRelease, record)
     if release is None:
         unreadable = Unreadable("not an app release").words
@@ -631,7 +646,7 @@ def _pulled(record: Mapping[str, Any]) -> Stated:
     clause = f"{before} {app}{after}" if app else f"{before}{after}"
     return Stated(
         title,
-        dotted(f"{before}{after}", version, release.health),
+        str(dotted(f"{before}{after}", version, release.health)),
         tone,
         f"{clause}, {release.health}" if release.health else clause,
     )
@@ -658,7 +673,7 @@ def _receipt(record: Mapping[str, Any]) -> Stated:
         said = (
             f"Last attempted {short_commit(receipt.last_attempt)}"
             if receipt.last_attempt
-            else dotted(NoneHeld("pulls").words, "Releases every app")
+            else str(dotted(NoneHeld("pulls").words, "Releases every app"))
         )
         tone = Tone.NEUTRAL
     return Stated(title, said, tone, said)
@@ -707,10 +722,10 @@ def approval_of(update: AppUpdate, identity: str = "") -> Approval:
 def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    return _approval(items, ("", ""), f"Applies {repository} at {short_commit(head)}", identity)
+    return _approval(items, _Refused("", ""), f"Applies {repository} at {short_commit(head)}", identity)
 
 
-def _approval(items: tuple[Container, ...], refused: tuple[str, str], does: str, identity: str) -> Approval:
+def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identity: str) -> Approval:
     """Its press held back while no one playbook applies it, it is
     ``refused`` (why, and what clears it), that playbook does not run where
     ``items`` run, or a run other than the update's own (``identity``,
@@ -720,8 +735,8 @@ def _approval(items: tuple[Container, ...], refused: tuple[str, str], does: str,
         manifest = applier()
     except PolicyError as refusal:
         return Approval(str(refusal), clears="Adopt its playbook", adopt=True)
-    if refused[0]:
-        return Approval(refused[0], clears=refused[1])
+    if refused.why:
+        return Approval(refused.why, clears=refused.clears, run=refused.run)
     try:
         hosts = applied_on(manifest, items)
     except PolicyError as refusal:

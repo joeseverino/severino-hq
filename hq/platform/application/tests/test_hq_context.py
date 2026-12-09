@@ -1,5 +1,6 @@
 """HQ as a subject: its page and its resource, from what HQ already holds."""
 
+import uuid
 from datetime import UTC, timedelta
 from unittest import mock
 
@@ -134,6 +135,46 @@ def estate(
     )  # fmt: skip
 
 
+LIVE = "Live: passed its health check, and the host is its release"
+
+
+def tell(
+    sha: str, state: str = "success", *, job: int = 8, said: timedelta = timedelta(0), digest: str = DIGEST
+) -> None:
+    """GitHub's deployment_status event for production's deploy of ``sha``
+    by the Deploy job ``job``, said ``said`` ago, as the Worker forwards it
+    (docs.github.com, webhook events and payloads, deployment_status). A
+    success says its deploy went live; any other state says nothing."""
+
+    from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
+
+    from .. import cadence
+    from ..report_testing import bridged
+
+    log = f"https://github.com/example/hq/actions/runs/{job}/job/{job}"
+    body = {
+        "action": "created",
+        "deployment_status": {
+            "id": job * 10 + len(state), "state": state, "description": LIVE if state == "success" else "",
+            "environment": "production", "target_url": log, "log_url": log,
+            "created_at": stamp(said), "updated_at": stamp(said),
+        },
+        "deployment": {
+            "id": job, "sha": sha, "ref": "main", "task": "deploy",
+            "payload": {"image": f"ghcr.io/example/hq/composition@{digest}"}, "environment": "production",
+            "created_at": stamp(said + timedelta(minutes=5)), "updated_at": stamp(said),
+        },
+        "repository": {"full_name": "example/hq"},
+    }  # fmt: skip
+    arrived = {
+        "provider": PROVIDER, "event": "deployment_status.created", "subject": "example/hq",
+        "delivery_id": str(uuid.uuid4()), "received_at": stamp(),
+        **INBOUND[PROVIDER].facts["deployment_status"].read(body),
+    }  # fmt: skip
+    with mock.patch.object(cadence, "_ring", return_value=True), TestCase.captureOnCommitCallbacks(execute=True):
+        bridged("events", {"source": "worker", "events": [arrived]})
+
+
 @SITE
 class ProjectionTests(TestCase):
     def context(self, request=None):
@@ -242,3 +283,75 @@ class ResourceTests(TestCase):
         # It runs the release production runs, so only the branch ahead of it is said.
         self.assertEqual((release["behind"], release["runs_deployed"]), (True, True))
         self.assertIn("main", release["standing"])
+
+    def test_a_deploy_whose_success_arrives_after_the_read_is_what_every_answer_says_runs(self):
+        from hq.domains.control_plane.models import ReadRequest
+        from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+
+        from ..resources import get_resource, list_resource
+        from ..security import cli_principal
+
+        older = "e" * 40
+        # Read while the head's deploy was under way, after its container started.
+        estate(deployments=[deployment(HEAD, outcome="", state="in_progress"), deployment(older, PREVIOUS)])
+        store(
+            "portainer.runtime",
+            {"connection_ref": "example-portainer", "host": "example-box", "container": "app", "started_at": stamp(timedelta(minutes=2))},
+        )  # fmt: skip
+
+        def answers():
+            first, second = own("192.0.2.44")
+            with first, second:
+                return list_resource("hq", {}, principal=cli_principal()), get_resource(
+                    "containers", "example-box:app", principal=cli_principal()
+                )
+
+        hq, _ = answers()
+        self.assertIsNot(
+            hq["release"]["runs_deployed"], False, "a deploy of what runs, not yet ended, is never undeployed"
+        )
+
+        tell(HEAD)
+
+        hq, container = answers()
+        release = hq["release"]
+        self.assertEqual((release["revision"], release["deployed"], container["repository"]["deployed"]), (HEAD,) * 3)
+        self.assertEqual((release["behind"], release["runs_deployed"], hq["count"]), (False, True, 0))
+        # And the read that holds what the deploy verified is asked at once.
+        self.assertIn(REPOSITORY_KIND, ReadRequest.objects.values_list("kind", flat=True))
+
+    def test_a_commit_deployed_again_after_another_is_what_production_runs_whatever_order_its_events_came_in(self):
+        from ..github_estate import repositories
+
+        between = "f" * 40
+        estate(deployments=[deployment("e" * 40, PREVIOUS)])
+        # Three deploys told before any read lands, each success followed by GitHub marking the one before inactive.
+        tell(HEAD, "in_progress", job=1, said=timedelta(minutes=60))
+        tell(HEAD, job=1, said=timedelta(minutes=55))
+        tell(between, "in_progress", job=2, said=timedelta(minutes=50), digest=PREVIOUS)
+        tell(between, job=2, said=timedelta(minutes=45), digest=PREVIOUS)
+        tell(HEAD, "inactive", job=1, said=timedelta(minutes=44))
+        tell(HEAD, "in_progress", job=3, said=timedelta(minutes=40))
+        tell(HEAD, job=3, said=timedelta(minutes=35))
+        tell(between, "inactive", job=2, said=timedelta(minutes=34), digest=PREVIOUS)
+
+        self.assertEqual(repositories()["example/hq"].deployed_sha, HEAD)
+
+    def test_a_status_the_read_already_holds_or_with_nothing_to_mark_adds_no_deploy(self):
+        from ..github_estate import repositories
+
+        older = "e" * 40
+        log = "https://github.com/example/hq/actions/runs/8/job/8"
+        # Read after the head's deploy ended, its success arriving after the read began.
+        estate(deployments=[{**deployment(HEAD), "url": log}, deployment(older, PREVIOUS)])
+
+        def listed():
+            return [item["sha"] for item in repositories()["example/hq"].releases]
+
+        tell(HEAD)
+        self.assertEqual(listed(), [HEAD, older], "a status of the deploy the read holds counts it once")
+        # GitHub marks a deployment the read no longer keeps inactive.
+        tell("d" * 40, "inactive", job=5, digest=PREVIOUS)
+        self.assertEqual(listed(), [HEAD, older], "a mark with nothing to mark is no deploy")
+        tell(HEAD, "in_progress", job=9)
+        self.assertEqual(listed(), [HEAD, HEAD, older], "the same commit deployed again is a deploy of its own")

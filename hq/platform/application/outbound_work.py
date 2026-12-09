@@ -20,7 +20,7 @@ lazy from django.utils import timezone
 
 from hq.domains.control_plane.bridge_names import JobState as StateName
 from hq.platform.application.json_schemas import MESSAGE
-lazy from hq.domains.jobs.models import Job, JobState
+lazy from hq.domains.jobs.models import Job, JobState, live as live_job
 lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start
 lazy from hq.platform.core import bindings
 lazy from hq.platform.core.outside_requests import connections_of_its_own
@@ -346,7 +346,7 @@ def request_work(work: OutboundWork, subject: str, *, principal: Principal) -> W
             request={SUBJECT_FIELD: subject},
         )
     except RecordConflict:
-        live = Job.objects.filter(kind=work.name, state__in=(JobState.QUEUED, JobState.RUNNING)).first()
+        live = live_job(work.name)
         if live is not None and live.request.get(SUBJECT_FIELD, "") == subject:
             return {**_job_asked(live, ALREADY_RUNNING), "started": False, "job": str(live.pk)}
         # Another subject's run of the same work holds the one live slot.
@@ -548,10 +548,10 @@ def ask(
         refresh=refresh,
         name=SUBJECT_FIELD,
         value=subject,
-        title=reason or title,
+        title=title,
         primary=primary,
         compact=compact,
-        disabled=bool(reason),
+        refusal=reason,
     )
 
 

@@ -138,8 +138,11 @@ def _registration_event(expiry: Expiry) -> CalendarEvent:
         title=f"Renew {_whose(expiry, 'registration')}",
         starts=ends - timedelta(days=REGISTRATION_NOTICE_DAYS),
         ends=ends + timedelta(days=1),
-        detail=dotted(
-            f"Registration {lower_first(expiry.phrase)}", "" if expiry.auto_renew is False else "auto-renew not known"
+        detail=str(
+            dotted(
+                f"Registration {lower_first(expiry.phrase)}",
+                "" if expiry.auto_renew is False else "auto-renew not known",
+            )
         ),
         url=expiry.url,
     )
@@ -211,7 +214,8 @@ def _happened(first: date, last: date, source: str, key: Callable[[Moment], str]
 _READINGS = ("control_plane.ProviderInventory",)
 
 
-@derivation("calendar.deploys", reads=_READINGS, ahead=WINDOWS)
+# A deploy's end its event told lands before the read that holds it.
+@derivation("calendar.deploys", reads=(*_READINGS, "control_plane.InboundFact"), ahead=WINDOWS)
 def deploy_events(first: date, last: date) -> tuple[CalendarEvent, ...]:
     return _happened(first, last, DEPLOYS, lambda moment: f"deploy:{moment.url or moment.at.isoformat()}")
 

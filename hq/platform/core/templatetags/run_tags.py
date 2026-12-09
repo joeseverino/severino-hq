@@ -1,17 +1,20 @@
 """The run evidence: what a piece of work shows for itself."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from django import template
 
 from hq.platform.core.part_examples import work
 from hq.platform.core.template_parts import Part, slotted
+lazy from hq.domains.jobs.models import Job
 lazy from hq.platform.application import work_runs
+lazy from hq.platform.application.asks import Standing
+lazy from hq.platform.application.work_runs import WorkRun
 
 register = template.Library()
 
 
-def run_evidence(evidence, layout: Literal["below", "facts", "line"] = "below") -> dict:
+def run_evidence(evidence: object, layout: Literal["below", "facts", "line"] = "below") -> dict[str, Any]:
     """A run's evidence, or nothing for a row that has none: blocks its row
     moves to its open line, the facts of a run's page, or the entries of the
     open line a declared table draws (``layout="line"``)."""
@@ -45,14 +48,14 @@ slotted(
 
 
 @register.filter
-def job_run(job):
+def job_run(job: Job) -> WorkRun:
     """A job as the row every list of work draws (``work_runs.job_run``)."""
 
     return work_runs.job_run(job)
 
 
 @register.filter
-def standing_of(run):
+def standing_of(run: WorkRun) -> Standing:
     """How a run stands for a control that follows it (``work_runs.standing_of``)."""
 
     return work_runs.standing_of(run)

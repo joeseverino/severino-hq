@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from hq.platform.core.stalls import stall_watch
 from tools import task
 from tools.browser import probes
 from tools.browser.probes.audit import AUDIT
-from tools.look.asked import _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
+from tools.look.asked import _ASKED, _CLOCK, _FINDINGS, _SHOTS, NOT_AT_BASE, _asked, this_run
 from tools.look.report import (
     Found,
     Measured,
@@ -337,13 +338,17 @@ def kept_own(
     return sorted(kept)
 
 
-def look_at(ref: str, rule: str, clock_at: float) -> tuple[Found, Measured, Found, list[str]]:
+def look_at(
+    ref: str, rule: str, clock_at: float, narrow: Callable[[Path, list[str], dict[str, str], str], str] | None = None
+) -> tuple[Found, Measured, Found, list[str]]:
     """What this run finds, measures and hears go wrong, looked for at ``ref``: the same
     task's run, in a worktree of it with only this checkout's lens (`LENS`) laid
     over it, so both are judged alike and the base draws with its own code. Its environment is this run's, but for a
     database of its own, this run's clock, and the CSS already read and the
     script's absolute path, since a relative path names this checkout, and
-    without ``--css``'s sheet. A ref that names no commit is refused; a base
+    without ``--css``'s sheet. ``narrow``, given the worktree, the Python that
+    runs there, its environment and the commit, names the pages it draws instead
+    of those asked. A ref that names no commit is refused; a base
     whose look cannot run or does not finish is `BaseUnfit`, with why."""
 
     checkout = Path(settings.BASE_DIR).resolve()
@@ -379,6 +384,8 @@ def look_at(ref: str, rule: str, clock_at: float) -> tuple[Found, Measured, Foun
             shell = ["uv", "run", "--group", "browser", "python", "manage.py", "shell", "--no-imports", "-v", "0"]
             if kept := kept_own(tree, commit, present, shell, env, taken=tuple(deleted)):
                 print(f"{ref}: {_its_own(kept)}", flush=True)
+            if narrow:
+                env[f"{PREFIX}{_ASKED}"] = narrow(tree, shell, env, commit)
             print(f"Looking at {ref} first, in {tree}", flush=True)
             # The run there is watched by its own stall watch.
             with log.open("w", encoding="utf-8") as sink, stall_watch.paused():

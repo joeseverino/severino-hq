@@ -9,6 +9,7 @@ it was first seen. Read only from what is already stored; nothing here polls.
 
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from hashlib import blake2s
@@ -40,11 +41,12 @@ lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, object_t
 lazy from hq.platform.core.audit_words import words_of
 lazy from hq.platform.core.models import AuditLog, object_type_label
 
+from .derivations import written_with
 from .doors import Attribution
 from .entity_links import container_link, entity_link, web_url
 from .facts import inventory_records
 from .figured import Figure
-from .labels import lower_first, plural, short_commit
+from .labels import Listed, lower_first, plural, short_commit
 from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
@@ -494,7 +496,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         person, outcome = Cell(moment.actor), Cell.toned(moment.source, "neutral")
         said = Cell(moment.detail, muted=True, role="data")
     else:
-        action = Cell(line.action_label, muted=True, dot=bool(line.type_label), shows="narrow")
+        action = Cell(line.action_label, muted=True, shows="narrow")
         name, after = line.named
         title = Cell(
             Quoted(name),
@@ -503,7 +505,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
             name=True,
             fold=line.grouped,
             count=line.total if line.grouped and line.head is not None else None,
-            lines=(Cell(line.type_label, muted=True, parts=(action,)) if line.type_label else action,),
+            lines=(Cell(line.type_label, muted=True, parts=Listed(action)) if line.type_label else action,),
         )
         person = line.who.cell
         state = line.state
@@ -854,8 +856,15 @@ def _who_did_each(asked: Sequence[Acts], ids: Sequence[frozenset[str]]) -> list[
         asked=asks,
         place=Window(RowNumber(), partition_by=(asks, F("object_id")), order_by=(F("created_at").asc(), F("pk").asc())),
     ).filter(place=1)
-    for row in first.select_related("user"):
-        found[row.asked][row.object_id] = who(row)
+    labels = {label for acts in asked for label in acts.object_types}
+    records = frozenset(model._meta.db_table for model, label in audited_labels().items() if label in labels)
+    # A record's audit row is written in the transaction that writes the
+    # record, and changes after only when its user is deleted, a write to the
+    # user table read with it: who did each moves with the records.
+    reading = written_with(AuditLog._meta.db_table, records) if len(records) == len(labels) else nullcontext()
+    with reading:
+        for row in first.select_related("user"):
+            found[row.asked][row.object_id] = who(row)
     return found
 
 

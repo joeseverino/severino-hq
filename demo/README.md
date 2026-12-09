@@ -52,8 +52,9 @@ controller reports HQ's own pages use. It:
 - runs HQ's own jobs under way or waiting to their end;
 - has the controller's next sweep find the machine restarted, room on its
   root, the failing service fixed, the laptop's tailnet key renewed, the
-  proxy's unused certificates deleted, the events Worker deployed again with
-  Tailscale's secret, the App's webhook answered, the failing branch fixed,
+  proxy's unused certificates deleted, the edge certificates renewed, the
+  events Worker deployed again with Tailscale's secret, the App's webhook
+  answered, the failing branch fixed,
   the deploy that waited on its reviewer live with every check passing, the
   critical alert a release fixes gone with the update to it, and the alert no
   release fixes dismissed on GitHub;

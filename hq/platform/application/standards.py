@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Self
 
-from .labels import dotted
+from .labels import Listed, dotted
 from .tone import Phrase, Tone, Toned
 from .ui import counted, ended
 lazy from . import dashboard
@@ -50,7 +50,14 @@ class Counted:
 def tallied(counts: Iterable[Counted]) -> str:
     """Each of ``counts`` as its count, the ones that name nothing left out."""
 
-    return dotted(*(f"{len(each.names)} {each.said}" for each in counts if each.names))
+    return str(dotted(*(f"{len(each.names)} {each.said}" for each in counts if each.names)))
+
+
+def _read(evidence: str | Listed[str]) -> str:
+    """Evidence as the text a check keeps, a run's parts joined, a toned
+    value keeping its tone."""
+
+    return evidence if isinstance(evidence, str) else str(evidence)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -79,36 +86,47 @@ class Reading:
     rules: tuple[str, ...] = ()
     # What it read, by what holds of each, where its evidence counts them.
     counts: tuple[Counted, ...] = ()
+    # The rule of the finding that already states what leaves it unmet, so its
+    # standard raises no second item for one fact.
+    stated_by: str = ""
 
     @classmethod
     def met(
         cls,
-        evidence: str = "",
+        evidence: str | Listed[str] = "",
         *,
         limited: bool = False,
         detail: str = "",
         rules: tuple[str, ...] = (),
         counts: tuple[Counted, ...] = (),
     ) -> Self:
-        return cls(standing=Standing.MET, evidence=evidence, limited=limited, detail=detail, rules=rules, counts=counts)
+        return cls(
+            standing=Standing.MET, evidence=_read(evidence), limited=limited, detail=detail, rules=rules, counts=counts
+        )
 
     @classmethod
     def unmet(
         cls,
-        evidence: str = "",
+        evidence: str | Listed[str] = "",
         *,
         read_capabilities: tuple[str, ...] = (),
         detail: str = "",
         rules: tuple[str, ...] = (),
         counts: tuple[Counted, ...] = (),
+        stated_by: str = "",
+        fix: str = "",
+        fix_url: str = "",
     ) -> Self:
         return cls(
             standing=Standing.UNMET,
-            evidence=evidence,
+            evidence=_read(evidence),
             read_capabilities=read_capabilities,
             detail=detail,
             rules=rules,
             counts=counts,
+            stated_by=stated_by,
+            fix=fix,
+            fix_url=fix_url,
         )
 
     @classmethod
@@ -116,7 +134,7 @@ class Reading:
         cls,
         unread: str = "",
         *,
-        evidence: str = "",
+        evidence: str | Listed[str] = "",
         fix: str = "",
         fix_url: str = "",
         detail: str = "",
@@ -124,7 +142,7 @@ class Reading:
     ) -> Self:
         return cls(
             standing=Standing.UNAVAILABLE,
-            evidence=evidence,
+            evidence=_read(evidence),
             unread=unread,
             fix=fix,
             fix_url=fix_url,
@@ -133,7 +151,9 @@ class Reading:
         )
 
     @classmethod
-    def judged(cls, holds: bool, evidence: str = "", *, detail: str = "", rules: tuple[str, ...] = ()) -> Self:
+    def judged(
+        cls, holds: bool, evidence: str | Listed[str] = "", *, detail: str = "", rules: tuple[str, ...] = ()
+    ) -> Self:
         """Met or not, from the one judgment that decides it."""
 
         return (cls.met if holds else cls.unmet)(evidence, detail=detail, rules=rules)
@@ -318,7 +338,7 @@ class Measurement:
             parts.append(f"not met: {', '.join(result.check.label for result in self.unmet)}")
         if self.unread:
             parts.append(f"{self.unread} not read yet")
-        return dotted(*parts)
+        return str(dotted(*parts))
 
     @property
     def shortfalls(self) -> tuple[Phrase, ...]:

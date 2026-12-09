@@ -48,7 +48,7 @@ so the fact still works if the dialog does not open.
 {% card element="div" %}{% facts layout="band" label=domain.name %}
   {% for insight in insights %}
     {% fact insight.label %}{% if insight.said %}{% status insight.said.lead pill=False href=insight.url %}{% elif insight.url %}<a href="{{ insight.url }}"{% if insight.rows %} data-modal-open="zone-{{ insight.label|slugify }}"{% endif %}>{{ insight.value|or_empty }}</a>{% else %}{{ insight.value|or_empty }}{% endif %}{% detail %}
-      {% for line in insight.said.because %}<small>{{ line }}</small>{% endfor %}
+      {% for line in insight.said.because %}{% if line.joined %}{% listed line %}{% else %}<small>{{ line }}</small>{% endif %}{% endfor %}
       {% if insight.detail %}<small>{{ insight.detail }}</small>{% endif %}
       {% for group in insight.links %}<small>{{ group.label }} {% listed group.links kind="words" %}</small>{% endfor %}
       {% if insight.note %}<small{% if insight.note_title %} title="{{ insight.note_title }}"{% endif %}>{{ insight.note }}</small>{% endif %}

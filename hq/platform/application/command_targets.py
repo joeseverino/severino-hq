@@ -60,7 +60,7 @@ def _told_apart(listed: list[tuple[CommandTargetOption, str]]) -> list[CommandTa
 
     shared = Counter((option.group, option.label) for option, _apart in listed)
     return [
-        replace(option, label=dotted(option.label, apart))
+        replace(option, label=str(dotted(option.label, apart)))
         if shared[option.group, option.label] > 1 and apart not in (option.label, "")
         else option
         for option, apart in listed

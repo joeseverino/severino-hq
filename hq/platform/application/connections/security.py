@@ -28,6 +28,7 @@ from hq.platform.core.network import split_host_port
 from ..absence import NotRead
 from ..findings.steps import Do
 from ..freshness import OUT_OF_DATE, never_read
+from ..labels import say
 from ..posture import SCOPE, STANDARD, Inputs, advanced
 from ..reach import TAILNET
 from ..request.standard import ADMISSION
@@ -226,7 +227,7 @@ def _freshness(inputs: Inputs) -> Reading:
     if not read and not owed:
         return Reading.unavailable("Nothing read yet")
     oldest = min(read, key=lambda connection: connection.instance.observed_at, default=None)
-    evidence = f"Oldest reading {when(oldest.instance.observed_at)}" if oldest is not None else "Nothing read yet"
+    evidence = say(t"Oldest reading {when(oldest.instance.observed_at)}") if oldest is not None else "Nothing read yet"
     if unread := sum(not connection.instance.observed_at for connection in owed):
         return Reading.unmet(evidence, detail=f"{counted(unread, 'connection has', 'connections have')} no reading.")
     if stale := sum(connection.lifecycle == Lifecycle.STALE for connection in read):

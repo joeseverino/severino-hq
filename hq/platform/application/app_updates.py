@@ -132,7 +132,7 @@ class AppUpdate:
 
     @property
     def checks_said(self) -> PullChecks:
-        return pull_checks(self.checks, self.artifact_problem)
+        return pull_checks(self.checks, self.artifact_problem, tuple(each.run for each in self.check_runs), self.url)
 
     @property
     def publisher(self) -> str:
@@ -581,12 +581,12 @@ def _standing(item: Container) -> UpdateState:
     opening = open_standing(managed.repository, managed.app)
     if held is not None and held.held:
         said = ended(f"Asks Renovate to open a pull request from {held.branch}")
-        pull = opening or Standing(IDLE, dotted(capfirst(held.until), said), word="Held by Renovate")
+        pull = opening or Standing(IDLE, str(dotted(capfirst(held.until), said)), word="Held by Renovate")
         words = ended(f"Renovate is holding its branch {held.until}")
         held_by = Approval(said=said)
         return UpdateState(UpdateKind.HELD, latest, words, action, held_by, pull=pull, managed=managed, plan=plan)
     said = "Asks Renovate to run."
-    pull = opening or Standing(IDLE, dotted(UNOPENED, said), word="Not opened")
+    pull = opening or Standing(IDLE, str(dotted(UNOPENED, said)), word="Not opened")
     asks = Approval(said=said)
     return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
 

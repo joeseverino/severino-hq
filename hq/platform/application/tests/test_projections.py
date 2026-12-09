@@ -422,20 +422,24 @@ class ChartAxisSpanTests(TestCase):
 
 
 class ChartDensityTests(SimpleTestCase):
-    """An axis whose labels would touch in the narrowest card says so."""
+    """An axis whose labels would touch in a narrow card says where they thin."""
 
     def _bars(self, labels):
         return stacked_bar_chart("Share", "", labels, (ChartSeries("Done", (1.0,) * len(labels), 1),), unit="m")
 
-    def test_six_months_with_their_years_are_dense(self):
-        # Each "Aug 2026" is about fifty pixels at the axis' size, and a
-        # phone's card leaves six of them less than that apart.
-        months = ("Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026", "Oct 2026", "Nov 2026")
+    def test_nine_terms_thin_in_a_narrow_card_and_stand_in_a_half_width_one(self):
+        # Each wraps to its season over its year in its column, so a
+        # half-width card's 640px frame holds all nine; a phone's does not.
+        terms = tuple(f"{season} {year}" for year in (2025, 2026, 2027) for season in ("Spring", "Summer", "Fall"))
+        chart = self._bars(terms)
 
-        self.assertTrue(self._bars(months).dense)
+        self.assertIn(chart.half_at, ("300", "460"))
+        self.assertEqual(chart.ends_at, "")
 
-    def test_a_few_short_days_are_not(self):
-        self.assertFalse(self._bars(("Aug 3", "Aug 10", "Aug 17", "Aug 24")).dense)
+    def test_a_few_short_days_never_thin(self):
+        chart = self._bars(("Aug 3", "Aug 10", "Aug 17", "Aug 24"))
+
+        self.assertEqual((chart.half_at, chart.ends_at), ("", ""))
 
 
 class DashboardProjectionTests(TestCase):

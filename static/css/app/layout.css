@@ -35,6 +35,30 @@
 .section-flow, .domain-charts { --flow-basis: 22rem; display: flex; flex-wrap: wrap; gap: var(--layout-gap); margin: 0 0 var(--stack-gap); }
 .domain-charts { --flow-basis: 30rem; }
 .section-flow > *, .domain-charts > * { flex: 1 1 var(--flow-basis); min-width: 0; margin: 0; }
+/* What is not a section or a card (a fold, a paragraph) and a section holding
+   a table of four columns or more (a month is seven days, not columns) take
+   the whole row. The markup puts them ahead of the short ones, which collect
+   after them to share rows rather than each sitting beside the gap a wide
+   one leaves. The flow paints in the markup's order, so what is read and
+   where the keyboard goes is what is drawn: nothing here reorders a member.
+   Four to six of the sections that share rows (every one but those) are
+   counted into rows as a band's cells are (figures.css), so none is left
+   alone under a fuller row: four stand four across, two over two or one to a
+   row, five three over two, six three over three. Two and three keep the
+   flow's rows, where the only rows with no lone section would stack them one
+   to a row. A member's own basis stays its floor, so one that asks for more
+   room before it shares a row (a route, below) keeps it. */
+.section-flow {
+  --tracks-floor: var(--flow-basis);
+  --tracks-gutter: var(--layout-gap);
+  & > :not(section, article, figure.section),
+  & > section:has(table:not(.month-grid) > thead > tr > :nth-child(4)) { flex-basis: 100%; }
+  & > section:not(:has(table:not(.month-grid) > thead > tr > :nth-child(4))) {
+    &:nth-child(1 of &):nth-last-child(4 of &), &:nth-child(1 of &):nth-last-child(4 of &) ~ & { flex-basis: max(var(--flow-basis), var(--tracks-4-2-1)); }
+    &:nth-child(1 of &):nth-last-child(5 of &), &:nth-child(1 of &):nth-last-child(5 of &) ~ & { flex-basis: max(var(--flow-basis), var(--tracks-5-3-1)); }
+    &:nth-child(1 of &):nth-last-child(6 of &), &:nth-child(1 of &):nth-last-child(6 of &) ~ & { flex-basis: max(var(--flow-basis), var(--tracks-6-3-2-1)); }
+  }
+}
 /* Cards in a row share its height: every layout stretches its members to
    the row's tallest, so their bottom edges line up and the row reads as one
    band. The added room goes to what draws taller truthfully, a chart
@@ -75,15 +99,6 @@
   align-self: start;
 }
 
-/* What is not a section or a card (a fold, a paragraph) and a section holding
-   a table of four columns or more (a month is seven days, not columns) take
-   the whole row. The markup puts them
-   ahead of the short ones, which collect after them to share rows rather
-   than each sitting beside the gap a wide one leaves. The flow paints in the
-   markup's order, so what is read and where the keyboard goes is what is
-   drawn: nothing here reorders a member. */
-.section-flow > :not(section, article, figure.section),
-.section-flow > section:has(table:not(.month-grid) > thead > tr > :nth-child(4)) { flex-basis: 100%; }
 /* Sections stacked in one column of a pair, at the pair's own gap. */
 .stack { display: grid; gap: var(--layout-gap); align-content: start; min-width: 0; }
 .two-col > section:not(.section), .two-col > div, .section-flow > section:not(.section), .card { padding: var(--surface-inset, var(--space-8) var(--space-9)); }
@@ -161,9 +176,12 @@
 .split > .section:first-child:has(> .section-body > .month-grid) { flex: 999 1 36rem; }
 /* A route (`{% check_ladder route=True %}`) in a flow asks for room for a
    stop's kind, its value and its checks on one line before it shares a row,
-   and its section is the box its narrow layout asks of (connection.css). */
+   and its section is the box its narrow layout asks of (connection.css). A
+   flow holding one counts its rows on that room, so the route keeps it and
+   none is left alone under a fuller row. */
+.section-flow:has(> .section > .section-body > .check-ladder.is-route) { --tracks-floor: 30rem; }
 .section:has(> .section-body > .check-ladder.is-route) {
-  --flow-basis: 30rem; display: grid; gap: var(--space-4); align-content: start; container: route / inline-size;
+  --flow-basis: var(--tracks-floor); display: grid; gap: var(--space-4); align-content: start; container: route / inline-size;
 }
 /* Seven equal columns: the one fixed grid here, because weeks must line up. */
 /* Its boxes are kept apart, so a day's box and its rule are a column's
@@ -185,7 +203,7 @@
 .month-day.is-weekend { background: color-mix(in srgb, var(--bg-tint) 45%, transparent); }
 .month-day.is-outside .month-date { color: var(--muted-2); }
 /* A day gone by recedes: its words set back in --ink-3, which clears 4.5:1
-   on every source's fill as words still followed must, its dots fainter. */
+   on any source's fill as words still followed must, its dots fainter. */
 .month-day.is-past :is(.month-span, .month-item) { color: var(--ink-3); }
 .month-day.is-past .month-span.is-start { border-left-color: color-mix(in srgb, var(--slot) 62%, var(--surface)); }
 .month-day.is-past .month-mark, .month-day.is-past .month-item::before { opacity: .62; }
@@ -238,7 +256,7 @@
 .month-item time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .month-item:hover > span { color: var(--accent); }
 /* All day: a filled block in its color, as a one-day bar. */
-.month-item.is-all-day { padding: 0 var(--space-3); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--slot) 22%, var(--surface)); font-weight: 600; }
+.month-item.is-all-day { padding: 0 var(--space-3); border-radius: var(--radius-sm); background: var(--slot-fill); font-weight: 600; }
 .month-item.is-all-day::before { content: none; }
 .month-more { display: block; color: var(--muted); font-size: var(--text-3xs); font-weight: 600; text-decoration: none; }
 .month-more:hover { color: var(--accent); }
@@ -367,11 +385,11 @@
    far as what it holds (`max-width: max-content`), and a meta too wide to
    stay beside them drops under them instead. */
 .list-rows .row-main { display: flex; align-items: center; gap: var(--space-4); min-width: 0; flex: 1 1 8rem; max-width: max-content; flex-wrap: wrap; }
-.list-rows .row-main > a { min-width: 0; overflow-wrap: anywhere; }
+.list-rows .row-main > a { min-width: 0; }
 /* The title keeps the line its marker is on. Wrapping places a flex item by
    its full content width, so a long name would drop below its dot; a modest
    basis keeps them together and the name wraps inside itself instead. */
-.list-rows .row-main > :is(a, strong) { flex: 1 1 12rem; max-width: max-content; min-width: 0; overflow-wrap: anywhere; }
+.list-rows .row-main > :is(a, strong) { flex: 1 1 12rem; max-width: max-content; min-width: 0; }
 .list-rows .row-meta { color: var(--muted); font-size: var(--text-xs); white-space: nowrap; margin-inline-start: auto; }
 /* A row's actions end its line, after the meta or, with none, in its place. */
 .list-rows .row-actions { margin-inline-start: auto; }
@@ -443,8 +461,8 @@
    a row, the label column as wide as its longest label, up to two fifths of
    the list, the values taking the rest. */
 .facts-list { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); align-items: baseline; gap: var(--space-4) var(--space-6); margin: 0 0 var(--stack-gap); font-size: var(--text-sm); }
-.facts-list dt { color: var(--muted); font-weight: 500; overflow-wrap: break-word; }
-.facts-list dd { min-width: 0; margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.facts-list dt { color: var(--muted); font-weight: 500; }
+.facts-list dd { min-width: 0; margin: 0; color: var(--ink); }
 /* Each fact is a row of the list's columns, its detail under its value, its
    label held to its value by the narrow gap. */
 .facts-list > .fact { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; gap: var(--space-1) var(--space-6); }
@@ -491,7 +509,7 @@
    that are a heading alone stand as a list's rows do. */
 .facts-group { margin: 0 0 var(--space-4); font-size: var(--text-sm); }
 .facts-group:has(> .facts-list) { margin-bottom: var(--stack-gap); }
-.facts-heading { margin: 0; overflow-wrap: anywhere; }
+.facts-heading { margin: 0; }
 .facts-group > .facts-list { margin: var(--space-2) 0 0; }
 /* In a table's row, facts are the row's small print. */
 td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }

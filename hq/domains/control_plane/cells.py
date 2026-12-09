@@ -1,8 +1,8 @@
 """The cells the infrastructure pages' tables share."""
 
 from collections.abc import Iterable
-from dataclasses import replace
 
+from hq.platform.application.labels import Listed
 from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Cell, Piece
 
@@ -10,8 +10,7 @@ from hq.platform.application.tables import Cell, Piece
 def run(values: Iterable[Cell]) -> Cell:
     """Values on one line, each after the one before it; nothing for none."""
 
-    first, *rest = (*values,) or (Cell(),)
-    return replace(first, parts=(*first.parts, *rest)) if rest else first
+    return Cell(parts=Listed(*values, join="spaced"))
 
 
 def codes(values: Iterable[str]) -> Cell:

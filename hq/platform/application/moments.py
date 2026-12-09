@@ -5,19 +5,25 @@ the same way. A bad stamp reads as ``None``; a caller for whom that is an error
 raises its own.
 """
 
-import math
+import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from functools import wraps
+from string.templatelib import Template
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
+lazy from django.conf import settings
 lazy from django.utils import dateformat, timezone
 
 from .figured import UNITS, Figure
-lazy from .answer_clock import holding_nothing, reached
+from .tone import Phrase
+lazy from .answer_clock import FRAME, holding_nothing, reached, unstored
 lazy from .expiry import days_until
 
 if TYPE_CHECKING:
     from .record_errors import Sentence
+
+logger = logging.getLogger("severino.derivations")
 
 # How a stamp without an offset is read: "utc" is what every provider that
 # omits one means; "keep" leaves it naive, for a caller comparing it only with
@@ -137,7 +143,7 @@ def when_at(value: date) -> str:
     return f"{when_day(value)}, {clock(value)}" if isinstance(value, datetime) else when_day(value)
 
 
-def when(value: date | str | None) -> str:
+def when(value: date | str | None) -> Figure | Phrase:
     """A moment as HQ writes one, on every page and in every sentence.
 
     Within ``NEAR`` of now, how far it lies: "just now", "5 minutes ago", "in
@@ -148,37 +154,29 @@ def when(value: date | str | None) -> str:
 
     found = moment(value) if isinstance(value, str) else value
     if found is None:
-        return "never"
+        return Phrase("never")
     if not isinstance(found, datetime):
         return Figure(when_at(found), epoch(found))
     return Age("when", found)
 
 
-class Age(Figure):
-    """Words that count from a moment ("5 minutes ago", "Up 3 hours", "since
-    9:29 AM"), worded afresh each time a stored answer that holds them is read
-    back, so a derived answer keeping one stands until a table it reads is
-    written, never only until its words next change. Words copied out of it
-    into other text are fixed there, so turning it into text holds the
-    derivation in progress until they next change; a ``Reworded`` holds nothing."""
-
-    at: datetime
-    form: str
-
-    def __new__(cls, form: str, at: datetime) -> Self:
-        words, figure, _changes = _AGED[form](at, timezone.now())
-        said = super().__new__(cls, words, figure)
-        said.at, said.form = at, form
-        return said
-
-    # Pickled as its moment and form, so a cached answer is worded as of its reading.
-    def __reduce__(self):
-        return (Age, (self.form, self.at))
+class Fresh(str):
+    """Words worded afresh each time a stored answer that holds them is read
+    back (an ``Age``, a ``Reworded``), so a derived answer keeping them stands
+    until a table it reads is written, never only until its words next change.
+    Inside a derivation they refuse to be copied into other text, where they
+    would be fixed and stored stale (``FixedWords``): text that quotes them is
+    a ``Reworded``, which ``labels.say`` and the other text helpers
+    (``rewords``) answer. On a served page (``SEVERINO_STRICT_PRINT`` off) a copy leaves
+    the answer unstored and is logged, so a site no walk reached costs speed,
+    never the page."""
 
     def _held(self) -> str:
-        changes = _AGED[self.form](self.at, timezone.now())[2]
-        if changes is not None:
-            reached(changes)
+        if FRAME.get() is not None:
+            if settings.SEVERINO_STRICT_PRINT:
+                raise FixedWords(self)
+            logger.error("%s", FixedWords(self), stack_info=True)
+            unstored()
         return str.__str__(self)
 
     def __str__(self) -> str:
@@ -197,18 +195,42 @@ class Age(Figure):
         return self._held()[index]
 
 
-class Reworded(str):
-    """Text that quotes ages, worded afresh each time a stored answer that
-    holds it is read back, as an ``Age`` is, so wording it holds nothing.
+class FixedWords(Exception):
+    """``Fresh`` words copied into other text inside a derivation."""
 
-    ``words`` is a module-level function of picklable ``args``."""
+    def __init__(self, words: Fresh) -> None:
+        super().__init__(f"{str.__str__(words)!r} is copied into text a derivation keeps; say it with labels.say.")
+
+
+class Age(Fresh, Figure):
+    """Words that count from a moment ("5 minutes ago", "Up 3 hours", "since 9:29 AM")."""
+
+    at: datetime
+    form: str
+
+    def __new__(cls, form: str, at: datetime) -> Self:
+        words, figure = _AGED[form](at, timezone.now())
+        said = super().__new__(cls, words, figure)
+        said.at, said.form = at, form
+        return said
+
+    # Pickled as its moment and form, so a cached answer is worded as of its reading.
+    def __reduce__(self):
+        return (Age, (self.form, self.at))
+
+
+class Reworded(Fresh, Phrase):
+    """Text that quotes ``Fresh`` words, ``words`` a module-level function of
+    picklable ``args``, run where the clock it reads holds nothing: a
+    ``Phrase`` in the tone and kind of the words it makes."""
 
     words: Callable[..., str]
     args: tuple[Any, ...]
 
     def __new__(cls, words: Callable[..., str], *args: Any) -> Self:
         with holding_nothing():
-            said = super().__new__(cls, words(*args))
+            made = words(*args)
+        said = super().__new__(cls, made, getattr(made, "tone", ""))
         said.words, said.args = words, args
         return said
 
@@ -216,66 +238,62 @@ class Reworded(str):
         return (Reworded, (self.words, *self.args))
 
 
-def aged(*parts: str) -> Reworded:
-    """Words with ages among them (``when``, ``length``, ``since_when``), as a
-    ``Reworded``: the one way text a derived answer keeps quotes an age. An
-    age formatted into an f-string fixes its words there and holds the answer
-    until they next change, which a finding quoting several ages makes a few
-    seconds, too short for the answer to be stored at all."""
+def rewords[**P, R: str](words: Callable[P, R]) -> Callable[P, R]:
+    """A text helper (``say``, ``ended``, ``capfirst``) that, handed
+    ``Fresh`` words inside a derivation, answers a ``Reworded`` of itself, so
+    the text it makes of them is worded afresh as well."""
 
-    return Reworded(_joined, *parts)
+    @wraps(words)
+    def said(*args: P.args, **kwargs: P.kwargs) -> R:
+        if not kwargs and FRAME.get() is not None and any(map(_fresh, args)):
+            return cast(R, Reworded(said, *args))
+        return words(*args, **kwargs)
 
-
-def _joined(*parts: str) -> str:
-    # Joined as written, so an age among them is worded as it was made: afresh when read back.
-    return "".join(parts)
-
-
-# Each form's words as of ``current``, its figure, and the moment its words next change.
-type Aged = tuple[str, float, datetime | None]
+    return said
 
 
-def _next_unit(at: datetime, current: datetime) -> datetime:
-    """When an age counted from ``at`` next reads one unit on: the next whole
-    minute inside the hour, the next whole hour after it."""
+def _fresh(value: object) -> bool:
+    """Whether ``value`` holds ``Fresh`` words: is them, or a template or a
+    run (``labels.Listed``) holding them."""
 
-    age = current - at
-    unit = _MINUTE if abs(age) < timedelta(hours=1) else timedelta(hours=1)
-    return at + (math.floor(age / unit) + 1) * unit
+    if isinstance(value, Template):
+        return any(map(_fresh, value.values))
+    return isinstance(value, Fresh) or getattr(value, "fresh", False) is True
+
+
+# Each form's words as of ``current``, and its figure.
+type Aged = tuple[str, float]
 
 
 def _aged_when(found: datetime, current: datetime) -> Aged:
-    if found + NEAR <= current:
-        return when_at(found), epoch(found), None
-    if found - NEAR > current:
-        return when_at(found), epoch(found), found - NEAR
+    if found + NEAR <= current or found - NEAR > current:
+        return when_at(found), epoch(found)
     age = current - found
     if abs(age) < _MINUTE:
         words = "just now" if age >= timedelta(0) else "in under a minute"
     else:
         words = f"{Span(abs(age))} ago" if age >= timedelta(0) else f"in {Span(abs(age))}"
-    return words, epoch(found), _next_unit(found, current)
+    return words, epoch(found)
 
 
 def _aged_up(started: datetime, current: datetime) -> Aged:
     up = current - started
     # Under a minute, a length of time reads "0 minutes".
     words = "Just started" if up < _MINUTE else f"Up {Span(up)}"
-    return words, up.total_seconds(), _next_unit(started, current)
+    return words, up.total_seconds()
 
 
 def _aged_since(value: datetime, current: datetime) -> Aged:
-    local = _local(current)
-    if _local(value).date() == local.date():
-        return f"since {clock(value)}", epoch(value), midnight_after(local)
-    return f"since {when_day(value)}", epoch(value), None
+    if _local(value).date() == _local(current).date():
+        return f"since {clock(value)}", epoch(value)
+    return f"since {when_day(value)}", epoch(value)
 
 
 def _aged_length(at: datetime, current: datetime) -> Aged:
     age = abs(current - at)
     # An age never counts in seconds.
     words = "under a minute" if age < _MINUTE else str(Span(age))
-    return words, age.total_seconds(), _next_unit(at, current)
+    return words, age.total_seconds()
 
 
 _AGED = {"when": _aged_when, "up": _aged_up, "since": _aged_since, "length": _aged_length}
@@ -458,20 +476,31 @@ def span(days: int) -> str:
     return Figure(f"{said} overdue" if days < 0 else said, days)
 
 
-def expiry_words(when: datetime | int) -> str:
+def days_away(days: int) -> str:
+    """How far a day lies from today, counted ahead: "in 12 days", "tomorrow", "today", "yesterday", "3 days ago"."""
+
+    near = {1: "tomorrow", 0: "today", -1: "yesterday"}
+    said = Span(timedelta(days=abs(days)))
+    return Figure(near.get(days) or (f"in {said}" if days > 0 else f"{said} ago"), days)
+
+
+def expiry_words(when: date | int) -> Phrase:
     """When something runs out, from today: "expires in 3 days", "expires today", "expired 4 days ago".
 
-    ``when`` is the moment it runs out, or the days left as ``days_until``
-    counts them. A past expiry is a past tense, never a count below nothing.
+    ``when`` is the moment it runs out, a day read as its start, or the days
+    left as ``days_until`` counts them. A past expiry is a past tense, never a count below nothing.
     The controller's ``expiryWords`` says the same, and
     ``controller/providers/testdata/expiry-words.json`` holds both to one table.
     """
 
-    return _expiry_words(when) if isinstance(when, int) else Reworded(_expiry_words, when)
+    return Phrase(_expiry_words(when)) if isinstance(when, int) else Reworded(_expiry_words, when)
 
 
-def _expiry_words(when: datetime | int) -> str:
-    days = when if isinstance(when, int) else days_until(when)
+def _expiry_words(when: date | int) -> str:
+    if isinstance(when, int):
+        days = when
+    else:
+        days = days_until(when if isinstance(when, datetime) else datetime.combine(when, datetime.min.time()))
     if days > 0:
         return f"expires in {span(days)}"
     if days == 0:
@@ -482,7 +511,7 @@ def _expiry_words(when: datetime | int) -> str:
     return f"expired {span(since)} ago" if since else "expired today"
 
 
-def since_when(value: date) -> str:
+def since_when(value: date) -> Figure | Phrase:
     """Since when a state has held: "since 9:29 AM" today, else "since Oct 3".
 
     The form owns its "since", so a page never writes one before an age
@@ -490,7 +519,7 @@ def since_when(value: date) -> str:
 
     if isinstance(value, datetime):
         return Age("since", value)
-    return f"since {when_day(value)}"
+    return Phrase(f"since {when_day(value)}")
 
 
 # What the ``when`` and ``when_text`` filters can be asked for, and the words each form writes.

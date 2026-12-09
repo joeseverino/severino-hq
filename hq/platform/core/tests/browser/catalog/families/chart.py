@@ -93,7 +93,7 @@ ENTRIES = {
         '<div class="two-col">{% section "Example habits 3" %}'
         '{% include "partials/_cadence_matrix.html" with compact=True label="Example habit" %}{% endsection %}'
         '{% include "partials/_chart.html" %}</div>',
-        {"matrix": matrix(), "chart": readings("Example minutes", "Minutes each day.", "Example run")},
+        {"matrix": matrix(), "chart": readings("Example minutes", "Minutes each day.", "Example run", unit="min")},
     ),
     # Shares of the largest, ranked, in a flow of sections: a whole row, a
     # sliver, a label long enough to be cut on a phone, and identifiers in code.

@@ -68,15 +68,15 @@ class ForcedRead:
 def connection_providers(connection_ref: str) -> tuple[str, ...]:
     """The providers a connection ref is reported as, by any controller."""
 
-    return tuple(
-        sorted(
-            set(
-                ProviderConnection.objects.filter(connection_ref=connection_ref)
-                .exclude(provider="")
-                .values_list("provider", flat=True)
-            )
-        )
-    )
+    return read_once("read_requests.connection_providers", _providers).get(connection_ref, ())
+
+
+def _providers() -> dict[str, tuple[str, ...]]:
+    # Every ref's at once, so a page of Read now controls reads them in one query.
+    found: dict[str, set[str]] = {}
+    for ref, provider in ProviderConnection.objects.exclude(provider="").values_list("connection_ref", "provider"):
+        found.setdefault(ref, set()).add(provider)
+    return {ref: tuple(sorted(providers)) for ref, providers in found.items()}
 
 
 def forced_kinds(connection_ref: str, kind: str) -> tuple[str, ...] | None:

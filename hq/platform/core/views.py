@@ -663,6 +663,7 @@ class DesignView(PageMixin, TemplateView):
 
     template_name = "core/design.html"
     page_title = "Design"
+    page_lede = "Every shared part, drawn with example data."
 
     @override
     def get_context_data(self, **kwargs):

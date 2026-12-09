@@ -18,7 +18,7 @@ from .describe import Describe
 from .entity_links import EntityLink, entity_link, kind_label
 from .findings.steps import Do
 from .json_schemas import ObservedMoment
-from .labels import DOT, capfirst, dotted, lower_first
+from .labels import Listed, capfirst, dotted, lower_first, say, unflattened
 from .standards import Standing
 from .tone import Phrase, Tone
 lazy from .freshness import Freshness, freshness as reading_freshness
@@ -150,7 +150,7 @@ class Certificate:
             return ""
 
         confirmed = self.source.observed_at if self.source else None
-        return f"confirmed on this site {when(confirmed)}" if confirmed else "confirmed on this site"
+        return say(t"confirmed on this site {when(confirmed)}") if confirmed else "confirmed on this site"
 
     @property
     def confirmed_on(self) -> str:
@@ -171,7 +171,7 @@ class Certificate:
     def statement(self) -> str:
         """The line, and what the controller proved about it."""
 
-        return dotted(self.line, self.attestation)
+        return str(dotted(self.line, self.attestation))
 
     @property
     def line(self) -> str:
@@ -212,7 +212,7 @@ class Hop:
     label: str
     name: str = ""
     link: EntityLink | None = None
-    detail: str = ""
+    detail: str | Listed[str] = ""
     source: HopSource | None = None
     certificate: Certificate | None = None
     unread: str = ""
@@ -229,6 +229,9 @@ class Hop:
     # (``reach.admitted_network``), "" when it narrows nothing HQ read.
     admits: str = ""
 
+    def __post_init__(self) -> None:
+        unflattened(self.detail)
+
     @property
     def icon(self) -> str:
         return _HOP_ICONS.get(self.step, "")
@@ -238,7 +241,7 @@ class Hop:
         """What the request carried here that neither the stop's line nor
         any of its checks already shows."""
 
-        said = (self.name, self.detail, self.link.label if self.link else "")
+        said = (self.name, str(self.detail), self.link.label if self.link else "")
         read = (part for result in self.checks for part in (result.reading.evidence, result.reading.unread))
         shown = set(_WORDS.findall(" ".join((*said, *read))))
         return tuple(item for item in self.evidence if item.value not in shown)
@@ -370,13 +373,14 @@ class Route:
         drawn: list[tuple[Hop, str]] = []
         for hop in self.line_hops:
             label = hop.link.label if hop.link is not None else ""
-            heading = label if hop.link is not None and hop.link.url else hop.name or hop.detail
+            parts = tuple(map(str, hop.detail)) if isinstance(hop.detail, Listed) else (hop.detail,)
+            heading = label if hop.link is not None and hop.link.url else hop.name or str(hop.detail)
             line = ""
-            if hop.name and hop.detail and hop.detail not in (hop.name, label):
-                line = dotted(*(part for part in hop.detail.split(DOT) if part.strip() not in said))
+            if hop.name and hop.detail and str(hop.detail) not in (hop.name, label):
+                line = str(dotted(*(part for part in parts if part.strip() not in said)))
             elif hop.link is not None and hop.link.url and hop.name and hop.name not in (label, hop.link.identity):
                 line = hop.name
-            said.update(part.strip() for part in (heading, *hop.detail.split(DOT)) if part.strip())
+            said.update(part.strip() for part in (heading, *parts) if part.strip())
             drawn.append((hop, line))
         return tuple(drawn)
 
@@ -445,7 +449,7 @@ class ServicePath:
     observed: tuple[Hop, ...] = ()
 
     @property
-    def observed_line(self) -> str:
+    def observed_line(self) -> Listed[str]:
         """What the observing readings say about the name, once each."""
 
         return dotted(*dict.fromkeys(hop.phrase for hop in self.observed))

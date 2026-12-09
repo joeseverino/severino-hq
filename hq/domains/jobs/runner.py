@@ -31,7 +31,7 @@ from hq.platform.core.outbound import OutboundInRequest, serving_request
 from hq.platform.core.outbound_allowed import off_request
 from hq.platform.core.outside_requests import connections_of_its_own
 
-from .models import LAPSE, LOST_ERROR, Job
+from .models import LAPSE, LIVE, LOST_ERROR, Job, live
 
 logger = logging.getLogger("severino.jobs")
 
@@ -122,7 +122,7 @@ def _record(kind, label, *, actor, requested_by, request) -> Job:
             )
     except IntegrityError as exc:
         # The one-live-job rule, and only that: any other refusal is itself.
-        if Job.objects.filter(kind=kind, state__in=(Job.State.QUEUED, Job.State.RUNNING)).exists():
+        if live(kind) is not None:
             raise RecordConflict(ALREADY_RUNNING) from exc
         raise
 
@@ -346,7 +346,7 @@ def due_at(kind: str, every: timedelta) -> datetime | None:
     attempt that failed since, and None while it runs."""
 
     jobs = Job.objects.filter(kind=kind, request__subject="")
-    if jobs.filter(state__in=(Job.State.QUEUED, Job.State.RUNNING)).exists():
+    if jobs.filter(state__in=LIVE).exists():
         return None
     ended = jobs.exclude(finished_at=None).order_by("-finished_at")
     succeeded = ended.filter(state=Job.State.SUCCEEDED).values_list("finished_at", flat=True).first()

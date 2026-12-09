@@ -3,18 +3,18 @@ way its kind says, from one part, and the run of short parts a table's cell
 shows as many of as its line holds."""
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, override
 
 from django import template
-from django.template import Template
-from django.template.base import token_kwargs
+from django.template import Context, Template
+from django.template.base import FilterExpression, NodeList, token_kwargs
 from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.labels import DOT
+from hq.platform.application.labels import Listed, unflattened
 from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
@@ -28,7 +28,7 @@ lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
 lazy from hq.platform.application.status_pill import tone_class
-lazy from hq.platform.application.tone import Phrase, Severity, words_and_tone
+lazy from hq.platform.application.tone import Phrase, Severity
 lazy from hq.platform.application.ui import counted as ui_counted, counted_forms
 
 register = template.Library()
@@ -66,7 +66,7 @@ KINDS = {
 OWN = {kind.option: name for name, kind in KINDS.items() if kind.option}
 
 
-def data_attributes(given: dict) -> str:
+def data_attributes(given: dict[str, Any]) -> str:
     """The ``data-`` attributes a page gave a list as ``data_*`` options."""
 
     return html_attributes(
@@ -74,7 +74,7 @@ def data_attributes(given: dict) -> str:
     )
 
 
-def list_frame(_name: str, given: dict) -> dict:
+def list_frame(_name: str, given: dict[str, Any]) -> dict[str, Any]:
     """What the partial draws from what a page gave, with its ``data-``
     attributes. An option of another kind is refused, since that kind draws
     nothing of it."""
@@ -96,7 +96,7 @@ def list_items(content: str) -> str:
     return items_as_words(content)
 
 
-def _title_line() -> dict:
+def _title_line() -> dict[str, Any]:
     """A page head whose line under its title states its facts as a muted dots list."""
 
     return {
@@ -118,7 +118,7 @@ def _checks() -> tables.DataTable:
     """A check's row: its notes under its name, and a list its open row shows under its label."""
 
     affected = tuple(
-        tables.Cell(name, name=True, parts=(tables.Cell(host, dot=True),))
+        tables.Cell(name, name=True, parts=Listed(tables.Cell(host)))
         for name, host in (("example-proxy", "example.com"), ("example-mail", "mail.example.com"))
     )
     reading = tables.Cell(
@@ -136,12 +136,14 @@ def _checks() -> tables.DataTable:
     return tables.DataTable("Example checks", columns, (tables.Row((reading, result)),))
 
 
-def _runs(label: str, headings: tuple[str, str], rows: dict, part) -> tables.DataTable:
+def _runs(
+    label: str, headings: tuple[str, str], rows: dict[str, tuple[str, ...]], part: Callable[[str], tables.Cell]
+) -> tables.DataTable:
     """A table whose second column runs each row's parts as far as its line holds."""
 
     columns = (tables.TableColumn(headings[0], kind="identifier"), tables.TableColumn(headings[1]))
     drawn = tuple(
-        tables.Row((tables.Cell(name), tables.Cell(fit=True, parts=tuple(map(part, parts)))))
+        tables.Row((tables.Cell(name), tables.Cell(fit=True, parts=Listed(*map(part, parts)))))
         for name, parts in rows.items()
     )
     return tables.DataTable(label, columns, drawn)
@@ -258,8 +260,13 @@ LINE_LEAD = 3
 
 
 def listed(
-    context,
-    items: Annotated[Any, Describe("The items: each a thing's link, or a name; or one line of parts `dotted` joined.")],
+    context: Context,
+    items: Annotated[
+        Any,
+        Describe(
+            "The items: each a thing's link, or a name; or a `Listed` run (`dotted`), a spaced run in it one item."
+        ),
+    ],
     kind: Annotated[
         Run,
         Describe(
@@ -279,16 +286,18 @@ def listed(
             "as their count, which opens them."
         ),
     ] = "",
-):
+) -> str:
     """A run of items, each a thing's link or a name, drawn as ``kind``
     says, the part owning what stands between them."""
 
     _own(kind=kind, muted=muted, last=last, mark=mark, counted=counted)
+    if isinstance(items, Listed):
+        # Each item of a dotted run, a spaced run in it one phrase.
+        runs = items.items if items.join == "dots" else (items,)
+        items = [Phrase(" ".join(map(str, run))) if isinstance(run, Listed) else run for run in runs]
     if isinstance(items, str):
-        # A line of parts: each part whole, in the line's own tone.
-        tone = words_and_tone(items)[1]
-        items = [Phrase(part, tone) for part in items.split(DOT)]
-    links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
+        items = [items]
+    links = [entity_link(of, str(item)) if of else unflattened(item) for item in items or () if item not in (None, "")]
     if not links:
         return ""
     code = code or kind == "codes"
@@ -310,7 +319,7 @@ def _own(*, kind: str, muted: bool, last: str, mark: str, counted: str) -> None:
         counted_forms(counted)
 
 
-def _sentence(context, links: list[Any], *, code: bool, last: str, mark: str, more: str = "") -> str:
+def _sentence(context: Context, links: list[Any], *, code: bool, last: str, mark: str, more: str = "") -> str:
     """Items said as get_text_list says them, each comma held to its name,
     with ``more``, drawn already, said as the last."""
 
@@ -326,7 +335,7 @@ def _sentence(context, links: list[Any], *, code: bool, last: str, mark: str, mo
     return format_html('<span class="prose">{}</span>', sentence) if linked else sentence
 
 
-def _rest(context, rest: list[Any], counted: str, *, code: bool) -> str:
+def _rest(context: Context, rest: list[Any], counted: str, *, code: bool) -> str:
     """The items past a sentence's first few, said as their count: a menu's
     button whose panel says them, so a long run keeps its place on the line."""
 
@@ -349,7 +358,7 @@ def _rest(context, rest: list[Any], counted: str, *, code: bool) -> str:
     )
 
 
-def _item(context, link: Any, *, code: bool, mark: str = "") -> str:
+def _item(context: Context, link: Any, *, code: bool, mark: str = "") -> str:
     """One item: a thing's link as ``entity`` names it, or a name as
     ``breakable`` draws it, in its tone where it is a ``Phrase`` that carries
     one, its case as written since it stands among the run's parts."""
@@ -413,18 +422,19 @@ slotted(LISTED, library=register)
 
 
 class LineListNode(template.Node):
-    def __init__(self, nodelist: Any, values: Any, name: str, kind: Any) -> None:
+    def __init__(self, nodelist: NodeList, values: FilterExpression, name: str, kind: FilterExpression | None) -> None:
         LINE_LIST.compiled({"kind": kind} if kind else {})
         self.nodelist = nodelist
         self.values = values
         self.name = name
         self.kind = kind
 
-    def _part(self, context: Any, value: Any) -> str:
+    def _part(self, context: Context, value: object) -> str:
         with context.push(**{self.name: value}):
             return self.nodelist.render(context)
 
-    def render(self, context: Any) -> str:
+    @override
+    def render(self, context: Context) -> str:
         values = [value for value in self.values.resolve(context) or () if value not in (None, "")]
         kind = self.kind.resolve(context) if self.kind and values else ""
         return line_run([self._part(context, value) for value in values], kind)

@@ -57,7 +57,7 @@ class Receipt(TimestampedModel):
     @override
     def __str__(self) -> str:
         label = self.original_filename or (self.file.name if self.file else "receipt")
-        return dotted(self.vendor or "Receipt", label)
+        return str(dotted(self.vendor or "Receipt", label))
 
     @property
     def label(self) -> str:

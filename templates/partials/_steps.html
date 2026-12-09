@@ -3,7 +3,8 @@ A list of short steps, drawn by {% steps %}, each a {% step %}:
 {% steps %}{% step icon="card" %}<strong>Public client</strong> {% muted %}Register one.{% endmuted %}{% endstep %}{% endsteps %}.
 In as many columns as fit, filled in rows. Given `of`, a declared workflow's
 sequences.Sequence, each of its steps drawn in order, one list read down,
+the press that takes the person's step (`press`) in that step's line,
 drawn again while a step of it is under way, found in its page by the id its
 key gives it, so each way a page draws is its own region. Its options are its
 Part's (frame_tags).
-{% endcomment %}<ol{% if of %} id="{{ of.anchor }}"{% if of.follows %}{% live_region of.follows at="" %}{% endif %}{% endif %} class="step-list{% if numbered or of %} is-numbered{% endif %}{% if of %} is-sequence{% endif %}">{% if of %}{% for step in of.steps %}{% include "partials/_step.html" with step=step done=step.done tone=step.standing.tone only %}{% endfor %}{% else %}{{ content|safe }}{% endif %}</ol>
+{% endcomment %}<ol{% if of %} id="{{ of.anchor }}"{% if of.follows %}{% live_region of.follows at="" %}{% endif %}{% endif %} class="step-list{% if numbered or of %} is-numbered{% endif %}{% if of %} is-sequence{% endif %}">{% if of %}{% for step in of.steps %}{% if press and step == of.yours %}{% include "partials/_step.html" with step=step done=step.done tone=step.standing.tone press=press only %}{% else %}{% include "partials/_step.html" with step=step done=step.done tone=step.standing.tone only %}{% endif %}{% endfor %}{% else %}{{ content|safe }}{% endif %}</ol>

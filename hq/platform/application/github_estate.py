@@ -11,7 +11,7 @@ default branch failing, a serious alert, an admission about to lapse.
 
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
@@ -29,6 +29,7 @@ from hq.domains.control_plane.observations.github import (
     WORKFLOW_RUN_KIND,
     CheckRun,
     Checks,
+    DeploymentStatus,
     JobFailure,
     PullRequestRecord,
     RepositoryRecord,
@@ -44,9 +45,10 @@ from .entity_links import web_url
 from .expiry import days_until
 from .freshness import Freshness, freshness
 from .github_public import repository_key
-from .inbound_events import told
+from .inbound_events import Told, told
+from .labels import say
 from .moments import Span, moment, when
-from .projection import read_once
+from .projection import iso, read_once
 from .sequences import Step
 from .thresholds import Threshold
 from .tone import Phrase, Severity, Tone
@@ -134,21 +136,18 @@ def workflow_run(run: WorkflowRunRecord) -> ListRow:
     failing = [job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS]
     return ListRow(
         RowTitle(run.name or "Workflow", web_url(run.url), external=True),
-        detail=dotted(*failing_said(failing, run.failures)),
-        meta=dotted(run.branch, short_commit(run.sha), _age(run.created_at)),
+        detail=str(dotted(*failing_said(failing, run.failures))),
+        meta=str(dotted(run.branch, short_commit(run.sha), _age(run.created_at))),
         state=Badge(state.word, state.tone) if state else None,
     )
 
 
-def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: JobFailure) -> tuple[str, str]:
+def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: str) -> tuple[str, str]:
     """Failing checks as every page names them, and why in the failing tool's
     own words: the first of ``first`` that says (an update run's artifact
     problem), else the first failing check's cause (``failure_cause``)."""
 
-    causes = (
-        *(failure_cause(each) for each in first),
-        *(failure_cause(failures[job]) for job in failing if job in failures),
-    )
+    causes = (*first, *(failure_cause(failures[job]) for job in failing if job in failures))
     return ", ".join(failing), next((each for each in causes if each), "")
 
 
@@ -163,7 +162,7 @@ def _pull_row(pull: PullRequestRecord, *details: str, meta: str = "", state: Bad
 
     return ListRow(
         RowTitle(pull.title, web_url(pull.url), external=True),
-        detail=dotted(f"#{pull.number}", *details),
+        detail=str(dotted(f"#{pull.number}", *details)),
         meta=meta,
         state=state,
     )
@@ -171,29 +170,36 @@ def _pull_row(pull: PullRequestRecord, *details: str, meta: str = "", state: Bad
 
 class PullChecks(NamedTuple):
     """A pull request's checks as every page says them: the badge, its tone,
-    the failing ones named while they fail, and why, in the failing tool's
-    own words: what its update run could not update, else its first failing
-    job's cause (``failure_cause``)."""
+    the failing ones named while they fail, why, in the failing tool's own
+    words (what its update run could not update, else its first failing
+    job's cause, ``failure_cause``) or that nothing says, and the page that
+    shows it: the failing check's run, else the pull request's checks."""
 
     badge: str
     tone: Tone
     failing: str
     why: str
+    run: str
 
 
-def pull_checks(checks: Checks | None, artifact_problem: Sequence[str]) -> PullChecks:
+def pull_checks(
+    checks: Checks | None, artifact_problem: Sequence[str], runs: Sequence[CheckRun], url: str
+) -> PullChecks:
     state = check_state(checks.state) if checks is not None and checks.state else None
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
     if checks is None or checks.state != "failure":
-        return PullChecks(badge, tone, "", "")
-    failing, why = failing_said(checks.failing, checks.failures, JobFailure(log=list(artifact_problem)))
-    return PullChecks(badge, tone, failing, why)
+        return PullChecks(badge, tone, "", "", "")
+    failing, why = failing_said(checks.failing, checks.failures, _stated(artifact_problem))
+    named = sorted(runs, key=lambda run: run.name not in checks.failing)
+    failed = next((link for run in named if run.conclusion in FAILING_CONCLUSIONS and (link := web_url(run.url))), "")
+    shown = web_url(url)
+    return PullChecks(badge, tone, failing, why or NO_CAUSE, failed or (f"{shown}/checks" if shown else ""))
 
 
 def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
     """``pull_checks`` of a ``github.open_pull_request`` record."""
 
-    return pull_checks(pull.checks, pull.artifact_problem)
+    return pull_checks(pull.checks, pull.artifact_problem, pull.check_runs, pull.url)
 
 
 class PullCheck(NamedTuple):
@@ -218,7 +224,7 @@ def check_step(check: PullCheck) -> Step:
         took = (
             str(Span(run.completed_at - run.started_at))
             if run.completed_at is not None
-            else f"since {when(run.started_at)}"
+            else say(t"since {when(run.started_at)}")
         )
     standing = asks.Standing(state.state, took, word=state.word, url=web_url(run.url))
     return Step(run.name, standing, by=PROVIDER, told=check.told)
@@ -231,23 +237,50 @@ _EXITED = re.compile(r"(Process completed|The process '.*' failed) with exit cod
 VULNERABILITY = re.compile(r"^Vulnerability #\d+: (\S+)")
 # A line of a tool's output that says what failed.
 _SAYS_FAILED = re.compile(r"\b(error|fatal|panic|failed|failure)\b", re.IGNORECASE)
+# The most failure annotations a cause names before it counts the rest.
+_ANNOTATIONS_SHOWN = 3
+# What a failing check says where nothing it carries says why.
+NO_CAUSE = "Cause unknown"
 
 
 def failure_cause(said: JobFailure) -> str:
     """Why a job failed, in its own words: where its sealed failure logs were
-    opened, what they say, since the public log only points at them; else the
-    error GitHub's log marks, where it says more than an exit code; else the
-    first line of output before it that says what failed, else the last;
-    empty where the reading read no log (``JobFailure``)."""
+    opened, what they say, since the public log only points at them; else
+    what its check run's failure annotations say; else the error GitHub's log
+    marks, where it says more than an exit code; else the first line of the
+    step's output that says what failed. Empty where none says: the lines
+    before a failure are output, not its cause (``JobFailure``)."""
 
-    withheld = [line.strip() for each in said.withheld for line in each.log]
-    if not withheld and said.error and not _EXITED.fullmatch(said.error):
+    if withheld := [line.strip() for each in said.withheld for line in each.log]:
+        return _stated(withheld)
+    if annotated := _annotated(said):
+        return annotated
+    if said.error and not _EXITED.fullmatch(said.error):
         return said.error
-    log = withheld or [line.strip() for line in said.log]
-    return next(
-        (line for line in log if _SAYS_FAILED.search(line) or VULNERABILITY.match(line)),
-        log[-1] if log else said.error,
-    )
+    return _said_failed([line.strip() for line in said.log])
+
+
+def _said_failed(lines: Sequence[str]) -> str:
+    """The first of ``lines`` that says what failed, or ""."""
+
+    return next((line for line in lines if _SAYS_FAILED.search(line) or VULNERABILITY.match(line)), "")
+
+
+def _stated(lines: Sequence[str]) -> str:
+    """What a failure's own statement of it says (its sealed log, what an
+    update run could not update): the line that says what failed, else its last."""
+
+    return _said_failed(lines) or (lines[-1] if lines else "")
+
+
+def _annotated(said: JobFailure) -> str:
+    """What a job's failure annotations say, each message's first line once,
+    leaving out GitHub's own mark of an exit code: the first few, then a count."""
+
+    messages = (each.message.strip().partition("\n")[0] for each in said.annotations if each.level == "failure")
+    shown = list(dict.fromkeys(message for message in messages if message and not _EXITED.fullmatch(message)))
+    more = f" and {len(shown) - _ANNOTATIONS_SHOWN} more" if len(shown) > _ANNOTATIONS_SHOWN else ""
+    return "; ".join(shown[:_ANNOTATIONS_SHOWN]) + more
 
 
 def _severity_rank(level: str) -> int:
@@ -265,6 +298,9 @@ class Repository:
     # ``github.open_pull_request`` records, as the controller listed them.
     runs: tuple[WorkflowRunRecord, ...] = ()
     pull_requests: tuple[PullRequestRecord, ...] = ()
+    # What its events told since that read, by what each is about, in the
+    # order they were said (``inbound_events.told``).
+    told: Mapping[str, tuple[Told, ...]] = field(default_factory=dict)
 
     def __getattr__(self, item: str) -> Any:
         """A field of the record, as its kind's schema reads it."""
@@ -392,7 +428,7 @@ class Repository:
                 apps.setdefault(update.number, []).extend((update.app, update.fixes_counted))
         for pull in self.update_pulls:
             checks = pull_checks_of(pull)
-            opened = f"opened {when(pull.created_at)}" if pull.created_at else ""
+            opened = say(t"opened {when(pull.created_at)}") if pull.created_at else ""
             said = apps.get(pull.number, ())
             rows.append(
                 _pull_row(pull, *said, checks.failing, checks.why, meta=opened, state=Badge(checks.badge, checks.tone))
@@ -403,10 +439,12 @@ class Repository:
             rows.append(
                 ListRow(
                     RowTitle(str(alert.get("package") or ""), web_url(alert.get("url")), external=True),
-                    detail=dotted(
-                        "No update open",
-                        f"fixed in {fixed}" if fixed else "no fixed version yet",
-                        str(alert.get("manifest_path") or ""),
+                    detail=str(
+                        dotted(
+                            "No update open",
+                            f"fixed in {fixed}" if fixed else "no fixed version yet",
+                            str(alert.get("manifest_path") or ""),
+                        )
                     ),
                     state=Badge(severity, severity.tone) if severity else None,
                 )
@@ -533,7 +571,7 @@ class Repository:
         deployment records it, since an image promoted from its pull request
         names that head, a commit no branch holds."""
 
-        pinned = {str(item.get("image", "")).partition("@")[2]: str(item.get("sha", "")) for item in self.releases}
+        pinned = {deploy_outcomes.digest(item): str(item.get("sha", "")) for item in self.releases}
         pinned.pop("", None)
         if digest in pinned:
             return pinned[digest]
@@ -616,14 +654,13 @@ def repositories() -> dict[str, Repository]:
 def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[PullCheck, ...]]]:
     """Each repository's open pull requests' checks, by its name and the pull's number: each as it
     was read, with what a job's event said since that read laid over it as told, the one place a
-    told check stands in for a read one. The events are read once for every repository."""
+    told check stands in for a read one."""
 
-    said = told(PROVIDER, {name: repository.record.read_at for name, repository in found.items()})
     checks: dict[str, dict[int, tuple[PullCheck, ...]]] = {}
     for name, repository in found.items():
         for pull in repository.pull_requests:
             runs = {run.name: PullCheck(run) for run in pull.check_runs}
-            for each in said.get(name, {}).get(pull.head, ()):
+            for each in repository.told.get(pull.head, ()):
                 if isinstance(each.fact, CheckRun):
                     runs[each.fact.name] = PullCheck(each.fact, told=True)
             checks.setdefault(name, {})[pull.number] = tuple(runs.values())
@@ -668,7 +705,57 @@ def _load() -> dict[str, Repository]:
                     _newest_first(runs.get(name, [])),
                     tuple(pulls.get(name, ())),
                 )
-    return found
+    # The events are read once for every repository.
+    said = told(PROVIDER, {name: repository.record.read_at for name, repository in found.items()})
+    return {name: _told_over(repository, said.get(name, {})) for name, repository in found.items()}
+
+
+def _told_over(repository: Repository, said: Mapping[str, tuple[Told, ...]]) -> Repository:
+    """``repository`` with what its events told since its read: each
+    deployment's status laid over the deployment it is of, or, where the read
+    holds none, as a deployment of its own, newest first as GitHub lists them,
+    so a deploy's own end moves what production runs as it arrives. They are
+    laid in the order they were said, whatever commit each is of, so a commit
+    deployed again stands over one deployed between."""
+
+    if not said:
+        return repository
+    deployments = [dict(item) for item in repository.record.deployments]
+    statuses = [
+        (each.said_at, sha, fact)
+        for sha, facts in said.items()
+        for each in facts
+        if isinstance(fact := each.fact, DeploymentStatus)
+    ]
+    for at, sha, fact in sorted(statuses, key=lambda status: status[0]):
+        _tell_deployment(deployments, sha, fact, at)
+    return replace(repository, record=repository.record.model_copy(update={"deployments": deployments}), told=said)
+
+
+def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: DeploymentStatus, at: datetime) -> None:
+    """Lay ``fact``, said at ``at``, over the deployment of ``sha`` it is of.
+    One the read holds as ended takes only GitHub's marking it inactive: a
+    status of its own deploy (its run, else the job its log names) is one
+    the read already holds, and any other is a deploy again of the same
+    commit, a deployment of its own. GitHub's own inactive mark, which
+    reports no outcome, marks only a deployment the read holds."""
+
+    status: dict[str, Any] = {"state": fact.state, "url": fact.url, "told": True}
+    if outcome := deploy_outcomes.reported(fact.state, fact.description):
+        status |= {"outcome": outcome, "ended_at": iso(at)}
+    named = {"environment": fact.environment, "sha": sha, "run": fact.run, "image": fact.image}
+    for item in deployments:
+        if any(value and item.get(key) != value for key, value in named.items()):
+            continue
+        if fact.state == "inactive" or not deploy_outcomes.ended(item):
+            item.update(status)
+            return
+        if fact.run or (fact.url and item.get("url") == fact.url):
+            return
+        break
+    if fact.state == "inactive" and not outcome:
+        return
+    deployments.insert(0, {**named, "created_at": iso(at), **status})
 
 
 def repository_for(url: str) -> Repository | None:

@@ -65,7 +65,9 @@ class SummaryPart(TypedDict):
     label: Annotated[str, Describe("What the fact is, such as `Health` or `Certificate`.")]
     value: Annotated[str, Describe("The fact, in a few words.")]
     link: Annotated[WrittenLink | None, Describe("The page of what `value` names; null for none.")]
-    detail: Annotated[list[str], Describe("What backs it, each a line.")]
+    detail: Annotated[
+        list[str | list[str]], Describe("What backs it, each a line: words, or a line of parts as a list of them.")
+    ]
     tone: OptionalTone
     icon: Annotated[str, Describe("The kind of fact it is, as a symbol's name, such as `activity`.")]
 
