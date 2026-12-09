@@ -25,6 +25,7 @@ getWorkerVersion = ["workers_Version"]
 getZoneRuleset = ["rulesets_RedirectFromValue"]
 notification-history-list-history = ["aaa_history"]
 registrar-domain-registration-list = ["registrar-api_registration"]
+user-api-tokens-token-details = ["iam_token_base"]
 user-api-tokens-verify-token = ["iam_token_verify_response_single_segment"]
 web-analytics-list-sites = ["rum_site"]
 worker-deployments-list-deployments = ["workers_deployment"]
@@ -41,6 +42,10 @@ zones-get = ["zones_zone"]
 # never decoded.
 [keep]
 workers_Version = ["id", "number", "annotations", "bindings"]
+# A token is read for its id, status and policies, each policy's effect, the
+# names of its permission groups and the resources it is granted on.
+iam_token_base = ["id", "status", "policies"]
+iam_permission_group = ["id", "name"]
 # An alert is read for its type, its policy and when it was sent; its body and
 # the address it went to are never decoded.
 aaa_history = ["id", "alert_type", "name", "description", "policy_id", "mechanism_type", "sent"]

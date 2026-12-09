@@ -76,6 +76,24 @@ func (e IamAPIResponseCommonSuccess) Valid() bool {
 	}
 }
 
+// Defines values for IamEffect.
+const (
+	Allow IamEffect = "allow"
+	Deny  IamEffect = "deny"
+)
+
+// Valid indicates whether the value is a known member of the IamEffect enum.
+func (e IamEffect) Valid() bool {
+	switch e {
+	case Allow:
+		return true
+	case Deny:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IamTokenStatus.
 const (
 	IamTokenStatusActive   IamTokenStatus = "active"
@@ -732,6 +750,9 @@ type IamAPIResponseSingle = IamAPIResponseCommon
 // IamCommonComponentsSchemasIdentifier Identifier
 type IamCommonComponentsSchemasIdentifier = string
 
+// IamEffect Allow or deny operations against the resources.
+type IamEffect string
+
 // IamExpiresOn The expiration time on or after which the JWT MUST NOT be accepted for processing.
 type IamExpiresOn = string
 
@@ -748,8 +769,64 @@ type IamMessages2 = []struct {
 // IamNotBefore The time before which the token MUST NOT be accepted for processing.
 type IamNotBefore = string
 
+// IamPermissionGroup A named group of permissions that map to a group of operations against resources.
+type IamPermissionGroup struct {
+	// ID Identifier of the permission group.
+	ID string `json:"id"`
+
+	// Name Name of the permission group.
+	Name string `json:"name,omitempty"`
+}
+
+// IamPermissionGroups A set of permission groups that are specified to the policy.
+type IamPermissionGroups = []IamPermissionGroup
+
+// IamPolicyIdentifier Policy identifier.
+type IamPolicyIdentifier = string
+
+// IamPolicyWithPermissionGroupsAndResources defines model for iam_policy_with_permission_groups_and_resources.
+type IamPolicyWithPermissionGroupsAndResources struct {
+	// Effect Allow or deny operations against the resources.
+	Effect IamEffect `json:"effect"`
+
+	// ID Policy identifier.
+	ID IamPolicyIdentifier `json:"id"`
+
+	// PermissionGroups A set of permission groups that are specified to the policy.
+	PermissionGroups IamPermissionGroups `json:"permission_groups"`
+
+	// Resources A list of resource names that the policy applies to.
+	Resources IamResources `json:"resources"`
+}
+
+// IamResources A list of resource names that the policy applies to.
+type IamResources struct {
+	union json.RawMessage
+}
+
+// IamResourcesTypeObjectNested Map of nested resource permissions
+type IamResourcesTypeObjectNested map[string]map[string]string
+
+// IamResourcesTypeObjectString Map of simple string resource permissions
+type IamResourcesTypeObjectString map[string]string
+
+// IamTokenBase defines model for iam_token_base.
+type IamTokenBase struct {
+	// ID Token identifier tag.
+	ID IamTokenIdentifier `json:"id,omitempty"`
+
+	// Policies List of access policies assigned to the token.
+	Policies IamTokenPolicies `json:"policies,omitempty"`
+
+	// Status Status of the token.
+	Status IamTokenStatus `json:"status,omitempty"`
+}
+
 // IamTokenIdentifier Token identifier tag.
 type IamTokenIdentifier = string
+
+// IamTokenPolicies List of access policies assigned to the token.
+type IamTokenPolicies = []IamPolicyWithPermissionGroupsAndResources
 
 // IamTokenStatus Status of the token.
 type IamTokenStatus string
@@ -1742,6 +1819,68 @@ type DNSRecordsForAZoneCreateDNSRecordJSONRequestBody = DNSRecordsForAZoneCreate
 // DNSRecordsForAZoneUpdateDNSRecordJSONRequestBody defines body for DNSRecordsForAZoneUpdateDNSRecord for application/json ContentType.
 type DNSRecordsForAZoneUpdateDNSRecordJSONRequestBody = DNSRecordsForAZoneUpdateDNSRecordJSONBody
 
+// AsIamResourcesTypeObjectString returns the union data inside the IamResources as a IamResourcesTypeObjectString
+func (t IamResources) AsIamResourcesTypeObjectString() (IamResourcesTypeObjectString, error) {
+	var body IamResourcesTypeObjectString
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIamResourcesTypeObjectString overwrites any union data inside the IamResources as the provided IamResourcesTypeObjectString
+func (t *IamResources) FromIamResourcesTypeObjectString(v IamResourcesTypeObjectString) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeIamResourcesTypeObjectString performs a merge with any union data inside the IamResources, using the provided IamResourcesTypeObjectString
+func (t *IamResources) MergeIamResourcesTypeObjectString(v IamResourcesTypeObjectString) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsIamResourcesTypeObjectNested returns the union data inside the IamResources as a IamResourcesTypeObjectNested
+func (t IamResources) AsIamResourcesTypeObjectNested() (IamResourcesTypeObjectNested, error) {
+	var body IamResourcesTypeObjectNested
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromIamResourcesTypeObjectNested overwrites any union data inside the IamResources as the provided IamResourcesTypeObjectNested
+func (t *IamResources) FromIamResourcesTypeObjectNested(v IamResourcesTypeObjectNested) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeIamResourcesTypeObjectNested performs a merge with any union data inside the IamResources, using the provided IamResourcesTypeObjectNested
+func (t *IamResources) MergeIamResourcesTypeObjectNested(v IamResourcesTypeObjectNested) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t IamResources) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *IamResources) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsWorkersBindingKindAnalyticsEngine returns the union data inside the WorkersBindingItem as a WorkersBindingKindAnalyticsEngine
 func (t WorkersBindingItem) AsWorkersBindingKindAnalyticsEngine() (WorkersBindingKindAnalyticsEngine, error) {
 	var body WorkersBindingKindAnalyticsEngine
@@ -1945,6 +2084,9 @@ type ClientInterface interface {
 
 	// UserAPITokensVerifyToken performs a GET /user/tokens/verify (the `UserAPITokensVerifyToken` operationId) request.
 	UserAPITokensVerifyToken(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UserAPITokensTokenDetails performs a GET /user/tokens/{token_id} (the `UserAPITokensTokenDetails` operationId) request.
+	UserAPITokensTokenDetails(ctx context.Context, tokenID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ZonesGet performs a GET /zones (the `ZonesGet` operationId) request.
 	ZonesGet(ctx context.Context, params *ZonesGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2252,6 +2394,19 @@ func (c *API) GetWorkerVersion(ctx context.Context, accountID string, workerID s
 // UserAPITokensVerifyToken performs a GET /user/tokens/verify (the `UserAPITokensVerifyToken` operationId) request.
 func (c *API) UserAPITokensVerifyToken(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUserAPITokensVerifyTokenRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UserAPITokensTokenDetails performs a GET /user/tokens/{token_id} (the `UserAPITokensTokenDetails` operationId) request.
+func (c *API) UserAPITokensTokenDetails(ctx context.Context, tokenID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUserAPITokensTokenDetailsRequest(c.Server, tokenID)
 	if err != nil {
 		return nil, err
 	}
@@ -3527,6 +3682,40 @@ func NewUserAPITokensVerifyTokenRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewUserAPITokensTokenDetailsRequest constructs an http.Request for the UserAPITokensTokenDetails method
+func NewUserAPITokensTokenDetailsRequest(server string, tokenID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "token_id", tokenID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/user/tokens/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewZonesGetRequest constructs an http.Request for the ZonesGet method
 func NewZonesGetRequest(server string, params *ZonesGetParams) (*http.Request, error) {
 	var err error
@@ -4230,6 +4419,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	UserAPITokensVerifyTokenWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*UserAPITokensVerifyTokenReply, error)
+
+	// UserAPITokensTokenDetailsWithResponse performs a GET /user/tokens/{token_id} (the `UserAPITokensTokenDetails` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UserAPITokensTokenDetailsWithResponse(ctx context.Context, tokenID string, reqEditors ...RequestEditorFn) (*UserAPITokensTokenDetailsReply, error)
 
 	// ZonesGetWithResponse performs a GET /zones (the `ZonesGet` operationId) request.
 	//
@@ -4972,6 +5166,40 @@ func (r UserAPITokensVerifyTokenReply) ContentType() string {
 	return ""
 }
 
+type UserAPITokensTokenDetailsReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r UserAPITokensTokenDetailsReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UserAPITokensTokenDetailsReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UserAPITokensTokenDetailsReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UserAPITokensTokenDetailsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ZonesGetReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5543,6 +5771,17 @@ func (c *ClientWithResponses) UserAPITokensVerifyTokenWithResponse(ctx context.C
 	return ParseUserAPITokensVerifyTokenReply(rsp)
 }
 
+// UserAPITokensTokenDetailsWithResponse performs a GET /user/tokens/{token_id} (the `UserAPITokensTokenDetails` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UserAPITokensTokenDetailsWithResponse(ctx context.Context, tokenID string, reqEditors ...RequestEditorFn) (*UserAPITokensTokenDetailsReply, error) {
+	rsp, err := c.UserAPITokensTokenDetails(ctx, tokenID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUserAPITokensTokenDetailsReply(rsp)
+}
+
 // ZonesGetWithResponse performs a GET /zones (the `ZonesGet` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -5988,6 +6227,22 @@ func ParseUserAPITokensVerifyTokenReply(rsp *http.Response) (*UserAPITokensVerif
 	}
 
 	response := &UserAPITokensVerifyTokenReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseUserAPITokensTokenDetailsReply parses an HTTP response from a UserAPITokensTokenDetailsWithResponse call
+func ParseUserAPITokensTokenDetailsReply(rsp *http.Response) (*UserAPITokensTokenDetailsReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UserAPITokensTokenDetailsReply{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

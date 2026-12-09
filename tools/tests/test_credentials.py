@@ -32,9 +32,19 @@ GROUPS = [
     {"id": "g-registrar", "name": "Registrar Domains Read", "scopes": ["com.cloudflare.api.account"]},
     {"id": "g-zone-settings", "name": "Zone Settings Read", "scopes": ["com.cloudflare.api.account.zone"]},
     {"id": "g-zone-analytics", "name": "Analytics Read", "scopes": ["com.cloudflare.api.account.zone"]},
+    {"id": "g-tokens-read", "name": "API Tokens Read", "scopes": ["com.cloudflare.api.user"]},
 ]
+USER = "com.cloudflare.api.user.user-1"
 ANSWERS = {
     ("GET", f"{CF_API}/user/tokens/permission_groups"): {"success": True, "result": GROUPS},
+    ("GET", f"{CF_API}/user/tokens/verify"): {"success": True, "result": {"id": "boot-1", "status": "active"}},
+    ("GET", f"{CF_API}/user/tokens/boot-1"): {
+        "success": True,
+        "result": {
+            "id": "boot-1",
+            "policies": [{"effect": "allow", "resources": {USER: "*"}, "permission_groups": []}],
+        },
+    },
     ("POST", f"{CF_API}/user/tokens"): {
         "success": True,
         "result": {"id": "tok-1", "expires_on": "2030-01-01T00:00:00Z", "value": MINTED},
@@ -194,6 +204,16 @@ class CloudflareMintTests(SimpleTestCase):
         }
         self.assertEqual(granted["account"], ["g-acct-analytics", "g-acct-settings", "g-registrar"])
         self.assertEqual(granted["zone"], ["g-zone-settings"])
+
+    def test_a_user_permission_is_granted_on_the_bootstrap_tokens_own_user(self):
+        run = cloudflare(permissions=(*KNOWN, "API Tokens Read (user)"), store="op://Example Vault/item-1/credential")
+
+        (created,) = run.api.posted()
+        body = created.json
+        assert body is not None
+        (policy,) = (policy for policy in body["policies"] if USER in policy["resources"])
+        self.assertEqual(policy["resources"], {USER: "*"})
+        self.assertEqual([group["id"] for group in policy["permission_groups"]], ["g-tokens-read"])
 
     def test_an_unknown_permission_group_stops_the_mint_and_is_named(self):
         run = cloudflare(

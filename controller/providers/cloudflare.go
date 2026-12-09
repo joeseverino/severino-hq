@@ -34,6 +34,8 @@ func (r *Registry) admitCloudflare() {
 	r.reader(runtime.ResourceKindCloudflareRedirect, r.cloudflareRedirects)
 	r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 	r.reader(runtime.ResourceKindCloudflareAlert, r.cloudflareAlerts)
+	r.reader(runtime.ResourceKindCloudflareAPIToken, r.cloudflareAPIToken)
+	r.reader(runtime.ResourceKindCloudflareDNSToken, r.cloudflareDNSToken)
 	r.probe(runtime.ConnectionProviderCloudflareDNS, r.cloudflareDNSProbe)
 	r.probe(runtime.ConnectionProviderCloudflareAPI, r.cloudflareAPIProbe)
 }

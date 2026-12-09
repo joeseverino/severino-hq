@@ -1727,6 +1727,33 @@
         ],
         "type": "object"
       },
+      "CloudflareAPITokenRecord": {
+        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "granted": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "id"
+        ],
+        "type": "object"
+      },
       "CloudflareAccessAppAccessPolicyRecord": {
         "properties": {
           "id": {
@@ -2031,6 +2058,33 @@
         ],
         "type": "object",
         "description": "One cloudflare.d1_database record: D1 database."
+      },
+      "CloudflareDNSTokenRecord": {
+        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "granted": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "id"
+        ],
+        "type": "object"
       },
       "CloudflareEdgeCertificateRecord": {
         "properties": {
@@ -7729,10 +7783,12 @@
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
+          "cloudflare.api_token",
           "cloudflare.contact_inbox",
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
+          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -7809,10 +7865,12 @@
           "ResourceKindCloudflareAccessApp",
           "ResourceKindCloudflareAccessServiceToken",
           "ResourceKindCloudflareAlert",
+          "ResourceKindCloudflareAPIToken",
           "ResourceKindCloudflareContactInbox",
           "ResourceKindCloudflareContactSubmission",
           "ResourceKindCloudflareD1Database",
           "ResourceKindCloudflareDNSRecord",
+          "ResourceKindCloudflareDNSToken",
           "ResourceKindCloudflareEdgeCertificate",
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
@@ -8499,9 +8557,11 @@
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
+          "cloudflare.api_token",
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
+          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -8555,9 +8615,11 @@
           "SweptCloudflareAccessApp",
           "SweptCloudflareAccessServiceToken",
           "SweptCloudflareAlert",
+          "SweptCloudflareAPIToken",
           "SweptCloudflareContactSubmission",
           "SweptCloudflareD1Database",
           "SweptCloudflareDNSRecord",
+          "SweptCloudflareDNSToken",
           "SweptCloudflareEdgeCertificate",
           "SweptCloudflareRedirect",
           "SweptCloudflareTunnel",
