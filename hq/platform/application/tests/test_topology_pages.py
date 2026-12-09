@@ -293,7 +293,7 @@ class TopologyLensTests(TestCase):
             "lonely-record", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"}
         )
         connection(
-            "cloudflare_dns",
+            "cloudflare_api",
             "example-cloudflare",
             endpoint="https://api.example.test/client/v4",
             reaches=["example.com"],

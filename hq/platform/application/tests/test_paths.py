@@ -162,7 +162,7 @@ class PathTests(TestCase):
             steps(path),
             [
                 ("dns", "198.51.100.20"),
-                ("edge", "Cloudflare DNS"),
+                ("edge", "Cloudflare API"),
                 ("network", "198.51.100.20"),
                 ("machine", "edge-1"),
                 ("ingress", "example-edge"),
@@ -310,7 +310,7 @@ class PathTests(TestCase):
 
         self.assertEqual(
             steps(path),
-            [("dns", "example-site.pages.dev"), ("edge", "Cloudflare DNS"), ("served", "example-site")],
+            [("dns", "example-site.pages.dev"), ("edge", "Cloudflare API"), ("served", "example-site")],
         )
         self.assertEqual(path.certificate.role, "Edge")
 

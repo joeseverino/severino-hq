@@ -418,7 +418,7 @@ def _reaches_machines(provider: str) -> bool:
     """Whether what this kind of connection reaches are machines.
 
     ``reaches`` is deliberately polymorphic (a Portainer reports the machines
-    it holds and a DNS token reports the zones it may edit) and read the same
+    it holds and a Cloudflare token reports the zones it may edit) and read the same
     way, a zone would appear on this page as though it were a server.
     """
 

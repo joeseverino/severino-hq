@@ -24,9 +24,8 @@ ACCESS_SERVICE_TOKEN_KIND = "cloudflare.access_service_token"  # noqa: S105 - a 
 TUNNEL_KIND = "cloudflare.tunnel"
 EDGE_CERTIFICATE_KIND = "cloudflare.edge_certificate"
 ALERT_KIND = "cloudflare.alert"
-# Each credential's own token, read through it (``TokenRecord``).
+# The credential's own token, read through it (``TokenRecord``).
 API_TOKEN_KIND = "cloudflare.api_token"  # noqa: S105 - a reading's kind, never a token
-DNS_TOKEN_KIND = "cloudflare.dns_token"  # noqa: S105 - a reading's kind, never a token
 
 
 def _present(*values: Any) -> tuple[str, ...]:
@@ -220,7 +219,7 @@ class AlertRecord(ObservationRecord):
 
 
 class TokenRecord(ObservationRecord):
-    """A connection's own token, as Token Details answers for the id its
+    """The connection's own token, as Token Details answers for the id its
     verification gives: each permission its allow policies grant and no deny
     policy takes back, as the API names it with its level ("Zone Read
     (zone)"). Its value is never kept."""
@@ -352,20 +351,14 @@ def _origin_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 OBSERVATIONS: tuple[ObservationSpec, ...] = (
-    *(
-        ObservationSpec(
-            kind,
-            provider,
-            label,
-            TokenRecord,
-            requires=(Cloudflare.API_TOKENS_READ,),
-            title=lambda record: str(record.get("id", "")),
-            relation="Token of",
-        )
-        for kind, provider, label in (
-            (API_TOKEN_KIND, "cloudflare_api", "Cloudflare API token"),
-            (DNS_TOKEN_KIND, "cloudflare_dns", "Cloudflare DNS token"),
-        )
+    ObservationSpec(
+        API_TOKEN_KIND,
+        "cloudflare_api",
+        "Cloudflare API token",
+        TokenRecord,
+        requires=(Cloudflare.API_TOKENS_READ,),
+        title=lambda record: str(record.get("id", "")),
+        relation="Token of",
     ),
     ObservationSpec(
         "cloudflare.d1_database",

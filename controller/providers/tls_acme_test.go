@@ -50,7 +50,7 @@ func newIssuance(t *testing.T) *issuance {
 	}
 	reachDNS(client.Transport.(*http.Transport))
 	r := New(env, supplied(
-		apiTokenConnection(runtime.ConnectionProviderCloudflareDNS, "cloudflare_dns", dnsURL, "synthetic"),
+		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "cloudflare", dnsURL, "synthetic"),
 		acmeConnection("acme", "ops@example.test", validating.directory),
 	), client)
 	r.Now = func() time.Time { return tlsNow }
@@ -132,7 +132,7 @@ func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
 		// No credential is written to the ACME state.
 		_ = filepath.WalkDir(f.acmeDir, func(path string, _ os.DirEntry, _ error) error {
 			if data, err := os.ReadFile(path); err == nil && bytes.Contains(data, []byte("synthetic")) {
-				t.Fatalf("%s holds the DNS token", path)
+				t.Fatalf("%s holds the Cloudflare token", path)
 			}
 			return nil
 		})

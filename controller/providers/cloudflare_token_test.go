@@ -46,10 +46,6 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 	if record.ConnectionRef != "example-api" || record.ID != "tok-1" || record.Status != "active" || !slices.Equal(record.Granted, want) {
 		t.Errorf("%+v", record)
 	}
-	dns, err := r.readers[string(runtime.ResourceKindCloudflareDNSToken)](t.Context())
-	if err != nil || len(dns) != 1 || dns[0].(runtime.CloudflareDNSTokenRecord).ConnectionRef != "example-dns" {
-		t.Fatalf("%v %+v", err, dns)
-	}
 }
 
 // A token without API Tokens Read is refused its details: a permission it

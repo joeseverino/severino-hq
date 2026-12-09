@@ -52,7 +52,7 @@ func (f *cloudflareFake) count(method, path string) int {
 	return n
 }
 
-// newCloudflare is a Registry whose two Cloudflare connections reach the fake
+// newCloudflare is a Registry whose Cloudflare connection reaches the fake
 // through the real HTTP client.
 func newCloudflare(t *testing.T, routes map[string]http.HandlerFunc) (*Registry, *cloudflareFake) {
 	t.Helper()
@@ -64,7 +64,6 @@ func newCloudflare(t *testing.T, routes map[string]http.HandlerFunc) (*Registry,
 		t.Fatal(err)
 	}
 	r := New(runtime.Environment{}, supplied(
-		apiTokenConnection(runtime.ConnectionProviderCloudflareDNS, "example-dns", server.URL, "synthetic"),
 		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "example-api", server.URL, "synthetic"),
 	), client)
 	r.Now = func() time.Time { return time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC) }
@@ -114,8 +113,8 @@ func zone(i int) any {
 	return map[string]any{"id": fmt.Sprintf("zone%03d", i), "name": fmt.Sprintf("z%03d.example", i), "account": map[string]any{"id": "acct"}, "status": "active"}
 }
 
-// Every page of /zones is read on both surfaces, so a zone past the first
-// page is still named.
+// Every page of /zones is read, so a zone past the first page is still
+// named.
 func TestZonesReadPastFiftyIsNotTruncated(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -124,20 +123,16 @@ func TestZonesReadPastFiftyIsNotTruncated(t *testing.T) {
 		withTotal bool
 		read      func(context.Context, *Registry) (int, error)
 	}{
-		{"dns probe, short page ends", 2*cloudflarePerPage + 3, cloudflarePerPage, false, func(ctx context.Context, r *Registry) (int, error) {
-			probe, err := r.cloudflareDNSProbe(ctx, "example-dns")
+		{"probe, short page ends", 2*cloudflareAccountPerPage + 3, cloudflareAccountPerPage, false, func(ctx context.Context, r *Registry) (int, error) {
+			probe, err := r.cloudflareProbe(ctx, "example-api")
 			return len(probe.Reaches), err
 		}},
-		{"dns zone list", 2*cloudflarePerPage + 3, cloudflarePerPage, false, func(ctx context.Context, r *Registry) (int, error) {
-			zones, err := r.cloudflareZones(ctx)
-			return len(zones), err
-		}},
-		{"account zones, total_pages decides", 3 * cloudflareAccountPerPage, cloudflareAccountPerPage, true, func(ctx context.Context, r *Registry) (int, error) {
-			zones, err := r.cloudflareAPIZones(ctx, "example-api")
+		{"zones, total_pages decides", 3 * cloudflareAccountPerPage, cloudflareAccountPerPage, true, func(ctx context.Context, r *Registry) (int, error) {
+			zones, err := r.cloudflareZones(ctx, "example-api")
 			return len(zones), err
 		}},
 		{"capped page is not the last when total_pages says more", 70, 20, true, func(ctx context.Context, r *Registry) (int, error) {
-			zones, err := r.cloudflareAPIZones(ctx, "example-api")
+			zones, err := r.cloudflareZones(ctx, "example-api")
 			return len(zones), err
 		}},
 	}
@@ -161,7 +156,7 @@ func TestCloudflareSweepReadsAListOnce(t *testing.T) {
 	snap, done := r.BeginSnapshot(t.Context())
 	defer done()
 	for range 2 {
-		if _, err := r.cloudflareAPIZones(snap, "example-api"); err != nil {
+		if _, err := r.cloudflareZones(snap, "example-api"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -217,7 +212,7 @@ func TestCloudflareRefusalClassification(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r, _ := newCloudflare(t, map[string]http.HandlerFunc{"GET /zones": c.answer, "GET /user/tokens/verify": c.verify})
-			_, err := r.cloudflareZones(t.Context())
+			_, err := r.cloudflareZones(t.Context(), "")
 			if err == nil {
 				t.Fatal("refused, yet no error")
 			}
@@ -259,7 +254,7 @@ func TestMalformedCloudflareAnswersAreErrors(t *testing.T) {
 		read   func(context.Context, *Registry) error
 	}{
 		{"a zone that is not an object", map[string]http.HandlerFunc{"GET /zones": answer([]any{zone(0), "not a zone"})}, func(ctx context.Context, r *Registry) error {
-			_, err := r.cloudflareZones(ctx)
+			_, err := r.cloudflareZones(ctx, "")
 			return err
 		}},
 		{"a record ttl that is text", map[string]http.HandlerFunc{
@@ -270,13 +265,13 @@ func TestMalformedCloudflareAnswersAreErrors(t *testing.T) {
 			return err
 		}},
 		{"a list result that is not a list", map[string]http.HandlerFunc{"GET /zones": answer(map[string]any{"id": "x"})}, func(ctx context.Context, r *Registry) error {
-			_, err := r.cloudflareZones(ctx)
+			_, err := r.cloudflareZones(ctx, "")
 			return err
 		}},
 		{"success that is not a bool", map[string]http.HandlerFunc{"GET /zones": func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"success": "yes", "result": []any{}})
 		}}, func(ctx context.Context, r *Registry) error {
-			_, err := r.cloudflareZones(ctx)
+			_, err := r.cloudflareZones(ctx, "")
 			return err
 		}},
 	}

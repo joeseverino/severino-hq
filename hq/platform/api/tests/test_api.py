@@ -297,7 +297,7 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertIn("status", projects["operations"]["list"]["filters"])
 
     def test_connections_expose_abilities_and_safe_cached_state(self):
-        connection("cloudflare_dns", "api-cloudflare", controller_id="controller", reaches=["example.com"])
+        connection("cloudflare_api", "api-cloudflare", controller_id="controller", reaches=["example.com"])
         headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
         with _serving():
             response = self.client.get("/api/v2/connections/", **headers)
@@ -336,7 +336,7 @@ class TransportTests(SentinelMixin, TestCase):
 
     def test_topology_exposes_safe_nodes_edges_and_canonical_actions(self):
         declare("api-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "api-cloudflare"})
-        connection("cloudflare_dns", "api-cloudflare", controller_id="api-controller", reaches=["example.com"])
+        connection("cloudflare_api", "api-cloudflare", controller_id="api-controller", reaches=["example.com"])
         with _serving(), host_only():
             response = self.client.get(
                 "/api/v2/topology/?focus=resource%3Aapi-zone&direction=inbound&depth=2",

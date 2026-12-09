@@ -21,7 +21,7 @@ _ACRONYMS = frozenset({"acl", "api", "dns", "hq", "id", "mcp", "npm", "nws", "ss
 
 
 def human_label(name: str) -> str:
-    """``tls.certificate`` → "TLS Certificate", ``cloudflare_dns`` → "Cloudflare DNS"."""
+    """``tls.certificate`` → "TLS Certificate", ``cloudflare_api`` → "Cloudflare API"."""
 
     words = name.replace(".", " ").replace("_", " ").split()
     return " ".join(word.upper() if word in _ACRONYMS else word.title() for word in words)

@@ -7,7 +7,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from ..adoption import manages_through
 
 
-def reported(ref: str, *, manages: bool, provider: str = "cloudflare_dns") -> ProviderConnection:
+def reported(ref: str, *, manages: bool, provider: str = "cloudflare_api") -> ProviderConnection:
     return ProviderConnection(provider=provider, connection_ref=ref, manages=manages)
 
 

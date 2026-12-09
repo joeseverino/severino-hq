@@ -5,7 +5,7 @@ from django.utils import timezone
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 # Every DNS connection these tests name, each managing.
-DNS_CONNECTIONS = tuple(("cloudflare_dns", ref) for ref in ("cf-example", "cf", "a-dns", "a-dns-account"))
+DNS_CONNECTIONS = tuple(("cloudflare_api", ref) for ref in ("cf-example", "cf", "a-dns", "a-dns-account"))
 
 ZONE_KIND = "cloudflare.zone"
 RECORD_KIND = "cloudflare.dns_record"

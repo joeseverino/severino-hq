@@ -577,7 +577,7 @@ DNS_RECORD = ProviderSpec(
     },
     label="Public DNS record",
     applies=_public_dns_applies,
-    connection_providers=("cloudflare_dns",),
+    connection_providers=("cloudflare_api",),
     advanced_fields=("priority", "ttl"),
     public_effect=True,
     facet="dns",
@@ -619,12 +619,12 @@ ZONE = ProviderSpec(
     stands_for=lambda _key, spec: ("zone", str(spec.get("zone", ""))),
     home=lambda resource: named_page("zones:detail", resource, "zone"),
     console=lambda record: cloudflare_dashboard(record, str(record.get("zone", ""))),
-    connection_providers=("cloudflare_dns",),
+    connection_providers=("cloudflare_api",),
     public_effect=True,
     hostnames=None,
     readout=_zone_readout,
     _from_record=_zone_from_record,
-    sample_record={"zone": "example.com", "connection_ref": "example-dns"},
+    sample_record={"zone": "example.com", "connection_ref": "example-api"},
     choices="hq.platform.application.provider_choices:zone",
     identity=_zone_identity,
     key_hint=_zone_key_hint,
@@ -766,11 +766,12 @@ CONNECTIONS = {
         API_TOKEN,
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
         create_url=_TOKENS,
-        # Changing a contact message's status, notes or presence: the
-        # cloudflare.contact_inbox declaration.
-        writes=(Cloudflare.D1_EDIT,),
+        # Changing a contact message's status, notes or presence (the
+        # cloudflare.contact_inbox declaration), and a domain's DNS records
+        # and the ACME challenges a certificate order writes there.
+        writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
         grants=Grants(readings.API_TOKEN_KIND, _short, _grant),
-        gives="Your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
+        gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",
             stores=(("--store", "API_TOKEN"),),
@@ -789,16 +790,6 @@ CONNECTIONS = {
                 requires=(Cloudflare.ACCOUNT_ANALYTICS_READ,),
             ),
         ),
-    ),
-    "cloudflare_dns": ConnectionKind(
-        "Cloudflare DNS",
-        "scoped",
-        API_TOKEN,
-        create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens, limited to your zones.",
-        create_url=_TOKENS,
-        writes=(Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
-        grants=Grants(readings.DNS_TOKEN_KIND, _short, _grant),
-        gives="Your domains and their public DNS records.",
     ),
     # The host's listener alone is lent it (hq-host controller --events): the
     # Worker's socket address (wss://, ending /socket) and the SOCKET_TOKEN

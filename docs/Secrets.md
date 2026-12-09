@@ -408,7 +408,7 @@ through a connection that manages ([Derived Facts](Derived-Facts.md#adoption)).
 
 On each pass the controller probes every connection it was handed and reports
 what answered and what it can act on: the machines behind a Portainer, the
-zones a DNS token may edit. HQ stores the report, not the credential, and
+zones a Cloudflare token may edit. HQ stores the report, not the credential, and
 `/infrastructure/connections/` shows it. OAuth probes exchange the client
 credential for a short-lived token and discard it at once.
 

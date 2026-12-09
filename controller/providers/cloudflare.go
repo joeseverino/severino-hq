@@ -34,22 +34,12 @@ func (r *Registry) admitCloudflare() {
 	r.reader(runtime.ResourceKindCloudflareRedirect, r.cloudflareRedirects)
 	r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 	r.reader(runtime.ResourceKindCloudflareAlert, r.cloudflareAlerts)
-	r.reader(runtime.ResourceKindCloudflareAPIToken, r.cloudflareTokens(runtime.ConnectionProviderCloudflareAPI, r.cloudflareAPIRefs,
-		func(record runtime.CloudflareAPITokenRecord) any { return record }))
-	r.reader(runtime.ResourceKindCloudflareDNSToken, r.cloudflareTokens(runtime.ConnectionProviderCloudflareDNS,
-		func() []string { return r.refs(runtime.ConnectionProviderCloudflareDNS) },
-		func(record runtime.CloudflareAPITokenRecord) any { return runtime.CloudflareDNSTokenRecord(record) }))
-	r.probe(runtime.ConnectionProviderCloudflareDNS, r.cloudflareDNSProbe)
-	r.probe(runtime.ConnectionProviderCloudflareAPI, r.cloudflareAPIProbe)
+	r.reader(runtime.ResourceKindCloudflareAPIToken, r.cloudflareTokens)
+	r.probe(runtime.ConnectionProviderCloudflareAPI, r.cloudflareProbe)
 }
 
 // cloudflareAutoTTL is the TTL Cloudflare reads as automatic.
 const cloudflareAutoTTL = 1
-
-// cloudflareZones is every zone the DNS credential can see.
-func (r *Registry) cloudflareZones(ctx context.Context) ([]cfapi.ZonesZone, error) {
-	return r.cloudflareZoneList(ctx, runtime.ConnectionProviderCloudflareDNS, "", cloudflarePerPage)
-}
 
 // cloudflareZoneID resolves a zone name once per controller; ids do not change.
 func (r *Registry) cloudflareZoneID(ctx context.Context, zone string) (string, error) {
@@ -60,7 +50,7 @@ func (r *Registry) cloudflareZoneID(ctx context.Context, zone string) (string, e
 	if found {
 		return id, nil
 	}
-	zones, err := r.cloudflareZones(ctx)
+	zones, err := r.cloudflareZones(ctx, "")
 	if err != nil {
 		return "", err
 	}
@@ -78,7 +68,7 @@ func (r *Registry) cloudflareZoneID(ctx context.Context, zone string) (string, e
 }
 
 func (r *Registry) cloudflareRecords(ctx context.Context, zoneID string) ([]cfRecord, error) {
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "")
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	return cloudflarePages[cfRecord]("DNS record", cloudflarePerPage, func(page int) (vendorReply, error) {
 		return client.DNSRecordsForAZoneListDNSRecordsWithResponse(ctx, zoneID, &cfapi.DNSRecordsForAZoneListDNSRecordsParams{Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
 	})
@@ -258,7 +248,7 @@ func (r *Registry) cloudflareRecordReconcile(ctx context.Context, spec Cloudflar
 	if err != nil {
 		return Result{}, err
 	}
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "")
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	if live == nil {
 		if apply {
 			if live, err = writtenRecord(cloudflareResult(client.DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, desired))); err != nil {
@@ -307,7 +297,7 @@ func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec CloudflareDN
 		return result(false, status, "Absent", "No such record in Cloudflare.", "Public DNS record was already absent."), nil
 	}
 	if apply {
-		if _, err := cloudflareRead(r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "").DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, zoneID, live.ID)); err != nil {
+		if _, err := cloudflareRead(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "").DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, zoneID, live.ID)); err != nil {
 			return Result{}, err
 		}
 	}
@@ -345,8 +335,7 @@ func (r *Registry) cloudflareRegistrations(ctx context.Context) ([]cfapi.Registr
 	})
 }
 
-// cloudflareZonePosture reads how a zone answers over TLS through the account
-// credential; the DNS token cannot. A refused setting is the zone's refused
+// cloudflareZonePosture reads how a zone answers over TLS. A refused setting is the zone's refused
 // posture part, and the zone still reports.
 func (r *Registry) cloudflareZonePosture(ctx context.Context, zoneID, zone string) map[string]string {
 	found := map[string]string{}
@@ -374,12 +363,12 @@ func (r *Registry) cloudflareZonePosture(ctx context.Context, zoneID, zone strin
 // cloudflareZoneInventory reports every zone the credential can see, declared
 // or not: which of them HQ manages is an operator's decision.
 func (r *Registry) cloudflareZoneInventory(ctx context.Context) ([]any, error) {
-	connectionRef, _, doer := r.cloudflareDoer(runtime.ConnectionProviderCloudflareDNS, "")
+	connectionRef, _, doer := r.cloudflareDoer(runtime.ConnectionProviderCloudflareAPI, "")
 	if doer.err != nil {
 		return nil, doer.err
 	}
 	registrars := r.cloudflareRegistrarDomains(ctx)
-	zones, err := r.cloudflareZones(ctx)
+	zones, err := r.cloudflareZones(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +391,7 @@ func (r *Registry) cloudflareZoneInventory(ctx context.Context) ([]any, error) {
 }
 
 func (r *Registry) cloudflareRecordInventory(ctx context.Context) ([]any, error) {
-	zones, err := r.cloudflareZones(ctx)
+	zones, err := r.cloudflareZones(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -427,12 +416,12 @@ func (r *Registry) cloudflareRecordInventory(ctx context.Context) ([]any, error)
 
 // A probe answers whether the credential still works and what it reaches.
 
-func (r *Registry) cloudflareDNSProbe(ctx context.Context, ref string) (ProbeResult, error) {
-	expires, err := r.cloudflareTokenExpiry(ctx, runtime.ConnectionProviderCloudflareDNS, ref)
+func (r *Registry) cloudflareProbe(ctx context.Context, ref string) (ProbeResult, error) {
+	expires, err := r.cloudflareTokenExpiry(ctx, runtime.ConnectionProviderCloudflareAPI, ref)
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	zones, err := r.cloudflareZoneList(ctx, runtime.ConnectionProviderCloudflareDNS, ref, cloudflarePerPage)
+	zones, err := r.cloudflareZones(ctx, ref)
 	if err != nil {
 		return ProbeResult{}, err
 	}
@@ -442,33 +431,6 @@ func (r *Registry) cloudflareDNSProbe(ctx context.Context, ref string) (ProbeRes
 	}
 	slices.Sort(names)
 	return ProbeResult{Detail: fmt.Sprintf("%d zones.", len(names)), Reaches: names, ExpiresAt: &expires}, nil
-}
-
-// cloudflareAPIProbe reports the analytics sites the account credential
-// observes: both credentials see the same zones, so the sites tell them apart.
-func (r *Registry) cloudflareAPIProbe(ctx context.Context, ref string) (ProbeResult, error) {
-	expires, err := r.cloudflareTokenExpiry(ctx, runtime.ConnectionProviderCloudflareAPI, ref)
-	if err != nil {
-		return ProbeResult{}, err
-	}
-	account, err := r.cloudflareAnalyticsAccount(ctx, ref)
-	if err != nil {
-		return ProbeResult{}, err
-	}
-	sites, err := r.cloudflareAccountSites(ctx, account, ref)
-	if err != nil {
-		return ProbeResult{}, err
-	}
-	hosts := make([]string, 0, len(sites))
-	for _, site := range sites {
-		hosts = append(hosts, site.Host)
-	}
-	slices.Sort(hosts)
-	measured := "sites"
-	if len(hosts) == 1 {
-		measured = "site"
-	}
-	return ProbeResult{Detail: fmt.Sprintf("%d analytics %s.", len(hosts), measured), Reaches: hosts, ExpiresAt: &expires}, nil
 }
 
 // cloudflareTokenExpiry verifies a credential and says when it expires; empty

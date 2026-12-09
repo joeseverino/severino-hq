@@ -8,25 +8,42 @@ file falls behind.
 
 How a connection item works in general is in [Secrets](Secrets.md#connections).
 
-## Cloudflare DNS
+## Cloudflare API
 
-Your domains and their public DNS records.
+Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.
 
-A custom API token in the Cloudflare dashboard, under My Profile, API Tokens, limited to your zones. [Setup page](https://dash.cloudflare.com/profile/api-tokens)
+A custom API token in the Cloudflare dashboard, under My Profile, API Tokens. [Setup page](https://dash.cloudflare.com/profile/api-tokens)
 
 Permissions, and no others:
 
 - `API Tokens Read (user)`
+- `Access: Apps Read (account)`
+- `Access: Policies Read (account)`
+- `Access: Service Tokens Read (account)`
+- `Account Analytics Read (account)`
+- `Account Settings Read (account)`
+- `Cloudflare Tunnel Read (account)`
+- `D1 Edit (account; API: D1 Write)`
+- `D1 Read (account)`
 - `DNS Write (zone)`
+- `Notifications Read (account)`
+- `Page Rules Read (zone)`
+- `Registrar: Domains Read (account)`
+- `SSL and Certificates Read (zone)`
+- `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
+- `Workers Scripts Read (account)`
 - `Zone Read (zone)`
+- `Zone Settings Read (zone)`
+
+Or have `mise run mint:cloudflare` issue one with exactly these.
 
 Store it as an API Credential item:
 
 | Field | Value | What it is |
 | --- | --- | --- |
-| `connection_ref` | `cloudflare-dns` | Any name; how HQ refers to this connection. |
+| `connection_ref` | `cloudflare-api` | Any name; how HQ refers to this connection. |
 | `projection` | `api_token` | The shape HQ reads the item as. |
-| `env_prefix` | `CLOUDFLARE_DNS` | Says which service it is for. |
+| `env_prefix` | `CLOUDFLARE_API` | Says which service it is for. |
 | `credential` | the secret | The item's own credential field. |
 | `website` | yours | A field labeled website. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
@@ -99,45 +116,6 @@ Store it as a Login item:
 | `password` | the secret | The item's own password field. |
 | `website` | yours | The item's website: the service's address. |
 | `username` | yours | The item's own username field. |
-| `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
-
-## Cloudflare API
-
-Your site's visits and contact-form messages, its tunnels, Access apps and Workers.
-
-A custom API token in the Cloudflare dashboard, under My Profile, API Tokens. [Setup page](https://dash.cloudflare.com/profile/api-tokens)
-
-Permissions, and no others:
-
-- `API Tokens Read (user)`
-- `Access: Apps Read (account)`
-- `Access: Policies Read (account)`
-- `Access: Service Tokens Read (account)`
-- `Account Analytics Read (account)`
-- `Account Settings Read (account)`
-- `Cloudflare Tunnel Read (account)`
-- `D1 Edit (account; API: D1 Write)`
-- `D1 Read (account)`
-- `Notifications Read (account)`
-- `Page Rules Read (zone)`
-- `Registrar: Domains Read (account)`
-- `SSL and Certificates Read (zone)`
-- `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
-- `Workers Scripts Read (account)`
-- `Zone Read (zone)`
-- `Zone Settings Read (zone)`
-
-Or have `mise run mint:cloudflare` issue one with exactly these.
-
-Store it as an API Credential item:
-
-| Field | Value | What it is |
-| --- | --- | --- |
-| `connection_ref` | `cloudflare-api` | Any name; how HQ refers to this connection. |
-| `projection` | `api_token` | The shape HQ reads the item as. |
-| `env_prefix` | `CLOUDFLARE_API` | Says which service it is for. |
-| `credential` | the secret | The item's own credential field. |
-| `website` | yours | A field labeled website. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 
 ## AdGuard Home

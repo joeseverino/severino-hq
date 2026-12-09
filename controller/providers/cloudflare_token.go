@@ -19,15 +19,14 @@ const (
 	cloudflareAccountResource = "com.cloudflare.api.account."
 )
 
-// cloudflareToken is the token one credential of provider holds, read
-// through itself: its id from its verification (Verify Token), then its
+// cloudflareToken is the token one credential holds, read through itself: its id from its verification (Verify Token), then its
 // policies from Token Details, which needs API Tokens Read
 // (https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/get/).
 // HQ judges the credential by what they grant, as it judges a GitHub App by
 // what its installations grant.
-func (r *Registry) cloudflareToken(ctx context.Context, provider runtime.ConnectionProvider, ref string) (string, cfapi.IamTokenBase, error) {
-	held, _, _ := r.cloudflareDoer(provider, ref)
-	client := r.cloudflare(provider, ref)
+func (r *Registry) cloudflareToken(ctx context.Context, ref string) (string, cfapi.IamTokenBase, error) {
+	held, _, _ := r.cloudflareDoer(runtime.ConnectionProviderCloudflareAPI, ref)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 	verification, err := cloudflareResult(client.UserAPITokensVerifyTokenWithResponse(ctx))
 	if err != nil {
 		return held, cfapi.IamTokenBase{}, err
@@ -46,25 +45,21 @@ func (r *Registry) cloudflareToken(ctx context.Context, provider runtime.Connect
 	return held, token, err
 }
 
-// cloudflareTokens reads the token each credential of provider holds, refs
-// naming them, as the record its kind keeps (as, from the one shape both
-// kinds share).
-func (r *Registry) cloudflareTokens(provider runtime.ConnectionProvider, refs func() []string, as func(runtime.CloudflareAPITokenRecord) any) Reader {
-	return func(ctx context.Context) ([]any, error) {
-		found := []any{}
-		for _, ref := range refs() {
-			held, token, err := r.cloudflareToken(ctx, provider, ref)
-			if err != nil {
-				return nil, err
-			}
-			granted, err := cloudflareGranted(token.Policies)
-			if err != nil {
-				return nil, err
-			}
-			found = append(found, as(runtime.CloudflareAPITokenRecord{ConnectionRef: held, ID: token.ID, Status: string(token.Status), Granted: granted}))
+// cloudflareTokens reads the token each Cloudflare credential holds.
+func (r *Registry) cloudflareTokens(ctx context.Context) ([]any, error) {
+	found := []any{}
+	for _, ref := range r.cloudflareAPIRefs() {
+		held, token, err := r.cloudflareToken(ctx, ref)
+		if err != nil {
+			return nil, err
 		}
-		return found, nil
+		granted, err := cloudflareGranted(token.Policies)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, runtime.CloudflareAPITokenRecord{ConnectionRef: held, ID: token.ID, Status: string(token.Status), Granted: granted})
 	}
+	return found, nil
 }
 
 // cloudflareGranted is each permission group the allow policies grant and no

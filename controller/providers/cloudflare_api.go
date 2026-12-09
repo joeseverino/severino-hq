@@ -12,9 +12,9 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// Two credentials, each scoped to one surface. cloudflare_dns reads zones and
-// reads and writes their DNS records, nothing else; cloudflare_api carries the
-// account surface (analytics, zone settings, registration) and no DNS record.
+// One credential, cloudflare_api, carries the whole Cloudflare surface: the
+// account's readings, its zones and their DNS records, the ACME challenges a
+// certificate order writes there, and the token's own policies.
 
 // List paging. The caps bound a loop a misbehaving endpoint could keep going.
 const (
@@ -281,16 +281,11 @@ func cloudflareBatch(envelope cfEnvelope) ([]json.RawMessage, error) {
 	return cloudflareDecode[[]json.RawMessage](envelope.Result, "list")
 }
 
-// cloudflareAPIZones is every zone the account credential ref can see.
-func (r *Registry) cloudflareAPIZones(ctx context.Context, ref string) ([]cfapi.ZonesZone, error) {
-	return r.cloudflareZoneList(ctx, runtime.ConnectionProviderCloudflareAPI, ref, cloudflareAccountPerPage)
-}
-
-// cloudflareZoneList is every zone one Cloudflare credential can see, read
-// once per snapshot for that credential.
-func (r *Registry) cloudflareZoneList(ctx context.Context, provider runtime.ConnectionProvider, ref string, perPage int) ([]cfapi.ZonesZone, error) {
-	client := r.cloudflare(provider, ref)
-	return cloudflarePages[cfapi.ZonesZone]("zone", perPage, func(page int) (vendorReply, error) {
-		return client.ZonesGetWithResponse(ctx, &cfapi.ZonesGetParams{Page: new(float32(page)), PerPage: new(float32(perPage))})
+// cloudflareZones is every zone the credential ref can see ("" for the one
+// there is).
+func (r *Registry) cloudflareZones(ctx context.Context, ref string) ([]cfapi.ZonesZone, error) {
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
+	return cloudflarePages[cfapi.ZonesZone]("zone", cloudflareAccountPerPage, func(page int) (vendorReply, error) {
+		return client.ZonesGetWithResponse(ctx, &cfapi.ZonesGetParams{Page: new(float32(page)), PerPage: new(float32(cloudflareAccountPerPage))})
 	})
 }
