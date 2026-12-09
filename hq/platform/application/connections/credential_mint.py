@@ -140,6 +140,8 @@ class CredentialFix:
     by_hand: str = ""
     # The provider's pages its step by hand is taken on, each its words and address.
     pages: tuple[tuple[str, str], ...] = ()
+    # Whether the provider states every permission the credential holds (its grants' records).
+    stated: bool = False
 
     @property
     def expiring(self) -> bool:
@@ -152,6 +154,13 @@ class CredentialFix:
     @property
     def needed(self) -> bool:
         return bool(self.missing or self.refused or self.expiring)
+
+    @property
+    def held(self) -> tuple[str, ...] | None:
+        """Each permission it is issued with that its provider states it holds,
+        or None where nothing states them."""
+
+        return tuple(name for name in self.permissions if name not in self.missing) if self.stated else None
 
     @property
     def expiry(self) -> str:
@@ -235,27 +244,27 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
     return " ".join([*prefix, *(shlex.quote(part) for part in arguments)]), tuple(notes)
 
 
-def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...]) -> tuple[tuple[str, ...], Granted]:
+def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...]) -> tuple[tuple[str, ...], Granted, bool]:
     """What a credential granted at its provider lacks of ``asked``, by what
-    its grants state (``ConnectionKind.grants``), and the provider's step
-    that grants it, with the pages it is taken on."""
+    its grants state (``ConnectionKind.grants``), the provider's step that
+    grants it, with the pages it is taken on, and whether any grant was read."""
 
     grants = kind.grants if kind else None
     if grants is None:
-        return (), Granted("")
+        return (), Granted(""), False
     records = tuple(records_for_connection(grants.kind, connection_ref))
     missing = tuple(dict.fromkeys(name for record in records for name in grants.short(record, asked)))
     if not missing:
-        return (), Granted("")
+        return (), Granted(""), bool(records)
     registered = tuple(records_for_connection(grants.registration, connection_ref)) if grants.registration else ()
-    return missing, grants.grant(records, registered, missing)
+    return missing, grants.grant(records, registered, missing), True
 
 
 def _fix(row: Any, sight: Any) -> CredentialFix:
     kind = CONNECTION_KINDS.get(row.provider)
     minter = kind.minter if kind else None
     permissions = credential_permissions(row.provider)
-    ungranted, granted = _ungranted(kind, row.connection_ref, permissions)
+    ungranted, granted, stated = _ungranted(kind, row.connection_ref, permissions)
     fix = CredentialFix(
         connection_ref=row.connection_ref,
         provider=row.provider,
@@ -266,6 +275,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
         permissions=permissions,
         by_hand=granted.step,
         pages=granted.pages,
+        stated=stated,
     )
     if minter is None or not fix.needed:
         return fix
