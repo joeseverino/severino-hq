@@ -157,6 +157,16 @@
       "sent": "example"
     }
   ],
+  "cloudflare.api_token": [
+    {
+      "connection_ref": "example",
+      "granted": [
+        "example"
+      ],
+      "id": "example",
+      "status": "example"
+    }
+  ],
   "cloudflare.contact_submission": [
     {
       "account_id": "example",
@@ -202,6 +212,16 @@
       "priority": 1,
       "proxied": true,
       "ttl": 1
+    }
+  ],
+  "cloudflare.dns_token": [
+    {
+      "connection_ref": "example",
+      "granted": [
+        "example"
+      ],
+      "id": "example",
+      "status": "example"
     }
   ],
   "cloudflare.edge_certificate": [

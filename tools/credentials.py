@@ -272,8 +272,12 @@ def required(session: Session, *names: str) -> tuple[str, ...] | None:
 
 # ------------------------------------------------------------------ Cloudflare
 
-_PERMISSION = re.compile(r"^(?P<name>.+) \((?P<level>account|zone)\)$")
-_SCOPES = {"account": "com.cloudflare.api.account", "zone": "com.cloudflare.api.account.zone"}
+_PERMISSION = re.compile(r"^(?P<name>.+) \((?P<level>account|zone|user)\)$")
+_SCOPES = {
+    "account": "com.cloudflare.api.account",
+    "zone": "com.cloudflare.api.account.zone",
+    "user": "com.cloudflare.api.user",
+}
 _DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
@@ -307,13 +311,13 @@ def _expiry(usage: Usage) -> str:
 
 
 def resolve_permissions(lines: Sequence[str], groups: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
-    """Each "<name> (<account|zone>)" line as the one group id it names, by level."""
+    """Each "<name> (<account|zone|user>)" line as the one group id it names, by level."""
 
     asked = [(line, _PERMISSION.match(line)) for line in lines]
     malformed = [line for line, match in asked if not match]
     if malformed:
         raise Refused(f"Malformed permission lines: {', '.join(malformed)}")
-    resolved: dict[str, list[str]] = {"account": [], "zone": []}
+    resolved: dict[str, list[str]] = {"account": [], "zone": [], "user": []}
     missing = []
     for line, match in ((line, match) for line, match in asked if match):
         level = match["level"]
@@ -334,11 +338,42 @@ def resolve_permissions(lines: Sequence[str], groups: Sequence[Mapping[str, Any]
     return resolved
 
 
+def cloudflare_user(session: Session, token: str) -> str:
+    """The user the bootstrap token belongs to, which a user permission is
+    granted on and no other: the one user its own policies name, read through
+    Token Details, which the API Tokens permission that lets it create tokens
+    accepts."""
+
+    verified = _cloudflare_result(
+        session.send(Call("GET", f"{session.api}/user/tokens/verify", token=token)),
+        "the bootstrap token's verification",
+    )
+    identifier = str((verified or {}).get("id", ""))
+    details = _cloudflare_result(
+        session.send(Call("GET", f"{session.api}/user/tokens/{identifier}", token=token)),
+        "the bootstrap token's details",
+    )
+    prefix = _SCOPES["user"] + "."
+    users = {
+        key.removeprefix(prefix)
+        for policy in (details or {}).get("policies") or ()
+        for key in policy.get("resources") or {}
+        if key.startswith(prefix)
+    }
+    if len(users) != 1:
+        raise Refused("The bootstrap token's policies name no one user. Grant it API Tokens Edit on your user.")
+    return str(users.pop())
+
+
 def cloudflare_body(
-    account: str, name: str, expires: str, groups: Mapping[str, list[str]], ips: Sequence[str]
+    account: str, name: str, expires: str, groups: Mapping[str, list[str]], ips: Sequence[str], user: str = ""
 ) -> dict[str, Any]:
     key = f"com.cloudflare.api.account.{account}"
-    resources = {"account": {key: "*"}, "zone": {key: {"com.cloudflare.api.account.zone.*": "*"}}}
+    resources = {
+        "account": {key: "*"},
+        "zone": {key: {"com.cloudflare.api.account.zone.*": "*"}},
+        "user": {f"{_SCOPES['user']}.{user}": "*"},
+    }
     body: dict[str, Any] = {
         "name": name,
         "expires_on": f"{expires}T00:00:00Z",
@@ -374,10 +409,11 @@ def cloudflare_plan(session: Session) -> Plan | None:
     ips = usage.repeated("allow_ip")
     name = usage.text("name", "hq-observer")
     resolved = resolve_permissions(lines, groups)
+    user = cloudflare_user(session, token) if resolved["user"] else ""
     count = sum(len(ids) for ids in resolved.values())
     source = f", from {', '.join(ips)}" if ips else ""
     return Plan(
-        cloudflare_body(account, name, expires, resolved, ips),
+        cloudflare_body(account, name, expires, resolved, ips, user),
         (f"Would create {name}, expiring {expires}T00:00:00Z, with {count} permission groups{source}.",),
     )
 

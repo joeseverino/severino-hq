@@ -1076,6 +1076,7 @@ const (
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
 	ResourceKindCalendarFeed                 ResourceKind = "calendar.feed"
 	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
+	ResourceKindCloudflareAPIToken           ResourceKind = "cloudflare.api_token"
 	ResourceKindCloudflareAccessApp          ResourceKind = "cloudflare.access_app"
 	ResourceKindCloudflareAccessServiceToken ResourceKind = "cloudflare.access_service_token"
 	ResourceKindCloudflareAlert              ResourceKind = "cloudflare.alert"
@@ -1083,6 +1084,7 @@ const (
 	ResourceKindCloudflareContactSubmission  ResourceKind = "cloudflare.contact_submission"
 	ResourceKindCloudflareD1Database         ResourceKind = "cloudflare.d1_database"
 	ResourceKindCloudflareDNSRecord          ResourceKind = "cloudflare.dns_record"
+	ResourceKindCloudflareDNSToken           ResourceKind = "cloudflare.dns_token"
 	ResourceKindCloudflareEdgeCertificate    ResourceKind = "cloudflare.edge_certificate"
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
@@ -1170,6 +1172,8 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindCalendarSubscription:
 		return true
+	case ResourceKindCloudflareAPIToken:
+		return true
 	case ResourceKindCloudflareAccessApp:
 		return true
 	case ResourceKindCloudflareAccessServiceToken:
@@ -1183,6 +1187,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareD1Database:
 		return true
 	case ResourceKindCloudflareDNSRecord:
+		return true
+	case ResourceKindCloudflareDNSToken:
 		return true
 	case ResourceKindCloudflareEdgeCertificate:
 		return true
@@ -1447,12 +1453,14 @@ const (
 	SweptAdGuardRewrite               SweptKind = "adguard.rewrite"
 	SweptCaddyRoute                   SweptKind = "caddy.route"
 	SweptCalendarFeed                 SweptKind = "calendar.feed"
+	SweptCloudflareAPIToken           SweptKind = "cloudflare.api_token"
 	SweptCloudflareAccessApp          SweptKind = "cloudflare.access_app"
 	SweptCloudflareAccessServiceToken SweptKind = "cloudflare.access_service_token"
 	SweptCloudflareAlert              SweptKind = "cloudflare.alert"
 	SweptCloudflareContactSubmission  SweptKind = "cloudflare.contact_submission"
 	SweptCloudflareD1Database         SweptKind = "cloudflare.d1_database"
 	SweptCloudflareDNSRecord          SweptKind = "cloudflare.dns_record"
+	SweptCloudflareDNSToken           SweptKind = "cloudflare.dns_token"
 	SweptCloudflareEdgeCertificate    SweptKind = "cloudflare.edge_certificate"
 	SweptCloudflareRedirect           SweptKind = "cloudflare.redirect"
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
@@ -1512,6 +1520,8 @@ func (e SweptKind) Valid() bool {
 		return true
 	case SweptCalendarFeed:
 		return true
+	case SweptCloudflareAPIToken:
+		return true
 	case SweptCloudflareAccessApp:
 		return true
 	case SweptCloudflareAccessServiceToken:
@@ -1523,6 +1533,8 @@ func (e SweptKind) Valid() bool {
 	case SweptCloudflareD1Database:
 		return true
 	case SweptCloudflareDNSRecord:
+		return true
+	case SweptCloudflareDNSToken:
 		return true
 	case SweptCloudflareEdgeCertificate:
 		return true
@@ -1971,6 +1983,14 @@ type Capability struct {
 // ClientAssertionSeconds How long a client assertion stands, from its iat to its exp.
 type ClientAssertionSeconds = int
 
+// CloudflareAPITokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
+type CloudflareAPITokenRecord struct {
+	ConnectionRef string   `json:"connection_ref"`
+	Granted       []string `json:"granted,omitempty"`
+	ID            string   `json:"id"`
+	Status        string   `json:"status,omitempty"`
+}
+
 // CloudflareAccessAppAccessPolicyRecord defines model for CloudflareAccessAppAccessPolicyRecord.
 type CloudflareAccessAppAccessPolicyRecord struct {
 	ID   string `json:"id,omitempty"`
@@ -2055,6 +2075,14 @@ type CloudflareD1DatabaseRecord struct {
 	Name          string `json:"name"`
 	UUID          string `json:"uuid"`
 	Version       string `json:"version,omitempty"`
+}
+
+// CloudflareDNSTokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
+type CloudflareDNSTokenRecord struct {
+	ConnectionRef string   `json:"connection_ref"`
+	Granted       []string `json:"granted,omitempty"`
+	ID            string   `json:"id"`
+	Status        string   `json:"status,omitempty"`
 }
 
 // CloudflareEdgeCertificateRecord One cloudflare.edge_certificate record: Edge certificate.

@@ -40,6 +40,7 @@ output-options:
     - notification-history-list-history
     - page-rules-list-page-rules
     - registrar-domain-registration-list
+    - user-api-tokens-token-details
     - user-api-tokens-verify-token
     - web-analytics-list-sites
     - worker-deployments-list-deployments

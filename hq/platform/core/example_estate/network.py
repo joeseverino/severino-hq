@@ -4,8 +4,14 @@ and the public zone at Cloudflare."""
 import json
 from datetime import timedelta
 
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
-from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, workers_dev_address
+from hq.domains.control_plane.observations.cloudflare import (
+    ACCESS_APP_KIND,
+    API_TOKEN_KIND,
+    DNS_TOKEN_KIND,
+    workers_dev_address,
+)
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.providers import record_spec
 
@@ -342,6 +348,15 @@ def zone():
             "sent": iso(timedelta(minutes=9)),
         },
     )
+    # Each Cloudflare credential's own token, granted exactly what HQ asks of it.
+    for kind, ref, provider in (
+        (API_TOKEN_KIND, CLOUDFLARE, "cloudflare_api"),
+        (DNS_TOKEN_KIND, DNS, "cloudflare_dns"),
+    ):
+        granted = [permission.api for permission in credential_permissions(provider)]
+        store(
+            kind, {"connection_ref": ref, "id": hexed("token", ref, length=32), "status": "active", "granted": granted}
+        )
     # The rest of the account: nothing on D1, service tokens or tunnels.
     for kind in (
         "cloudflare.d1_database",
