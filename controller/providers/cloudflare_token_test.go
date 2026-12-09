@@ -37,7 +37,7 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 			},
 		}),
 	})
-	records, err := r.cloudflareAPIToken(t.Context())
+	records, err := r.readers[string(runtime.ResourceKindCloudflareAPIToken)](t.Context())
 	if err != nil || len(records) != 1 {
 		t.Fatalf("%v %+v", err, records)
 	}
@@ -46,7 +46,7 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 	if record.ConnectionRef != "example-api" || record.ID != "tok-1" || record.Status != "active" || !slices.Equal(record.Granted, want) {
 		t.Errorf("%+v", record)
 	}
-	dns, err := r.cloudflareDNSToken(t.Context())
+	dns, err := r.readers[string(runtime.ResourceKindCloudflareDNSToken)](t.Context())
 	if err != nil || len(dns) != 1 || dns[0].(runtime.CloudflareDNSTokenRecord).ConnectionRef != "example-dns" {
 		t.Fatalf("%v %+v", err, dns)
 	}
@@ -59,7 +59,7 @@ func TestATokenThatCannotReadItselfLacksAPermission(t *testing.T) {
 		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
 		"GET /user/tokens/tok-1":  refusing(http.StatusForbidden, 9109, "Unauthorized to access requested resource"),
 	})
-	_, err := r.cloudflareAPIToken(t.Context())
+	_, err := r.readers[string(runtime.ResourceKindCloudflareAPIToken)](t.Context())
 	var refused *ProviderError
 	if !errors.As(err, &refused) || refused.Failure != runtime.FailureClassPermission {
 		t.Fatalf("%v", err)

@@ -34,8 +34,11 @@ func (r *Registry) admitCloudflare() {
 	r.reader(runtime.ResourceKindCloudflareRedirect, r.cloudflareRedirects)
 	r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 	r.reader(runtime.ResourceKindCloudflareAlert, r.cloudflareAlerts)
-	r.reader(runtime.ResourceKindCloudflareAPIToken, r.cloudflareAPIToken)
-	r.reader(runtime.ResourceKindCloudflareDNSToken, r.cloudflareDNSToken)
+	r.reader(runtime.ResourceKindCloudflareAPIToken, r.cloudflareTokens(runtime.ConnectionProviderCloudflareAPI, r.cloudflareAPIRefs,
+		func(record runtime.CloudflareAPITokenRecord) any { return record }))
+	r.reader(runtime.ResourceKindCloudflareDNSToken, r.cloudflareTokens(runtime.ConnectionProviderCloudflareDNS,
+		func() []string { return r.refs(runtime.ConnectionProviderCloudflareDNS) },
+		func(record runtime.CloudflareAPITokenRecord) any { return runtime.CloudflareDNSTokenRecord(record) }))
 	r.probe(runtime.ConnectionProviderCloudflareDNS, r.cloudflareDNSProbe)
 	r.probe(runtime.ConnectionProviderCloudflareAPI, r.cloudflareAPIProbe)
 }

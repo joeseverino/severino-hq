@@ -46,38 +46,25 @@ func (r *Registry) cloudflareToken(ctx context.Context, provider runtime.Connect
 	return held, token, err
 }
 
-// cloudflareAPIToken is the account credential's own token.
-func (r *Registry) cloudflareAPIToken(ctx context.Context) ([]any, error) {
-	found := []any{}
-	for _, ref := range r.cloudflareAPIRefs() {
-		held, token, err := r.cloudflareToken(ctx, runtime.ConnectionProviderCloudflareAPI, ref)
-		if err != nil {
-			return nil, err
+// cloudflareTokens reads the token each credential of provider holds, refs
+// naming them, as the record its kind keeps (as, from the one shape both
+// kinds share).
+func (r *Registry) cloudflareTokens(provider runtime.ConnectionProvider, refs func() []string, as func(runtime.CloudflareAPITokenRecord) any) Reader {
+	return func(ctx context.Context) ([]any, error) {
+		found := []any{}
+		for _, ref := range refs() {
+			held, token, err := r.cloudflareToken(ctx, provider, ref)
+			if err != nil {
+				return nil, err
+			}
+			granted, err := cloudflareGranted(token.Policies)
+			if err != nil {
+				return nil, err
+			}
+			found = append(found, as(runtime.CloudflareAPITokenRecord{ConnectionRef: held, ID: token.ID, Status: string(token.Status), Granted: granted}))
 		}
-		granted, err := cloudflareGranted(token.Policies)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, runtime.CloudflareAPITokenRecord{ConnectionRef: held, ID: token.ID, Status: string(token.Status), Granted: granted})
+		return found, nil
 	}
-	return found, nil
-}
-
-// cloudflareDNSToken is the DNS credential's own token.
-func (r *Registry) cloudflareDNSToken(ctx context.Context) ([]any, error) {
-	found := []any{}
-	for _, ref := range r.refs(runtime.ConnectionProviderCloudflareDNS) {
-		held, token, err := r.cloudflareToken(ctx, runtime.ConnectionProviderCloudflareDNS, ref)
-		if err != nil {
-			return nil, err
-		}
-		granted, err := cloudflareGranted(token.Policies)
-		if err != nil {
-			return nil, err
-		}
-		found = append(found, runtime.CloudflareDNSTokenRecord{ConnectionRef: held, ID: token.ID, Status: string(token.Status), Granted: granted})
-	}
-	return found, nil
 }
 
 // cloudflareGranted is each permission group the allow policies grant and no
