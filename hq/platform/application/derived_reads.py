@@ -307,7 +307,6 @@ def serialize_check(result: CheckResult) -> CheckPart:
         "id": check.id,
         "label": check.label,
         "state": result.state,
-        "limited": reading.limited,
         "serious": check.serious,
         "detail": result.reason or reading.detail,
         "evidence": reading.evidence,
