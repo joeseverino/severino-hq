@@ -482,7 +482,7 @@ molecule = [
 ]
 # Generates the API cases of test:api-properties, and of a label of it the test task runs.
 fuzz = [
-    "schemathesis==4.34.4",
+    "schemathesis==4.35.3",
 ]
 
 [tool.ruff]
