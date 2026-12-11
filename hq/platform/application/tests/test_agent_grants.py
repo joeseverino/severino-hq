@@ -14,7 +14,7 @@ from hq.platform.application.capabilities import run_capability
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import agent_grantable
 from hq.platform.core.bindings import audit_operation
-from hq.platform.core.testing import OPERATOR, connection, declare, operator
+from hq.platform.core.testing import OPERATOR, declare, operator
 from hq.platform.core.tests.test_agent_page import _submit
 from hq.platform.mcp.security import token_scopes
 
@@ -31,15 +31,14 @@ def _declared() -> bool:
 @SITE
 class DeclareTests(TestCase):
     def test_hq_declares_its_whole_catalog_and_rewrites_nothing_unchanged(self):
-        connection("pocket_id", manages=True)
-
         self.assertTrue(_declared())
         record = agent_access.declared()
         self.assertEqual(set(record.spec["permissions"]), agent_grantable())
         _declared()
         self.assertEqual(agent_access.declared().generation, record.generation)
 
-    def test_nothing_is_declared_without_a_pocket_id_connection(self):
+    @override_settings(OIDC_ISSUER="")
+    def test_nothing_is_declared_where_hq_signs_in_through_no_pocket_id(self):
         self.assertFalse(_declared())
         self.assertIsNone(agent_access.declared())
 
@@ -48,7 +47,6 @@ class SpecTests(SimpleTestCase):
     """A list Pocket ID would take and ruin is refused before it is written."""
 
     WHOLE = {
-        "connection_ref": "example-pocket_id",
         "issuer": "https://id.example.com",
         "resource": "https://hq.example.com/api/v2/",
         "permissions": {"read": {"name": "Read"}},
@@ -89,7 +87,6 @@ class AdvertisedTests(TestCase):
 class GrantPageTests(TestCase):
     def setUp(self):
         operator(self.client)
-        connection("pocket_id", manages=True)
         _declared()
 
     def grants(self):

@@ -1,0 +1,19 @@
+{% comment %}HQ's manager client in Pocket ID on the Connections page (`pocket_id_manager.Registration`): the values the operator registers by hand until Pocket ID takes the manager's assertion, then the client and its key, and the last check. `check` applies HQ's API there, which is the check.{% endcomment %}
+{% section "Manager client" id="pocket-id" %}
+{% if card.registered %}
+  {% facts %}
+    {% fact "Client" %}<code>{{ card.manager }}</code>{% endfact %}
+    {% fact "Key" %}<code>{{ card.key_id }}</code>{% endfact %}
+  {% endfacts %}
+{% elif card.steps %}
+  {% include "partials/_operator_steps.html" with steps=card.steps %}
+{% else %}
+  <p>HQ's controller makes its key at its next apply.</p>
+{% endif %}
+{% if card.last %}
+  {% facts %}
+    {% fact "Last check" %}{% status card.last.get_state_display pill=False %}{% detail %}<small>{{ card.last.updated_at|when_text }}</small>{% if card.last.result.message %}<small>{{ card.last.result.message }}</small>{% endif %}{% endfact %}
+  {% endfacts %}
+{% endif %}
+{% aside %}{% include "partials/_page_action.html" with action=check %}
+{% endsection %}

@@ -131,7 +131,9 @@ func namedRef(spec Object) string {
 }
 
 func (c *Controller) refuseUnlessManaged(kind runtime.ResourceKind, spec Object) error {
-	if slices.Contains(c.Declared.ControllerMachine, kind) {
+	// A credential the controller enrolled exists only by a person's approval
+	// at the provider, which is its manages switch.
+	if slices.Contains(c.Declared.ControllerMachine, kind) || slices.Contains(c.Declared.Enrolled, kind) {
 		return nil
 	}
 	providers := c.Declared.ConnectionProviders[string(kind)]

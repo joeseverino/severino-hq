@@ -306,6 +306,16 @@ def _renewal(ended: str) -> Callable[[Any], None]:
     return seed
 
 
+def _pocket_id(registered: bool) -> Callable[[Any], None]:
+    """The example estate with HQ's manager client in Pocket ID unregistered or
+    registered (``example_estate.agents.pocket_id_manager``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        example_estate.agents.pocket_id_manager(registered)
+
+    return seed
+
+
 def _not_saved(owner: AbstractBaseUser) -> None:
     example_estate.infra.certificate_not_saved()
 
@@ -543,6 +553,8 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
+    # HQ's manager client in Pocket ID before the operator registers it, and after.
+    **{f"pocket-id-{state}": _on_estate(_pocket_id(state == "registered")) for state in ("unregistered", "registered")},
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),

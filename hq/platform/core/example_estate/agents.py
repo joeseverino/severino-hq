@@ -5,6 +5,8 @@ Each step runs the way a verified token's call does in production, so the
 Agents page and the approvals queue read what HQ itself records.
 """
 
+import base64
+import hashlib
 import json
 from contextlib import contextmanager
 from dataclasses import replace
@@ -16,6 +18,7 @@ from django.db.models import F
 from django.test import override_settings
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
+from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD
 from hq.platform.application import (
     agent_access,
     agent_admission,
@@ -32,6 +35,7 @@ from hq.platform.application.agent_limits import Slot
 from hq.platform.application.approvals import is_held
 from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.capability_policy import SET_POLICY, set_rule
+from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.own_devices import SET_OWN_DEVICE
 from hq.platform.application.refusal_codes import Code
@@ -436,3 +440,43 @@ def _tailnet_only():
 
     record = ManagedResource.objects.get(key=REWRITE)
     return {"key": record.key, "kind": record.kind, "spec": {**record.spec, "answer": TAILNET}}
+
+
+# The public half of an example ML-DSA-65 key, as long as a real one (FIPS 204's
+# 1952 bytes), so the page draws what an operator copies.
+EXAMPLE_KEY_ID = "rQ1pV1ZcI1y9u0Xb3dQx0b3p2h3c4tQx7f6l8m9n0oA"
+EXAMPLE_PUBLIC_KEY = json.dumps(
+    {
+        "use": "sig",
+        "kty": "AKP",
+        "kid": EXAMPLE_KEY_ID,
+        "alg": "ML-DSA-65",
+        "pub": base64.urlsafe_b64encode(hashlib.shake_256(b"example").digest(1952)).decode().rstrip("="),
+    },
+    separators=(",", ":"),
+)
+
+
+def pocket_id_manager(registered: bool) -> None:
+    """HQ's API in Pocket ID as the controller last reported it: its key made
+    and Pocket ID refusing it until the operator registers the manager client,
+    or registered and applied."""
+
+    record = ManagedResource.objects.get(key=API_RECORD)
+    said = "Pocket ID does not take HQ's key. Register HQ's manager client with the values on the Connections page."
+    condition = (
+        {"type": READY, "status": True, "reason": "Reconciled", "message": ""}
+        if registered
+        else {"type": DEGRADED, "status": True, "reason": "Unregistered", "message": said}
+    )
+    accepted = sorted([*record.spec["permissions"], "own_device"]) if registered else []
+    status = {
+        "accepted": accepted,
+        "granted": sorted(record.spec["grants"]) if registered else [],
+        "key_id": EXAMPLE_KEY_ID,
+        "public_key": EXAMPLE_PUBLIC_KEY,
+        "registered": registered,
+    }
+    ManagedResource.objects.filter(pk=record.pk).update(
+        last_observed_at=now(), observed_generation=record.generation, status=status, conditions=[condition]
+    )

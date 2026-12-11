@@ -2,9 +2,10 @@
 
 HQ declares the one ``pocket_id.api`` record itself (``agent_access``): the
 permissions are its catalog, and the grants are what the Agents page
-declares. The controller writes both through the ``pocket_id`` connection, a
-client of its own that holds ``apis:*`` on Pocket ID's API, never the sign-in
-client (docs/Security.md#agents).
+declares. The controller writes both as HQ's manager client, which the
+operator registers in Pocket ID once by hand with the controller's public key,
+and which proves itself with an assertion signed by that key, never a secret
+(docs/Security.md#pocket-id).
 """
 
 import re
@@ -18,12 +19,26 @@ from hq.platform.application.labels import capfirst
 from hq.platform.application.reasons import Checked, Reason, checked
 lazy from hq.platform.application.routes import reverse
 
-from ..connection_shapes import OAUTH_CLIENT, ConnectionRef
 from ..permissions import PocketID
-from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
+from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 
 API_KIND = "pocket_id.api"
 API_RECORD = "pocket-id-api"
+# The client HQ's controller acts as in Pocket ID, by the id the operator
+# gives it there.
+MANAGER_ID = "severino-hq-manager"
+# What the manager holds As itself on Pocket ID's own API, granted by hand
+# once and asked for in each token: the reconcile's routes ask apis:read or
+# apis:write (backend/internal/api/module.go), and the reads are what HQ shows
+# of Pocket ID beside them. None decides who holds admin access.
+MANAGER_SCOPES = (
+    PocketID.APIS_READ,
+    PocketID.APIS_WRITE,
+    PocketID.CLAIM_MAPPING_POLICIES_READ,
+    PocketID.CLIENTS_READ,
+    PocketID.CONFIG_READ,
+    PocketID.GROUPS_READ,
+)
 # What Pocket ID v3.0.0 takes for a permission (backend/internal/api/dto.go,
 # apiPermissionInputDto) and for an API's resource (apiCreateDto).
 KEY_LIMIT, NAME_LIMIT, DESCRIPTION_LIMIT, RESOURCE_LIMIT = 128, 50, 200, 350
@@ -106,9 +121,9 @@ class PocketIDGrant(ProviderModel):
 class PocketIDAPISpec(ProviderModel):
     """HQ's API in Pocket ID: where, its permissions, and its agents' grants."""
 
-    connection_ref: Annotated[ConnectionRef, Describe(api="The Pocket ID connection that writes it.")] = Field(
-        title="Connection"
-    )
+    manager: Annotated[
+        ClientID, Describe(api="The client HQ's controller writes it as, registered in Pocket ID by hand.")
+    ] = Field(default=MANAGER_ID, title="Manager client")
     issuer: Annotated[
         RequiredText,
         Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
@@ -145,10 +160,15 @@ class PocketIDAPISpec(ProviderModel):
 
 
 class PocketIDAPIStatus(ProviderModel):
-    """What the last apply left in Pocket ID: the keys it accepted and the clients it granted."""
+    """What the last apply left in Pocket ID, and the key HQ's manager client signs with."""
 
     accepted: Annotated[tuple[str, ...], Describe(api="The permission keys Pocket ID lists for the API.")] = ()
     granted: Annotated[tuple[str, ...], Describe(api="The clients HQ granted, by client id.")] = ()
+    key_id: Annotated[str, Describe(api="The RFC 7638 thumbprint of the key the manager client signs with.")] = ""
+    public_key: Annotated[
+        str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")
+    ] = ""
+    registered: Annotated[bool, Describe(api="Whether Pocket ID took the manager client's signed assertion.")] = False
 
 
 def in_words(key: str) -> str:
@@ -191,6 +211,7 @@ def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, 
             "Permissions", str(len(spec.get("permissions") or ()) + 1), _count(status, "accepted"), ("permissions",)
         ),
         ReadoutRow("Agents granted", _count(spec, "grants"), _count(status, "granted"), ("grants",)),
+        ReadoutRow("Key", "", str(status.get("key_id") or "")),
     )
 
 
@@ -201,7 +222,7 @@ API = ProviderSpec(
     actions={"reconcile": applies(automatic=True)},
     label="Pocket ID API",
     home=lambda _resource: reverse("agent_policy"),
-    connection_providers=("pocket_id",),
+    enrolled=True,
     hostnames=None,
     readout=_readout,
     name=lambda spec: str(spec.get("name", API_NAME)),
@@ -210,7 +231,7 @@ API = ProviderSpec(
     # HQ writes it from its catalog and the Agents page's grants.
     sourced=lambda _resource: True,
     unobserved_reason="Each apply reports the permissions Pocket ID accepted and the agents it granted.",
-    removal_gap="HQ keeps its API in Pocket ID while a Pocket ID connection manages it.",
+    removal_gap="HQ keeps its API in Pocket ID while it signs in through Pocket ID.",
 )
 
 DEFINITIONS = (API,)
@@ -218,9 +239,9 @@ DEFINITIONS = (API,)
 SHARED = (
     SharedValue(
         "PocketIDScope",
-        (PocketID.APIS_READ.api, PocketID.APIS_WRITE.api),
-        "What the controller's token asks Pocket ID's own API for: APIs read and written, and nothing else.",
-        varnames=("PocketIDScopeAPIsRead", "PocketIDScopeAPIsWrite"),
+        (" ".join(scope.api for scope in MANAGER_SCOPES),),
+        "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
+        varnames=("PocketIDManagerScopes",),
     ),
     SharedValue(
         "PocketIDDevice",
@@ -234,21 +255,6 @@ SHARED = (
     SharedValue(
         "PocketIDAPIStatus",
         PocketIDAPIStatus,
-        "What a pocket_id.api apply reports: the keys Pocket ID accepted and the clients it granted.",
+        "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
     ),
 )
-
-CONNECTIONS = {
-    "pocket_id": ConnectionKind(
-        "Pocket ID",
-        "scoped",
-        OAUTH_CLIENT,
-        create=(
-            "A confidential client of its own in Pocket ID, given these permissions As itself under "
-            "Administration, APIs, Pocket ID, Clients."
-        ),
-        create_url="https://pocket-id.org/docs/api#use-oauth-for-a-service",
-        writes=(PocketID.APIS_WRITE,),
-        gives="HQ's permissions in Pocket ID, kept in step with each release, and the agents granted them.",
-    )
-}

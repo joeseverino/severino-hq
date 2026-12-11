@@ -270,8 +270,6 @@ def connections(*more, token_left=timedelta(days=12)):
                     ["example"],
                 ),
                 answering("onepassword", "onepassword", "https://my.1password.com", "1 vault."),
-                # HQ's own client in Pocket ID, which writes HQ's API there.
-                answering("pocket-id", "pocket_id", "", "HQ's API in Pocket ID."),
                 answering(BACKUPS, "r2", "https://backups.example.com", "Bucket example-backups."),
                 *more,
             ],

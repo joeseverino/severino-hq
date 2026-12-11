@@ -1,6 +1,8 @@
 package providers
 
 import (
+	"crypto/mldsa"
+	"encoding/base64"
 	"encoding/json"
 	"maps"
 	"net/http"
@@ -9,21 +11,31 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // pocketIDFake is Pocket ID v3's admin API for APIs, answering in the shapes
 // of its OpenAPI document (apiResponseDto, paginated apiClientAccessDto,
-// problemDto): one API at most, its permissions, and each client's grant.
+// problemDto), and its token endpoint, which takes the manager's client
+// assertion only as backend/internal/oidc/federated_client_auth.go verifies
+// one: for the client registered by that id, signed by a key it pins, issued
+// and subject the client, for Pocket ID, unexpired and never replayed.
 type pocketIDFake struct {
-	mu       sync.Mutex
-	writes   []string
-	token    map[string]string
-	api      map[string]any
+	mu     sync.Mutex
+	issuer string
+	writes []string
+	token  map[string]string
+	api    map[string]any
+	// pinned is the public keys the operator registered on the manager client.
+	pinned   []map[string]any
+	jtis     map[string]bool
 	clients  map[string]map[string]any
 	refusing bool
 }
+
+const pocketIDManager = "severino-hq-manager"
 
 func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -43,9 +55,13 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for key := range r.PostForm {
 			f.token[key] = r.PostForm.Get(key)
 		}
+		if f.token["client_assertion_type"] != pocketIDAssertionType || !f.verifies(f.token["client_id"], f.token["client_assertion"]) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid_client"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"access_token": "issued", "token_type": "Bearer", "expires_in": 3600})
 	case route == "GET /api/admin/apis":
-		data := []any{map[string]any{"id": "builtin", "name": "Pocket ID", "resource": "https://id.example.com/api", "permissions": []any{}}}
+		data := []any{}
 		if f.api != nil {
 			data = append(data, f.api)
 		}
@@ -92,28 +108,142 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// verifies checks a client assertion with crypto/mldsa itself, against the
+// ML-DSA-65 keys the manager client pins, as RFC 9964 encodes them.
+func (f *pocketIDFake) verifies(clientID, assertion string) bool {
+	parts := strings.Split(assertion, ".")
+	if clientID != pocketIDManager || len(parts) != 3 {
+		return false
+	}
+	payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	var claims struct {
+		Issuer   string `json:"iss"`
+		Subject  string `json:"sub"`
+		Audience any    `json:"aud"`
+		Expiry   int64  `json:"exp"`
+		ID       string `json:"jti"`
+	}
+	if json.Unmarshal(payload, &claims) != nil || claims.Issuer != pocketIDManager || claims.Subject != pocketIDManager ||
+		!audienceIs(claims.Audience, f.issuer) || time.Unix(claims.Expiry, 0).Before(time.Now()) || f.jtis[claims.ID] {
+		return false
+	}
+	for _, jwk := range f.pinned {
+		encoded, _ := base64.RawURLEncoding.DecodeString(jwk["pub"].(string))
+		public, err := mldsa.NewPublicKey(mldsa.MLDSA65(), encoded)
+		if err == nil && jwk["alg"] == "ML-DSA-65" && mldsa.Verify(public, []byte(parts[0]+"."+parts[1]), signature, nil) == nil {
+			f.jtis[claims.ID] = true
+			return true
+		}
+	}
+	return false
+}
+
+// audienceIs is whether a JWT's aud, one string or a list (RFC 7519 4.1.3),
+// names issuer alone.
+func audienceIs(aud any, issuer string) bool {
+	if list, ok := aud.([]any); ok && len(list) == 1 {
+		aud = list[0]
+	}
+	return aud == issuer
+}
+
+// pin registers a public key on the manager client, as the operator does by hand.
+func (f *pocketIDFake) pin(t *testing.T, public string) {
+	t.Helper()
+	var jwk map[string]any
+	if err := json.Unmarshal([]byte(public), &jwk); err != nil {
+		t.Fatalf("the public key is no JWK: %v", err)
+	}
+	if _, private := jwk["priv"]; private {
+		t.Fatal("the public key carries its private half")
+	}
+	f.pinned = append(f.pinned, jwk)
+}
+
 func newPocketID(t *testing.T) (*Registry, *pocketIDFake, string) {
 	t.Helper()
-	fake := &pocketIDFake{clients: map[string]map[string]any{
+	fake := &pocketIDFake{jtis: map[string]bool{}, clients: map[string]map[string]any{
 		// A person's own device, given own_device by an administrator.
 		"phone": {"client": map[string]any{"id": "phone"}, "userDelegatedAccess": true, "userDelegatedPermissionIds": []any{"id-own_device"}, "clientAccess": false},
 	}}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
+	fake.issuer = server.URL
 	client, err := runtime.NewHTTPClient("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := New(runtime.Environment{}, supplied(oauthConnection(runtime.ConnectionProviderPocketID, "manager", "hq-manager", "synthetic")), client)
-	return r, fake, server.URL
+	return New(runtime.Environment{ACMEDir: t.TempDir()}, supplied(), client), fake, server.URL
+}
+
+// registered is a controller whose key the operator registered: its first
+// apply makes the key and reports it, and the operator pins it.
+func registered(t *testing.T) (*Registry, *pocketIDFake, string) {
+	t.Helper()
+	r, fake, issuer := newPocketID(t)
+	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.pin(t, first.Status.(PocketIDAPIStatus).PublicKey)
+	return r, fake, issuer
 }
 
 func pocketIDSpec(issuer string, grants map[string]any) Object {
 	return Object{
-		"connection_ref": "manager", "issuer": issuer, "resource": "https://hq.example.com/api/v2/", "name": "Severino HQ",
+		"manager": pocketIDManager, "issuer": issuer, "resource": "https://hq.example.com/api/v2/", "name": "Severino HQ",
 		"device":      map[string]any{"name": "Own device", "description": "Marks a client as a person's own device"},
 		"permissions": map[string]any{"view_infrastructure": map[string]any{"name": "View infrastructure", "description": "List hosts"}},
 		"grants":      grants,
+	}
+}
+
+// Before the operator registers it, the first apply makes the key, reports
+// its public half and that Pocket ID refuses it, and writes nothing; a plan
+// makes no key. Once registered, the same key signs, and a second key never
+// appears.
+func TestPocketIDKeyIsMadeOnceAndWaitsForRegistration(t *testing.T) {
+	r, fake, issuer := newPocketID(t)
+	plan, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, false)
+	if err != nil || plan.Status.(PocketIDAPIStatus).KeyID != "" {
+		t.Fatalf("a plan made a key: %v %+v", err, plan)
+	}
+	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := first.Status.(PocketIDAPIStatus)
+	if status.Registered || status.KeyID == "" || len(first.Conditions) != 1 || first.Conditions[0].Type != runtime.ConditionDegraded || len(fake.writes) != 0 {
+		t.Fatalf("unregistered apply %+v wrote %v", first, fake.writes)
+	}
+	fake.pin(t, status.PublicKey)
+	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), Object{"key_id": status.KeyID}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := result.Status.(PocketIDAPIStatus); !after.Registered || after.KeyID != status.KeyID || !result.Changed {
+		t.Fatalf("registered apply %+v", result)
+	}
+	if fake.token["client_id"] != pocketIDManager || fake.token["client_secret"] != "" {
+		t.Errorf("token request %v", fake.token)
+	}
+}
+
+// Each client the controller signs for holds a key of its own.
+func TestPocketIDKeyIsPerClient(t *testing.T) {
+	r, _, issuer := newPocketID(t)
+	manager, err := r.pocketIDKey(issuer, pocketIDManager, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := r.pocketIDKey(issuer, "hq-sign-in", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := r.pocketIDKey(issuer, pocketIDManager, false)
+	if err != nil || manager.Equal(other) || !manager.Equal(again) {
+		t.Fatal("a client's key is shared or not kept")
 	}
 }
 
@@ -139,16 +269,16 @@ func asList(value any) []any {
 // Applied to a Pocket ID with no API of HQ's, the reconcile makes it, lists
 // the declared permissions, grants each declared client and reports what
 // Pocket ID accepted. The token is asked for Pocket ID's own API with the
-// two scopes the manager needs.
+// scopes the manager holds, as the manager, with no secret.
 func TestPocketIDReconcileMakesTheAPIAndGrants(t *testing.T) {
-	r, fake, issuer := newPocketID(t)
+	r, fake, issuer := registered(t)
 	agent := map[string]any{"agent": map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}}}
 
 	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, agent), nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fake.token["grant_type"] != "client_credentials" || fake.token["resource"] != issuer+"/api" || fake.token["scope"] != "apis:read apis:write" {
+	if fake.token["grant_type"] != "client_credentials" || fake.token["resource"] != issuer+"/api" || fake.token["scope"] != string(runtime.PocketIDManagerScopes) || fake.token["client_secret"] != "" {
 		t.Errorf("token request %v", fake.token)
 	}
 	status := result.Status.(PocketIDAPIStatus)
@@ -167,13 +297,15 @@ func TestPocketIDReconcileMakesTheAPIAndGrants(t *testing.T) {
 // Applying what already holds writes nothing; a plan never writes, and says
 // what applying would change.
 func TestPocketIDReconcileIsIdempotentAndPlansWithoutWriting(t *testing.T) {
-	r, fake, issuer := newPocketID(t)
+	r, fake, issuer := registered(t)
 	spec := pocketIDSpec(issuer, map[string]any{"agent": map[string]any{"delegated": true}})
-	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true); err != nil {
+	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true)
+	if err != nil {
 		t.Fatal(err)
 	}
+	applied := Object{"granted": []any{"agent"}, "key_id": first.Status.(PocketIDAPIStatus).KeyID, "registered": true}
 	writes := len(fake.writes)
-	again, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, Object{"granted": []any{"agent"}}, true)
+	again, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, applied, true)
 	if err != nil || again.Changed || len(fake.writes) != writes {
 		t.Fatalf("a second apply wrote: %v %+v %v", err, again, fake.writes[writes:])
 	}
@@ -187,7 +319,7 @@ func TestPocketIDReconcileIsIdempotentAndPlansWithoutWriting(t *testing.T) {
 // A client the last apply granted and the declaration no longer names keeps
 // only own_device, which an administrator gave; HQ never takes it away.
 func TestPocketIDReconcileRevokesAClientNoLongerDeclared(t *testing.T) {
-	r, fake, issuer := newPocketID(t)
+	r, fake, issuer := registered(t)
 	phone := map[string]any{"phone": map[string]any{"delegated": true}}
 	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, phone), nil, true); err != nil {
 		t.Fatal(err)
@@ -210,7 +342,7 @@ func TestPocketIDReconcileRevokesAClientNoLongerDeclared(t *testing.T) {
 // A refusal reaches the operator in Pocket ID's own RFC 9457 words, each
 // refused field named.
 func TestPocketIDRefusalSaysPocketIDsWords(t *testing.T) {
-	r, fake, issuer := newPocketID(t)
+	r, fake, issuer := registered(t)
 	fake.refusing = true
 
 	_, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)

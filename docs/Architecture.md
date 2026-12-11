@@ -1537,7 +1537,10 @@ problem from the pass that reads it until one finds it running again, and
 `unit-failed` says it once. Its verbs are Start, Restart, Clear failure (`reset-failed`) and
 Enable. Each is queued like a container's and handed to the same socket. The
 kind acts on its controller's own machine (`ProviderSpec.controller_machine`),
-so no connection's manages switch gates a verb: the socket's checks below do. A
+so no connection's manages switch gates a verb: the socket's checks below do.
+A kind may instead act through a key its controller holds, registered at the
+provider by hand (`ProviderSpec.enrolled`, HQ's API in Pocket ID): no
+connection is between, and the registration is the switch. A
 finding about a unit offers the verb as a press, and its command line only to
 a reader who may not press it.
 

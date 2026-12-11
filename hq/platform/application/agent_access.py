@@ -45,7 +45,6 @@ from .sessions import SIGN_OUT, SignOutCommand, sign_out
 from .titled import Titled
 from .ui import ended
 lazy from .capabilities import capability_registry
-lazy from .connections.reachable import connections_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 
 logger = logging.getLogger("severino.agents")
@@ -341,14 +340,10 @@ def accepted() -> frozenset[str] | None:
 
 def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = None) -> bool:
     """Write HQ's API as the catalog and ``grants`` (else the grants held) say
-    now, as ``principal``. False while HQ names no issuer, no resource or no
-    Pocket ID connection, so it declares none; unchanged, it writes nothing."""
+    now, as ``principal``. False while HQ names no issuer or no resource, so it
+    declares none; unchanged, it writes nothing."""
 
-    # The settings first: every sweep asks, and reading the connections costs more.
     if not (settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE):
-        return False
-    connection = next((each.connection_ref for each in connections_for("pocket_id")), "")
-    if not connection:
         return False
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
     permissions = catalog()
@@ -356,7 +351,6 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
     spec = validate_spec(
         API_KIND,
         {
-            "connection_ref": connection,
             "issuer": settings.OIDC_ISSUER,
             "resource": settings.SEVERINO_API_RESOURCE,
             "permissions": permissions,
@@ -414,7 +408,7 @@ def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current
     if command.delegated or machine:
         grants[current_client_id] = {"delegated": command.delegated, "machine": machine}
     if not declare(principal=principal, grants=dict(sorted(grants.items()))):
-        raise PolicyError("HQ manages no API in Pocket ID: add a Pocket ID connection first.")
+        raise PolicyError("HQ signs in through no Pocket ID, so it declares no API there.")
     return {"ok": True, "client_id": current_client_id, "delegated": command.delegated, "machine": machine}
 
 
