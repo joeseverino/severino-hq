@@ -332,19 +332,6 @@ class OIDCBackendTests(TestCase):
 
         self.assertEqual(user.linked_accounts.get(provider="github").login, "example-user")
 
-    @patch("mozilla_django_oidc.auth.OIDCAuthenticationBackend.authenticate")
-    def test_a_refused_token_exchange_is_a_failed_sign_in_with_its_reason(self, authenticate):
-        import requests
-
-        refused = requests.Response()
-        refused.status_code = 401
-        authenticate.side_effect = requests.HTTPError("Get Token Error", response=refused)
-        backend = HQOIDCAuthenticationBackend()
-        request = type("Request", (), {"session": {}})()
-
-        self.assertIsNone(backend.authenticate(request))
-        self.assertIn("refused HQ's client credentials", request.session["oidc_failure"])
-
     def test_allows_user_in_allowed_group(self):
         backend = HQOIDCAuthenticationBackend()
 

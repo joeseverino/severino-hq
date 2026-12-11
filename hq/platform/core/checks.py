@@ -34,6 +34,15 @@ def deployment_identity_is_set(app_configs=None, **kwargs):
                 id="hq.W112",
             )
         )
+    if settings.SEVERINO_OIDC_ENABLED and not settings.OIDC_RP_CLIENT_KEY_PATH.exists():
+        problems.append(
+            checks.Warning(
+                "HQ has no sign-in key yet, so the identity provider refuses every sign-in.",
+                hint="Run `manage.py sign_in_key` and add the public key it prints to HQ's client at the identity "
+                "provider as a federated credential (docs/Install.md#single-sign-on).",
+                id="hq.W113",
+            )
+        )
     return problems
 
 

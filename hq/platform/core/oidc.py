@@ -17,7 +17,7 @@ lazy from hq.platform.application import roles, tokens
 lazy from hq.platform.application.avatars import SESSION_KEY, remember_avatar
 lazy from hq.platform.application.linked_accounts import SIGN_IN, bind_sign_in, record_claimed_accounts, sign_in_subject
 lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
-lazy from hq.platform.core import outbound_allowed
+lazy from hq.platform.core import outbound_allowed, sign_in_key
 lazy from hq.platform.core.attribution import signing_in
 lazy from hq.platform.core.audit import record_event
 lazy from hq.platform.core.models import AuditLog
@@ -104,7 +104,8 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         except requests.RequestException as exc:
             status = exc.response.status_code if exc.response is not None else None
             reason = (
-                "Pocket ID refused HQ's client credentials. HQ's client secret must match the one Pocket ID issued."
+                "Pocket ID refused HQ's sign-in key. Register the public key `manage.py sign_in_key` prints "
+                "as the client's federated credential."
                 if status in (400, 401)
                 else "HQ could not reach Pocket ID to finish signing in."
             )
@@ -113,6 +114,26 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             reason = "HQ could not verify the sign-in Pocket ID sent. Sign in again."
         _refuse(request, reason)
         return None
+
+    @staticmethod
+    @override
+    def get_settings(attr, *args):
+        # The library's constructor reads a client secret, which HQ never holds.
+        if attr == "OIDC_RP_CLIENT_SECRET":
+            return None
+        return OIDCAuthenticationBackend.get_settings(attr, *args)
+
+    @override
+    def get_token(self, payload):
+        """The code exchange, the client proven by a signed assertion (RFC 7523) in place of a secret.
+
+        A session's silent renewal is a sign-in through the same callback, so it
+        reaches the token endpoint only through here too.
+        """
+
+        proven = {name: value for name, value in payload.items() if name != "client_secret"}
+        proven |= {"client_assertion_type": sign_in_key.ASSERTION_TYPE, "client_assertion": sign_in_key.assertion()}
+        return super().get_token(proven)
 
     @override
     def retrieve_matching_jwk(self, token):

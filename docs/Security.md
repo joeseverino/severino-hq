@@ -359,6 +359,40 @@ is refused the audit log (`read_audit_log`) and the calendar
   provider's signing keys from the one store HQ reads at start and hourly
   (`KEYS`), never on a request. A token naming a key not held is refused and
   asks for a read, so a sign-in it stops succeeds when the person tries again.
+- <a id="sign-in-key"></a>HQ's client proves itself at the provider's token
+  endpoint with a key (RFC 7523 `private_key_jwt`, as RFC 9700 §2.5
+  recommends for a confidential client). No client secret exists, in HQ's
+  settings, the vault or the provider. Its properties:
+  - The web process makes the key the first time it needs it (a sign-in, or
+    `manage.py sign_in_key`) and keeps it in its own state, beside the
+    database (`OIDC_RP_CLIENT_KEY_PATH`, `/data/sign-in-key.pem` in the
+    image), mode 0600, owned by the account HQ runs as. It is never in the
+    image, the rendered environment, a backup or the controller's state, so
+    sign-in does not wait on the controller, and the controller's manager key
+    ([Pocket ID](#pocket-id)) is a different key, which this path never
+    reads. Root on the host can read the volume, as it can the database.
+  - The algorithm is ES512 (P-521). Pocket ID verifies ML-DSA-65, but PyJWT,
+    which signs HQ's tokens, has no ML-DSA algorithm (`get_default_algorithms`
+    in `jwt/algorithms.py`), and P-521 is the strongest curve both sides
+    carry.
+  - Each assertion names HQ's client as issuer and subject and the provider's
+    issuer as its only audience, so it is good at that provider alone, for
+    that client alone. It lives one minute and carries a random `jti`, which
+    the credential's replay protection refuses a second time. A session's
+    silent renewal is a sign-in through the same exchange.
+  - The provider pins the public half on the client, never a JWKS URL, so
+    nothing HQ serves changes what it trusts. The public key reveals nothing
+    secret, and `manage.py sign_in_key` prints it without a sign-in.
+  - A stolen key lets its holder authenticate as HQ's client at the token
+    endpoint, and no further: a code it could redeem is issued only to HQ's
+    callback and needs the PKCE verifier HQ keeps in the browser's session,
+    and nothing grants HQ's sign-in client anything on an API. It stays
+    usable until its public key is removed from the client, which ends it at
+    once.
+  - To rotate: delete the file and run `manage.py sign_in_key`, which makes
+    a new key, then replace the public key on the client. HQ reads the file
+    at each sign-in, so nothing restarts. A restore from backup makes a new
+    key the same way, since no backup holds it.
 - With SSO on, password sign-in is off. An operator with host access can turn
   it back on (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
 - The `/api/mcp/` Streamable HTTP endpoint is a separate security boundary,
@@ -1016,9 +1050,9 @@ nothing leaked.
 - [ ] If SSO is enabled, the HQ OIDC client's Logout Callback URL is
       `https://hq.example.com/accounts/login/?signed_out=1`, so signing out
       returns to HQ rather than stopping on Pocket ID.
-- [ ] If SSO is enabled, `SEVERINO_OIDC_ROLE_GROUPS=admins=operator` and
-      `SEVERINO_OIDC_CLIENT_SECRET` is delivered through the rendered app
-      environment file, not the compose interpolation `.env`.
+- [ ] If SSO is enabled, `SEVERINO_OIDC_ROLE_GROUPS=admins=operator`, and
+      the HQ OIDC client holds the key `manage.py sign_in_key` prints as its
+      federated credential, with replay protection on, and no secret.
 - [ ] The Pocket ID HQ client has PKCE enabled; HQ uses S256 in addition to
       confidential-client authentication.
 - [ ] Documentation index records carrying secrets are flagged

@@ -649,7 +649,10 @@ SEVERINO_OIDC_ALLOWED_EMAILS = _roles.parse(
 # Empty rejects every token: no issuer matches it.
 OIDC_ISSUER = env_str("SEVERINO_OIDC_ISSUER").rstrip("/")
 OIDC_RP_CLIENT_ID = env_str("SEVERINO_OIDC_CLIENT_ID")
-OIDC_RP_CLIENT_SECRET = env_str("SEVERINO_OIDC_CLIENT_SECRET")
+# HQ's client proves itself with a key of its own, never a secret
+# (core.sign_in_key): kept in the database's directory, which the web
+# process alone writes, and made there at first need.
+OIDC_RP_CLIENT_KEY_PATH = Path(_DATABASE_PATH).parent / "sign-in-key.pem"
 # `email` on every deployment: a verified address is the one claim that
 # introduces a person to an account HQ already holds (core.oidc), and the one
 # an email allowlist matches.

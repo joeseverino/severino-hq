@@ -31,9 +31,10 @@ SEVERINO_OIDC_ROLE_GROUPS = "admins=operator"
 DJANGO_TIME_ZONE = "UTC"
 SEVERINO_HQ_SOURCE = "https://github.com/example/severino-hq"
 
-# The signing key and the client secret, as password-manager references read
-# when the server starts; never the values. HQ_DEV_OP is the command that
-# reads one (`<command> read <reference>`), with its arguments.
+# The signing key, as a password-manager reference read when the server
+# starts; never the value. HQ_DEV_OP is the command that reads it
+# (`<command> read <reference>`), with its arguments. The sign-in client holds
+# no secret: register the key `mise run dev --sign-in-key` prints as its
+# federated credential.
 HQ_DEV_OP = "op"
 HQ_DEV_SECRET_REF = "op://Vault/Item/field"
-HQ_DEV_OIDC_SECRET_REF = "op://Vault/Item/field"

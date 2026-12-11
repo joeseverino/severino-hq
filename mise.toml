@@ -286,6 +286,7 @@ raw = true
 usage = '''
 flag "--fresh" help="Delete its database and migrate a new one"
 flag "--plan" help="Print what it would run under, without secrets, and exit"
+flag "--sign-in-key" help="Print the public key its sign-in client registers at the identity provider, and exit"
 '''
 run = "tools/dev/dev.sh"
 
@@ -302,7 +303,6 @@ SEVERINO_OIDC_CLIENT_ID = { required = true }
 DJANGO_TIME_ZONE = { required = true }
 HQ_DEV_OP = { required = true }
 HQ_DEV_SECRET_REF = { required = true }
-HQ_DEV_OIDC_SECRET_REF = { required = true }
 HQ_DEV_PROFILE = "secure"
 DJANGO_DEBUG = "0"
 DJANGO_BEHIND_TLS_PROXY = "1"

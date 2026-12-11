@@ -368,8 +368,30 @@ Open HQ through your proxy from a device on the tailnet, such as
 
 **Check:** you reach the dashboard, and the audit log records the sign-in.
 
-To move to single sign-on later, set the `SEVERINO_OIDC_*` variables and
-`SEVERINO_OIDC_ENABLED=1` on the item; the next render restarts HQ on them.
+### Single sign-on
+
+HQ's client proves itself at the identity provider's token endpoint with a key
+of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
+no client secret. Print the key's public half, which makes the key the first
+time:
+
+```sh
+docker exec severino-hq python manage.py sign_in_key
+```
+
+At the identity provider, give HQ's client that public key as its
+credential. Its assertions name the client ID as issuer and subject, and the
+provider's issuer URL as audience; each carries a one-use `jti`. In Pocket ID:
+turn on Federated client credentials (Administration, Application
+configuration, Features); on HQ's client, add a federated client credential
+whose Issuer and Subject are the client ID and whose Audience is the issuer
+URL, choose Public keys, paste the key, turn Replay protection on, and save.
+A client created Confidential also holds a secret, which nothing uses: remove
+it. Then set the `SEVERINO_OIDC_*` variables and `SEVERINO_OIDC_ENABLED=1` on
+the item; the next render restarts HQ on them.
+
+**Check:** you sign in through the identity provider. A key it refuses lands
+on the sign-in page saying so.
 
 ### Your GitHub account
 

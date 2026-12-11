@@ -785,7 +785,6 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_OIDC_ENABLED` | installer | `1` signs in through the identity provider and closes the password form |
 | `SEVERINO_OIDC_ISSUER` | installer | the identity provider's issuer URL |
 | `SEVERINO_OIDC_CLIENT_ID` | installer | HQ's client at the identity provider |
-| `SEVERINO_OIDC_CLIENT_SECRET` | installer | that client's secret |
 | `SEVERINO_OIDC_ROLE_GROUPS` | installer | the identity provider's groups whose members may sign in, each with the role it gives, comma-separated: `admins=operator,family=viewer`; a person in several holds the highest ([Security](Security.md#roles)) |
 | `SEVERINO_OIDC_ALLOWED_EMAILS` | installer | addresses that may sign in, honored only when the provider marks them verified, each with an optional `=role` (`viewer` when it names none) |
 | `SEVERINO_OIDC_CREATE_USER` | installer | whether a first sign-in creates the account; on by default |
