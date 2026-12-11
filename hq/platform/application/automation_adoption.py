@@ -41,7 +41,7 @@ from .automation_sources import ProcedureDeclaration
 from .command_fields import Describe, RequiredText
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec
-from .projection import read_once
+from .projection import projection_scope, read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .records.fields import RecordId
@@ -603,8 +603,14 @@ def judged(proposal_id: int) -> AdoptionPlan:
     """What adopting the proposal would do and how it compares with the
     catalog adopted now, each playbook HQ can't adopt on its own row with
     its problems, and a playbook a person rejected left as adopted;
-    RecordNotFound for a proposal HQ no longer holds."""
+    RecordNotFound for a proposal HQ no longer holds. In one projection, so
+    each playbook's row shares what the others read."""
 
+    with projection_scope():
+        return _judged(proposal_id)
+
+
+def _judged(proposal_id: int) -> AdoptionPlan:
     proposal = scan_result(proposal_id)
     if proposal is None:
         raise RecordNotFound("No scan result has that ID.")
