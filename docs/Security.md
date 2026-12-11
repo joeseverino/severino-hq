@@ -645,9 +645,16 @@ is refused the audit log (`read_audit_log`) and the calendar
     `own_device`, which the reconcile selects on each apply, so a permission
     a release adds is admitted with it. It cannot be narrower: Pocket ID
     refuses a whole sign-in that asks for one scope the client may not have
-    (`resolveResource`), and a sign-in asks for every scope HQ advertises.
-    A narrowed ceiling would also stop each refresh, which Pocket ID checks
-    again.
+    (`resolveResource`), and a sign-in asks for every permission HQ
+    advertises, beside the standard scopes (`groups`, `email`) Pocket ID
+    gives any client. A narrowed ceiling would also stop each refresh, which
+    Pocket ID checks again.
+  - Pocket ID gives every such agent its default claim-mapping policy, never
+    one chosen per client (`claimmappingpolicy/custom_scope.go`). So these
+    agents work only once the default policy puts `groups`, `email` and
+    `email_verified` in access tokens ([Setting up a
+    client](API.md#setting-up-a-client)): HQ refuses a person's token with
+    no `groups` claim with a 401.
   - The limits on one agent are HQ's: its rules, its block and the approval
     of each device it calls from, all kept per person who signed it in
     (`security.agent_subject`). Every Claude Code is one client, so two

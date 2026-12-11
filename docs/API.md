@@ -77,14 +77,10 @@ capability a token could carry and `own_device`, and writes each agent's grant
 from the Agents page. The `pocket_id` connection does it: a client of its own
 that only the controller holds. Once, in Pocket ID:
 
-1. In **Administration → OIDC Clients**, add a confidential client for HQ with
-   the client credentials grant enabled.
-2. In **Administration → APIs → Pocket ID → Clients**, add that client **As
-   itself** with `apis:read`, `apis:write`, `clients:read`, `groups:read` and
-   `claim-mapping-policies:read`, and confirm with your passkey.
-3. Store its client id and secret as HQ's Pocket ID connection
-   ([Connections](Connections.md#pocket-id)).
-4. In **Administration → Claim mappings**, duplicate the built-in policy
+1. Register HQ's manager client, which proves itself with a key the
+   controller holds and no secret, with the values and steps the Connections
+   page shows.
+2. In **Administration → Claim mappings**, duplicate the built-in policy
    and, in the copy, mark **Access token** on the `groups`, `email` and
    `email_verified` mappings, leaving each released with its own scope
    (`groups`, `email`). Make the copy the **Default policy**: a client
@@ -114,7 +110,19 @@ people, every permission but `own_device`, or as itself, the permissions named.
 Removing it there takes it back in Pocket ID. HQ never gives `own_device`, and
 keeps it on a client where an administrator gave it.
 
-Then in **Administration → OIDC Clients**, add a client per automation, with
+An agent named by a Client ID Metadata Document, as Claude Code is, needs no
+client: add its document to Pocket ID's `CIMD_URL_ALLOWLIST`, and the
+controller admits such agents at every permission but `own_device` on each
+apply. Then:
+
+```
+claude mcp add --transport http hq https://hq.example.com/api/mcp/
+```
+
+What it may and may not get: [Security](Security.md#agents-named-by-a-metadata-document).
+
+An agent without a document, and an automation, gets a client of its own. In
+**Administration → OIDC Clients**, add a client per automation, with
 the client credentials grant enabled. One client per automation, not one shared
 client: separate secrets rotate independently, and the token's `client_id`
 becomes the actor in HQ's audit log, so an import is traceable to the
@@ -122,8 +130,8 @@ credential that caused it.
 
 A person's own device (the phone app, a Shortcut) is a client of its own too,
 signed in by that person, and its user-delegated grant on the API also holds
-the `own_device` permission. Give that permission to no other client, and
-never select it for the API's metadata-document clients: HQ refuses it on a
+the `own_device` permission. Give that permission to no other client. HQ
+never selects it for metadata-document agents, and refuses it on a
 client-credentials token and on a client named by a URL.
 
 On a person's own device's client, set **Allowed User Groups** on the
@@ -1169,7 +1177,7 @@ Every answer carries a `statusMessage`, since a client shows the last one it
 was sent. A hold's is the sentence the approval card and the audit log say the
 hold by (`approval_review.asked`), then where it stands. Queued work's is how
 Runs says it stands (`work_runs.standing_of`). While it waits, it adds the
-review page's absolute address (`hq_self.site_url`, built from the declared
+review page's absolute address (`site.site_url`, built from the declared
 site host, never from the request).
 
 A decline, a lapse, an overtaken hold and a failed apply are tool errors, not
