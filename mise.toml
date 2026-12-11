@@ -82,7 +82,7 @@ node = "26.13.1"
 # The controller's Go is the release go.mod's toolchain line names, its one
 # pin, which Renovate moves; the images install it and uv from mise.lock.
 go = '{{ read_file(path="controller/go.mod") | regex_replace(pattern="(?ms).*^toolchain go([0-9.]+)$.*", rep="$1") }}'
-shellcheck = "0.11.0"
+shellcheck = "0.12.0"
 # The Go linter, its linters chosen in controller/.golangci.yml (lint:controller).
 "aqua:golangci/golangci-lint" = "2.15.0"
 # Runs the Go tests (test:controller) and renders go test's JSON events, which
