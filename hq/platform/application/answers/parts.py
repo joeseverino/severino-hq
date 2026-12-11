@@ -38,7 +38,6 @@ class CheckPart(TypedDict):
         str,
         Describe(ended(f"Where it stands: {listed((*Standing, INTENDED))}; the last is failed on purpose")),
     ]
-    limited: Annotated[bool, Describe("Met, with a limit the reader should see.")]
     serious: Annotated[bool, Describe("Whether failing it lets an attacker gain reach.")]
     detail: Annotated[str, Describe("Why it was decided so, or why it is failed on purpose, in a sentence.")]
     evidence: Annotated[str, Describe("The values it was decided from; empty for none.")]

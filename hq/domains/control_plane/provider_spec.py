@@ -753,7 +753,7 @@ class ProviderSpec:
     # the connections page what each one is for.
     #
     # Plural because one resource can need two unrelated credentials: a managed
-    # certificate is issued through a DNS token and installed over SSH.
+    # certificate is issued through a Cloudflare token and installed over SSH.
     connection_providers: tuple[str, ...] = ()
     # Whether it acts on the machine its controller runs on, through hq-host's
     # socket there, with no connection between: root's socket checks what it

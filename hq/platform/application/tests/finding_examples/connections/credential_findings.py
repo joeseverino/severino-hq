@@ -12,6 +12,7 @@ from ....tone import Tone
 from .. import AT, Example, Examples, Raised, Says, on, stored
 
 ALERTS = "cloudflare.alert"
+TOKEN = "cloudflare.api_token"
 READ = {ALERTS: ({"id": "example-alert", "account_id": "0123abcd"},)}
 REFUSED = stored(reachable=False, refusal=CREDENTIAL_REFUSAL, error="Authentication error")
 # Alerts read, and every other account reading refused: a token that works,
@@ -61,6 +62,14 @@ def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example
     return Example(given=given, raises=raises)
 
 
+def held(*lacking: str) -> dict:
+    """The Cloudflare token's own reading: every permission HQ asks of it but ``lacking``."""
+
+    granted = [name.api for name in credential_permissions("cloudflare_api") if name.api not in lacking]
+    return READ | {TOKEN: ({"connection_ref": "example-api", "id": "example-token", "granted": granted},)}
+
+
+TOKENS = ("Open API Tokens", "https://dash.cloudflare.com/profile/api-tokens")
 APP = "GitHub App"
 INSTALLATIONS = "https://github.com/settings/installations"
 ACCEPT = "the App's new permissions in its installation's settings on example."
@@ -70,7 +79,39 @@ EXAMPLES = (
     Examples(
         "credential-missing-permissions",
         fires=(
-            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 11 permissions"),)),
+            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 12 permissions"),)),
+            # Its own policies lack a write HQ asks for, added to the token it has.
+            connected(
+                held("D1 Write (account)"),
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        steps=(
+                            Do(
+                                "Add D1 Edit (account; API: D1 Write) to the token under My Profile, API Tokens, then save.",
+                                label=GRANT,
+                            ),
+                        ),
+                        primary=TOKENS,
+                    ),
+                ),
+            ),
+            # It cannot read its own policies, so it is asked for the one permission that reads them.
+            connected(
+                READ | {TOKEN: REFUSED},
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        steps=(
+                            Do(
+                                "Add API Tokens Read (user) to the token under My Profile, API Tokens, then save.",
+                                label=GRANT,
+                            ),
+                        ),
+                        primary=TOKENS,
+                    ),
+                ),
+            ),
             # The App's registration holds it, as the other installation shows,
             # and the example account's owner has not accepted it.
             installed(
@@ -103,7 +144,7 @@ EXAMPLES = (
             ),
         ),
         # Refused outright is a credential refused, said by connection-not-answering.
-        quiet=(connected(), connected({ALERTS: REFUSED}), installed({"administration": "write"})),
+        quiet=(connected(), connected(held()), connected({ALERTS: REFUSED}), installed({"administration": "write"})),
     ),
     Examples(
         "credential-expiring",

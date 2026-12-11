@@ -157,6 +157,16 @@
       "sent": "example"
     }
   ],
+  "cloudflare.api_token": [
+    {
+      "connection_ref": "example",
+      "granted": [
+        "example"
+      ],
+      "id": "example",
+      "status": "example"
+    }
+  ],
   "cloudflare.contact_submission": [
     {
       "account_id": "example",

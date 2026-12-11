@@ -194,7 +194,7 @@ class NothingWaitsToBeOptedInTests(TestCase):
     """
 
     def setUp(self):
-        managing_everything(("cloudflare_dns", "a-token"), ("portainer", "a-portainer"))
+        managing_everything(("cloudflare_api", "a-token"), ("portainer", "a-portainer"))
 
     def swept(self, **kinds):
         bridged("inventory", a_sweep(**kinds))

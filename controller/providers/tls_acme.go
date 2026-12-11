@@ -41,8 +41,8 @@ import (
 // DNS-01 issuance through lego, which speaks ACME to the certificate
 // authority. HQ supplies the account key, the challenge records and the
 // propagation wait. The account key, the lineage and nothing else are kept in
-// the ACME state directory; the DNS token is used for the challenge records
-// and never written down.
+// the ACME state directory; the Cloudflare token is used for the challenge
+// records and never written down.
 
 // acmeExchangeTimeout bounds one issuance's talk with the certificate
 // authority, from signing in to the saved lineage, apart from the propagation
@@ -224,7 +224,7 @@ func (c *cloudflareChallenges) CleanUp(ctx context.Context, _, token, _ string) 
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), acmeChallengeCleanup)
 	defer cancel()
-	client := c.r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "")
+	client := c.r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	if _, err := cloudflareRead(client.DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, record.zoneID, record.recordID)); err != nil {
 		err = fmt.Errorf("the challenge record %s could not be removed: %w", record.name, err)
 		c.mu.Lock()
@@ -271,7 +271,7 @@ func (c *cloudflareChallenges) finish(ctx context.Context) error {
 // challengeZone is the Cloudflare zone a record name falls in: the longest
 // zone name it ends with.
 func (r *Registry) challengeZone(ctx context.Context, name string) (string, error) {
-	zones, err := r.cloudflareZones(ctx)
+	zones, err := r.cloudflareZones(ctx, "")
 	if err != nil {
 		return "", err
 	}
@@ -298,7 +298,7 @@ func (r *Registry) placeChallenge(ctx context.Context, name, value string) (chal
 	if err != nil {
 		return challengeRecord{}, err
 	}
-	written, err := writtenRecord(cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "").DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, payload)))
+	written, err := writtenRecord(cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "").DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, payload)))
 	if err != nil {
 		return challengeRecord{}, err
 	}

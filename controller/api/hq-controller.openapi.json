@@ -1727,6 +1727,33 @@
         ],
         "type": "object"
       },
+      "CloudflareAPITokenRecord": {
+        "description": "The connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "granted": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "id"
+        ],
+        "type": "object"
+      },
       "CloudflareAccessAppAccessPolicyRecord": {
         "properties": {
           "id": {
@@ -2516,7 +2543,6 @@
           "acme",
           "adguard",
           "cloudflare_api",
-          "cloudflare_dns",
           "cloudflare_events",
           "github_app",
           "npm",
@@ -2531,7 +2557,6 @@
           "ConnectionProviderACME",
           "ConnectionProviderAdGuard",
           "ConnectionProviderCloudflareAPI",
-          "ConnectionProviderCloudflareDNS",
           "ConnectionProviderCloudflareEvents",
           "ConnectionProviderGitHubApp",
           "ConnectionProviderNPM",
@@ -7917,6 +7942,7 @@
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
+          "cloudflare.api_token",
           "cloudflare.contact_inbox",
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
@@ -7998,6 +8024,7 @@
           "ResourceKindCloudflareAccessApp",
           "ResourceKindCloudflareAccessServiceToken",
           "ResourceKindCloudflareAlert",
+          "ResourceKindCloudflareAPIToken",
           "ResourceKindCloudflareContactInbox",
           "ResourceKindCloudflareContactSubmission",
           "ResourceKindCloudflareD1Database",
@@ -8689,6 +8716,7 @@
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
+          "cloudflare.api_token",
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
@@ -8745,6 +8773,7 @@
           "SweptCloudflareAccessApp",
           "SweptCloudflareAccessServiceToken",
           "SweptCloudflareAlert",
+          "SweptCloudflareAPIToken",
           "SweptCloudflareContactSubmission",
           "SweptCloudflareD1Database",
           "SweptCloudflareDNSRecord",

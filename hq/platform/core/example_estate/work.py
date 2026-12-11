@@ -89,7 +89,7 @@ FAILING = "homelab"
 # and the app its open update moves to the newer release.
 APPS = "homelab"
 UPDATED_APP = "home-automation"
-_APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation is left short below
+_APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation lacks a repository below
 # The app whose update the apps repository holds open beside it once each app
 # stands in a state of its own: the DNS server every name resolves through.
 RESOLVER_APP = "adguard"
@@ -370,8 +370,7 @@ def repositories():
             "spent": 37,
         },
     )
-    # The App's installation, left without the apps repository its updates
-    # need, and without the deployments write HQ asks of it.
+    # The App's installation, left without the apps repository its updates need.
     store(
         INSTALLATION_KIND,
         {
@@ -381,7 +380,7 @@ def repositories():
             "app": "severino-hq",
             "url": "https://github.com/settings/installations/41",
             "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
-            "permissions": {**granting(credential_permissions("github_app")), "deployments": "read"},
+            "permissions": granting(credential_permissions("github_app")),
         },
     )
     # This morning's update run of the opted-in repositories, finished cleanly.
@@ -962,9 +961,9 @@ def worker_image_missing() -> None:
 # file HQ can't match; and the app it no longer holds, moved by hand.
 MERGED_APP, HELD_APP, UNMATCHED_APP, UNHELD_APP = "immich", "jellyfin", "nginx-proxy-manager", "portainer"
 # Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): the installation left short, and the release Renovate has yet to open.
+# ``__init__``): the repository the installation leaves out, and the release
+# Renovate has yet to open.
 LEFT_ON_PURPOSE = (
-    ("credential-missing-permissions", _APP),
     (UNREACHED_RULE, _APP, f"example/{APPS}"),
     (IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), HELD_APP),
 )

@@ -1103,6 +1103,15 @@ constant the bridge contract carries (`TailscaleScope`). The minting tasks ask f
 member `credential_permissions` in `hq.domains.control_plane.credential_reads`
 returns: each reading's `requires`, the reads that are not readings yet, and
 the connection kind's `writes`.
+
+A credential granted at its provider states what it holds, read as the
+reading its connection kind's `grants` names: a GitHub App's installations,
+and each Cloudflare token's own policies, read through Token Details with API
+Tokens Read. Once that reading answers, it is the whole of what the credential
+holds, so each permission HQ asks for is proven or missing, writes included. A
+permission missing there is added to the credential it has, by the step its
+provider's `grants` gives; only a credential refused or expiring is minted
+anew.
 Minting is in [Secrets](Secrets.md#minting-observer-credentials).
 
 ### What a credential can see
@@ -1161,8 +1170,8 @@ connection's "Reads".
 
 A connection observes unless its 1Password item has a `manages` field set to
 `1`, rendered as `<PREFIX>_MANAGES=1`; the controller reports it with each
-connection. Whether a credential can write is not read from the provider:
-Cloudflare says so only with API Tokens Read.
+connection. What a credential is granted decides nothing here: only that
+field does.
 
 Only a record read through a connection that manages is adopted, by a sweep or
 by an operator. A record that names its connection needs that connection to

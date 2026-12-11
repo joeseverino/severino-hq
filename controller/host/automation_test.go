@@ -88,7 +88,7 @@ func newWorker(t *testing.T) *worker {
 		{Ref: "example-edge", Provider: "ssh", Store: store, SSHTransport: transport("198.51.100.7", "7722", connections.RunnerRole)},
 		{Ref: "example-named", Provider: "ssh", Store: store, SSHTransport: transport("named.example.com", "22", connections.RunnerRole)},
 		{Ref: "example-controller", Provider: "ssh", Store: store, SSHTransport: transport("198.51.100.7", "7722", "")},
-		{Ref: "example-dns", Provider: "cloudflare_dns", Store: store, APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New(sentinel)}},
+		{Ref: "example-cloudflare", Provider: "cloudflare_api", Store: store, APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New(sentinel)}},
 	}}.Encode()
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func newWorker(t *testing.T) *worker {
 	write(filepath.Join(secrets, "controller-connections.json"), string(document))
 	for _, name := range []string{"example-server", "example-server.pub", "example-server-change", "example-server-change.pub",
 		"example-edge", "example-edge.pub", "example-named", "example-named.pub",
-		"example-controller", "example-controller.pub", "example-dns.key", "known_hosts"} {
+		"example-controller", "example-controller.pub", "example-cloudflare.key", "known_hosts"} {
 		write(filepath.Join(secrets, "ssh", name), name+"\n")
 	}
 	w.grant = Grant{Name: "automation-projects", Repositories: []string{"example/playbooks"},

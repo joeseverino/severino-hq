@@ -162,7 +162,7 @@ EXAMPLES = (
         fires=(
             Example(
                 given=lambda: connection(
-                    "cloudflare_dns", "example-dns", reachable=False, unreported_at=AT - timedelta(hours=1)
+                    "cloudflare_api", "example-dns", reachable=False, unreported_at=AT - timedelta(hours=1)
                 ),
                 raises=(Raised(on("example-controller", "The controller reports no connections")),),
             ),
@@ -183,7 +183,7 @@ EXAMPLES = (
         "controller-sweep-stale",
         fires=(
             estate(
-                lambda: connection("cloudflare_dns", "example-dns"),
+                lambda: connection("cloudflare_api", "example-dns"),
                 lambda: connection("adguard", "example-adguard"),
                 held("old", seen=STALE),
                 zone("old-zone", seen=STALE),

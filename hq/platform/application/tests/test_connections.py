@@ -42,9 +42,9 @@ A_PORTAINER = {
     "probed": True,
     "detail": "2 of 2 environments reachable.",
 }
-A_DNS_TOKEN = {
-    "connection_ref": "cloudflare-dns",
-    "provider": "cloudflare_dns",
+A_CLOUDFLARE_TOKEN = {
+    "connection_ref": "example-cloudflare",
+    "provider": "cloudflare_api",
     "endpoint": "https://api.cloudflare.com/client/v4",
     "reaches": ["example.com", "example.net"],
     "ok": True,
@@ -66,7 +66,7 @@ class RecordingTests(TestCase):
         observation must not do.
         """
 
-        sweep(A_PORTAINER, A_DNS_TOKEN)
+        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
         sweep(A_PORTAINER)
 
         self.assertEqual(
@@ -83,7 +83,7 @@ class RecordingTests(TestCase):
         """
 
         sweep(A_PORTAINER, controller_id="a-controller")
-        sweep(A_DNS_TOKEN, controller_id="another-controller")
+        sweep(A_CLOUDFLARE_TOKEN, controller_id="another-controller")
 
         self.assertEqual(ProviderConnection.objects.count(), 2)
 
@@ -95,7 +95,7 @@ class RecordingTests(TestCase):
         stays invisible.
         """
 
-        sweep({**A_DNS_TOKEN, "ok": False, "detail": "Token is not valid."})
+        sweep({**A_CLOUDFLARE_TOKEN, "ok": False, "detail": "Token is not valid."})
 
         (row,) = ProviderConnection.objects.all()
         self.assertEqual(row.detail, "Token is not valid.")
@@ -110,7 +110,7 @@ class RecordingTests(TestCase):
             sweep(
                 A_PORTAINER,
                 {
-                    **A_DNS_TOKEN,
+                    **A_CLOUDFLARE_TOKEN,
                     "endpoint": "https://operator:secret@example.test/api",
                 },
             )
@@ -121,7 +121,7 @@ class RecordingTests(TestCase):
         with self.assertRaisesRegex(ValueError, "private URL parts"):
             sweep(
                 {
-                    **A_DNS_TOKEN,
+                    **A_CLOUDFLARE_TOKEN,
                     "endpoint": "https://api.example.test/v1?token=secret",
                 },
             )
@@ -163,9 +163,9 @@ class DerivationTests(TestCase):
         )
 
     def test_which_domains_can_be_declared_is_what_the_token_may_edit(self):
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
-        self.assertEqual(zone(NameContext())["connection_ref"], (("cloudflare-dns",) * 2,))
+        self.assertEqual(zone(NameContext())["connection_ref"], (("example-cloudflare",) * 2,))
 
     def test_a_broken_connection_is_offered_last_and_says_so(self):
         """Still offered, because it is the one that already exists.
@@ -211,7 +211,7 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.user = operator(self.client)
 
     def test_the_page_lists_what_the_controller_reported(self):
-        sweep(A_PORTAINER, A_DNS_TOKEN)
+        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
 
         response = self.client.get(reverse("control_plane:connections"))
 
@@ -220,7 +220,7 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertContains(response, PROVIDERS[CONTAINER_KIND].label)
 
     def test_the_controller_observed_family_leads_the_inventory(self):
-        sweep(A_PORTAINER, A_DNS_TOKEN)
+        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
 
         groups = connection_catalog(principal=cli_principal())
 
@@ -241,7 +241,7 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         nothing to read again, so its row offers no read; one that reads does."""
 
         sweep(
-            A_DNS_TOKEN,
+            A_CLOUDFLARE_TOKEN,
             {
                 "connection_ref": "example-vault",
                 "provider": "onepassword",
@@ -259,7 +259,7 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         }
         self.assertFalse(rows["example-vault"].reads)
         self.assertIsNone(rows["example-vault"].read_now)
-        self.assertIsNotNone(rows["cloudflare-dns"].read_now)
+        self.assertIsNotNone(rows["example-cloudflare"].read_now)
 
     def test_a_row_offers_no_command_that_deletes_what_its_connection_holds(self):
         """Deleting what a connection holds is its family's Manage page's,
@@ -276,11 +276,11 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertNotIn(deletes, replace(view, actions=(*view.actions, deletes)).row_actions)
 
     def test_the_reads_column_names_what_the_tally_counts_and_nothing_it_only_changes(self):
-        """The row's reads and its tally are one list: each
-        reading the sweep counts is named once, in one set of words, and a kind
-        the credential may change but no sweep reads is under "Changes"."""
+        """The row names each reading the sweep counts once, in one set of
+        words, beside what it reads that no sweep makes, and a kind the
+        credential may change but no sweep reads is under "Changes"."""
 
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
         response = self.client.get(reverse("control_plane:connections"))
 
@@ -288,10 +288,12 @@ class ConnectionPageTests(SentinelMixin, TestCase):
             row
             for _purpose, rows in response.context["connections"].purposes
             for row in rows
-            if row.instance.connection_ref == "cloudflare-dns"
+            if row.instance.connection_ref == "example-cloudflare"
         ]
         page = all_elements(response)
-        (tr,) = [element for element in page if element.tag == "tr" and "cloudflare-dns" in element.attrs.get("id", "")]
+        (tr,) = [
+            element for element in page if element.tag == "tr" and "example-cloudflare" in element.attrs.get("id", "")
+        ]
         reads_cell = [element for element in page if element.tag == "td" and element.ancestors[-1:] == (tr,)][1]
 
         # Every item of the cell's list, a read past the first few in the
@@ -313,8 +315,10 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         named = [next(element for element in page if element.ancestors[-1:] == (item,)).words for item in items]
 
         self.assertTrue(named)
-        self.assertEqual(sorted(named), sorted(sight.label for sight in row.sight.sights))
-        self.assertEqual(len(named), sum(count for count, _state in row.sight.tally))
+        self.assertEqual(sorted(named), sorted(read.label for read in row.reads))
+        self.assertEqual(
+            len([read for read in row.reads if read.sight]), sum(count for count, _state in row.sight.tally)
+        )
         self.assertIn(PROVIDERS["tls.certificate"].label, changes)
         self.assertNotIn(PROVIDERS["tls.certificate"].label, named)
 
@@ -377,7 +381,7 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         self.assertContains(response, "a-portainer")
 
     def test_a_second_visit_derives_nothing(self):
-        sweep(A_PORTAINER, A_DNS_TOKEN)
+        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
         with frozen():
             with counting() as (first, _served):
                 self.client.get(reverse("control_plane:connections"))
@@ -396,7 +400,7 @@ class OfferTests(TestCase):
     """
 
     def test_a_name_in_no_reachable_zone_is_not_offered_public_dns(self):
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
         offers = dict(_certificate_and_dns("probe.invalid")["dns"].declarable)
 
@@ -404,21 +408,21 @@ class OfferTests(TestCase):
         self.assertIn("adguard.rewrite", offers)
 
     def test_it_says_why_rather_than_dropping_the_option(self):
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
         refused = dict(_certificate_and_dns("probe.invalid")["certificate"].unavailable)
 
         self.assertTrue(refused[PROVIDERS["tls.certificate"].label])
 
     def test_the_option_that_works_is_offered_in_its_place(self):
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
         offers = dict(_certificate_and_dns("probe.invalid")["certificate"].declarable)
 
         self.assertIn("tls.uploaded_certificate", offers)
 
     def test_a_name_in_a_reachable_zone_keeps_both(self):
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
         facets = _certificate_and_dns("probe.example.com")
 
@@ -501,7 +505,7 @@ class SeedTests(TestCase):
 
         from ..naming import name_context
 
-        sweep({**A_DNS_TOKEN, "reaches": ["dev.example.com"]})
+        sweep({**A_CLOUDFLARE_TOKEN, "reaches": ["dev.example.com"]})
         seeded = PROVIDERS["cloudflare.dns_record"].seed(name_context("probe.dev.example.com"))
 
         self.assertEqual(seeded["zone"], "dev.example.com")
@@ -621,7 +625,7 @@ class ControllerColumnTests(SignedInTestCase):
     """
 
     def test_one_controller_is_not_named_on_every_row(self):
-        sweep(A_PORTAINER, A_DNS_TOKEN, controller_id="a-controller")
+        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN, controller_id="a-controller")
 
         response = self.client.get(reverse("control_plane:connections"))
 
@@ -629,7 +633,7 @@ class ControllerColumnTests(SignedInTestCase):
 
     def test_two_controllers_are_told_apart(self):
         sweep(A_PORTAINER, controller_id="a-controller")
-        sweep(A_DNS_TOKEN, controller_id="another-controller")
+        sweep(A_CLOUDFLARE_TOKEN, controller_id="another-controller")
 
         response = self.client.get(reverse("control_plane:connections"))
 
@@ -650,7 +654,7 @@ class ExpiredCredentialTests(TestCase):
 
         from ..naming import name_context
 
-        sweep({**A_DNS_TOKEN, "ok": False, "reaches": [], "detail": "Token expired."})
+        sweep({**A_CLOUDFLARE_TOKEN, "ok": False, "reaches": [], "detail": "Token expired."})
         context = name_context("probe.example.com")
 
         self.assertFalse(context.swept)
@@ -662,7 +666,7 @@ class ExpiredCredentialTests(TestCase):
 
         from ..naming import name_context
 
-        sweep({**A_DNS_TOKEN, "probed": False, "reaches": []})
+        sweep({**A_CLOUDFLARE_TOKEN, "probed": False, "reaches": []})
 
         self.assertEqual(
             PROVIDERS["cloudflare.dns_record"].applies(name_context("a.example.com")),
@@ -676,7 +680,7 @@ class ExpiredCredentialTests(TestCase):
 
         from ..naming import name_context
 
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
         self.assertNotEqual(
             PROVIDERS["cloudflare.dns_record"].applies(name_context("probe.invalid")),
@@ -694,7 +698,7 @@ class OutwardLinkChoiceTests(TestCase):
 
     def setUp(self):
         self.user = operator(self.client)
-        sweep(A_PORTAINER, A_DNS_TOKEN)
+        sweep(A_PORTAINER, A_CLOUDFLARE_TOKEN)
 
     def test_nothing_chosen_shows_everything(self):
         from ..outward_links import outward_links
@@ -805,7 +809,7 @@ class DependsOnceTests(TestCase):
     def setUp(self):
 
         for name in ("example.com", "example.net"):
-            declare(name.replace(".", "-"), "cloudflare.zone", {"zone": name, "connection_ref": "cloudflare-dns"})
+            declare(name.replace(".", "-"), "cloudflare.zone", {"zone": name, "connection_ref": "example-cloudflare"})
         declare(
             "www-record",
             "cloudflare.dns_record",
@@ -814,10 +818,10 @@ class DependsOnceTests(TestCase):
                 "name": "www.example.com",
                 "record_type": "CNAME",
                 "content": "example.com",
-                "connection_ref": "cloudflare-dns",
+                "connection_ref": "example-cloudflare",
             },
         )
-        sweep(A_DNS_TOKEN)
+        sweep(A_CLOUDFLARE_TOKEN)
 
     def instance(self):
         group = next(
@@ -825,7 +829,7 @@ class DependsOnceTests(TestCase):
             for group in connection_catalog(principal=cli_principal())
             if group.spec.name == CONTROLLER_CONNECTIONS
         )
-        return next(item.instance for item in group.connections if item.instance.label == "cloudflare-dns")
+        return next(item.instance for item in group.connections if item.instance.label == "example-cloudflare")
 
     def test_a_zone_is_named_once(self):
         self.assertEqual([link.label for link in self.instance().dependencies], ["www.example.com at example.com"])

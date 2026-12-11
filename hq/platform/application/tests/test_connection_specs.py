@@ -100,7 +100,7 @@ class ConnectionExecutionTests(SentinelMixin, TestCase):
     def test_core_spec_derives_controller_abilities_and_carries_no_credential(self):
         plant_credentials()
         connection(
-            "cloudflare_dns",
+            "cloudflare_api",
             "example-cloudflare",
             controller_id="controller",
             endpoint="https://api.cloudflare.com/client/v4",
@@ -533,7 +533,7 @@ class GrantEvidenceTests(TestCase):
             connection_catalog(principal=READER)
 
     def test_controller_connections_carry_their_providers_credential_model(self):
-        for provider in ("ssh", "cloudflare_dns"):
+        for provider in ("ssh", "cloudflare_api"):
             connection(provider, f"a-{provider}", controller_id="controller", reaches=["example.test"])
 
         by_ref = {item["label"]: item for item in _standing(READER) if item["family"] == "infrastructure.controllers"}
@@ -543,9 +543,28 @@ class GrantEvidenceTests(TestCase):
         self.assertEqual(by_ref["a-ssh"]["authority"], "whole_account")
         self.assertTrue(all(a["evidence"] == "coarse" for a in _abilities(by_ref["a-ssh"])))
         # A scoped token whose service has not said what it holds, said so.
-        self.assertEqual(by_ref["a-cloudflare_dns"]["credential_model"], "scoped")
-        self.assertEqual(by_ref["a-cloudflare_dns"]["authority"], "unknown")
-        self.assertTrue(all(a["evidence"] == "unknown" for a in _abilities(by_ref["a-cloudflare_dns"])))
+        self.assertEqual(by_ref["a-cloudflare_api"]["credential_model"], "scoped")
+        self.assertEqual(by_ref["a-cloudflare_api"]["authority"], "unknown")
+        self.assertTrue(all(a["evidence"] == "unknown" for a in _abilities(by_ref["a-cloudflare_api"])))
+
+    def test_a_credential_whose_provider_states_its_grants_is_judged_by_them(self):
+        from hq.domains.control_plane.credential_reads import credential_permissions
+        from hq.domains.control_plane.provider_adapters.github import granting
+
+        from ..inventory_testing import store
+
+        asked = granting(credential_permissions("github_app"))
+        grants = {"a-full": asked, "a-short": {**asked, "deployments": "read"}}
+        for ref in grants:
+            connection("github_app", ref)
+        store("github.installation", *({"connection_ref": ref, "permissions": held} for ref, held in grants.items()))
+
+        by_ref = {item["label"]: item for item in _standing(READER) if item["family"] == "infrastructure.controllers"}
+
+        # Granted everything HQ asks, each change it makes is proven, writes included.
+        self.assertEqual(by_ref["a-full"]["authority"], "proven")
+        # Short of one write, that write is what it lacks.
+        self.assertEqual(by_ref["a-short"]["authority"], "missing")
 
     def test_keyless_gateways_prove_themselves_without_a_credential(self):
         lookup = Principal("lookup", "test", frozenset({Capability.READ, Capability.LOOK_UP_PUBLIC_RECORDS}))

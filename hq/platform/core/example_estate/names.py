@@ -34,7 +34,6 @@ SSO = "hq.platform.core.oidc.HQOIDCAuthenticationBackend"
 GITHUB_LOGIN = "joeseverino"
 
 PORTAINER = "portainer"
-DNS = "cloudflare-dns"
 CLOUDFLARE = "cloudflare"
 PROXY_REF = "npm"
 ADGUARD = "adguard"

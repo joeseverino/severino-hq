@@ -112,7 +112,6 @@ const (
 	ConnectionProviderACME             ConnectionProvider = "acme"
 	ConnectionProviderAdGuard          ConnectionProvider = "adguard"
 	ConnectionProviderCloudflareAPI    ConnectionProvider = "cloudflare_api"
-	ConnectionProviderCloudflareDNS    ConnectionProvider = "cloudflare_dns"
 	ConnectionProviderCloudflareEvents ConnectionProvider = "cloudflare_events"
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
 	ConnectionProviderNPM              ConnectionProvider = "npm"
@@ -132,8 +131,6 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderAdGuard:
 		return true
 	case ConnectionProviderCloudflareAPI:
-		return true
-	case ConnectionProviderCloudflareDNS:
 		return true
 	case ConnectionProviderCloudflareEvents:
 		return true
@@ -1082,6 +1079,7 @@ const (
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
 	ResourceKindCalendarFeed                 ResourceKind = "calendar.feed"
 	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
+	ResourceKindCloudflareAPIToken           ResourceKind = "cloudflare.api_token"
 	ResourceKindCloudflareAccessApp          ResourceKind = "cloudflare.access_app"
 	ResourceKindCloudflareAccessServiceToken ResourceKind = "cloudflare.access_service_token"
 	ResourceKindCloudflareAlert              ResourceKind = "cloudflare.alert"
@@ -1175,6 +1173,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCalendarFeed:
 		return true
 	case ResourceKindCalendarSubscription:
+		return true
+	case ResourceKindCloudflareAPIToken:
 		return true
 	case ResourceKindCloudflareAccessApp:
 		return true
@@ -1453,6 +1453,7 @@ const (
 	SweptAdGuardRewrite               SweptKind = "adguard.rewrite"
 	SweptCaddyRoute                   SweptKind = "caddy.route"
 	SweptCalendarFeed                 SweptKind = "calendar.feed"
+	SweptCloudflareAPIToken           SweptKind = "cloudflare.api_token"
 	SweptCloudflareAccessApp          SweptKind = "cloudflare.access_app"
 	SweptCloudflareAccessServiceToken SweptKind = "cloudflare.access_service_token"
 	SweptCloudflareAlert              SweptKind = "cloudflare.alert"
@@ -1517,6 +1518,8 @@ func (e SweptKind) Valid() bool {
 	case SweptCaddyRoute:
 		return true
 	case SweptCalendarFeed:
+		return true
+	case SweptCloudflareAPIToken:
 		return true
 	case SweptCloudflareAccessApp:
 		return true
@@ -1972,6 +1975,14 @@ type Capability struct {
 
 	// Kind Every kind of resource or reading HQ's provider registry declares.
 	Kind ResourceKind `json:"kind"`
+}
+
+// CloudflareAPITokenRecord The connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
+type CloudflareAPITokenRecord struct {
+	ConnectionRef string   `json:"connection_ref"`
+	Granted       []string `json:"granted,omitempty"`
+	ID            string   `json:"id"`
+	Status        string   `json:"status,omitempty"`
 }
 
 // CloudflareAccessAppAccessPolicyRecord defines model for CloudflareAccessAppAccessPolicyRecord.

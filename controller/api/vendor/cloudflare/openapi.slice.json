@@ -668,6 +668,26 @@
     }
    }
   },
+  "/user/tokens/{token_id}": {
+   "get": {
+    "operationId": "user-api-tokens-token-details",
+    "parameters": [
+     {
+      "name": "token_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Token Details response"
+     }
+    }
+   }
+  },
   "/zones": {
    "get": {
     "operationId": "zones-get",
@@ -1352,6 +1372,16 @@
     "minLength": 32,
     "x-auditable": true
    },
+   "iam_effect": {
+    "description": "Allow or deny operations against the resources.",
+    "type": "string",
+    "example": "allow",
+    "enum": [
+     "allow",
+     "deny"
+    ],
+    "x-auditable": true
+   },
    "iam_expires_on": {
     "description": "The expiration time on or after which the JWT MUST NOT be accepted for processing.",
     "type": "string",
@@ -1396,12 +1426,144 @@
     "example": "2018-07-01T05:20:00Z",
     "x-auditable": true
    },
+   "iam_permission_group": {
+    "description": "A named group of permissions that map to a group of operations against resources.",
+    "type": "object",
+    "properties": {
+     "id": {
+      "description": "Identifier of the permission group.",
+      "type": "string",
+      "example": "6d7f2f5f5b1d4a0e9081fdc98d432fd1",
+      "x-auditable": true
+     },
+     "name": {
+      "description": "Name of the permission group.",
+      "type": "string",
+      "example": "Load Balancer",
+      "x-auditable": true
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "iam_permission_groups": {
+    "description": "A set of permission groups that are specified to the policy.",
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/iam_permission_group"
+    },
+    "example": [
+     {
+      "id": "c8fed203ed3043cba015a93ad1616f1f",
+      "meta": {
+       "label": "load_balancer_admin",
+       "scopes": "com.cloudflare.api.account"
+      },
+      "name": "Zone Read"
+     },
+     {
+      "id": "82e64a83756745bbbb1c9c2701bf816b",
+      "meta": {
+       "label": "fbm_user",
+       "scopes": "com.cloudflare.api.account"
+      },
+      "name": "Magic Network Monitoring"
+     }
+    ]
+   },
+   "iam_policy_identifier": {
+    "description": "Policy identifier.",
+    "type": "string",
+    "example": "f267e341f3dd4697bd3b9f71dd96247f",
+    "x-auditable": true,
+    "x-stainless-terraform-always-send": true
+   },
+   "iam_policy_with_permission_groups_and_resources": {
+    "type": "object",
+    "properties": {
+     "effect": {
+      "$ref": "#/components/schemas/iam_effect"
+     },
+     "id": {
+      "$ref": "#/components/schemas/iam_policy_identifier"
+     },
+     "permission_groups": {
+      "$ref": "#/components/schemas/iam_permission_groups"
+     },
+     "resources": {
+      "$ref": "#/components/schemas/iam_resources"
+     }
+    },
+    "required": [
+     "id",
+     "effect",
+     "permission_groups",
+     "resources"
+    ],
+    "title": "Policy with Permission Groups and Resources"
+   },
+   "iam_resources": {
+    "description": "A list of resource names that the policy applies to.",
+    "example": {
+     "com.cloudflare.api.account.zone.22b1de5f1c0e4b3ea97bb1e963b06a43": "*"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/iam_resources_type_object_string"
+     },
+     {
+      "$ref": "#/components/schemas/iam_resources_type_object_nested"
+     }
+    ],
+    "x-auditable": true
+   },
+   "iam_resources_type_object_nested": {
+    "description": "Map of nested resource permissions",
+    "type": "object",
+    "additionalProperties": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "description": "Nested permission object",
+     "type": "object"
+    }
+   },
+   "iam_resources_type_object_string": {
+    "description": "Map of simple string resource permissions",
+    "type": "object",
+    "additionalProperties": {
+     "description": "Simple permission string like \"*\"",
+     "type": "string"
+    }
+   },
+   "iam_token_base": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/iam_token_identifier"
+     },
+     "policies": {
+      "$ref": "#/components/schemas/iam_token_policies"
+     },
+     "status": {
+      "$ref": "#/components/schemas/iam_token_status"
+     }
+    }
+   },
    "iam_token_identifier": {
     "description": "Token identifier tag.",
     "type": "string",
     "example": "ed17574386854bf78a67040be0a770b0",
     "maxLength": 32,
     "x-auditable": true
+   },
+   "iam_token_policies": {
+    "description": "List of access policies assigned to the token.",
+    "type": "array",
+    "items": {
+     "$ref": "#/components/schemas/iam_policy_with_permission_groups_and_resources"
+    }
    },
    "iam_token_status": {
     "description": "Status of the token.",

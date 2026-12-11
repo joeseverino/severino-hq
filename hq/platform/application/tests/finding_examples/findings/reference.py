@@ -27,7 +27,7 @@ def in_zones(*records: dict, read=LISTED, raises: tuple[Says, ...] = ()) -> Exam
     ``read`` says otherwise (None: never read)."""
 
     def given() -> None:
-        connection("cloudflare_dns", "example-dns")
+        connection("cloudflare_api", "example-dns")
         for each in records:
             if each.get("expected"):
                 declare("expected", ZONE, {"zone": each["expected"]})

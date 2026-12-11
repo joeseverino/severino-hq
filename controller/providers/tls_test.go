@@ -59,11 +59,11 @@ func tlsConsumers() []connections.Connection {
 	}
 }
 
-// tlsIssuing is tlsConsumers with what an order needs: the DNS token the
+// tlsIssuing is tlsConsumers with what an order needs: the Cloudflare token the
 // challenge is answered with, and the certificate authority account.
 func tlsIssuing(directory string) []connections.Connection {
 	return append(tlsConsumers(),
-		apiTokenConnection(runtime.ConnectionProviderCloudflareDNS, "cloudflare_dns", "https://example.invalid", "synthetic"),
+		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "cloudflare", "https://example.invalid", "synthetic"),
 		acmeConnection("acme", "ops@example.test", directory),
 	)
 }
@@ -82,7 +82,7 @@ func issuingHarness(t *testing.T, env runtime.Environment) *tlsHarness {
 		h.http.answers["/zones/zone-"+zone+"/dns_records"] = envelope(Object{"id": "record", "type": "TXT"})
 		h.http.answers["/zones/zone-"+zone+"/dns_records/record"] = envelope(Object{"id": "record"})
 	}
-	h.http.routes["/zones?page=1&per_page=100"] = envelope(zones)
+	h.http.routes["/zones?page=1&per_page=50"] = envelope(zones)
 	h.dialer.issued = func() []byte {
 		lineage, _ := h.r.lineagePath(TLSCertificateSpec{CertificateName: "a"})
 		chain, _, _ := readLineage(lineage)

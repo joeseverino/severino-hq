@@ -1,6 +1,7 @@
 """Public DNS: the record-type registry, Cloudflare records and the zones they live in."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass
 from typing import Annotated, Any, Literal, get_args, override
 
@@ -15,11 +16,11 @@ from hq.platform.application.tone import Phrase, Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
-from ..credential_spec import Minter
+from ..credential_spec import Granted, Grants, Minter
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
-from ..permissions import Cloudflare
+from ..permissions import Cloudflare, Permission
 from ..provider_spec import (
     ConnectionKind,
     InboundSpec,
@@ -576,7 +577,7 @@ DNS_RECORD = ProviderSpec(
     },
     label="Public DNS record",
     applies=_public_dns_applies,
-    connection_providers=("cloudflare_dns",),
+    connection_providers=("cloudflare_api",),
     advanced_fields=("priority", "ttl"),
     public_effect=True,
     facet="dns",
@@ -618,12 +619,12 @@ ZONE = ProviderSpec(
     stands_for=lambda _key, spec: ("zone", str(spec.get("zone", ""))),
     home=lambda resource: named_page("zones:detail", resource, "zone"),
     console=lambda record: cloudflare_dashboard(record, str(record.get("zone", ""))),
-    connection_providers=("cloudflare_dns",),
+    connection_providers=("cloudflare_api",),
     public_effect=True,
     hostnames=None,
     readout=_zone_readout,
     _from_record=_zone_from_record,
-    sample_record={"zone": "example.com", "connection_ref": "example-dns"},
+    sample_record={"zone": "example.com", "connection_ref": "example-api"},
     choices="hq.platform.application.provider_choices:zone",
     identity=_zone_identity,
     key_hint=_zone_key_hint,
@@ -733,6 +734,29 @@ SHARED = (
     ),
 )
 
+
+# Where a Cloudflare token is created and its permissions edited.
+_TOKENS = "https://dash.cloudflare.com/profile/api-tokens"
+
+
+def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...]:
+    granted = set(record.get("granted") or ())
+    return tuple(permission for permission in asked if permission.api not in granted)
+
+
+def _grant(
+    _records: tuple[Mapping[str, Any], ...], _registered: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
+) -> Granted:
+    """Cloudflare's step for ``missing``: a token's permissions are edited on
+    the token itself, under My Profile, API Tokens."""
+
+    names = get_text_list([str(name) for name in missing], "and")
+    return Granted(
+        f"Add {names} to the token under My Profile, API Tokens, then save.",
+        (("Open API Tokens", _TOKENS),),
+    )
+
+
 # The connection this provider's credential arrives through, beside its kinds:
 # admitting the module admits both.
 CONNECTIONS = {
@@ -741,11 +765,13 @@ CONNECTIONS = {
         "scoped",
         API_TOKEN,
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
-        create_url="https://dash.cloudflare.com/profile/api-tokens",
-        # Changing a contact message's status, notes or presence: the
-        # cloudflare.contact_inbox declaration.
-        writes=(Cloudflare.D1_EDIT,),
-        gives="Your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
+        create_url=_TOKENS,
+        # Changing a contact message's status, notes or presence (the
+        # cloudflare.contact_inbox declaration), and a domain's DNS records
+        # and the ACME challenges a certificate order writes there.
+        writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
+        grants=Grants(readings.API_TOKEN_KIND, _short, _grant),
+        gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",
             stores=(("--store", "API_TOKEN"),),
@@ -764,15 +790,6 @@ CONNECTIONS = {
                 requires=(Cloudflare.ACCOUNT_ANALYTICS_READ,),
             ),
         ),
-    ),
-    "cloudflare_dns": ConnectionKind(
-        "Cloudflare DNS",
-        "scoped",
-        API_TOKEN,
-        create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens, limited to your zones.",
-        create_url="https://dash.cloudflare.com/profile/api-tokens",
-        writes=(Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
-        gives="Your domains and their public DNS records.",
     ),
     # The host's listener alone is lent it (hq-host controller --events): the
     # Worker's socket address (wss://, ending /socket) and the SOCKET_TOKEN

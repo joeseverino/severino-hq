@@ -408,7 +408,7 @@ through a connection that manages ([Derived Facts](Derived-Facts.md#adoption)).
 
 On each pass the controller probes every connection it was handed and reports
 what answered and what it can act on: the machines behind a Portainer, the
-zones a DNS token may edit. HQ stores the report, not the credential, and
+zones a Cloudflare token may edit. HQ stores the report, not the credential, and
 `/infrastructure/connections/` shows it. OAuth probes exchange the client
 credential for a short-lived token and discard it at once.
 
@@ -502,6 +502,8 @@ create nothing: a secret goes into 1Password and nowhere else.
 - `mise run mint:cloudflare` needs a bootstrap token with API Tokens
   Edit (API Tokens Write in the API). It resolves the names of every permission the cloudflare_api readings need
   and creates a user-owned token with an expiry and optional client IP ranges.
+  A user permission (API Tokens Read) is granted on the bootstrap token's own
+  user, which its policies name.
   `--list-groups` prints the current names.
 - `mise run mint:tailscale` creates an OAuth client with every scope the tailscale readings need, all `:read`. The bootstrap needs the
   `oauth_keys` scope: an API access token, or an OAuth client given as

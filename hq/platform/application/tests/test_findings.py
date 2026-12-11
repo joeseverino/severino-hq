@@ -43,7 +43,7 @@ class FindingsTests(SentinelMixin, TestCase):
     def setUp(self):
         self.now = timezone.now()
         connection(
-            "cloudflare_dns",
+            "cloudflare_api",
             "example-cloudflare",
             endpoint="https://api.example.test/client/v4",
             reaches=["example.com"],
