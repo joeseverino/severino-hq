@@ -12,7 +12,6 @@ is how each deployment stands, never the state HQ asked for.
 from functools import partial
 from typing import Any, Final
 
-from django.conf import settings
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
@@ -35,6 +34,7 @@ lazy from .github_estate import repositories
 lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
 lazy from .projection import read_once
 lazy from .resource_operations import THEN, acting_for, queue_carried, refusal
+lazy from .site import site_url
 lazy from .work_runs import run_url, standing as run_standing
 
 # Why HQ asks GitHub for no deployment of an apply it cannot name there.
@@ -71,7 +71,7 @@ def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
     if not repository:
         return {}
     acting = acting_for(run)
-    log = f"https://{settings.SEVERINO_SITE_HOST}{run_url(str(run.pk))}"
+    log = site_url(run_url(str(run.pk)))
     keys = []
     for host in hosts:
         spec = {"repository": repository, "environment": host, "sha": sha, "run": str(run.pk)}

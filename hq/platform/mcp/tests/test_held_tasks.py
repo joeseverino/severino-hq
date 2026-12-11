@@ -24,9 +24,9 @@ from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, Ope
 from hq.platform.application.approval_review import asked
 from hq.platform.application.approvals import ApproveCommand, RejectCommand, approve, reject
 from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
-from hq.platform.application.hq_self import site_host
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, mcp_principal, web_principal
+from hq.platform.application.site import site_url
 from hq.platform.core.testing import declare, operator
 
 from ..identity import set_principal
@@ -161,7 +161,7 @@ class HeldTaskTests(TestCase):
         created, read = self._held_task()
 
         held = ApprovalRequest.objects.get()
-        link = f"https://{site_host()}{reverse('core:approval_entry', kwargs={'approval_id': held.pk})}"
+        link = site_url(reverse("core:approval_entry", kwargs={"approval_id": held.pk}))
         for answer in (created.status_message, read["statusMessage"]):
             # The sentence the decision card and the audit log say it by.
             self.assertIn(str(asked(held)), answer)

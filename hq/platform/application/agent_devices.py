@@ -24,8 +24,8 @@ from .refusal_codes import Code
 from .security import AGENT_SURFACES, AuthorizationError, Capability, Principal, person, person_of
 from .tone import Tone, TonedChoices
 lazy from .agent_registry import TOUCH_INTERVAL
-lazy from .hq_self import site_url
 lazy from .routes import reverse
+lazy from .site import site_url
 
 logger = logging.getLogger("severino.agents")
 

@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
 from jwt.algorithms import ECAlgorithm
 
-from hq.platform.application.hq_self import site_url
+from hq.platform.application.site import site_url
 
 # P-521, the strongest curve both PyJWT and the provider's verifier sign and
 # check; PyJWT signs no ML-DSA (docs/Security.md#sign-in-key).
