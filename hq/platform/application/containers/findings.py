@@ -7,9 +7,12 @@ tag, and one per container for the hardening standard it fails
 
 import shlex
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from typing import Any
+
+from django.urls import Resolver404, resolve
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
@@ -256,9 +259,11 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
             **_said_once(UNLESS_STALLED, evidence),
         }
     if (held := state.approval.held) and (press := state.yours) is not None:
-        # Its press, drawn unusable, says what holds it back; the run in its way is the page it leads with.
+        # Its press, drawn unusable, says what holds it back. It leads with
+        # the run its own way failed at, else the run in its way.
         fixes = (replace(press.remedy, refused=held),)
-        return {"primary": state.approval.run or state.step, "fixes": fixes, "evidence": evidence}
+        primary = _failed_run(state) or state.approval.run or state.step
+        return {"primary": primary, "fixes": fixes, "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
         return {"primary": state.step, **_said_once(Do(held, label=state.approval.clears), evidence)}
@@ -266,6 +271,18 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         # No press of the person's moves it now: where its way stands is the one step.
         return _said_once(Do(_way_said(state), label=state.lines.claim if state.lines else ""), evidence)
     return {"evidence": evidence, "fixes": (offered.remedy,)}
+
+
+def _failed_run(state: UpdateState) -> ActionLink | None:
+    """The run page of the step ``state``'s way failed at, None where it failed at none or at one
+    whose page is not a run of HQ's (a failing check on GitHub)."""
+
+    lines = state.lines
+    url = lines.step.standing.url if lines is not None and lines.failed else ""
+    with suppress(Resolver404):
+        if url and resolve(url).view_name == "jobs:run":
+            return opens("Open its run", url)
+    return None
 
 
 def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:

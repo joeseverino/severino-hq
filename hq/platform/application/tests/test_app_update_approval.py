@@ -507,6 +507,22 @@ class ApproveUpdateTests(TestCase):
                 self.assertEqual(act.refusal, state.approval.held)
                 transaction.set_rollback(True)
 
+    def test_a_failed_apply_held_back_by_another_run_leads_with_its_own_run(self):
+        from ..work_runs import run_url
+        from .procedures import RESTART_RUN, manifest
+        from .test_containers import named, queued
+
+        self.supply(applies(), manifest(hosts=(APP,)))
+        self.merged()
+        applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
+        self.merged_on_main()
+        payload = {"hosts": [APP], "parameters": {"service": "example"}}
+        held = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-in-the-way").answer
+        self.assertTrue(held["ok"], held)
+
+        (card,) = [item for item in queued() if "app" in named(item, "Container")]
+        self.assertEqual(card.primary.url, run_url(str(applied.pk)))
+
     def built_after(self, *commits):
         """The container page of thumb, built on example-box and released
         there by the apply of the merge, where its repository's head is
@@ -679,15 +695,30 @@ class ApproveUpdateTests(TestCase):
         applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
 
         self.assertTrue(ReadRequest.objects.filter(kind="portainer.container").exists())
-        # The read that answers finds the app stopped.
-        inventory("portainer.container", [{**running("app", RUNNING), "state": "exited", "status": "Exited (0)"}])
+        # The read that answers finds the release before still running, healthy.
+        inventory("portainer.container", [{**running("app", RUNNING), "status": "Up 2 days (healthy)"}])
         self.merged_on_main()
         from ..app_updates import merged_of, update_state
         from ..work_runs import run_url
 
         steps = {step.title: step.standing for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
         self.assertEqual((steps["Apply"].state, steps["Apply"].url), ("failed", run_url(str(applied.pk))))
-        self.assertEqual((steps["Health check"].state, steps["Health check"].label), ("failed", "Exited"))
+        # Its health is the release's it failed to start, so it waits for that release to run.
+        self.assertEqual(steps["Health check"].state, "idle")
+
+    def test_a_failed_apply_that_stated_readings_says_them_and_not_its_failed_task_s_message(self):
+        from ..app_updates import app_updates, update_state
+
+        self.merged()
+        failed = {"project": "app", "result": "failed", "changed": True}
+        events = stopped("Require the pull released every app", STOPPED)
+        self.worked(success=False, events=events, stated=receipt(ok=False, apps=[failed]))
+
+        (update,) = app_updates()
+        (apply,) = [step for step in update_state(update.containers[0]).flow.steps if step.title == "Apply"]
+        self.assertEqual(apply.standing.state, "failed")
+        self.assertNotIn(STOPPED, f"{apply.standing.note} {apply.standing.stated}")
+        self.assertTrue(apply.standing.note, "the readings say what failed")
 
     def test_an_apply_whose_pull_did_not_release_every_app_does_not_stand_applied(self):
         self.merged()

@@ -127,10 +127,18 @@ def _ran(run: WorkRun, *, ended: str = "") -> Standing:
     if standing.state != FAILED and not ended:
         return standing
     task, said = run.stopped
+    evidence = run.evidence
+    # A run that stated readings says what went wrong in their words, which
+    # its failed task's own message (a receipt, however its playbook printed it) only repeats.
+    if task and evidence.stated:
+        said = ""
     # A note worded from its readings says their records to act on already.
     # A task's warning says where a run that failed went wrong; one that ended well stands beside its task.
-    evidence = run.evidence
-    amiss = () if said == evidence.told else (*evidence.amiss, *(evidence.warned if standing.state == FAILED else ()))
+    amiss = (
+        ()
+        if said and said == evidence.told
+        else (*evidence.amiss, *(evidence.warned if standing.state == FAILED else ()))
+    )
     lines = (said, *(line for line, _tone in amiss))
     # What the playbook said in its own words stays apart from HQ's.
     stated = Quoted(str(dotted(*(line for line in lines if isinstance(line, Quoted)))))
@@ -288,7 +296,9 @@ def _read_since(items: tuple[Container, ...], apply: OperationRequest) -> list[C
 def _health(state: UpdateState) -> Read:
     """What each container it moves says of itself once its apply ended,
     however it ended, as HQ last read it: its own health check while it
-    runs, else the state it stopped in; waiting until a read after it ended."""
+    runs, else the state it stopped in; waiting until a read after it ended,
+    and while none runs the release the update moves it to, whose health
+    this is."""
 
     apply = _asked(state).apply
     if apply is None or apply.state in UNENDED:
@@ -297,7 +307,10 @@ def _health(state: UpdateState) -> Read:
     read = _read_since(items, apply)
     if not read or len(read) < len(items):
         return Read(Standing(IDLE, word="Once HQ reads it after the apply"))
-    said = [(item, item.running.check if item.running.state.running else item.running.state) for item in read]
+    released = [item for item in read if not state.behind(item)]
+    if not released:
+        return WAITING
+    said = [(item, item.running.check if item.running.state.running else item.running.state) for item in released]
     said = [(item, word) for item, word in said if word is not None]
     if not said:
         return Read(Standing(DONE, word="None declared"))

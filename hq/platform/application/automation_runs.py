@@ -54,10 +54,11 @@ lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
 lazy from .command_routes import command_url
 lazy from .controller import release_lapsed
+lazy from .display_words import Code
 lazy from .finding_flow import FINDING_RUN
 lazy from .findings.runs import finding_run
 lazy from .json_schemas import json_schema
-lazy from .labels import lower_first
+lazy from .labels import lower_first, say
 lazy from .moments import Span, moment, since_when
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
@@ -73,6 +74,7 @@ lazy from .resource_operations import (
 )
 lazy from .run_reads import RUNS
 lazy from .sequences import Flow
+lazy from .tone import Phrase
 lazy from .ui import agreed, ended
 lazy from .work_runs import WorkRun, holder_cancel, run_rows, run_url, seen_as_runs
 
@@ -468,18 +470,19 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
         return None
     holding = details["holding"]
     playbook = str(details.get("playbook") or "")
-    title = run_title(playbook, automation_adoption.playbook_titles())
-    stands = lower_first(str(holding["state_label"]))
+    title = Phrase(run_title(playbook, automation_adoption.playbook_titles()))
+    stands = Phrase(lower_first(str(holding["state_label"])))
     asked_at = moment(holding.get("created_at"))
-    since = f"{stands} {since_when(asked_at)}" if asked_at else stands
-    machines = [str(host) for host in details.get("machines") or ()]
+    # Its age is worded afresh each time it is read (``labels.say``).
+    since = since_when(asked_at) if asked_at else Phrase("since it was asked")
+    machines = Code(get_text_list([str(host) for host in details.get("machines") or ()], "and"))
     shared = [str(host) for host in details.get("shared") or ()]
     if shared:
-        busy = f"{get_text_list(shared, 'and')} {agreed(len(shared), 'is', 'are')} busy with a run of “{title}”"
-        sentence = f"{ended(f'{busy}, {since}')} Ask again once that run ends."
+        busy = Phrase(agreed(len(shared), "is", "are"))
+        named = Code(get_text_list(shared, "and"))
+        sentence = say(t"{named} {busy} busy with a run of “{title}”, {stands} {since}. Ask again once that run ends.")
     else:
-        held = f"“{title}” already has a run on {get_text_list(machines, 'and')}, {since}"
-        sentence = f"{ended(held)} Ask again once that run ends."
+        sentence = say(t"“{title}” already has a run on {machines}, {stands} {since}. Ask again once that run ends.")
     return HeldWords(
         sentence,
         run_url(str(holding["id"])),
