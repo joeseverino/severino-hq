@@ -93,13 +93,9 @@ uv lock --upgrade-package <name>
 ```
 
 When no release in the range its dependents ask for fixes it, an npm
-package moves through `overrides` in `tools/lint/package.json`, which holds no
-comment, so each entry's reason is here:
-
-- `minimatch`: ESLint and `@eslint/config-array` ask for 10.x, and
-  GHSA-g3hv-75wg-m249 is fixed only in 11.0.1. ESLint builds a `Minimatch`
-  with `dot` (and `flipNegate`), and reads `match()` and `pattern`; 11.0
-  removes none of these. The entry goes once ESLint asks for 11.
+package moves through `overrides` in its `package.json`, which holds no
+comment, so each entry's reason is listed here, and the entry goes once its
+dependents ask for the fixed release. None is needed now.
 
 ## Moving a pin
 
