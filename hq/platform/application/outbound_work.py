@@ -16,6 +16,9 @@ from datetime import datetime, timedelta
 from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from django.core.exceptions import ImproperlyConfigured
+from django.db.models import F, Window
+from django.db.models.fields.json import KT
+from django.db.models.functions import RowNumber
 lazy from django.utils import timezone
 
 from hq.domains.control_plane.bridge_names import JobState as StateName
@@ -511,9 +514,15 @@ def start_due() -> datetime | None:
 
 
 def last_job(name: str, subject: str = "") -> Any:
-    """The job that last did this work for this subject, or None. One query."""
+    """The job that last did this work for this subject, or None: read for every subject at
+    once and shared by the request, so a table whose rows each ask for the work reads it once."""
 
-    return Job.objects.filter(kind=name, **{f"request__{SUBJECT_FIELD}": subject}).first()
+    def load() -> dict[Any, Any]:
+        newest = Window(RowNumber(), partition_by=KT(f"request__{SUBJECT_FIELD}"), order_by=F("created_at").desc())
+        found = Job.objects.filter(kind=name).annotate(newest=newest).filter(newest=1)
+        return {job.request.get(SUBJECT_FIELD): job for job in found}
+
+    return read_once(f"outbound_work.last_job:{name}", load).get(subject)
 
 
 def ask(
