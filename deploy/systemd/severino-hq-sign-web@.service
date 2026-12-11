@@ -2,6 +2,8 @@
 Description=Severino HQ sign-in assertion signed in the TPM
 
 [Service]
+StandardInput=socket
+StandardOutput=socket
 # One request on the accepted connection and one answer on it. A refusal is
 # an answer too, so the service fails only when hq-host itself does.
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host sign --serve web

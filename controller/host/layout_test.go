@@ -290,18 +290,40 @@ func TestEachSignerSocketServesOneCallerAndReachesOnlyTheTPM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	services := []string{SignProbeUnit}
 	for client, dir := range map[string]string{"web": SignWebDir, "controller": SignControllerDir} {
 		socket, service := "severino-hq-sign-"+client+".socket", "severino-hq-sign-"+client+"@.service"
+		services = append(services, service)
 		if got := unitValue(t, filepath.Join(shippedUnits, socket), "ListenStream"); got != filepath.Join(dir, SignSocketName) {
 			t.Errorf("%s listens on %s, not in %s", socket, got, dir)
 		}
 		if got := unitValue(t, filepath.Join(shippedUnits, service), "ExecStart"); got != HostProgram+" sign --serve "+client {
 			t.Errorf("%s runs %q", service, got)
 		}
+		for _, key := range []string{"StandardInput", "StandardOutput"} {
+			if got, _ := effective(t, shippedUnits, service, key); got != "socket" {
+				t.Errorf("%s sets %s=%q, not its connection", service, key, got)
+			}
+		}
 		want := fmt.Sprintf("d %s 0700 %d %d -", dir, hostcore.WebUID, hostcore.WebGID)
 		if !slices.Contains(strings.Split(string(rules), "\n"), want) {
 			t.Errorf("no tmpfiles rule %q makes %s the containers' alone", want, dir)
 		}
+	}
+	// The probe runs where there is a TPM, at boot, under the signer's own
+	// sandbox, so what it proves is what a request can reach.
+	probe := filepath.Join(shippedUnits, SignProbeUnit)
+	for key, want := range map[string]string{
+		"ExecStart": HostProgram + " sign --probe", "ConditionPathExists": TPMDevice, "WantedBy": "multi-user.target",
+	} {
+		if got := unitValue(t, probe, key); got != want {
+			t.Errorf("%s sets %s=%q, not %q", SignProbeUnit, key, got, want)
+		}
+	}
+	if got, _ := effective(t, shippedUnits, SignProbeUnit, "StandardInput"); got == "socket" {
+		t.Errorf("%s reads a socket it is never handed, which systemd refuses to start", SignProbeUnit)
+	}
+	for _, service := range services {
 		setting := func(key string) (string, []string) { return effective(t, shippedUnits, service, key) }
 		if _, allowed := setting("DeviceAllow"); !slices.Equal(allowed, []string{TPMDevice, "rw"}) {
 			t.Errorf("%s may open %v", service, allowed)

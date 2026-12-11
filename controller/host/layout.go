@@ -123,6 +123,9 @@ const (
 	// TPMDevice is the kernel's resource manager for the TPM, which keeps
 	// each open's transient objects its own.
 	TPMDevice = "/dev/tpmrm0"
+	// SignProbeUnit runs `hq-host sign --probe` where there is a TPM, at boot
+	// and on each install; `hq-host check` reads its last run.
+	SignProbeUnit = "severino-hq-sign-probe.service"
 	// DeployLockDir is root's alone and mounted nowhere (Lock), and the
 	// tmpfiles rule makes the lock in it at boot, since the socket's service
 	// sees /run read-only.

@@ -4,6 +4,7 @@
 //	hq-host sign --provision CLIENT   make CLIENT's key, when it has none, and print its registration
 //	hq-host sign --renew CLIENT       make CLIENT a new key in place of its old one, and print it
 //	hq-host sign --serve CLIENT       answer one request on CLIENT's socket
+//	hq-host sign --probe              prove the TPM signs and loads each key (Probe)
 //
 // The CLIENT is web, for HQ's browser sign-in, or controller, for its
 // manager. Each has a socket of its own (severino-hq-sign-web.socket and
@@ -116,12 +117,22 @@ type Signer struct {
 	Log *slog.Logger
 }
 
+// usage is how `hq-host sign` is run.
+const usage = "usage: hq-host sign --provision|--renew|--serve web|controller, or hq-host sign --probe"
+
 // Main runs `hq-host sign`. --serve exits 0 once it has answered, whatever
 // the answer; --provision and --renew exit 0 with the registration printed,
-// 1 with why not; anything else is 2.
+// and --probe once every step passed, each 1 with why not; anything else is 2.
 func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
+	if len(args) == 1 && args[0] == "--probe" {
+		if err := signer.Probe(); err != nil {
+			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) != 2 || !slices.Contains(Clients, Client(args[1])) {
-		fmt.Fprintln(stderr, "usage: hq-host sign --provision|--renew|--serve web|controller")
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	client := Client(args[1])
@@ -142,7 +153,7 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 		printRegistration(stdout, client, answer)
 		return 0
 	}
-	fmt.Fprintln(stderr, "usage: hq-host sign --provision|--renew|--serve web|controller")
+	fmt.Fprintln(stderr, usage)
 	return 2
 }
 

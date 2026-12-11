@@ -496,6 +496,8 @@ compare it.
 | `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-unit.socket` / `severino-hq-unit@.service` | `hq-host unit --serve`, one instance per connection from the controller |
+| `severino-hq-sign-web.socket` / `severino-hq-sign-controller.socket` and their `@.service` | `hq-host sign --serve web` or `controller`, one instance per request from that client's container ([TPM](Security.md#tpm)) |
+| `severino-hq-sign-probe.service` | `hq-host sign --probe` where the host has a TPM, at boot and on each install: it proves the TPM still signs and loads each provisioned client key without making or changing one, and `hq-host check` fails on a run that failed or none since the release was installed |
 
 A unit that fails is reported to HQ by `severino-hq-events.service`, with no
 wiring of its own: systemd's `JobRemoved` names every unit's job that ended,

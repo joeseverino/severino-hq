@@ -62,6 +62,7 @@ func (c *Checker) skip(format string, args ...any) {
 // Check runs every check and returns the exit it adds up to.
 func (c *Checker) Check(ctx context.Context) int {
 	c.verified(ctx)
+	c.signProbe(ctx)
 	c.egress(ctx)
 	c.rootsAlone(hostRelative, "a sudo rule runs %s as root")
 	c.rootsAlone(edgeRelative, "an edge installs %s as its root receiver")
@@ -114,7 +115,7 @@ func (c *Checker) verified(ctx context.Context) {
 		c.unknown("hq-host verify needs a password here, and when this release was installed cannot be read")
 		return
 	}
-	switch c.lastVerify(ctx, installed.ModTime().Unix()) {
+	switch c.lastRun(ctx, DriftUnit, installed.ModTime().Unix()) {
 	case "success":
 		c.ok("the host is the release it runs, the runner's sudo rules with it (%s, since this release was installed)", DriftUnit)
 	case "failure":
@@ -124,11 +125,12 @@ func (c *Checker) verified(ctx context.Context) {
 	}
 }
 
-// lastVerify is how the drift unit's last run ended, when it started after
-// since and has finished: "success", "failure", or "" for no such run.
-func (c *Checker) lastVerify(ctx context.Context, since int64) string {
+// lastRun is how unit's last run ended, when it started after since and has
+// finished: "success", "failure", "skipped" when its condition kept it from
+// running, "missing" when the host has no such unit, or "" for no such run.
+func (c *Checker) lastRun(ctx context.Context, unit string, since int64) string {
 	shown, err := c.output(ctx, "systemctl", "show", "--timestamp=unix",
-		"--property=Id,ActiveState,Result,ExecMainStatus,ExecMainStartTimestamp,ExecMainExitTimestamp", "--", DriftUnit)
+		"--property=Id,LoadState,ConditionResult,ActiveState,Result,ExecMainStatus,ExecMainStartTimestamp,ExecMainExitTimestamp", "--", unit)
 	if err != nil {
 		return ""
 	}
@@ -137,6 +139,12 @@ func (c *Checker) lastVerify(ctx context.Context, since int64) string {
 		if key, v, ok := strings.Cut(line, "="); ok {
 			value[key] = v
 		}
+	}
+	switch {
+	case value["LoadState"] == "not-found":
+		return "missing"
+	case value["ConditionResult"] == "no":
+		return "skipped"
 	}
 	instant := func(key string) (int64, bool) {
 		seconds, err := strconv.ParseInt(strings.TrimPrefix(value[key], "@"), 10, 64)
@@ -151,6 +159,31 @@ func (c *Checker) lastVerify(ctx context.Context, since int64) string {
 		return "success"
 	}
 	return "failure"
+}
+
+// signProbe: where the host has a TPM, the sign probe's run since this
+// release was installed proved the TPM signs and loads each provisioned key.
+// systemd reports it to anyone, and it runs at boot and on each install, so
+// no such run is a fault too. A host with no TPM keeps its keys in files and
+// is told nothing, and one whose release predates the probe gets it with this
+// deploy.
+func (c *Checker) signProbe(ctx context.Context) {
+	installed, err := os.Stat(filepath.Join(c.Lib, ".source"))
+	if err != nil {
+		return
+	}
+	unit := strings.TrimSuffix(SignProbeUnit, ".service")
+	switch c.lastRun(ctx, SignProbeUnit, installed.ModTime().Unix()) {
+	case "success":
+		c.ok("the TPM signs and loads each client key provisioned (%s, since this release was installed)", SignProbeUnit)
+	case "failure":
+		c.bad("%s failed since this release was installed; 'journalctl -u %s' there names the step or client, and 'sudo %s sign --renew web|controller' replaces a key the TPM no longer loads", SignProbeUnit, unit, HostProgram)
+	case "skipped":
+	case "missing":
+		c.skip("%s is not installed yet; this release installs it", SignProbeUnit)
+	default:
+		c.bad("%s has not run since this release was installed; run 'sudo systemctl start %s' there, then 'journalctl -u %s' says how it ended", SignProbeUnit, unit, unit)
+	}
 }
 
 // egress: the Renovate container's egress table, where loaded, is the one

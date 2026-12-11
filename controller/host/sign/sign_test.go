@@ -282,35 +282,8 @@ func TestOnlyAKeyMadeToStayInTheTPMAndOnlySignIsUsed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, weaken := range map[string]func(*tpm2.TPMTPublic){
-		// The TPM keeps a child of a parent fixed to it fixed too, unless the
-		// child may leave its parent.
-		"FixedTPM and FixedParent": func(p *tpm2.TPMTPublic) {
-			p.ObjectAttributes.FixedTPM, p.ObjectAttributes.FixedParent = false, false
-		},
-		// The TPM makes a key that signs and decrypts only with no scheme
-		// fixed.
-		"Decrypt": func(p *tpm2.TPMTPublic) {
-			p.ObjectAttributes.Decrypt = true
-			p.Parameters = tpm2.NewTPMUPublicParms(tpm2.TPMAlgECC, &tpm2.TPMSECCParms{
-				Scheme: tpm2.TPMTECCScheme{Scheme: tpm2.TPMAlgNull}, CurveID: s.curve,
-			})
-		},
-	} {
-		weak := template(s)
-		weaken(&weak)
-		parent, flush, err := srk(device)
-		if err != nil {
-			t.Fatal(err)
-		}
-		made, err := tpm2.Create{ParentHandle: parent, InPublic: tpm2.New2B(weak)}.Execute(device)
-		flush()
-		if err != nil {
-			t.Fatalf("with %s the TPM made no key: %v", name, err)
-		}
-		if err := store(signer.path(SignIn), key{public: made.OutPublic, private: made.OutPrivate}, true); err != nil {
-			t.Fatal(err)
-		}
+	for name, weaken := range weakened(s) {
+		storeWeakened(t, device, signer, SignIn, s, weaken, name)
 		if answer := ask(t, signer, SignIn, Registration); answer.Key != nil || answer.Command != command("--renew", SignIn) {
 			t.Errorf("a key made with %s is answered %+v", name, answer)
 		}
@@ -432,4 +405,110 @@ func TestOnlyAKeyTheTPMRefusesAsNotItsOwnIsOfferedRenewal(t *testing.T) {
 		t.Error("renewing kept the old key")
 	}
 	verified(t, ask(t, signer, SignIn, Assertion).Assertion, renewed)
+}
+
+// weakened are the templates the TPM still makes a key of, each lacking one
+// promise template makes.
+func weakened(s suite) map[string]func(*tpm2.TPMTPublic) {
+	return map[string]func(*tpm2.TPMTPublic){
+		// The TPM keeps a child of a parent fixed to it fixed too, unless the
+		// child may leave its parent.
+		"FixedTPM and FixedParent": func(p *tpm2.TPMTPublic) {
+			p.ObjectAttributes.FixedTPM, p.ObjectAttributes.FixedParent = false, false
+		},
+		// The TPM makes a key that signs and decrypts only with no scheme
+		// fixed.
+		"Decrypt": func(p *tpm2.TPMTPublic) {
+			p.ObjectAttributes.Decrypt = true
+			p.Parameters = tpm2.NewTPMUPublicParms(tpm2.TPMAlgECC, &tpm2.TPMSECCParms{
+				Scheme: tpm2.TPMTECCScheme{Scheme: tpm2.TPMAlgNull}, CurveID: s.curve,
+			})
+		},
+	}
+}
+
+// storeWeakened stores, as client's key, one the TPM made of template s
+// weakened by weaken.
+func storeWeakened(t *testing.T, device transport.TPM, signer *Signer, client Client, s suite, weaken func(*tpm2.TPMTPublic), name string) {
+	t.Helper()
+	weak := template(s)
+	weaken(&weak)
+	parent, flush, err := srk(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	made, err := tpm2.Create{ParentHandle: parent, InPublic: tpm2.New2B(weak)}.Execute(device)
+	flush()
+	if err != nil {
+		t.Fatalf("with %s the TPM made no key: %v", name, err)
+	}
+	if err := store(signer.path(client), key{public: made.OutPublic, private: made.OutPrivate}, true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The probe proves the TPM signs and loads each provisioned key, journals
+// each step, and makes and changes nothing; a key the TPM made without its
+// promises fails it, naming the client and the command that replaces it.
+func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
+	sim, signer, journal := tpm(t)
+	device := transport.FromReadWriter(sim)
+	probe := func() (int, string) {
+		var out, errs bytes.Buffer
+		journal.Reset()
+		code := Main([]string{"--probe"}, nil, &out, &errs, signer)
+		return code, errs.String()
+	}
+
+	if code, errs := probe(); code != 0 {
+		t.Fatalf("a TPM with no key provisioned fails the probe (%d): %s", code, errs)
+	}
+	if entries, _ := os.ReadDir(signer.Keys); len(entries) != 0 {
+		t.Errorf("the probe stored a key: %v", entries)
+	}
+	for _, line := range []string{
+		"step=\"derive the storage root key\" outcome=ok",
+		"step=\"sign with a key that is never stored\" outcome=ok",
+		"step=\"load the key\" client=web outcome=\"not provisioned\"",
+		"step=\"load the key\" client=controller outcome=\"not provisioned\"",
+	} {
+		if !strings.Contains(journal.String(), line) {
+			t.Errorf("the journal lacks %s:\n%s", line, journal)
+		}
+	}
+
+	provisioned(t, signer, SignIn)
+	provisioned(t, signer, Manager)
+	before, err := os.ReadFile(signer.path(SignIn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, errs := probe(); code != 0 || strings.Count(journal.String(), "client=") != 2 || strings.Contains(journal.String(), "failed") {
+		t.Fatalf("a TPM with both keys fails the probe (%d): %s\n%s", code, errs, journal)
+	}
+	if after, _ := os.ReadFile(signer.path(SignIn)); !bytes.Equal(before, after) {
+		t.Error("the probe changed a key")
+	}
+
+	s, err := strongest(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, weaken := range weakened(s) {
+		storeWeakened(t, device, signer, Manager, s, weaken, name)
+		code, errs := probe()
+		if code != 1 || !strings.Contains(errs, "controller: "+errBroken.Error()) || !strings.Contains(errs, command("--renew", Manager)) {
+			t.Errorf("a key made with %s probes %d: %s", name, code, errs)
+		}
+		if !strings.Contains(journal.String(), "client=web outcome=ok") {
+			t.Errorf("a weakened key kept the other client from being probed:\n%s", journal)
+		}
+	}
+
+	if err := sim.ManufactureReset(); err != nil {
+		t.Fatal(err)
+	}
+	if code, errs := probe(); code != 1 || !strings.Contains(errs, "TPM_RC_") || !strings.Contains(errs, command("--renew", SignIn)) {
+		t.Errorf("a cleared TPM probes %d: %s", code, errs)
+	}
 }

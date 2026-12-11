@@ -24,10 +24,11 @@ type checkHost struct {
 	verify    string
 	verifyErr bool
 	password  bool
-	// drift is the drift unit's last run, as systemctl shows it; empty when
-	// it has none.
-	drift string
-	free  uint64
+	// drift and probe are the drift unit's and the sign probe's last runs,
+	// as systemctl shows them; empty when it has none. A probe defaults to a
+	// host with no TPM.
+	drift, probe string
+	free         uint64
 	// tables and table are what root's nft lists; nftDenied makes sudo ask
 	// for a password instead.
 	tables, table string
@@ -37,7 +38,7 @@ type checkHost struct {
 func newCheckHost(t *testing.T) *checkHost {
 	t.Helper()
 	root := t.TempDir()
-	h := &checkHost{t: t, verify: "The host is its release.", free: 1 << 40,
+	h := &checkHost{t: t, verify: "The host is its release.", free: 1 << 40, probe: "ConditionResult=no\n",
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
 		table: strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1)}
@@ -75,7 +76,9 @@ func (h *checkHost) command(ctx context.Context, name string, args ...string) *e
 	case name == "sudo" && args[0] != "-n":
 		h.t.Errorf("a sudo that could prompt: %s", call)
 	case strings.HasPrefix(call, "systemctl show --timestamp=unix"):
-		return answer("Id="+DriftUnit+"\n"+h.drift, 0)
+		unit := args[len(args)-1]
+		shown := map[string]string{DriftUnit: h.drift, SignProbeUnit: h.probe}[unit]
+		return answer("Id="+unit+"\n"+shown, 0)
 	case strings.HasPrefix(call, "sudo -n nft list") && h.nftDenied:
 		return answer("sudo: a password is required\n", 1)
 	case call == "sudo -n nft list tables":
@@ -112,7 +115,7 @@ func (h *checkHost) says(out, want string) {
 	}
 }
 
-// ranAt is a drift unit run that started at started and passed or not.
+// ranAt is a unit's run that started at started and passed or not.
 func ranAt(started time.Time, passed bool) string {
 	result, status := "success", "0"
 	if !passed {
@@ -232,4 +235,40 @@ func TestWithoutSudoTheDriftUnitIsTheEvidence(t *testing.T) {
 	h.drift = ranAt(installed.Add(time.Minute), true)
 	os.Remove(filepath.Join(h.checker.Lib, ".source"))
 	h.says(h.check(CheckUnverified), "when this release was installed cannot be read")
+}
+
+// Where there is a TPM, the sign probe's run since the release was installed
+// is the evidence the signer works: a failed, stale or missing run fails and
+// says what to run, a host with no TPM is told nothing, and one whose release
+// predates the probe is told it comes with this one.
+func TestTheSignProbesLastRunIsTheTPMsEvidence(t *testing.T) {
+	h := newCheckHost(t)
+	installed := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(filepath.Join(h.checker.Lib, ".source"), installed, installed); err != nil {
+		t.Fatal(err)
+	}
+	if out := h.check(CheckReady); strings.Contains(out, SignProbeUnit) {
+		t.Errorf("a host with no TPM is told of the probe:\n%s", out)
+	}
+
+	h.probe = ranAt(installed.Add(time.Minute), true)
+	h.says(h.check(CheckReady), "ok      the TPM signs and loads each client key provisioned ("+SignProbeUnit)
+
+	h.probe = ranAt(installed.Add(time.Minute), false)
+	out := h.check(CheckFailed)
+	h.says(out, "FAIL    "+SignProbeUnit+" failed since this release was installed; 'journalctl -u severino-hq-sign-probe' there")
+	h.says(out, "'sudo "+HostProgram+" sign --renew web|controller' replaces a key the TPM no longer loads")
+
+	for name, run := range map[string]string{
+		"before this release": ranAt(installed.Add(-time.Minute), true),
+		"never since boot":    "ConditionResult=yes\nActiveState=inactive\nResult=success\n",
+	} {
+		h.probe = run
+		if out := h.check(CheckFailed); !strings.Contains(out, SignProbeUnit+" has not run since this release was installed; run 'sudo systemctl start severino-hq-sign-probe'") {
+			t.Errorf("a probe run %s is told:\n%s", name, out)
+		}
+	}
+
+	h.probe = "LoadState=not-found\n"
+	h.says(h.check(CheckReady), "skip    "+SignProbeUnit+" is not installed yet")
 }

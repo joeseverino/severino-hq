@@ -436,6 +436,10 @@ is refused the audit log (`read_audit_log`) and the calendar
       sign-in say so with the command that renews it. Any other TPM error is
       tried again by the next request. The sign-in page itself says one
       fixed sentence.
+    - `severino-hq-sign-probe.service` proves, at boot and on each install,
+      that the TPM still signs with a key it makes and discards and loads
+      each provisioned key with those attributes, changing nothing, and
+      `hq-host check` fails until such a run since the release passed.
     - To renew: `sudo hq-host sign --renew web` makes a new key and prints
       its registration. Add its public key to the credential beside the old
       one, then remove the old.
