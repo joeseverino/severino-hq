@@ -16,6 +16,7 @@ lazy from django.utils.http import url_has_allowed_host_and_scheme
 lazy from hq.platform.application import roles, tokens
 lazy from hq.platform.application.avatars import SESSION_KEY, remember_avatar
 lazy from hq.platform.application.linked_accounts import SIGN_IN, bind_sign_in, record_claimed_accounts, sign_in_subject
+lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
 lazy from hq.platform.core import outbound_allowed
 lazy from hq.platform.core.attribution import signing_in
 lazy from hq.platform.core.audit import record_event
@@ -161,6 +162,8 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         # authenticate() holds the callback's request, whose session the library reads too.
         session = self.request.session
         session.setdefault(SIGNED_IN_SESSION_KEY, timezone.now().isoformat())
+        # A renewal may land in another provider session, whose logout must then reach this one.
+        session[PROVIDER_SESSION_KEY] = str(payload.get("sid") or "")
         principal = _tailscale_principal(payload)
         if principal:
             session[TAILSCALE_PRINCIPAL_SESSION_KEY] = principal

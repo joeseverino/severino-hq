@@ -1,8 +1,8 @@
-"""The identity provider's back-channel logout ends every HQ session of the person it names, and nothing else.
+"""The identity provider's back-channel logout ends the HQ sessions of the person it names, and nothing else.
 
 The tokens take their shape from Pocket ID's (backend/internal/backchannellogout/logout_token.go):
 `typ` logout+jwt, `aud` a list naming the client, `sub`, `iat`, `exp`, `jti`
-and the back-channel logout event, and no `sid`.
+and the back-channel logout event, and a `sid` when it ends one session.
 """
 
 import uuid
@@ -10,7 +10,7 @@ from datetime import timedelta
 
 import jwt
 from django.contrib.sessions.backends.db import SessionStore
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -18,10 +18,12 @@ from hq.platform.api.tests.tokens import _KEY, ISSUER, KID, OTHER_KEY, _serving
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
+from hq.platform.core.tests.test_id_token import CLIENT, _id_token
+from hq.platform.core.tests.test_sign_in_roles import SIGN_IN, CallbackMixin
 
-CLIENT = "example-hq"
 SUBJECT = "example-person"
 EVENT = "http://schemas.openid.net/event/backchannel-logout"
+CLAIMS = {"sub": SUBJECT, "preferred_username": "example-person", "groups": ["admins"]}
 
 
 def _logout_token(key=_KEY, typ="logout+jwt", **overrides) -> str:
@@ -40,52 +42,61 @@ def _logout_token(key=_KEY, typ="logout+jwt", **overrides) -> str:
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": KID, "typ": typ})
 
 
-@override_settings(OIDC_ISSUER=ISSUER, OIDC_RP_CLIENT_ID=CLIENT, OIDC_RP_SIGN_ALGO="RS256")
-class BackchannelLogoutTests(TestCase):
+def _post(token):
+    with _serving():
+        # As the provider's server sends it: a form post, with no session and no CSRF token.
+        return Client(enforce_csrf_checks=True).post(reverse("oidc_backchannel_logout"), {"logout_token": token})
+
+
+@SIGN_IN
+class BackchannelLogoutTests(CallbackMixin, TestCase):
     def setUp(self):
         self.person = operator(username="example-person")
         bind_sign_in(self.person, sign_in_subject(ISSUER, SUBJECT))
-        self.other = operator(username="example-other")
-        self.sessions = [self._signed_in(self.person), self._signed_in(self.person)]
-        self.others = self._signed_in(self.other)
+        # Signed in from two Pocket ID sessions (the first renewed into it from another), and by a token naming none.
+        self.sessions = [self._signed_in("example-a", "example-b"), self._signed_in("example-c"), self._signed_in(None)]
+        operator(other := Client(), username="example-other")
+        self.others = other.session.session_key
 
-    def _signed_in(self, user) -> str:
-        client = Client()
-        client.force_login(user)
-        return client.session.session_key
-
-    def _post(self, token):
-        with _serving():
-            # As the provider's server sends it: a form post, with no session and no CSRF token.
-            return Client(enforce_csrf_checks=True).post(reverse("oidc_backchannel_logout"), {"logout_token": token})
+    def _signed_in(self, *sids) -> str:
+        self.client = Client()  # A browser signed in through the provider, then renewed, once for each sid.
+        for sid in sids:
+            self._callback(CLAIMS, id_token=_id_token(sub=SUBJECT, sid=sid))
+        return self.client.session.session_key
 
     def _live(self, key) -> bool:
         return SessionStore().exists(key)
 
-    def test_a_valid_token_ends_every_session_of_its_person_and_no_other(self):
-        response = self._post(_logout_token())
+    def test_a_token_naming_no_session_ends_every_session_of_its_person_and_no_other(self):
+        response = _post(_logout_token())
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual([self._live(key) for key in self.sessions], [False, False])
+        self.assertEqual([self._live(key) for key in self.sessions], [False, False, False])
         self.assertTrue(self._live(self.others))
         ended = AuditLog.objects.get(action=AuditLog.Action.LOGOUT, object_id=str(self.person.pk))
-        self.assertEqual(ended.metadata["sessions"], 2)
+        self.assertEqual(ended.metadata["sessions"], 3)
+
+    def test_a_token_naming_a_session_ends_those_from_it_and_those_that_named_none(self):
+        self.assertEqual(_post(_logout_token(sid="example-a")).status_code, 200)
+        self.assertTrue(self._live(self.sessions[0]))
+        _post(_logout_token(sid="example-b"))
+        self.assertEqual([self._live(key) for key in [*self.sessions, self.others]], [False, True, False, True])
 
     def test_a_redelivered_token_acts_once(self):
         token = _logout_token()
-        first = self._post(token)
-        self.sessions.append(self._signed_in(self.person))
-        again = self._post(token)
+        first = _post(token)
+        self.sessions.append(self._signed_in(None))
+        again = _post(token)
 
         self.assertEqual([first.status_code, again.status_code], [200, 200])
-        # The first delivery ended both sessions; the second ends nothing, not even a later sign-in.
-        self.assertEqual([self._live(key) for key in self.sessions], [False, False, True])
+        # The first delivery ended every session; the second ends nothing, not even a later sign-in.
+        self.assertEqual([self._live(key) for key in self.sessions], [False, False, False, True])
         self.assertEqual(
             AuditLog.objects.filter(action=AuditLog.Action.LOGOUT, object_id=str(self.person.pk)).count(), 1
         )
 
     def test_a_person_hq_does_not_know_is_done(self):
-        response = self._post(_logout_token(sub="example-stranger"))
+        response = _post(_logout_token(sub="example-stranger"))
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(all(self._live(key) for key in [*self.sessions, self.others]))
@@ -110,5 +121,5 @@ class BackchannelLogoutTests(TestCase):
             ("nothing", ""),
         ):
             with self.subTest(case):
-                self.assertEqual(self._post(token).status_code, 400)
+                self.assertEqual(_post(token).status_code, 400)
         self.assertTrue(all(self._live(key) for key in [*self.sessions, self.others]))

@@ -416,14 +416,15 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             SIGN_OUT,
-            "Sign a user out of every HQ session when Pocket ID signs them out.",
+            "Sign a user out of HQ when Pocket ID ends one of their sessions or all of them.",
             Effect.REMOTE_WRITE,
             Capability.END_SESSIONS,
             SignOutCommand,
             sign_out,
             execution_notes=(
                 "Find the user who signed in as Pocket ID's subject; if none did, there is nothing to do.",
-                "End every live session of theirs, leaving the account and any local password alone.",
+                "End their live sessions from the Pocket ID session named, and any that recorded none.",
+                "With no session named, end every one, leaving the account and any local password alone.",
             ),
             label="Sign a user out",
         ),

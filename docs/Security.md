@@ -301,23 +301,30 @@ is refused the audit log (`read_audit_log`) and the calendar
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
 - A session renews with the provider every 15 minutes, which re-resolves the
-  role. It is how a demotion that keeps HQ access takes effect, since the
-  provider sends no logout then. A renewal HQ refuses (no admitted group, a
-  token that does not verify) ends the session at once (`HQCallbackView`),
-  rather than leaving it to its 12-hour expiry.
-- Pocket ID's back-channel logout (`/oidc/backchannel-logout/`) ends every HQ
-  session of the person it names the moment Pocket ID signs them out or they
-  lose the group the HQ client allows. HQ checks the logout token as every
-  token (`decode`: its `typ` `logout+jwt`, HQ's client as the audience, `exp`,
-  `iss` and `aud`), then its back-channel logout event, a `sub`, a `jti` and
-  no `nonce`. Pocket ID sends no `sid`, so every session of that subject ends;
-  the account and its password, kept for break-glass, are untouched. The
-  sessions end through the `session.sign_out` capability, run by HQ itself
-  with the token's `jti` as its retry key, so a redelivered token acts once and
-  the act is audited. Its `end_sessions` capability is held only at the
-  internal interface (`HELD_ONLY_AT`), so no person, device or agent signs
-  anyone out through it. A token HQ refuses is a 400, which Pocket ID does not
-  retry; an unknown subject is a 200.
+  role. It is how a demotion that keeps HQ access takes effect, and how a
+  provider session that expires ends HQ's, since the provider sends no logout
+  for either. A renewal HQ refuses (no admitted group, a token that does not
+  verify) ends the session at once (`HQCallbackView`), rather than leaving it
+  to its 12-hour expiry.
+- Pocket ID's back-channel logout (`/oidc/backchannel-logout/`) ends a
+  person's HQ sessions the moment Pocket ID ends theirs. HQ checks the logout
+  token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
+  audience, `exp`, `iss` and `aud`), then its back-channel logout event, a
+  `sub`, a `jti` and no `nonce`.
+  - Each sign-in and renewal keeps the ID token's `sid`, Pocket ID's session,
+    in HQ's. A token with a `sid` (one device signed out, a device revoked,
+    each session of a "sign out everywhere") ends the HQ sessions signed in
+    from that one, and any that kept no `sid`, since HQ cannot tell they are
+    not it.
+  - A token with only a `sub` (the person disabled or removed, or out of the
+    group the HQ client allows) ends every session of theirs.
+  - The account and its password, kept for break-glass, are untouched. The
+    sessions end through the `session.sign_out` capability, run by HQ itself
+    with the token's `jti` as its retry key, so a redelivered token acts once
+    and the act is audited. Its `end_sessions` capability is held only at the
+    internal interface (`HELD_ONLY_AT`), so no person, device or agent signs
+    anyone out through it. A token HQ refuses is a 400, which Pocket ID does
+    not retry; an unknown subject is a 200.
 - Demo data (`appearance.demo.set`) lives in one browser's session, so its
   `show_demo` capability is held only by a person (`HELD_ONLY_AT`): no agent
   is offered it, a device is refused it for having no session, and it ends
