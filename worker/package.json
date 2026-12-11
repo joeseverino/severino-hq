@@ -2,13 +2,13 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.10.0",
+    "@cloudflare/vitest-plugin": "1.10.4",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
-    "wrangler": "4.169.0"
+    "wrangler": "4.171.1"
   },
   "overrides": {
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   },
   "allowScripts": {
     "esbuild": false,
