@@ -16,7 +16,7 @@ from django.utils import timezone
 from pydantic import Field, ValidationError
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
-from hq.domains.control_plane.provider_adapters.pocket_id import API_KEY, API_KIND, PocketIDAPIStatus, listed
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, PocketIDAPIStatus, listed
 from hq.domains.control_plane.providers import validate_spec
 from hq.platform.application.security import (
     AGENT_SURFACES,
@@ -323,7 +323,7 @@ def catalog() -> tuple[dict[str, str], ...]:
 
 
 def declared() -> ManagedResource | None:
-    return ManagedResource.objects.filter(key=API_KEY, kind=API_KIND).first()
+    return ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).first()
 
 
 def accepted() -> frozenset[str] | None:
@@ -332,7 +332,7 @@ def accepted() -> frozenset[str] | None:
     that cannot be read accepted nothing."""
 
     try:
-        record = ManagedResource.objects.filter(key=API_KEY, kind=API_KIND).only("status").first()
+        record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
         if record is None:
             return None
         return frozenset(PocketIDAPIStatus.model_validate(record.status or {}).accepted)
@@ -348,7 +348,7 @@ def declare(*, principal: Principal, grants: list[dict[str, Any]] | None = None)
     connection = next((each.connection_ref for each in connections_for("pocket_id")), "")
     if not (settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE and connection):
         return False
-    current = ManagedResource.objects.select_for_update().filter(key=API_KEY).first()
+    current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
     spec = validate_spec(
         API_KIND,
         {
@@ -362,9 +362,9 @@ def declare(*, principal: Principal, grants: list[dict[str, Any]] | None = None)
     )
     if current is None or current.spec != spec:
         save_sourced(
-            ManagedResourceCommand(key=API_KEY, kind=API_KIND, spec=spec),
+            ManagedResourceCommand(key=API_RECORD, kind=API_KIND, spec=spec),
             principal=principal,
-            current_key=API_KEY if current else None,
+            current_key=API_RECORD if current else None,
         )
     return True
 

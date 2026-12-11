@@ -7,7 +7,7 @@ from django.urls import reverse
 from pydantic import ValidationError
 
 from hq.domains.control_plane.provider_adapters import pocket_id
-from hq.domains.control_plane.provider_adapters.pocket_id import API_KEY, API_KIND, PocketIDAPISpec
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, PocketIDAPISpec
 from hq.platform.application import agent_access
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import agent_grantable
@@ -81,7 +81,7 @@ class AdvertisedTests(TestCase):
     def test_only_the_scopes_pocket_id_accepted_are_advertised(self):
         self.assertEqual(set(token_scopes()), agent_grantable())
 
-        declare(API_KEY, API_KIND, status={"accepted": ["read", DEVICE_SCOPE]})
+        declare(API_RECORD, API_KIND, status={"accepted": ["read", DEVICE_SCOPE]})
 
         self.assertEqual(token_scopes(), ["read"])
 

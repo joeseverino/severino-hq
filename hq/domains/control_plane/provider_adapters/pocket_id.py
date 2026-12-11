@@ -23,7 +23,7 @@ from ..permissions import PocketID
 from ..provider_spec import ConnectionKind, ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
 
 API_KIND = "pocket_id.api"
-API_KEY = "pocket-id-api"
+API_RECORD = "pocket-id-api"
 # What Pocket ID v3.0.0 takes for a permission (backend/internal/api/dto.go,
 # apiPermissionInputDto) and for an API's resource (apiCreateDto).
 KEY_LIMIT, NAME_LIMIT, DESCRIPTION_LIMIT, RESOURCE_LIMIT = 128, 50, 200, 350
@@ -188,7 +188,7 @@ API = ProviderSpec(
     hostnames=None,
     readout=_readout,
     name=lambda spec: str(spec.get("name", API_NAME)),
-    key_hint=lambda _spec: API_KEY,
+    key_hint=lambda _spec: API_RECORD,
     created_from="agents",
     # HQ writes it from its catalog and the Agents page's grants.
     sourced=lambda _resource: True,
