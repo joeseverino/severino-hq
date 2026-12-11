@@ -143,9 +143,9 @@ class AgentAskedRunTests(RunTestCase):
 
 
 class HeldRunCardTests(RunTestCase):
-    """A held run's card, once approved, stands as the run it queued: a
-    reader sets it aside like any other item, a success takes it away at
-    once, and a failure stays until set aside."""
+    """A held run's card, once approved, stands as the run it queued, ending
+    as its outcome linked to it, and a reader sets it aside like any other
+    item; waiting on Approve or Reject, it is never set aside."""
 
     def setUp(self):
         super().setUp()
@@ -168,13 +168,14 @@ class HeldRunCardTests(RunTestCase):
         (row,) = finding_rows("example.approvals", "Waiting for approval", (card,))
         return sortable(dict(row))
 
-    def test_an_approved_card_stands_as_its_run_until_it_succeeds(self):
+    def test_an_approved_card_stands_as_its_run_then_as_its_outcome(self):
+        from datetime import timedelta
+
         from django.urls import reverse
         from django.utils import timezone
 
         from .test_approval_staleness import decided
 
-        # Waiting on Approve or Reject, it is decided, never set aside.
         (asked,) = self.card()
         self.assertFalse(self.can_be_set_aside(asked))
 
@@ -189,23 +190,14 @@ class HeldRunCardTests(RunTestCase):
             (card.primary.label, card.primary.url), ("Open run", reverse("jobs:run", kwargs={"pk": run.pk}))
         )
 
-        OperationRequest.objects.update(state="succeeded", completed_at=timezone.now())
-        self.assertEqual(self.card(), [])
-
-    def test_a_failed_run_stays_until_it_is_set_aside(self):
-        from datetime import timedelta
-
-        from django.utils import timezone
-
-        from .test_approval_staleness import decided
-
-        decided(self.held)
-        OperationRequest.objects.update(state="failed", completed_at=timezone.now() - timedelta(hours=1))
-
+        OperationRequest.objects.update(state="failed", completed_at=timezone.now())
         (card,) = self.card()
         self.assertIsNone(card.under_way)
         self.assertEqual(card.severity, "serious")
         self.assertTrue(self.can_be_set_aside(card))
+
+        OperationRequest.objects.update(completed_at=timezone.now() - timedelta(hours=1))
+        self.assertEqual(self.card(), [])
 
 
 class PreviewTests(RunTestCase):

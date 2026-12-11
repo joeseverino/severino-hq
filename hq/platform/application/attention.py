@@ -13,7 +13,7 @@ from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
 
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, OperationState
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.platform.application.routes import reverse
 from hq.platform.core.lapses import Lapse
@@ -31,6 +31,7 @@ from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
 from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
+lazy from .answer_clock import reached
 lazy from .answers.managed import HealthPart
 lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
@@ -163,7 +164,7 @@ HELD = "HQ writes nothing until an operator approves or rejects it."
 
 def waiting_for_approval() -> tuple[Finding, ...]:
     """One item per change an agent asked for, then per one approved whose
-    work is under way or ended short of success. Nothing is written until a person decides."""
+    work is under way or just ended. Nothing is written until a person decides."""
 
     return _pending() + _applying()
 
@@ -172,7 +173,7 @@ def _applying() -> tuple[Finding, ...]:
     """The card of each request a person approved whose work no other
     workflow follows, at the same place and anchor, as its way
     (``APPROVED``) says that work stands: followed while it is
-    under way (``Finding.under_way``), then a failure, linked to its page,
+    under way (``Finding.under_way``), then its outcome, linked to its page,
     so an approval is answered on the card it was given on. Decided, it is
     set aside like any other item; a held request is not."""
 
@@ -318,6 +319,8 @@ def _asked_change(shown: ChangePreview) -> str:
 _FOLLOWED_FOR = timedelta(days=1)
 # An approval's way leaves the queue once it was decided that long ago.
 _DECIDED = Lapse(((ApprovalRequest.State.APPROVED, "decided_at", _FOLLOWED_FOR),))
+# How long an approval's way stays once its work ended, so its outcome is read where it was given.
+OUTCOME_SHOWN = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -343,8 +346,7 @@ _RUN = StepSpec("Run", _work, HOST)
 
 def _subjects() -> dict[str, Approved]:
     """Each approval decided within ``_FOLLOWED_FOR`` whose call queued work
-    still under way or ended short of success, by that work's id: work that
-    succeeded asks nothing more of anyone."""
+    still under way or ended within ``OUTCOME_SHOWN``, by that work's id."""
 
     decided = decided_since(as_of(_DECIDED, ApprovalRequest.objects.all()) - _FOLLOWED_FOR)
     work = OperationRequest.objects.filter(approval__in=decided).select_related("resource", "approval")
@@ -353,7 +355,7 @@ def _subjects() -> dict[str, Approved]:
         first[str(operation.approval_id)] = operation
     found = {}
     for operation in first.values():
-        if operation.state == OperationState.SUCCEEDED:
+        if (done := operation.completed_at) is not None and reached(done + OUTCOME_SHOWN):
             continue
         if (held := operation.approval) is not None and not ways_of_operation(operation):
             found[str(operation.pk)] = Approved(held, operation)
