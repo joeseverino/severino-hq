@@ -18,7 +18,7 @@ from pydantic_core import to_json
 from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
 from .contracts import Closed
 from .describe import Describe
-from .field_masks import FieldMaskRefusal, Fields, asks_whole, field_paths, kept_fields, selected
+from .field_masks import FieldMaskRefusal, Fields, field_paths, kept_fields, selected
 from .input_errors import pydantic_refusal
 from .integration_specs import PAGE_FIELD, SEARCH_FIELD, SORT_FIELD, ResourceSpec, typed_keys
 from .integration_validation import required_capability_names
@@ -430,7 +430,7 @@ def list_resource(
     if page["count"] != len(page["items"]):
         raise invalid
     items = [{key: value for key, value in item.items() if key in kept} for item in page["items"]]
-    if fields is not None and not asks_whole(fields):
+    if fields is not None:
         items = _masked(spec, items, fields, listed=True)
     return {**page, "items": items}
 
@@ -541,6 +541,6 @@ def get_resource(
         raise missed(refusal, spec, parsed, _held(spec, principal)) from exc
     if not isinstance(result, dict):
         raise TypeError(f"Resource {name!r} detail handler returned a non-object.")
-    if fields is None or asks_whole(fields):
+    if fields is None:
         return result
     return _masked(spec, [result], fields, listed=False)[0]

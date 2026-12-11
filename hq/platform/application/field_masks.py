@@ -90,11 +90,13 @@ def selected(records: list[dict[str, Any]], fields: Fields, declared: tuple[str,
     """Each record cut to the field mask ``fields`` names, in its own order.
 
     A mask names what the records carry, or a path their kind ``declared``
-    (``field_paths``), which a record that lacks it is answered without.
+    (``field_paths``), which a record that lacks it is answered without. Each
+    name is checked beside ``*`` too, which then answers the records whole.
     """
 
     selection = _selection(fields, frozenset(declared))
-    return _cut(selection, records, selection.mask, ())
+    cut = _cut(selection, records, selection.mask, ())
+    return records if asks_whole(fields) else cut
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +113,7 @@ class _Selection:
 
 
 def _selection(fields: Fields, declared: frozenset[str]) -> _Selection:
-    """The paths as one mask: shared prefixes merge, and a whole value wins."""
+    """The paths as one mask, ``*`` left out: shared prefixes merge, and a whole value wins."""
 
     if not fields:
         raise FieldMaskRefusal([{"type": "too_short", "loc": ["fields"], "msg": "List should have at least 1 item"}])
@@ -125,6 +127,8 @@ def _selection(fields: Fields, declared: frozenset[str]) -> _Selection:
     mask: Mask = {}
     origin: dict[tuple[str, ...], int] = {}
     for index, field in enumerate(fields):
+        if field == WHOLE_RECORD:
+            continue
         segments = field.split(".")
         for depth in range(len(segments)):
             origin.setdefault(tuple(segments[: depth + 1]), index)
