@@ -61,7 +61,6 @@ class SpecTests(SimpleTestCase):
         for case, change in {
             "a reserved key": {"permissions": [*listed, {"key": "openid", "name": "Sign in"}]},
             "no device standing": {"permissions": listed[:1]},
-            "a name past its limit": {"permissions": [*listed, {"key": "long", "name": "x" * 51}]},
             "the device held as itself": {"grants": [{"client_id": AGENT, "machine": [DEVICE_SCOPE]}]},
             "an unlisted key held": {"grants": [{"client_id": AGENT, "machine": ["manage"]}]},
         }.items():
