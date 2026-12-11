@@ -286,7 +286,7 @@ raw = true
 usage = '''
 flag "--fresh" help="Delete its database and migrate a new one"
 flag "--plan" help="Print what it would run under, without secrets, and exit"
-flag "--sign-in-key" help="Print the public key its sign-in client registers at the identity provider, and exit"
+flag "--sign-in-key" help="Print the Issuer, Subject, Audience and public key its sign-in client registers at the identity provider, and exit"
 '''
 run = "tools/dev/dev.sh"
 

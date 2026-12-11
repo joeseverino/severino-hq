@@ -405,14 +405,17 @@ is refused the audit log (`read_audit_log`) and the calendar
     which signs HQ's tokens, has no ML-DSA algorithm (`get_default_algorithms`
     in `jwt/algorithms.py`), and P-521 is the strongest curve both sides
     carry.
-  - Each assertion names HQ's client as issuer and subject and the provider's
-    issuer as its only audience, so it is good at that provider alone, for
-    that client alone. It lives one minute and carries a random `jti`, which
+  - Each assertion names HQ's own address as its issuer, HQ's client as its
+    subject and the provider's issuer as its only audience, so it is good at
+    that provider alone, for that client alone. The issuer is a URL because
+    Pocket ID trusts a federated credential's issuer by its URL, and the
+    subject is what names the client. It lives one minute and carries a random `jti`, which
     the credential's replay protection refuses a second time. A session's
     silent renewal is a sign-in through the same exchange.
   - The provider pins the public half on the client, never a JWKS URL, so
     nothing HQ serves changes what it trusts. The public key reveals nothing
-    secret, and `manage.py sign_in_key` prints it without a sign-in.
+    secret, and `manage.py sign_in_key` prints it without a sign-in, with
+    the issuer, subject and audience to register beside it.
   - A stolen key lets its holder authenticate as HQ's client at the token
     endpoint, and no further: a code it could redeem is issued only to HQ's
     callback and needs the PKCE verifier HQ keeps in the browser's session,

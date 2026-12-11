@@ -22,22 +22,23 @@ from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
 # RFC 7523 section 2.2.
 JWT_BEARER = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 STATE = "example-state"
+HOST = "hq.example.com"
 
 
 class KeyedTestCase(SimpleTestCase):
-    """A test whose HQ keeps its sign-in key in a directory of the test's own."""
+    """A test whose HQ, at ``HOST``, keeps its sign-in key in a directory of the test's own."""
 
     def setUp(self):
         super().setUp()
         self.key_path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "sign-in-key.pem"
-        self.enterContext(override_settings(OIDC_RP_CLIENT_KEY_PATH=self.key_path))
+        self.enterContext(override_settings(OIDC_RP_CLIENT_KEY_PATH=self.key_path, SEVERINO_SITE_HOST=HOST))
 
-    def registered(self) -> dict:
-        """The public key as the operator reads it, to register at the provider."""
+    def registered(self) -> dict[str, str]:
+        """The federated credential as the operator reads it, by each field of the provider's form."""
 
         out = io.StringIO()
         call_command("sign_in_key", stdout=out)
-        return json.loads(out.getvalue())
+        return dict(line.split(": ", 1) for line in out.getvalue().splitlines())
 
 
 def _answer(status: int, body: dict) -> requests.Response:
@@ -50,24 +51,29 @@ def _answer(status: int, body: dict) -> requests.Response:
 
 class TokenEndpoint:
     """A provider's token endpoint that authenticates the client by RFC 7523,
-    with the public key it was given and replay protection on."""
+    with the federated credential it was given and replay protection on.
 
-    def __init__(self, registered: dict | None):
-        self.registered = registered
+    Its form, as Pocket ID's, takes an Issuer only as a URL.
+    """
+
+    def __init__(self, registered: dict[str, str] | None):
+        if registered is not None and not registered["Issuer"].startswith("https://"):
+            raise ValueError(f"Issuer must be a URL: {registered['Issuer']}")
+        self.registered = registered or {}
         self.seen: set[str] = set()
 
     def __call__(self, url, data, auth=None, **_options) -> requests.Response:
         if auth is not None or "client_secret" in data or data.get("client_assertion_type") != JWT_BEARER:
             return _answer(401, {"error": "invalid_client"})
         try:
-            key = jwt.PyJWK(self.registered or {}).key
+            public = json.loads(self.registered["Public key"])
             claims = jwt.decode(
                 data["client_assertion"],
-                key,
-                algorithms=[self.registered["alg"]],
-                audience=ISSUER,
-                issuer=CLIENT,
-                subject=CLIENT,
+                jwt.PyJWK(public).key,
+                algorithms=[public["alg"]],
+                audience=self.registered["Audience"],
+                issuer=self.registered["Issuer"],
+                subject=self.registered["Subject"],
                 options={"require": ["exp", "jti"]},
             )
         except jwt.PyJWTError, KeyError, TypeError:
@@ -93,8 +99,13 @@ class AssertedSignInTests(KeyedTestCase, TestCase):
             self.client.get(reverse("oidc_authentication_callback"), {"code": "example", "state": STATE})
         return "_auth_user_id" in self.client.session
 
-    def test_a_provider_holding_the_printed_key_signs_the_person_in_each_time(self):
-        endpoint = TokenEndpoint(self.registered())
+    def test_a_provider_holding_the_printed_credential_signs_the_person_in_each_time(self):
+        registered = self.registered()
+        # HQ is the issuer, by its address; its client the subject; the provider the audience.
+        self.assertEqual(
+            (registered["Issuer"], registered["Subject"], registered["Audience"]), (f"https://{HOST}", CLIENT, ISSUER)
+        )
+        endpoint = TokenEndpoint(registered)
 
         self.assertTrue(self._sign_in(endpoint))
         self.client.logout()
@@ -115,7 +126,7 @@ class KeyTests(KeyedTestCase):
         printed = self.registered()
 
         self.assertEqual(stat.S_IMODE(self.key_path.stat().st_mode), 0o600)
-        self.assertNotIn("d", printed)
+        self.assertNotIn("d", json.loads(printed["Public key"]))
         self.assertEqual(self.registered(), printed)
 
     def test_a_deployment_with_sign_in_and_no_key_is_told_to_register_one(self):

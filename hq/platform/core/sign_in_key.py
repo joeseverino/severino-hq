@@ -23,6 +23,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
 from jwt.algorithms import ECAlgorithm
 
+from hq.platform.application.hq_self import site_url
+
 # P-521, the strongest curve both PyJWT and the provider's verifier sign and
 # check; PyJWT signs no ML-DSA (docs/Security.md#sign-in-key).
 ALGORITHM = "ES512"
@@ -71,18 +73,41 @@ def public_jwk() -> dict[str, str]:
     return {**jwk, "kid": thumbprint, "use": "sig", "alg": ALGORITHM}
 
 
+def issuer() -> str:
+    """HQ's own address, the issuer every client assertion HQ signs names, its
+    sign-in's here and its Pocket ID manager's in the controller.
+
+    Pocket ID trusts an assertion's issuer by its URL, and the subject names
+    the client, so the issuer is HQ itself.
+    """
+
+    return site_url("")
+
+
+def registration() -> dict[str, str]:
+    """What an operator types into the provider's federated credential for
+    HQ's sign-in client, in its form's own words."""
+
+    return {
+        "Issuer": issuer(),
+        "Subject": settings.OIDC_RP_CLIENT_ID,
+        "Audience": settings.OIDC_ISSUER,
+        "Public key": json.dumps(public_jwk()),
+    }
+
+
 def assertion() -> str:
     """A one-use assertion that HQ's client is itself, for the provider's token endpoint alone.
 
-    The client is its issuer and subject; the audience is the provider's
-    issuer identifier, which RFC 7523bis names as the one unambiguous value.
+    HQ is its issuer and the client its subject; the audience is the
+    provider's issuer identifier, which RFC 7523bis names as the one
+    unambiguous value.
     """
 
-    client = settings.OIDC_RP_CLIENT_ID
     now = int(time.time())
     claims = {
-        "iss": client,
-        "sub": client,
+        "iss": issuer(),
+        "sub": settings.OIDC_RP_CLIENT_ID,
         "aud": settings.OIDC_ISSUER,
         "iat": now,
         "exp": now + LIFETIME_SECONDS,
