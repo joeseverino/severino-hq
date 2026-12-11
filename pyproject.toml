@@ -30,7 +30,7 @@ dependencies = [
     # Django's answers compressed as they are sent, in brotli (config.asgi).
     "starlette-compress==3.0.2",
     "tblib==3.2.2",
-    "uvicorn==0.54.0",
+    "uvicorn==0.56.0",
     "whitenoise==6.12.0",
 ]
 
