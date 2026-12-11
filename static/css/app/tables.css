@@ -381,7 +381,8 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
     /* A value flows as words, beside its column's name and beneath it once it wraps, whatever boxes it is drawn in. As every span, it asks the tracks it spans for no width, which would spread over the empty ones and narrow the name's. */
     & > [data-lined] { display: flow-root; contain: inline-size; text-align: start; white-space: normal; &::before { float: inline-start; margin-inline-end: var(--space-4); } }
     & > td:is([data-field], [data-lined]) > * { inline-size: auto; min-inline-size: auto; max-inline-size: 100%; }
-    & > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); }
+    /* Its column's name wraps at the seams `line_breaks.seamed` puts in it, as a name drawn in markup does. */
+    & > :is([data-field], [data-lined])::before { content: attr(data-label) / ""; color: var(--muted); white-space: normal; }
     & > :is([data-field], [data-lined]):not(:has(~ :is([data-field], [data-lined]))) { border-bottom-width: 1px; }
     /* A blank value says nothing on a line of its own, and a state leaves for the open line below every rank's width, as it does from the row. */
     & > [data-lined][data-blank] { display: none; }

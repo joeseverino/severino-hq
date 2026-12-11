@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from html import escape
 from typing import Any
 
+from .line_breaks import seamed
+
 # A value that says nothing: dashes and space, and nothing drawn but the
 # empty value's own mark.
 SAYS_NOTHING = re.compile(r"[\s\u2013\u2014-]*")
@@ -318,7 +320,7 @@ def _mark_cells(
             marks += [" data-chip"] if body and record and cell.chip else []
             if at in fielded:
                 mark = " data-lined" if at in lined else " data-field"
-                marks.append(f'{mark} data-label="{escape(fielded[at])}"' if body else mark)
+                marks.append(f'{mark} data-label="{escape(seamed(fielded[at]))}"' if body else mark)
             if row.section != "thead":
                 marks += _body_marks(cell, _kind_at(at, kinds, named), body=body, toggled=toggled)
         cell.marks.extend(marks)

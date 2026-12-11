@@ -28,6 +28,10 @@ _BREAK_AFTER = re.compile(r"(/|:+|\?|&amp;|(?<!\d)\.|\.(?!\d))(?=[^/:])")
 # where `white-space: nowrap` holds its line, and a zero-width space in the
 # text itself would be copied with the name.
 _SEAM = '<span class="seam"></span>'
+# The same seams in words a stylesheet draws from an attribute
+# (`content: attr(...)`), where no markup reaches: there a zero-width space
+# does, since generated content is never copied.
+_TEXT_BREAK_AFTER = re.compile(_BREAK_AFTER.pattern.replace("&amp;", "&"))
 
 
 # A part with a hyphen inside it ("nginx-proxy-manager") is a name, a box of
@@ -205,6 +209,14 @@ def breakable(value: object, mark: object = "") -> SafeString:
     if hasattr(value, "__html__"):
         return conditional_escape(value) + conditional_escape(mark)
     return mark_safe(_drawn(str(value), mark))  # noqa: S308 - each word is escaped as it is drawn
+
+
+def seamed(text: str) -> str:
+    """``text`` with a zero-width space at each seam ``breakable`` draws: the
+    one way an attribute a stylesheet shows (a column's name beside its value)
+    wraps an address."""
+
+    return _TEXT_BREAK_AFTER.sub("\\1\u200b", text)
 
 
 @functools.lru_cache(maxsize=4096)
