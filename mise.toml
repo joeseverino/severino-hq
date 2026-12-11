@@ -100,7 +100,7 @@ typos = "1.52.2"
 ast-grep = "0.51.3"
 # Hands the linters that read a file at a time only the files a change touched
 # (hk.pkl, the hk task template).
-"aqua:jdx/hk" = "2.14.0"
+"aqua:jdx/hk" = "2.16.0"
 yq = "4.54.3"
 jq = "1.8.2"
 uv = "0.13.10"
