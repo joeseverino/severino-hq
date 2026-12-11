@@ -761,7 +761,12 @@ path from the public internet. Setting it up is
   it was said, and each value. It never forwards the body. Each member is
   within the bound the contract's `InboundArrival` gives it
   (`worker/src/generated/arrival.json`); one over its bound, or with no name
-  or delivery id, is refused alone, never sent. A valid sender can make HQ
+  or delivery id, is refused alone, never sent. A sender that resends a
+  refused request until it is taken holds every later event behind a
+  refusal, so its route (`InboundSpec.resends_refused`) sends such an event
+  by its names alone, as one HQ does not take, and answers 202. GitHub,
+  Tailscale and Cloudflare send each delivery on its own, so theirs keep the
+  400. A valid sender can make HQ
   re-read a source with HQ's own credentials, and show what its fact says as
   told on a page until that subject's next read (`inbound_events.told`). A
   fact changes no reading, operation, approval or gate.
@@ -778,6 +783,10 @@ path from the public internet. Setting it up is
   is refused once its window passes. Its delivery names no ID, so each event
   is named by the body's SHA-256 and its place in the body: a body sent again
   is the events already stored.
+- A batch may sit under a key of an envelope (`InboundSpec.batch_pointer`).
+  An envelope usually carries its send time, so a batch sent again would
+  hash anew: a sender that names each event (`delivery_pointer`) has each
+  stored under that name, in whichever envelope carries it.
 - Cloudflare's notifications carry the destination's secret itself in
   `cf-webhook-auth`, signing nothing, so the Worker compares it with
   `CLOUDFLARE_WEBHOOK_SECRET` in constant time, over the two values' SHA-256

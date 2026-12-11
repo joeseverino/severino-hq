@@ -1,0 +1,108 @@
+// A provider's webhook, verified and read into the events it carries
+// (index.ts states the security properties).
+import routes from "./generated/routes.json";
+import type { InboundArrival } from "./generated/arrival";
+import { withinContract } from "./hub";
+import { verify } from "./verify";
+
+// Each route's provider is one the contract takes: both are derived from INBOUND.
+export type Route = (typeof routes.providers)[number] & Pick<InboundArrival, "provider">;
+
+/** What an event outside the contract is sent as, where its route's sender resends a refused request. */
+export const UNKNOWN = "unknown";
+
+/** The value at an RFC 6901 pointer, or undefined where the path ends. */
+function pointer(document: unknown, path: string): unknown {
+  return path
+    .split("/")
+    .slice(1)
+    .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"))
+    .reduce<unknown>(
+      (node, token) => (node !== null && typeof node === "object" ? (node as Record<string, unknown>)[token] : undefined),
+      document,
+    );
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/**
+ * What the body says of the event named `name`, the action after its dot, by
+ * the fact its route declares for that event or its name: the text at each
+ * pointer, a value the body leaves empty left out. Nothing for an event with
+ * no fact.
+ */
+function told(route: Route, name: string, item: unknown): Pick<InboundArrival, "about" | "said_at" | "fact"> {
+  const facts = new Map(Object.entries(route.facts));
+  const fact = facts.get(name) ?? facts.get(name.split(".")[0] ?? "");
+  if (!fact) return {};
+  const at = (path: string) => text(pointer(item, path));
+  return {
+    about: at(fact.about),
+    said_at: fact.said_at.map(at).find(Boolean) ?? "",
+    fact: Object.fromEntries(
+      Object.entries(fact.values).flatMap(([field, path]) => (at(path) ? [[field, at(path)]] : [])),
+    ),
+  };
+}
+
+export const answer = (status: number): Response => new Response(null, { status });
+
+/** The one Hub every listener and every event meets at. */
+export const hub = (env: Env) => env.HUB.getByName("hub");
+
+export async function webhook(request: Request, env: Env, route: Route): Promise<Response> {
+  if (request.method !== "POST") return answer(405);
+  // Bounded before the body is read: a provider states its length, and
+  // sends nothing larger than its declared cap.
+  const length = request.headers.get("Content-Length") ?? "";
+  if (!/^\d+$/.test(length)) return answer(411);
+  if (Number(length) > route.max_body_bytes) return answer(413);
+  const body = new Uint8Array(await request.arrayBuffer());
+  const secret = (env as unknown as Record<string, unknown>)[route.secret_binding];
+  if (!(await verify(route.scheme, text(secret), request.headers.get(route.scheme.header), body))) return answer(401);
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return answer(400);
+  }
+  const sent: unknown = route.batch_pointer === null ? [payload] : pointer(payload, route.batch_pointer);
+  if (!Array.isArray(sent)) return answer(400);
+  const header = (name: string) => (name ? request.headers.get(name) : null);
+  const named = header(route.event_header);
+  // A provider that names no delivery has it named by the body it signed, so
+  // the same body sent again is the event already stored.
+  const delivery = route.delivery_header
+    ? (header(route.delivery_header) ?? "")
+    : new Uint8Array(await crypto.subtle.digest("SHA-256", body)).toHex();
+  const received_at = new Date().toISOString();
+  // Every event a verified request carries is sent, one HQ takes or not, so
+  // a provider's test event or a new event type shows in HQ.
+  const events = sent.map((item: unknown, index): InboundArrival => {
+    const name = named ?? (text(pointer(item, route.event_pointer)) || route.unnamed_event);
+    const action = route.action_pointer ? text(pointer(item, route.action_pointer)) : "";
+    const event = action ? `${name}.${action}` : name;
+    const placed = route.batch_pointer === null ? delivery : `${delivery}.${index}`;
+    const arrival: InboundArrival = {
+      provider: route.provider,
+      event,
+      subject: route.subject_pointer ? text(pointer(item, route.subject_pointer)) : "",
+      // An event that names itself keeps its name in whichever body carries
+      // it, so a batch sent again in a new envelope is the events stored.
+      delivery_id: (route.delivery_pointer && text(pointer(item, route.delivery_pointer))) || placed,
+      received_at,
+      ...told(route, event, item),
+    };
+    if (withinContract(arrival) || !route.resends_refused) return arrival;
+    // Its sender holds every later event behind a refusal, so an event
+    // outside the contract is sent by its names alone, as one HQ does not take.
+    const unknown = { provider: route.provider, event: UNKNOWN, delivery_id: arrival.delivery_id, received_at };
+    return withinContract(unknown) ? unknown : { ...unknown, delivery_id: placed };
+  });
+  const within = events.filter(withinContract);
+  // Answered whether or not a listener is connected: the Hub logs each
+  // event, which a listener that reconnects is sent.
+  for (const event of within) await hub(env).broadcast(event);
+  return answer(within.length === events.length ? 202 : 400);
+}

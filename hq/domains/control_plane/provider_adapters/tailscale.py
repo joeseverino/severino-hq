@@ -439,7 +439,7 @@ INBOUND = {
         scheme=SignatureScheme("Tailscale-Webhook-Signature", "v1", timestamp="t", window_seconds=300),
         # "The root payload object is always an array of events", and a
         # delivery carries no ID of its own.
-        batched=True,
+        batch_pointer="",
         event_pointer="/type",
         subject_pointer="/tailnet",
         secret_binding="TAILSCALE_WEBHOOK_SECRET",  # noqa: S106 - the Worker secret's name, never its value
