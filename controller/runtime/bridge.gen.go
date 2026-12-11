@@ -3543,6 +3543,9 @@ type PocketIDAPISpec struct {
 	// Name What Pocket ID calls the API, when HQ makes it.
 	Name string `json:"name"`
 
+	// Origin HQ's own address, the issuer each of the manager client's assertions names.
+	Origin string `json:"origin"`
+
 	// Permissions Every other permission the API lists, by its key.
 	Permissions map[string]PocketIDAPISpecPocketIDPermission `json:"permissions"`
 

@@ -28,6 +28,7 @@ from hq.platform.application.security import (
     subject_of,
 )
 from hq.platform.core.models import AgentAccess, AgentIdentity
+lazy from hq.platform.core import sign_in_key
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from . import agent_devices
@@ -352,6 +353,7 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
         API_KIND,
         {
             "issuer": settings.OIDC_ISSUER,
+            "origin": sign_in_key.issuer(),
             "resource": settings.SEVERINO_API_RESOURCE,
             "permissions": permissions,
             # A permission a release took out of the catalog is no longer held.

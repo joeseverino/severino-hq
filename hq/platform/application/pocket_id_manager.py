@@ -1,7 +1,7 @@
 """HQ's manager client in Pocket ID, as the Connections page shows it: what
 the operator registers there once by hand, and whether Pocket ID took it.
 
-Every value is public: the client's id, who its assertions name, and the
+Every value is public: the client's id, what its assertions name, and the
 public half of the key the controller keeps (docs/Security.md#pocket-id).
 """
 
@@ -25,7 +25,7 @@ class Registration:
     last: OperationRequest | None
 
 
-def _steps(manager: str, issuer: str, public_key: str) -> tuple[Do, ...]:
+def _steps(manager: str, origin: str, issuer: str, public_key: str) -> tuple[Do, ...]:
     return (
         Do(
             "In Pocket ID, under Administration, Application configuration, Features, turn on Federated client "
@@ -45,7 +45,7 @@ def _steps(manager: str, issuer: str, public_key: str) -> tuple[Do, ...]:
         ),
         Do(
             "Under Credentials, Federated client credentials, add a credential with this Issuer.",
-            value=manager,
+            value=origin,
             label="Issuer",
         ),
         Do("Its Subject.", value=manager, label="Subject"),
@@ -76,12 +76,13 @@ def registration() -> Registration | None:
     public_key = str(status.get("public_key") or "")
     registered = bool(status.get("registered"))
     issuer = str(spec.get("issuer") or "").rstrip("/")
+    origin = str(spec.get("origin") or "")
     return Registration(
         resource=resource,
         registered=registered,
         manager=manager,
         key_id=str(status.get("key_id") or ""),
-        steps=() if registered or not public_key else _steps(manager, issuer, public_key),
+        steps=() if registered or not public_key else _steps(manager, origin, issuer, public_key),
         last=OperationRequest.objects.filter(resource=resource, action=OperationRequest.Action.RECONCILE)
         .order_by("-created_at")
         .first(),

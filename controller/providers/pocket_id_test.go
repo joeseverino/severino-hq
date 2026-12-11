@@ -21,7 +21,8 @@ import (
 // problemDto), and its token endpoint, which takes the manager's client
 // assertion only as backend/internal/oidc/federated_client_auth.go verifies
 // one: for the client registered by that id, signed by a key it pins, issued
-// and subject the client, for Pocket ID, unexpired and never replayed.
+// by the URL its federated credential names (its form takes no other) and
+// subject the client, for Pocket ID, unexpired and never replayed.
 type pocketIDFake struct {
 	mu     sync.Mutex
 	issuer string
@@ -35,7 +36,11 @@ type pocketIDFake struct {
 	refusing bool
 }
 
-const pocketIDManager = "severino-hq-manager"
+const (
+	pocketIDManager = "severino-hq-manager"
+	// pocketIDOrigin is HQ's address, the Issuer its manager's credential names.
+	pocketIDOrigin = "https://hq.example.com"
+)
 
 func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -124,7 +129,7 @@ func (f *pocketIDFake) verifies(clientID, assertion string) bool {
 		Expiry   int64  `json:"exp"`
 		ID       string `json:"jti"`
 	}
-	if json.Unmarshal(payload, &claims) != nil || claims.Issuer != pocketIDManager || claims.Subject != pocketIDManager ||
+	if json.Unmarshal(payload, &claims) != nil || claims.Issuer != pocketIDOrigin || claims.Subject != pocketIDManager ||
 		!audienceIs(claims.Audience, f.issuer) || time.Unix(claims.Expiry, 0).Before(time.Now()) || f.jtis[claims.ID] {
 		return false
 	}
@@ -192,7 +197,7 @@ func registered(t *testing.T) (*Registry, *pocketIDFake, string) {
 
 func pocketIDSpec(issuer string, grants map[string]any) Object {
 	return Object{
-		"manager": pocketIDManager, "issuer": issuer, "resource": "https://hq.example.com/api/v2/", "name": "Severino HQ",
+		"manager": pocketIDManager, "origin": pocketIDOrigin, "issuer": issuer, "resource": "https://hq.example.com/api/v2/", "name": "Severino HQ",
 		"device":      map[string]any{"name": "Own device", "description": "Marks a client as a person's own device"},
 		"permissions": map[string]any{"view_infrastructure": map[string]any{"name": "View infrastructure", "description": "List hosts"}},
 		"grants":      grants,

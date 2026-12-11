@@ -579,8 +579,10 @@ is refused the audit log (`read_audit_log`) and the calendar
       trusts. The public key reveals nothing secret; the page shows it to be
       copied. Replacing the key is the operator's, in Pocket ID, as
       registering it was.
-    - Each assertion names the manager as issuer and subject, Pocket ID's
-      issuer as its only audience, so it is good at that Pocket ID alone,
+    - Each assertion names HQ's own address as its issuer, as HQ's sign-in
+      assertion does ([sign-in key](#sign-in-key)), the manager as its
+      subject and Pocket ID's issuer as its only audience, so it is good at
+      that Pocket ID alone,
       lives one minute (Pocket ID allows 30 seconds of skew), and carries a
       random `jti` that the credential's replay protection refuses a second
       time.

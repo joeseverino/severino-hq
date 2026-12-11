@@ -90,10 +90,14 @@ func pocketIDPublic(key *mldsa.PrivateKey) (json.RawMessage, string, error) {
 }
 
 // pocketIDAssertion is one client assertion of the manager to Pocket ID at
-// issuer: the manager is its issuer and subject, as RFC 7523's private_key_jwt
-// names them, Pocket ID its audience, and its jti unique, which the
+// issuer: HQ, by its address (origin), is its issuer, since Pocket ID trusts a
+// federated credential's issuer by its URL, and the manager, which it names,
+// its subject; Pocket ID is its audience, and its jti unique, which the
 // credential's replay protection holds Pocket ID to.
-func pocketIDAssertion(key *mldsa.PrivateKey, manager, issuer string, now time.Time) (string, error) {
+func pocketIDAssertion(key *mldsa.PrivateKey, origin, manager, issuer string, now time.Time) (string, error) {
+	if origin == "" {
+		return "", &ProviderError{Message: "HQ names no address of its own, which its manager client's assertion names as issuer"}
+	}
 	_, kid, err := pocketIDPublic(key)
 	if err != nil {
 		return "", err
@@ -103,7 +107,7 @@ func pocketIDAssertion(key *mldsa.PrivateKey, manager, issuer string, now time.T
 		return "", err
 	}
 	claims := jwt.Claims{
-		Issuer:   manager,
+		Issuer:   origin,
 		Subject:  manager,
 		Audience: jwt.Audience{issuer},
 		IssuedAt: jwt.NewNumericDate(now),

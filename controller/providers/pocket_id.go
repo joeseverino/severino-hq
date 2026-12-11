@@ -93,9 +93,9 @@ var errPocketIDUnregistered = errors.New("pocket id does not take HQ's key")
 // pocketIDToken is a client-credentials token for Pocket ID's own API, read
 // once a sweep, the manager client proved by an assertion signed with the
 // controller's own key (pocketIDAssertion), never a secret.
-func (r *Registry) pocketIDToken(ctx context.Context, key *mldsa.PrivateKey, manager, issuer string) (string, error) {
+func (r *Registry) pocketIDToken(ctx context.Context, key *mldsa.PrivateKey, origin, manager, issuer string) (string, error) {
 	token, err := cached(ctx, "pocket-id-token:"+issuer+" "+manager, func() (string, error) {
-		assertion, err := pocketIDAssertion(key, manager, issuer, r.Now())
+		assertion, err := pocketIDAssertion(key, origin, manager, issuer, r.Now())
 		if err != nil {
 			return "", err
 		}
@@ -268,7 +268,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 		return Result{}, err
 	}
 	keyed := PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: kid, PublicKey: string(public)}
-	token, err := r.pocketIDToken(ctx, key, spec.Manager, issuer)
+	token, err := r.pocketIDToken(ctx, key, spec.Origin, spec.Manager, issuer)
 	if errors.Is(err, errPocketIDUnregistered) {
 		said := "Pocket ID does not take HQ's key. Register HQ's manager client with the values on the Connections page."
 		return Result{Changed: kid != applied.KeyID, Status: keyed, Conditions: []Condition{condition(runtime.ConditionDegraded, "Unregistered", said)}, Message: said}, nil

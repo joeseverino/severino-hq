@@ -6829,6 +6829,13 @@
             "pattern": "^https://",
             "type": "string"
           },
+          "origin": {
+            "default": "",
+            "description": "HQ's own address, the issuer each of the manager client's assertions names.",
+            "maxLength": 350,
+            "pattern": "^(https://.+)?$",
+            "type": "string"
+          },
           "resource": {
             "description": "HQ's API there, by its resource: the audience HQ checks each token for.",
             "maxLength": 350,
@@ -6884,6 +6891,7 @@
         "required": [
           "manager",
           "issuer",
+          "origin",
           "resource",
           "name",
           "device",

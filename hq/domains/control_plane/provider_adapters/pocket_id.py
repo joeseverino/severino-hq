@@ -129,6 +129,11 @@ class PocketIDAPISpec(ProviderModel):
         Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
         Describe(api="The Pocket ID HQ signs in through, by its issuer."),
     ] = Field(title="Pocket ID")
+    origin: Annotated[
+        str,
+        Field(max_length=RESOURCE_LIMIT, pattern=r"^(https://.+)?$"),
+        Describe(api="HQ's own address, the issuer each of the manager client's assertions names."),
+    ] = Field(default="", title="HQ")
     resource: Annotated[
         RequiredText,
         Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),

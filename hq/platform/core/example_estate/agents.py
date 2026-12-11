@@ -281,7 +281,9 @@ def lately(owner=None):
     # The assistant asks on its person's behalf, and the runner reads as itself.
     for client, grant in ((ASSISTANT, {"delegated": True}), (RUNNER, {"machine": ["read", "sync_documentation"]})):
         with (
-            override_settings(OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api"),
+            override_settings(
+                OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
+            ),
             doors.page("agent_grant"),
         ):
             granted = run_capability(
