@@ -26,10 +26,6 @@ from .security import (
     is_agent,
 )
 
-# The claims Pocket ID writes a token's grant in: `scope` as RFC 9068 names
-# it, and `scp` beside it (`JWTScopeFieldBoth`).
-GRANT_CLAIMS = ("scope", "scp")
-
 # The permission on HQ's Pocket ID API resource that marks a client as a
 # person's own device (a phone app, a Shortcut), which an administrator gives
 # per client. It is a standing, never a capability, so it grants nothing on
@@ -42,10 +38,10 @@ DEVICE_SCOPE = "own_device"
 # is ever a permission here.
 IDENTITY_SCOPES = frozenset({"openid", "profile", "email", "groups", "offline_access"})
 
-# The header `typ` of each kind of token HQ verifies, compared without case,
-# so a token the provider signs for one use is refused at the other. An RFC
-# 9068 access token names its media type or the short form; Pocket ID's ID
-# token carries fosite's default, `JWT`.
+# The header `typ` of each kind of token HQ verifies, compared without case, so a token
+# the provider signs for one use is refused at the other. An RFC 9068 access token names
+# its media type or the short form; Pocket ID's ID token carries fosite's default, `JWT`,
+# and says what it is in its `type` claim (`oidc.get_payload_data`).
 ACCESS_TOKEN_TYPES = frozenset({"at+jwt", "application/at+jwt"})
 ID_TOKEN_TYPES = frozenset({"jwt"})
 
@@ -246,17 +242,10 @@ def _refused(exc: jwt.PyJWTError) -> TokenError:
 
 
 def granted(claims: dict[str, Any]) -> frozenset[str]:
-    """The permissions the token actually carries, in HQ's own vocabulary: never an identity scope."""
+    """The permissions the token's `scope` carries (RFC 9068's), in HQ's own vocabulary: never an identity scope."""
 
-    for name in GRANT_CLAIMS:
-        raw = claims.get(name)
-        if raw is None:
-            continue
-        if isinstance(raw, str):
-            return frozenset(raw.split()) - IDENTITY_SCOPES
-        if isinstance(raw, (list, tuple)):
-            return frozenset(str(item) for item in raw) - IDENTITY_SCOPES
-    return frozenset()
+    raw = claims.get("scope")
+    return frozenset(raw.split()) - IDENTITY_SCOPES if isinstance(raw, str) else frozenset()
 
 
 def token_principal(claims: dict[str, Any], interface: str) -> Principal:

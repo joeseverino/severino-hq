@@ -49,7 +49,7 @@ class FetchPictureTests(SimpleTestCase):
     """The provider is answered at httpx2's transport, so redirects, headers and
     streaming are the client's own."""
 
-    def _fetch(self, *replies: httpx2.Response, access_token: str = "token"):
+    def _fetch(self, *replies: httpx2.Response):
         asked: list[httpx2.Request] = []
 
         def answer(_transport, request):
@@ -57,19 +57,13 @@ class FetchPictureTests(SimpleTestCase):
             return replies[len(asked) - 1]
 
         with mock.patch.object(httpx2.HTTPTransport, "handle_request", answer):
-            return fetch_picture(PICTURE, access_token=access_token), asked
+            return fetch_picture(PICTURE), asked
 
-    def test_an_image_comes_back_as_what_its_bytes_say_it_is_with_the_providers_token(self):
+    def test_an_image_comes_back_as_what_its_bytes_say_it_is(self):
         fetched, asked = self._fetch(httpx2.Response(200, content=JPEG))
 
         self.assertEqual(fetched, ("image/jpeg", JPEG))
-        self.assertEqual(asked[0].headers["Authorization"], "Bearer token")
         self.assertNotIn(None, asked[0].extensions["timeout"].values())
-
-    def test_without_a_token_none_is_sent(self):
-        _fetched, asked = self._fetch(httpx2.Response(200, content=PNG), access_token="")
-
-        self.assertNotIn("Authorization", asked[0].headers)
 
     def test_a_redirect_is_not_followed_and_is_no_picture(self):
         moved = httpx2.Response(302, headers={"Location": "https://evil.example.test/a.png"})
@@ -105,7 +99,7 @@ class RememberAvatarTests(TestCase):
 
     def _remember(self, url=PICTURE, *, fetched=("image/png", PNG), now=None):
         with frozen(now), mock.patch.object(avatars, "fetch_picture", return_value=fetched) as fetch:
-            digest = remember_avatar(self.user, url, issuer=ISSUER, access_token="t")
+            digest = remember_avatar(self.user, url, issuer=ISSUER)
         return digest, fetch
 
     def test_the_picture_is_kept_and_recorded_once(self):
@@ -168,14 +162,19 @@ class SignInTests(TestCase):
         self.backend.request = mock.Mock(session={})
         self.backend._userinfo = {"picture": PICTURE}
 
-    def test_the_session_is_told_which_picture(self):
+    def test_the_session_is_told_which_picture_fetched_with_no_credential(self):
+        claims = {"sub": "example-person", "preferred_username": "op", "groups": ["admins"]}
         with (
-            self.settings(OIDC_ISSUER=ISSUER),
-            mock.patch.object(avatars, "fetch_picture", return_value=("image/png", PNG)),
+            self.settings(OIDC_ISSUER=ISSUER, SEVERINO_OIDC_ROLE_GROUPS={"admins": "operator"}),
+            mock.patch.object(HQOIDCAuthenticationBackend, "get_userinfo", return_value=claims),
+            mock.patch.object(
+                httpx2.HTTPTransport, "handle_request", return_value=httpx2.Response(200, content=PNG)
+            ) as sent,
         ):
-            self.backend._remember_picture(self.user, "token")
+            self.backend.get_or_create_user("example-access", "example-id", claims)
 
         self.assertEqual(self.backend.request.session[SESSION_KEY], Avatar.objects.get().digest)
+        self.assertNotIn("Authorization", sent.call_args.args[0].headers)
 
     def test_a_picture_that_breaks_does_not_break_the_sign_in(self):
         self.backend.request.session[SESSION_KEY] = "kept"
@@ -183,7 +182,7 @@ class SignInTests(TestCase):
             self.settings(OIDC_ISSUER=ISSUER),
             mock.patch.object(avatars, "fetch_picture", side_effect=RuntimeError("anything")),
         ):
-            self.backend._remember_picture(self.user, "token")
+            self.backend._remember_picture(self.user)
 
         self.assertEqual(self.backend.request.session[SESSION_KEY], "kept")
 
@@ -191,7 +190,7 @@ class SignInTests(TestCase):
         self.backend._userinfo = {}
         self.backend.request.session[SESSION_KEY] = "old"
         with self.settings(OIDC_ISSUER=ISSUER):
-            self.backend._remember_picture(self.user, "token")
+            self.backend._remember_picture(self.user)
 
         self.assertNotIn(SESSION_KEY, self.backend.request.session)
 

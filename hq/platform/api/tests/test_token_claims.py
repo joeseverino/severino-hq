@@ -58,10 +58,7 @@ class AccessTokenClaimTests(SimpleTestCase):
 
 
 class GrantClaimTests(SimpleTestCase):
-    def test_a_grant_is_read_from_the_claims_pocket_id_writes(self):
-        for name in ("scope", "scp"):
+    def test_a_claim_other_than_scope_grants_nothing(self):
+        for name in ("scp", "permissions"):
             with self.subTest(name):
-                self.assertEqual(tokens.granted({name: "example.write read"}), frozenset({"example.write", "read"}))
-
-    def test_a_claim_pocket_id_never_writes_grants_nothing(self):
-        self.assertEqual(tokens.granted({"permissions": ["example.write"]}), frozenset())
+                self.assertEqual(tokens.granted({name: ["example.write"]}), frozenset())

@@ -51,11 +51,6 @@ class TokenVerificationTests(SimpleTestCase):
         self.assertIsNot(reader[0], threading.current_thread())
 
 
-class GrantTests(SimpleTestCase):
-    def test_a_list_claim_is_read(self):
-        self.assertEqual(tokens.granted({"scp": ["example.write"]}), frozenset({"example.write"}))
-
-
 class RefusalStatusTests(SimpleTestCase):
     def test_every_refusal_a_capability_can_raise_has_its_own_status(self):
         """A refusal code with no status would answer 400, "you sent nonsense"."""
