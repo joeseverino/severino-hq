@@ -370,7 +370,7 @@ def projection(root: Path, unit) -> frozenset[str] | None:
     return frozenset(k.value for k in keys)
 
 
-COLUMNS = ["f.file_path", "f.name", "f.parent_class", "f.fp"]
+COLUMNS = ["f.file_path", "f.name", "f.parent_class", "f.fp", "f.start_line", "f.end_line"]
 SLOTS = 64
 # A pair is near when this share of its MinHash slots agree. The graph draws
 # SIMILAR_TO only at 0.95, where every pair outside tests is generated code;
@@ -384,9 +384,20 @@ class Unit(NamedTuple):
     name: str
     owner: str
     slots: tuple[str, ...]
+    lines: range
 
     def label(self) -> str:
         return f"{self.path}::{self.owner + '.' if self.owner else ''}{self.name}"
+
+    def encloses(self, other: Unit) -> bool:
+        """Whether other is defined inside this unit, whose fingerprint then reads other's body too."""
+
+        return (
+            self.path == other.path
+            and self.lines != other.lines
+            and other.lines.start in self.lines
+            and other.lines.stop - 1 in self.lines
+        )
 
 
 def fingerprints(pages):
@@ -432,9 +443,11 @@ def fingerprinted(row):
     """The unit a well-formed row names, or None for a body the graph left
     too small to compare without a fingerprint."""
 
-    if len(row) != 4 or not all(isinstance(cell, str) for cell in row) or not row[0] or not row[1]:
+    if len(row) != 6 or not all(isinstance(cell, str) for cell in row) or not row[0] or not row[1]:
         raise ValueError("malformed function row")
-    path, name, owner, fp = row
+    path, name, owner, fp, start, end = row
+    if not (start.isdigit() and end.isdigit() and int(start) <= int(end)):
+        raise ValueError("malformed function lines")
     if not fp:
         return None
     # 64 slots of 8 hex digits; the query answers all but the last digit,
@@ -442,7 +455,8 @@ def fingerprinted(row):
     # SIMILAR_TO scores agree.
     if not re.fullmatch(f"[0-9a-f]{{{SLOTS * 8 - 1},{SLOTS * 8}}}", fp):
         raise ValueError("malformed fingerprint")
-    return Unit(path, name, owner.rsplit(".", 1)[-1], tuple(fp[i : i + 8] for i in range(0, SLOTS * 8, 8)))
+    slots = tuple(fp[i : i + 8] for i in range(0, SLOTS * 8, 8))
+    return Unit(path, name, owner.rsplit(".", 1)[-1], slots, range(int(start), int(end) + 1))
 
 
 def near_pairs(units):
@@ -450,7 +464,8 @@ def near_pairs(units):
     of their slots. Agreeing on 55 of 64 slots leaves at most 9 that differ,
     so cut into 10 bands, every such pair matches whole on at least one band:
     banding finds every such pair, never a sample of them, and wide bands
-    leave few candidates to compare."""
+    leave few candidates to compare. A unit and one defined inside it never
+    pair: the graph reads the inner body into both fingerprints."""
 
     agreeing = THRESHOLD * SLOTS
     bands = SLOTS - math.ceil(agreeing) + 1
@@ -468,6 +483,8 @@ def near_pairs(units):
                 continue
             seen.add((i, j))
             a, b = units[i], units[j]
+            if a.encloses(b) or b.encloses(a):
+                continue
             if sum(map(eq, a.slots, b.slots, strict=True)) >= agreeing:
                 yield a, b
 

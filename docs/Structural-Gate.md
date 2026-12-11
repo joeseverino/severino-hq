@@ -14,7 +14,8 @@ list of exempt pairs, symbols or paths.
 
 A pair is near when the graph's MinHash fingerprints of the two functions
 agree on 85% of their 64 slots. Both are in the same language and outside
-tests (a test file, or a Python function named `test_*`).
+tests (a test file, or a Python function named `test_*`), and neither is
+defined inside the other, whose fingerprint reads the inner body too.
 
 The graph fingerprints a body of at least 30 tokens from its token-type
 trigrams, with names and literals normalized away. So a pair is two functions

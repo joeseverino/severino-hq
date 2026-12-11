@@ -296,9 +296,5 @@ func (r *WebRunner) awaitRendered(ctx context.Context) error {
 }
 
 func (r *WebRunner) health(ctx context.Context) string {
-	out, err := r.Docker(ctx, "inspect", "--format", "{{.State.Health.Status}}", hostcore.Container).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return hostcore.Health(ctx, r.Docker, hostcore.Container)
 }

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from hq.platform.application.ui import counted
 from tools.gate.tree import working_tree
-from tools.structural.classify import similar_pairs
+from tools.structural.classify import COLUMNS, similar_pairs
 from tools.task import Usage, usage
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +27,7 @@ BASELINE = Path(__file__).with_name("baseline.txt")
 TOOL = "codebase-memory-mcp"
 # Each function's MinHash fingerprint, compared here at the classifier's
 # threshold: the graph's own SIMILAR_TO edges stop at a fixed, higher one.
-QUERY = "MATCH (f) WHERE f:Function OR f:Method RETURN f.file_path, f.name, f.parent_class, f.fp"
+QUERY = f"MATCH (f) WHERE f:Function OR f:Method RETURN {', '.join(COLUMNS)}"
 # The answer for each set of inputs the bar has read, by its key: an
 # unchanged tree answers without indexing it again. The newest KEPT stay.
 CACHE = ROOT / "var" / "structural"

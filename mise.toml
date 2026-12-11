@@ -160,7 +160,7 @@ lazy_bins = ["gsa"]
 # (static) build so the runner needs no matching libc. Lazy: only
 # lint:structural runs it, and its first run of the command installs it.
 [tools."github:DeusData/codebase-memory-mcp"]
-version = "0.12.1"
+version = "0.13.0"
 lazy = true
 lazy_bins = ["codebase-memory-mcp"]
 

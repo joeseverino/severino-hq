@@ -66,7 +66,7 @@ func NewSocketBridge(path string) (*SocketBridge, error) {
 type send func(ctx context.Context, contentType string, body io.Reader) (*http.Response, error)
 
 // call runs one action under the bridge's deadline and decodes its answer.
-func (b *SocketBridge) call(ctx context.Context, payload, result any, request send) error {
+func call(ctx context.Context, b *SocketBridge, payload, result any, request send) error {
 	var body io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
@@ -129,6 +129,13 @@ func (b *SocketBridge) call(ctx context.Context, payload, result any, request se
 	return nil
 }
 
+// fetch runs one action whose answer is a T.
+func fetch[T any](ctx context.Context, b *SocketBridge, payload any, request send) (T, error) {
+	var answered T
+	err := call(ctx, b, payload, &answered, request)
+	return answered, err
+}
+
 // bridgeFailure names why a call got no answer: the deadline, a socket this
 // account will not trust, or a bridge that is not there.
 func bridgeFailure(ctx context.Context, err error) error {
@@ -152,134 +159,115 @@ func refusal(response *http.Response) error {
 }
 
 func (b *SocketBridge) Registry(ctx context.Context) (ControllerRegistry, error) {
-	var registry ControllerRegistry
-	err := b.call(ctx, nil, &registry, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[ControllerRegistry](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Registry(ctx)
 	})
-	return registry, err
 }
 
 func (b *SocketBridge) Peek(ctx context.Context, capabilities []string) (Pending, error) {
-	var pending Pending
-	err := b.call(ctx, nil, &pending, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[Pending](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Peek(ctx, &PeekParams{Capability: capabilities})
 	})
-	return pending, err
 }
 
 // PassDue answers whether a controller pass would find anything to do.
 func (b *SocketBridge) PassDue(ctx context.Context) (PassDue, error) {
-	var due PassDue
-	err := b.call(ctx, nil, &due, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[PassDue](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.PassDue(ctx)
 	})
-	return due, err
 }
 
 // Waiting answers which of profiles have queued work their worker would claim.
 func (b *SocketBridge) Waiting(ctx context.Context, profiles []string) ([]string, error) {
-	var waiting Waiting
-	err := b.call(ctx, nil, &waiting, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	waiting, err := fetch[Waiting](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Waiting(ctx, &WaitingParams{Profile: profiles})
 	})
 	return waiting.Profiles, err
 }
 
 func (b *SocketBridge) Claim(ctx context.Context, controllerID string, capabilities []string) (Pending, error) {
-	var pending Pending
-	err := b.call(ctx, nil, &pending, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[Pending](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Claim(ctx, &ClaimParams{ControllerID: controllerID, LeaseSeconds: ClaimLeaseSeconds, Capability: capabilities})
 	})
-	return pending, err
 }
 
 func (b *SocketBridge) Material(ctx context.Context, resource string) (Material, error) {
-	var material Material
-	err := b.call(ctx, nil, &material, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[Material](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Material(ctx, &MaterialParams{Resource: resource})
 	})
-	return material, err
 }
 
 func (b *SocketBridge) Report(ctx context.Context, controllerID, operation string, report ControllerReport) error {
-	return b.call(ctx, report, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return call(ctx, b, report, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.ReportWithBody(ctx, &ReportParams{ControllerID: controllerID, Operation: operation}, kind, body)
 	})
 }
 
 func (b *SocketBridge) Schedule(ctx context.Context, controllerID string) error {
-	return b.call(ctx, nil, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return call(ctx, b, nil, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Schedule(ctx, &ScheduleParams{ControllerID: controllerID})
 	})
 }
 
 // Job asks HQ to do one piece of scheduled work and answers how it ended.
 func (b *SocketBridge) Job(ctx context.Context, name string) (JobOutcome, error) {
-	var outcome JobOutcome
-	err := b.call(ctx, nil, &outcome, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[JobOutcome](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.Job(ctx, &JobParams{Name: name})
 	})
-	return outcome, err
 }
 
 // Events tells HQ what one source was told happened. A batch with no events
 // says the source is listening.
 func (b *SocketBridge) Events(ctx context.Context, batch InboundBatch) error {
-	return b.call(ctx, batch, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return call(ctx, b, batch, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.EventsWithBody(ctx, kind, body)
 	})
 }
 
 func (b *SocketBridge) SweepDue(ctx context.Context, controllerID string) (SweepVerdict, error) {
-	var verdict SweepVerdict
-	err := b.call(ctx, nil, &verdict, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[SweepVerdict](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.SweepDue(ctx, &SweepDueParams{ControllerID: controllerID})
 	})
-	return verdict, err
 }
 
 func (b *SocketBridge) GlancePlan(ctx context.Context, controllerID string) (GlancePlan, error) {
-	var plan GlancePlan
-	err := b.call(ctx, nil, &plan, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
+	return fetch[GlancePlan](ctx, b, nil, func(ctx context.Context, _ string, _ io.Reader) (*http.Response, error) {
 		return b.client.GlancePlan(ctx, &GlancePlanParams{ControllerID: controllerID})
 	})
-	return plan, err
 }
 
 func (b *SocketBridge) Glance(ctx context.Context, controllerID string, observations GlanceObservations) error {
-	return b.call(ctx, observations, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return call(ctx, b, observations, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.GlanceWithBody(ctx, &GlanceParams{ControllerID: controllerID}, kind, body)
 	})
 }
 
 func (b *SocketBridge) Connections(ctx context.Context, controllerID string, records []ConnectionRecord) error {
-	return b.call(ctx, records, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return call(ctx, b, records, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.ConnectionsWithBody(ctx, &ConnectionsParams{ControllerID: controllerID}, kind, body)
 	})
 }
 
 func (b *SocketBridge) Inventory(ctx context.Context, controllerID string, inventory Inventory) error {
-	return b.call(ctx, inventory, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return call(ctx, b, inventory, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.InventoryWithBody(ctx, &InventoryParams{ControllerID: controllerID}, kind, body)
 	})
 }
 
 func (b *SocketBridge) AnalyticsPlan(ctx context.Context, sites []AnalyticsSiteIdentity) (AnalyticsPlan, error) {
-	var plan AnalyticsPlan
-	err := b.call(ctx, sites, &plan, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return fetch[AnalyticsPlan](ctx, b, sites, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.AnalyticsPlanWithBody(ctx, kind, body)
 	})
-	return plan, err
 }
 
 func (b *SocketBridge) Analytics(ctx context.Context, controllerID string, readings AnalyticsReadings) error {
-	return b.call(ctx, readings, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return call(ctx, b, readings, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.AnalyticsWithBody(ctx, &AnalyticsParams{ControllerID: controllerID}, kind, body)
 	})
 }
 
 func (b *SocketBridge) Steps(ctx context.Context, controllerID string, failures []StepFailure) error {
-	return b.call(ctx, failures, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
+	return call(ctx, b, failures, nil, func(ctx context.Context, kind string, body io.Reader) (*http.Response, error) {
 		return b.client.StepsWithBody(ctx, &StepsParams{ControllerID: controllerID}, kind, body)
 	})
 }
