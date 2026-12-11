@@ -1,27 +1,31 @@
 // Package sign holds HQ's two client keys for Pocket ID in this host's TPM
 // and mints the client assertions (RFC 7523) they sign:
 //
-//	hq-host sign --serve
+//	hq-host sign --provision CLIENT   make CLIENT's key, when it has none, and print its registration
+//	hq-host sign --renew CLIENT       make CLIENT a new key in place of its old one, and print it
+//	hq-host sign --serve CLIENT       answer one request on CLIENT's socket
 //
-// It runs as root on the host and answers one request read from its standard
-// input, the connection severino-hq-sign.socket accepted. The socket listens
-// in one directory per caller, named for it (Clients): the web container
-// mounts web/ alone and reaches the sign-in key, the controller's mounts
-// controller/ alone and reaches the manager key. Which key a request reaches
-// is the socket the kernel says it was accepted on, never anything the
-// request says, so the web can never obtain a manager assertion.
+// The CLIENT is web, for HQ's browser sign-in, or controller, for its
+// manager. Each has a socket of its own (severino-hq-sign-web.socket and
+// severino-hq-sign-controller.socket), in a directory of its own that only
+// its container mounts, and each socket's service serves that client's key
+// alone. Which key a request reaches is the unit systemd started for the
+// socket, never anything the request says. Both containers run as the same
+// account (hostcore.WebUID), so the mount is the one boundary between them;
+// the peer's account is checked only to keep the host's other accounts out.
 //
-// A request is one word, `assertion` or `registration`, and the answer one
-// line of JSON (Answer). The signer mints the whole assertion: its issuer
-// (HQ's address), subject (the client), audience (Pocket ID's issuer) are the
-// host's configuration (host.SignerConfig), its times this clock's and its
-// jti fresh. A caller that could have bytes of its own signed could mint an
-// assertion that stood for years, which is the key exported in all but name.
-// Each stands for Lifetime: one token request, with Pocket ID's own leeway
-// for the clocks, and replay protection spends its jti.
+// A request is one word, `assertion` or `registration`, read within
+// readLimit, and the answer one line of JSON (Answer), logged to the journal
+// as one line without the assertion. The signer mints the whole assertion:
+// its issuer (HQ's address), subject (the client) and audience (Pocket ID's
+// issuer) are the host's configuration (host.SignerConfig), its times this
+// clock's and its jti fresh. A caller that could have bytes of its own signed
+// could mint an assertion that stood for years, which is the key exported in
+// all but name. Each stands for Lifetime: one token request, with Pocket ID's
+// own leeway for the clocks, and replay protection spends its jti.
 //
-// Each key is made in the TPM on its first request, with the strongest of
-// P-521, P-384 and P-256 ECDSA the TPM implements (template, strongest),
+// Only --provision and --renew make a key, never a request, with the
+// strongest of P-521, P-384 and P-256 ECDSA the TPM implements (choose),
 // under the TCG's ECC storage root key, derived again from the owner seed on
 // each use. Its file in host.SignKeyDir holds only what the TPM wrapped,
 // which only this TPM loads. So a copy of the disk, a backup or the VM's
@@ -38,6 +42,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,7 +68,7 @@ const (
 	Manager Client = "controller"
 )
 
-// Clients are the callers, each with a directory and a key of its own.
+// Clients are the callers, each with a socket and a key of its own.
 var Clients = []Client{SignIn, Manager}
 
 // Requests are what a caller may ask.
@@ -75,11 +80,17 @@ const (
 // Lifetime is how long an assertion stands.
 const Lifetime = time.Minute
 
-// requestLimit bounds one request line, its newline included.
-const requestLimit = 64
+const (
+	// requestLimit bounds one request line, its newline included.
+	requestLimit = 64
+	// readLimit bounds the wait for it, so a caller that connects and says
+	// nothing holds no instance of root's open.
+	readLimit = 5 * time.Second
+)
 
 // Answer is the one line a request is answered with: an assertion, or what
-// an operator registers at Pocket ID and what holds the key; else why not.
+// an operator registers at Pocket ID and what holds the key; else why not,
+// and the command on the host that fixes it when one does.
 type Answer struct {
 	Assertion string          `json:"assertion,omitempty"`
 	Issuer    string          `json:"issuer,omitempty"`
@@ -88,6 +99,7 @@ type Answer struct {
 	Key       json.RawMessage `json:"key,omitempty"`
 	HeldBy    string          `json:"held_by,omitempty"`
 	Refused   string          `json:"refused,omitempty"`
+	Command   string          `json:"command,omitempty"`
 }
 
 // Signer answers for the keys in Keys, signed by the TPM Open reaches.
@@ -100,96 +112,203 @@ type Signer struct {
 	// Open reaches the TPM (host.TPMDevice on a host).
 	Open func() (transport.TPMCloser, error)
 	Now  func() time.Time
+	// Log is the journal: one line an answer.
+	Log *slog.Logger
 }
 
-// Main serves `hq-host sign --serve`: one request on stdin, its answer on
-// stdout, for the client whose socket it came in on. It exits 0 once it has
-// answered, whatever the answer; 2 when asked for anything but --serve.
-func Main(args []string, stdin *os.File, stdout io.Writer, signer *Signer) int {
-	if !slices.Equal(args, []string{"--serve"}) {
-		write(stdout, Answer{Refused: "usage: hq-host sign --serve"})
+// Main runs `hq-host sign`. --serve exits 0 once it has answered, whatever
+// the answer; --provision and --renew exit 0 with the registration printed,
+// 1 with why not; anything else is 2.
+func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
+	if len(args) != 2 || !slices.Contains(Clients, Client(args[1])) {
+		fmt.Fprintln(stderr, "usage: hq-host sign --provision|--renew|--serve web|controller")
 		return 2
 	}
-	client, err := caller(stdin, host.SignSocketDir, 0, hostcore.WebUID)
-	if err != nil {
-		write(stdout, Answer{Refused: err.Error()})
+	client := Client(args[1])
+	switch args[0] {
+	case "--serve":
+		answer := Answer{Refused: "the request came from an account that may not ask"}
+		if admitted(stdin, 0, hostcore.WebUID) {
+			answer = signer.Serve(client, stdin)
+		}
+		write(stdout, answer)
+		return 0
+	case "--provision", "--renew":
+		answer, err := signer.Provision(client, args[0] == "--renew")
+		if err != nil {
+			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
+			return 1
+		}
+		printRegistration(stdout, client, answer)
 		return 0
 	}
-	write(stdout, signer.Serve(client, stdin))
-	return 0
+	fmt.Fprintln(stderr, "usage: hq-host sign --provision|--renew|--serve web|controller")
+	return 2
 }
 
-// caller is the client whose socket under dir the connection on stdin was
-// accepted on, refusing a peer whose account is not one of admitted: root and
-// the containers' account.
-func caller(stdin *os.File, dir string, admitted ...int) (Client, error) {
+// admitted is whether the connection on stdin is a local socket's from one
+// of the accounts in uids, root's or the containers', bounding its reads.
+func admitted(stdin *os.File, uids ...int) bool {
 	// Read in place: net.FileConn would dup the descriptor and make the open
 	// file it shares with stdin nonblocking, as package unit says.
 	raw, err := stdin.SyscallConn()
 	if err != nil {
-		return "", errors.New("the request's connection could not be read")
+		return false
 	}
 	uid, err := runtime.PeerUIDOf(raw)
-	if err != nil {
-		return "", errors.New("the request did not come over a local socket")
+	if err != nil || !slices.Contains(uids, uid) {
+		return false
 	}
-	if !slices.Contains(admitted, uid) {
-		return "", errors.New("the request came from an account that may not ask")
-	}
-	local, err := runtime.LocalPathOf(raw)
-	if err != nil {
-		return "", errors.New("the request's socket could not be named")
-	}
-	for _, client := range Clients {
-		if local == filepath.Join(dir, string(client), host.SignSocketName) {
-			return client, nil
-		}
-	}
-	return "", errors.New("the request came in on a socket that holds no key")
+	return runtime.ReadTimeoutOf(raw, readLimit) == nil
+}
+
+// served is what the journal says of one answer.
+type served struct {
+	request, kid, jti string
+	expires           time.Time
 }
 
 // Serve reads one request for client and answers it.
 func (s *Signer) Serve(client Client, in io.Reader) Answer {
+	var record served
+	answer := s.serve(client, in, &record)
+	outcome := "answered"
+	if answer.Refused != "" {
+		outcome = answer.Refused
+	}
+	attrs := []any{"client", client, "request", record.request, "kid", record.kid, "jti", record.jti, "outcome", outcome}
+	if !record.expires.IsZero() {
+		attrs = append(attrs, "exp", record.expires.Unix())
+	}
+	s.Log.Info("hq-host sign", attrs...)
+	return answer
+}
+
+func (s *Signer) serve(client Client, in io.Reader, record *served) Answer {
 	line, err := bufio.NewReaderSize(io.LimitReader(in, requestLimit), requestLimit).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return Answer{Refused: "the request could not be read"}
 	}
-	request := strings.TrimSuffix(line, "\n")
-	if request != Assertion && request != Registration {
+	record.request = strings.TrimSuffix(line, "\n")
+	if record.request != Assertion && record.request != Registration {
+		record.request = ""
 		return Answer{Refused: "a request is `assertion` or `registration`"}
 	}
 	if s.Config == nil {
-		return Answer{Refused: "this host's configuration names no signer (signer in /etc/severino-hq/host.json)"}
+		return Answer{Refused: "this host's configuration names no signer (signer in " + host.ConfigFile + ")"}
 	}
 	tpm, err := s.Open()
 	if err != nil {
 		return Answer{Refused: "the TPM could not be opened: " + err.Error()}
 	}
 	defer tpm.Close()
-	k, err := s.key(tpm, client)
+	k, err := readKey(s.path(client))
 	if err != nil {
-		return Answer{Refused: err.Error()}
+		return refusal(client, err)
 	}
 	public, err := k.jwk()
 	if err != nil {
-		return Answer{Refused: err.Error()}
+		return refusal(client, err)
 	}
-	issuer, subject, audience := s.claims(client)
-	if request == Registration {
-		encoded, err := public.MarshalJSON()
+	record.kid = public.KeyID
+	if record.request == Registration {
+		answer, err := s.registrationOf(tpm, client, k)
 		if err != nil {
-			return Answer{Refused: err.Error()}
+			return refusal(client, err)
 		}
-		return Answer{Issuer: issuer, Subject: subject, Audience: audience, Key: encoded, HeldBy: heldBy(tpm)}
+		return answer
 	}
-	assertion, err := s.mint(tpm, k, public, client)
-	if errors.Is(err, errUnloadable) {
-		return Answer{Refused: fmt.Sprintf("the TPM no longer loads HQ's %s key; run `hq-host sign --renew %s` on the host and register the key it prints", client, client)}
-	}
+	assertion, err := s.mint(tpm, k, public, client, record)
 	if err != nil {
-		return Answer{Refused: err.Error()}
+		return refusal(client, err)
 	}
 	return Answer{Assertion: assertion}
+}
+
+// refusal says why there is no answer, with the command that fixes a key
+// that is missing or that this TPM no longer loads.
+func refusal(client Client, err error) Answer {
+	switch {
+	case errors.Is(err, errNotProvisioned):
+		return Answer{Refused: fmt.Sprintf("HQ's %s key is not provisioned", client), Command: command("--provision", client)}
+	case errors.Is(err, errUnloadable):
+		return Answer{Refused: fmt.Sprintf("this host's TPM no longer loads HQ's %s key", client), Command: command("--renew", client)}
+	case errors.Is(err, errBroken):
+		return Answer{Refused: fmt.Sprintf("HQ's %s key is not one this host's TPM made to stay in it and only sign", client), Command: command("--renew", client)}
+	}
+	return Answer{Refused: err.Error()}
+}
+
+// command is the host command that runs verb for client, as root runs it.
+func command(verb string, client Client) string {
+	return "sudo " + host.HostProgram + " sign " + verb + " " + string(client)
+}
+
+// Provision makes client's key when it has none, or a new one in its place
+// when replace is set, and answers its registration. It is the only way a
+// key is made.
+func (s *Signer) Provision(client Client, replace bool) (Answer, error) {
+	if s.Config == nil {
+		return Answer{}, fmt.Errorf("%s names no signer: add one before a key is made for it", host.ConfigFile)
+	}
+	tpm, err := s.Open()
+	if err != nil {
+		return Answer{}, fmt.Errorf("the TPM could not be opened: %w", err)
+	}
+	defer tpm.Close()
+	path := s.path(client)
+	k, err := readKey(path)
+	if replace || errors.Is(err, errNotProvisioned) {
+		k, err = s.made(tpm, path, replace)
+	}
+	var answer Answer
+	if err == nil {
+		answer, err = s.registrationOf(tpm, client, k)
+	}
+	if err == nil || replace {
+		return answer, err
+	}
+	if refused := refusal(client, err); refused.Command != "" {
+		return Answer{}, fmt.Errorf("%s: run `%s`", refused.Refused, refused.Command)
+	}
+	return Answer{}, err
+}
+
+// made is a new key in tpm, stored at path.
+func (s *Signer) made(tpm transport.TPM, path string, replace bool) (key, error) {
+	chosen, err := strongest(tpm)
+	if err != nil {
+		return key{}, err
+	}
+	k, err := create(tpm, chosen)
+	if err != nil {
+		return key{}, err
+	}
+	return k, store(path, k, replace)
+}
+
+// registrationOf is what an operator registers for client at Pocket ID, once
+// the TPM has loaded its key, so a key it no longer loads is never offered.
+func (s *Signer) registrationOf(tpm transport.TPM, client Client, k key) (Answer, error) {
+	_, flush, err := k.loaded(tpm)
+	if err != nil {
+		return Answer{}, err
+	}
+	flush()
+	public, err := k.jwk()
+	if err != nil {
+		return Answer{}, err
+	}
+	encoded, err := public.MarshalJSON()
+	if err != nil {
+		return Answer{}, err
+	}
+	issuer, subject, audience := s.claims(client)
+	return Answer{Issuer: issuer, Subject: subject, Audience: audience, Key: encoded, HeldBy: heldBy(tpm)}, nil
+}
+
+func (s *Signer) path(client Client) string {
+	return filepath.Join(s.Keys, string(client)+".tpm")
 }
 
 // claims are the issuer, subject and audience of client's assertions.
@@ -201,22 +320,8 @@ func (s *Signer) claims(client Client) (issuer, subject, audience string) {
 	return s.Config.Origin, subject, s.Config.Issuer
 }
 
-// key is client's key, made in the TPM first when there is none.
-func (s *Signer) key(tpm transport.TPM, client Client) (key, error) {
-	path := filepath.Join(s.Keys, string(client)+".tpm")
-	k, found, err := readKey(path)
-	if err != nil || found {
-		return k, err
-	}
-	made, err := create(tpm)
-	if err != nil {
-		return key{}, err
-	}
-	return keep(path, made)
-}
-
 // mint is one assertion of client, signed in the TPM.
-func (s *Signer) mint(tpm transport.TPM, k key, public jose.JSONWebKey, client Client) (string, error) {
+func (s *Signer) mint(tpm transport.TPM, k key, public jose.JSONWebKey, client Client, record *served) (string, error) {
 	signer, err := jose.NewSigner(
 		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(public.Algorithm), Key: opaque{tpm: tpm, key: k, public: public}},
 		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", public.KeyID),
@@ -226,13 +331,14 @@ func (s *Signer) mint(tpm transport.TPM, k key, public jose.JSONWebKey, client C
 	}
 	issuer, subject, audience := s.claims(client)
 	now := s.Now()
+	record.jti, record.expires = rand.Text(), now.Add(Lifetime)
 	return jwt.Signed(signer).Claims(jwt.Claims{
 		Issuer:   issuer,
 		Subject:  subject,
 		Audience: jwt.Audience{audience},
 		IssuedAt: jwt.NewNumericDate(now),
-		Expiry:   jwt.NewNumericDate(now.Add(Lifetime)),
-		ID:       rand.Text(),
+		Expiry:   jwt.NewNumericDate(record.expires),
+		ID:       record.jti,
 	}).Serialize()
 }
 
@@ -262,6 +368,18 @@ func (o opaque) SignPayload(payload []byte, alg jose.SignatureAlgorithm) ([]byte
 	digest := s.sum.New()
 	digest.Write(payload)
 	return o.key.sign(o.tpm, digest.Sum(nil))
+}
+
+// purposes say what each client's key signs in, for an operator registering it.
+var purposes = map[Client]string{SignIn: "browser sign-in", Manager: "manager"}
+
+// printRegistration is the registration as an operator reads it on the host,
+// in the words of Pocket ID's federated credential form.
+func printRegistration(out io.Writer, client Client, answer Answer) {
+	fmt.Fprintf(out, "HQ's %s key (%s) is held by %s.\n", purposes[client], client, answer.HeldBy)
+	fmt.Fprintf(out, "At Pocket ID, add a federated credential to client %s with Replay protection on:\n", answer.Subject)
+	fmt.Fprintf(out, "  Issuer:     %s\n  Subject:    %s\n  Audience:   %s\n  Public key: %s\n",
+		answer.Issuer, answer.Subject, answer.Audience, answer.Key)
 }
 
 func write(out io.Writer, answer Answer) {

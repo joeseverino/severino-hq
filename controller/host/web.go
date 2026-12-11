@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -49,10 +48,8 @@ type Web struct {
 	// socket in it which tailnet device sent each agent call; without it HQ
 	// has no tailnet to place a call on, and says so.
 	TailscaleRun string
-	// Signer is the web's directory of the TPM signer's socket on a host
-	// whose configuration names a signer (package sign). HQ signs its
-	// sign-in there and never holds the key; without it HQ keeps a key file.
-	Signer string
+	// ClientKey is what holds HQ's sign-in key (ClientKeyOf).
+	ClientKey ClientKey
 	// Copy, when set, runs the containers on a copy of production rather
 	// than on it: the rehearsal's.
 	Copy *Copy
@@ -224,15 +221,7 @@ func (w Web) run(head ...string) []string {
 			"--env", "SEVERINO_TAILSCALED_SOCKET="+TailscaledSocket,
 		)
 	}
-	if w.Signer != "" {
-		// HQ is told the signer's socket whenever the host names one, so a
-		// directory that is not there yet fails sign-in saying so, and never
-		// leaves HQ to make a key file of its own. A bind's source must exist.
-		args = append(args, "--env", "SEVERINO_SIGNER_SOCKET="+SignSocketTarget+"/"+SignSocketName)
-		if info, err := os.Lstat(w.Signer); err == nil && info.IsDir() {
-			args = append(args, "--mount", readOnly(w.Signer, SignSocketTarget))
-		}
-	}
+	args = append(args, w.ClientKey.lend()...)
 	// No certificate authority: HQ reads none. Provider HTTPS on the private
 	// network is the controller's, which builds its bundle from the host's store.
 	return args

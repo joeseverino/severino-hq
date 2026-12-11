@@ -280,6 +280,48 @@ func TestTheUnitSocketIsWhereTheLayoutSays(t *testing.T) {
 	}
 }
 
+// Each caller's signer socket listens in that caller's directory, which
+// tmpfiles makes the containers' account's alone, and starts a service that
+// serves that caller's key alone. The service widens the shared sandbox by
+// the TPM's resource manager and nothing more: that one device under a closed
+// device policy, opened through the tss group, with no capability.
+func TestEachSignerSocketServesOneCallerAndReachesOnlyTheTPM(t *testing.T) {
+	rules, err := os.ReadFile(filepath.Join("..", "..", "deploy", "tmpfiles", "severino-hq.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for client, dir := range map[string]string{"web": SignWebDir, "controller": SignControllerDir} {
+		socket, service := "severino-hq-sign-"+client+".socket", "severino-hq-sign-"+client+"@.service"
+		if got := unitValue(t, filepath.Join(shippedUnits, socket), "ListenStream"); got != filepath.Join(dir, SignSocketName) {
+			t.Errorf("%s listens on %s, not in %s", socket, got, dir)
+		}
+		if got := unitValue(t, filepath.Join(shippedUnits, service), "ExecStart"); got != HostProgram+" sign --serve "+client {
+			t.Errorf("%s runs %q", service, got)
+		}
+		want := fmt.Sprintf("d %s 0700 %d %d -", dir, hostcore.WebUID, hostcore.WebGID)
+		if !slices.Contains(strings.Split(string(rules), "\n"), want) {
+			t.Errorf("no tmpfiles rule %q makes %s the containers' alone", want, dir)
+		}
+		setting := func(key string) (string, []string) { return effective(t, shippedUnits, service, key) }
+		if _, allowed := setting("DeviceAllow"); !slices.Equal(allowed, []string{TPMDevice, "rw"}) {
+			t.Errorf("%s may open %v", service, allowed)
+		}
+		for key, want := range map[string]string{
+			"DevicePolicy": "closed", "PrivateDevices": "no", "SupplementaryGroups": "tss", "User": "root",
+			"StandardError": "journal", "NoNewPrivileges": "yes", "PrivateNetwork": "yes",
+		} {
+			if got, _ := setting(key); got != want {
+				t.Errorf("%s sets %s=%q, not %q", service, key, got, want)
+			}
+		}
+		for _, key := range []string{"CapabilityBoundingSet", "AmbientCapabilities"} {
+			if _, held := setting(key); len(held) != 0 {
+				t.Errorf("%s may hold %s %v", service, key, held)
+			}
+		}
+	}
+}
+
 func TestTheRenovateUnitOutlastsEveryRunItStarts(t *testing.T) {
 	// Every owner's run ends by its token's expiry, which the handoff holds
 	// within one token's life, and then its container is removed.

@@ -2,7 +2,6 @@ package providers
 
 import (
 	"context"
-	"crypto/mldsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,10 +92,10 @@ var errPocketIDUnregistered = errors.New("pocket id does not take HQ's key")
 
 // pocketIDToken is a client-credentials token for Pocket ID's own API, read
 // once a sweep, the manager client proved by an assertion signed with the
-// controller's own key (pocketIDAssertion), never a secret.
-func (r *Registry) pocketIDToken(ctx context.Context, key *mldsa.PrivateKey, origin, manager, issuer string) (string, error) {
+// manager's key (pocketIDManagerKey), never a secret.
+func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, manager, issuer string) (string, error) {
 	token, err := cached(ctx, "pocket-id-token:"+issuer+" "+manager, func() (string, error) {
-		assertion, err := pocketIDAssertion(key, origin, manager, issuer, r.Now())
+		assertion, err := key.assertion(ctx, r.Now())
 		if err != nil {
 			return "", err
 		}
@@ -308,28 +307,45 @@ func pocketIDHolds(held pocketidapi.APIClientAccessDto, want pocketidapi.APIClie
 		same(held.UserDelegatedPermissionIds, want.UserDelegatedPermissionIds) && same(held.ClientPermissionIds, want.ClientPermissionIds)
 }
 
+// pocketIDUnusable is a manager key the host's signer cannot use: Pocket ID
+// is left as it was, and the status says why and the command on the host
+// that fixes it.
+func pocketIDUnusable(applied PocketIDAPIStatus, unusable *errPocketIDSigner) Result {
+	status := PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, Unusable: unusable.said, KeyCommand: unusable.command}
+	said := "HQ's manager key cannot be used: " + unusable.said + "."
+	return Result{Changed: status.Unusable != applied.Unusable, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "KeyUnusable", said)}, Message: said}
+}
+
 // pocketIDReconcile makes HQ's API as declared: made where Pocket ID has none,
 // its permission list replaced when it differs, and each grant written where
 // it differs, a client the last apply granted and the declaration no longer
 // names keeping only own_device. Planned, it says what applying would change.
-// It signs as the manager with the controller's key, made on the first apply,
-// and reports that key's public half, which the operator registers; until
-// Pocket ID takes it, it writes nothing and says so.
+// It signs as the manager with the manager's key (pocketIDManagerKeyOf), and
+// reports that key's public half and what holds it, which the operator
+// registers; until Pocket ID takes it, it writes nothing and says so. A key
+// the host's signer cannot use is reported with the command that fixes it.
 func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, applied PocketIDAPIStatus, apply bool) (Result, error) {
 	issuer := strings.TrimRight(spec.Issuer, "/")
-	key, err := r.pocketIDKey(issuer, spec.Manager, apply)
+	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: spec.Origin, manager: spec.Manager, issuer: issuer}, apply)
 	if err != nil {
 		return Result{}, err
 	}
 	if key == nil {
 		return result(true, applied, "Planned", "HQ holds no key for Pocket ID yet; applying makes one.", ""), nil
 	}
-	public, kid, err := pocketIDPublic(key)
+	public, err := key.public(ctx)
+	if unusable, ok := errors.AsType[*errPocketIDSigner](err); ok {
+		return pocketIDUnusable(applied, unusable), nil
+	}
 	if err != nil {
 		return Result{}, err
 	}
-	keyed := PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: kid, PublicKey: string(public)}
-	token, err := r.pocketIDToken(ctx, key, spec.Origin, spec.Manager, issuer)
+	keyed := PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: public.kid, PublicKey: string(public.jwk), HeldBy: public.heldBy}
+	kid := public.kid
+	token, err := r.pocketIDToken(ctx, key, spec.Manager, issuer)
+	if unusable, ok := errors.AsType[*errPocketIDSigner](err); ok {
+		return pocketIDUnusable(applied, unusable), nil
+	}
 	if errors.Is(err, errPocketIDUnregistered) {
 		said := "Pocket ID does not take HQ's key. Register HQ's manager client with the values on the Connections page."
 		return Result{Changed: kid != applied.KeyID, Status: keyed, Conditions: []Condition{condition(runtime.ConditionDegraded, "Unregistered", said)}, Message: said}, nil

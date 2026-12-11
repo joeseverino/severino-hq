@@ -1,0 +1,13 @@
+{% comment %}HQ's sign-in client's key on the Connections page (`pocket_id_manager.SignIn`): what holds it and its id, or, where the host's signer cannot use it, why and the command on the host that fixes it.{% endcomment %}
+{% section "Sign-in client" id="sign-in-key" %}
+{% if card.standing.unusable %}
+  {% notice tone="error" title="HQ's sign-in key cannot be used" %}<p>{{ card.standing.unusable }}</p>{% endnotice %}
+  {% if card.fix %}{% include "partials/_operator_steps.html" with steps=card.fix %}{% endif %}
+{% else %}
+  {% facts %}
+    {% fact "Held by" %}{{ card.standing.held_by }}{% endfact %}
+    {% if card.standing.key_id %}{% fact "Key" %}<code>{{ card.standing.key_id }}</code>{% endfact %}{% endif %}
+    {% fact "Replay protection" %}On, in the federated credential that pins this key at your sign-in provider, so each assertion is spent once.{% endfact %}
+  {% endfacts %}
+{% endif %}
+{% endsection %}

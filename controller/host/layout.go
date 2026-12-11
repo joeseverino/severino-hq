@@ -110,13 +110,16 @@ const (
 	UnitSocketDir = "/run/severino-hq-unit"
 	UnitSocket    = UnitSocketDir + "/unit.sock"
 	// SignSocketDir holds one directory for each caller of root's `hq-host
-	// sign --serve` (severino-hq-sign.socket), named for the caller, each
-	// WebUID's alone and mounted into that caller's container alone, at
-	// SignSocketTarget. SignKeyDir holds the keys the TPM wrapped.
-	SignSocketDir    = "/run/severino-hq-sign"
-	SignSocketTarget = "/run/severino-hq-sign"
-	SignSocketName   = "sign.sock"
-	SignKeyDir       = StateDir + "/sign"
+	// sign --serve`, with that caller's socket in it (severino-hq-sign-web.socket
+	// and severino-hq-sign-controller.socket), each WebUID's alone and mounted
+	// into that caller's container alone, at SignSocketTarget. SignKeyDir
+	// holds the keys the TPM wrapped.
+	SignSocketDir     = "/run/severino-hq-sign"
+	SignWebDir        = SignSocketDir + "/web"
+	SignControllerDir = SignSocketDir + "/controller"
+	SignSocketTarget  = "/run/severino-hq-sign"
+	SignSocketName    = "sign.sock"
+	SignKeyDir        = StateDir + "/sign"
 	// TPMDevice is the kernel's resource manager for the TPM, which keeps
 	// each open's transient objects its own.
 	TPMDevice = "/dev/tpmrm0"

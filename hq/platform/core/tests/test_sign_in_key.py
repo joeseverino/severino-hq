@@ -19,8 +19,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.platform.api.tests.tokens import ISSUER, _serving
-from hq.platform.core import checks
-from hq.platform.core.oidc import SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
+from hq.platform.core import checks, sign_in_key
+from hq.platform.core.models import AuditLog
+from hq.platform.core.oidc import SIGNER_REFUSED, SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
 from hq.platform.core.tests.test_id_token import CLIENT, NONCE, _id_token
 from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
 from hq.platform.core.tests.unix_serving import socket_directory
@@ -135,6 +136,12 @@ class KeyTests(KeyedTestCase):
         self.assertNotIn("d", json.loads(printed["Public key"]))
         self.assertEqual(self.registered(), printed)
 
+    def test_the_key_file_signs_with_the_algorithm_its_curve_names(self):
+        public = json.loads(self.registered()["Public key"])
+
+        self.assertEqual((public["crv"], public["alg"]), ("P-521", "ES512"))
+        self.assertEqual(jwt.get_unverified_header(sign_in_key.assertion())["alg"], public["alg"])
+
     def test_a_deployment_with_sign_in_and_no_key_is_told_to_register_one(self):
         def warned():
             return [problem.id for problem in checks.deployment_identity_is_set() if problem.id == "hq.W113"]
@@ -143,6 +150,23 @@ class KeyTests(KeyedTestCase):
             self.assertEqual(warned(), ["hq.W113"])
             self.registered()
             self.assertEqual(warned(), [])
+
+
+class HolderTests(SimpleTestCase):
+    """What holds the key is the host's explicit choice: a value that is not
+    one stops HQ, and is never taken for a key file."""
+
+    def test_only_a_file_or_the_tpm_by_its_socket_is_a_choice(self):
+        for chosen, held in (
+            ("file", sign_in_key.KeyFile()),
+            ("tpm:/run/example/sign.sock", sign_in_key.HostTPM("/run/example/sign.sock")),
+        ):
+            with self.subTest(chosen=chosen), override_settings(SEVERINO_CLIENT_KEY=chosen):
+                self.assertEqual(sign_in_key.holder(), held)
+                self.assertEqual(checks.client_key_is_chosen(), [])
+        for chosen in ("", "tpm:", "tpm:sign.sock", "TPM:/run/example/sign.sock", "files"):
+            with self.subTest(chosen=chosen), override_settings(SEVERINO_CLIENT_KEY=chosen):
+                self.assertEqual([problem.id for problem in checks.client_key_is_chosen()], ["hq.E114"])
 
 
 class HostSigner:
@@ -185,6 +209,11 @@ class HostSigner:
             return {"assertion": jwt.encode(minted, self.key, algorithm="ES384", headers={"kid": self.jwk["kid"]})}
         return {"refused": "a request is `assertion` or `registration`"}
 
+    def refuse(self, refused: str, command: str) -> None:
+        """Answer every request as a signer whose key cannot be used does."""
+
+        self.answer = lambda _request: {"refused": refused, "command": command}
+
     def __enter__(self):
         self.thread.start()
         return self
@@ -203,7 +232,7 @@ class HostSignerSignInTests(AssertedSignInTests):
         super().setUp()
         directory = self.enterContext(socket_directory())
         self.signer = self.enterContext(HostSigner(directory))
-        self.enterContext(override_settings(SEVERINO_SIGNER_SOCKET=str(self.signer.path)))
+        self.enterContext(override_settings(SEVERINO_CLIENT_KEY=f"tpm:{self.signer.path}"))
 
     def tearDown(self):
         self.assertFalse(self.key_path.exists(), "HQ made a key file on a host whose TPM holds the key")
@@ -221,19 +250,33 @@ class HostSignerSignInTests(AssertedSignInTests):
         self.assertTrue(self._sign_in(endpoint))
         self.assertEqual(self.signer.asked.count("assertion"), 1)
 
-    def test_a_signer_away_refuses_sign_in_saying_where_to_look(self):
+    def refused(self, endpoint: TokenEndpoint) -> str:
+        """The audit row of a sign-in the signer refused, once the page has
+        said only the public sentence."""
+
+        self.assertFalse(self._sign_in(endpoint))
+        self.assertEqual(self.client.session[SSO_FAILURE_SESSION_KEY], SIGNER_REFUSED)
+        return AuditLog.objects.filter(action=AuditLog.Action.DENIED).latest("pk").message
+
+    def test_a_signer_away_refuses_sign_in_and_only_the_audit_row_says_where_to_look(self):
         endpoint = TokenEndpoint(self.registered())
         self.signer.__exit__()
         self.signer.path.unlink()
 
-        self.assertFalse(self._sign_in(endpoint))
-        self.assertIn("severino-hq-sign.socket", self.client.session[SSO_FAILURE_SESSION_KEY])
+        audited = self.refused(endpoint)
+        self.assertIn(str(self.signer.path), audited)
+        self.assertIn("severino-hq-sign-web.socket", audited)
 
-    def test_a_signer_signing_for_another_client_refuses_sign_in_naming_both(self):
+    def test_a_key_the_tpm_no_longer_loads_refuses_sign_in_and_the_audit_row_names_the_command(self):
+        endpoint = TokenEndpoint(self.registered())
+        self.signer.refuse("this host's TPM no longer loads HQ's web key", "hq-host sign --renew web")
+
+        self.assertIn("hq-host sign --renew web", self.refused(endpoint))
+
+    def test_a_signer_signing_for_another_client_refuses_sign_in_and_the_audit_row_names_both(self):
         endpoint = TokenEndpoint(self.registered())
         self.signer.subject = "example-manager"
 
-        self.assertFalse(self._sign_in(endpoint))
-        failure = self.client.session[SSO_FAILURE_SESSION_KEY]
-        self.assertIn("example-manager", failure)
-        self.assertIn(CLIENT, failure)
+        audited = self.refused(endpoint)
+        self.assertIn("example-manager", audited)
+        self.assertIn(CLIENT, audited)

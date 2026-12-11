@@ -19,7 +19,7 @@
 //	hq-host verify           report where the host differs from its release
 //	hq-host backup           back up HQ's volumes: database, uploads and exports
 //	hq-host unit --serve     stop, start or restart the unit a container names (package unit)
-//	hq-host sign --serve     a client assertion for Pocket ID, signed in this host's TPM (package sign)
+//	hq-host sign             HQ's client keys for Pocket ID in this host's TPM: --provision, --renew, --serve (package sign)
 //	hq-host check            the deploy host's half of a preflight, as any account
 //	hq-host edge-receiver    the tree's edge receiver, for an edge, as any account
 //	hq-host dry-run          read what a unit's run reads of the host, and nothing else
@@ -36,13 +36,11 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/born"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -58,13 +56,10 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | sign --serve | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
+const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | sign --provision|--renew|--serve CLIENT | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
 
 // passes are the controller passes `hq-host controller` launches, by flag.
 var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
-
-// hostConfig is the host's own configuration.
-const hostConfig = "/etc/severino-hq/host.json"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -209,20 +204,22 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 	return 0
 }
 
-// signer serves `hq-host sign`: it answers in JSON whatever happens, a host
-// that names no signer and a carrier that is no socket included.
+// signer runs `hq-host sign` on the host's configuration, which must read:
+// a signer that took an unreadable file for none would refuse every request
+// with the wrong reason.
 func signer(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	config := hostConfiguration(stderr)
-	carrier, ok := stdin.(*os.File)
-	if !ok {
-		fmt.Fprintln(stderr, "hq-host sign answers a connection severino-hq-sign.socket accepted.")
-		return 2
+	config, err := host.LoadConfig(host.ConfigFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
+		return 1
 	}
-	return sign.Main(args, carrier, stdout, &sign.Signer{
+	carrier, _ := stdin.(*os.File)
+	return sign.Main(args, carrier, stdout, stderr, &sign.Signer{
 		Config: config.Signer,
 		Keys:   host.SignKeyDir,
 		Open:   func() (transport.TPMCloser, error) { return linuxtpm.Open(host.TPMDevice) },
 		Now:    time.Now,
+		Log:    mask.Logger(stderr),
 	})
 }
 
@@ -273,9 +270,13 @@ func runWeb(ctx context.Context, args []string, getenv func(string) string, stdo
 		TailscaleRun:   host.TailscaleRunDir,
 		Stdout:         stdout, Stderr: stderr, Log: log,
 	}
-	if hostConfiguration(stderr).Signer != nil {
-		runner.Signer = filepath.Join(host.SignSocketDir, string(sign.SignIn))
+	// HQ starts only on a configuration that reads, so what holds its
+	// sign-in key is the host's choice and never a default.
+	config, err := host.LoadConfig(host.ConfigFile)
+	if err != nil {
+		return err
 	}
+	runner.ClientKey = host.ClientKeyOf(config, host.SignWebDir)
 	return runner.Run(ctx)
 }
 
@@ -406,7 +407,7 @@ func machine(stdout io.Writer) *host.Machine {
 		Backups:    host.BackupDir,
 		Runs:       host.RunsDir,
 		Sudoers:    "/etc/sudoers.d",
-		HostConfig: hostConfig,
+		HostConfig: host.ConfigFile,
 		Command:    hostcore.Command,
 		Own:        func(path string) error { return os.Lchown(path, 0, 0) },
 		Owner:      func(root *os.Root, name string) error { return root.Lchown(name, hostcore.WebUID, hostcore.WebGID) },
@@ -430,6 +431,7 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		CertStore:      "/usr/local/share/ca-certificates",
 		Tailscaled:     host.TailscaledSocket,
 		UnitSocket:     host.UnitSocket,
+		ClientKey:      clientKey(host.SignControllerDir, stderr),
 		Grants:         hostGrants(stderr),
 		DependencyRun:  host.DependencyRunFile,
 		MountTable:     hostcore.MountTable,
@@ -452,17 +454,23 @@ func hostGrants(stderr io.Writer) []host.Grant {
 // hostConfiguration is the host's own configuration, for what a pass adds
 // from it. One that cannot be read adds nothing, and says why.
 func hostConfiguration(stderr io.Writer) host.Config {
-	data, err := os.ReadFile(hostConfig)
-	if err == nil {
-		var config host.Config
-		if config, err = host.ReadConfig(data); err == nil {
-			return config
-		}
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
+	config, err := host.LoadConfig(host.ConfigFile)
+	if err != nil {
 		fmt.Fprintf(stderr, "The host's own configuration was not read: %v\n", err)
 	}
-	return host.Config{}
+	return config
+}
+
+// clientKey is what the host's configuration chooses to hold the key whose
+// signer socket is in dir. One that cannot be read chooses nothing, which
+// the container refuses rather than keep a key file.
+func clientKey(dir string, stderr io.Writer) host.ClientKey {
+	config, err := host.LoadConfig(host.ConfigFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "The host's own configuration was not read: %v\n", err)
+		return host.ClientKey{}
+	}
+	return host.ClientKeyOf(config, dir)
 }
 
 func automation(stdout, stderr io.Writer) *host.Automation {

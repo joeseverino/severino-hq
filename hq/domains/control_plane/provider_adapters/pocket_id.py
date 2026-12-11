@@ -189,6 +189,15 @@ class PocketIDAPIStatus(ProviderModel):
         str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")
     ] = ""
     registered: Annotated[bool, Describe(api="Whether Pocket ID took the manager client's signed assertion.")] = False
+    held_by: Annotated[
+        str, Describe(api="What holds that key: the host's TPM, by its maker, or the controller's key file.")
+    ] = ""
+    unusable: Annotated[
+        str, Describe(api="Why the host's signer cannot use the manager's key, when it cannot; empty when it can.")
+    ] = ""
+    key_command: Annotated[
+        str, Describe(api="The command on the host that makes the manager's key usable again, when it is not.")
+    ] = ""
 
 
 def in_words(key: str) -> str:

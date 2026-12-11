@@ -5,10 +5,15 @@
     setup: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/setup.json') | from_json }}"
     web_unit: "{{ setup.systemd_dir }}/{{ setup.web_unit }}"
   tasks:
-    - name: Its timers and socket run
+    - name: Its timers and sockets run
       ansible.builtin.command:
         argv: [systemctl, is-active, --quiet, "{{ item }}"]
-      loop: [severino-hq-secrets.timer, severino-hq-controller.timer, severino-hq-unit.socket]
+      loop:
+        - severino-hq-secrets.timer
+        - severino-hq-controller.timer
+        - severino-hq-unit.socket
+        - severino-hq-sign-web.socket
+        - severino-hq-sign-controller.socket
       changed_when: false
 
     - name: Read the deploy rule

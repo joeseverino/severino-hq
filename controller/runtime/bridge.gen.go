@@ -3585,6 +3585,12 @@ type PocketIDAPIStatus struct {
 	// Granted The clients HQ granted, by client id.
 	Granted []string `json:"granted"`
 
+	// HeldBy What holds that key: the host's TPM, by its maker, or the controller's key file.
+	HeldBy string `json:"held_by"`
+
+	// KeyCommand The command on the host that makes the manager's key usable again, when it is not.
+	KeyCommand string `json:"key_command"`
+
 	// KeyID The RFC 7638 thumbprint of the key the manager client signs with.
 	KeyID string `json:"key_id"`
 
@@ -3596,6 +3602,9 @@ type PocketIDAPIStatus struct {
 
 	// Registered Whether Pocket ID took the manager client's signed assertion.
 	Registered bool `json:"registered"`
+
+	// Unusable Why the host's signer cannot use the manager's key, when it cannot; empty when it can.
+	Unusable string `json:"unusable"`
 }
 
 // PocketIDDevice The key of the permission that marks a client as its owner's own device.

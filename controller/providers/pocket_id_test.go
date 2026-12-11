@@ -1,17 +1,27 @@
 package providers
 
 import (
+	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/mldsa"
+	crand "crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -159,6 +169,13 @@ func (f *pocketIDFake) verifies(clientID, assertion string) bool {
 		return false
 	}
 	for _, jwk := range f.pinned {
+		if jwk["kty"] == "EC" {
+			if f.verifiesEC(jwk, assertion) {
+				f.jtis[claims.ID] = true
+				return true
+			}
+			continue
+		}
 		encoded, _ := base64.RawURLEncoding.DecodeString(jwk["pub"].(string))
 		public, err := mldsa.NewPublicKey(mldsa.MLDSA65(), encoded)
 		if err == nil && jwk["alg"] == "ML-DSA-65" && mldsa.Verify(public, []byte(parts[0]+"."+parts[1]), signature, nil) == nil {
@@ -167,6 +184,19 @@ func (f *pocketIDFake) verifies(clientID, assertion string) bool {
 		}
 	}
 	return false
+}
+
+// verifiesEC checks an assertion against a pinned EC key by the algorithm
+// the key names, as jwx infers it from the key.
+func (f *pocketIDFake) verifiesEC(jwk map[string]any, assertion string) bool {
+	encoded, _ := json.Marshal(jwk)
+	var public jose.JSONWebKey
+	if public.UnmarshalJSON(encoded) != nil {
+		return false
+	}
+	token, err := jwt.ParseSigned(assertion, []jose.SignatureAlgorithm{jose.SignatureAlgorithm(public.Algorithm)})
+	var claims jwt.Claims
+	return err == nil && token.Claims(public.Key, &claims) == nil
 }
 
 // audienceIs is whether a JWT's aud, one string or a list (RFC 7519 4.1.3),
@@ -204,7 +234,7 @@ func newPocketID(t *testing.T) (*Registry, *pocketIDFake, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(runtime.Environment{ACMEDir: t.TempDir()}, supplied(), client), fake, server.URL
+	return New(runtime.Environment{ACMEDir: t.TempDir(), ClientKey: "file"}, supplied(), client), fake, server.URL
 }
 
 // registered is a controller whose key the operator registered: its first
@@ -257,6 +287,130 @@ func TestPocketIDKeyIsMadeOnceAndWaitsForRegistration(t *testing.T) {
 	}
 	if fake.token["client_id"] != pocketIDManager || fake.token["client_secret"] != "" {
 		t.Errorf("token request %v", fake.token)
+	}
+}
+
+// tpmSigner is root's `hq-host sign --serve controller` as the controller
+// reaches it: one request word on a Unix socket, one line of JSON back. Its
+// key is its own, a P-384 one as the production TPM holds, and it signs for
+// whatever subject the host's configuration names.
+type tpmSigner struct {
+	mu       sync.Mutex
+	key      *ecdsa.PrivateKey
+	public   jose.JSONWebKey
+	subject  string
+	refused  string
+	asked    []string
+	listener net.Listener
+}
+
+func newTPMSigner(t *testing.T, issuer string) (*tpmSigner, string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "signer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	key, err := ecdsa.GenerateKey(elliptic.P384(), crand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &tpmSigner{key: key, subject: pocketIDManager}
+	s.public = jose.JSONWebKey{Key: key.Public(), KeyID: "example-kid", Algorithm: string(jose.ES384), Use: "sig"}
+	path := filepath.Join(dir, "sign.sock")
+	s.listener, err = new(net.ListenConfig).Listen(t.Context(), "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.listener.Close() })
+	go func() {
+		for {
+			conn, err := s.listener.Accept()
+			if err != nil {
+				return
+			}
+			request, _ := bufio.NewReader(conn).ReadString('\n')
+			s.mu.Lock()
+			s.asked = append(s.asked, strings.TrimSpace(request))
+			answer := s.answer(strings.TrimSpace(request), issuer)
+			s.mu.Unlock()
+			_ = json.NewEncoder(conn).Encode(answer)
+			conn.Close()
+		}
+	}()
+	return s, path
+}
+
+func (s *tpmSigner) answer(request, issuer string) map[string]any {
+	if s.refused != "" {
+		return map[string]any{"refused": s.refused, "command": "hq-host sign --renew controller"}
+	}
+	if request == "registration" {
+		encoded, _ := s.public.MarshalJSON()
+		return map[string]any{"issuer": pocketIDOrigin, "subject": s.subject, "audience": issuer, "key": json.RawMessage(encoded), "held_by": "TPM 2.0 MSFT"}
+	}
+	signer, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES384, Key: s.key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", s.public.KeyID))
+	now := time.Now()
+	minted, _ := jwt.Signed(signer).Claims(jwt.Claims{
+		Issuer: pocketIDOrigin, Subject: s.subject, Audience: jwt.Audience{issuer},
+		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(time.Minute)), ID: crand.Text(),
+	}).Serialize()
+	return map[string]any{"assertion": minted}
+}
+
+// Where the host's TPM holds the manager's key, each token is asked for with
+// an assertion the host's signer minted, and the controller keeps no key of
+// its own; a key the signer cannot use leaves Pocket ID as it was and says
+// the command on the host that fixes it.
+func TestTheManagerSignsThroughTheHostsSignerWhereTheTPMHoldsItsKey(t *testing.T) {
+	r, fake, issuer := newPocketID(t)
+	signer, socket := newTPMSigner(t, issuer)
+	r.Env.ClientKey = "tpm:" + socket
+
+	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := first.Status.(PocketIDAPIStatus)
+	if status.Registered || status.KeyID != "example-kid" || status.HeldBy != "TPM 2.0 MSFT" || len(fake.writes) != 0 {
+		t.Fatalf("an unregistered key %+v wrote %v", status, fake.writes)
+	}
+	fake.pin(t, status.PublicKey)
+	applied, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), Object{"key_id": status.KeyID}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer.mu.Lock()
+	asked := slices.Clone(signer.asked)
+	signer.mu.Unlock()
+	if !applied.Status.(PocketIDAPIStatus).Registered || !slices.Contains(asked, "assertion") {
+		t.Fatalf("the signer's assertion was not taken: %+v, asked %v", applied, asked)
+	}
+	if kept, _ := os.ReadDir(r.Env.ACMEDir); len(kept) != 0 {
+		t.Errorf("the controller kept a key of its own: %v", kept)
+	}
+
+	signer.mu.Lock()
+	signer.subject = "example-sign-in"
+	signer.mu.Unlock()
+	if other, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true); err != nil ||
+		!strings.Contains(other.Status.(PocketIDAPIStatus).Unusable, "example-sign-in") {
+		t.Errorf("a signer signing as another client: %+v, %v", other, err)
+	}
+	signer.mu.Lock()
+	signer.refused = "this host's TPM no longer loads HQ's controller key"
+	signer.mu.Unlock()
+	unusable, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held := unusable.Status.(PocketIDAPIStatus); held.KeyCommand != "hq-host sign --renew controller" || held.Registered || unusable.Conditions[0].Type != runtime.ConditionDegraded {
+		t.Errorf("a key the TPM no longer loads: %+v", unusable)
+	}
+
+	r.Env.ClientKey = ""
+	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true); err == nil {
+		t.Error("a controller told nothing of its key signed")
 	}
 }
 

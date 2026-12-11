@@ -40,9 +40,46 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		"a signer issuer over http":   {`"https://id.example.com"`, `"http://id.example.com"`},
 		"an issuer with a slash":      {`"https://id.example.com"`, `"https://id.example.com/"`},
 		"a signer with no sign-in":    {`"example-sign-in"`, `""`},
+		"one client for both keys":    {`"example-manager"`, `"example-sign-in"`},
 	} {
 		if _, err := ReadConfig([]byte(strings.Replace(hostJSON, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+// Only a host with no configuration, or one whose signer is null, keeps its
+// client keys in files: a file there that does not read is an error, never
+// taken for a host that chose no signer.
+func TestOnlyAnAbsentConfigurationOrANullSignerMeansKeyFiles(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for name, path := range map[string]string{
+		"no file":       filepath.Join(dir, "absent.json"),
+		"a null signer": write("null.json", strings.Replace(hostJSON, `{"origin": "https://hq.example.com", "issuer": "https://id.example.com", "sign_in": "example-sign-in", "manager": "example-manager"}`, "null", 1)),
+	} {
+		if config, err := LoadConfig(path); err != nil || config.Signer != nil {
+			t.Errorf("%s: signer %v, %v", name, config.Signer, err)
+		}
+	}
+	if config, err := LoadConfig(write("signer.json", hostJSON)); err != nil || config.Signer == nil {
+		t.Errorf("a configured signer was not read: %v", err)
+	}
+	for name, path := range map[string]string{
+		"a file cut short":            write("short.json", hostJSON[:len(hostJSON)/2]),
+		"an empty file":               write("empty.json", ""),
+		"a hostile signer":            write("hostile.json", strings.Replace(hostJSON, `"https://hq.example.com"`, `"https://hq.example.com\n"`, 1)),
+		"a signer of the wrong shape": write("shape.json", strings.Replace(hostJSON, `"sign_in": "example-sign-in"`, `"sign_in": ["example-sign-in"]`, 1)),
+		"a directory":                 dir,
+	} {
+		if _, err := LoadConfig(path); err == nil {
+			t.Errorf("%s was taken for a configuration", name)
 		}
 	}
 }

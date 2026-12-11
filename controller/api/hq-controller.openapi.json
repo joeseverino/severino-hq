@@ -7009,6 +7009,21 @@
             "default": false,
             "description": "Whether Pocket ID took the manager client's signed assertion.",
             "type": "boolean"
+          },
+          "held_by": {
+            "default": "",
+            "description": "What holds that key: the host's TPM, by its maker, or the controller's key file.",
+            "type": "string"
+          },
+          "unusable": {
+            "default": "",
+            "description": "Why the host's signer cannot use the manager's key, when it cannot; empty when it can.",
+            "type": "string"
+          },
+          "key_command": {
+            "default": "",
+            "description": "The command on the host that makes the manager's key usable again, when it is not.",
+            "type": "string"
           }
         },
         "type": "object",
@@ -7020,7 +7035,10 @@
           "names",
           "key_id",
           "public_key",
-          "registered"
+          "registered",
+          "held_by",
+          "unusable",
+          "key_command"
         ]
       },
       "PocketIDDevice": {

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import NAMESPACE_URL, uuid5, uuid7
 
 from django.apps import apps
@@ -306,12 +306,13 @@ def _renewal(ended: str) -> Callable[[Any], None]:
     return seed
 
 
-def _pocket_id(registered: bool) -> Callable[[Any], None]:
-    """The example estate with HQ's manager client in Pocket ID unregistered or
-    registered (``example_estate.agents.pocket_id_manager``)."""
+def _pocket_id(state: Literal["unregistered", "registered", "unusable"]) -> Callable[[Any], None]:
+    """The example estate with HQ's manager client in Pocket ID unregistered,
+    registered, or with a key the host's TPM no longer loads
+    (``example_estate.agents.pocket_id_manager``)."""
 
     def seed(owner: AbstractBaseUser) -> None:
-        example_estate.agents.pocket_id_manager(registered)
+        example_estate.agents.pocket_id_manager(state)
 
     return seed
 
@@ -553,8 +554,11 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
-    # HQ's manager client in Pocket ID before the operator registers it, and after.
-    **{f"pocket-id-{state}": _on_estate(_pocket_id(state == "registered")) for state in ("unregistered", "registered")},
+    # HQ's manager client in Pocket ID before the operator registers it, after,
+    # and with a key the host's TPM no longer loads.
+    "pocket-id-unregistered": _on_estate(_pocket_id("unregistered")),
+    "pocket-id-registered": _on_estate(_pocket_id("registered")),
+    "pocket-id-unusable": _on_estate(_pocket_id("unusable")),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),

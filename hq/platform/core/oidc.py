@@ -37,6 +37,9 @@ TAILSCALE_PRINCIPAL_CLAIM = "tailscale_principal"
 TAILSCALE_PRINCIPAL_SESSION_KEY = "oidc_tailscale_principal"
 # Why the last sign-in did not finish, for the page it lands on.
 SSO_FAILURE_SESSION_KEY = "oidc_failure"
+# What the sign-in page says when the host's signer gives no assertion: the
+# page is anyone's, so why is the audit row's and the log's alone.
+SIGNER_REFUSED = "HQ could not sign its sign-in. An operator can read why in HQ's audit log."
 # When this session's person signed in. A session is renewed with the
 # provider every few minutes and each renewal is a login to Django, so the
 # account's last login says only that the session is alive.
@@ -65,14 +68,15 @@ def _tailscale_principal(payload) -> str:
     return value if value and len(value) <= 254 else ""
 
 
-def _refuse(request, reason: str) -> None:
+def _refuse(request, reason: str, detail: str = "") -> None:
     """Audit a refused sign-in and keep its reason for the page it lands on.
 
     Every refusal comes through here, since the login page reads a sign-in
-    with no reason as one the person cancelled.
+    with no reason as one the person cancelled. ``detail`` is what only an
+    operator reads, in the audit row: the page is anyone's.
     """
 
-    record_event(action=AuditLog.Action.DENIED, type_label="Sign-in", message=reason)
+    record_event(action=AuditLog.Action.DENIED, type_label="Sign-in", message=detail or reason)
     request.session[SSO_FAILURE_SESSION_KEY] = reason
 
 
@@ -95,6 +99,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         The library raises only once it has a request to read the code from.
         """
 
+        detail = ""
         try:
             with outbound_allowed.allowed("oidc"):
                 return super().authenticate(request, **kwargs)
@@ -110,9 +115,9 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         except tokens.TokenError:
             reason = "HQ could not verify the sign-in Pocket ID sent. Sign in again."
         except sign_in_key.SignerError as exc:
-            reason = str(exc)
-            logger.warning(reason, extra={"event": "auth.sso.signer_failed"})
-        _refuse(request, reason)
+            reason, detail = SIGNER_REFUSED, f"{exc} {exc.command}".strip()
+            logger.warning(detail, extra={"event": "auth.sso.signer_failed"})
+        _refuse(request, reason, detail)
         return None
 
     @staticmethod

@@ -5,26 +5,22 @@ package runtime
 import (
 	"errors"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
 
-// LocalPathOf is the path of the listening Unix socket a connection was
-// accepted on, as the kernel recorded it, which the peer cannot choose.
-func LocalPathOf(raw syscall.RawConn) (string, error) {
-	var address unix.Sockaddr
+// ReadTimeoutOf bounds each read on a connection the process was handed as
+// a blocking descriptor, where Go's deadlines do not reach (SO_RCVTIMEO).
+func ReadTimeoutOf(raw syscall.RawConn, limit time.Duration) error {
+	bound := unix.NsecToTimeval(limit.Nanoseconds())
 	var failure error
-	if err := raw.Control(func(fd uintptr) { address, failure = unix.Getsockname(int(fd)) }); err != nil {
-		return "", err
+	if err := raw.Control(func(fd uintptr) {
+		failure = unix.SetsockoptTimeval(int(fd), unix.SOL_SOCKET, unix.SO_RCVTIMEO, &bound)
+	}); err != nil {
+		return err
 	}
-	if failure != nil {
-		return "", failure
-	}
-	local, ok := address.(*unix.SockaddrUnix)
-	if !ok {
-		return "", errors.New("not a Unix socket")
-	}
-	return local.Name, nil
+	return failure
 }
 
 // unixSocket refuses a descriptor that is not a Unix socket, since the peer

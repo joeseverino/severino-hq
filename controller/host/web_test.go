@@ -171,29 +171,45 @@ func TestTailscaledIsGivenReadOnlyAtItsOwnPathOnlyWhenTheHostHasIt(t *testing.T)
 	}
 }
 
-// The web is lent its own signer directory alone, never the controller's or
-// the TPM, and is told the socket even before the directory is there, so
-// sign-in says the signer is away rather than HQ keeping a key file.
-func TestTheWebReachesItsOwnSignerSocketAndNeverTheTPM(t *testing.T) {
-	without := strings.Join(Web{Image: "ghcr.io/example/hq@" + digest}.Args(), " ")
-	if strings.Contains(without, "SEVERINO_SIGNER_SOCKET") || strings.Contains(without, SignSocketDir) {
-		t.Errorf("a host that names no signer lends one: %s", without)
+// A container is always told what holds its client key, and lent its own
+// signer directory alone, never another caller's or the TPM. One told
+// nothing is told an empty value, which it refuses, so it never takes a key
+// file for an absent answer; one whose directory is not there yet is told
+// the socket all the same, so it says the signer is away.
+func TestAContainerIsToldWhatHoldsItsKeyAndReachesOnlyItsOwnSignerSocket(t *testing.T) {
+	image := "ghcr.io/example/hq@" + digest
+	told := func(args []string) string {
+		for i, arg := range args {
+			if arg == "--env" && strings.HasPrefix(args[i+1], ClientKeyEnv+"=") {
+				return strings.TrimPrefix(args[i+1], ClientKeyEnv+"=")
+			}
+		}
+		t.Fatalf("the container is not told %s: %v", ClientKeyEnv, args)
+		return ""
+	}
+	if got := told(Web{Image: image}.Args()); got != "" {
+		t.Errorf("a web told nothing is told %q", got)
+	}
+	inFile := Web{Image: image, ClientKey: ClientKeyOf(Config{}, SignWebDir)}.Args()
+	if got := told(inFile); got != ClientKeyInFile || strings.Contains(strings.Join(inFile, " "), SignSocketTarget) {
+		t.Errorf("a host that names no signer: told %q, lent %v", got, inFile)
 	}
 
 	mine := filepath.Join(t.TempDir(), "web")
-	told := "--env SEVERINO_SIGNER_SOCKET=" + SignSocketTarget + "/" + SignSocketName
-	away := strings.Join(Web{Image: "ghcr.io/example/hq@" + digest, Signer: mine}.Args(), " ")
-	if !strings.Contains(away, told) || strings.Contains(away, "source="+mine) {
-		t.Errorf("a signer directory not there yet is bound, or HQ is not told: %s", away)
+	key := ClientKeyOf(Config{Signer: &SignerConfig{}}, mine)
+	socket := ClientKeyInTPM + SignSocketTarget + "/" + SignSocketName
+	away := Web{Image: image, ClientKey: key}.Args()
+	if got := told(away); got != socket || strings.Contains(strings.Join(away, " "), "source="+mine) {
+		t.Errorf("a signer directory not there yet: told %q, lent %v", got, away)
 	}
 	if err := os.Mkdir(mine, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	with := strings.Join(Web{Image: "ghcr.io/example/hq@" + digest, Signer: mine}.Args(), " ")
-	if !strings.Contains(with, told) || !strings.Contains(with, "--mount type=bind,source="+mine+",target="+SignSocketTarget+",readonly") {
+	with := strings.Join(Web{Image: image, ClientKey: key}.Args(), " ")
+	if !strings.Contains(with, "--mount type=bind,source="+mine+",target="+SignSocketTarget+",readonly") {
 		t.Errorf("the web is not lent its signer directory: %s", with)
 	}
-	if strings.Contains(with, SignSocketDir+"/controller") || strings.Contains(with, "--device") || strings.Contains(with, TPMDevice) {
+	if strings.Contains(with, SignControllerDir) || strings.Contains(with, "--device") || strings.Contains(with, TPMDevice) {
 		t.Errorf("the web reaches the manager's socket or the TPM: %s", with)
 	}
 }

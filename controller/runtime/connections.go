@@ -73,6 +73,10 @@ type Environment struct {
 	// machine the controller runs on: the one way a run asks a container's
 	// systemd unit to stop, start or restart.
 	UnitSocket string `env:"SEVERINO_UNIT_SOCKET"`
+	// ClientKey is what holds HQ's manager key for Pocket ID, as the host's
+	// configuration chose it (host.ClientKey): `file`, or `tpm:` and the
+	// socket of root's `hq-host sign --serve controller`.
+	ClientKey string `env:"SEVERINO_CLIENT_KEY"`
 	// DependencyRun is root's result of the last dependency update run, given
 	// read-only.
 	DependencyRun string `env:"SEVERINO_DEPENDENCY_RUN"`

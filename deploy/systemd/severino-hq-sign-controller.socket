@@ -1,0 +1,20 @@
+[Unit]
+Description=Severino HQ's manager assertions for Pocket ID, signed in this host's TPM
+# Each connection starts one severino-hq-sign-controller@.service, which
+# answers one request as root with the manager key alone (hq-host sign, whose
+# package doc states the design). The directory is the boundary: tmpfiles
+# makes it the containers' account's alone, and only the controller's
+# container mounts it, so the socket in it may be open to every account that
+# can reach it.
+
+[Socket]
+ListenStream=/run/severino-hq-sign/controller/sign.sock
+Accept=yes
+SocketMode=0666
+DirectoryMode=0700
+RemoveOnStop=yes
+# A pass asks one at a time; this bounds what root runs for it at once.
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target
