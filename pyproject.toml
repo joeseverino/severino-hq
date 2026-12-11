@@ -449,7 +449,7 @@ tools = [
     "coverage==7.17.5",
     # Holds the runtime dependencies to what host code imports (lint:deptry).
     "deptry==0.25.1",
-    "django-stubs==6.1.2",
+    "django-stubs==6.1.3",
     # Writes the served font from its source (tools/fonts), and the font tests read it.
     "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
