@@ -446,7 +446,7 @@ source-tests = [
     "pyyaml==6.0.4",
 ]
 tools = [
-    "coverage==7.17.5",
+    "coverage==7.18.0",
     # Holds the runtime dependencies to what host code imports (lint:deptry).
     "deptry==0.25.1",
     "django-stubs==6.1.3",
@@ -454,12 +454,12 @@ tools = [
     "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
     "griffelib==2.4.1",
-    "hypothesis==6.170.23",
+    "hypothesis==6.173.0",
     # Holds the layering contracts in [tool.importlinter] (lint:imports); its
     # graph, grimp, counts the imports between the layers (audit:layers).
     "import-linter==2.17",
     "mypy==2.4.1",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "types-jsonschema==4.26.0.20261006",
     # Lists the names nothing outside tests reads (audit:dead, [tool.vulture]).
     "vulture==2.16",
@@ -470,7 +470,7 @@ browser = [
 # The automation worker's runtime (hq_runner), which no default group and no
 # web image installs: ansible-runner, and the ansible-playbook it runs.
 runner = [
-    "ansible-core==2.22.0",
+    "ansible-core==2.22.1",
     "ansible-runner==2.4.3",
     # hq_runner/catalog.py reads each sidecar and playbook with it.
     "pyyaml==6.0.4",
