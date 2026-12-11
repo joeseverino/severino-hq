@@ -372,8 +372,21 @@ Open HQ through your proxy from a device on the tailnet, such as
 
 HQ's client proves itself at the identity provider's token endpoint with a key
 of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
-no client secret. Print what to register, which makes the key the first
-time:
+no client secret. On a host with a TPM, the TPM holds it: add `signer` to
+`host.json` (`deploy/host.example.json` shows it: HQ's address, the
+provider's issuer, and the sign-in and manager client IDs), install again,
+then make each key and print what to register:
+
+```sh
+sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision web
+```
+
+```sh
+sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision controller
+```
+
+Each says what holds its key. On a host without a TPM, leave `signer` out and
+print what to register, which makes the key file the first time:
 
 ```sh
 docker exec severino-hq python manage.py sign_in_key

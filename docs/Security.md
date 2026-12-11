@@ -392,8 +392,55 @@ is refused the audit log (`read_audit_log`) and the calendar
 - <a id="sign-in-key"></a>HQ's client proves itself at the provider's token
   endpoint with a key (RFC 7523 `private_key_jwt`, as RFC 9700 §2.5
   recommends for a confidential client). No client secret exists, in HQ's
-  settings, the vault or the provider. Its properties:
-  - The web process makes the key the first time it needs it (a sign-in, or
+  settings, the vault or the provider. What holds the key is the host's
+  choice, `signer` in `host.json`, which `hq-host run-web` hands HQ as
+  `SEVERINO_CLIENT_KEY` on every start. A `host.json` that does not read stops
+  `run-web`, and an empty or unknown value stops HQ (`hq.E114`), so neither
+  is taken for a key file. Its properties:
+  - <a id="tpm"></a>On a host whose `host.json` names a signer, the key is
+    made in the host's TPM and never leaves it:
+    - Only `sudo hq-host sign --provision web` makes it, never a request. It
+      is ECDSA on the strongest of P-521, P-384 and P-256 the TPM lists
+      (ES384 on a TPM with P-384 and SHA-384), with FixedTPM, FixedParent,
+      SensitiveDataOrigin and sign only, no authorization value and no
+      persistent handle. Its file in `/var/lib/severino-hq/sign` holds what
+      the TPM wrapped under the TCG's storage root key, derived again from
+      the owner seed on each use, so only this TPM loads it. Each use reads
+      the key's public area back from the TPM and refuses one without those
+      attributes.
+    - Root's `hq-host sign --serve` mints each assertion whole: issuer,
+      subject and audience from `host.json`, its times from the host's
+      clock, a fresh `jti`, one minute of life. The caller sends one word, so
+      no container can have bytes of its own signed, which would be the key
+      exported in all but name. Each answer is one journal line (client,
+      request, kid, jti, exp, outcome), never the assertion.
+    - Each caller has its own socket (`severino-hq-sign-web.socket`,
+      `severino-hq-sign-controller.socket`) in a directory only its
+      container mounts, and its service serves that caller's key alone.
+      Both containers run as the same account, so the mount is the one
+      boundary between the web and the manager key; the signer's check of
+      the peer's account only keeps the host's other accounts out. Only the
+      signer's services open `/dev/tpmrm0`: that device under a closed
+      device policy, through the `tss` group, with no capability. Neither
+      container holds the device or a key.
+    - What the TPM stops: a copy of the disk, a backup, a snapshot of the
+      VM's disk, or anything that reads files, carries no usable key, and
+      the key cannot be exported. What it does not stop: root on the running
+      host, or anything that reaches a signer socket, has assertions signed
+      while it holds that reach, and an administrator of the hypervisor
+      holds a virtual TPM's state. Removing the public key at the provider
+      ends a misused key either way.
+    - A key the TPM refuses with its integrity or parent check (a cleared
+      TPM, a rebuilt VM, a file from another host) is the only one HQ calls
+      no longer loaded: the Connections page and the audit row of a refused
+      sign-in say so with the command that renews it. Any other TPM error is
+      tried again by the next request. The sign-in page itself says one
+      fixed sentence.
+    - To renew: `sudo hq-host sign --renew web` makes a new key and prints
+      its registration. Add its public key to the credential beside the old
+      one, then remove the old.
+  - On a host whose `host.json` names no signer, or that has none, the web
+    process makes the key the first time it needs it (a sign-in, or
     `manage.py sign_in_key`) and keeps it in its own state, beside the
     database (`OIDC_RP_CLIENT_KEY_PATH`, `/data/sign-in-key.pem` in the
     image), mode 0600, owned by the account HQ runs as. It is never in the
@@ -401,7 +448,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     sign-in does not wait on the controller, and the controller's manager key
     ([Pocket ID](#pocket-id)) is a different key, which this path never
     reads. Root on the host can read the volume, as it can the database.
-  - The algorithm is ES512 (P-521). Pocket ID verifies ML-DSA-65, but PyJWT,
+  - That file's algorithm is ES512 (P-521), read from its curve. Pocket ID
+    verifies ML-DSA-65, but PyJWT,
     which signs HQ's tokens, has no ML-DSA algorithm (`get_default_algorithms`
     in `jwt/algorithms.py`), and P-521 is the strongest curve both sides
     carry.
@@ -569,8 +617,13 @@ is refused the audit log (`read_audit_log`) and the calendar
     the values the Connections page shows. It proves itself with a federated
     client credential (RFC 7523 `private_key_jwt`): no secret exists for it,
     in HQ, in 1Password or in Pocket ID. Its properties:
-    - The key is ML-DSA-65 (FIPS 204), generated by the controller on its
-      first apply and kept in the controller's own state
+    - Where the host's TPM holds HQ's keys ([TPM](#tpm)), the manager key
+      is made there by `sudo hq-host sign --provision controller` and
+      reached through `severino-hq-sign-controller.socket`, the only signer
+      directory a pass is lent; the controller checks that each assertion
+      names what HQ declares. Elsewhere the key is ML-DSA-65 (FIPS 204),
+      generated by the controller on its first apply and kept in the
+      controller's own state
       (`<ACME directory>/pocket-id/`, mode 0600, named by a digest of the
       issuer and the client), never in the image, the vault or the web
       process. Each client the controller signs for holds a key of its own.
@@ -1136,7 +1189,8 @@ nothing leaked.
       `https://hq.example.com/accounts/login/?signed_out=1`, so signing out
       returns to HQ rather than stopping on Pocket ID.
 - [ ] If SSO is enabled, `SEVERINO_OIDC_ROLE_GROUPS=admins=operator`, and
-      the HQ OIDC client holds the key `manage.py sign_in_key` prints as its
+      the HQ OIDC client holds the key `manage.py sign_in_key` prints (or
+      `hq-host sign --provision web`, where the TPM holds it) as its
       federated credential, with replay protection on, and no secret.
 - [ ] The Pocket ID HQ client has PKCE enabled; HQ uses S256 in addition to
       confidential-client authentication.
