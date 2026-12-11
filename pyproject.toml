@@ -27,8 +27,8 @@ dependencies = [
     "rjsmin==1.3.0",
     # Imported directly: the ASGI application, its static mount and the bridge.
     "starlette==1.10.0",
-    # Django's answers compressed as they are sent, in brotli (core.compression).
-    "starlette-compress==3.0.0",
+    # Django's answers compressed as they are sent, in brotli (config.asgi).
+    "starlette-compress==3.0.2",
     "tblib==3.2.2",
     "uvicorn==0.54.0",
     "whitenoise==6.12.0",

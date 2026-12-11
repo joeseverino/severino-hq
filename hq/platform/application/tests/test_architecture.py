@@ -11,8 +11,8 @@ import httpx2
 from asgiref.sync import async_to_sync
 from django.test import SimpleTestCase, override_settings, tag
 from starlette.staticfiles import StaticFiles
+from starlette_compress import CompressMiddleware
 
-from hq.platform.core.compression import Compressed
 from hq.platform.core.network import TrustedNetworkASGI
 from hq.platform.core.static import CachedStaticFiles
 
@@ -40,7 +40,7 @@ class DeliveryAdapterArchitectureTests(SimpleTestCase):
         self.assertEqual(django_route.path, "")
         # Django's own stack, with one compressor around it and none inside,
         # so no answer is encoded twice or by the coding a client takes least.
-        self.assertIsInstance(django_route.app, Compressed)
+        self.assertIsInstance(django_route.app, CompressMiddleware)
         self.assertIs(django_route.app.app, asgi.django_application)
         self.assertEqual([name for name in settings.MIDDLEWARE if "gzip" in name.lower()], [])
 

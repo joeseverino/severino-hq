@@ -15,6 +15,7 @@ lazy from django.core.asgi import get_asgi_application
 lazy from starlette.applications import Starlette
 lazy from starlette.middleware import Middleware
 lazy from starlette.routing import Mount, Route
+lazy from starlette_compress import CompressMiddleware
 
 from hq.config.imports import lazily
 lazy from hq.domains.control_plane import bridge_application
@@ -22,7 +23,6 @@ lazy from hq.platform.application import agent_admission, cadence, host_work, ou
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
 lazy from hq.platform.core import unix_server
 lazy from hq.platform.core.ahead import keeping
-lazy from hq.platform.core.compression import Compressed
 lazy from hq.platform.core.doorway import BoundDoor
 lazy from hq.platform.core.network import ForwardedCaller, TrustedNetworkASGI
 lazy from hq.platform.core.static import CachedStaticFiles
@@ -184,7 +184,11 @@ application = Starlette(
         Route(urlsplit(metadata_url(mcp_metadata.resource)).path, endpoint=mcp_metadata),
         # Collected assets, on the native async path and before the Django stack.
         Mount(settings.STATIC_URL.rstrip("/"), app=static_application),
-        Mount("/", app=Compressed(django_application)),
+        # Each answer in the smallest coding the client takes, an encoded one
+        # with its ETag weakened. Brotli at quality 5 beats gzip on size and
+        # CPU; Zstandard is off, since the compressor ranks it first and a page
+        # is larger in it. BREACH: docs/Security.md.
+        Mount("/", app=CompressMiddleware(django_application, zstd=False, brotli_quality=5, gzip_level=6)),
     ],
     # The caller's address and scheme, decided once for every route above.
     middleware=[Middleware(ForwardedCaller)],

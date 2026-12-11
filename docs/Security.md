@@ -127,7 +127,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   same-origin` and `Cross-Origin-Resource-Policy: same-origin` enabled. The
   static mount sets the last two itself, because it sits above the Django
   middleware that sets them everywhere else.
-- Answers are compressed (`hq/platform/core/compression.py`), so BREACH
+- Answers are compressed (`hq/config/asgi.py`), so BREACH
   applies: a compressed page reflecting input beside a secret leaks it through
   its length. Each secret a page carries is fresh per response (Django masks
   the CSRF token, the CSP nonce is new each time), the session cookie is never
