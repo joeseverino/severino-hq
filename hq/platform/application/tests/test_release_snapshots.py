@@ -6,7 +6,15 @@ from datetime import datetime, timedelta
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, REHEARSAL_KIND, UNIT_KIND
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND
+from hq.domains.control_plane.observations.host import (
+    CONTROLLER_UNIT,
+    REHEARSAL_FAILED,
+    REHEARSAL_KIND,
+    REHEARSAL_PASSED,
+    REHEARSAL_RUNNING,
+    UNIT_KIND,
+)
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence, release_snapshots
@@ -16,20 +24,26 @@ from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep_verdict import sweep_due
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
-from hq.platform.core.example_estate.docker import UP_FOR
-from hq.platform.core.example_estate.names import HQ_PULL_HEAD, stamp
+from hq.platform.core.example_estate.docker import UP_FOR, recreated
+from hq.platform.core.example_estate.names import HQ_PULL_HEAD, digest, stamp
 from hq.platform.core.example_estate.sweep import amend, store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
 
 RUNNING = rehearsals.RUNNING.sha
-# A rehearsal as the controller reads one, of the image stamped ``revision``.
+# The release before it: another commit, on another image.
+EARLIER = ("0" * 40, f"ghcr.io/example/hq@{digest('hq', 'earlier')}")
 PAGE = {"page": "/search/", "status": 200, "queries": 9, "repeated_queries": 1, "rows": 4, "html_bytes": 30_000}
 
 
-def rehearsal(revision: str) -> dict:
-    image = f"ghcr.io/example/hq@sha256:{revision[:1] * 64}"
-    return {"revision": revision, "image": image, "result": "pass", "pages": [{**PAGE, "row_html_bytes": 1_200}]}
+def rehearsal(
+    revision: str = HQ_PULL_HEAD, image: str = rehearsals.RUNNING.image, result: str = REHEARSAL_PASSED, **fields
+) -> dict:
+    """A rehearsal as the controller reads one, of ``image`` stamped
+    ``revision``: one that passed walked a page, unless ``fields`` say otherwise."""
+
+    walked = {"pages": [{**PAGE, "row_html_bytes": 1_200}]} if result == REHEARSAL_PASSED else {}
+    return {"revision": revision, "image": image, "result": result, **walked, **fields}
 
 
 class SettleTests(TestCase):
@@ -82,7 +96,7 @@ class SettleTests(TestCase):
         self.assertNotIn(CONTROLLER_UNIT, [each.subject for each in runs])
 
     def test_a_release_keeps_its_rehearsal_at_once_and_production_once_its_container_has_run_an_hour(self):
-        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
+        store(REHEARSAL_KIND, rehearsal())
 
         self.up(timezone.now() - timedelta(minutes=59), timezone.now())
         self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL,))
@@ -91,7 +105,7 @@ class SettleTests(TestCase):
         self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
 
     def test_a_pass_comes_due_as_the_container_settles_and_keeps_the_release(self):
-        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
+        store(REHEARSAL_KIND, rehearsal())
         started = timezone.now() - SETTLE + timedelta(minutes=1)
         self.up(started, timezone.now())
         # Everything a sweep reads was read just now, so no sweep is due.
@@ -138,15 +152,15 @@ class SettleTests(TestCase):
         self.assertIn(RUNTIME_KIND, verdict["read"]["kinds"])
 
     def test_a_rehearsal_read_before_the_release_went_live_is_waited_for(self):
-        store(REHEARSAL_KIND, rehearsal("0" * 40), age=UP_FOR)
+        store(REHEARSAL_KIND, rehearsal(*EARLIER), age=UP_FOR)
         self.assertIsNone(self.settle())
 
-        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
+        store(REHEARSAL_KIND, rehearsal())
 
         self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
 
     def test_a_release_whose_rehearsal_a_read_since_it_went_live_lacks_is_kept_saying_so(self):
-        store(REHEARSAL_KIND, rehearsal("0" * 40))
+        store(REHEARSAL_KIND, rehearsal(*EARLIER))
         taken = self.settle()
 
         self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
@@ -154,10 +168,9 @@ class SettleTests(TestCase):
 
     def test_a_release_its_event_alone_told_is_kept_once_a_read_holds_it(self):
         from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
-        from hq.domains.control_plane.observations.github import REPOSITORY_KIND
         from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
 
-        store(REHEARSAL_KIND, rehearsal(HQ_PULL_HEAD))
+        store(REHEARSAL_KIND, rehearsal())
         live = timezone.now() - rehearsals.ended(rehearsals.RUNNING)
         held = {}
 
@@ -189,3 +202,53 @@ class SettleTests(TestCase):
         )
 
         self.assertEqual(self.settle().subject, rehearsals.RUNNING.subject)
+
+    def test_a_rehearsal_under_way_is_waited_for_and_kept_once_it_ended(self):
+        self.up(timezone.now() - timedelta(minutes=61), timezone.now())
+        store(REHEARSAL_KIND, rehearsal(result=REHEARSAL_RUNNING))
+        self.assertIsNone(self.settle())
+
+        store(REHEARSAL_KIND, rehearsal())
+
+        self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
+
+    def test_a_rehearsal_that_failed_before_its_walk_is_kept_saying_why(self):
+        failed = [{"name": "migrate", "outcome": "failed,4", "held": False}]
+        store(REHEARSAL_KIND, rehearsal(result=REHEARSAL_FAILED, checks=failed))
+
+        self.assertTrue(self.settle().pages_unread)
+
+    def test_a_commit_deployed_again_keeps_the_rehearsal_of_the_image_it_runs(self):
+        store(REHEARSAL_KIND, rehearsal())
+        self.up(timezone.now() - timedelta(minutes=61), timezone.now())
+        self.assertEqual(self.settle().testbeds, (Testbed.REHEARSAL, Testbed.PRODUCTION))
+
+        # The same commit composed again, rehearsed, and deployed in its place.
+        again = digest("hq", "deployed again")
+        store(
+            REHEARSAL_KIND,
+            rehearsal(
+                image=f"ghcr.io/example/hq@{again}", pages=[{**PAGE, "page": "/commands/", "row_html_bytes": 1_200}]
+            ),
+        )
+        amend(
+            REPOSITORY_KIND,
+            change=lambda record: {
+                **record,
+                "deployments": [
+                    {
+                        **record["deployments"][0],
+                        "image": f"ghcr.io/example/hq@{again}",
+                        "created_at": stamp(timedelta(minutes=80)),
+                        "ended_at": stamp(timedelta(minutes=70)),
+                    },
+                    *record["deployments"],
+                ],
+                "read_at": stamp(),
+            },
+            repository="example/hq",
+        )
+        recreated("hq", f"ghcr.io/example/hq:2.4.0@{again}")
+        self.up(timezone.now() - timedelta(minutes=65), timezone.now())
+
+        self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/commands/"])

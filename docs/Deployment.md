@@ -700,7 +700,9 @@ figure was taken, and two testbeds never meet on one axis or in one verdict:
 A release's snapshot is taken by the first sweep after its container has run
 an hour (`release_measures.SETTLE`): a peak and CPU since start grow with
 uptime, so every release's production figures are taken at the same one.
-Until then its page says when they are read.
+Until then its page says when they are read. A release's rehearsal is that of
+the image production runs, once it ended, so a commit deployed again keeps
+its newest deployment's.
 
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace

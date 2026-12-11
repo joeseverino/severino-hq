@@ -3,8 +3,9 @@ commit: the readings it is taken from are replaced on every read, and GitHub
 keeps the release itself (``releases``).
 
 Taken from readings HQ already holds, never from the host: the
-``host.rehearsal`` record of the image it runs, which the next deploy's
-rehearsal replaces, so it is kept at the release's end (``settles_at``); then,
+``host.rehearsal`` record of the image it runs, once that rehearsal ended,
+which the next deploy's rehearsal replaces, so it is kept at the release's
+end (``settles_at``); then,
 once the container has run ``SETTLE`` and its and the units' readings are newer
 than the release, its own container's ``portainer.runtime`` record, its
 machine's ``host.unit`` records and its own cgroup's memory peak.
@@ -24,6 +25,7 @@ from hq.domains.control_plane.observations.host import (
     DRIFT_UNIT,
     GLANCE_UNIT,
     REHEARSAL_KIND,
+    REHEARSAL_RUNNING,
     UNIT_KIND,
     ComposedExtension,
     HostRehearsalRecord,
@@ -159,6 +161,10 @@ def _settling() -> _Settling | None:
         return None
     snapshot = ReleaseSnapshot.objects.filter(commit=commit).first()
     kept = loaded(snapshot) if snapshot is not None else None
+    # A commit deployed again is one release, its newest deployment: what was
+    # kept of an earlier one is taken again.
+    if kept is not None and kept.went_live_at != since:
+        kept = None
     if kept is not None and kept.read_live:
         return None
     units = stored_snapshot(UNIT_KIND)
@@ -201,15 +207,10 @@ def settle() -> ReleaseSnapshot | None:
         return None
     kept = settling.kept
     if kept is None:
-        if (rehearsal := _rehearsal(settling.running.revision, settling.since)) is None:
+        if (rehearsal := _rehearsal(str(settling.deployment.get("image") or ""), settling.since)) is None:
             return None
-        record = rehearsal if isinstance(rehearsal, HostRehearsalRecord) else None
-        kept = KeptRelease(
-            went_live_at=settling.since,
-            subject=str(settling.deployment.get("subject") or ""),
-            extensions=record.extensions if record else (),
-            pages_unread=record.reason if record else str(rehearsal),
-            measurements=rehearsed(record) if record else (),
+        kept = rehearsal.model_copy(
+            update={"went_live_at": settling.since, "subject": str(settling.deployment.get("subject") or "")}
         )
     # Production's figures at one uptime, so two releases' compare like with like.
     if settling.fresh and settling.read is not None and settling.read >= settling.settled_at:
@@ -233,18 +234,34 @@ def own_peak() -> int | None:
         return None
 
 
-def _rehearsal(revision: str, asked_at: datetime) -> HostRehearsalRecord | str | None:
-    """The rehearsal's record of the image stamped ``revision``, which a
-    release promoted from its pull request stamps with that head rather than
-    the commit deployed; else, once a read since ``asked_at`` came back
-    without it, why its pages were not read; else None, to wait for it."""
+def _rehearsal(image: str, asked_at: datetime) -> KeptRelease | None:
+    """What a release keeps of the rehearsal of ``image``, the one place a
+    stored record becomes a kept half: its figures once it ended, and why it
+    measured no page where it did not; else, once a read since ``asked_at``
+    came back without it, why; else None, to wait for it."""
 
-    if (found := kept_by(REHEARSAL_KIND, "revision", HostRehearsalRecord).get(revision)) is not None:
-        return found
+    found = kept_by(REHEARSAL_KIND, "image", HostRehearsalRecord).get(image) if image else None
+    if found is not None:
+        if found.result == REHEARSAL_RUNNING:
+            return None
+        return KeptRelease(extensions=found.extensions, pages_unread=_unwalked(found), measurements=rehearsed(found))
     stored = stored_snapshot(REHEARSAL_KIND)
     if stored is None or stored.read_at <= asked_at:
         return None
-    return f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"
+    unread = f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"
+    return KeptRelease(pages_unread=unread)
+
+
+def _unwalked(rehearsal: HostRehearsalRecord) -> str:
+    """Why an ended rehearsal measured no page: its walk's reason, else the
+    check it failed before the walk; empty where it measured them."""
+
+    if rehearsal.pages:
+        return ""
+    if rehearsal.reason:
+        return rehearsal.reason
+    failed = next((check.name for check in rehearsal.checks if not check.held), None)
+    return f"rehearsal failed its {failed} check" if failed else "rehearsal walked no page"
 
 
 def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
