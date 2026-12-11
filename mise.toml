@@ -31,7 +31,7 @@
 # command to; nothing here needs a virtualenv made by hand. uv itself is one of
 # the tools below.
 
-min_version = "2026.12.1"
+min_version = "2026.12.6"
 
 [settings]
 # The runners, which build the images, the machines gates run on by hand, and
