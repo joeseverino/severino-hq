@@ -176,6 +176,10 @@ class PocketIDAPIStatus(ProviderModel):
             "at every permission but own_device."
         ),
     ] = False
+    allowlisted: Annotated[
+        tuple[str, ...],
+        Describe(api="The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them."),
+    ] = ()
     key_id: Annotated[str, Describe(api="The RFC 7638 thumbprint of the key the manager client signs with.")] = ""
     public_key: Annotated[
         str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")
@@ -223,6 +227,7 @@ def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, 
             "Permissions", str(len(spec.get("permissions") or ()) + 1), _count(status, "accepted"), ("permissions",)
         ),
         ReadoutRow("Agents granted", _count(spec, "grants"), _count(status, "granted"), ("grants",)),
+        ReadoutRow("Metadata documents", "", _count(status, "allowlisted")),
         ReadoutRow("Key", "", str(status.get("key_id") or "")),
     )
 

@@ -14,6 +14,15 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// AppConfigVariableDto defines model for AppConfigVariableDto.
+type AppConfigVariableDto struct {
+	EnvOverride bool   `json:"envOverride"`
+	IsPublic    bool   `json:"isPublic"`
+	Key         string `json:"key"`
+	Type        string `json:"type"`
+	Value       string `json:"value"`
+}
+
 // PaginatedAPIAPIClientAccessDto defines model for Paginated_api.apiClientAccessDto.
 type PaginatedAPIAPIClientAccessDto struct {
 	Data       *[]APIClientAccessDto `json:"data"`
@@ -261,6 +270,9 @@ type ClientInterface interface {
 	// PUTApiAdminApisIDPermissions performs a PUT /api/admin/apis/{id}/permissions (the `PUTApiAdminApisIDPermissions` operationId) request.
 	// Takes a body of the `application/json` content type.
 	PUTApiAdminApisIDPermissions(ctx context.Context, id string, body PUTApiAdminApisIDPermissionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GETApiAdminApplicationConfiguration performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+	GETApiAdminApplicationConfiguration(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GETApiAdminApis performs a GET /api/admin/apis (the `GETApiAdminApis` operationId) request.
@@ -391,6 +403,19 @@ func (c *API) PUTApiAdminApisIDPermissionsWithBody(ctx context.Context, id strin
 // Takes a body of the `application/json` content type.
 func (c *API) PUTApiAdminApisIDPermissions(ctx context.Context, id string, body PUTApiAdminApisIDPermissionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPUTApiAdminApisIDPermissionsRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GETApiAdminApplicationConfiguration performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+func (c *API) GETApiAdminApplicationConfiguration(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGETApiAdminApplicationConfigurationRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -740,6 +765,33 @@ func NewPUTApiAdminApisIDPermissionsRequestWithBody(server string, id string, co
 	return req, nil
 }
 
+// NewGETApiAdminApplicationConfigurationRequest constructs an http.Request for the GETApiAdminApplicationConfiguration method
+func NewGETApiAdminApplicationConfigurationRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/application-configuration"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *API) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -833,6 +885,11 @@ type ClientWithResponsesInterface interface {
 	// PUTApiAdminApisIDPermissionsWithResponse performs a PUT /api/admin/apis/{id}/permissions (the `PUTApiAdminApisIDPermissions` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	PUTApiAdminApisIDPermissionsWithResponse(ctx context.Context, id string, body PUTApiAdminApisIDPermissionsJSONRequestBody, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDPermissionsReply, error)
+
+	// GETApiAdminApplicationConfigurationWithResponse performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GETApiAdminApplicationConfigurationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GETApiAdminApplicationConfigurationReply, error)
 }
 
 type GETApiAdminApisReply struct {
@@ -1081,6 +1138,47 @@ func (r PUTApiAdminApisIDPermissionsReply) ContentType() string {
 	return ""
 }
 
+type GETApiAdminApplicationConfigurationReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]AppConfigVariableDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GETApiAdminApplicationConfigurationReply) GetJSON200() *[]AppConfigVariableDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GETApiAdminApplicationConfigurationReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GETApiAdminApplicationConfigurationReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GETApiAdminApplicationConfigurationReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GETApiAdminApplicationConfigurationReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GETApiAdminApisWithResponse performs a GET /api/admin/apis (the `GETApiAdminApis` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1189,6 +1287,17 @@ func (c *ClientWithResponses) PUTApiAdminApisIDPermissionsWithResponse(ctx conte
 		return nil, err
 	}
 	return ParsePUTApiAdminApisIDPermissionsReply(rsp)
+}
+
+// GETApiAdminApplicationConfigurationWithResponse performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GETApiAdminApplicationConfigurationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GETApiAdminApplicationConfigurationReply, error) {
+	rsp, err := c.GETApiAdminApplicationConfiguration(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGETApiAdminApplicationConfigurationReply(rsp)
 }
 
 // ParseGETApiAdminApisReply parses an HTTP response from a GETApiAdminApisWithResponse call
@@ -1337,6 +1446,32 @@ func ParsePUTApiAdminApisIDPermissionsReply(rsp *http.Response) (*PUTApiAdminApi
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest APIResponseDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGETApiAdminApplicationConfigurationReply parses an HTTP response from a GETApiAdminApplicationConfigurationWithResponse call
+func ParseGETApiAdminApplicationConfigurationReply(rsp *http.Response) (*GETApiAdminApplicationConfigurationReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GETApiAdminApplicationConfigurationReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []AppConfigVariableDto
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

@@ -264,6 +264,27 @@ func pocketIDDocumentsAdmitted(api *pocketidapi.APIResponseDto, want []string) b
 	return api.AllowCimdClients && slices.Equal(held, want)
 }
 
+// pocketIDAllowlisted is the metadata documents Pocket ID's allowlist names
+// (CIMD_URL_ALLOWLIST, held as a JSON list of URL patterns), read from its
+// settings, which redact every secret, with the manager's config:read.
+func pocketIDAllowlisted(ctx context.Context, client *pocketidapi.ClientWithResponses) ([]string, error) {
+	settings, err := json200(client.GETApiAdminApplicationConfigurationWithResponse(ctx))
+	if err != nil {
+		return nil, err
+	}
+	for _, setting := range settings {
+		if setting.Key != "cimdUrlAllowlist" {
+			continue
+		}
+		var allowlisted []string
+		if err := json.Unmarshal([]byte(setting.Value), &allowlisted); err != nil {
+			return nil, &ProviderError{Message: "pocket id's metadata document allowlist is not a list of URLs"}
+		}
+		return slices.Sorted(slices.Values(allowlisted)), nil
+	}
+	return []string{}, nil
+}
+
 // pocketIDHolds is whether a client's grant already is what it is to be.
 func pocketIDHolds(held pocketidapi.APIClientAccessDto, want pocketidapi.APIClientGrantUpdateDto) bool {
 	same := func(live *[]string, wanted *[]string) bool {
@@ -371,9 +392,12 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	status := keyed
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
 	status.Documents = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids))
+	if status.Allowlisted, err = pocketIDAllowlisted(ctx, client); err != nil {
+		return Result{}, err
+	}
 	if !apply {
 		planned := keyed
-		planned.Accepted, planned.Documents = status.Accepted, status.Documents
+		planned.Accepted, planned.Documents, planned.Allowlisted = status.Accepted, status.Documents, status.Allowlisted
 		return result(len(changes) > 0, planned, "Planned", strings.Join(changes, "; "), ""), nil
 	}
 	if took {

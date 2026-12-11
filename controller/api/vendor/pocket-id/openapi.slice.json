@@ -249,10 +249,58 @@
      "required": true
     }
    }
+  },
+  "/api/admin/application-configuration": {
+   "get": {
+    "operationId": "GET_/api/admin/application-configuration",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AppConfigVariableDto"
+         },
+         "type": "array"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
   "schemas": {
+   "AppConfigVariableDto": {
+    "properties": {
+     "envOverride": {
+      "type": "boolean"
+     },
+     "isPublic": {
+      "type": "boolean"
+     },
+     "key": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "envOverride",
+     "isPublic",
+     "key",
+     "type",
+     "value"
+    ],
+    "type": "object"
+   },
    "Paginated_api.apiClientAccessDto": {
     "properties": {
      "data": {

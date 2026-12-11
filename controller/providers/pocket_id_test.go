@@ -34,6 +34,8 @@ type pocketIDFake struct {
 	jtis     map[string]bool
 	clients  map[string]map[string]any
 	refusing bool
+	// allowlist is CIMD_URL_ALLOWLIST, the metadata documents Pocket ID admits.
+	allowlist []string
 }
 
 const (
@@ -65,6 +67,12 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"access_token": "issued", "token_type": "Bearer", "expires_in": 3600})
+	case route == "GET /api/admin/application-configuration":
+		allowlist, _ := json.Marshal(f.allowlist)
+		writeJSON(w, http.StatusOK, []any{
+			map[string]any{"key": "smtpPassword", "type": "string", "value": "XXXXXXXXXX", "isPublic": false, "envOverride": false},
+			map[string]any{"key": "cimdUrlAllowlist", "type": "string", "value": string(allowlist), "isPublic": false, "envOverride": true},
+		})
 	case route == "GET /api/admin/apis":
 		data := []any{}
 		if f.api != nil {
@@ -376,15 +384,21 @@ func admittedForDocuments(f *pocketIDFake) ([]string, bool) {
 
 // Agents named by a Client ID Metadata Document may ask for every permission
 // but own_device, one a release adds included in the apply that lists it, so
-// a sign-in asking for what HQ advertises is never refused.
+// a sign-in asking for what HQ advertises is never refused; the documents
+// Pocket ID's allowlist names are reported beside it.
 func TestPocketIDAdmitsMetadataDocumentAgentsAtEveryPermissionButTheDevice(t *testing.T) {
 	r, fake, issuer := registered(t)
+	fake.allowlist = []string{"https://claude.example.com/oauth/client-metadata"}
 	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if admitted, on := admittedForDocuments(fake); !on || !slices.Equal(admitted, []string{"id-view_infrastructure"}) || !result.Status.(PocketIDAPIStatus).Documents {
-		t.Fatalf("metadata-document agents admitted %v (%v), reported %v", admitted, on, result.Status.(PocketIDAPIStatus).Documents)
+	status := result.Status.(PocketIDAPIStatus)
+	if admitted, on := admittedForDocuments(fake); !on || !slices.Equal(admitted, []string{"id-view_infrastructure"}) || !status.Documents {
+		t.Fatalf("metadata-document agents admitted %v (%v), reported %v", admitted, on, status.Documents)
+	}
+	if !slices.Equal(status.Allowlisted, fake.allowlist) {
+		t.Errorf("reported the allowlist as %v", status.Allowlisted)
 	}
 	spec := pocketIDSpec(issuer, nil)
 	spec["permissions"].(map[string]any)["manage_dns"] = map[string]any{"name": "Manage dns"}

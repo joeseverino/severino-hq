@@ -12,6 +12,7 @@ from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.views.generic import FormView, TemplateView, View
 
+import hq.platform.mcp as mcp_endpoint
 from hq.domains.contacts import inbox
 from hq.platform.application import (
     agent_access,
@@ -376,15 +377,23 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         )
         context["refused_count"] = sum(activity.refused for activity in by_client.values())
         context["client_setup"] = agent_activity.CLIENT_SETUP
+        context["mcp_address"] = mcp_endpoint.address()
         context["placement"] = agent_devices.placement_posture()
         own = [(device, own_device_actions(device, here)) for device in devices_of(self.request.user)]
         context["devices"] = agent_tables.own_devices(own)
         context["access_action"] = access_action(agent_access.agents_paused())
-        # What each agent may ask HQ's API for, once HQ manages that API.
+        # What each agent may ask HQ's API for, once HQ manages that API: each
+        # granted client, then each metadata document Pocket ID admits, whose
+        # agents share one grant no row of HQ's removes.
         if api := agent_access.declared():
             held = (api.spec.get("grants") or {}).items()
+            applied = agent_access.applied(api)
+            shared = {"delegated": applied.documents, "machine": ()}
             context["grants"] = agent_tables.grants(
-                [(client, grant, grant_actions(client, here)) for client, grant in held]
+                [
+                    *((client, grant, grant_actions(client, here)) for client, grant in held),
+                    *((document, shared, ()) for document in applied.allowlisted),
+                ]
             )
             context["grants_api"] = entity_link(api.kind, api.key, label=record_name(api.kind, api.spec, api.key))
             if runs_here(SET_AGENT_GRANT):

@@ -79,6 +79,8 @@ REWRITE = "immich-dns"
 PERSON = "example-owner-subject"
 # An assistant the owner signed in, reading HQ over MCP for them.
 ASSISTANT = "laptop-assistant"
+# A coding agent's Client ID Metadata Document, as Pocket ID's allowlist names it.
+DOCUMENT = "https://agent.example.com/oauth/client-metadata"
 # The one permission HQ offers that its last sign-in did not carry, as one a
 # release added since would be.
 NOT_CARRIED = Capability.LOOK_UP_PUBLIC_RECORDS
@@ -488,6 +490,8 @@ def pocket_id_manager(registered: bool) -> None:
         "key_id": EXAMPLE_KEY_ID,
         "public_key": EXAMPLE_PUBLIC_KEY,
         "registered": registered,
+        "documents": registered,
+        "allowlisted": [DOCUMENT] if registered else [],
     }
     ManagedResource.objects.filter(pk=record.pk).update(
         last_observed_at=now(), observed_generation=record.generation, status=status, conditions=[condition]

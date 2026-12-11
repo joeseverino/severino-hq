@@ -325,6 +325,12 @@ def declared() -> ManagedResource | None:
     return ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).first()
 
 
+def applied(api: ManagedResource) -> PocketIDAPIStatus:
+    """What the last apply left in Pocket ID, as the controller reported it."""
+
+    return PocketIDAPIStatus.model_validate(api.status or {})
+
+
 def accepted() -> frozenset[str] | None:
     """The keys Pocket ID accepted at the last apply, or None while HQ declares
     no API there, where the catalog is all HQ knows of. Fails closed: a record
@@ -334,7 +340,7 @@ def accepted() -> frozenset[str] | None:
         record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
         if record is None:
             return None
-        return frozenset(PocketIDAPIStatus.model_validate(record.status or {}).accepted)
+        return frozenset(applied(record).accepted)
     except DatabaseError, ValidationError:
         return frozenset()
 
