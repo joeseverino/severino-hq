@@ -45,8 +45,8 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | Subject | Holds |
 | --- | --- |
 | A person in the browser | their role's capabilities, as resolved at their last sign-in or renewal |
-| An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role |
-| A person's registered device | its grant, within that person's role |
+| An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role as its token's `groups` resolve it |
+| A person's registered device | its grant, within that person's role as its token's `groups` resolve it |
 | A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and set-asides |
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
 | Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
@@ -62,6 +62,36 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 - An entry naming a role HQ does not have stops HQ at start.
 - The sign-in writes the role (`roles.assign`) and audits a change, so a
   person moved to another group holds its role from their next renewal.
+- A token a person signed in resolves their role the same way
+  (`roles.resolved`), from the `groups`, `email` and `email_verified`
+  claims the provider wrote into it when it minted it (`iat`). The newer
+  of that and the role HQ keeps bounds the token, and HQ keeps it as a
+  sign-in's (`roles.keep`, audited as the agent's), so a person who
+  signs in only through agents has a current role too. A demotion
+  reaches each agent at its next token, which is at most the client's
+  access token lifetime away (60 minutes by default in Pocket ID), and
+  the browser at once; removal from every group HQ admits refuses the
+  next token, as it refuses a sign-in. A token minted before a later
+  sign-in holds what that sign-in resolved, so an old token never takes
+  a demotion back.
+- The claim lets an agent do nothing its grant does not: it only
+  narrows or widens the role that caps the grant, as the same groups
+  would at a browser sign-in. The client can read the claim, which
+  names its own person's groups. A token naming a person without a
+  `groups` claim is not accepted (401 `invalid_token`), whatever role HQ
+  kept: whether a sign-in asks for `groups` is the client's choice, so
+  holding such a token to the kept role would let a client keep a
+  demoted person's old one. The 401 makes an MCP client sign in again,
+  asking for every scope `scopes_supported` lists.
+- Pocket ID writes the claim into an access token only under a claim
+  mapping policy that marks `groups` (and `email`, `email_verified`)
+  for the access token, and only when the sign-in was granted the
+  scope the mapping is released with ([Setting up a
+  client](API.md#setting-up-a-client)). The claim lists every group
+  the person is in, each name up to 255 characters, so it grows the
+  token by about four thirds of their length; HQ's server takes a
+  request head of up to 16 KiB, so a person in more groups than that
+  holds is refused.
 - Every account that existed before roles holds `operator` until its next
   sign-in resolves it.
 - The Agents page names each agent's person, their role and when it was last
@@ -414,7 +444,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   `/.well-known/oauth-protected-resource/api`, behind the same gate, naming the
   OIDC issuer as the authorization server and `SEVERINO_API_RESOURCE` as the
   resource a token must name, with HQ's permission keys as `scopes_supported`
-  so a native sign-in asks for them. A verified token that grants no HQ permission
+  so a native sign-in asks for them, and `groups` and `email`, whose claims say the
+  person's role ([Roles](#roles)). A verified token that grants no HQ permission
   is a 403 `insufficient_scope` naming `scope="read"`, on both doors. An
   identity scope a sign-in asks for (`openid`, `profile`, `email`, `groups`,
   `offline_access`) is never an HQ permission, so a token holding only those

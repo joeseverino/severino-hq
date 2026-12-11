@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from django.utils.http import url_has_allowed_host_and_scheme
 lazy from django.contrib.auth import get_user_model
@@ -17,6 +18,9 @@ lazy from .domains import host_records
 lazy from .linked_accounts import SIGN_IN
 lazy from .plugins import plugin_capabilities
 lazy from .record_errors import RecordNotFound
+
+if TYPE_CHECKING:
+    from .roles import Resolution
 
 
 class Capability(StrEnum):
@@ -279,6 +283,10 @@ class Principal:
     # The held change (``ApprovalRequest``) whose decision ``approved_by``
     # took, by its id, where the consent was one; its entry says the rest.
     approval: str = ""
+    # The person's role as their token's claims resolved it, which HQ keeps
+    # when it is newer than its own (``agent_registry.observe``); None for
+    # principals no person's token made.
+    resolution: Resolution | None = None
 
     def permits(self, *capabilities: Capability | str) -> bool:
         """Whether this principal holds every capability named.
@@ -472,9 +480,16 @@ def subject_parts(subject: str) -> tuple[str, str]:
     return (client_id, key) if separator else (subject, "")
 
 
-def agent_principal(actor: str, interface: str, granted: frozenset[str], *, person_key: str = "") -> Principal:
+def agent_principal(
+    actor: str,
+    interface: str,
+    granted: frozenset[str],
+    *,
+    person_key: str = "",
+    resolution: Resolution | None = None,
+) -> Principal:
     """An agent holding its identity provider's grant, within that person's role
-    for a token a person signed in.
+    for a token a person signed in, as ``resolution`` or HQ resolved it last.
 
     The one way a token becomes a principal, on every surface a token reaches,
     so the cap belongs to the agent rather than to the door it called through.
@@ -482,7 +497,7 @@ def agent_principal(actor: str, interface: str, granted: frozenset[str], *, pers
 
     if not is_agent(interface):
         raise ValueError(f"{interface!r} is not an interface an agent reaches HQ through.")
-    held = _held_by_person(person_key) if person_key else None
+    held = _held_by_person(person_key, resolution) if person_key else None
     capabilities = agent_grant(granted, held)
     return Principal(
         actor,
@@ -491,6 +506,7 @@ def agent_principal(actor: str, interface: str, granted: frozenset[str], *, pers
         granted=granted,
         person_key=person_key,
         grantable=_within(agent_grantable(), held) - capabilities,
+        resolution=resolution,
     )
 
 
@@ -526,20 +542,25 @@ def _within(names: frozenset[str], held: frozenset[Capability | str] | None) -> 
     return names if held is None else names & {str(capability) for capability in held}
 
 
-def _held_by_person(person_key: str) -> frozenset[Capability | str]:
+def _held_by_person(person_key: str, resolution: Resolution | None) -> frozenset[Capability | str]:
     """What the person a token was signed in by holds, refusing the token when that is nobody with a role."""
 
-    held = roles.held_by(person_key)
-    if held is None:
+    role = roles.held_by(person_key, resolution)
+    if not role:
         raise AuthorizationError(
-            "The account that signed this token in has no role in HQ. "
-            "Sign in to HQ once with it, as a member of a group HQ gives a role."
+            "The account that signed this token in has no role in HQ: it is in no group HQ gives a role, "
+            "or has never signed in to HQ. Sign in to HQ once with it, as a member of such a group."
         )
-    return held
+    return roles.grants(role)
 
 
 def device_principal(
-    actor: str, capabilities: frozenset[str], granted: frozenset[str], *, person_key: str
+    actor: str,
+    capabilities: frozenset[str],
+    granted: frozenset[str],
+    *,
+    person_key: str,
+    resolution: Resolution | None = None,
 ) -> Principal:
     """A person's own device, holding the capabilities its token carries within its person's role.
 
@@ -549,7 +570,7 @@ def device_principal(
     whole grant, for the Agents page.
     """
 
-    role = _held_by_person(person_key)
+    role = _held_by_person(person_key, resolution)
     held = capabilities & role
     return Principal(
         actor,
@@ -558,6 +579,7 @@ def device_principal(
         granted=granted,
         person_key=person_key,
         grantable=_within(agent_grantable(), role) - held,
+        resolution=resolution,
     )
 
 

@@ -63,7 +63,7 @@ from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading
 
 from . import doors
-from .agents import CLAIMS, assistant_claims, ruled
+from .agents import CLAIMS, assistant_claims, ruled, signed_in
 from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
 from .preview import PREVIEW
 from .sweep import amend
@@ -524,7 +524,7 @@ def approved_held(owner, ended: str) -> None:
     carried_out = _reported(UPGRADE_FAILED if ended == "failed" else UPGRADED)
     if ended == "running":
         carried_out = _working(upgrading)
-    agent = token_principal(assistant_claims(), MCP_INTERFACE)
+    agent = signed_in(assistant_claims(), MCP_INTERFACE)
     approver = None if ended == "asked" else person
     with numbered(_APPROVED):
         _asked(upgrade, EDGE, agent, timedelta(minutes=2), carried_out, approver=approver)

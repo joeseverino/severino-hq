@@ -15,7 +15,13 @@ lazy from django.utils.http import url_has_allowed_host_and_scheme
 
 lazy from hq.platform.application import roles, tokens
 lazy from hq.platform.application.avatars import SESSION_KEY, remember_avatar
-lazy from hq.platform.application.linked_accounts import SIGN_IN, bind_sign_in, record_claimed_accounts, sign_in_subject
+lazy from hq.platform.application.linked_accounts import (
+    SIGN_IN,
+    bind_sign_in,
+    record_claimed_accounts,
+    sign_in_subject,
+    verified_email,
+)
 lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
 lazy from hq.platform.core import outbound_allowed, sign_in_key
 lazy from hq.platform.core.attribution import signing_in
@@ -57,15 +63,6 @@ def _tailscale_principal(payload) -> str:
         return ""
     value = value.strip()
     return value if value and len(value) <= 254 else ""
-
-
-def _verified_email(claims) -> str:
-    """The address the provider stands behind, or "": an unverified one is the person's own say-so."""
-
-    email = claims.get("email")
-    if not isinstance(email, str) or claims.get("email_verified") is not True:
-        return ""
-    return email.strip().lower()
 
 
 def _refuse(request, reason: str) -> None:
@@ -225,7 +222,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             reason = "Sign-in is closed until HQ's settings name the emails or groups allowed in."
             _refuse(self.request, reason)
             raise PermissionDenied(reason)
-        self._role = resolved_role(claims)
+        self._role = roles.resolved(claims)
         if not self._role:
             _refuse(
                 self.request, "Your account is in no group HQ admits. An operator can add you to one, then sign in."
@@ -266,14 +263,14 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         bound = self.UserModel.objects.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key)
         if bound.exists():
             return bound
-        email = _verified_email(claims)
+        email = verified_email(claims)
         if not email:
             return self.UserModel.objects.none()
         return self.UserModel.objects.exclude(linked_accounts__provider=SIGN_IN).filter(email__iexact=email)
 
     @override
     def create_user(self, claims):
-        email = _verified_email(claims)
+        email = verified_email(claims)
         username = claims.get("preferred_username", "").strip() or email.split("@", 1)[0] or claims.get("sub", "")
         username = self._unique_username(username)
 
@@ -291,7 +288,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
     def update_user(self, user, claims):
         changed = []
         mappings = {
-            "email": _verified_email(claims),
+            "email": verified_email(claims),
             "first_name": claims.get("given_name", "")[:150],
             "last_name": claims.get("family_name", "")[:150],
         }
@@ -312,26 +309,6 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             candidate = f"{base[:140]}-{suffix}"
             suffix += 1
         return candidate
-
-
-def resolved_role(claims) -> str:
-    """The highest role the person's groups and verified address are given, or "" for none.
-
-    A group HQ's settings do not name, and a `groups` claim that is missing or
-    not a list, give nothing.
-    """
-
-    groups = claims.get("groups")
-    named = settings.SEVERINO_OIDC_ROLE_GROUPS
-    held = (
-        [named[group] for group in groups if isinstance(group, str) and group in named]
-        if isinstance(groups, list)
-        else []
-    )
-    email = _verified_email(claims)
-    if email in settings.SEVERINO_OIDC_ALLOWED_EMAILS:
-        held.append(settings.SEVERINO_OIDC_ALLOWED_EMAILS[email])
-    return roles.highest(held)
 
 
 class HQSessionRefresh(SessionRefresh):

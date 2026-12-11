@@ -12,7 +12,7 @@ from django.test import TestCase, override_settings
 
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.security import DEVICE_INTERFACE, is_interactive, person_of
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, operator, resolving
 
 from .tokens import ISSUER, RESOURCE, _serving, _token
 
@@ -27,6 +27,7 @@ AGENT_CLIENT = "example-agent"
     SEVERINO_API_LEEWAY_SECONDS=30,
     OIDC_RP_SIGN_ALGO="RS256",
 )
+@GROUPS_GIVE_ROLES
 class DelegatedTokenTests(TestCase):
     def setUp(self):
         # The person has signed in to HQ, so a `sub` naming them names somebody.
@@ -36,7 +37,7 @@ class DelegatedTokenTests(TestCase):
     def _admitted(self, scope, interface):
         from hq.platform.application.agent_admission import admit
 
-        token = _token(AGENT_CLIENT, sub=PERSON, scope=scope)
+        token = _token(AGENT_CLIENT, sub=PERSON, scope=scope, **resolving())
         with _serving():
             return admit(token, interface=interface, source="")
 

@@ -40,6 +40,15 @@ def claimed_github_login(payload: Mapping[str, Any]) -> str:
     return value if _GITHUB_LOGIN.match(value) else ""
 
 
+def verified_email(claims: Mapping[str, Any]) -> str:
+    """The address the provider stands behind, or "": an unverified one is the person's own say-so."""
+
+    email = claims.get("email")
+    if not isinstance(email, str) or claims.get("email_verified") is not True:
+        return ""
+    return email.strip().lower()
+
+
 def record_claimed_accounts(user, payload: Mapping[str, Any]) -> None:
     """Keep what this sign-in claims, and forget what it no longer does."""
 

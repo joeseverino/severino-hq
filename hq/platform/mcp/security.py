@@ -40,6 +40,7 @@ from hq.platform.mcp.identity import set_principal
 lazy from hq.platform.application.agent_access import accepted
 lazy from hq.platform.application.agent_admission import Stopped, Unadmitted, carrying, challenge
 lazy from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable
+lazy from hq.platform.application.tokens import ROLE_SCOPES
 lazy from hq.platform.core import bindings
 lazy from hq.platform.mcp import listen
 
@@ -334,7 +335,7 @@ class ResourceMetadata:
             return
         async with thread_of_its_own():
             scopes = await sync_to_async(token_scopes)()
-        await self._answer(scopes)(scope, receive, send)
+        await self._answer([*scopes, *ROLE_SCOPES])(scope, receive, send)
 
 
 def token_expiry(bearer: str) -> float:

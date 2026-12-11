@@ -84,6 +84,14 @@ that only the controller holds. Once, in Pocket ID:
    `claim-mapping-policies:read`, and confirm with your passkey.
 3. Store its client id and secret as HQ's Pocket ID connection
    ([Connections](Connections.md#pocket-id)).
+4. In **Administration → Claim mappings**, duplicate the built-in policy
+   and, in the copy, mark **Access token** on the `groups`, `email` and
+   `email_verified` mappings, leaving each released with its own scope
+   (`groups`, `email`). Make the copy the **Default policy**: a client
+   registered by its metadata document, as an MCP client is, takes the
+   default. HQ resolves an agent's role from those claims
+   ([Roles](Security.md#roles)) and refuses a person's token without
+   `groups`, so this comes before HQ does.
 
 The resource becomes the `aud` claim and **cannot be changed later**. MCP is
 served at `/api/mcp/`, under the same path, so its resource metadata names this

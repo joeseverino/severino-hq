@@ -6,18 +6,23 @@ them (docs/Security.md#roles). The names are the ones the identity provider's
 groups are mapped to (``SEVERINO_OIDC_ROLE_GROUPS``).
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from django.utils import timezone
+lazy from django.conf import settings
+lazy from django.contrib.auth import get_user_model
 
 lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import PersonRole
 
 from .role_choices import Role
 lazy from . import agent_registry
-lazy from .linked_accounts import SIGN_IN
+lazy from .linked_accounts import SIGN_IN, verified_email
 lazy from .plugins import plugin_capabilities
 lazy from .security import Capability, operator_capabilities
 
@@ -87,28 +92,84 @@ def role_of(user) -> str:
         return ""
 
 
-def held_by(person_key: str) -> frozenset[Capability | str] | None:
-    """What the person whose sign-in key is ``person_key`` holds, or None for nobody with a role.
+def resolved(claims: Mapping[str, Any]) -> str:
+    """The highest role the person's groups and verified address are given, or "" for none.
 
-    One query, by the subject their sign-in bound (``linked_accounts.bind_sign_in``).
+    The one resolution, for a browser's sign-in and a token alike. A group
+    HQ's settings do not name, and a `groups` claim that is missing or not a
+    list, give nothing.
     """
 
-    role = (
-        PersonRole.objects.filter(user__linked_accounts__provider=SIGN_IN, user__linked_accounts__login=person_key)
-        .values_list("role", flat=True)
+    groups = claims.get("groups")
+    named = settings.SEVERINO_OIDC_ROLE_GROUPS
+    held = (
+        [named[group] for group in groups if isinstance(group, str) and group in named]
+        if isinstance(groups, list)
+        else []
+    )
+    email = verified_email(claims)
+    if email in settings.SEVERINO_OIDC_ALLOWED_EMAILS:
+        held.append(settings.SEVERINO_OIDC_ALLOWED_EMAILS[email])
+    return highest(held)
+
+
+@dataclass(frozen=True, slots=True)
+class Resolution:
+    """A person's role as a token's claims resolved it (``resolved``), and when the provider read them."""
+
+    role: str
+    at: datetime
+
+
+def held_by(person_key: str, resolution: Resolution | None = None) -> str:
+    """The role of the person whose sign-in key is ``person_key``, or "" for none or nobody HQ knows.
+
+    Whichever is newer of ``resolution`` and the one HQ keeps, so a token
+    the provider minted after a demotion holds the demotion, and one older
+    than a later sign-in holds what that sign-in resolved. One query, by the
+    subject their sign-in bound (``linked_accounts.bind_sign_in``).
+    """
+
+    person = (
+        get_user_model()
+        ._default_manager.select_related("person_role")
+        .filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=person_key)
         .first()
     )
-    return None if role is None else grants(role)
+    if person is None:
+        return ""
+    kept = getattr(person, "person_role", None)
+    if resolution is not None and _newer(resolution.at, kept):
+        return resolution.role
+    return "" if kept is None else kept.role
 
 
-def assign(user, role: str) -> None:
-    """Hold ``user`` to ``role`` from now, as resolved now; a change is audited."""
+def keep(user, resolution: Resolution) -> None:
+    """Hold ``user`` to the role ``resolution`` gives when it is newer than the one HQ keeps, as a sign-in's is.
+
+    A resolution that gives no role writes none, as a refused sign-in writes none.
+    """
+
+    if resolution.role and _newer(resolution.at, getattr(user, "person_role", None)):
+        assign(user, resolution.role, resolution.at)
+
+
+def _newer(at: datetime, kept: PersonRole | None) -> bool:
+    """Whether a role resolved ``at`` is newer than ``kept``, the one HQ keeps."""
+
+    return kept is None or at > kept.resolved_at
+
+
+def assign(user, role: str, at: datetime | None = None) -> None:
+    """Hold ``user`` to ``role`` as resolved ``at`` (now by default), unless HQ resolved theirs since; a change is audited."""
 
     if user.pk is None:
         return
-    now = timezone.now()
+    now = at or timezone.now()
     with transaction.atomic():
         held = PersonRole.objects.select_for_update().filter(user=user).first()
+        if not _newer(now, held):
+            return
         if held is not None and held.role == role:
             held.resolved_at = now
             held.save(update_fields=["resolved_at"])

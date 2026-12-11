@@ -15,11 +15,12 @@ from django.test import TestCase, override_settings
 from mcp import types
 
 from hq.domains.control_plane.models import CapabilityRule
-from hq.platform.application import roles, tokens
+from hq.platform.application import tokens
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import subject_of
-from hq.platform.core.testing import person
+from hq.platform.core.models import PersonRole
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, person, resolving
 from hq.platform.mcp.identity import set_principal
 from hq.platform.mcp.server import mcp
 
@@ -41,11 +42,13 @@ def _challenge(header):
 @override_settings(
     OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE, SEVERINO_API_LEEWAY_SECONDS=30, OIDC_RP_SIGN_ALGO="RS256"
 )
+@GROUPS_GIVE_ROLES
 class ScopeRefusalTests(TestCase):
     def setUp(self):
         self.person = person(username="example-person")
         bind_sign_in(self.person, sign_in_subject(ISSUER, PERSON))
-        roles.assign(self.person, Role.OPERATOR)
+        # The role the person's tokens resolve.
+        self.role = Role.OPERATOR
 
     def _api(self, name, payload, scope):
         with _serving():
@@ -53,12 +56,14 @@ class ScopeRefusalTests(TestCase):
                 f"/api/v2/capabilities/{name}/",
                 data=json.dumps({"payload": payload}),
                 content_type="application/json",
-                HTTP_AUTHORIZATION=f"Bearer {_token(AGENT, sub=PERSON, scope=scope)}",
+                HTTP_AUTHORIZATION=f"Bearer {_token(AGENT, sub=PERSON, scope=scope, **resolving(self.role))}",
                 HTTP_IDEMPOTENCY_KEY="example-scope",
             )
 
     def _mcp(self, name, payload, scope):
-        principal = tokens.token_principal({"client_id": AGENT, "sub": PERSON, "scope": scope}, "mcp")
+        principal = tokens.token_principal(
+            {"client_id": AGENT, "sub": PERSON, "scope": scope, **resolving(self.role)}, "mcp"
+        )
         params = types.CallToolRequestParams(
             name="execute_capability",
             arguments={"name": name, "payload": {**payload, "idempotency_key": "example-scope"}},
@@ -95,7 +100,9 @@ class ScopeRefusalTests(TestCase):
         )
         for case, role, name, payload, code in cases:
             with self.subTest(case):
-                roles.assign(self.person, role)
+                self.role = role
+                # Each case's token is the person's first, whatever the one before it kept.
+                PersonRole.objects.all().delete()
                 CapabilityRule.objects.all().delete()
                 if code == "denied_by_policy":
                     CapabilityRule.objects.create(
@@ -136,9 +143,11 @@ class ScopeRefusalTests(TestCase):
         with _serving():
             api = self.client.get(
                 "/api/v2/resources/projects/",
-                HTTP_AUTHORIZATION=f"Bearer {_token(AGENT, sub=PERSON, scope=scope)}",
+                HTTP_AUTHORIZATION=f"Bearer {_token(AGENT, sub=PERSON, scope=scope, **resolving(self.role))}",
             )
-        principal = tokens.token_principal({"client_id": AGENT, "sub": PERSON, "scope": scope}, "mcp")
+        principal = tokens.token_principal(
+            {"client_id": AGENT, "sub": PERSON, "scope": scope, **resolving(self.role)}, "mcp"
+        )
         params = types.CallToolRequestParams(name="list_resource", arguments={"name": "projects"})
         with set_principal(principal):
             over_mcp = async_to_sync(mcp._call)(None, params)

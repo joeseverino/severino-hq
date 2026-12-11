@@ -46,10 +46,11 @@ from hq.platform.application.security import (
     Capability,
     PolicyDenied,
     agent_grantable,
+    agent_principal,
     agent_subject,
     web_principal,
 )
-from hq.platform.application.tokens import token_principal
+from hq.platform.application.tokens import granted as token_grant, token_principal
 from hq.platform.core import bindings
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
@@ -219,7 +220,7 @@ def lately(owner=None):
     if owner is not None:
         # From the owner's laptop, which they have not approved for it yet.
         with _on(first_seen), _first_call(MCP_INTERFACE):
-            _observe_from(token_principal(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
+            _observe_from(signed_in(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
         AgentDevice.objects.filter(identity__client_id=ASSISTANT).update(
             first_seen=first_seen, last_seen=now() - timedelta(minutes=12)
         )
@@ -230,8 +231,8 @@ def lately(owner=None):
         joined = now() - timedelta(days=JOINED)
         _viewer(joined)
         with _on(joined), _first_call(MCP_INTERFACE):
-            _observe_from(token_principal(READER_CLAIMS, MCP_INTERFACE), PHONE_NAME)
-            _observe_from(token_principal(assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME)
+            _observe_from(signed_in(READER_CLAIMS, MCP_INTERFACE), PHONE_NAME)
+            _observe_from(signed_in(assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME)
         AgentIdentity.objects.filter(person__username=VIEWER_USERNAME).update(first_seen=joined)
         AgentDevice.objects.filter(identity__client_id__in=(READER, VIEWER_ASSISTANT)).update(
             first_seen=joined, last_seen=now() - timedelta(hours=3)
@@ -246,11 +247,11 @@ def lately(owner=None):
     if owner is not None:
         # Stopped at its admission: the tailnet placed it on no device.
         unplaced = agent_access.unplaced(Code.DEVICE_UNKNOWN)
-        stopped = agent_admission.Stopped(token_principal(assistant_claims(), MCP_INTERFACE), unplaced)
+        stopped = agent_admission.Stopped(signed_in(assistant_claims(), MCP_INTERFACE), unplaced)
         with _on(now() - timedelta(minutes=30)), doors.mcp():
             refused = agent_admission.refused(stopped, source=UNPLACED_AT)
         _expect(refused, refused is not None, "refused")
-        _listen(token_principal(assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
+        _listen(signed_in(assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
     if owner is not None:
         # Pressed in the browser, whose form sends a retry key.
         with _on(blocked_at), doors.page("agent_block"):
@@ -291,6 +292,15 @@ def lately(owner=None):
                 idempotency_key=f"example-{client}",
             ).answer
         _expect(granted, granted.get("ok") is True, "granted")
+
+
+def signed_in(claims, interface):
+    """The agent ``claims`` name, held to the role HQ keeps for the person who
+    signed it in: the estate has no identity provider whose groups its tokens
+    could carry."""
+
+    person_key = sign_in_subject(settings.OIDC_ISSUER, claims["sub"])
+    return agent_principal(claims["client_id"], interface, token_grant(claims), person_key=person_key)
 
 
 def assistant_claims(person=PERSON, client=ASSISTANT):
