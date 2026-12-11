@@ -18,7 +18,8 @@ import (
 )
 
 // HQ's own API in Pocket ID (pocket_id.api), written as HQ declares it: its
-// permission list and its agents' grants. HQ writes them as its manager
+// permission list, what agents named by a Client ID Metadata Document may ask
+// for, and its other agents' grants. HQ writes them as its manager
 // client, which the operator registers once by hand and which proves itself
 // with the controller's own key (pocket_id_key.go), never the sign-in client
 // or a secret, and its token is asked for Pocket ID's API with the scopes HQ
@@ -220,11 +221,7 @@ func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketid
 	}
 	if declared != nil {
 		if declared.Delegated {
-			for key, id := range ids {
-				if id != device {
-					delegated = append(delegated, ids[key])
-				}
-			}
+			delegated = append(delegated, pocketIDAgentPermissions(ids)...)
 		}
 		for _, key := range declared.Machine {
 			machine = append(machine, ids[key])
@@ -236,6 +233,35 @@ func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketid
 		UserDelegatedAccess: new(len(delegated) > 0), UserDelegatedPermissionIds: &delegated,
 		ClientAccess: new(len(machine) > 0), ClientPermissionIds: &machine,
 	}
+}
+
+// pocketIDAgentPermissions is what a person's agent may ask for: every
+// permission but own_device, the scopes HQ advertises, by id.
+func pocketIDAgentPermissions(ids map[string]string) []string {
+	agent := []string{}
+	for key, id := range ids {
+		if key != string(runtime.PocketIDDeviceKey) {
+			agent = append(agent, id)
+		}
+	}
+	slices.Sort(agent)
+	return agent
+}
+
+// pocketIDDocumentsAdmitted is whether the API admits every client named by a
+// Client ID Metadata Document at exactly these permissions. Pocket ID refuses
+// a sign-in asking for a scope the client may not have, so anything narrower
+// than what HQ advertises would refuse each such agent's sign-in; per-agent
+// limits are HQ's rules under this ceiling.
+func pocketIDDocumentsAdmitted(api *pocketidapi.APIResponseDto, want []string) bool {
+	held := []string{}
+	for _, permission := range deref(api.Permissions) {
+		if permission.AllowedForCimdClients {
+			held = append(held, permission.ID)
+		}
+	}
+	slices.Sort(held)
+	return api.AllowCimdClients && slices.Equal(held, want)
 }
 
 // pocketIDHolds is whether a client's grant already is what it is to be.
@@ -312,6 +338,16 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	for _, permission := range deref(api.Permissions) {
 		ids[permission.Key] = permission.ID
 	}
+	if agent := pocketIDAgentPermissions(ids); !pocketIDDocumentsAdmitted(api, agent) {
+		changes = append(changes, "admitted metadata-document agents")
+		if apply {
+			written, err := json200(client.PUTApiAdminApisIDCimdAccessWithResponse(ctx, api.ID, pocketidapi.APICimdAccessUpdateDto{Enabled: new(true), PermissionIds: &agent}))
+			if err != nil {
+				return Result{}, err
+			}
+			api = &written
+		}
+	}
 	held, err := pocketIDClients(ctx, client, api.ID)
 	if err != nil {
 		return Result{}, err
@@ -334,9 +370,10 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	}
 	status := keyed
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
+	status.Documents = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids))
 	if !apply {
 		planned := keyed
-		planned.Accepted = status.Accepted
+		planned.Accepted, planned.Documents = status.Accepted, status.Documents
 		return result(len(changes) > 0, planned, "Planned", strings.Join(changes, "; "), ""), nil
 	}
 	if took {

@@ -11,11 +11,13 @@ output-options:
   # read as GETApiAdminApis with its initialisms kept.
   name-normalizer: ToCamelCaseWithInitialisms
   # The operations HQ calls: its own API found or made, its permission list
-  # written, and its clients' grants read and written. Nothing that reaches
+  # written, what metadata-document clients may ask of it, and its clients'
+  # grants read and written. Nothing that reaches
   # Pocket ID's own API, its users or its clients is here to call.
   include-operation-ids:
     - GET_/api/admin/apis
     - GET_/api/admin/apis/:id/clients
     - POST_/api/admin/apis
+    - PUT_/api/admin/apis/:id/cimd-access
     - PUT_/api/admin/apis/:id/clients/:clientId
     - PUT_/api/admin/apis/:id/permissions

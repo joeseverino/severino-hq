@@ -7,6 +7,7 @@ strip = ["format"]
 answers = true
 sends = [
   "POST_/api/admin/apis",
+  "PUT_/api/admin/apis/:id/cimd-access",
   "PUT_/api/admin/apis/:id/clients/:clientId",
   "PUT_/api/admin/apis/:id/permissions",
 ]

@@ -34,6 +34,12 @@ type PaginationResponse struct {
 	TotalPages   int `json:"totalPages"`
 }
 
+// APICimdAccessUpdateDto defines model for apiCimdAccessUpdateDto.
+type APICimdAccessUpdateDto struct {
+	Enabled       *bool     `json:"enabled,omitempty"`
+	PermissionIds *[]string `json:"permissionIds"`
+}
+
 // APIClientAccessDto defines model for apiClientAccessDto.
 type APIClientAccessDto struct {
 	CimdGrantedAccess          bool         `json:"cimdGrantedAccess"`
@@ -135,6 +141,9 @@ type GETApiAdminApisIDClientsParams struct {
 // POSTApiAdminApisJSONRequestBody defines body for POSTApiAdminApis for application/json ContentType.
 type POSTApiAdminApisJSONRequestBody = APICreateDto
 
+// PUTApiAdminApisIDCimdAccessJSONRequestBody defines body for PUTApiAdminApisIDCimdAccess for application/json ContentType.
+type PUTApiAdminApisIDCimdAccessJSONRequestBody = APICimdAccessUpdateDto
+
 // PUTApiAdminApisIDClientsClientIDJSONRequestBody defines body for PUTApiAdminApisIDClientsClientID for application/json ContentType.
 type PUTApiAdminApisIDClientsClientIDJSONRequestBody = APIClientGrantUpdateDto
 
@@ -226,6 +235,14 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	POSTApiAdminApis(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PUTApiAdminApisIDCimdAccessWithBody performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+	// with any type of body and a specified content type.
+	PUTApiAdminApisIDCimdAccessWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PUTApiAdminApisIDCimdAccess performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PUTApiAdminApisIDCimdAccess(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GETApiAdminApisIDClients performs a GET /api/admin/apis/{id}/clients (the `GETApiAdminApisIDClients` operationId) request.
 	GETApiAdminApisIDClients(ctx context.Context, id string, params *GETApiAdminApisIDClientsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -277,6 +294,34 @@ func (c *API) POSTApiAdminApisWithBody(ctx context.Context, contentType string, 
 // Takes a body of the `application/json` content type.
 func (c *API) POSTApiAdminApis(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPOSTApiAdminApisRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PUTApiAdminApisIDCimdAccessWithBody performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+// with any type of body and a specified content type.
+func (c *API) PUTApiAdminApisIDCimdAccessWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPUTApiAdminApisIDCimdAccessRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PUTApiAdminApisIDCimdAccess performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *API) PUTApiAdminApisIDCimdAccess(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPUTApiAdminApisIDCimdAccessRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -465,6 +510,53 @@ func NewPOSTApiAdminApisRequestWithBody(server string, contentType string, body 
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPUTApiAdminApisIDCimdAccessRequest calls the generic PUTApiAdminApisIDCimdAccess builder with application/json body
+func NewPUTApiAdminApisIDCimdAccessRequest(server string, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPUTApiAdminApisIDCimdAccessRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewPUTApiAdminApisIDCimdAccessRequestWithBody constructs an http.Request for the PUTApiAdminApisIDCimdAccess method, with any body, and a specified content type
+func NewPUTApiAdminApisIDCimdAccessRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/apis/" + pathParam0 + "/cimd-access"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -707,6 +799,16 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	POSTApiAdminApisWithResponse(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*POSTApiAdminApisReply, error)
 
+	// PUTApiAdminApisIDCimdAccessWithBodyWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PUTApiAdminApisIDCimdAccessWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error)
+
+	// PUTApiAdminApisIDCimdAccessWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PUTApiAdminApisIDCimdAccessWithResponse(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error)
+
 	// GETApiAdminApisIDClientsWithResponse performs a GET /api/admin/apis/{id}/clients (the `GETApiAdminApisIDClients` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -809,6 +911,47 @@ func (r POSTApiAdminApisReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r POSTApiAdminApisReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PUTApiAdminApisIDCimdAccessReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *APIResponseDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PUTApiAdminApisIDCimdAccessReply) GetJSON200() *APIResponseDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r PUTApiAdminApisIDCimdAccessReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PUTApiAdminApisIDCimdAccessReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PUTApiAdminApisIDCimdAccessReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PUTApiAdminApisIDCimdAccessReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -971,6 +1114,28 @@ func (c *ClientWithResponses) POSTApiAdminApisWithResponse(ctx context.Context, 
 	return ParsePOSTApiAdminApisReply(rsp)
 }
 
+// PUTApiAdminApisIDCimdAccessWithBodyWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PUTApiAdminApisIDCimdAccessWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error) {
+	rsp, err := c.PUTApiAdminApisIDCimdAccessWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePUTApiAdminApisIDCimdAccessReply(rsp)
+}
+
+// PUTApiAdminApisIDCimdAccessWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PUTApiAdminApisIDCimdAccessWithResponse(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error) {
+	rsp, err := c.PUTApiAdminApisIDCimdAccess(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePUTApiAdminApisIDCimdAccessReply(rsp)
+}
+
 // GETApiAdminApisIDClientsWithResponse performs a GET /api/admin/apis/{id}/clients (the `GETApiAdminApisIDClients` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1072,6 +1237,32 @@ func ParsePOSTApiAdminApisReply(rsp *http.Response) (*POSTApiAdminApisReply, err
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePUTApiAdminApisIDCimdAccessReply parses an HTTP response from a PUTApiAdminApisIDCimdAccessWithResponse call
+func ParsePUTApiAdminApisIDCimdAccessReply(rsp *http.Response) (*PUTApiAdminApisIDCimdAccessReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PUTApiAdminApisIDCimdAccessReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest APIResponseDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

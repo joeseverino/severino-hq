@@ -3576,6 +3576,9 @@ type PocketIDAPIStatus struct {
 	// Accepted The permission keys Pocket ID lists for the API.
 	Accepted []string `json:"accepted"`
 
+	// Documents Whether Pocket ID admits agents named by a Client ID Metadata Document, at every permission but own_device.
+	Documents bool `json:"documents"`
+
 	// Granted The clients HQ granted, by client id.
 	Granted []string `json:"granted"`
 

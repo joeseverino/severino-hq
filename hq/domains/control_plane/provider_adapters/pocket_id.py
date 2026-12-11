@@ -169,6 +169,13 @@ class PocketIDAPIStatus(ProviderModel):
 
     accepted: Annotated[tuple[str, ...], Describe(api="The permission keys Pocket ID lists for the API.")] = ()
     granted: Annotated[tuple[str, ...], Describe(api="The clients HQ granted, by client id.")] = ()
+    documents: Annotated[
+        bool,
+        Describe(
+            api="Whether Pocket ID admits agents named by a Client ID Metadata Document, "
+            "at every permission but own_device."
+        ),
+    ] = False
     key_id: Annotated[str, Describe(api="The RFC 7638 thumbprint of the key the manager client signs with.")] = ""
     public_key: Annotated[
         str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")

@@ -84,6 +84,43 @@
     }
    }
   },
+  "/api/admin/apis/{id}/cimd-access": {
+   "put": {
+    "operationId": "PUT_/api/admin/apis/:id/cimd-access",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/apiResponseDto"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apiCimdAccessUpdateDto"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
   "/api/admin/apis/{id}/clients": {
    "get": {
     "operationId": "GET_/api/admin/apis/:id/clients",
@@ -279,6 +316,23 @@
      "totalItems",
      "totalPages"
     ],
+    "type": "object"
+   },
+   "apiCimdAccessUpdateDto": {
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "permissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
     "type": "object"
    },
    "apiClientAccessDto": {

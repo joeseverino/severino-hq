@@ -88,12 +88,29 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Permissions []map[string]any `json:"permissions"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		// A kept key keeps its metadata-document standing; a new one has none.
+		admitted := map[string]any{}
+		for _, permission := range asList(f.api["permissions"]) {
+			admitted[permission.(map[string]any)["id"].(string)] = permission.(map[string]any)["allowedForCimdClients"]
+		}
 		listed := []any{}
 		for _, permission := range body.Permissions {
 			permission["id"] = "id-" + permission["key"].(string)
+			permission["allowedForCimdClients"] = admitted[permission["id"].(string)] == true
 			listed = append(listed, permission)
 		}
 		f.api["permissions"] = listed
+		writeJSON(w, http.StatusOK, f.api)
+	case route == "PUT /api/admin/apis/hq/cimd-access":
+		var body struct {
+			Enabled       bool     `json:"enabled"`
+			PermissionIDs []string `json:"permissionIds"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, permission := range asList(f.api["permissions"]) {
+			permission.(map[string]any)["allowedForCimdClients"] = slices.Contains(body.PermissionIDs, permission.(map[string]any)["id"].(string))
+		}
+		f.api["allowCimdClients"] = body.Enabled
 		writeJSON(w, http.StatusOK, f.api)
 	case route == "GET /api/admin/apis/hq/clients":
 		data := []any{}
@@ -341,6 +358,41 @@ func TestPocketIDReconcileRevokesAClientNoLongerDeclared(t *testing.T) {
 	}
 	if granted := result.Status.(PocketIDAPIStatus).Granted; len(granted) != 0 {
 		t.Errorf("granted %v", granted)
+	}
+}
+
+// admittedForDocuments is what Pocket ID lets every metadata-document client
+// ask for, by permission id, and whether it admits them at all.
+func admittedForDocuments(f *pocketIDFake) ([]string, bool) {
+	admitted := []string{}
+	for _, permission := range asList(f.api["permissions"]) {
+		if permission.(map[string]any)["allowedForCimdClients"] == true {
+			admitted = append(admitted, permission.(map[string]any)["id"].(string))
+		}
+	}
+	slices.Sort(admitted)
+	return admitted, f.api["allowCimdClients"] == true
+}
+
+// Agents named by a Client ID Metadata Document may ask for every permission
+// but own_device, one a release adds included in the apply that lists it, so
+// a sign-in asking for what HQ advertises is never refused.
+func TestPocketIDAdmitsMetadataDocumentAgentsAtEveryPermissionButTheDevice(t *testing.T) {
+	r, fake, issuer := registered(t)
+	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if admitted, on := admittedForDocuments(fake); !on || !slices.Equal(admitted, []string{"id-view_infrastructure"}) || !result.Status.(PocketIDAPIStatus).Documents {
+		t.Fatalf("metadata-document agents admitted %v (%v), reported %v", admitted, on, result.Status.(PocketIDAPIStatus).Documents)
+	}
+	spec := pocketIDSpec(issuer, nil)
+	spec["permissions"].(map[string]any)["manage_dns"] = map[string]any{"name": "Manage dns"}
+	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if admitted, _ := admittedForDocuments(fake); !slices.Equal(admitted, []string{"id-manage_dns", "id-view_infrastructure"}) {
+		t.Errorf("after a release, metadata-document agents may ask for %v", admitted)
 	}
 }
 

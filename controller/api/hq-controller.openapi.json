@@ -6974,6 +6974,11 @@
             },
             "type": "array"
           },
+          "documents": {
+            "default": false,
+            "description": "Whether Pocket ID admits agents named by a Client ID Metadata Document, at every permission but own_device.",
+            "type": "boolean"
+          },
           "key_id": {
             "default": "",
             "description": "The RFC 7638 thumbprint of the key the manager client signs with.",
@@ -6994,6 +6999,7 @@
         "required": [
           "accepted",
           "granted",
+          "documents",
           "key_id",
           "public_key",
           "registered"
