@@ -13,7 +13,7 @@ from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.card_items import Badge, ListRow, RowTitle
 from hq.platform.application.certificates import UPLOAD
 from hq.platform.application.entity_links import kind_label, page_url, record_name
-from hq.platform.application.infrastructure import resolved_spec, suggest_key
+from hq.platform.application.infrastructure import AUTHORED_KINDS, resolved_spec, suggest_key
 from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
 from hq.platform.application.naming import name_context
 from hq.platform.application.pages import page_context
@@ -73,7 +73,8 @@ class ResourceFormView(CapabilityCommandMixin, FormView):
         if self.resource:
             return self.resource.kind
         kind = self.request.GET.get("kind", "")
-        if spec_withheld(kind):
+        # A new record is only ever of a kind authored here.
+        if kind in PROVIDERS and kind not in AUTHORED_KINDS:
             raise Http404
         return kind
 

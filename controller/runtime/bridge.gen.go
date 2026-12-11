@@ -797,6 +797,21 @@ func (e PassMode) Valid() bool {
 	}
 }
 
+// Defines values for PocketIDDevice.
+const (
+	PocketIDDeviceKey PocketIDDevice = "own_device"
+)
+
+// Valid indicates whether the value is a known member of the PocketIDDevice enum.
+func (e PocketIDDevice) Valid() bool {
+	switch e {
+	case PocketIDDeviceKey:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PocketIDScope.
 const (
 	PocketIDScopeAPIsRead  PocketIDScope = "apis:read"
@@ -3519,11 +3534,11 @@ type PocketIDAPISpec struct {
 	// ConnectionRef The Pocket ID connection that writes it.
 	ConnectionRef string `json:"connection_ref"`
 
-	// Device The permission that marks a client as its owner's own device, which no grant HQ writes gives or takes.
-	Device string `json:"device"`
+	// Device The own_device permission, listed beside the rest, which no grant HQ writes gives or takes.
+	Device PocketIDAPISpecPocketIDPermission `json:"device"`
 
-	// Grants What each agent's client may ask for.
-	Grants []PocketIDAPISpecPocketIDGrant `json:"grants"`
+	// Grants What each agent's client may ask for, by its client id.
+	Grants map[string]PocketIDAPISpecPocketIDGrant `json:"grants"`
 
 	// Issuer The Pocket ID HQ signs in through, by its issuer.
 	Issuer string `json:"issuer"`
@@ -3531,8 +3546,8 @@ type PocketIDAPISpec struct {
 	// Name What Pocket ID calls the API, when HQ makes it.
 	Name string `json:"name"`
 
-	// Permissions Every permission the API lists, own_device among them.
-	Permissions []PocketIDAPISpecPocketIDPermission `json:"permissions"`
+	// Permissions Every other permission the API lists, by its key.
+	Permissions map[string]PocketIDAPISpecPocketIDPermission `json:"permissions"`
 
 	// Resource HQ's API there, by its resource: the audience HQ checks each token for.
 	Resource string `json:"resource"`
@@ -3540,9 +3555,6 @@ type PocketIDAPISpec struct {
 
 // PocketIDAPISpecPocketIDGrant What one agent's client may ask HQ's API for.
 type PocketIDAPISpecPocketIDGrant struct {
-	// ClientID The agent's client, by the id Pocket ID registered.
-	ClientID string `json:"client_id"`
-
 	// Delegated Whether it may ask for every permission but own_device on a signed-in person's behalf.
 	Delegated bool `json:"delegated"`
 
@@ -3550,13 +3562,10 @@ type PocketIDAPISpecPocketIDGrant struct {
 	Machine []string `json:"machine"`
 }
 
-// PocketIDAPISpecPocketIDPermission One permission on HQ's API: its key is a capability a token carries.
+// PocketIDAPISpecPocketIDPermission One permission on HQ's API, in the words Pocket ID lists it by.
 type PocketIDAPISpecPocketIDPermission struct {
 	// Description The commands it permits, as Pocket ID lists them.
 	Description string `json:"description"`
-
-	// Key The scope a token carries, a capability's name.
-	Key string `json:"key"`
 
 	// Name The permission in words, as Pocket ID lists it.
 	Name string `json:"name"`
@@ -3570,6 +3579,9 @@ type PocketIDAPIStatus struct {
 	// Granted The clients HQ granted, by client id.
 	Granted []string `json:"granted"`
 }
+
+// PocketIDDevice The key of the permission that marks a client as its owner's own device.
+type PocketIDDevice string
 
 // PocketIDScope What the controller's token asks Pocket ID's own API for: APIs read and written, and nothing else.
 type PocketIDScope string

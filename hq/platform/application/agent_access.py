@@ -28,7 +28,6 @@ from hq.platform.application.security import (
     subject_of,
 )
 from hq.platform.core.models import AgentAccess, AgentIdentity
-lazy from hq.platform.application.tokens import DEVICE_SCOPE
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from . import agent_devices
@@ -311,15 +310,15 @@ DECLARE = Titled("pocket_id.api.declare", "Declared HQ's API in Pocket ID")
 # new generation is applied once it is written (docs/Security.md#agents).
 
 
-def catalog() -> tuple[dict[str, str], ...]:
+def catalog() -> dict[str, dict[str, str]]:
     """The permission list: every capability an agent's token could carry, each
-    described by the commands it permits, and the device's standing."""
+    described by the commands it permits."""
 
     commands: dict[str, list[str]] = defaultdict(list)
     for spec in capability_registry():
         for needed in spec.required_capabilities:
             commands[str(needed)].append(spec.title)
-    return listed(sorted(agent_grantable()), commands, DEVICE_SCOPE)
+    return listed(sorted(agent_grantable()), commands)
 
 
 def declared() -> ManagedResource | None:
@@ -340,7 +339,7 @@ def accepted() -> frozenset[str] | None:
         return frozenset()
 
 
-def declare(*, principal: Principal, grants: list[dict[str, Any]] | None = None) -> bool:
+def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = None) -> bool:
     """Write HQ's API as the catalog and ``grants`` (else the grants held) say
     now, as ``principal``. False while HQ names no issuer, no resource or no
     Pocket ID connection, so it declares none; unchanged, it writes nothing."""
@@ -349,15 +348,20 @@ def declare(*, principal: Principal, grants: list[dict[str, Any]] | None = None)
     if not (settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE and connection):
         return False
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
+    permissions = catalog()
+    held = (current.spec.get("grants") or {} if current else {}) if grants is None else grants
     spec = validate_spec(
         API_KIND,
         {
             "connection_ref": connection,
             "issuer": settings.OIDC_ISSUER,
             "resource": settings.SEVERINO_API_RESOURCE,
-            "device": DEVICE_SCOPE,
-            "permissions": catalog(),
-            "grants": (current.spec.get("grants") or [] if current else []) if grants is None else grants,
+            "permissions": permissions,
+            # A permission a release took out of the catalog is no longer held.
+            "grants": {
+                client: {**grant, "machine": [key for key in grant.get("machine") or () if key in permissions]}
+                for client, grant in held.items()
+            },
         },
     )
     if current is None or current.spec != spec:
@@ -402,11 +406,11 @@ def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current
     if unknown := set(machine) - agent_grantable():
         raise PolicyError("Name only permissions an agent may hold.", details={"refused": sorted(unknown)})
     current = declared()
-    held = current.spec.get("grants") or () if current else ()
-    grants = [grant for grant in held if grant["client_id"] != current_client_id]
+    grants = {**(current.spec.get("grants") or {} if current else {})}
+    grants.pop(current_client_id, None)
     if command.delegated or machine:
-        grants.append({"client_id": current_client_id, "delegated": command.delegated, "machine": machine})
-    if not declare(principal=principal, grants=sorted(grants, key=lambda grant: grant["client_id"])):
+        grants[current_client_id] = {"delegated": command.delegated, "machine": machine}
+    if not declare(principal=principal, grants=dict(sorted(grants.items()))):
         raise PolicyError("HQ manages no API in Pocket ID: add a Pocket ID connection first.")
     return {"ok": True, "client_id": current_client_id, "delegated": command.delegated, "machine": machine}
 

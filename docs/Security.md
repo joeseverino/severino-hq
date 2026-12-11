@@ -502,7 +502,10 @@ is refused the audit log (`read_audit_log`) and the calendar
     only by the controller and shown on Connections. It can grant
     `own_device` on HQ's API, so nothing a person or an agent sends reaches
     that: a grant HQ declares refuses `own_device`, and the controller keeps
-    it only where an administrator gave it. It cannot touch the grants of
+    it only where an administrator gave it. The API's record is written only
+    from HQ's catalog and the grant command (`agent.grant.set`): the record
+    commands make or change no record of a kind its source writes
+    (`ProviderSpec.sourced`), and only switch one off or on. It cannot touch the grants of
     Pocket ID's own API (`protectBuiltInAPI`), so it cannot make any client
     an administrator, itself included.
 - A token an agent's client got through a person's sign-in (an authorization

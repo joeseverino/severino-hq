@@ -169,9 +169,12 @@ class PublishedSchema(GenerateJsonSchema):
     def dict_schema(self, schema: core_schema.DictSchema) -> JsonSchemaValue:
         value = _unsaid(super().dict_schema(schema))
         # Pydantic refuses a key outside its pattern but writes the pattern as
-        # patternProperties alone, which admits any other key.
-        if "patternProperties" in value:
-            value.setdefault("additionalProperties", False)
+        # patternProperties alone, which admits any other key. Said as the
+        # key's own rule, the values keep the one schema a generator maps.
+        if patterned := value.pop("patternProperties", None):
+            ((pattern, values),) = patterned.items()
+            value["propertyNames"] = {**value.get("propertyNames", {}), "pattern": pattern}
+            value["additionalProperties"] = values
         return value
 
 

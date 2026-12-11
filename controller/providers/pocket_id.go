@@ -154,7 +154,7 @@ func pocketIDFind(ctx context.Context, client *pocketidapi.ClientWithResponses, 
 }
 
 // pocketIDListed is whether the API lists exactly the declared permissions, each as declared.
-func pocketIDListed(api *pocketidapi.APIResponseDto, declared []runtime.PocketIDAPISpecPocketIDPermission) bool {
+func pocketIDListed(api *pocketidapi.APIResponseDto, declared []pocketidapi.APIPermissionInputDto) bool {
 	live := deref(api.Permissions)
 	if len(live) != len(declared) {
 		return false
@@ -165,23 +165,27 @@ func pocketIDListed(api *pocketidapi.APIResponseDto, declared []runtime.PocketID
 	}
 	for _, want := range declared {
 		got, ok := held[want.Key]
-		if !ok || got.Name != want.Name || deref(got.Description) != want.Description {
+		if !ok || got.Name != want.Name || deref(got.Description) != deref(want.Description) {
 			return false
 		}
 	}
 	return true
 }
 
-func pocketIDPermissions(declared []runtime.PocketIDAPISpecPocketIDPermission) pocketidapi.APIPermissionsUpdateDto {
-	written := make([]pocketidapi.APIPermissionInputDto, 0, len(declared))
-	for _, permission := range declared {
+// pocketIDPermissions is the whole list the API is to hold: each declared
+// permission and the device's standing, by key.
+func pocketIDPermissions(spec PocketIDAPISpec) []pocketidapi.APIPermissionInputDto {
+	listed := map[string]runtime.PocketIDAPISpecPocketIDPermission{string(runtime.PocketIDDeviceKey): spec.Device}
+	maps.Copy(listed, spec.Permissions)
+	written := make([]pocketidapi.APIPermissionInputDto, 0, len(listed))
+	for _, key := range slices.Sorted(maps.Keys(listed)) {
 		var description *string
-		if permission.Description != "" {
-			description = new(permission.Description)
+		if listed[key].Description != "" {
+			description = new(listed[key].Description)
 		}
-		written = append(written, pocketidapi.APIPermissionInputDto{Key: permission.Key, Name: permission.Name, Description: description})
+		written = append(written, pocketidapi.APIPermissionInputDto{Key: key, Name: listed[key].Name, Description: description})
 	}
-	return pocketidapi.APIPermissionsUpdateDto{Permissions: &written}
+	return written
 }
 
 // pocketIDClients is every client's grant on the API, by client id.
@@ -205,8 +209,8 @@ func pocketIDClients(ctx context.Context, client *pocketidapi.ClientWithResponse
 // pocketIDGrant is what one client is to hold on the API: as declared, never
 // the device permission, which stays where an administrator gave it. A client
 // no longer declared (nil) keeps only that.
-func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketidapi.APIClientAccessDto, ids map[string]string, deviceKey string) pocketidapi.APIClientGrantUpdateDto {
-	device := ids[deviceKey]
+func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketidapi.APIClientAccessDto, ids map[string]string) pocketidapi.APIClientGrantUpdateDto {
+	device := ids[string(runtime.PocketIDDeviceKey)]
 	delegated, machine := []string{}, []string{}
 	if slices.Contains(deref(held.UserDelegatedPermissionIds), device) {
 		delegated = append(delegated, device)
@@ -265,12 +269,13 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 		}
 		api = &made
 	}
-	if !pocketIDListed(api, spec.Permissions) {
+	permissions := pocketIDPermissions(spec)
+	if !pocketIDListed(api, permissions) {
 		changes = append(changes, "wrote its permissions")
 		if !apply {
 			return result(true, applied, "Planned", "Pocket ID lists other permissions; applying writes HQ's.", ""), nil
 		}
-		written, err := json200(client.PUTApiAdminApisIDPermissionsWithResponse(ctx, api.ID, pocketIDPermissions(spec.Permissions)))
+		written, err := json200(client.PUTApiAdminApisIDPermissionsWithResponse(ctx, api.ID, pocketidapi.APIPermissionsUpdateDto{Permissions: &permissions}))
 		if err != nil {
 			return Result{}, err
 		}
@@ -284,12 +289,12 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	if err != nil {
 		return Result{}, err
 	}
-	declared := map[string]*runtime.PocketIDAPISpecPocketIDGrant{}
-	for index := range spec.Grants {
-		declared[spec.Grants[index].ClientID] = &spec.Grants[index]
-	}
-	for _, id := range slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(declared)), applied.Granted...))) {
-		want := pocketIDGrant(declared[id], held[id], ids, spec.Device)
+	for _, id := range slices.Compact(slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(spec.Grants)), applied.Granted...)))) {
+		var declared *runtime.PocketIDAPISpecPocketIDGrant
+		if grant, ok := spec.Grants[id]; ok {
+			declared = &grant
+		}
+		want := pocketIDGrant(declared, held[id], ids)
 		if pocketIDHolds(held[id], want) {
 			continue
 		}
@@ -300,7 +305,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 			}
 		}
 	}
-	status := PocketIDAPIStatus{Accepted: slices.Sorted(maps.Keys(ids)), Granted: slices.Sorted(maps.Keys(declared))}
+	status := PocketIDAPIStatus{Accepted: slices.Sorted(maps.Keys(ids)), Granted: slices.Sorted(maps.Keys(spec.Grants))}
 	if !apply {
 		return result(len(changes) > 0, PocketIDAPIStatus{Accepted: status.Accepted, Granted: applied.Granted}, "Planned", strings.Join(changes, "; "), ""), nil
 	}

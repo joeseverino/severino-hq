@@ -6,12 +6,13 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from pydantic import ValidationError
 
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters import pocket_id
-from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, PocketIDAPISpec
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, DEVICE_SCOPE, PocketIDAPISpec
 from hq.platform.application import agent_access
+from hq.platform.application.capabilities import run_capability
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import agent_grantable
-from hq.platform.application.tokens import DEVICE_SCOPE
 from hq.platform.core.bindings import audit_operation
 from hq.platform.core.testing import OPERATOR, connection, declare, operator
 from hq.platform.core.tests.test_agent_page import _submit
@@ -19,6 +20,7 @@ from hq.platform.mcp.security import token_scopes
 
 AGENT = "example-agent"
 SITE = override_settings(OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE="https://hq.example.com/api/v2/")
+UPDATE = "infrastructure.resource.update"
 
 
 def _declared() -> bool:
@@ -33,9 +35,7 @@ class DeclareTests(TestCase):
 
         self.assertTrue(_declared())
         record = agent_access.declared()
-        self.assertEqual(
-            {permission["key"] for permission in record.spec["permissions"]}, agent_grantable() | {DEVICE_SCOPE}
-        )
+        self.assertEqual(set(record.spec["permissions"]), agent_grantable())
         _declared()
         self.assertEqual(agent_access.declared().generation, record.generation)
 
@@ -51,18 +51,17 @@ class SpecTests(SimpleTestCase):
         "connection_ref": "example-pocket_id",
         "issuer": "https://id.example.com",
         "resource": "https://hq.example.com/api/v2/",
-        "device": DEVICE_SCOPE,
-        "permissions": [{"key": "read", "name": "Read"}, {"key": DEVICE_SCOPE, "name": "Own device"}],
+        "permissions": {"read": {"name": "Read"}},
     }
 
     def test_each_list_pocket_id_would_ruin_is_refused(self):
         PocketIDAPISpec.model_validate(self.WHOLE)
         listed = self.WHOLE["permissions"]
         for case, change in {
-            "a reserved key": {"permissions": [*listed, {"key": "openid", "name": "Sign in"}]},
-            "no device standing": {"permissions": listed[:1]},
-            "the device held as itself": {"grants": [{"client_id": AGENT, "machine": [DEVICE_SCOPE]}]},
-            "an unlisted key held": {"grants": [{"client_id": AGENT, "machine": ["manage"]}]},
+            "a reserved key": {"permissions": {**listed, "OpenID": {"name": "Sign in"}}},
+            "the device listed as a permission": {"permissions": {**listed, DEVICE_SCOPE: {"name": "Own device"}}},
+            "the device held as itself": {"grants": {AGENT: {"machine": [DEVICE_SCOPE]}}},
+            "an unlisted key held": {"grants": {AGENT: {"machine": ["manage"]}}},
         }.items():
             with self.subTest(case), self.assertRaises(ValidationError):
                 PocketIDAPISpec.model_validate({**self.WHOLE, **change})
@@ -101,13 +100,31 @@ class GrantPageTests(TestCase):
 
     def test_a_grant_set_on_the_agents_page_is_declared_and_its_row_removes_it(self):
         self.grant(delegated="on", machine="read")
-        self.assertEqual(self.grants(), [{"client_id": AGENT, "delegated": True, "machine": ["read"]}])
+        self.assertEqual(self.grants(), {AGENT: {"delegated": True, "machine": ["read"]}})
 
         _submit(self.client, self.client.get(reverse("agent_policy")), "data-grant", AGENT)
 
-        self.assertEqual(self.grants(), [])
+        self.assertEqual(self.grants(), {})
 
     def test_a_permission_no_agent_may_hold_is_refused(self):
         self.grant(machine="govern_agents")
 
-        self.assertEqual(self.grants(), [])
+        self.assertEqual(self.grants(), {})
+
+    def test_hqs_api_is_written_only_from_its_catalog_and_the_grants(self):
+        record = agent_access.declared()
+        moved = {**record.spec, "issuer": "https://elsewhere.example.com"}
+        for name, payload, target in (
+            ("infrastructure.resource.create", {"key": "example-api", "kind": API_KIND, "spec": record.spec}, None),
+            (UPDATE, {"spec": moved}, API_RECORD),
+        ):
+            with self.subTest(name):
+                answer = run_capability(name, payload, principal=OPERATOR, target=target, idempotency_key=name).answer
+                self.assertFalse(answer["ok"], answer)
+        self.assertEqual(list(ManagedResource.objects.filter(kind=API_KIND)), [record])
+        self.assertEqual(agent_access.declared().spec, record.spec)
+
+        off = {"enabled": False}
+        switched = run_capability(UPDATE, off, principal=OPERATOR, target=API_RECORD, idempotency_key="example-off")
+
+        self.assertTrue(switched.answer["ok"], switched.answer)

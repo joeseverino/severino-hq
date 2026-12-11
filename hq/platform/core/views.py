@@ -264,10 +264,10 @@ def own_device_actions(device, here: str) -> tuple[PageAction, ...]:
     return _offered(_set(SET_OWN_DEVICE, "off", target, "registered", "false"))
 
 
-def grant_actions(grant, here: str) -> tuple[PageAction, ...]:
+def grant_actions(client_id: str, here: str) -> tuple[PageAction, ...]:
     """Removing one agent's grant on HQ's API, from its row."""
 
-    target = {"__target": grant["client_id"], "next": here}
+    target = {"__target": client_id, "next": here}
     return _offered(_set(SET_AGENT_GRANT, "off", target, "delegated", "false"))
 
 
@@ -382,8 +382,10 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         context["access_action"] = access_action(agent_access.agents_paused())
         # What each agent may ask HQ's API for, once HQ manages that API.
         if api := agent_access.declared():
-            held = api.spec.get("grants") or ()
-            context["grants"] = agent_tables.grants([(grant, grant_actions(grant, here)) for grant in held])
+            held = (api.spec.get("grants") or {}).items()
+            context["grants"] = agent_tables.grants(
+                [(client, grant, grant_actions(client, here)) for client, grant in held]
+            )
             context["grants_api"] = entity_link(api.kind, api.key)
             if runs_here(SET_AGENT_GRANT):
                 context["grant_form"] = grant_form(initial={"next": here})

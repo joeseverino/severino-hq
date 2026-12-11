@@ -68,6 +68,10 @@ type ManagedResourceKey = Annotated[str, Describe(api="The key the record is sto
 # withheld kind, which only the domain that owns it writes, since this writer
 # echoes its spec back to the caller.
 DECLARABLE = tuple(kind for kind, provider in PROVIDERS.items() if not provider.withheld)
+# The kinds a person or agent authors here: every declarable one but a kind
+# only its source writes (``ProviderSpec.sourced``), through ``save_sourced``,
+# so no write here sets what that source's own command holds back.
+AUTHORED_KINDS = tuple(kind for kind in DECLARABLE if PROVIDERS[kind].sourced is None)
 type ManagedResourceKind = Annotated[
     str, Choices((kind, registry_label(kind)) for kind in DECLARABLE), Describe(api="What type of record it is.")
 ]
@@ -90,8 +94,8 @@ type ManagedResourceSpec = Annotated[
 @cache
 def _declarations() -> TypeAdapter[Any]:
     """Each kind beside the spec it takes, the union the command's schema
-    publishes beside its fields (``ManagedResourceCommand``), built from the
-    same registry ``_of_its_kind`` validates by.
+    publishes beside its fields (``ManagedResourceCommand``): each kind
+    authored here (``AUTHORED_KINDS``).
 
     Every branch leaves both fields optional: the command requires them, and
     an update that leaves ``kind`` out keeps its record's, so then every
@@ -99,7 +103,7 @@ def _declarations() -> TypeAdapter[Any]:
     """
 
     branches = []
-    for kind in DECLARABLE:
+    for kind in AUTHORED_KINDS:
         spec_type = PROVIDERS[kind].spec_type
         branch: Any = TypedDict(  # type: ignore[misc]  # built per registered kind
             f"Declared{spec_type.__name__}",
@@ -439,7 +443,7 @@ MANAGED_RECORD = Held(missing="That record was not found.", stale="That record c
 
 
 def _refuse_authored(
-    command: ManagedResourceCommand, held_kind: str, validated_spec: dict[str, Any], *, consented: Consented
+    command: ManagedResourceCommand, held: ManagedResource, validated_spec: dict[str, Any], *, consented: Consented
 ) -> None:
     """Refuse an authored or edited declaration HQ may not act on.
 
@@ -448,10 +452,18 @@ def _refuse_authored(
     changed.
     """
 
+    # A record only its source writes keeps what that source wrote: a write
+    # here may switch it off or on, and makes or changes nothing else.
+    if {command.kind, held.kind} - {"", *AUTHORED_KINDS} and (command.kind, command.key, validated_spec) != (
+        held.kind,
+        held.key,
+        held.spec,
+    ):
+        raise PolicyError("HQ writes this record from its source. Here it is only switched off or on.")
     # Asked of the kind to be written and of the record's kind as it is
     # locked, so a gated record is not rewritten as another kind either.
     consent(consented).require(command.kind)
-    consent(consented).require(held_kind)
+    consent(consented).require(held.kind)
     if not command.enabled:
         return
     if (
@@ -573,7 +585,7 @@ def _save(
     )
     validated_spec = command.spec
     if consented is not None:
-        _refuse_authored(command, resource.kind, validated_spec, consented=consented)
+        _refuse_authored(command, resource, validated_spec, consented=consented)
     provider = PROVIDERS[command.kind]
     changed = (
         created

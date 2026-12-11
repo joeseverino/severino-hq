@@ -32,31 +32,52 @@ KEY_LIMIT, NAME_LIMIT, DESCRIPTION_LIMIT, RESOURCE_LIMIT = 128, 50, 200, 350
 RESERVED = frozenset({"openid", "profile", "email", "email_verified", "groups", "offline_access"})
 # An RFC 6749 scope-token, the characters Pocket ID allows in a key.
 SCOPE_TOKEN = r"^[\x21\x23-\x5B\x5D-\x7E]+$"  # noqa: S105 - a pattern of scope characters, never a secret
+# The permission on HQ's Pocket ID API resource that marks a client as a
+# person's own device (a phone app, a Shortcut), which an administrator gives
+# per client. It is a standing, never a capability, so it grants nothing on
+# its own (docs/Security.md#agents).
+DEVICE_SCOPE = "own_device"
 # What the API is called where Pocket ID lists it, when HQ makes it.
 API_NAME = "Severino HQ"
-DEVICE_DESCRIPTION = "Marks a client as its owner's own device, which stands as them"
 # More than HQ's catalog holds, so a list Pocket ID would take whole is never cut.
 PERMISSIONS_LIMIT = 1000
 GRANTS_LIMIT = 200
-_LISTED = Reason("device_listed", "must name the device permission and each key once")
-_GRANTED_ONCE = Reason("granted_once", "must grant each client once")
-_HELD = Reason("held_listed", "must grant a client only listed permissions, never the device permission")
+_HELD = Reason("held_listed", "must grant a client only listed permissions")
 
 
-def _unreserved(key: str) -> str:
-    if key.lower() in RESERVED:
+def _unkept(key: str) -> str:
+    if key.lower() in RESERVED or key == DEVICE_SCOPE:
         raise ValueError(key)
     return key
 
 
-class PocketIDPermission(ProviderModel):
-    """One permission on HQ's API: its key is a capability a token carries."""
+# The keys a permission HQ lists or grants never takes, as a pattern: Pocket
+# ID's reserved ones in any case, and the device's standing, which the spec
+# says apart (``device``).
+_KEPT = "^(?:{})$".format(
+    "|".join(
+        [
+            *(
+                "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else re.escape(c) for c in key)
+                for key in sorted(RESERVED)
+            ),
+            re.escape(DEVICE_SCOPE),
+        ]
+    )
+)
+# A permission by its key: a capability a token carries.
+PermissionKey = Annotated[
+    str,
+    Field(min_length=1, max_length=KEY_LIMIT, pattern=SCOPE_TOKEN, json_schema_extra={"not": {"pattern": _KEPT}}),
+    Checked(_unkept, Reason("reserved", "must not be a scope Pocket ID keeps or the device permission")),
+]
+# An agent's client, by the id Pocket ID registered.
+ClientID = Annotated[str, Field(min_length=1, max_length=128, pattern=REGISTERED_CLIENT_ID)]
 
-    key: Annotated[
-        str,
-        Checked(_unreserved, Reason("reserved", "must not be a scope Pocket ID keeps")),
-        Describe(api="The scope a token carries, a capability's name."),
-    ] = Field(min_length=1, max_length=KEY_LIMIT, pattern=SCOPE_TOKEN, title="Key")
+
+class PocketIDPermission(ProviderModel):
+    """One permission on HQ's API, in the words Pocket ID lists it by."""
+
     name: Annotated[str, Describe(api="The permission in words, as Pocket ID lists it.")] = Field(
         min_length=1, max_length=NAME_LIMIT, title="Name"
     )
@@ -65,18 +86,21 @@ class PocketIDPermission(ProviderModel):
     )
 
 
+# The device's standing as Pocket ID lists it.
+DEVICE = PocketIDPermission(
+    name="Own device", description="Marks a client as its owner's own device, which stands as them"
+)
+
+
 class PocketIDGrant(ProviderModel):
     """What one agent's client may ask HQ's API for."""
 
-    client_id: Annotated[str, Describe(api="The agent's client, by the id Pocket ID registered.")] = Field(
-        max_length=128, pattern=REGISTERED_CLIENT_ID, title="Client"
-    )
     delegated: Annotated[
         bool, Describe(api="Whether it may ask for every permission but own_device on a signed-in person's behalf.")
     ] = Field(default=False, title="On behalf of people")
-    machine: Annotated[tuple[str, ...], Describe(api="The permissions it holds as itself, each by its key.")] = Field(
-        default=(), max_length=PERMISSIONS_LIMIT, title="As itself"
-    )
+    machine: Annotated[
+        tuple[PermissionKey, ...], Describe(api="The permissions it holds as itself, each by its key.")
+    ] = Field(default=(), max_length=PERMISSIONS_LIMIT, title="As itself")
 
 
 class PocketIDAPISpec(ProviderModel):
@@ -98,31 +122,24 @@ class PocketIDAPISpec(ProviderModel):
     name: Annotated[str, Describe(api="What Pocket ID calls the API, when HQ makes it.")] = Field(
         default=API_NAME, min_length=1, max_length=NAME_LIMIT, title="Name"
     )
+    # The write replaces the list, and Pocket ID deletes an absent key with
+    # every grant of it, so the device's standing is written with every list.
     device: Annotated[
-        str,
-        Describe(
-            api="The permission that marks a client as its owner's own device, which no grant HQ writes gives or takes."
-        ),
-    ] = Field(min_length=1, max_length=KEY_LIMIT, title="Device permission")
+        PocketIDPermission,
+        Describe(api="The own_device permission, listed beside the rest, which no grant HQ writes gives or takes."),
+    ] = Field(default=DEVICE, title="Device permission")
     permissions: Annotated[
-        tuple[PocketIDPermission, ...], Describe(api="Every permission the API lists, own_device among them.")
+        dict[PermissionKey, PocketIDPermission], Describe(api="Every other permission the API lists, by its key.")
     ] = Field(max_length=PERMISSIONS_LIMIT, title="Permissions")
-    grants: Annotated[tuple[PocketIDGrant, ...], Describe(api="What each agent's client may ask for.")] = Field(
-        default=(), max_length=GRANTS_LIMIT, title="Grants"
-    )
+    grants: Annotated[
+        dict[ClientID, PocketIDGrant], Describe(api="What each agent's client may ask for, by its client id.")
+    ] = Field(default_factory=dict, max_length=GRANTS_LIMIT, title="Grants")
 
     @model_validator(mode="after")
     @checked
     def _whole(self) -> Self:
-        keys = [permission.key for permission in self.permissions]
-        # The write replaces the list, and Pocket ID deletes an absent key with
-        # every grant of it, so the device's standing is always listed.
-        if self.device not in keys or len(keys) != len(set(keys)):
-            raise _LISTED.refused()
-        clients = [grant.client_id for grant in self.grants]
-        if len(clients) != len(set(clients)):
-            raise _GRANTED_ONCE.refused()
-        if any(set(grant.machine) - set(keys) or self.device in grant.machine for grant in self.grants):
+        # Said in no schema: one field's values held to another's keys.
+        if any(set(grant.machine) - self.permissions.keys() for grant in self.grants.values()):
             raise _HELD.refused()
         return self
 
@@ -154,16 +171,13 @@ def described(titles: Sequence[str]) -> str:
     return ""
 
 
-def listed(scopes: Sequence[str], commands: Mapping[str, Sequence[str]], device: str) -> tuple[dict[str, str], ...]:
-    """The scopes, each named in words and described by the commands it permits, and the device's standing."""
+def listed(scopes: Sequence[str], commands: Mapping[str, Sequence[str]]) -> dict[str, dict[str, str]]:
+    """The scopes by key, each named in words and described by the commands it permits."""
 
-    return (
-        *(
-            {"key": scope, "name": in_words(scope), "description": described(sorted(set(commands.get(scope, ()))))}
-            for scope in scopes
-        ),
-        {"key": device, "name": in_words(device), "description": DEVICE_DESCRIPTION},
-    )
+    return {
+        scope: {"name": in_words(scope), "description": described(sorted(set(commands.get(scope, ()))))}
+        for scope in scopes
+    }
 
 
 def _count(held: dict[str, Any], name: str) -> str:
@@ -172,7 +186,10 @@ def _count(held: dict[str, Any], name: str) -> str:
 
 def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, ...]:
     return (
-        ReadoutRow("Permissions", _count(spec, "permissions"), _count(status, "accepted"), ("permissions",)),
+        # The device's standing is listed beside the rest, as Pocket ID accepts it.
+        ReadoutRow(
+            "Permissions", str(len(spec.get("permissions") or ()) + 1), _count(status, "accepted"), ("permissions",)
+        ),
         ReadoutRow("Agents granted", _count(spec, "grants"), _count(status, "granted"), ("grants",)),
     )
 
@@ -204,6 +221,12 @@ SHARED = (
         (PocketID.APIS_READ.api, PocketID.APIS_WRITE.api),
         "What the controller's token asks Pocket ID's own API for: APIs read and written, and nothing else.",
         varnames=("PocketIDScopeAPIsRead", "PocketIDScopeAPIsWrite"),
+    ),
+    SharedValue(
+        "PocketIDDevice",
+        (DEVICE_SCOPE,),
+        "The key of the permission that marks a client as its owner's own device.",
+        varnames=("PocketIDDeviceKey",),
     ),
     SharedValue(
         "PocketIDAPISpec", PocketIDAPISpec, "A pocket_id.api declaration: HQ's API, its permissions and grants."

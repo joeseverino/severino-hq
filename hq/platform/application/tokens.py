@@ -14,6 +14,8 @@ import jwt
 from django.conf import settings
 from jwt import PyJWK, PyJWKClient
 
+lazy from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
+
 from . import own_devices
 from .linked_accounts import sign_in_subject
 from .own_devices import REGISTERED
@@ -25,12 +27,6 @@ from .security import (
     device_principal,
     is_agent,
 )
-
-# The permission on HQ's Pocket ID API resource that marks a client as a
-# person's own device (a phone app, a Shortcut), which an administrator gives
-# per client. It is a standing, never a capability, so it grants nothing on
-# its own (docs/Security.md#agents).
-DEVICE_SCOPE = "own_device"
 
 # The scopes a sign-in asks Pocket ID for about the person and the session
 # (its `standardScopes`), which a delegated token carries beside HQ's own

@@ -108,14 +108,12 @@ func newPocketID(t *testing.T) (*Registry, *pocketIDFake, string) {
 	return r, fake, server.URL
 }
 
-func pocketIDSpec(issuer string, grants ...any) Object {
+func pocketIDSpec(issuer string, grants map[string]any) Object {
 	return Object{
-		"connection_ref": "manager", "issuer": issuer, "resource": "https://hq.example.com/api/v2/", "name": "Severino HQ", "device": "own_device",
-		"permissions": []any{
-			map[string]any{"key": "view_infrastructure", "name": "View infrastructure", "description": "List hosts"},
-			map[string]any{"key": "own_device", "name": "Own device", "description": "Marks a client as a person's own device"},
-		},
-		"grants": grants,
+		"connection_ref": "manager", "issuer": issuer, "resource": "https://hq.example.com/api/v2/", "name": "Severino HQ",
+		"device":      map[string]any{"name": "Own device", "description": "Marks a client as a person's own device"},
+		"permissions": map[string]any{"view_infrastructure": map[string]any{"name": "View infrastructure", "description": "List hosts"}},
+		"grants":      grants,
 	}
 }
 
@@ -144,7 +142,7 @@ func asList(value any) []any {
 // two scopes the manager needs.
 func TestPocketIDReconcileMakesTheAPIAndGrants(t *testing.T) {
 	r, fake, issuer := newPocketID(t)
-	agent := map[string]any{"client_id": "agent", "delegated": true, "machine": []any{"view_infrastructure"}}
+	agent := map[string]any{"agent": map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}}}
 
 	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, agent), nil, true)
 	if err != nil {
@@ -170,8 +168,7 @@ func TestPocketIDReconcileMakesTheAPIAndGrants(t *testing.T) {
 // what applying would change.
 func TestPocketIDReconcileIsIdempotentAndPlansWithoutWriting(t *testing.T) {
 	r, fake, issuer := newPocketID(t)
-	agent := map[string]any{"client_id": "agent", "delegated": true}
-	spec := pocketIDSpec(issuer, agent)
+	spec := pocketIDSpec(issuer, map[string]any{"agent": map[string]any{"delegated": true}})
 	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +177,7 @@ func TestPocketIDReconcileIsIdempotentAndPlansWithoutWriting(t *testing.T) {
 	if err != nil || again.Changed || len(fake.writes) != writes {
 		t.Fatalf("a second apply wrote: %v %+v %v", err, again, fake.writes[writes:])
 	}
-	spec["grants"] = []any{map[string]any{"client_id": "agent", "machine": []any{"view_infrastructure"}}}
+	spec["grants"] = map[string]any{"agent": map[string]any{"machine": []any{"view_infrastructure"}}}
 	plan, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, Object{"granted": []any{"agent"}}, false)
 	if err != nil || !plan.Changed || len(fake.writes) != writes {
 		t.Fatalf("a plan wrote or saw nothing to do: %v %+v", err, plan)
@@ -191,14 +188,14 @@ func TestPocketIDReconcileIsIdempotentAndPlansWithoutWriting(t *testing.T) {
 // only own_device, which an administrator gave; HQ never takes it away.
 func TestPocketIDReconcileRevokesAClientNoLongerDeclared(t *testing.T) {
 	r, fake, issuer := newPocketID(t)
-	phone := map[string]any{"client_id": "phone", "delegated": true}
+	phone := map[string]any{"phone": map[string]any{"delegated": true}}
 	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, phone), nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if delegated, _ := grantOf(fake, "phone"); !slices.Equal(delegated, []string{"id-own_device", "id-view_infrastructure"}) {
 		t.Fatalf("phone granted %v", delegated)
 	}
-	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), Object{"granted": []any{"phone"}}, true)
+	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), Object{"granted": []any{"phone"}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +213,7 @@ func TestPocketIDRefusalSaysPocketIDsWords(t *testing.T) {
 	r, fake, issuer := newPocketID(t)
 	fake.refusing = true
 
-	_, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true)
+	_, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
 	if err == nil || !strings.Contains(err.Error(), "Invalid permissions; permissions[0].key is reserved (validation_failed)") {
 		t.Fatalf("refusal %v", err)
 	}
