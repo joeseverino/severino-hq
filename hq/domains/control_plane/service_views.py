@@ -17,7 +17,7 @@ from hq.platform.application.exposure_fixes import gate_links
 from hq.platform.application.hq_self import LABEL as HQ_LABEL, hq_service
 from hq.platform.application.inventory import inventory_state
 from hq.platform.application.labels import capfirst
-from hq.platform.application.machines import machines_once
+from hq.platform.application.machines import machine_catalog
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, RowMark, RowOrder, page_context
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.references import Kind
@@ -169,7 +169,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
     def own(self):
         """HQ's own service, when this page is about it. Derived and read-only."""
 
-        own = hq_service(catalog=machines_once())
+        own = hq_service(catalog=machine_catalog())
         if own is not None and self.service.hostname in own.hostnames:
             return own
         return None

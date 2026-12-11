@@ -220,7 +220,10 @@ answers GitHub.
 `mise run annotations RUN_ID` prints the annotations of each failed job, one
 per line (level, `path:line`, message): they appear as soon as a step fails,
 before its log can be read. `mise run audit:ci-timings RUN_ID` prints where a run's
-time went: each job's and step's seconds, and the jobs on its critical path.
+time went: each job's and step's seconds, the jobs on its critical path, and
+under each test job the CPU it drew, the share the host's other guests took
+(steal) and each heavy task's wall and CPU time, so a slow run reads as a
+slower machine, a contended one or more work.
 
 Every log is public, so each failure is reported at two levels:
 
@@ -847,6 +850,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser verdict job reads; unset, the run fails on its own findings; set by CI |
 | `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI |
 | `HQ_TEST_REPORTS` | development | the folder a gate names for a test run to write each failed test into, with its exception and traceback; set by `tools/gate/verdict.py` |
+| `HQ_TEST_RECORD` | development | when set, a test run under coverage keeps each class's lines under its test module's name, the record fast selects tests by; set by the suite on GitHub (`mise-tasks/test/suite`) |
 | `HQ_TEST_PROFILES` | development | the folder each test process writes one profile per test class into, for the report `mise run test --profile` prints; set by the test runner |
 
 ## Network exposure

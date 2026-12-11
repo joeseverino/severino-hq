@@ -251,7 +251,7 @@ def hq_service(request: Any = None, *, catalog: Iterable[Any] | None = None) -> 
 def own_machine() -> Any | None:
     """The catalog's machine HQ runs on, or None where no address names one."""
 
-    return next((item for item in machines.machines_once() if item.runs_hq), None)
+    return next((item for item in machines.machine_catalog() if item.runs_hq), None)
 
 
 def own_container() -> Any | None:
@@ -274,7 +274,7 @@ def _own_container() -> Any | None:
     # Docker's short ID: twelve characters, whichever length a reading stored.
     by_id = [
         (machine, running)
-        for machine in machines.machines_once()
+        for machine in machines.machine_catalog()
         for running in machine.containers
         if here and running.id and running.id[:12] == here[:12]
     ]

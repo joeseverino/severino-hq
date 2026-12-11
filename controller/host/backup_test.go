@@ -187,18 +187,15 @@ func TestEveryRecipientCanReadTheArchiveAndNoPlaintextReachesTheDisk(t *testing.
 // A setting the backup cannot honor is refused, naming what is wrong, before
 // the database is touched or a file is written.
 func TestABackupThatCannotBeWhatTheUnitAsksWritesNothing(t *testing.T) {
-	classic, err := age.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	const classic = "age1cy0su9fwf3gf9mw868g5yut09p6nytfmmnktexz2ya5uqg9vl9sss4euqm" // an X25519 recipient from age's examples
 	hybrid := hybridIdentity(t).Recipient().String()
 	for name, refusal := range map[string]struct {
 		change map[string]string
 		names  string
 	}{
 		"no recipient":            {map[string]string{"SEVERINO_BACKUP_AGE_RECIPIENTS": " , "}, "SEVERINO_BACKUP_AGE_RECIPIENTS"},
-		"a classic recipient":     {map[string]string{"SEVERINO_BACKUP_AGE_RECIPIENTS": classic.Recipient().String()}, classic.Recipient().String()},
-		"a classic beside one pq": {map[string]string{"SEVERINO_BACKUP_AGE_RECIPIENTS": hybrid + "," + classic.Recipient().String()}, classic.Recipient().String()},
+		"a classic recipient":     {map[string]string{"SEVERINO_BACKUP_AGE_RECIPIENTS": classic}, classic},
+		"a classic beside one pq": {map[string]string{"SEVERINO_BACKUP_AGE_RECIPIENTS": hybrid + "," + classic}, classic},
 		"not a recipient":         {map[string]string{"SEVERINO_BACKUP_AGE_RECIPIENTS": "ssh-ed25519 AAAAexample"}, "ssh-ed25519 AAAAexample"},
 		"retention not days":      {map[string]string{"SEVERINO_BACKUP_RETENTION_DAYS": "-1"}, "SEVERINO_BACKUP_RETENTION_DAYS"},
 	} {

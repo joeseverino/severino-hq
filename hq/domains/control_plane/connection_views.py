@@ -13,11 +13,14 @@ from hq.platform.application.asks import AskMixin, read_ask
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.findings.steps import ByHand, Why, on_unit
 from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.pocket_id_manager import registration
+from hq.platform.application.resource_operations import ACTION_CAPABILITY
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 lazy from hq.platform.application.findings.derived import offered
 
 from .connection_tables import connections_table, setup_fields
+from .models import OperationRequest
 
 READ_VAULT = "Read the vault now"
 
@@ -64,6 +67,12 @@ class ConnectionListView(PageMixin, TemplateView):
         context["connections"] = self._connections
         context["table"] = connections_table(self._connections, self.request)
         context["setup_fields"] = setup_fields((*self._connections.setups, *self._connections.again))
+        if pocket_id := registration():
+            context["pocket_id"] = pocket_id
+            # Checking is applying it: Pocket ID takes the manager's assertion or refuses it.
+            context["pocket_id_check"] = PageAction.command(
+                ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], pocket_id.resource.key, primary=True
+            )
         # Reading the vault now is starting the refresh unit.
         by_hand = ByHand(READ_VAULT, f"sudo systemctl start {SECRETS_UNIT}", Why.NOT_GRANTED)
         fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, (by_hand,), intent=READ_VAULT)

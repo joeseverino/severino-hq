@@ -18,7 +18,7 @@ from hq.platform.application.machine_context import (
     sections_for as machine_sections,
     serves_links,
 )
-from hq.platform.application.machines import Machine, MachineState, in_states, machine, machines_once
+from hq.platform.application.machines import Machine, MachineState, in_states, machine, machine_catalog
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, RecordListMixin, RecordPageMixin
 from hq.platform.application.resource_capabilities import (
@@ -518,7 +518,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         # machine page is usually asked. On HQ's own machine the target is left
         # for the operator to choose.
         own = record["presence"]["tailnet_name"] if record["presence"] else ""
-        hq = next((item for item in machines_once() if item.runs_hq), None)
+        hq = next((item for item in machine_catalog() if item.runs_hq), None)
         hq_device = hq.presence.tailnet_name if hq and hq.presence else ""
         context.update(
             whatif_context(

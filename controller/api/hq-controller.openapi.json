@@ -2521,7 +2521,6 @@
           "github_app",
           "npm",
           "onepassword",
-          "pocket_id",
           "portainer",
           "r2",
           "ssh",
@@ -2536,7 +2535,6 @@
           "ConnectionProviderGitHubApp",
           "ConnectionProviderNPM",
           "ConnectionProviderOnePassword",
-          "ConnectionProviderPocketID",
           "ConnectionProviderPortainer",
           "ConnectionProviderR2",
           "ConnectionProviderSSH",
@@ -2686,6 +2684,13 @@
             },
             "type": "array"
           },
+          "enrolled": {
+            "description": "Kinds that act through a key the controller holds, registered at the provider by hand, with no connection between.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
           "observations": {
             "additionalProperties": {
               "type": "string"
@@ -2734,6 +2739,7 @@
           "material_kinds",
           "connection_providers",
           "controller_machine",
+          "enrolled",
           "observations",
           "connection_credentials",
           "logging_in",
@@ -6808,14 +6814,13 @@
         "additionalProperties": false,
         "description": "A pocket_id.api declaration: HQ's API, its permissions and grants.",
         "properties": {
-          "connection_ref": {
-            "description": "The Pocket ID connection that writes it.",
-            "maxLength": 160,
-            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-            "type": "string",
-            "x-hq-records": {
-              "resource": "connections"
-            }
+          "manager": {
+            "default": "severino-hq-manager",
+            "description": "The client HQ's controller writes it as, registered in Pocket ID by hand.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "type": "string"
           },
           "issuer": {
             "description": "The Pocket ID HQ signs in through, by its issuer.",
@@ -6877,7 +6882,7 @@
           }
         },
         "required": [
-          "connection_ref",
+          "manager",
           "issuer",
           "resource",
           "name",
@@ -6943,7 +6948,7 @@
       },
       "PocketIDAPIStatus": {
         "additionalProperties": false,
-        "description": "What a pocket_id.api apply reports: the keys Pocket ID accepted and the clients it granted.",
+        "description": "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
         "properties": {
           "accepted": {
             "default": [],
@@ -6960,12 +6965,30 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "key_id": {
+            "default": "",
+            "description": "The RFC 7638 thumbprint of the key the manager client signs with.",
+            "type": "string"
+          },
+          "public_key": {
+            "default": "",
+            "description": "That key's public half, as the JWK the manager client's federated credential pins.",
+            "type": "string"
+          },
+          "registered": {
+            "default": false,
+            "description": "Whether Pocket ID took the manager client's signed assertion.",
+            "type": "boolean"
           }
         },
         "type": "object",
         "required": [
           "accepted",
-          "granted"
+          "granted",
+          "key_id",
+          "public_key",
+          "registered"
         ]
       },
       "PocketIDDevice": {
@@ -6980,14 +7003,12 @@
       },
       "PocketIDScope": {
         "type": "string",
-        "description": "What the controller's token asks Pocket ID's own API for: APIs read and written, and nothing else.",
+        "description": "The scope the manager client's token asks Pocket ID's own API for, and nothing else.",
         "enum": [
-          "apis:read",
-          "apis:write"
+          "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
         ],
         "x-enum-varnames": [
-          "PocketIDScopeAPIsRead",
-          "PocketIDScopeAPIsWrite"
+          "PocketIDManagerScopes"
         ]
       },
       "PortainerComposeProjectRecord": {

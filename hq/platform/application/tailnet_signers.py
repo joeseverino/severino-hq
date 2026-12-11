@@ -13,7 +13,7 @@ from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND
 
 from .facts import readings
 from .projection import read_once
-lazy from .machines import machines_once
+lazy from .machines import machine_catalog
 lazy from .tailnet import policy
 
 # What a key no machine HQ knows holds is called.
@@ -45,7 +45,7 @@ def signers() -> tuple[Signer, ...]:
             return ()
         index = readings()
         held = {}
-        for machine in machines_once():
+        for machine in machine_catalog():
             for joined in index.about(machine.subject, kinds=(TAILNET_LOCK_KIND,)):
                 for key in joined.keys:
                     held.setdefault(key, machine)

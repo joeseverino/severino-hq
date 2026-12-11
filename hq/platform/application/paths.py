@@ -602,7 +602,7 @@ def _machine(address: str) -> Hop | None:
 def _machine_source(name: str) -> HopSource | None:
     """Where HQ knows a machine from: its tailnet reading, else its declaration."""
 
-    machine = next((item for item in machines.machines_once() if item.name == name), None)
+    machine = next((item for item in machines.machine_catalog() if item.name == name), None)
     if machine is None:
         return None
     presence = machine.presence
@@ -616,7 +616,7 @@ def _container_reading(name: str, host: str) -> tuple[HopSource | None, Listed[s
     is running: how long it has been up, the commit it runs, and whether that
     is current and safe, as the step's line under its name."""
 
-    machine = next((item for item in machines.machines_once() if item.name == host), None)
+    machine = next((item for item in machines.machine_catalog() if item.name == host), None)
     running = next((item for item in machine.containers if item.name == name), None) if machine else None
     if running is None or running.state is ContainerState.UNLISTED:
         return None, Listed()
@@ -796,7 +796,7 @@ def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
     every page that draws a request's path draws the one it reads.
     """
 
-    own = hq_service(request, catalog=machines.machines_once())
+    own = hq_service(request, catalog=machines.machine_catalog())
     if own is None:
         return None
     walked = path_to(_asked_for(request, own))
@@ -820,7 +820,7 @@ def _to_hq(name: str, routes: tuple[Route, ...]) -> tuple[Route, ...]:
     """Routes to one of HQ's own names, each ending at HQ; one via HQ's machine
     when no DNS answer leads there."""
 
-    own = hq_service(catalog=machines.machines_once())
+    own = hq_service(catalog=machines.machine_catalog())
     if own is None or name not in own.hostnames:
         return routes
     if not routes:

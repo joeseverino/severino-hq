@@ -564,7 +564,7 @@ class GlanceRenderingTests(TestCase):
         from ..projection import projection_scope
 
         with (
-            patch("hq.platform.application.machines.machine_catalog", return_value=()) as catalog,
+            patch("hq.platform.application.machines._catalog", return_value=()) as catalog,
             projection_scope(),
         ):
             dashboard_panels()
@@ -600,7 +600,7 @@ class GlanceEndpointTests(TestCase):
     def test_the_dashboard_reads_its_glance_inside_its_projection(self):
         from .. import machines
 
-        with patch.object(machines, "machine_catalog", wraps=machines.machine_catalog) as catalog:
+        with patch.object(machines, "_catalog", wraps=machines._catalog) as catalog:
             self.client.get(reverse("dashboard"))
 
         self.assertEqual(catalog.call_count, 1)

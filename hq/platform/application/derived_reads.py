@@ -161,7 +161,7 @@ def list_machines(*, limit: int = 50) -> dict[str, Any]:
     """Every machine anything reported, as the machine list shows them."""
 
     with projection_scope():
-        return page_of(machines.machines_once(), limit, each=serialize_machine)
+        return page_of(machines.machine_catalog(), limit, each=serialize_machine)
 
 
 def get_machine(name: str) -> MachineRecord:

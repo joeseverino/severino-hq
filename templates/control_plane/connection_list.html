@@ -14,6 +14,8 @@
   {% endnotice %}
 {% endif %}
 
+{% if pocket_id %}{% include "control_plane/_pocket_id_card.html" with card=pocket_id check=pocket_id_check only %}{% endif %}
+
 {% comment %}The connections standard: how each connection's credential is kept and scoped.{% endcomment %}
 {% with checks=connections.estate_posture.checks %}
 {% section "Security checks" fold=True %}

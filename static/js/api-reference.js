@@ -2,8 +2,8 @@
 
 // Scalar marks the entry in view (the sidebar's current item, the bar's name
 // on a phone) as each entry's section crosses the middle of the window, an
-// IntersectionObserver with this margin (`jjn`, its `Section`'s, in
-// static/vendor/scalar/standalone.js line 3557). A reader's place is the top
+// IntersectionObserver with this margin (`fjt`, its `Section`'s, in
+// static/vendor/scalar/standalone.js line 1318). A reader's place is the top
 // of what is shown, so the end of one entry above the middle reads as that
 // entry while the next is named. Each such observer watches instead the one
 // line under the bars that stand over the page, the ones Scalar scrolls an
@@ -54,19 +54,6 @@ window.IntersectionObserver = Object.assign(function IntersectionObserver(callba
 }, { prototype: Observer.prototype });
 window.addEventListener("resize", () => atTheLine.forEach((observer) => observer.build()), { passive: true });
 
-// Every code-sample target the bundle ships, named so all but curl can be
-// hidden: the option is a list of what to hide, with no list of what to show.
-// curl is the one sample every reader can run.
-const HIDDEN_CLIENTS = {
-  shell: ["httpie", "wget"],
-  ...Object.fromEntries(
-    [
-      "c", "clojure", "csharp", "dart", "fsharp", "go", "http", "java", "js", "julia", "kotlin",
-      "node", "objc", "ocaml", "php", "powershell", "python", "r", "ruby", "rust", "swift",
-    ].map((target) => [target, true]),
-  ),
-};
-
 // The bundle's sentences for a type or format with no description of its own.
 const STOCK_SENTENCES = [
   "typeInteger", "formatInt32", "formatInt64", "formatDate", "formatDateTime",
@@ -75,7 +62,7 @@ const STOCK_SENTENCES = [
 
 // Where a line may end inside a path: before each "/", "." or "-", the
 // places Scalar's own path text takes (`ScalarWrappingText`'s `path` preset,
-// static/vendor/scalar/standalone.js line 298), and before a query's "?" and
+// static/vendor/scalar/standalone.js line 357), and before a query's "?" and
 // "&"; never after a space, a ":" or another of them, so "https://" and
 // "../" stay whole.
 const PATH_BREAK = /(?<=[^\s/.?&:-])[/.?&-]/g;
@@ -198,7 +185,8 @@ document.addEventListener("DOMContentLoaded", () => {
     // page's session, so a request sent from here has nothing to send. This
     // also drops the panel that asks for a token.
     hideTestRequestButton: true,
-    hiddenClients: HIDDEN_CLIENTS,
+    // curl is the one sample every reader can run.
+    httpClients: ["shell/curl"],
     defaultHttpClient: { targetKey: "shell", clientKey: "curl" },
     // The document is served as JSON; the link opens it as served.
     documentDownloadType: "direct",

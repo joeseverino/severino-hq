@@ -117,7 +117,6 @@ const (
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
 	ConnectionProviderNPM              ConnectionProvider = "npm"
 	ConnectionProviderOnePassword      ConnectionProvider = "onepassword"
-	ConnectionProviderPocketID         ConnectionProvider = "pocket_id"
 	ConnectionProviderPortainer        ConnectionProvider = "portainer"
 	ConnectionProviderR2               ConnectionProvider = "r2"
 	ConnectionProviderSSH              ConnectionProvider = "ssh"
@@ -142,8 +141,6 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderNPM:
 		return true
 	case ConnectionProviderOnePassword:
-		return true
-	case ConnectionProviderPocketID:
 		return true
 	case ConnectionProviderPortainer:
 		return true
@@ -814,16 +811,13 @@ func (e PocketIDDevice) Valid() bool {
 
 // Defines values for PocketIDScope.
 const (
-	PocketIDScopeAPIsRead  PocketIDScope = "apis:read"
-	PocketIDScopeAPIsWrite PocketIDScope = "apis:write"
+	PocketIDManagerScopes PocketIDScope = "apis:read apis:write claim-mapping-policies:read clients:read config:read groups:read"
 )
 
 // Valid indicates whether the value is a known member of the PocketIDScope enum.
 func (e PocketIDScope) Valid() bool {
 	switch e {
-	case PocketIDScopeAPIsRead:
-		return true
-	case PocketIDScopeAPIsWrite:
+	case PocketIDManagerScopes:
 		return true
 	default:
 		return false
@@ -2255,6 +2249,9 @@ type ControllerRegistry struct {
 	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
 
+	// Enrolled Kinds that act through a key the controller holds, registered at the provider by hand, with no connection between.
+	Enrolled []ResourceKind `json:"enrolled"`
+
 	// Extensions Each admitted extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
 
@@ -3531,9 +3528,6 @@ type PlannedOperation struct {
 
 // PocketIDAPISpec A pocket_id.api declaration: HQ's API, its permissions and grants.
 type PocketIDAPISpec struct {
-	// ConnectionRef The Pocket ID connection that writes it.
-	ConnectionRef string `json:"connection_ref"`
-
 	// Device The own_device permission, listed beside the rest, which no grant HQ writes gives or takes.
 	Device PocketIDAPISpecPocketIDPermission `json:"device"`
 
@@ -3542,6 +3536,9 @@ type PocketIDAPISpec struct {
 
 	// Issuer The Pocket ID HQ signs in through, by its issuer.
 	Issuer string `json:"issuer"`
+
+	// Manager The client HQ's controller writes it as, registered in Pocket ID by hand.
+	Manager string `json:"manager"`
 
 	// Name What Pocket ID calls the API, when HQ makes it.
 	Name string `json:"name"`
@@ -3571,19 +3568,28 @@ type PocketIDAPISpecPocketIDPermission struct {
 	Name string `json:"name"`
 }
 
-// PocketIDAPIStatus What a pocket_id.api apply reports: the keys Pocket ID accepted and the clients it granted.
+// PocketIDAPIStatus What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.
 type PocketIDAPIStatus struct {
 	// Accepted The permission keys Pocket ID lists for the API.
 	Accepted []string `json:"accepted"`
 
 	// Granted The clients HQ granted, by client id.
 	Granted []string `json:"granted"`
+
+	// KeyID The RFC 7638 thumbprint of the key the manager client signs with.
+	KeyID string `json:"key_id"`
+
+	// PublicKey That key's public half, as the JWK the manager client's federated credential pins.
+	PublicKey string `json:"public_key"`
+
+	// Registered Whether Pocket ID took the manager client's signed assertion.
+	Registered bool `json:"registered"`
 }
 
 // PocketIDDevice The key of the permission that marks a client as its owner's own device.
 type PocketIDDevice string
 
-// PocketIDScope What the controller's token asks Pocket ID's own API for: APIs read and written, and nothing else.
+// PocketIDScope The scope the manager client's token asks Pocket ID's own API for, and nothing else.
 type PocketIDScope string
 
 // PortainerComposeProjectRecord One portainer.compose_project record: Compose project.

@@ -33,7 +33,7 @@ from .contracts import Effect
 from .freshness import freshness
 from .integration_specs import Kept, keeps
 from .labels import dotted, human_bytes
-from .machines import machines_once
+from .machines import machine_catalog
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
 from .records.saves import as_sent, written
@@ -214,7 +214,7 @@ def chosen_machines() -> tuple[ManagedResource, ...]:
 def machine_routes(
     resources: tuple[ManagedResource, ...],
 ) -> dict[int, tuple[str, ...]]:
-    catalog = {item.name.lower(): item for item in machines_once()}
+    catalog = {item.name.lower(): item for item in machine_catalog()}
     controller_ids = set(ProviderConnection.objects.filter(reachable=True).values_list("controller_id", flat=True))
     routes = {}
     for resource in resources:

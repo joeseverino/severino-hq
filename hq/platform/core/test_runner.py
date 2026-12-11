@@ -42,8 +42,10 @@ from hq.platform.core.run_report import (
     ClassTimedSuite,
     CompositionRemoteRunner,
     CompositionTextResult,
+    cpu_ticks,
     report_class_times,
     report_costs,
+    report_machine,
     report_profiles,
     write_failures,
 )
@@ -515,6 +517,7 @@ class SeverinoTestRunner(DiscoverRunner):
 
     @override
     def run_suite(self, suite, **kwargs):
+        before = cpu_ticks()
         try:
             result = super().run_suite(suite, **kwargs)
         except multiprocessing.TimeoutError as stopped:
@@ -523,6 +526,7 @@ class SeverinoTestRunner(DiscoverRunner):
             stopped.add_note("Or a worker exited on a test that did not stop when interrupted: see its stall report.")
             raise
         report_class_times(result, sys.stderr)
+        report_machine(before, sys.stderr)
         report_costs(result, sys.stderr)
         report_profiles(sys.stderr)
         write_failures(result)

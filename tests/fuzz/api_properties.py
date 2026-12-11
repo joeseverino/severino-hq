@@ -28,6 +28,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
+from hq.platform.application import pins
 from hq.platform.application.answers.reading import record_filter
 from hq.platform.application.capabilities import CapabilitySpec
 from hq.platform.application.command_fields import Describe
@@ -38,6 +39,7 @@ from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
+from hq.platform.application.outward_links import offered_links
 from hq.platform.application.security import host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
@@ -142,8 +144,6 @@ def as_issued(context, case):
     deterministic).
     """
 
-    if case.meta is None or not case.meta.generation.mode.is_positive:
-        return case
     payload = case.body.get("payload") if isinstance(case.body, dict) else None
     if isinstance(payload, dict):
         for name in ruled(case.operation):
@@ -167,6 +167,10 @@ def as_issued(context, case):
             stored = load(records_of(kind).model).objects.values_list("slug", flat=True)[: len(sent)]
             for item, slug in zip(sent, stored, strict=False):
                 item["slug"] = slug
+    # So is a dashboard link a person pins: only one HQ offers is stored.
+    pinned = payload.get("keys") if isinstance(payload, dict) and payload.get("kind") == pins.DASHBOARD_LINK else None
+    if case.operation.path.endswith(f"/{pins.CHOOSE}/") and isinstance(pinned, list):
+        payload["keys"] = [link["href"] for link in offered_links()][: len(pinned)]
     # So is a filter's member (`where[name]`, as sent), which only its kind's
     # records take, as they type it: a query parameter's schema cannot depend
     # on another's value (OAI/OpenAPI-Specification#256), so the document
@@ -198,7 +202,7 @@ def by_name(context, case):
     ``flatmap`` ("Use `flatmap_<part>` when the strategy for one field depends
     on the value of another")."""
 
-    if case.meta is None or not case.meta.generation.mode.is_positive or not names_another(case):
+    if not names_another(case):
         return st.just(case)
 
     def sent(drawn):
@@ -218,7 +222,7 @@ def drawn_by_name(case) -> bool:
     return not (
         case.meta is not None
         and case.meta.phase.name != TestPhase.FUZZING
-        and case.meta.generation.mode.is_positive
+        and case.generation_mode.is_positive
         and names_another(case)
     )
 
@@ -263,9 +267,10 @@ class APIProperties(InProcessAPITestCase):
             config=SchemathesisConfig.from_path(SETTINGS),
         )
         schema.auth(refresh_interval=None)(Grant)
-        # Named from its spec, which reading it loads: hooks.py's own import of the specs is lazy here.
-        schema.hooks.register_hook_with_name(as_issued, map_case.__name__)
-        schema.hooks.register_hook_with_name(by_name, flatmap_case.__name__)
+        # Each shapes a valid call alone. Named from its spec, which reading it loads: hooks.py's own
+        # import of the specs is lazy here.
+        for name, hook in ((map_case.__name__, as_issued), (flatmap_case.__name__, by_name)):
+            schema.hooks.hook(name).apply_to(generation_mode=GenerationMode.POSITIVE)(hook)
         return schema
 
     def exercise(self, operation, *, examples=None, after=None):
@@ -329,7 +334,7 @@ class APIPropertyTests(APIProperties):
             operation = self.load()["/api/v2/capabilities/example.properties.set/"]["POST"]
 
             def retried(case, first):
-                if not case.meta.generation.mode.is_positive:
+                if not case.generation_mode.is_positive:
                     if first.status_code >= 400:
                         handler.assert_not_called()
                     return

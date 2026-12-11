@@ -758,8 +758,13 @@ class ProviderSpec:
     # Whether it acts on the machine its controller runs on, through hq-host's
     # socket there, with no connection between: root's socket checks what it
     # is asked against the release's own set, so no manages switch gates it.
-    # A kind HQ may act on names connection providers or this, never both.
+    # A kind HQ may act on names connection providers, this, or ``enrolled``,
+    # exactly one.
     controller_machine: bool = False
+    # Whether it acts through a key its controller generated and keeps, whose
+    # public half the operator registered at the provider by hand, with no
+    # connection between: the key is the credential, and no secret exists.
+    enrolled: bool = False
     # Why this provider cannot supply a given name, or "" when it can: a
     # `.home.arpa` name cannot get a Let's Encrypt certificate, whose DNS-01
     # challenge needs a zone a credential holds. A sentence rather than a
@@ -900,10 +905,11 @@ class ProviderSpec:
         # The controller refuses a write nothing says it acts through, so an
         # action offered without one is a button that can never act.
         acts = [action for action, policy in self.actions.items() if policy.mode == "apply"]
-        if acts and bool(self.connection_providers) == self.controller_machine:
+        if acts and sum((bool(self.connection_providers), self.controller_machine, self.enrolled)) != 1:
             raise ValueError(
                 f"{self.kind!r} offers {', '.join(acts)}, so it acts through connection providers "
-                "(connection_providers) or on its controller's machine (controller_machine), exactly one."
+                "(connection_providers), on its controller's machine (controller_machine) or through a key "
+                "its controller holds (enrolled), exactly one."
             )
         # The form prints each effect under the field it names, and a name no
         # field has prints nowhere.

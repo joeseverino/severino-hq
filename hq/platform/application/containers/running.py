@@ -608,7 +608,7 @@ def containers() -> list[Container]:
 
 
 def _containers() -> list[Container]:
-    found = [container_on(machine, running) for machine in machines.machines_once() for running in machine.containers]
+    found = [container_on(machine, running) for machine in machines.machine_catalog() for running in machine.containers]
     order = (VULNERABLE, BEHIND, UNKNOWN, CURRENT)
     return sorted(
         found,

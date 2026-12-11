@@ -28,7 +28,8 @@ def listeners(host: str, port: int) -> list[socket.socket]:
     bound = []
     for each in LOOPBACK if is_loopback(host) else (host,):
         family = socket.AF_INET6 if ":" in each else socket.AF_INET
-        sock = socket.socket(family)
+        # TCP named, as Uvicorn's own bind does, so asyncio turns Nagle off on each connection it accepts.
+        sock = socket.socket(family, socket.SOCK_STREAM, socket.IPPROTO_TCP)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if family == socket.AF_INET6:
             sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)

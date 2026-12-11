@@ -58,7 +58,7 @@ packages="example/extensions:alpha:example.alpha example/extensions:beta:example
 sha=$(printf 'c%.0s' $(seq 40))
 
 branches() {
-  rm -rf "$work/run"
+  rm -rf "${work:?}/run"
   mkdir -p "$work/run"
   : >"$work/calls"
   (cd "$work/run" && PATH="$bin:$PATH" PYTHONPATH="$repo_dir" TEST_CALLS="$work/calls" WITHHELD_DIR="$work/withheld" \

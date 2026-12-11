@@ -65,7 +65,8 @@ class RegistryTests(SimpleTestCase):
 
 class BuiltTests(TestCase):
     def test_a_set_is_built_under_the_settings_it_is_shown_under(self):
-        with throwaway_media(), seeds.built("showcase") as owner:
+        shown = seeds.Seed(lambda _owner: None, frozendict(SEVERINO_POSTURE="advanced"))
+        with mock.patch.dict(seeds.SEEDS, {"example-set": shown}), seeds.built("example-set") as owner:
             self.assertEqual(settings.SEVERINO_POSTURE, "advanced")
             self.assertEqual(owner.username, OWNER_USERNAME)
 

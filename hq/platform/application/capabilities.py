@@ -36,7 +36,7 @@ from .integration_specs import (
 )
 from .integrations import held_graph
 from .labels import human_label
-from .projection import QueryRefusal, serialized_reads
+from .projection import QueryRefusal, serialized_reads, shared_until_written
 from .record_errors import PolicyError
 from .refusal_codes import Code
 from .refusal_status import Refusal, next_call, refusal_of, refuse, refused
@@ -281,7 +281,12 @@ def run_capability(
     as its ``idempotency_key``; the API's header says ``key_in_payload=False``.
     """
 
-    with span(f"capability {name}", **{"hq.capability": name, "hq.interface": principal.interface}):
+    # Its checks (authority, shape, consent) share one projection; its
+    # transaction reads in one of its own (``serialized_reads``).
+    with (
+        span(f"capability {name}", **{"hq.capability": name, "hq.interface": principal.interface}),
+        shared_until_written(),
+    ):
         ran = _named_run(
             name,
             payload,

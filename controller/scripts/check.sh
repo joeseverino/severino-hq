@@ -34,20 +34,27 @@ if [ -n "$fixdiff" ]; then
 fi
 
 echo "==> generated types match their specs"
-# Regenerate in place and compare with the tree as it stood before, recorded in
-# a scratch index, so a regenerated file not yet committed passes and only what
-# generate changes or writes anew is stale. A generated file git does not track
-# fails too, since CI's checkout would not have it.
+# Regenerate in a copy of every file git sees, as they stand, and compare with
+# the checkout, so a regenerated file not yet committed passes and only what
+# generate changes or writes anew is stale. A check never writes the checkout:
+# a gate beside it (the structural bar's graph) reads these files as it runs.
+# A generated file git does not track fails too, since CI's checkout would not
+# have it.
 if [ -z "$(git ls-files '*.gen.go')" ]; then
     echo "no *.gen.go found under controller/." >&2
     exit 1
 fi
-before=$(mktemp)
-trap 'rm -f "$before"' EXIT
-cp "$(git rev-parse --git-path index)" "$before"
-GIT_INDEX_FILE=$before git add --all -- '*.gen.go'
-go generate ./...
-drift=$(GIT_INDEX_FILE=$before git ls-files --modified --others --exclude-standard -- '*.gen.go')
+checkout=$(git rev-parse --show-toplevel)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cp "$(git rev-parse --git-path index)" "$scratch/index"
+GIT_INDEX_FILE=$scratch/index git add --all
+mkdir "$scratch/tree"
+git -C "$checkout" archive "$(GIT_INDEX_FILE=$scratch/index git write-tree)" | tar -x -C "$scratch/tree"
+(cd "$scratch/tree/controller" && go generate ./...)
+drift=$(cd "$scratch/tree" && find controller -name '*.gen.go' | while IFS= read -r generated; do
+    cmp -s "$generated" "$checkout/$generated" || printf '%s\n' "$generated"
+done)
 if [ -n "$drift" ]; then
     printf '%s\n' "$drift" >&2
     echo "Generated files differ from their specs. Run: go generate ./... (in controller/) and commit the result." >&2

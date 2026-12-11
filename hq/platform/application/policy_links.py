@@ -30,7 +30,7 @@ class PolicyNames:
     """Resolves policy names against one read of the catalog and the policy."""
 
     def __init__(self, hosts: dict | None = None, machines: Iterable[Any] | None = None):
-        catalog = tuple(known_machines.machines_once() if machines is None else machines)
+        catalog = tuple(known_machines.machine_catalog() if machines is None else machines)
         # The one index every address is placed through, its names folded
         # into the catalog machine each is an alias of.
         self._machines = machines_index()

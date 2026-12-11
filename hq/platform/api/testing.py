@@ -61,6 +61,15 @@ class Contract:
 
 
 class ContractClient(Client):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # The document is a process cache, which the end of a patch empties
+        # when it was built under the patch (``process_caches``). Built here,
+        # as a test's client is made and before it enters a patch, it is built
+        # once per process; ``contract`` asks again at the first response, so
+        # a test that changes the composition is held to its own.
+        document()
+
     @cached_property
     def contract(self) -> Contract:
         return Contract(document())

@@ -99,6 +99,9 @@ def _names(certificate: x509.Certificate) -> list[str]:
         extension = certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName)
     except x509.ExtensionNotFound:
         return []
+    except ValueError as exc:
+        # Extensions parse on first read, which refuses one RFC 5280 forbids.
+        raise CertificateError("The certificate's extensions are malformed. Issue it again.") from exc
     return [name.lower() for name in extension.value.get_values_for_type(x509.DNSName)]
 
 

@@ -36,8 +36,8 @@ func installation(ctx Context, c Connection, method string, path string, scope [
 FP = "0" * 512
 
 
-def unit(path, name, owner="", fp=FP):
-    return module.Unit(path, name, owner, tuple(fp[i : i + 8] for i in range(0, 512, 8)))
+def unit(path, name, owner="", fp=FP, lines=range(1, 2)):
+    return module.Unit(path, name, owner, tuple(fp[i : i + 8] for i in range(0, 512, 8)), lines)
 
 
 def slots(agreeing):
@@ -64,6 +64,14 @@ class FingerprintTests(SimpleTestCase):
         self.assertEqual([(a.name, b.name) for a, b in module.near_pairs(near)], [("a", "b")])
         self.assertEqual(list(module.near_pairs(far)), [])
 
+    def test_a_function_never_pairs_with_one_defined_inside_it(self):
+        outer, inner = unit("a.py", "outer", lines=range(1, 9)), unit("a.py", "inner", lines=range(2, 8))
+        apart = unit("a.py", "apart", lines=range(9, 12))
+        self.assertEqual(
+            [(a.name, b.name) for a, b in module.near_pairs([outer, inner, apart])],
+            [("outer", "apart"), ("inner", "apart")],
+        )
+
     def test_banding_finds_a_pair_whose_differing_slots_spoil_the_most_bands(self):
         """Nine differing slots, as far apart as they fit, at every offset: each
         lands in a band of its own wherever the bands are cut, and the pair is
@@ -81,23 +89,27 @@ class FingerprintTests(SimpleTestCase):
         self.assertFalse(module.is_test(unit("pkg/a.py", "tested")))
 
     def test_a_body_too_small_to_compare_is_skipped_and_the_owner_is_its_class(self):
-        units = module.fingerprints([page([["a.py", "small", "", ""], ["a.py", "big", "probe.a.Owner", FP[:-1]]])])
+        units = module.fingerprints(
+            [page([["a.py", "small", "", "", "1", "2"], ["a.py", "big", "probe.a.Owner", FP[:-1], "3", "9"]])]
+        )
         self.assertEqual([(u.name, u.owner, u.label()) for u in units], [("big", "Owner", "a.py::Owner.big")])
 
     def test_malformed_partial_or_empty_answers_fail_closed(self):
-        row = ["a.py", "alpha", "", FP]
+        row = ["a.py", "alpha", "", FP, "1", "2"]
         self.assertEqual(len(module.fingerprints([page([row], 2, more=True), page([row], 2)])), 2)
         for pages in (
             [page([row[:3]])],
-            [page([["a.py", "alpha", "", "xyz"]])],
+            [page([["a.py", "alpha", "", "xyz", "1", "2"]])],
+            [page([["a.py", "alpha", "", FP, "3", "2"]])],
+            [page([["a.py", "alpha", "", FP, "", "2"]])],
             [page([row], 2)],
             [page([row], 1, more=True)],
             [page([row], relation="gte")],
             [page([row], cols=module.COLUMNS[:3])],
             [page([row], 2, more=True), page([row], 3)],
-            [page([["a.py", "alpha", "", ""]])],
-            [page([["", "alpha", "", FP]])],
-            [page([["a.py", "alpha", None, FP]])],
+            [page([["a.py", "alpha", "", "", "1", "2"]])],
+            [page([["", "alpha", "", FP, "1", "2"]])],
+            [page([["a.py", "alpha", None, FP, "1", "2"]])],
             [{"isError": True, "content": []}],
             [],
         ):

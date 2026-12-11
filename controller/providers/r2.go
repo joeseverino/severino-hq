@@ -191,7 +191,7 @@ func (b r2Bucket) list(ctx context.Context, limit int) ([]r2Object, error) {
 func (b r2Bucket) listPage(ctx context.Context, query url.Values) (r2Listing, error) {
 	ctx, cancel := context.WithTimeout(ctx, r2ListBound)
 	defer cancel()
-	address := b.endpoint.JoinPath(b.bucket)
+	address := b.endpoint.JoinPath(url.PathEscape(b.bucket))
 	address.RawQuery = query.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address.String(), http.NoBody)
 	if err != nil {
@@ -232,7 +232,7 @@ func (b r2Bucket) put(ctx context.Context, path string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, r2UploadBound)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, b.endpoint.JoinPath(b.bucket, name).String(), io.NopCloser(file))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, b.endpoint.JoinPath(url.PathEscape(b.bucket), url.PathEscape(name)).String(), io.NopCloser(file))
 	if err != nil {
 		return err
 	}

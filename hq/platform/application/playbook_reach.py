@@ -17,7 +17,6 @@ from .record_errors import PolicyError, RecordNotFound
 lazy from .automation_adoption import scan_result
 lazy from .automation_logins import LOGIN_REFUSED, LoginRow, refused_details, refused_logins
 lazy from .machines import machine_catalog
-lazy from .projection import read_once
 
 
 def login_profile(terms: ProcedureTerms) -> str:
@@ -43,7 +42,7 @@ def _machines() -> dict[str, tuple[str, ...]]:
 
     return {
         normalized_hostname(machine.name): tuple(normalized_hostname(name) for name in (machine.name, *machine.aliases))
-        for machine in read_once("automation.machines", machine_catalog)
+        for machine in machine_catalog()
     }
 
 

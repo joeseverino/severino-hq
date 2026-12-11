@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -55,4 +56,19 @@ func Command(ctx context.Context, name string, args ...string) *exec.Cmd {
 		}
 	}
 	return Process(ctx, env, name, args...)
+}
+
+// Docker is a docker command, as Command runs one.
+func Docker(ctx context.Context, args ...string) *exec.Cmd {
+	return Command(ctx, "docker", args...)
+}
+
+// Health is a container's health status as docker inspects it, or empty when
+// docker does not answer. docker builds the command, which a test replaces.
+func Health(ctx context.Context, docker func(context.Context, ...string) *exec.Cmd, container string) string {
+	out, err := docker(ctx, "inspect", "--format", "{{.State.Health.Status}}", container).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

@@ -13,9 +13,9 @@
 # Coverage follows the workers, and its report combines their data and judges
 # it against the floor (pyproject.toml), printing its verdict after the total
 # and exiting 2 under it. On GitHub it also records what each test module ran,
-# which fast selects tests by (tools/gate/ran.py): the C tracer is the core
-# that keeps a context per line, and the record goes to the step's output for
-# the artifact the workflow keeps.
+# which fast selects tests by (tools/gate/ran.py): each class's lines kept
+# under its module's name (hq/platform/core/run_report.py ``measuring``), and
+# the record goes to the step's output for the artifact the workflow keeps.
 set -eu
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh
@@ -30,7 +30,7 @@ uv run coverage erase
 tree=""
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
     tree="$(uv run python -m tools.gate.ran --tree)"
-    export COVERAGE_CORE=ctrace
+    export HQ_TEST_RECORD=1
 fi
 uv run coverage run manage.py test --noinput --parallel auto --durations 10 >"$log" 2>&1 || status=$?
 cat "$log"

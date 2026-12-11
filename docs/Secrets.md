@@ -391,7 +391,9 @@ HQ knows (`RENDERER_UNITS`).
 
 A connection is a vault item and nothing else. `connection_ref`, `projection`
 and `env_prefix` on the item are what make it one, and the renderer reads them.
-So no file in this repository names a connection.
+So no file in this repository names a connection. A kind that signs with a key
+its controller holds (`ProviderSpec.enrolled`) needs no connection and no
+secret ([Pocket ID](Security.md#pocket-id)).
 
 Connection shapes are declared once, in
 `hq/domains/control_plane/connection_shapes.py`. `manage.py bridge_contract`

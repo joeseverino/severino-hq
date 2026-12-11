@@ -483,6 +483,8 @@ class ControllerRegistry(TypedDict):
     """Each resource kind's connection providers."""
     controller_machine: list[ResourceKind]
     """Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between."""
+    enrolled: list[ResourceKind]
+    """Kinds that act through a key the controller holds, registered at the provider by hand, with no connection between."""
     observations: dict[str, str]
     """Each reading kind's provider."""
     connection_credentials: list[ConnectionProvider]

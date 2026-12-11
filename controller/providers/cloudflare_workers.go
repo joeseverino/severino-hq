@@ -53,11 +53,11 @@ type workersInvocations struct {
 }
 
 // answersWindow is how far back a route's answers are counted, and
-// answersHour the last part of it they are also counted over, which tells a
+// answersRecent the last part of it they are also counted over, which tells a
 // route refusing now from one that refused earlier in the day.
 const (
 	answersWindow = 24 * time.Hour
-	answersHour   = time.Hour
+	answersRecent = time.Hour
 )
 
 // workersAnswersQuery counts the answers dataset's data points by route and
@@ -283,7 +283,7 @@ func bindsAnswers(bindings cfapi.WorkersBindings) bool {
 // status over the window and its last hour.
 func (r *Registry) cloudflareWorkersAnswers(ctx context.Context, account, ref string) ([]runtime.CloudflareWorkerWorkerAnswersRecord, error) {
 	until := r.Now().UTC().Truncate(time.Minute)
-	query := fmt.Sprintf(workersAnswersQuery, runtime.WorkerAnswersDatasetHQEvents, until.Add(-answersHour).Unix(), until.Add(-answersWindow).Unix(), until.Unix())
+	query := fmt.Sprintf(workersAnswersQuery, runtime.WorkerAnswersDatasetHQEvents, until.Add(-answersRecent).Unix(), until.Add(-answersWindow).Unix(), until.Unix())
 	data, err := r.cloudflareSQL(ctx, account, query, ref)
 	if err != nil {
 		return nil, err

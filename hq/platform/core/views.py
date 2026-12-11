@@ -31,7 +31,7 @@ from hq.platform.application.command_center import command_center
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
-from hq.platform.application.entity_links import entity_link
+from hq.platform.application.entity_links import entity_link, record_name
 from hq.platform.application.labels import capfirst
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
@@ -386,7 +386,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             context["grants"] = agent_tables.grants(
                 [(client, grant, grant_actions(client, here)) for client, grant in held]
             )
-            context["grants_api"] = entity_link(api.kind, api.key)
+            context["grants_api"] = entity_link(api.kind, api.key, label=record_name(api.kind, api.spec, api.key))
             if runs_here(SET_AGENT_GRANT):
                 context["grant_form"] = grant_form(initial={"next": here})
                 context["grant_verb"] = command_spec(SET_AGENT_GRANT).words("on")

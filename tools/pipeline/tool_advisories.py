@@ -34,8 +34,7 @@ def mise(*args: str) -> subprocess.CompletedProcess[str]:
 
 def main() -> int:
     # The tools the repository's own configs pin, so the machine's global tools stay out.
-    tools = mise("ls", "--local", "--json")
-    audit = mise("audit", "--json", *json.loads(tools.stdout)) if tools.returncode == 0 else tools
+    audit = mise("audit", "--json", "--no-global")
     if audit.returncode not in (0, 1):
         sys.stderr.write(audit.stderr)
         return 2

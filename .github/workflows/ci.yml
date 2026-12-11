@@ -70,7 +70,7 @@ jobs:
         run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       # The cosign mise.lock records, which the host verifies with too.
       - name: Install the pinned cosign
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         env:
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
@@ -122,7 +122,7 @@ jobs:
         run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       # mise alone: --affected reads the task definitions and installs nothing.
       - name: Install the pinned mise
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         env:
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:
@@ -244,7 +244,7 @@ jobs:
     # guide runs it: the runner's user, which owns the workspace, and the
     # host's IPC namespace, without which Chromium runs out of shared memory.
     container: &playwright
-      image: mcr.microsoft.com/playwright/python:v1.65.2-resolute@sha256:8c0e5d0ff77103dd1c3552d514fa98a86ceaa30aa50e4263573df81c716e11e0
+      image: mcr.microsoft.com/playwright/python:v1.66.0-resolute@sha256:73e83cde05efdacc086fca2b01b9b046ee52ad957c900e10586336d30a1d7cfd
       options: --user 1001 --ipc=host
     strategy:
       fail-fast: false
@@ -521,14 +521,14 @@ jobs:
           # scan:secrets reads the commits a push or pull request brings.
           fetch-depth: 0
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: python
           # The suite is named in the config, beside the rules it filters.
           config-file: ./.github/codeql/codeql-config.yml
       - name: Perform CodeQL analysis
         id: analyze
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:python"
       - uses: ./.github/actions/toolchain
@@ -600,7 +600,7 @@ jobs:
         id: mise
         run: echo "version=$(.github/actions/toolchain/mise-version.sh mise.toml)" >> "$GITHUB_OUTPUT"
       - name: Install the pinned Trivy and cosign
-        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         env:
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
         with:

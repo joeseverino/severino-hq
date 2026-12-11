@@ -13,7 +13,7 @@ import secrets as random
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtensionOID, NameOID
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from hq.domains.control_plane.models import ApprovalRequest, CertificateMaterial, SealedSecret
@@ -51,7 +51,7 @@ def opened(sealed: str, resource_key: str, slot: str = KEY_SLOT) -> str:
     return SUITE.decrypt(ciphertext(sealed), private_key(SEAL_SEED), info).decode()
 
 
-def a_certificate(name: str = "newhost.example.test", *, before=-1, after=825):
+def a_certificate(name: str = "newhost.example.test", *, before=-1, after=825, alt_names=None):
     """A self-signed pair, shaped like what cert-gen produces."""
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -65,7 +65,7 @@ def a_certificate(name: str = "newhost.example.test", *, before=-1, after=825):
         .serial_number(x509.random_serial_number())
         .not_valid_before(now + datetime.timedelta(days=before))
         .not_valid_after(now + datetime.timedelta(days=after))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+        .add_extension(alt_names or x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
         .sign(key, hashes.SHA256())
     )
     return (
@@ -104,6 +104,14 @@ class InspectionTests(TestCase):
         fullchain, private_key = a_certificate(before=-60, after=-2)
 
         with self.assertRaisesRegex(CertificateError, "expired"):
+            inspect(fullchain, private_key)
+
+    def test_a_certificate_whose_names_do_not_parse_is_refused(self):
+        # An empty subjectAltName, which RFC 5280 forbids.
+        empty = x509.UnrecognizedExtension(ExtensionOID.SUBJECT_ALTERNATIVE_NAME, b"\x30\x00")
+        fullchain, private_key = a_certificate(alt_names=empty)
+
+        with self.assertRaises(CertificateError):
             inspect(fullchain, private_key)
 
     def test_something_that_is_not_a_certificate_says_which_file_to_paste(self):

@@ -14,7 +14,8 @@ list of exempt pairs, symbols or paths.
 
 A pair is near when the graph's MinHash fingerprints of the two functions
 agree on 85% of their 64 slots. Both are in the same language and outside
-tests (a test file, or a Python function named `test_*`).
+tests (a test file, or a Python function named `test_*`), and neither is
+defined inside the other, whose fingerprint reads the inner body too.
 
 The graph fingerprints a body of at least 30 tokens from its token-type
 trigrams, with names and literals normalized away. So a pair is two functions
@@ -165,9 +166,17 @@ what they depend on:
 A run on inputs already read answers from there and compares that answer with
 the baseline. So the verdict is the one a fresh graph gives.
 
-On other inputs the graph indexes the tree into its own store, kept in
-`var/structural/graph` between runs. Its incremental route then reindexes
-only the files that changed and those that read what they declare.
+On other inputs git checks that tree out into the bar's own repository,
+`var/structural/tree`, and the graph indexes and the classifier reads that
+copy, never the checkout. The graph aborts a run whose inputs change while it
+reads them, and in CI's Lint job every other gate runs beside the bar, so the
+graph reads files nothing else writes. The copy's index lists the checkout's
+tracked files. Git rewrites only the files that changed since the last
+checkout, so an unchanged file keeps its modification time.
+
+The graph keeps its store in `var/structural/graph` between runs. Its
+incremental route reindexes only the files that changed and those that read
+what they declare.
 It rebuilds the whole store when it cannot bound a change, when the store
 fails its integrity check, and when its index format moves. A lock holds a
 second run in the same checkout until the first is done.

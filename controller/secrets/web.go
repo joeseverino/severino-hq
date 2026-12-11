@@ -42,9 +42,5 @@ func (u UnitWeb) Restart(ctx context.Context) error {
 }
 
 func (u UnitWeb) Health(ctx context.Context) string {
-	out, err := hostcore.Command(ctx, "docker", "inspect", "--format", "{{.State.Health.Status}}", u.Container).Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
+	return hostcore.Health(ctx, hostcore.Docker, u.Container)
 }

@@ -11,6 +11,7 @@ import sys
 import traceback
 import unittest
 import unittest.util
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -34,6 +35,9 @@ REPORTS = "HQ_TEST_REPORTS"
 # profiler (profiling.sampling) reads another process's memory, which macOS
 # grants only to root.
 PROFILES = "HQ_TEST_PROFILES"
+# Set by a run that records what each test module ran (CI's suite, mise-tasks/test/suite): each class's
+# lines are kept under its module's name, for tools/gate/ran.py.
+RECORDING = "HQ_TEST_RECORD"
 # The frames a class's profile is summed up by, the costliest first.
 PROFILE_FRAMES = 25
 
@@ -289,14 +293,19 @@ class CompositionRemoteRunner(RemoteTestRunner):
 
 
 def measuring(module: str) -> None:
-    """Under coverage with a core that keeps contexts (CI's suite run, mise-tasks/test/suite), what runs from
-    here on is kept under the test module's name: tools/gate/ran.py reads which tests ran which lines by it."""
+    """In a run that records what each test module ran, what runs from here on is kept under the test
+    module's name (a dynamic context): tools/gate/ran.py reads which tests ran which lines by it."""
 
     # Imported only by a run under coverage, which the image never makes.
     coverage = sys.modules.get("coverage")
     current = coverage.Coverage.current() if coverage else None
-    if current is not None and current.config.core == "ctrace":
-        current.switch_context(module)
+    if current is None or not os.environ.get(RECORDING):
+        return
+    current.switch_context(module)
+    # coverage's sysmon core, a fraction of the C tracer's cost, turns off each line's event once it has
+    # seen the line, so the context would miss every line an earlier module ran. Turned back on here,
+    # each line fires once more under the new context, and the context holds every line the module ran.
+    sys.monitoring.restart_events()
 
 
 class ClassTimedSuite(unittest.TestSuite):
@@ -358,6 +367,38 @@ def report_class_times(result, stream) -> None:
         task = os.environ.get("MISE_TASK_NAME", "")
         with Path(summary).open("a", encoding="utf-8") as kept:
             kept.write(f"### {task}{': ' if task else ''}{heading}\n\n| Seconds | Class |\n| ---: | --- |\n{rows}\n")
+
+
+def cpu_ticks() -> list[int] | None:
+    """The machine's CPU time so far, by /proc/stat's columns (user, nice, system, idle, iowait, irq,
+    softirq, steal), or None off Linux."""
+
+    try:
+        with Path("/proc/stat").open(encoding="ascii") as stat:
+            return [int(n) for n in stat.readline().split()[1:9]]
+    except OSError, ValueError:
+        return None
+
+
+def report_machine(before: list[int] | None, stream) -> None:
+    """The CPU the run drew and the share of its time the host gave to others (steal) since ``before``, on
+    Linux: a hosted runner's speed varies with both, so a slow run says which it met."""
+
+    after = cpu_ticks()
+    if before is None or after is None:
+        return
+    spent = [now - then for then, now in zip(before, after, strict=True)]
+    try:
+        info = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        info = ""
+    models = Counter(
+        line.partition(":")[2].strip() for line in info.splitlines() if line.startswith(("model name", "CPU part"))
+    )
+    drawn = ", ".join(f"{model} x{count}" for model, count in models.items()) or "unnamed"
+    steal = spent[7] / sum(spent) if sum(spent) else 0
+    stream.write(f"\nMachine: {drawn}; steal {steal:.1%} of CPU time over the run\n")
+    stream.flush()
 
 
 def report_profiles(stream) -> None:
