@@ -77,10 +77,13 @@ REWRITE = "immich-dns"
 
 # The owner's subject at the identity provider, which a token they signed in names.
 PERSON = "example-owner-subject"
-# An assistant the owner signed in, reading HQ over MCP for them.
-ASSISTANT = "laptop-assistant"
-# A coding agent's Client ID Metadata Document, as Pocket ID's allowlist names it.
+# A coding agent's Client ID Metadata Document, as Pocket ID's allowlist names
+# it, and the name the document gives it.
 DOCUMENT = "https://agent.example.com/oauth/client-metadata"
+DOCUMENT_NAME = "Example Agent"
+# An assistant the owner signed in, reading HQ over MCP for them: a client
+# named by its metadata document, which Pocket ID admits with no grant of HQ's.
+ASSISTANT = DOCUMENT
 # The one permission HQ offers that its last sign-in did not carry, as one a
 # release added since would be.
 NOT_CARRIED = Capability.LOOK_UP_PUBLIC_RECORDS
@@ -280,22 +283,21 @@ def lately(owner=None):
         ).answer
     _expect(registered, registered["ok"], "done")
     OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
-    # The assistant asks on its person's behalf, and the runner reads as itself.
-    for client, grant in ((ASSISTANT, {"delegated": True}), (RUNNER, {"machine": ["read", "sync_documentation"]})):
-        with (
-            override_settings(
-                OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
-            ),
-            doors.page("agent_grant"),
-        ):
-            granted = run_capability(
-                SET_AGENT_GRANT,
-                grant,
-                principal=web_principal(owner),
-                target=client,
-                idempotency_key=f"example-{client}",
-            ).answer
-        _expect(granted, granted.get("ok") is True, "granted")
+    # The runner reads as itself.
+    with (
+        override_settings(
+            OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
+        ),
+        doors.page("agent_grant"),
+    ):
+        granted = run_capability(
+            SET_AGENT_GRANT,
+            {"machine": ["read", "sync_documentation"]},
+            principal=web_principal(owner),
+            target=RUNNER,
+            idempotency_key=f"example-{RUNNER}",
+        ).answer
+    _expect(granted, granted.get("ok") is True, "granted")
 
 
 def signed_in(claims, interface):
@@ -492,6 +494,7 @@ def pocket_id_manager(registered: bool) -> None:
         "registered": registered,
         "documents": registered,
         "allowlisted": [DOCUMENT] if registered else [],
+        "names": {DOCUMENT: DOCUMENT_NAME} if registered else {},
     }
     ManagedResource.objects.filter(pk=record.pk).update(
         last_observed_at=now(), observed_generation=record.generation, status=status, conditions=[condition]

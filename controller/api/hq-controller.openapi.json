@@ -6987,6 +6987,14 @@
             },
             "type": "array"
           },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The name each agent named by a metadata document gives itself there, by its client id.",
+            "maxProperties": 200,
+            "type": "object"
+          },
           "key_id": {
             "default": "",
             "description": "The RFC 7638 thumbprint of the key the manager client signs with.",
@@ -7009,6 +7017,7 @@
           "granted",
           "documents",
           "allowlisted",
+          "names",
           "key_id",
           "public_key",
           "registered"

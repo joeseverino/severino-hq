@@ -38,6 +38,7 @@ from .security import (
 )
 from .tone import Tone
 lazy from . import capabilities, tables
+lazy from .agent_access import agent_label, client_names
 lazy from .agent_registry import identity_of
 lazy from .entity_links import kind_label
 lazy from .integrations import held_graph
@@ -310,12 +311,13 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
 
 
 def columns() -> tuple[Column, ...]:
+    names = client_names()
     return tuple(
         Column(
             subject_of(identity.client_id, identity.person_key),
             # As its row on the Agents page reads: one client two people signed
             # in is two columns, each named for its person.
-            str(identity),
+            agent_label(identity, names),
             str(dotted(*(interface_label(interface) for interface in identity.interfaces))),
             identity,
         )

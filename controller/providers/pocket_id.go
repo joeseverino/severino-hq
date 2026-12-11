@@ -264,6 +264,20 @@ func pocketIDDocumentsAdmitted(api *pocketidapi.APIResponseDto, want []string) b
 	return api.AllowCimdClients && slices.Equal(held, want)
 }
 
+// pocketIDDocumentNames is the name each client Pocket ID made from a
+// metadata document gives itself (its client_name, else its host), by its
+// client id, for those that reach the API, so a person reads a name where the
+// client id is a URL.
+func pocketIDDocumentNames(held map[string]pocketidapi.APIClientAccessDto) map[string]string {
+	names := map[string]string{}
+	for id, access := range held {
+		if access.Client.ClientType == "cimd" && access.Client.Name != "" {
+			names[id] = access.Client.Name
+		}
+	}
+	return names
+}
+
 // pocketIDAllowlisted is the metadata documents Pocket ID's allowlist names
 // (CIMD_URL_ALLOWLIST, held as a JSON list of URL patterns), read from its
 // settings, which redact every secret, with the manager's config:read.
@@ -391,13 +405,13 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	}
 	status := keyed
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
-	status.Documents = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids))
+	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
 	if status.Allowlisted, err = pocketIDAllowlisted(ctx, client); err != nil {
 		return Result{}, err
 	}
 	if !apply {
 		planned := keyed
-		planned.Accepted, planned.Documents, planned.Allowlisted = status.Accepted, status.Documents, status.Allowlisted
+		planned.Accepted, planned.Documents, planned.Allowlisted, planned.Names = status.Accepted, status.Documents, status.Allowlisted, status.Names
 		return result(len(changes) > 0, planned, "Planned", strings.Join(changes, "; "), ""), nil
 	}
 	if took {

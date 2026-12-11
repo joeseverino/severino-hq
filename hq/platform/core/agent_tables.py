@@ -49,8 +49,11 @@ def _agent(standing: AgentStanding, actions: Any) -> Row:
     blocked = Listed(Cell.toned(DeviceStanding.BLOCKED, "attention") if identity.blocked_at else None, join="spaced")
     if identity.blocked_at:
         data["blocked"] = ""
+    # An agent named by a metadata document reads as the name it gives
+    # itself, and its open line says the document's address.
+    named = standing.name != identity.client_id
     name = Cell(
-        quoted=f"`{identity.client_id}`",
+        **({"text": standing.name} if named else {"quoted": f"`{identity.client_id}`"}),
         header=True,
         parts=blocked,
         lines=_dotted(_about(standing)),
@@ -95,6 +98,8 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
 
     identity = standing.identity
     lines = []
+    if standing.name != identity.client_id:
+        lines.append(Cell("Metadata document", parts=Listed(_code(identity.client_id), join="spaced")))
     if identity.blocked_at:
         lines.append(Cell(_by(f"Blocked {when(identity.blocked_at)}", identity.blocked_by)))
     if person := identity.person:

@@ -3588,6 +3588,9 @@ type PocketIDAPIStatus struct {
 	// KeyID The RFC 7638 thumbprint of the key the manager client signs with.
 	KeyID string `json:"key_id"`
 
+	// Names The name each agent named by a metadata document gives itself there, by its client id.
+	Names map[string]string `json:"names"`
+
 	// PublicKey That key's public half, as the JWK the manager client's federated credential pins.
 	PublicKey string `json:"public_key"`
 

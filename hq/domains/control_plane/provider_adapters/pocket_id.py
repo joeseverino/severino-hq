@@ -180,6 +180,10 @@ class PocketIDAPIStatus(ProviderModel):
         tuple[str, ...],
         Describe(api="The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them."),
     ] = ()
+    names: Annotated[
+        dict[str, str],
+        Describe(api="The name each agent named by a metadata document gives itself there, by its client id."),
+    ] = Field(default_factory=dict, max_length=GRANTS_LIMIT)
     key_id: Annotated[str, Describe(api="The RFC 7638 thumbprint of the key the manager client signs with.")] = ""
     public_key: Annotated[
         str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")

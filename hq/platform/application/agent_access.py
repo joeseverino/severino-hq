@@ -6,6 +6,7 @@ domain's commands, a session's sign-out among them, are declared here."""
 
 import logging
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -329,6 +330,32 @@ def applied(api: ManagedResource) -> PocketIDAPIStatus:
     """What the last apply left in Pocket ID, as the controller reported it."""
 
     return PocketIDAPIStatus.model_validate(api.status or {})
+
+
+def client_names() -> Mapping[str, str]:
+    """The name each agent named by a metadata document gives itself, by its
+    client id, as the last apply found them; none where it cannot be read."""
+
+    try:
+        record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
+        return applied(record).names if record else {}
+    except DatabaseError, ValidationError:
+        return {}
+
+
+def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:
+    """What a person reads an agent as: the name its metadata document gives
+    it, where its client is named by one (``client_names``), else its client
+    id."""
+
+    return names.get(identity.client_id, identity.client_id)
+
+
+def agent_label(identity: AgentIdentity, names: Mapping[str, str]) -> str:
+    """An agent as a person reads it among others: its name, and the person it acts for."""
+
+    name = agent_name(identity, names)
+    return name if identity.person is None else f"{name} for {identity.person.get_username()}"
 
 
 def accepted() -> frozenset[str] | None:
