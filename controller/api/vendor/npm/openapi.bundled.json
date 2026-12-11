@@ -1355,6 +1355,26 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "400 response",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "default": {
+                    "value": {
+                      "error": {
+                        "code": 400,
+                        "message": "Certificate is in use by 1 proxy host. Remove it from them before deleting it."
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/error"
+                }
+              }
+            }
           }
         }
       }
@@ -5198,7 +5218,12 @@
                 "dead_hosts": "hidden",
                 "proxy_hosts": "manage",
                 "redirection_hosts": "hidden",
-                "streams": "hidden"
+                "streams": "hidden",
+                "meta": {
+                  "proxy_host_ids": [
+                    1
+                  ]
+                }
               }
             }
           }
@@ -5794,7 +5819,8 @@
           "properties": {
             "username": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^[^:\\p{Cc}]+$"
             },
             "password": {
               "type": "string"
@@ -5820,7 +5846,7 @@
           },
           {
             "type": "string",
-            "pattern": "^s*((([0-9A-Fa-f]{1,4}:){7}([0-9A-Fa-f]{1,4}|:))|(([0-9A-Fa-f]{1,4}:){6}(:[0-9A-Fa-f]{1,4}|((25[0-5]|2[0-4]d|1dd|[1-9]?d)(.(25[0-5]|2[0-4]d|1dd|[1-9]?d)){3})|:))|(([0-9A-Fa-f]{1,4}:){5}(((:[0-9A-Fa-f]{1,4}){1,2})|:((25[0-5]|2[0-4]d|1dd|[1-9]?d)(.(25[0-5]|2[0-4]d|1dd|[1-9]?d)){3})|:))|(([0-9A-Fa-f]{1,4}:){4}(((:[0-9A-Fa-f]{1,4}){1,3})|((:[0-9A-Fa-f]{1,4})?:((25[0-5]|2[0-4]d|1dd|[1-9]?d)(.(25[0-5]|2[0-4]d|1dd|[1-9]?d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){3}(((:[0-9A-Fa-f]{1,4}){1,4})|((:[0-9A-Fa-f]{1,4}){0,2}:((25[0-5]|2[0-4]d|1dd|[1-9]?d)(.(25[0-5]|2[0-4]d|1dd|[1-9]?d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){2}(((:[0-9A-Fa-f]{1,4}){1,5})|((:[0-9A-Fa-f]{1,4}){0,3}:((25[0-5]|2[0-4]d|1dd|[1-9]?d)(.(25[0-5]|2[0-4]d|1dd|[1-9]?d)){3}))|:))|(([0-9A-Fa-f]{1,4}:){1}(((:[0-9A-Fa-f]{1,4}){1,6})|((:[0-9A-Fa-f]{1,4}){0,4}:((25[0-5]|2[0-4]d|1dd|[1-9]?d)(.(25[0-5]|2[0-4]d|1dd|[1-9]?d)){3}))|:))|(:(((:[0-9A-Fa-f]{1,4}){1,7})|((:[0-9A-Fa-f]{1,4}){0,5}:((25[0-5]|2[0-4]d|1dd|[1-9]?d)(.(25[0-5]|2[0-4]d|1dd|[1-9]?d)){3}))|:)))(%.+)?s*(/([0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))?$"
+            "pattern": "^(?:(?:[0-9A-Fa-f]{1,4}:){7}(?:[0-9A-Fa-f]{1,4}|:)|(?:[0-9A-Fa-f]{1,4}:){6}(?::[0-9A-Fa-f]{1,4}|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|:)|(?:[0-9A-Fa-f]{1,4}:){5}(?:(?::[0-9A-Fa-f]{1,4}){1,2}|:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|:)|(?:[0-9A-Fa-f]{1,4}:){4}(?:(?::[0-9A-Fa-f]{1,4}){1,3}|(?::[0-9A-Fa-f]{1,4})?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|:)|(?:[0-9A-Fa-f]{1,4}:){3}(?:(?::[0-9A-Fa-f]{1,4}){1,4}|(?::[0-9A-Fa-f]{1,4}){0,2}:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|:)|(?:[0-9A-Fa-f]{1,4}:){2}(?:(?::[0-9A-Fa-f]{1,4}){1,5}|(?::[0-9A-Fa-f]{1,4}){0,3}:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|:)|(?:[0-9A-Fa-f]{1,4}:)(?:(?::[0-9A-Fa-f]{1,4}){1,6}|(?::[0-9A-Fa-f]{1,4}){0,4}:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|:)|:(?:(?::[0-9A-Fa-f]{1,4}){1,7}|(?::[0-9A-Fa-f]{1,4}){0,5}:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}|:))(?:/(?:[0-9]|[1-9][0-9]|1[01][0-9]|12[0-8]))?$"
           },
           {
             "type": "string",
@@ -5910,7 +5936,7 @@
             "uniqueItems": true,
             "items": {
               "type": "string",
-              "pattern": "^[^&| @!#%^();:/\\\\}{=+?<>,~`'\"]+$"
+              "pattern": "^[^&| @!#%^();:/\\\\}{=+?<>,~`'\"\\s\\p{Cc}]+$"
             },
             "example": [
               "example.com",
@@ -5988,7 +6014,7 @@
         "uniqueItems": true,
         "items": {
           "type": "string",
-          "pattern": "^[^&| @!#%^();:/\\\\}{=+?<>,~`'\"]+$"
+          "pattern": "^[^&| @!#%^();:/\\\\}{=+?<>,~`'\"\\s\\p{Cc}]+$"
         },
         "example": [
           "example.com",
@@ -6099,7 +6125,7 @@
         "uniqueItems": true,
         "items": {
           "type": "string",
-          "pattern": "^[^&| @!#%^();:/\\\\}{=+?<>,~`'\"]+$"
+          "pattern": "^[^&| @!#%^();:/\\\\}{=+?<>,~`'\"\\s\\p{Cc}]+$"
         },
         "example": [
           "example.com",
@@ -6165,6 +6191,7 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 255,
+        "pattern": "^[^\\s\\p{Cc};{}\"'#\\\\$/]+(?:/[^\\s\\p{Cc};{}\"'#\\\\]*)?$",
         "example": "127.0.0.1"
       },
       "forward_port": {
@@ -6230,6 +6257,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255,
+            "pattern": "^[^\\s\\p{Cc};{}\"'#\\\\$/]+(?:/[^\\s\\p{Cc};{}\"'#\\\\]*)?$",
             "example": "127.0.0.1"
           },
           "forward_port": {
@@ -6304,7 +6332,8 @@
                 },
                 "path": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "pattern": "^(?!(?:=|~\\*?|\\^~)$)(?:(?:=|~\\*?|\\^~) +)?(?:\"(?:[^\"\\\\\\p{Cc}]|\\\\[^\\p{Cc}])+\"|(?:[^\\s\\p{Cc};{}\"'#\\\\]|\\\\[^\\s\\p{Cc}])+)$"
                 },
                 "forward_scheme": {
                   "$ref": "#/components/schemas/forward_scheme"
@@ -6316,7 +6345,8 @@
                   "$ref": "#/components/schemas/forward_port"
                 },
                 "forward_path": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[^\\s\\p{Cc};{}\"'#\\\\]*$"
                 },
                 "advanced_config": {
                   "type": "string"
@@ -6425,7 +6455,8 @@
             },
             "path": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^(?!(?:=|~\\*?|\\^~)$)(?:(?:=|~\\*?|\\^~) +)?(?:\"(?:[^\"\\\\\\p{Cc}]|\\\\[^\\p{Cc}])+\"|(?:[^\\s\\p{Cc};{}\"'#\\\\]|\\\\[^\\s\\p{Cc}])+)$"
             },
             "forward_scheme": {
               "$ref": "#/components/schemas/forward_scheme"
@@ -6437,7 +6468,8 @@
               "$ref": "#/components/schemas/forward_port"
             },
             "forward_path": {
-              "type": "string"
+              "type": "string",
+              "pattern": "^[^\\s\\p{Cc};{}\"'#\\\\]*$"
             },
             "advanced_config": {
               "type": "string"
@@ -6516,7 +6548,7 @@
           "forward_domain_name": {
             "description": "Domain Name",
             "type": "string",
-            "pattern": "^(?:[^.*]+\\.?)+[^.]$",
+            "pattern": "^(?=[^\\s\\p{Cc};{}\"'#\\\\]+$)[^.*]+(?:\\.[^.*]+)*\\.?[^.]$",
             "example": "jc21.com"
           },
           "preserve_path": {
@@ -6599,7 +6631,7 @@
       "forward_domain_name": {
         "description": "Domain Name",
         "type": "string",
-        "pattern": "^(?:[^.*]+\\.?)+[^.]$",
+        "pattern": "^(?=[^\\s\\p{Cc};{}\"'#\\\\]+$)[^.*]+(?:\\.[^.*]+)*\\.?[^.]$",
         "example": "jc21.com"
       },
       "preserve_path": {
@@ -6737,7 +6769,7 @@
               {
                 "description": "Domain Name",
                 "type": "string",
-                "pattern": "^(?:[^.*]+\\.?)+[^.]$",
+                "pattern": "^(?=[^\\s\\p{Cc};{}\"'#\\\\$/]+$)[^.*]+(?:\\.[^.*]+)*\\.?[^.]$",
                 "example": "example.com"
               },
               {
@@ -6809,7 +6841,7 @@
           {
             "description": "Domain Name",
             "type": "string",
-            "pattern": "^(?:[^.*]+\\.?)+[^.]$",
+            "pattern": "^(?=[^\\s\\p{Cc};{}\"'#\\\\$/]+$)[^.*]+(?:\\.[^.*]+)*\\.?[^.]$",
             "example": "example.com"
           },
           {
@@ -7023,6 +7055,7 @@
       "permission-object": {
         "type": "object",
         "minProperties": 1,
+        "additionalProperties": false,
         "properties": {
           "visibility": {
             "type": "string",
@@ -7092,6 +7125,29 @@
               "manage"
             ],
             "example": "hidden"
+          },
+          "meta": {
+            "type": "object",
+            "description": "Permission metadata",
+            "example": {
+              "proxy_host_ids": [
+                1
+              ]
+            },
+            "properties": {
+              "proxy_host_ids": {
+                "type": "array",
+                "description": "Allowed Proxy Host IDs",
+                "example": [
+                  1
+                ],
+                "items": {
+                  "type": "integer",
+                  "description": "Proxy Host ID",
+                  "example": 1
+                }
+              }
+            }
           }
         }
       }

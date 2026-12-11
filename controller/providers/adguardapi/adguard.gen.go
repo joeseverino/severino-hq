@@ -46,7 +46,6 @@ func (e DNSConfigBlockingMode) Valid() bool {
 
 // Defines values for DNSConfigUpstreamMode.
 const (
-	DNSConfigUpstreamModeEmpty       DNSConfigUpstreamMode = ""
 	DNSConfigUpstreamModeFastestAddr DNSConfigUpstreamMode = "fastest_addr"
 	DNSConfigUpstreamModeLoadBalance DNSConfigUpstreamMode = "load_balance"
 	DNSConfigUpstreamModeParallel    DNSConfigUpstreamMode = "parallel"
@@ -55,8 +54,6 @@ const (
 // Valid indicates whether the value is a known member of the DNSConfigUpstreamMode enum.
 func (e DNSConfigUpstreamMode) Valid() bool {
 	switch e {
-	case DNSConfigUpstreamModeEmpty:
-		return true
 	case DNSConfigUpstreamModeFastestAddr:
 		return true
 	case DNSConfigUpstreamModeLoadBalance:
@@ -238,25 +235,25 @@ func (e Lang) Valid() bool {
 
 // Defines values for QueryLogItemClientProto.
 const (
-	QueryLogItemClientProtoDnscrypt QueryLogItemClientProto = "dnscrypt"
-	QueryLogItemClientProtoDoh      QueryLogItemClientProto = "doh"
-	QueryLogItemClientProtoDoq      QueryLogItemClientProto = "doq"
-	QueryLogItemClientProtoDot      QueryLogItemClientProto = "dot"
-	QueryLogItemClientProtoEmpty    QueryLogItemClientProto = ""
+	Dnscrypt QueryLogItemClientProto = "dnscrypt"
+	Doh      QueryLogItemClientProto = "doh"
+	Doq      QueryLogItemClientProto = "doq"
+	Dot      QueryLogItemClientProto = "dot"
+	Empty    QueryLogItemClientProto = ""
 )
 
 // Valid indicates whether the value is a known member of the QueryLogItemClientProto enum.
 func (e QueryLogItemClientProto) Valid() bool {
 	switch e {
-	case QueryLogItemClientProtoDnscrypt:
+	case Dnscrypt:
 		return true
-	case QueryLogItemClientProtoDoh:
+	case Doh:
 		return true
-	case QueryLogItemClientProtoDoq:
+	case Doq:
 		return true
-	case QueryLogItemClientProtoDot:
+	case Dot:
 		return true
-	case QueryLogItemClientProtoEmpty:
+	case Empty:
 		return true
 	default:
 		return false
@@ -292,7 +289,6 @@ func (e DnsInfo200JSONResponseBodyBlockingMode) Valid() bool {
 
 // Defines values for DnsInfo200JSONResponseBodyUpstreamMode.
 const (
-	DnsInfo200JSONResponseBodyUpstreamModeEmpty       DnsInfo200JSONResponseBodyUpstreamMode = ""
 	DnsInfo200JSONResponseBodyUpstreamModeFastestAddr DnsInfo200JSONResponseBodyUpstreamMode = "fastest_addr"
 	DnsInfo200JSONResponseBodyUpstreamModeLoadBalance DnsInfo200JSONResponseBodyUpstreamMode = "load_balance"
 	DnsInfo200JSONResponseBodyUpstreamModeParallel    DnsInfo200JSONResponseBodyUpstreamMode = "parallel"
@@ -301,52 +297,11 @@ const (
 // Valid indicates whether the value is a known member of the DnsInfo200JSONResponseBodyUpstreamMode enum.
 func (e DnsInfo200JSONResponseBodyUpstreamMode) Valid() bool {
 	switch e {
-	case DnsInfo200JSONResponseBodyUpstreamModeEmpty:
-		return true
 	case DnsInfo200JSONResponseBodyUpstreamModeFastestAddr:
 		return true
 	case DnsInfo200JSONResponseBodyUpstreamModeLoadBalance:
 		return true
 	case DnsInfo200JSONResponseBodyUpstreamModeParallel:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for QueryLogParamsResponseStatus.
-const (
-	All                 QueryLogParamsResponseStatus = "all"
-	Blocked             QueryLogParamsResponseStatus = "blocked"
-	BlockedParental     QueryLogParamsResponseStatus = "blocked_parental"
-	BlockedSafebrowsing QueryLogParamsResponseStatus = "blocked_safebrowsing"
-	Filtered            QueryLogParamsResponseStatus = "filtered"
-	Processed           QueryLogParamsResponseStatus = "processed"
-	Rewritten           QueryLogParamsResponseStatus = "rewritten"
-	SafeSearch          QueryLogParamsResponseStatus = "safe_search"
-	Whitelisted         QueryLogParamsResponseStatus = "whitelisted"
-)
-
-// Valid indicates whether the value is a known member of the QueryLogParamsResponseStatus enum.
-func (e QueryLogParamsResponseStatus) Valid() bool {
-	switch e {
-	case All:
-		return true
-	case Blocked:
-		return true
-	case BlockedParental:
-		return true
-	case BlockedSafebrowsing:
-		return true
-	case Filtered:
-		return true
-	case Processed:
-		return true
-	case Rewritten:
-		return true
-	case SafeSearch:
-		return true
-	case Whitelisted:
 		return true
 	default:
 		return false
@@ -389,10 +344,8 @@ type Client struct {
 	// SafeSearch Safe search settings.
 	SafeSearch          *SafeSearchConfig `json:"safe_search,omitempty"`
 	SafebrowsingEnabled *bool             `json:"safebrowsing_enabled,omitempty"`
-	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	SafesearchEnabled *bool     `json:"safesearch_enabled,omitempty"`
-	Tags              *[]string `json:"tags,omitempty"`
-	Upstreams         *[]string `json:"upstreams,omitempty"`
+	Tags                *[]string         `json:"tags,omitempty"`
+	Upstreams           *[]string         `json:"upstreams,omitempty"`
 
 	// UpstreamsCacheEnabled NOTE: If `upstreams_cache_enabled` is not set in HTTP API
 	// `GET /clients/add` request then default value (false) will be used.
@@ -495,7 +448,7 @@ type DNSConfig struct {
 	UpstreamDns     *[]string `json:"upstream_dns,omitempty"`
 	UpstreamDnsFile *string   `json:"upstream_dns_file,omitempty"`
 
-	// UpstreamMode Upstream modes enumeration. The empty string value is deprecated; use `load_balance` instead.
+	// UpstreamMode Upstream modes enumeration.
 	UpstreamMode *DNSConfigUpstreamMode `json:"upstream_mode,omitempty"`
 
 	// UpstreamTimeout The number of seconds to wait for a response from the upstream server
@@ -506,7 +459,7 @@ type DNSConfig struct {
 // DNSConfigBlockingMode defines model for DNSConfig.BlockingMode.
 type DNSConfigBlockingMode string
 
-// DNSConfigUpstreamMode Upstream modes enumeration. The empty string value is deprecated; use `load_balance` instead.
+// DNSConfigUpstreamMode Upstream modes enumeration.
 type DNSConfigUpstreamMode string
 
 // DayRange The single interval within a day.  It begins at the `start` and ends before the `end`.
@@ -606,11 +559,6 @@ type QueryLogItem struct {
 	Ecs       *string `json:"ecs,omitempty"`
 	ElapsedMs *string `json:"elapsedMs,omitempty"`
 
-	// FilterId In case if there's a rule applied to this DNS request, this is ID of the filter list that the rule belongs to.
-	// Deprecated: use `rules[*].filter_list_id` instead.
-	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	FilterId *int `json:"filterId,omitempty"`
-
 	// OriginalAnswer Answer from upstream server (optional)
 	OriginalAnswer *[]DnsAnswer `json:"original_answer,omitempty"`
 
@@ -619,11 +567,6 @@ type QueryLogItem struct {
 
 	// Reason Request filtering status.
 	Reason *FilteringReason `json:"reason,omitempty"`
-
-	// Rule Filtering rule applied to the request (if any).
-	// Deprecated: use `rules[*].text` instead.
-	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	Rule *string `json:"rule,omitempty"`
 
 	// Rules Applied rules.
 	Rules *[]ResultRule `json:"rules,omitempty"`
@@ -781,27 +724,18 @@ type QueryLogParams struct {
 	// OlderThan Filter by older than
 	OlderThan *string `form:"older_than,omitempty" json:"older_than,omitempty"`
 
-	// Offset Specify the ranking number of the first item on the page.  Even though it is possible to use "offset" and "older_than", we recommend choosing one of them and sticking to it.
+	// Offset Specify the ranking number of the first item on the page.  Even though it is possible to use "offset" and "older_than", we recommend choosing one of them and sticking to it.  The sum of offset and limit should not exceed 2147483647.  If the given offset is invalid, the default value will be used instead.
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// Limit Limit the number of records to be returned
+	// Limit Limit the number of records to be returned.  The sum of offset and limit should not exceed 2147483647.  If the given limit is invalid, the default value will be used instead.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Search Filter by domain name or client IP
 	Search *string `form:"search,omitempty" json:"search,omitempty"`
 
-	// ResponseStatus Deprecated: Use 'reason' parameter instead Filter by response status
-	// NOTE: This parameter cannot be used with 'reason' parameter.
-	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	ResponseStatus *QueryLogParamsResponseStatus `form:"response_status,omitempty" json:"response_status,omitempty"`
-
 	// Reason Filter by response filtering reason.  Multiple reasons can be provided.
-	// NOTE: This parameter cannot be used with 'response_status' parameter.
 	Reason *[]FilteringReason `form:"reason,omitempty" json:"reason,omitempty"`
 }
-
-// QueryLogParamsResponseStatus defines parameters for QueryLog.
-type QueryLogParamsResponseStatus string
 
 // RewriteAddJSONRequestBody defines body for RewriteAdd for application/json ContentType.
 type RewriteAddJSONRequestBody = RewriteEntry
@@ -1348,18 +1282,6 @@ func NewQueryLogRequest(server string, params *QueryLogParams) (*http.Request, e
 
 		}
 
-		if params.ResponseStatus != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "response_status", *params.ResponseStatus, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
 		if params.Reason != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "reason", *params.Reason, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
@@ -1854,7 +1776,7 @@ type DnsInfoReply struct {
 		UpstreamDns     *[]string `json:"upstream_dns,omitempty"`
 		UpstreamDnsFile *string   `json:"upstream_dns_file,omitempty"`
 
-		// UpstreamMode Upstream modes enumeration. The empty string value is deprecated; use `load_balance` instead.
+		// UpstreamMode Upstream modes enumeration.
 		UpstreamMode *DnsInfo200JSONResponseBodyUpstreamMode `json:"upstream_mode,omitempty"`
 
 		// UpstreamTimeout The number of seconds to wait for a response from the upstream server
@@ -1916,7 +1838,7 @@ func (r DnsInfoReply) GetJSON200() *struct {
 	UpstreamDns     *[]string `json:"upstream_dns,omitempty"`
 	UpstreamDnsFile *string   `json:"upstream_dns_file,omitempty"`
 
-	// UpstreamMode Upstream modes enumeration. The empty string value is deprecated; use `load_balance` instead.
+	// UpstreamMode Upstream modes enumeration.
 	UpstreamMode *DnsInfo200JSONResponseBodyUpstreamMode `json:"upstream_mode,omitempty"`
 
 	// UpstreamTimeout The number of seconds to wait for a response from the upstream server
@@ -2578,7 +2500,7 @@ func ParseDnsInfoReply(rsp *http.Response) (*DnsInfoReply, error) {
 			UpstreamDns     *[]string `json:"upstream_dns,omitempty"`
 			UpstreamDnsFile *string   `json:"upstream_dns_file,omitempty"`
 
-			// UpstreamMode Upstream modes enumeration. The empty string value is deprecated; use `load_balance` instead.
+			// UpstreamMode Upstream modes enumeration.
 			UpstreamMode *DnsInfo200JSONResponseBodyUpstreamMode `json:"upstream_mode,omitempty"`
 
 			// UpstreamTimeout The number of seconds to wait for a response from the upstream server
