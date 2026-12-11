@@ -37,6 +37,7 @@ lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
 lazy from .derivations import as_of
 lazy from .domains import all_domains
+lazy from .entity_links import EntityLink
 lazy from .history import asked_by
 lazy from .sequences import ways_of_operation
 lazy from .work_runs import standing
@@ -289,7 +290,8 @@ def _told[Item: Mapping[str, Any]](principal: Principal, item: Item) -> list[Ite
 def _offering[Item: Mapping[str, Any]](item: Item, offer: Offer) -> Item:
     """A held request's item with the decisions its reader may take, and why any other is withheld."""
 
-    facts = [*item.get("facts", ()), *([written_fact("Decision", offer.withheld)] if offer.withheld else [])]
+    withheld = EntityLink(offer.withheld, url=offer.href) if offer.href else offer.withheld
+    facts = [*item.get("facts", ()), *([written_fact("Decision", withheld)] if offer.withheld else [])]
     return cast(Item, {**item, "actions": [*item.get("actions", ()), *map(asdict, offer.actions)], "facts": facts})
 
 

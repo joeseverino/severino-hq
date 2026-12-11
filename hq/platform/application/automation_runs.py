@@ -47,7 +47,7 @@ from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, PolicyDenied, Principal
 lazy from . import automation_adoption, pages
 lazy from .absence import Unreadable
-lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .approval_subjects import ApprovalSubject, InWay, every_call, held_back_by, measured_by, waits_for_a_person
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, head_flows, waiting_changes
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, command_spec, consent
@@ -401,6 +401,35 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
     }
 
 
+def _refused_for(holder: OperationRequest, key: str, hosts: list[str]) -> PolicyError:
+    """The refusal of a run asked while ``holder`` waits or works in its way."""
+
+    return PolicyError(
+        "Another run is using this playbook or one of these machines; details.holding is that run. "
+        "Ask again once it ends.",
+        details=_held_by(holder, key, hosts),
+    )
+
+
+def _waits_for(manifest: OperationManifest, hosts: Iterable[str]) -> InWay | None:
+    """The run in the way of one of ``manifest`` on ``hosts`` asked now, as a
+    held request's card names it and its handler refuses it."""
+
+    asked, key = list(hosts), resource_key(manifest.id)
+    holder = _holding(key, asked)
+    if holder is None:
+        return None
+    refusal = _refused_for(holder, key, asked)
+    words = held_words(refusal.details)
+    return InWay(refusal, words.waits, words.href) if words is not None else None
+
+
+def run_waits(manifest: OperationManifest, command: RunCommand) -> InWay | None:
+    """What stands in the way of the run ``command`` asks for now (``held_back_by``)."""
+
+    return _waits_for(manifest, resolved_hosts(manifest, command.hosts))
+
+
 def run_in_way(
     manifest: OperationManifest, hosts: Iterable[str], own: Collection[OperationRequest] = ()
 ) -> HeldWords | None:
@@ -550,11 +579,7 @@ def _enqueue_run(
         release_lapsed(timezone.now())
         holder = _holding(resource.key, bound["hosts"])
         if holder is not None:
-            raise PolicyError(
-                "Another run is using this playbook or one of these machines; details.holding is that run. "
-                "Ask again once it ends.",
-                details=_held_by(holder, resource.key, bound["hosts"]),
-            )
+            raise _refused_for(holder, resource.key, bound["hosts"])
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
     filed = (*flows, *head_flows(manifest, bound))
@@ -605,6 +630,18 @@ def _passed_preview(operation_id: str) -> OperationRequest:
     raise RecordNotFound("No preview has that id.")
 
 
+def _apply_waits(command: ApplyPreviewCommand) -> InWay | None:
+    """What stands in the way of applying the preview ``command`` names now;
+    None for one no longer applied, which its own refusal says."""
+
+    with suppress(PolicyError, RecordNotFound):
+        asked = _passed_preview(command.operation_id).input or {}
+        manifest = operation_registry().get(str(asked.get("operation", "")))
+        if manifest is not None:
+            return _waits_for(manifest, asked.get("hosts") or ())
+    return None
+
+
 @transaction.atomic
 def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunAsked:
     """Queue the run a passed preview showed: its playbook as adopted then,
@@ -647,10 +684,11 @@ def _apply_spec() -> CapabilitySpec:
         Effect.INFRASTRUCTURE_CHANGE,
         Capability.MANAGE_INFRASTRUCTURE,
         ApplyPreviewCommand,
-        waits_for_a_person(every_call)(apply_preview),
+        waits_for_a_person(every_call)(held_back_by(_apply_waits)(apply_preview)),
         execution_notes=(
             "Refuse a run that is no preview, or one that did not pass.",
             "Refuse once the playbook changed after the preview, or you may not run it.",
+            "Refuse while another run waits or works on its playbook or on one of its machines.",
             "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
             WAITS_FOR_APPROVAL,
         ),
@@ -801,7 +839,7 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         shown=partial(run_preview, manifest),
         said=partial(run_said, manifest),
         ends=partial(run_ends, manifest),
-    )(partial(request_run, manifest))
+    )(held_back_by(partial(run_waits, manifest))(partial(request_run, manifest)))
     # A read is keyed afresh at each ask (``request_run``), so asking again finds the first run in the way.
     asked_again = (
         "A read takes no `idempotency_key`. Asked again after `call_timed_out`, it is refused while the first "

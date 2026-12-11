@@ -112,6 +112,43 @@ def ends_by(spec) -> Callable[[ApprovalRequest], str] | None:
     return vars(spec.handler).get(_ENDS) if hasattr(spec.handler, "__dict__") else None
 
 
+# Where ``held_back_by`` puts a handler's reading of what stands in a call's way now.
+_IN_WAY = "in_way"
+
+
+@dataclass(frozen=True, slots=True)
+class InWay:
+    """What stands in the way of running a call now: the refusal its handler
+    would raise, and what a held request's card says in Approve's place
+    (``waits``), linked to it (``href``)."""
+
+    refusal: Exception
+    waits: str
+    href: str
+
+
+def held_back_by[Handler: Callable[..., Any]](
+    in_way: Callable[[Any], InWay | None],
+) -> Callable[[Handler], Handler]:
+    """Declare what would refuse a call of a handler now for something else
+    under way (another run on its machines), read from its validated command,
+    so an agent's ask is refused as the handler would refuse it, and a request
+    held before that began offers no Approve until it ends."""
+
+    def declare(handler: Handler) -> Handler:
+        setattr(handler, _IN_WAY, in_way)
+        return handler
+
+    return declare
+
+
+def in_way_of(spec, command: Any) -> InWay | None:
+    """What stands in the way of running ``command`` through ``spec`` now, when its handler declares it."""
+
+    read = vars(spec.handler).get(_IN_WAY) if hasattr(spec.handler, "__dict__") else None
+    return read(command) if read is not None else None
+
+
 # Where ``waits_for_a_person`` puts a handler's test of a call too wide for a standing rule.
 _WAITS = "waits"
 # The key of a measured baseline that holds the comparison a person decides
