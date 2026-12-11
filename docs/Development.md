@@ -401,8 +401,9 @@ The tests it selects are:
   or base class in a module another imports takes the regular path below;
 - the test modules that ran a function body the change reaches, as the
   record of what each test ran says. CI's suite makes it on every run of the
-  Test job: under coverage.py's C tracer, each class's lines kept under its
-  module's name (a dynamic context), read into the function bodies each test
+  Test job: under coverage.py's sysmon core, each class's lines kept under its
+  module's name (a dynamic context, whole once each switch restarts the
+  events the core turned off), read into the function bodies each test
   module ran, each by its module, its name and a fingerprint of its body as
   it ran, and kept as the artifact `test-record-<tree>`, named by the tree
   the suite ran on. fast fetches the one of the newest commit within ten

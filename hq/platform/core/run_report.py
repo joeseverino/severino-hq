@@ -35,6 +35,9 @@ REPORTS = "HQ_TEST_REPORTS"
 # profiler (profiling.sampling) reads another process's memory, which macOS
 # grants only to root.
 PROFILES = "HQ_TEST_PROFILES"
+# Set by a run that records what each test module ran (CI's suite, mise-tasks/test/suite): each class's
+# lines are kept under its module's name, for tools/gate/ran.py.
+RECORDING = "HQ_TEST_RECORD"
 # The frames a class's profile is summed up by, the costliest first.
 PROFILE_FRAMES = 25
 
@@ -290,14 +293,19 @@ class CompositionRemoteRunner(RemoteTestRunner):
 
 
 def measuring(module: str) -> None:
-    """Under coverage with a core that keeps contexts (CI's suite run, mise-tasks/test/suite), what runs from
-    here on is kept under the test module's name: tools/gate/ran.py reads which tests ran which lines by it."""
+    """In a run that records what each test module ran, what runs from here on is kept under the test
+    module's name (a dynamic context): tools/gate/ran.py reads which tests ran which lines by it."""
 
     # Imported only by a run under coverage, which the image never makes.
     coverage = sys.modules.get("coverage")
     current = coverage.Coverage.current() if coverage else None
-    if current is not None and current.config.core == "ctrace":
-        current.switch_context(module)
+    if current is None or not os.environ.get(RECORDING):
+        return
+    current.switch_context(module)
+    # coverage's sysmon core, a fraction of the C tracer's cost, turns off each line's event once it has
+    # seen the line, so the context would miss every line an earlier module ran. Turned back on here,
+    # each line fires once more under the new context, and the context holds every line the module ran.
+    sys.monitoring.restart_events()
 
 
 class ClassTimedSuite(unittest.TestSuite):

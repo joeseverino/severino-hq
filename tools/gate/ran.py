@@ -1,7 +1,7 @@
 """What each test module ran: the record fast selects tests from (docs/Development.md, What `fast` runs).
 
-CI's suite runs under coverage.py's C tracer, which keeps each line it runs under the test module running
-then (a dynamic context, switched as each class sets up: hq/platform/core/run_report.py ``measuring``). The
+CI's suite keeps each line it runs under the test module running then (a dynamic context, switched as each
+class sets up: hq/platform/core/run_report.py ``measuring``). The
 record keeps, for each function body a test ran a line of, its module, its name and its fingerprint then
 (names.py ``fingerprint``), pytest-testmon's model: a body whose fingerprint differs in the tree now, or
 that is gone, selects the tests that ran it, so the record answers on any tree. CI keeps it as an artifact
