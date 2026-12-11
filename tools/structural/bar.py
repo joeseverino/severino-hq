@@ -32,6 +32,10 @@ QUERY = f"MATCH (f) WHERE f:Function OR f:Method RETURN {', '.join(COLUMNS)}"
 # unchanged tree answers without indexing it again. The newest KEPT stay.
 CACHE = ROOT / "var" / "structural"
 KEPT = 16
+# The checkout the graph indexes: the tree the key digests, which git writes
+# into a repository of the bar's own. The graph aborts a run whose inputs move
+# under it, and nothing but the bar writes here.
+COPY = CACHE / "tree"
 HEADER = (
     "# Structural baseline for `mise run lint:structural`: each near-duplicate\n"
     "# pair outside tests. Pairs only leave. Rewrite with --record.\n"
@@ -98,10 +102,13 @@ def build_inspector(directory: Path) -> Path:
 
 
 def main(asked: Usage) -> int:
-    key = inputs_key()
+    tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True).stdout
+    # Only the repository's ignore rules apply, so every machine reads the same files.
+    tree = working_tree(ROOT, user_ignores=False, leaving=[str(BASELINE.relative_to(ROOT))])
+    key = inputs_key(tracked, tree)
     current = cached(key)
     if current is None:
-        current = measure()
+        current = measure(tree, tracked)
         if current is None:
             return 1
         keep(key, current)
@@ -122,15 +129,15 @@ def main(asked: Usage) -> int:
     return compare(unexplained)
 
 
-def measure() -> dict[str, str | None] | None:
-    """Every pair outside tests with what explains it, from a graph of this
-    tree; None when the classifier refuses the graph."""
+def measure(tree: str, tracked: bytes) -> dict[str, str | None] | None:
+    """Every pair outside tests with what explains it, from a graph of
+    ``tree``; None when the classifier refuses the graph."""
 
     project = "structural-bar"
     # The graph's indexes outlive the run, so the graph's own incremental
     # route reindexes only the files whose size, mtime or content moved, and
     # rebuilds whole on a store it cannot trust or a new index format. A lock
-    # keeps a second run in this checkout from writing the store at once.
+    # keeps a second run in this checkout from writing the store or COPY at once.
     indexes = CACHE / "graph"
     indexes.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Under /tmp: the daemon's socket lives in its run directory, and a socket's
@@ -142,26 +149,65 @@ def measure() -> dict[str, str | None] | None:
         fcntl.flock(held, fcntl.LOCK_EX)
         store = Path(scratch)
         (store / "run").mkdir(mode=0o700)
-        cli(store, "index_repository", {"repo_path": str(ROOT), "mode": "full", "name": project})
+        check_out(tree, tracked)
+        cli(store, "index_repository", {"repo_path": str(COPY), "mode": "full", "name": project})
         try:
-            return similar_pairs(ROOT, build_inspector(store), graph_pages(store, project))
+            return similar_pairs(COPY, build_inspector(store), graph_pages(store, project))
         except ValueError as refused:
             print(f"the structural bar cannot trust the graph: {refused}", file=sys.stderr)
             return None
 
 
-def inputs_key() -> str:
+def check_out(tree: str, tracked: bytes) -> None:
+    """Make COPY hold ``tree`` as git checks it out: a file whose content and
+    stat the last checkout recorded is left alone, so the graph's incremental
+    route sees only what moved; one changed, missing or gone is rewritten or
+    removed. Its index lists what the checkout tracks, which the graph and the
+    classifier ask git for."""
+
+    meta = COPY / ".git"
+    if not meta.is_dir():
+        subprocess.run(["git", "init", "--quiet", "--template=", str(COPY)], check=True)
+    # The tree's objects are the checkout's, which working_tree wrote.
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    (meta / "objects" / "info").mkdir(parents=True, exist_ok=True)
+    (meta / "objects" / "info" / "alternates").write_text(f"{common}/objects\n")
+
+    def git(index: str, *args: str, given: bytes | None = None) -> bytes:
+        env = os.environ | {"GIT_DIR": str(meta), "GIT_WORK_TREE": str(COPY), "GIT_INDEX_FILE": str(meta / index)}
+        return subprocess.run(["git", *args], cwd=COPY, env=env, input=given, check=True, capture_output=True).stdout
+
+    git("checked-out", "read-tree", "--reset", "-u", tree)
+    names = set(tracked.split(b"\0"))
+    entries = git("checked-out", "ls-tree", "-r", "-z", tree).split(b"\0")
+    (meta / "index").unlink(missing_ok=True)
+    git(
+        "index",
+        "update-index",
+        "-z",
+        "--index-info",
+        given=b"".join(entry + b"\0" for entry in entries if entry and entry.split(b"\t", 1)[1] in names),
+    )
+
+
+def inputs_key(tracked: bytes, tree: str) -> str:
     """Everything the pairs depend on, as one digest: the graph and Go
     releases that read the tree, which files are tracked (the classifier
-    trusts only tracked generator provenance), and the content of every file
-    git sees, the bar's own among them, since the graph indexes those and none
-    git ignores. The baseline is left out: it is compared after."""
+    trusts only tracked generator provenance), and the tree of every file git
+    sees, the bar's own among them, which the graph indexes. The baseline is
+    left out: it is compared after."""
 
     digest = hashlib.sha256()
-    for command in ([TOOL, "--version"], ["go", "version"], ["git", "ls-files", "-z"]):
+    for command in ([TOOL, "--version"], ["go", "version"]):
         digest.update(subprocess.run(command, cwd=ROOT, check=True, capture_output=True).stdout)
-    # Only the repository's ignore rules apply: the graph never reads the user's global ones.
-    digest.update(working_tree(ROOT, user_ignores=False, leaving=[str(BASELINE.relative_to(ROOT))]).encode())
+    digest.update(tracked)
+    digest.update(tree.encode())
     return digest.hexdigest()
 
 
