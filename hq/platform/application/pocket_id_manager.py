@@ -11,6 +11,7 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, MANAGER_ID, MANAGER_SCOPES
 
 from .findings.steps import Do
+from .infrastructure import declared_resources
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +69,8 @@ def _steps(manager: str, origin: str, issuer: str, public_key: str) -> tuple[Do,
 def registration() -> Registration | None:
     """The manager client, or None before HQ declares its API in Pocket ID."""
 
-    resource = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).first()
+    # Found among the declarations the page reads, rather than read again.
+    resource = next((each for each in declared_resources() if (each.kind, each.key) == (API_KIND, API_RECORD)), None)
     if resource is None:
         return None
     status, spec = resource.status or {}, resource.spec or {}

@@ -140,11 +140,11 @@ def declared_resources() -> tuple[ManagedResource, ...]:
 
 
 def enabled_resources() -> tuple[ManagedResource, ...]:
-    """Every enabled declaration, read once per projection and shared."""
+    """Every enabled declaration, from the one read of them all."""
 
     return read_once(
         "infrastructure.enabled_resources",
-        lambda: tuple(ManagedResource.objects.filter(enabled=True)),
+        lambda: tuple(resource for resource in declared_resources() if resource.enabled),
     )
 
 
