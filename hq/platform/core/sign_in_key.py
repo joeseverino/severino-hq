@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import secrets
-import time
 from contextlib import suppress
 from pathlib import Path
 from typing import cast
@@ -21,6 +20,7 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from django.conf import settings
+from django.utils import timezone
 from jwt.algorithms import ECAlgorithm
 
 from hq.platform.application.site import site_url
@@ -104,7 +104,7 @@ def assertion() -> str:
     unambiguous value.
     """
 
-    now = int(time.time())
+    now = int(timezone.now().timestamp())
     claims = {
         "iss": issuer(),
         "sub": settings.OIDC_RP_CLIENT_ID,
