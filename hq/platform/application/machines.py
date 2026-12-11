@@ -204,12 +204,17 @@ def _own(address: str) -> bool:
 
 
 def machine_catalog(*, served_at: tuple[str, ...] | None = None) -> tuple[Machine, ...]:
-    """Every machine anything has reported, with what ties to it.
+    """Every machine anything has reported, with what ties to it, read once
+    per projection and shared by every caller in it.
 
     ``served_at`` is the address a request reached HQ on; left out, the
     projection's (see ``hq_self.serving``), else none.
     """
 
+    return read_once(f"machines.catalog:{served_at!r}", lambda: _catalog(served_at))
+
+
+def _catalog(served_at: tuple[str, ...] | None) -> tuple[Machine, ...]:
     connections = connection_rows()
     containers = _containers()
     opened = _reached(connections)
@@ -318,8 +323,7 @@ def machine(name: str, *, served_at: tuple[str, ...] | None = None) -> Machine |
     declared under, for instance."""
 
     wanted = name.strip().lower()
-    # Inside a projection, the catalog every section and the relation graph share.
-    catalog = machines_once() if served_at is None else machine_catalog(served_at=served_at)
+    catalog = machine_catalog(served_at=served_at)
     return next(
         (item for item in catalog if item.name.lower() == wanted),
         next(
@@ -609,9 +613,3 @@ def resources() -> tuple[ResourceSpec, ...]:
             web_route="control_plane:machines",
         ),
     )
-
-
-def machines_once() -> tuple:
-    """The machine catalog, read once per projection and shared."""
-
-    return read_once("machines.catalog", machine_catalog)

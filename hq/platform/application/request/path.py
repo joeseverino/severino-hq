@@ -497,7 +497,7 @@ def _answered(hop: Hop) -> Reading:
             running.id
             # The container's name, not the hop's label ("Container"), which
             # matches nothing.
-            for machine in machines.machines_once()
+            for machine in machines.machine_catalog()
             for running in machine.containers
             if running.name == hop.name and running.id
         )

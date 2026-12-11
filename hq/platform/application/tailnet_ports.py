@@ -116,7 +116,7 @@ def port_on(device: str, number: int) -> Port | None:
 
 def _machine_of(device: str) -> str:
     return next(
-        (item.name for item in machines.machines_once() if item.presence and item.presence.tailnet_name == device),
+        (item.name for item in machines.machine_catalog() if item.presence and item.presence.tailnet_name == device),
         "",
     )
 
@@ -131,7 +131,9 @@ def grant_machines(names) -> tuple:
         if any(name == "*" or name in device.principals or name in device.addresses for name in names)
     }
     return tuple(
-        item for item in machines.machines_once() if item.presence is not None and item.presence.tailnet_name in wanted
+        item
+        for item in machines.machine_catalog()
+        if item.presence is not None and item.presence.tailnet_name in wanted
     )
 
 
@@ -162,7 +164,7 @@ def port_order(entry) -> tuple[int, str]:
 
 def _ports() -> dict[tuple[str, int], Port]:
     found = policy()
-    catalog = machines.machines_once()
+    catalog = machines.machine_catalog()
     by_device = {item.presence.tailnet_name: item for item in catalog if item.presence is not None}
     admitted: dict[tuple[str, int], list[str]] = {}
     # The sweep's answer is Tailscale's own; a grant's word stands only for a

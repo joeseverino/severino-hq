@@ -14,7 +14,7 @@ from .security import Principal
 lazy from . import cadence
 lazy from .connections.catalog import connection_added
 lazy from .glance import dashboard_machines
-lazy from .machines import machines_once
+lazy from .machines import machine_catalog
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +41,7 @@ def remaining(principal: Principal) -> tuple[SetupStep, ...]:
 
 
 def _steps(principal: Principal) -> tuple[SetupStep, ...]:
-    machines = bool(machines_once())
+    machines = bool(machine_catalog())
     found = (
         SetupStep(
             "controller",

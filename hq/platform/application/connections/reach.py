@@ -111,7 +111,7 @@ def _named_network(host: str) -> str:
 def connection_reach(endpoints: Iterable[tuple[str, str]]) -> dict[str, ConnectionReach]:
     """``connection_ref -> ConnectionReach`` for each ``(ref, endpoint)`` with a host."""
 
-    known = machines_by_name(machines.machines_once())
+    known = machines_by_name(machines.machine_catalog())
     index = machines_index()
     answers = observed_answers()
     found: dict[str, ConnectionReach] = {}

@@ -53,7 +53,7 @@ lazy from ..answers.path import HopRow
 lazy from ..answers.reading import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
 lazy from ..infrastructure import enabled_resources
 lazy from ..locate import index_of
-lazy from ..machines import machines_once
+lazy from ..machines import machine_catalog
 lazy from ..projection import read_once
 lazy from ..resource_refusals import READINGS
 lazy from ..zones import zone_names
@@ -211,7 +211,7 @@ def connection_names() -> Mapping[str, str]:
 def connection_readings() -> tuple[ConnectionReading, ...]:
     """Every connection every controller last reported, and what ties to it."""
 
-    catalog = machines_once()
+    catalog = machine_catalog()
     known = machines_by_name(catalog)
     # And by address, through the same resolver every other surface uses, so a
     # credential pointing at a machine HQ knows names it rather than printing a

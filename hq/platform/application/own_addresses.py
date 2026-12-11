@@ -88,5 +88,5 @@ def tailnet_sightings() -> Sightings:
 
     return read_once(
         "machines.sightings",
-        lambda: sightings(machine.presence for machine in machines.machines_once() if machine.presence is not None),
+        lambda: sightings(machine.presence for machine in machines.machine_catalog() if machine.presence is not None),
     )

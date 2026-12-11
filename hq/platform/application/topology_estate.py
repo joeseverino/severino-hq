@@ -25,7 +25,7 @@ from .entity_links import entity_link
 from .facts import Joined, Subject, inventory_records, readings
 from .inventory import record_identity
 from .locate import Machines, index_of
-from .machines import machines_once
+from .machines import machine_catalog
 from .paths import path_to
 from .projection import iso, read_once
 from .references import Kind
@@ -90,7 +90,7 @@ def machine_nodes() -> MachineNodes:
 
 
 def _machine_nodes() -> MachineNodes:
-    catalog = machines_once()
+    catalog = machine_catalog()
     ids: dict[str, str] = {}
     for machine in catalog:
         for name in (machine.name, *machine.aliases):
@@ -156,7 +156,7 @@ def _observed(nodes, edges, estate: _Estate) -> None:
 
 
 def _machines(nodes, edges) -> _Estate:
-    catalog = machines_once()
+    catalog = machine_catalog()
     connections: dict[str, list[str]] = {}
     for node in nodes.values():
         if node.kind == "connection":
@@ -220,7 +220,7 @@ _SERVICE_SUBTITLES = {"observed": "Service not in HQ"}
 
 
 def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
-    own = hq_service(catalog=machines_once())
+    own = hq_service(catalog=machine_catalog())
     for service in listed_services():
         node_id = Kind.SERVICE.of(service.hostname)
         nodes[node_id] = TopologyNode(

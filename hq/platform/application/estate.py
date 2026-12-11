@@ -145,7 +145,7 @@ def _estate() -> Estate:
     domains = zones.zone_names()
     hostnames = {service.hostname for service in listed}
     return Estate(
-        machines=machines.machines_once(),
+        machines=machines.machine_catalog(),
         services=listed,
         domains=domains,
         connections=connection_states(),

@@ -241,7 +241,7 @@ class PathTests(TestCase):
         running = Running.of({"host": "example-host", "name": "app", "state": "running", **record}, timezone.now())
         machine = SimpleNamespace(name="example-host", aliases=(), declaration="", containers=[running])
         with (
-            mock.patch("hq.platform.application.machines.machines_once", return_value=(machine,)),
+            mock.patch("hq.platform.application.machines.machine_catalog", return_value=(machine,)),
             projection_scope(),
         ):
             return _container_reading("app", "example-host")[1]
