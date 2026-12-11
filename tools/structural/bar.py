@@ -42,7 +42,8 @@ def cli(store: Path, tool: str, arguments: dict) -> dict:
     # The graph's store and daemon directory are the gate's own, so it meets no
     # daemon an editor started from another build and no index of another tree.
     env = os.environ | {"CBM_CACHE_DIR": str(CACHE / "graph"), "CBM_RUNTIME_DIR": str(store / "run")}
-    # The tool says why it could not answer; without that this fails silently.
+    # The tool says why it could not answer: with --json, a tool's error is its
+    # answer on stdout, and anything before the call on stderr.
     answer = subprocess.run(
         [TOOL, "cli", "--json", tool],
         input=json.dumps(arguments),
@@ -54,7 +55,13 @@ def cli(store: Path, tool: str, arguments: dict) -> dict:
     if answer.returncode != 0:
         # A tool killed by a signal (the memory limit's, say) writes no stderr.
         ended = f"signal {-answer.returncode}" if answer.returncode < 0 else f"status {answer.returncode}"
-        print(f"structural bar: the graph's {tool} ended on {ended}", answer.stderr, sep="\n", file=sys.stderr)
+        print(
+            f"structural bar: the graph's {tool} ended on {ended}",
+            answer.stdout,
+            answer.stderr,
+            sep="\n",
+            file=sys.stderr,
+        )
         raise SystemExit(1)
     return json.loads(answer.stdout)
 
