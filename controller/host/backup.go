@@ -77,17 +77,14 @@ func ReadBackupSettings(getenv func(string) string) (BackupSettings, error) {
 // parseRecipient admits only a post-quantum hybrid recipient (ML-KEM-768 with
 // X25519), naming any other so the unit's setting can be corrected.
 func parseRecipient(recipient string) (*age.HybridRecipient, error) {
-	if strings.HasPrefix(recipient, "age1pq1") {
-		parsed, err := age.ParseHybridRecipient(recipient)
-		if err != nil {
-			return nil, fmt.Errorf("SEVERINO_BACKUP_AGE_RECIPIENTS: %w", err)
-		}
-		return parsed, nil
+	if !strings.HasPrefix(recipient, "age1pq1") {
+		return nil, fmt.Errorf("SEVERINO_BACKUP_AGE_RECIPIENTS names %q, which is not a post-quantum age1pq1 recipient: a backup is encrypted only to keys made with age-keygen -pq", recipient)
 	}
-	if _, err := age.ParseX25519Recipient(recipient); err == nil {
-		return nil, fmt.Errorf("SEVERINO_BACKUP_AGE_RECIPIENTS names %s, a classic X25519 recipient: a backup is encrypted only to post-quantum age1pq1 keys, made with age-keygen -pq", recipient)
+	parsed, err := age.ParseHybridRecipient(recipient)
+	if err != nil {
+		return nil, fmt.Errorf("SEVERINO_BACKUP_AGE_RECIPIENTS: %w", err)
 	}
-	return nil, fmt.Errorf("SEVERINO_BACKUP_AGE_RECIPIENTS names %q, which is not a post-quantum age1pq1 recipient", recipient)
+	return parsed, nil
 }
 
 // Backup archives HQ's volumes, where docker says they are, so a host
