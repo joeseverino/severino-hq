@@ -12,27 +12,27 @@ tool (
 
 require (
 	filippo.io/age v1.4.0
-	github.com/aws/aws-sdk-go-v2 v1.48.2
+	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/cenkalti/backoff/v7 v7.0.3
-	github.com/coder/websocket v1.8.15
-	github.com/compose-spec/compose-go/v2 v2.17.0
+	github.com/coder/websocket v1.8.16
+	github.com/compose-spec/compose-go/v2 v2.18.0
 	github.com/emersion/go-ical v0.0.0-20261112170022-46c5b53a1723
-	github.com/go-acme/lego/v5 v5.8.1
+	github.com/go-acme/lego/v5 v5.10.1
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/letsencrypt/pebble/v2 v2.10.3
-	github.com/miekg/dns v1.1.73
+	github.com/miekg/dns v1.1.74
 	github.com/oapi-codegen/runtime v1.10.0
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.61.0
 	golang.org/x/sync v0.25.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/tools v0.53.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/tools v0.54.0
 	tailscale.com/client/tailscale/v2 v2.12.0
 )
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
-	github.com/aws/smithy-go v1.28.11 // indirect
+	github.com/aws/smithy-go v1.29.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/distribution/reference v0.5.0 // indirect
 	github.com/dlclark/regexp2 v1.12.0 // indirect
@@ -55,11 +55,11 @@ require (
 	github.com/theory/jsonpath v0.12.3 // indirect
 	github.com/xhit/go-str2duration/v2 v2.1.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
-	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.64.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
-	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
-	golang.org/x/text v0.44.0 // indirect
-	golang.org/x/vuln v1.10.0 // indirect
+	golang.org/x/telemetry v0.0.0-20261209163622-71384a4e5764 // indirect
+	golang.org/x/text v0.45.0 // indirect
+	golang.org/x/vuln v1.11.0 // indirect
 	software.sslmate.com/src/go-pkcs12 v0.7.4 // indirect
 )
