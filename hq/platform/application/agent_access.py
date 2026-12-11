@@ -344,8 +344,11 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
     now, as ``principal``. False while HQ names no issuer, no resource or no
     Pocket ID connection, so it declares none; unchanged, it writes nothing."""
 
+    # The settings first: every sweep asks, and reading the connections costs more.
+    if not (settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE):
+        return False
     connection = next((each.connection_ref for each in connections_for("pocket_id")), "")
-    if not (settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE and connection):
+    if not connection:
         return False
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
     permissions = catalog()
