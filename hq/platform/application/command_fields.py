@@ -27,6 +27,11 @@ if TYPE_CHECKING:
     from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
     from pydantic_core import CoreSchema
 
+# A client the identity provider registered. A client known only by a Client
+# ID Metadata Document is named by a URL, which this refuses, so one opt-in
+# covering every such client can never reach a person's standing.
+REGISTERED_CLIENT_ID = r"^[A-Za-z0-9._-]+$"
+
 # The JSON Schema extension a record-naming field carries.
 NAMES_RECORDS = "x-hq-records"
 # The JSON Schema extension a record-naming field carries when only some of

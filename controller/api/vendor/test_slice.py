@@ -137,6 +137,8 @@ class SliceTests(unittest.TestCase):
     def test_the_slice_keeps_the_servers_and_refuses_a_spec_without_any(self):
         result = self.run_slice('[decodes]\nread = ["answer"]\n')
         self.assertEqual(result["servers"], [{"url": "https://api.example.com"}])
+        self_hosted = self.run_slice('servers = [{ url = "/" }]\n', servers=())
+        self.assertEqual(self_hosted["servers"], [{"url": "/"}])
         with self.assertRaisesRegex(SystemExit, "names no servers"):
             self.run_slice("", servers=())
 

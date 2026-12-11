@@ -11,8 +11,7 @@ from django.db import DatabaseError, transaction
 from hq.platform.core.models import OwnDevice
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
-from .command_fields import Describe
-from .integration_specs import REGISTERED_CLIENT_ID
+from .command_fields import REGISTERED_CLIENT_ID, Describe
 from .linked_accounts import SIGN_IN, linked_login
 from .record_errors import PolicyError
 from .security import Principal, person

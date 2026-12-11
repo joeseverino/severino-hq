@@ -305,8 +305,10 @@ def main(path):
     with Path(path).open(encoding="utf-8") as handle:
         spec = json.load(handle)
     # The spec's servers stay, so the provider's base URL is the vendor's
-    # statement rather than a literal.
-    if not spec.get("servers"):
+    # statement rather than a literal. A self-hosted vendor whose spec names
+    # none states them in slice.toml.
+    servers = spec.get("servers") or settings.get("servers")
+    if not servers:
         raise SystemExit("upstream names no servers")
     wanted = set(operation_ids(vendor / "oapi-codegen.yaml"))
     paths, roots = slice_paths(spec, wanted, settings)
@@ -322,7 +324,7 @@ def main(path):
     slice_spec = {
         "openapi": spec["openapi"],
         "info": {"title": spec["info"]["title"], "version": spec["info"]["version"]},
-        "servers": spec["servers"],
+        "servers": servers,
         "paths": dict(sorted(paths.items())),
         "components": dict(sorted(components.items())),
     }

@@ -13,6 +13,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db.models import F
+from django.test import override_settings
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
 from hq.platform.application import (
@@ -25,7 +26,7 @@ from hq.platform.application import (
     roles,
     tailnet,
 )
-from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK
+from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK, SET_AGENT_GRANT
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.agent_limits import Slot
 from hq.platform.application.approvals import is_held
@@ -52,7 +53,7 @@ from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, O
 
 from . import doors
 from .infra import CERTIFICATE
-from .names import LAPTOP_NAME, MACHINE, PHONE_NAME, TAILNET, now, tailnet_v4
+from .names import HQ, LAPTOP_NAME, MACHINE, PHONE_NAME, TAILNET, now, tailnet_v4
 from .network import POLICY, POLICY_KEY
 
 AGENT = "ops-agent"
@@ -272,6 +273,20 @@ def lately(owner=None):
         ).answer
     _expect(registered, registered["ok"], "done")
     OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
+    # The assistant asks on its person's behalf, and the runner reads as itself.
+    for client, grant in ((ASSISTANT, {"delegated": True}), (RUNNER, {"machine": ["read", "sync_documentation"]})):
+        with (
+            override_settings(OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api"),
+            doors.page("agent_grant"),
+        ):
+            granted = run_capability(
+                SET_AGENT_GRANT,
+                grant,
+                principal=web_principal(owner),
+                target=client,
+                idempotency_key=f"example-{client}",
+            ).answer
+        _expect(granted, granted.get("ok") is True, "granted")
 
 
 def assistant_claims(person=PERSON, client=ASSISTANT):

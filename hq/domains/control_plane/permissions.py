@@ -181,3 +181,20 @@ class Portainer(Permission):
         return cls._member(shown, shown)
 
     ENVIRONMENT_ACCESS = "environment access"
+
+
+class PocketID(Permission):
+    """Scopes on Pocket ID's own API, as its admin screen lists them when a
+    client is granted that API, and as a token request names them.
+
+    https://github.com/pocket-id/pocket-id/blob/v3.0.0/backend/internal/authz/scope.go
+    """
+
+    def __new__(cls, scope: str) -> Self:
+        return cls._member(scope, scope)
+
+    APIS_READ = "apis:read"
+    APIS_WRITE = "apis:write"
+    CLAIM_MAPPING_POLICIES_READ = "claim-mapping-policies:read"
+    CLIENTS_READ = "clients:read"
+    GROUPS_READ = "groups:read"

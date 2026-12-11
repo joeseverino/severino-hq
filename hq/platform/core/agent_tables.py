@@ -1,7 +1,7 @@
 """The Agents page's tables: the devices waiting for approval, each agent,
 each agent's devices, the reader's own apps, and what the MCP endpoint offers."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -251,6 +251,30 @@ def own_devices(found: Sequence[tuple[Any, Any]]) -> DataTable:
         for device, actions in found
     )
     return DataTable("Your apps", columns, rows, region={"empty": "None registered."})
+
+
+def grants(found: Sequence[tuple[Mapping[str, Any], Any]]) -> DataTable:
+    """What each agent's client may ask HQ's API for in Pocket ID, as Pocket
+    ID's own screen splits it, each removable from its row."""
+
+    columns = (
+        TableColumn("Client", kind="identifier"),
+        TableColumn("On behalf of people"),
+        TableColumn("As itself"),
+    )
+    rows = tuple(
+        Row(
+            (
+                replace(_code(grant["client_id"]), header=True),
+                Cell("Every permission" if grant["delegated"] else ""),
+                Cell(parts=_codes(grant["machine"])) if grant["machine"] else Cell(""),
+            ),
+            actions=actions,
+            data={"grant": grant["client_id"]},
+        )
+        for grant, actions in found
+    )
+    return DataTable("Grants", columns, rows, region={"empty": "No agent granted."})
 
 
 def offers(endpoint: Any) -> DataTable:

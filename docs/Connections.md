@@ -298,3 +298,28 @@ Store it as an API Credential item:
 | `credential` | the secret | The item's own credential field. |
 | `website` | yours | A field labeled website. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
+
+## Pocket ID
+
+HQ's permissions in Pocket ID, kept in step with each release, and the agents granted them.
+
+A confidential client of its own in Pocket ID, given these permissions As itself under Administration, APIs, Pocket ID, Clients. [Setup page](https://pocket-id.org/docs/api#use-oauth-for-a-service)
+
+Permissions, and no others:
+
+- `apis:read`
+- `apis:write`
+- `claim-mapping-policies:read`
+- `clients:read`
+- `groups:read`
+
+Store it as an API Credential item:
+
+| Field | Value | What it is |
+| --- | --- | --- |
+| `connection_ref` | `pocket-id` | Any name; how HQ refers to this connection. |
+| `projection` | `oauth_client` | The shape HQ reads the item as. |
+| `env_prefix` | `POCKET_ID` | Says which service it is for. |
+| `username` | yours | The item's own username field. |
+| `credential` | the secret | The item's own credential field. |
+| `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |

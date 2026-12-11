@@ -532,16 +532,16 @@ def save_adopted(
 def save_sourced(
     command: ManagedResourceCommand, *, principal: Principal, current_key: str | None = None
 ) -> ResourceSaved:
-    """Write down a record HQ derives from its source, as HQ, new or over ``current_key``.
+    """Write down a record HQ derives from its source, new or over ``current_key``.
 
     Asks no consent: only a record its kind's ``sourced`` claims is written,
-    one no person edits, and nothing is applied for a kind that is a
-    declaration alone.
+    one no person edits by hand. Nothing is applied here: a kind that
+    reconciles does so on its schedule, as each new generation is due.
     """
 
     provider = PROVIDERS[command.kind]
     drawn = ManagedResource(key=command.key, kind=command.kind, spec=command.spec)
-    if not provider.declaration_only or provider.sourced is None or not provider.sourced(drawn):
+    if provider.sourced is None or not provider.sourced(drawn):
         raise PolicyError("HQ writes only a record its source names.")
     return _save(command, principal=principal, consented=None, current_key=current_key)
 

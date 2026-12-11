@@ -12860,6 +12860,19 @@
         },
         "type": "object"
       },
+      "DeclaredPocketIDAPISpec": {
+        "properties": {
+          "kind": {
+            "const": "pocket_id.api",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PocketIDAPISpec"
+          }
+        },
+        "type": "object"
+      },
       "DeclaredPortainerContainerSpec": {
         "properties": {
           "kind": {
@@ -18439,6 +18452,10 @@
                 "title": "Declared source spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredPocketIDAPISpec",
+                "title": "Declared pocket idapispec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredHostUnitSpec",
                 "title": "Declared host unit spec"
               }
@@ -18699,6 +18716,10 @@
               {
                 "$ref": "#/components/schemas/DeclaredSourceSpec",
                 "title": "Declared source spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredPocketIDAPISpec",
+                "title": "Declared pocket idapispec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredHostUnitSpec",
@@ -20313,6 +20334,7 @@
           "cloudflare.zone",
           "automation.operation",
           "automation.source",
+          "pocket_id.api",
           "host.unit"
         ],
         "type": "string",
@@ -20331,6 +20353,7 @@
           "network": "Network",
           "npm.proxy_host": "Proxy host",
           "pki.authority": "Certificate authority",
+          "pocket_id.api": "Pocket ID API",
           "portainer.container": "Container",
           "tailscale.device": "Tailnet device",
           "tailscale.policy": "Tailnet policy",
@@ -24086,6 +24109,146 @@
             "$ref": "#/components/schemas/PlaybookRow/properties/title"
           }
         },
+        "type": "object"
+      },
+      "PocketIDAPISpec": {
+        "additionalProperties": false,
+        "description": "HQ's API in Pocket ID: where, its permissions, and its agents' grants.",
+        "properties": {
+          "connection_ref": {
+            "description": "The Pocket ID connection that writes it.",
+            "maxLength": 160,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+            "title": "Connection",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "device": {
+            "description": "The permission that marks a client as its owner's own device, which no grant HQ writes gives or takes.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Device permission",
+            "type": "string"
+          },
+          "grants": {
+            "default": [],
+            "description": "What each agent's client may ask for.",
+            "items": {
+              "$ref": "#/components/schemas/PocketIDGrant"
+            },
+            "maxItems": 200,
+            "title": "Grants",
+            "type": "array"
+          },
+          "issuer": {
+            "description": "The Pocket ID HQ signs in through, by its issuer.",
+            "maxLength": 350,
+            "minLength": 1,
+            "pattern": "^https://",
+            "title": "Pocket ID",
+            "type": "string"
+          },
+          "name": {
+            "default": "Severino HQ",
+            "description": "What Pocket ID calls the API, when HQ makes it.",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Every permission the API lists, own_device among them.",
+            "items": {
+              "$ref": "#/components/schemas/PocketIDPermission"
+            },
+            "maxItems": 1000,
+            "title": "Permissions",
+            "type": "array"
+          },
+          "resource": {
+            "description": "HQ's API there, by its resource: the audience HQ checks each token for.",
+            "maxLength": 350,
+            "minLength": 1,
+            "pattern": "^https://",
+            "title": "Resource",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "issuer",
+          "resource",
+          "device",
+          "permissions"
+        ],
+        "type": "object"
+      },
+      "PocketIDGrant": {
+        "additionalProperties": false,
+        "description": "What one agent's client may ask HQ's API for.",
+        "properties": {
+          "client_id": {
+            "description": "The agent's client, by the id Pocket ID registered.",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "title": "Client",
+            "type": "string"
+          },
+          "delegated": {
+            "default": false,
+            "description": "Whether it may ask for every permission but own_device on a signed-in person's behalf.",
+            "title": "On behalf of people",
+            "type": "boolean"
+          },
+          "machine": {
+            "default": [],
+            "description": "The permissions it holds as itself, each by its key.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "As itself",
+            "type": "array"
+          }
+        },
+        "required": [
+          "client_id"
+        ],
+        "type": "object"
+      },
+      "PocketIDPermission": {
+        "additionalProperties": false,
+        "description": "One permission on HQ's API: its key is a capability a token carries.",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "The commands it permits, as Pocket ID lists them.",
+            "maxLength": 200,
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "description": "The scope a token carries, a capability's name.",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$",
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "description": "The permission in words, as Pocket ID lists it.",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
         "type": "object"
       },
       "PolicyAmended": {
@@ -32506,6 +32669,7 @@
           "npm.stream",
           "nws.forecast",
           "pki.authority",
+          "pocket_id.api",
           "portainer.compose_project",
           "portainer.container",
           "portainer.environment",
@@ -32587,6 +32751,7 @@
           "npm.stream": "NPM stream",
           "nws.forecast": "Weather forecast",
           "pki.authority": "Certificate authority",
+          "pocket_id.api": "Pocket ID API",
           "portainer.compose_project": "Compose project",
           "portainer.container": "Container",
           "portainer.environment": "Docker environment",
@@ -45468,6 +45633,7 @@
                 "automation.operation",
                 "automation.source",
                 "calendar.subscription",
+                "pocket_id.api",
                 "host.unit"
               ],
               "type": "string"
@@ -45482,7 +45648,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },
