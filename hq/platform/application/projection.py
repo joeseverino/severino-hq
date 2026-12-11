@@ -84,18 +84,37 @@ def projection_scope(seed: Mapping[str, Any] | None = None, *, apart: bool = Fal
             scope.clear()
 
 
+@contextmanager
+def shared_until_written() -> Iterator[None]:
+    """One projection for work that writes as it goes, as a capability's
+    checks before its transaction are: what it reads is shared until its
+    connection writes, then read anew. Inside a projection already open, that
+    one."""
+
+    if _READ_SCOPE.get() is not None:
+        yield
+        return
+    with _READ_SCOPE.set(_until_written()):
+        yield
+
+
+def _until_written() -> dict[str, Any]:
+    return {_SEED: {}, _WRITES: database.writes()}
+
+
 def serialized_reads[T](work: Callable[[], T]) -> T:
     """Run ``work`` as ``database.serialized`` does, what it reads before it
     first writes shared in one projection, as a page's GET is.
 
     The one way a capability runs (``capabilities``), so no handler derives
-    the same thing twice. Each run reads afresh, a run again after a stale read
-    included, and each write has it read everything anew, so it never reads
-    a value it has just changed.
+    the same thing twice. Each run reads afresh, in a projection of its own
+    whatever was read before its transaction began, a run again after a stale
+    read included, and each write has it read everything anew, so it never
+    reads a value it has just changed.
     """
 
     def scoped() -> T:
-        with _READ_SCOPE.set({_SEED: {}, _WRITES: database.writes()}):
+        with _READ_SCOPE.set(_until_written()):
             return work()
 
     return database.serialized(scoped)
@@ -116,7 +135,7 @@ def read_once[T](key: str, loader: Callable[[], T]) -> T:
 
     scope = _READ_SCOPE.get()
     if scope is None:
-        with _READ_SCOPE.set({_SEED: {}, _WRITES: database.writes()}), _ANSWERED.set(None):
+        with _READ_SCOPE.set(_until_written()), _ANSWERED.set(None):
             return loader()
     count = database.writes() if _WRITES in scope else None
     if count != scope.get(_WRITES):

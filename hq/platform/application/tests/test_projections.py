@@ -588,15 +588,34 @@ class OperationProjectionTests(TestCase):
 
 
 class SerializedReadsTests(TestCase):
-    """What a capability reads is read once between its writes, and afresh after each."""
+    """What a capability reads, in its checks and in its transaction, is read
+    once between its writes, and afresh after each."""
 
     def test_a_read_is_shared_between_the_works_writes(self):
-        from hq.platform.application.projection import read_once, serialized_reads
+        from hq.platform.application.projection import read_once, serialized_reads, shared_until_written
 
+        def checked(work):
+            with shared_until_written():
+                work()
+
+        for door in (serialized_reads, checked):
+            with self.subTest(door.__name__):
+                self._shared_between_writes(door, read_once)
+
+    def test_a_transaction_reads_nothing_its_checks_read_before_it_began(self):
+        from hq.platform.application.projection import read_once, serialized_reads, shared_until_written
+
+        loads = []
+        with shared_until_written():
+            read_once("example.read", lambda: loads.append("checked"))
+            serialized_reads(lambda: read_once("example.read", lambda: loads.append("in its transaction")))
+        self.assertEqual(loads, ["checked", "in its transaction"])
+
+    def _shared_between_writes(self, door, read_once):
         loads = []
 
         def write():
-            slug = f"example-{len(loads)}"
+            slug = f"example-{door.__name__}-{len(loads)}"
             Project.objects.create(name=slug, slug=slug)
 
         def written_while_read():
@@ -613,5 +632,5 @@ class SerializedReadsTests(TestCase):
             for _ in range(2):
                 read_once("example.writes", written_while_read)
 
-        serialized_reads(work)
+        door(work)
         self.assertEqual(loads, ["read", "after a write", "written while read", "written while read"])
