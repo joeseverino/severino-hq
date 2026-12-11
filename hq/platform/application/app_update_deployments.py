@@ -118,7 +118,7 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
         found = next(
             (
                 item
-                for item in held.record.deployments
+                for item in held.deployments
                 if (item.get("environment"), item.get("sha"), item.get("run")) == (host, sha, str(run.pk))
             ),
             {},
