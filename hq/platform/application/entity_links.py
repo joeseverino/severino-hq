@@ -364,10 +364,11 @@ def entity_link(
     provider = PROVIDERS.get(kind)
     if provider is not None:
         if record is None:
-            # A declaration: its page in HQ.
-            named = record_label(identity)
+            # A declaration: its page in HQ. A caller that names it spares
+            # the read of every record its name would otherwise come from.
+            named = label or record_label(identity)
             return EntityLink(
-                label=label or named,
+                label=named,
                 url=page_url(Kind.RESOURCE, identity),
                 kind=kind,
                 kind_label=kind_label(kind),
