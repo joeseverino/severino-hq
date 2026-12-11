@@ -16,7 +16,8 @@ const hostJSON = `{
   "vault": "Example Vault",
   "env_item": "example env",
   "connect": {"unit": "example-connect.service", "url": "http://127.0.0.1:8080", "credential": "op_connect_example"},
-  "runner": {"unit": "actions.runner.example.service", "user": "deployer"}
+  "runner": {"unit": "actions.runner.example.service", "user": "deployer"},
+  "signer": {"origin": "https://hq.example.com", "issuer": "https://id.example.com", "sign_in": "example-sign-in", "manager": "example-manager"}
 }`
 
 func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
@@ -24,17 +25,21 @@ func TestTheHostConfigurationIsReadStrictly(t *testing.T) {
 		t.Fatalf("the example was refused: %v", err)
 	}
 	for name, change := range map[string][2]string{
-		"an unknown field":       {`"vault"`, `"extra": 1, "vault"`},
-		"a quote in a value":     {`"Example Vault"`, `"Example \" Vault"`},
-		"a newline in a value":   {`"example env"`, `"example\nenv"`},
-		"a dollar in a value":    {`"example env"`, `"example $env"`},
-		"Connect off loopback":   {`127.0.0.1:8080`, `10.0.0.5:8080`},
-		"Connect over https":     {`http://127.0.0.1`, `https://127.0.0.1`},
-		"Connect with no port":   {`127.0.0.1:8080`, `127.0.0.1`},
-		"a unit that is a path":  {`example-connect.service`, `../evil.service`},
-		"root as the runner":     {`"deployer"`, `"root"`},
-		"an account with spaces": {`"deployer"`, `"de ployer"`},
-		"a credential with a /":  {`op_connect_example`, `op/connect`},
+		"an unknown field":            {`"vault"`, `"extra": 1, "vault"`},
+		"a quote in a value":          {`"Example Vault"`, `"Example \" Vault"`},
+		"a newline in a value":        {`"example env"`, `"example\nenv"`},
+		"a dollar in a value":         {`"example env"`, `"example $env"`},
+		"Connect off loopback":        {`127.0.0.1:8080`, `10.0.0.5:8080`},
+		"Connect over https":          {`http://127.0.0.1`, `https://127.0.0.1`},
+		"Connect with no port":        {`127.0.0.1:8080`, `127.0.0.1`},
+		"a unit that is a path":       {`example-connect.service`, `../evil.service`},
+		"root as the runner":          {`"deployer"`, `"root"`},
+		"an account with spaces":      {`"deployer"`, `"de ployer"`},
+		"a credential with a /":       {`op_connect_example`, `op/connect`},
+		"a signer origin with a path": {`"https://hq.example.com"`, `"https://hq.example.com/hq"`},
+		"a signer issuer over http":   {`"https://id.example.com"`, `"http://id.example.com"`},
+		"an issuer with a slash":      {`"https://id.example.com"`, `"https://id.example.com/"`},
+		"a signer with no sign-in":    {`"example-sign-in"`, `""`},
 	} {
 		if _, err := ReadConfig([]byte(strings.Replace(hostJSON, change[0], change[1], 1))); err == nil {
 			t.Errorf("%s was accepted", name)

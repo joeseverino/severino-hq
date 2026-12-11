@@ -124,7 +124,10 @@ def _declared(name: str) -> dict[str, str]:
     base, at, rest = name.partition("@")
     instance, _, kind = rest.rpartition(".")
     found: dict[str, str] = {}
-    for line in (unit_timers.SYSTEMD / (f"{base}@.{kind}" if at else name)).read_text().splitlines():
+    # A drop-in is read at its own path, a template's drop-in included.
+    for line in (
+        (unit_timers.SYSTEMD / (f"{base}@.{kind}" if at and "/" not in name else name)).read_text().splitlines()
+    ):
         key, sep, value = line.partition("=")
         if sep and not key.startswith("#"):
             found.setdefault(key.strip(), value.strip().replace("%i", instance))

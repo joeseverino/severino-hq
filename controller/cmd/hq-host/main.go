@@ -19,6 +19,7 @@
 //	hq-host verify           report where the host differs from its release
 //	hq-host backup           back up HQ's volumes: database, uploads and exports
 //	hq-host unit --serve     stop, start or restart the unit a container names (package unit)
+//	hq-host sign --serve     a client assertion for Pocket ID, signed in this host's TPM (package sign)
 //	hq-host check            the deploy host's half of a preflight, as any account
 //	hq-host edge-receiver    the tree's edge receiver, for an edge, as any account
 //	hq-host dry-run          read what a unit's run reads of the host, and nothing else
@@ -41,18 +42,23 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/google/go-tpm/tpm2/transport"
+	"github.com/google/go-tpm/tpm2/transport/linuxtpm"
+
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/host/hostevents"
+	"github.com/joeseverino/severino-hq/controller/host/sign"
 	"github.com/joeseverino/severino-hq/controller/host/unit"
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
+const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | sign --serve | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
 
 // passes are the controller passes `hq-host controller` launches, by flag.
 var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
@@ -80,6 +86,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 	// root included.
 	if args[0] == "unit" {
 		return unit.Main(ctx, args[1:], euid, stdin, stdout)
+	}
+	if args[0] == "sign" {
+		return signer(args[1:], stdin, stdout, stderr)
 	}
 	// A preflight runs its check as the operator's own account.
 	if args[0] == "check" {
@@ -200,6 +209,23 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 	return 0
 }
 
+// signer serves `hq-host sign`: it answers in JSON whatever happens, a host
+// that names no signer and a carrier that is no socket included.
+func signer(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	config := hostConfiguration(stderr)
+	carrier, ok := stdin.(*os.File)
+	if !ok {
+		fmt.Fprintln(stderr, "hq-host sign answers a connection severino-hq-sign.socket accepted.")
+		return 2
+	}
+	return sign.Main(args, carrier, stdout, &sign.Signer{
+		Config: config.Signer,
+		Keys:   host.SignKeyDir,
+		Open:   func() (transport.TPMCloser, error) { return linuxtpm.Open(host.TPMDevice) },
+		Now:    time.Now,
+	})
+}
+
 // drifted reports a check of the host: each line of drift, failing, or clean
 // when there is none.
 func drifted(drift []string, stdout, stderr io.Writer, clean string) int {
@@ -246,6 +272,9 @@ func runWeb(ctx context.Context, args []string, getenv func(string) string, stdo
 		TailscaledUnit: host.TailscaledEnabledUnit,
 		TailscaleRun:   host.TailscaleRunDir,
 		Stdout:         stdout, Stderr: stderr, Log: log,
+	}
+	if hostConfiguration(stderr).Signer != nil {
+		runner.Signer = filepath.Join(host.SignSocketDir, string(sign.SignIn))
 	}
 	return runner.Run(ctx)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strings"
 )
 
 // Config is everything about one host that the repository does not hold:
@@ -23,6 +24,21 @@ type Config struct {
 	// Automation is where the automation worker's procedures come from;
 	// a host without it runs no worker.
 	Automation *AutomationConfig `json:"automation,omitempty"`
+	// Signer is set on a host whose TPM holds HQ's client keys for Pocket
+	// ID (package sign); a host without it keeps the sign-in key in HQ's
+	// own state.
+	Signer *SignerConfig `json:"signer,omitempty"`
+}
+
+// SignerConfig is what every assertion the TPM's keys sign names, so no
+// caller chooses any of it: HQ's address as issuer, Pocket ID's issuer as
+// audience, and each key's client as subject.
+type SignerConfig struct {
+	Origin string `json:"origin"`
+	Issuer string `json:"issuer"`
+	// SignIn is HQ's browser sign-in client, Manager its manager client.
+	SignIn  string `json:"sign_in"`
+	Manager string `json:"manager"`
 }
 
 // ConnectConfig is the local 1Password Connect server the renderer reads.
@@ -82,5 +98,31 @@ func ReadConfig(data []byte) (Config, error) {
 	if err := checkAutomation(config.Automation, config.Grants); err != nil {
 		return Config{}, err
 	}
+	if err := checkSigner(config.Signer); err != nil {
+		return Config{}, err
+	}
 	return config, nil
+}
+
+// checkSigner refuses an origin that is not an https address alone, an
+// issuer that is not an https address without a trailing slash (as HQ's
+// settings read it), and a client that is not one plain value.
+func checkSigner(signer *SignerConfig) error {
+	if signer == nil {
+		return nil
+	}
+	for name, value := range map[string]string{"signer.origin": signer.Origin, "signer.issuer": signer.Issuer} {
+		address, err := url.Parse(value)
+		if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil || address.RawQuery != "" ||
+			address.Fragment != "" || address.String() != value || strings.HasSuffix(value, "/") ||
+			(name == "signer.origin" && address.Path != "") {
+			return fmt.Errorf("%s must be an https address with no trailing slash", name)
+		}
+	}
+	for name, value := range map[string]string{"signer.sign_in": signer.SignIn, "signer.manager": signer.Manager} {
+		if !plainValue.MatchString(value) {
+			return fmt.Errorf("%s must be set, on one line, without quotes, backslashes, %% or $", name)
+		}
+	}
+	return nil
 }

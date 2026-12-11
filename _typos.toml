@@ -55,6 +55,9 @@ ba = "ba"
 fo = "fo"
 alo = "alo"
 numer = "numer"
+# The TPM 2.0 specification's structure names (TPMS_ECC_PARMS), as go-tpm
+# spells them.
+parms = "parms"
 # A test's planted misspellings, refused by the code under test.
 advnced = "advnced"
 feilds = "feilds"

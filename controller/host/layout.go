@@ -109,6 +109,17 @@ const (
 	// controller's container mounts it, at the same path.
 	UnitSocketDir = "/run/severino-hq-unit"
 	UnitSocket    = UnitSocketDir + "/unit.sock"
+	// SignSocketDir holds one directory for each caller of root's `hq-host
+	// sign --serve` (severino-hq-sign.socket), named for the caller, each
+	// WebUID's alone and mounted into that caller's container alone, at
+	// SignSocketTarget. SignKeyDir holds the keys the TPM wrapped.
+	SignSocketDir    = "/run/severino-hq-sign"
+	SignSocketTarget = "/run/severino-hq-sign"
+	SignSocketName   = "sign.sock"
+	SignKeyDir       = StateDir + "/sign"
+	// TPMDevice is the kernel's resource manager for the TPM, which keeps
+	// each open's transient objects its own.
+	TPMDevice = "/dev/tpmrm0"
 	// DeployLockDir is root's alone and mounted nowhere (Lock), and the
 	// tmpfiles rule makes the lock in it at boot, since the socket's service
 	// sees /run read-only.

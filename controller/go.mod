@@ -20,6 +20,8 @@ require (
 	github.com/go-acme/lego/v5 v5.10.1
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/godbus/dbus/v5 v5.2.4
+	github.com/google/go-tpm v0.9.8
+	github.com/google/go-tpm-tools v0.4.11
 	github.com/letsencrypt/pebble/v2 v2.10.3
 	github.com/miekg/dns v1.1.74
 	github.com/oapi-codegen/runtime v1.10.0

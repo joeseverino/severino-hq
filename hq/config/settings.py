@@ -653,6 +653,10 @@ OIDC_RP_CLIENT_ID = env_str("SEVERINO_OIDC_CLIENT_ID")
 # (core.sign_in_key): kept in the database's directory, which the web
 # process alone writes, and made there at first need.
 OIDC_RP_CLIENT_KEY_PATH = Path(_DATABASE_PATH).parent / "sign-in-key.pem"
+# The host's TPM signer, which holds the key in place of that file, on a host
+# whose configuration names one (hq-host run-web says where). Empty keeps the
+# file, as dev and a host without a TPM do.
+SEVERINO_SIGNER_SOCKET = env_str("SEVERINO_SIGNER_SOCKET", "")
 # `email` on every deployment: a verified address is the one claim that
 # introduces a person to an account HQ already holds (core.oidc), and the one
 # an email allowlist matches.

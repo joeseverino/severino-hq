@@ -2,22 +2,28 @@
 
 import io
 import json
+import secrets
+import socketserver
 import stat
 import tempfile
+import threading
 from pathlib import Path
 from unittest.mock import patch
 
 import jwt
 import requests
+from cryptography.hazmat.primitives.asymmetric import ec
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from hq.platform.api.tests.tokens import ISSUER, _serving
 from hq.platform.core import checks
 from hq.platform.core.oidc import SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
 from hq.platform.core.tests.test_id_token import CLIENT, NONCE, _id_token
 from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
+from hq.platform.core.tests.unix_serving import socket_directory
 
 # RFC 7523 section 2.2.
 JWT_BEARER = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
@@ -137,3 +143,97 @@ class KeyTests(KeyedTestCase):
             self.assertEqual(warned(), ["hq.W113"])
             self.registered()
             self.assertEqual(warned(), [])
+
+
+class HostSigner:
+    """The host's TPM signer as the web reaches it (``hq-host sign --serve``):
+    one request word on a Unix socket, one line of JSON back. Its key is its
+    own, a P-384 one as a TPM without P-521 holds, and it signs for whatever
+    subject the host's configuration names."""
+
+    def __init__(self, directory: Path, subject: str = CLIENT):
+        self.path = directory / "sign.sock"
+        self.key = ec.generate_private_key(ec.SECP384R1())
+        public = jwt.algorithms.ECAlgorithm.to_jwk(self.key.public_key(), as_dict=True)
+        self.jwk = {**public, "kid": "example-kid", "alg": "ES384", "use": "sig"}
+        self.subject = subject
+        self.asked: list[str] = []
+        signer = self
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                request = self.rfile.readline().decode().rstrip("\n")
+                signer.asked.append(request)
+                self.wfile.write(json.dumps(signer.answer(request)).encode() + b"\n")
+
+        self.server = socketserver.UnixStreamServer(str(self.path), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def answer(self, request: str) -> dict:
+        claims = {"iss": f"https://{HOST}", "sub": self.subject, "aud": ISSUER}
+        if request == "registration":
+            return {
+                "issuer": claims["iss"],
+                "subject": claims["sub"],
+                "audience": claims["aud"],
+                "key": self.jwk,
+                "held_by": "TPM 2.0 MSFT IoT Software TPM",
+            }
+        if request == "assertion":
+            now = int(timezone.now().timestamp())
+            minted = {**claims, "iat": now, "exp": now + 60, "jti": secrets.token_urlsafe(16)}
+            return {"assertion": jwt.encode(minted, self.key, algorithm="ES384", headers={"kid": self.jwk["kid"]})}
+        return {"refused": "a request is `assertion` or `registration`"}
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@SIGN_IN
+class HostSignerSignInTests(AssertedSignInTests):
+    """On a host whose TPM holds the key, sign-in takes each assertion from the
+    host's signer and HQ never makes or holds a key of its own."""
+
+    def setUp(self):
+        super().setUp()
+        directory = self.enterContext(socket_directory())
+        self.signer = self.enterContext(HostSigner(directory))
+        self.enterContext(override_settings(SEVERINO_SIGNER_SOCKET=str(self.signer.path)))
+
+    def tearDown(self):
+        self.assertFalse(self.key_path.exists(), "HQ made a key file on a host whose TPM holds the key")
+        super().tearDown()
+
+    def test_the_registration_names_what_holds_the_key(self):
+        registered = self.registered()
+
+        self.assertEqual(json.loads(registered["Public key"])["alg"], "ES384")
+        self.assertEqual(registered["Held by"], "TPM 2.0 MSFT IoT Software TPM")
+
+    def test_each_sign_in_is_an_assertion_the_signer_minted(self):
+        endpoint = TokenEndpoint(self.registered())
+
+        self.assertTrue(self._sign_in(endpoint))
+        self.assertEqual(self.signer.asked.count("assertion"), 1)
+
+    def test_a_signer_away_refuses_sign_in_saying_where_to_look(self):
+        endpoint = TokenEndpoint(self.registered())
+        self.signer.__exit__()
+        self.signer.path.unlink()
+
+        self.assertFalse(self._sign_in(endpoint))
+        self.assertIn("severino-hq-sign.socket", self.client.session[SSO_FAILURE_SESSION_KEY])
+
+    def test_a_signer_signing_for_another_client_refuses_sign_in_naming_both(self):
+        endpoint = TokenEndpoint(self.registered())
+        self.signer.subject = "example-manager"
+
+        self.assertFalse(self._sign_in(endpoint))
+        failure = self.client.session[SSO_FAILURE_SESSION_KEY]
+        self.assertIn("example-manager", failure)
+        self.assertIn(CLIENT, failure)

@@ -34,7 +34,12 @@ def deployment_identity_is_set(app_configs=None, **kwargs):
                 id="hq.W112",
             )
         )
-    if settings.SEVERINO_OIDC_ENABLED and not settings.OIDC_RP_CLIENT_KEY_PATH.exists():
+    # Where the host's TPM holds the key, no file is ever made.
+    if (
+        settings.SEVERINO_OIDC_ENABLED
+        and not settings.SEVERINO_SIGNER_SOCKET
+        and not settings.OIDC_RP_CLIENT_KEY_PATH.exists()
+    ):
         problems.append(
             checks.Warning(
                 "HQ has no sign-in key yet, so the identity provider refuses every sign-in.",

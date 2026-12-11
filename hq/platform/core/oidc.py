@@ -109,6 +109,9 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             logger.warning(reason, extra={"event": "auth.sso.exchange_failed", "status": status})
         except tokens.TokenError:
             reason = "HQ could not verify the sign-in Pocket ID sent. Sign in again."
+        except sign_in_key.SignerError as exc:
+            reason = str(exc)
+            logger.warning(reason, extra={"event": "auth.sso.signer_failed"})
         _refuse(request, reason)
         return None
 
