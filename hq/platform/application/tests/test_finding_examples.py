@@ -33,12 +33,11 @@ from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
 from ..plugin_testing import installed
 from ..projection import projection_scope
-from ..security import Capability, Principal
+from ..security import cli_principal
 from ..tone import Tone
 from ..topology import derive_topology
 from .finding_examples import AT, Ago, Example, Examples, Raised, Stored
 
-EVERYTHING = Principal("test", "operator", frozenset(Capability))
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
 ESTATE = "hq.infrastructure"
 LOOPBACK = ("127.0.0.1", "::1")
@@ -103,10 +102,13 @@ class Walked:
             uncached(),
             projection_scope(),
         ):
-            topology = derive_topology(principal=EVERYTHING)
-            self.detected = rule.detect(_estate(topology, EVERYTHING))
-            self.found: tuple[Finding, ...] = estate_findings(principal=EVERYTHING, rule=rule.name)
-            self.every: tuple[Finding, ...] = estate_findings(principal=EVERYTHING)
+            # The operator the queue reads as, so the queue is answered from
+            # the findings read here rather than deriving them again.
+            operator = cli_principal()
+            topology = derive_topology(principal=operator)
+            self.detected = rule.detect(_estate(topology, operator))
+            self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
+            self.every: tuple[Finding, ...] = estate_findings(principal=operator)
             # An item's own key, and each of what it says beneath it.
             self.queued = {each["key"] for item in work_queue() for each in (item, *item["consequences"])}
         self.subjects = {node.id: node for node in topology.nodes}
@@ -231,7 +233,7 @@ class EveryRuleTests(TestCase):
     def test_a_check_that_raises_fails_where_a_developer_sees_it(self):
         error = RuntimeError("An example check raised.")
         with _raises(rules.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
-            estate_findings(principal=EVERYTHING)
+            estate_findings(principal=cli_principal())
         self.assertIs(raised.exception, error)
 
     def _walk_raising(self, rule: FindingRule, example: Example, others: set[str]) -> None:
