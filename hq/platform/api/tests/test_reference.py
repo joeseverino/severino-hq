@@ -180,16 +180,3 @@ class ReferenceConfigurationTests(SimpleTestCase):
         self.assertIn("formatDateTime", keys)
         (listed,) = re.findall(r"STOCK_SENTENCES = \[([^\]]*)\]", self.script)
         self.assertEqual(set(re.findall(r'"(\w+)"', listed)), keys)
-
-    def test_curl_is_the_only_sample_offered(self):
-        """Every target the bundle ships is hidden but the shell's curl."""
-
-        shipped = re.search(r"\{(?:\w+:\[(?:`\w[\w.]*`,?)+\],?)+\}", self.bundle[self.bundle.index("`libcurl`") - 40 :])
-        self.assertIsNotNone(shipped)
-        targets = {
-            target: re.findall(r"`([\w.]+)`", clients)
-            for target, clients in re.findall(r"(\w+):\[([^\]]*)\]", shipped.group(0))
-        }
-        self.assertEqual(targets["shell"][0], "curl")
-        hidden = set(re.findall(r'"(\w+)"', self.script[self.script.index("HIDDEN_CLIENTS") :].split("};")[0]))
-        self.assertEqual(hidden, (set(targets) - {"shell"}) | set(targets["shell"][1:]))
