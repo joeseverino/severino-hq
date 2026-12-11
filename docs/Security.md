@@ -593,8 +593,11 @@ is refused the audit log (`read_audit_log`) and the calendar
     - The client holds, As itself on Pocket ID's API, `apis:read`,
       `apis:write`, `claim-mapping-policies:read`, `clients:read`,
       `config:read` and `groups:read`, and asks each token for exactly those
-      (`PocketIDScope`). The reconcile's routes ask only `apis:read` or
-      `apis:write`; the reads are what HQ shows of Pocket ID beside them.
+      (`PocketIDScope`). The reconcile's routes ask `apis:read` or
+      `apis:write`, its metadata-document access among them, and
+      `config:read` for the allowlist of metadata documents, read from
+      settings Pocket ID answers with every secret redacted; the other reads
+      are what HQ shows of Pocket ID beside them.
       None of them decides who holds admin access (`admin-access:write`), and
       nothing grants HQ's sign-in client anything on Pocket ID's API.
     - It can grant `own_device` on HQ's API, so nothing a person or an agent
@@ -628,6 +631,45 @@ is refused the audit log (`read_audit_log`) and the calendar
   operator may, and a viewer's agent may not.
 - A held request keeps the person its token named (`requested_person_key`),
   so an approved personal write replays as that person's.
+- <a id="agents-named-by-a-metadata-document"></a>An agent named by a Client
+  ID Metadata Document (Claude Code, at
+  `https://claude.ai/oauth/claude-code-client-metadata`) signs in with no
+  client made for it. Its properties:
+  - Pocket ID admits only the documents its `CIMD_URL_ALLOWLIST` names, each
+    in canonical form, and fetches each one itself. A document is a public
+    client with PKCE and loopback or HTTPS redirects only, never on Pocket
+    ID's own host, so a code it issues reaches only the machine that asked.
+    A document whose security fields change has every consent and token
+    given to it revoked.
+  - Every such agent shares one ceiling on HQ's API: every permission but
+    `own_device`, which the reconcile selects on each apply, so a permission
+    a release adds is admitted with it. It cannot be narrower: Pocket ID
+    refuses a whole sign-in that asks for one scope the client may not have
+    (`resolveResource`), and a sign-in asks for every scope HQ advertises.
+    A narrowed ceiling would also stop each refresh, which Pocket ID checks
+    again.
+  - The limits on one agent are HQ's: its rules, its block and the approval
+    of each device it calls from, all kept per person who signed it in
+    (`security.agent_subject`). Every Claude Code is one client, so two
+    people who sign it in are two agents, and the machines one person signs
+    it in from are that agent's devices, each approved on its own.
+  - It can get only what a delegated grant gets: no token without a person
+    (a public client has no client-credentials grant), never `own_device`
+    (HQ never selects it, and refuses it on a client named by a URL), and
+    nothing beyond its person's role. Any Pocket ID user may sign it in, but
+    a token whose person holds no role in HQ is refused.
+  - A stolen token is bounded by its access token's life (Pocket ID's
+    default, an hour), by its device where the deployment has a tailnet (a
+    call from a device its person has not approved does nothing), and by the
+    stops on the Agents page:
+    blocking the device, blocking the agent, or pausing every agent. A
+    refresh token is ended by revoking the person's consent to the client in
+    Pocket ID, and every one at once by disabling the client there.
+  - Pocket ID keeps a document for its cache life (claude.ai sends five
+    minutes). While the host answers 5xx or 429, Pocket ID keeps using the
+    document it stored, for up to 24 hours past its expiry. Any other refusal,
+    such as a 403 challenge, refuses every token request for that client,
+    refreshes included, until the document answers again.
 - So the provider administrator's grant alone never makes a device. From its
   claims, an agent's client given `own_device` in its delegated grant cannot
   be told from the person's phone. With no registration by that person it is
