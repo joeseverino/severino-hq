@@ -126,9 +126,9 @@ class MissingPermissionTests(TestCase):
         roles.assign(self.person, Role.OPERATOR)
         self.client.force_login(self.person)
 
-    def signed_in(self, granted, person="mine"):
+    def signed_in(self, granted, person="mine", client_id=AGENT):
         AgentIdentity.objects.create(
-            client_id=AGENT,
+            client_id=client_id,
             interfaces=["mcp"],
             granted=sorted(granted),
             person=self.person if person == "mine" else person,
@@ -146,6 +146,17 @@ class MissingPermissionTests(TestCase):
         self.assertEqual(named, {left_out})
         on_its_row = within(page, "data-agent", AGENT)
         self.assertTrue(all(each in on_its_row for each in shown))
+
+    def test_a_metadata_document_agent_is_sent_to_sign_in_again_never_to_grant_it(self):
+        # HQ writes its document's grant in Pocket ID, so there is nothing to grant by hand.
+        left_out = str(Capability.LOOK_UP_PUBLIC_RECORDS)
+        document = "https://agent.example.com/oauth/client-metadata"
+
+        page = self.signed_in(agent_grantable() - {left_out}, client_id=document)
+
+        inside = within(page, "data-missing")
+        self.assertEqual({element.words for element in inside if element.tag == "code"}, {left_out})
+        self.assertFalse([element for element in inside if element.tag == "a"], "no link to granting it")
 
     def test_an_agent_missing_nothing_shows_nothing_more(self):
         page = self.signed_in(agent_grantable())

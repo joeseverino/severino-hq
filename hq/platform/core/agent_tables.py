@@ -9,6 +9,7 @@ from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Agent
 from hq.platform.application.agent_devices import DeviceStanding
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
+from hq.platform.application.own_devices import REGISTERED
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
 from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
 
@@ -125,6 +126,11 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
         lines.append(Cell(said, parts=_codes(standing.beyond_role)))
     if standing.missing:
         lines.append(Cell("Not granted:", parts=_codes(standing.missing), data={"missing": ""}))
+        # A metadata document's agents hold every permission HQ writes to
+        # Pocket ID for them, so only a sign-in made before is short of one.
+        if not REGISTERED.fullmatch(identity.client_id):
+            lines.append(Cell("Sign it in again.", data={"missing": ""}))
+            return (Below("", tuple(lines)),)
         grant = Listed(
             _code(identity.client_id),
             Cell("in your sign-in service, then sign it in again."),
