@@ -2,7 +2,8 @@
 each job was marked done, the critical path, and how each job compares with its
 time on recent successful runs.
 
-`mise run audit:ci-timings <run>...` prints where runs' time went, read-only;
+`mise run audit:ci-timings <run>...` prints where runs' time went, and under each
+test job the machine it drew and each heavy task's CPU, read-only;
 `check --remote` prints each check's time beside its typical one
 (tools/gate/check.py).
 """
@@ -10,6 +11,7 @@ time on recent successful runs.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -28,6 +30,12 @@ RECENT = 10
 # two minutes more. A macOS browser shard alone sometimes takes twice its time.
 GROWTH = 2.5
 MARGIN = 120
+# A test job, whose log says the machine it drew (hq/platform/core/run_report.py ``report_machine``) and
+# what each heavy task spent (tools/lib/measured): a slow run is then a slower machine, a contended one,
+# or more work, told apart without reading the log by hand.
+TESTED = "Test"
+SAID = re.compile(r"\[([^\]\s]+)\] ((?:Machine|heavy): .*)$")
+ESCAPES = re.compile(r"\x1b\[[0-9;]*m")
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,7 @@ class Span:
 @dataclass(frozen=True)
 class Job(Span):
     steps: tuple[Span, ...]
+    id: int = 0
 
     @property
     def end_lag(self) -> int:
@@ -76,7 +85,7 @@ def job(record: dict) -> Job | None:
         for step in record.get("steps", [])
         if ran(step)
     )
-    return Job(record["name"], when(record["started_at"]), when(record["completed_at"]), steps)
+    return Job(record["name"], when(record["started_at"]), when(record["completed_at"]), steps, record.get("id", 0))
 
 
 def jobs(records: Iterable[dict]) -> list[Job]:
@@ -156,6 +165,14 @@ class API:
         pages = json.loads(self._call(["--paginate", "--slurp", path]))
         return [item for page in pages for item in (page[key] if key else page)]
 
+    def log(self, repository: str, job: int) -> str:
+        """A job's log, or nothing once GitHub has let it expire. mise colors each task's prefix, so it holds
+        escapes gh refuses to print unasked."""
+        try:
+            return self._call(["--allow-escape-sequences", f"repos/{repository}/actions/jobs/{job}/logs"])
+        except subprocess.CalledProcessError:
+            return ""
+
     def jobs(self, repository: str, run: int | str) -> list[Job]:
         return jobs(self.pages(f"repos/{repository}/actions/runs/{run}/jobs?per_page=100", "jobs"))
 
@@ -186,7 +203,12 @@ def critical_path(found: list[Job]) -> list[Job]:
         path.insert(0, max(before, key=lambda job: job.end))
 
 
-def report(found: list[Job]) -> str:
+def said(log: str) -> list[str]:
+    """Each task's lines on the machine and on what it spent, from a test job's log, as task and line."""
+    return [f"{m[1]}  {m[2]}" for line in ESCAPES.sub("", log).splitlines() if (m := SAID.search(line.rstrip()))]
+
+
+def report(found: list[Job], logs: dict[int, str] | None = None) -> str:
     if not found:
         return "No job in this run has run.\n"
     origin = min(job.start for job in found)
@@ -195,6 +217,7 @@ def report(found: list[Job]) -> str:
         offset = int((job.start - origin).total_seconds())
         lines.append(f"{job.seconds:5d}s  {job.name}  (+{offset}s, end lag {job.end_lag}s)")
         lines.extend(f"         {step.seconds:5d}s  {step.name}" for step in job.steps)
+        lines.extend(f"         {line}" for line in said((logs or {}).get(job.id, "")))
     path = critical_path(found)
     wall = int((path[-1].end - origin).total_seconds())
     lines.append("")
@@ -219,12 +242,15 @@ def main(argv: list[str]) -> int:
     for index, run in enumerate(argv):
         try:
             found = api.jobs("{owner}/{repo}", run)
+            tested = [job.id for job in found if job.name.startswith(TESTED)]
+            with ThreadPoolExecutor() as pool:
+                logs = dict(zip(tested, pool.map(lambda job: api.log("{owner}/{repo}", job), tested), strict=True))
         except subprocess.CalledProcessError as error:
             print((error.stderr or str(error)).strip(), file=sys.stderr)
             return 1
         if len(argv) > 1:
             sys.stdout.write(("\n" if index else "") + f"Run {run}\n")
-        sys.stdout.write(report(found))
+        sys.stdout.write(report(found, logs))
     return 0
 
 

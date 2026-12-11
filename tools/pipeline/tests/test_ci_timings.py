@@ -51,3 +51,21 @@ class GrowthTests(SimpleTestCase):
         for job in now:
             with self.subTest(job=job.name):
                 self.assertIsNone(typical(reused, reused, reused, built).grown(job))
+
+
+class LogTests(SimpleTestCase):
+    def test_a_test_jobs_lines_on_its_machine_and_spending_are_read_from_its_colored_log(self):
+        log = (
+            "2026-12-11T18:25:33.7549912Z \x1b[34m[test]\x1b[0m \x1b[34m\x1b[1m[test:suite]\x1b[0m Slowest test classes:\n"
+            "2026-12-11T18:25:33.7551000Z \x1b[34m[test]\x1b[0m \x1b[34m\x1b[1m[test:suite]\x1b[0m"
+            " Machine: AMD EPYC 7763 64-Core Processor x4; steal 3.1% of CPU time over the run\n"
+            "2026-12-11T18:25:46.7596881Z \x1b[34m[test]\x1b[0m \x1b[34m\x1b[1m[test:suite]\x1b[0m"
+            " heavy: 19m44s wall, 55m42s CPU, load average 6.26 6.36 5.25\x1b[0m\n"
+        )
+        self.assertEqual(
+            ci_timings.said(log),
+            [
+                "test:suite  Machine: AMD EPYC 7763 64-Core Processor x4; steal 3.1% of CPU time over the run",
+                "test:suite  heavy: 19m44s wall, 55m42s CPU, load average 6.26 6.36 5.25",
+            ],
+        )

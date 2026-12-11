@@ -220,7 +220,10 @@ answers GitHub.
 `mise run annotations RUN_ID` prints the annotations of each failed job, one
 per line (level, `path:line`, message): they appear as soon as a step fails,
 before its log can be read. `mise run audit:ci-timings RUN_ID` prints where a run's
-time went: each job's and step's seconds, and the jobs on its critical path.
+time went: each job's and step's seconds, the jobs on its critical path, and
+under each test job the CPU it drew, the share the host's other guests took
+(steal) and each heavy task's wall and CPU time, so a slow run reads as a
+slower machine, a contended one or more work.
 
 Every log is public, so each failure is reported at two levels:
 

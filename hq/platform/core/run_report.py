@@ -11,6 +11,7 @@ import sys
 import traceback
 import unittest
 import unittest.util
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -358,6 +359,38 @@ def report_class_times(result, stream) -> None:
         task = os.environ.get("MISE_TASK_NAME", "")
         with Path(summary).open("a", encoding="utf-8") as kept:
             kept.write(f"### {task}{': ' if task else ''}{heading}\n\n| Seconds | Class |\n| ---: | --- |\n{rows}\n")
+
+
+def cpu_ticks() -> list[int] | None:
+    """The machine's CPU time so far, by /proc/stat's columns (user, nice, system, idle, iowait, irq,
+    softirq, steal), or None off Linux."""
+
+    try:
+        with Path("/proc/stat").open(encoding="ascii") as stat:
+            return [int(n) for n in stat.readline().split()[1:9]]
+    except OSError, ValueError:
+        return None
+
+
+def report_machine(before: list[int] | None, stream) -> None:
+    """The CPU the run drew and the share of its time the host gave to others (steal) since ``before``, on
+    Linux: a hosted runner's speed varies with both, so a slow run says which it met."""
+
+    after = cpu_ticks()
+    if before is None or after is None:
+        return
+    spent = [now - then for then, now in zip(before, after, strict=True)]
+    try:
+        info = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        info = ""
+    models = Counter(
+        line.partition(":")[2].strip() for line in info.splitlines() if line.startswith(("model name", "CPU part"))
+    )
+    drawn = ", ".join(f"{model} x{count}" for model, count in models.items()) or "unnamed"
+    steal = spent[7] / sum(spent) if sum(spent) else 0
+    stream.write(f"\nMachine: {drawn}; steal {steal:.1%} of CPU time over the run\n")
+    stream.flush()
 
 
 def report_profiles(stream) -> None:

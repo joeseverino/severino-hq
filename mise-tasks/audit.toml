@@ -33,7 +33,7 @@ run = 'uv run python -m tools.audit_sdk_unused'
 # run id, so the unquoted list can reach gh as nothing but ids.
 ["audit:ci-timings"]
 extends = "audit"
-description = "Where each CI run's time went: each job's and step's seconds, how long after its last step each job was marked done, and the critical path, read-only"
+description = "Where each CI run's time went: each job's and step's seconds, how long after its last step each job was marked done, the critical path, and under each test job the CPU it drew, its steal and each heavy task's CPU, read-only"
 hide = true
 usage = 'arg "<runs>" var=#true help="Run ids, as gh run list prints them (41175916328 41175858296)"'
 run = 'uv run python -m tools.pipeline.ci_timings ${usage_runs}'
