@@ -582,6 +582,8 @@ def moved_since_asked(owner) -> None:
     the estate's agent asked for."""
 
     agent = token_principal(CLAIMS, MCP_INTERFACE)
+    # Asked once the runs there ended, as an ask behind one is refused.
+    _freed(MACHINE)
     _held(operation_registry()[CACHE_FLUSH], MACHINE, agent, owner)
     _adopt_widened(web_principal(owner))
 
@@ -871,15 +873,16 @@ def runs(
     _asked(first, server, person, timedelta(days=1), _reported(PREVIEWED), approver=approver, check=True)
     if others:
         _asked(others[0], read_on, person, timedelta(hours=5), _reported(REPORTED), approver=approver)
+    # An agent's ask, held before the runs below began, so its card waits for the one on its machine.
+    changes = [manifest for manifest in supplied if manifest.effect.changes]
+    if changes:
+        _held(changes[-1], server, agent, owner)
     # Now: one run working on the server, one waiting. Both are the operator's
     # own: a run an agent asked for and a person approved stands on its card
     # until its outcome has been shown, which a saved copy never ends.
     _asked(first, server, person, timedelta(minutes=3), _working(UNDER_WAY), approver=approver)
     if len(others) > 1:
         _asked(others[1], waiting_on, person, timedelta(minutes=1), lambda _run: None, approver=approver)
-    changes = [manifest for manifest in supplied if manifest.effect.changes]
-    if changes:
-        _held(changes[-1], server, agent, owner)
 
 
 def _held(manifest, host, agent, owner) -> None:

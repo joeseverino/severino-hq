@@ -515,11 +515,6 @@ setup card and a credential fix name. Each task is its connection kind's
 `minter`. `--permissions` and
 `--scopes` take a file of names instead.
 
-`mise run wire-pocket-id` writes Pocket ID's permission list for HQ's API the
-same way, over `tools/pocket_id.py`: the operator's admin key comes from the
-environment (`POCKET_ID_API_KEY`, through `op run`) and travels only in Pocket
-ID's `X-API-Key` header. HQ stores none ([API](API.md#setting-up-a-client)).
-
 ## Why it is built this way
 
 These are the constraints behind the renderer's shape, so a later change does

@@ -2521,6 +2521,7 @@
           "github_app",
           "npm",
           "onepassword",
+          "pocket_id",
           "portainer",
           "r2",
           "ssh",
@@ -2535,6 +2536,7 @@
           "ConnectionProviderGitHubApp",
           "ConnectionProviderNPM",
           "ConnectionProviderOnePassword",
+          "ConnectionProviderPocketID",
           "ConnectionProviderPortainer",
           "ConnectionProviderR2",
           "ConnectionProviderSSH",
@@ -6802,6 +6804,192 @@
         ],
         "type": "object"
       },
+      "PocketIDAPISpec": {
+        "additionalProperties": false,
+        "description": "A pocket_id.api declaration: HQ's API, its permissions and grants.",
+        "properties": {
+          "connection_ref": {
+            "description": "The Pocket ID connection that writes it.",
+            "maxLength": 160,
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
+          },
+          "issuer": {
+            "description": "The Pocket ID HQ signs in through, by its issuer.",
+            "maxLength": 350,
+            "minLength": 1,
+            "pattern": "^https://",
+            "type": "string"
+          },
+          "resource": {
+            "description": "HQ's API there, by its resource: the audience HQ checks each token for.",
+            "maxLength": 350,
+            "minLength": 1,
+            "pattern": "^https://",
+            "type": "string"
+          },
+          "name": {
+            "default": "Severino HQ",
+            "description": "What Pocket ID calls the API, when HQ makes it.",
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/PocketIDAPISpecPocketIDPermission",
+            "default": {
+              "name": "Own device",
+              "description": "Marks a client as its owner's own device, which stands as them"
+            },
+            "description": "The own_device permission, listed beside the rest, which no grant HQ writes gives or takes."
+          },
+          "permissions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PocketIDAPISpecPocketIDPermission"
+            },
+            "description": "Every other permission the API lists, by its key.",
+            "maxProperties": 1000,
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1,
+              "not": {
+                "pattern": "^(?:[eE][mM][aA][iI][lL]|[eE][mM][aA][iI][lL]_[vV][eE][rR][iI][fF][iI][eE][dD]|[gG][rR][oO][uU][pP][sS]|[oO][fF][fF][lL][iI][nN][eE]_[aA][cC][cC][eE][sS][sS]|[oO][pP][eE][nN][iI][dD]|[pP][rR][oO][fF][iI][lL][eE]|own_device)$"
+              },
+              "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$"
+            },
+            "type": "object"
+          },
+          "grants": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PocketIDAPISpecPocketIDGrant"
+            },
+            "description": "What each agent's client may ask for, by its client id.",
+            "maxProperties": 200,
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._-]+$"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "issuer",
+          "resource",
+          "name",
+          "device",
+          "permissions",
+          "grants"
+        ],
+        "type": "object"
+      },
+      "PocketIDAPISpecPocketIDGrant": {
+        "additionalProperties": false,
+        "description": "What one agent's client may ask HQ's API for.",
+        "properties": {
+          "delegated": {
+            "default": false,
+            "description": "Whether it may ask for every permission but own_device on a signed-in person's behalf.",
+            "type": "boolean"
+          },
+          "machine": {
+            "default": [],
+            "description": "The permissions it holds as itself, each by its key.",
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "not": {
+                "pattern": "^(?:[eE][mM][aA][iI][lL]|[eE][mM][aA][iI][lL]_[vV][eE][rR][iI][fF][iI][eE][dD]|[gG][rR][oO][uU][pP][sS]|[oO][fF][fF][lL][iI][nN][eE]_[aA][cC][cC][eE][sS][sS]|[oO][pP][eE][nN][iI][dD]|[pP][rR][oO][fF][iI][lL][eE]|own_device)$"
+              },
+              "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "delegated",
+          "machine"
+        ]
+      },
+      "PocketIDAPISpecPocketIDPermission": {
+        "additionalProperties": false,
+        "description": "One permission on HQ's API, in the words Pocket ID lists it by.",
+        "properties": {
+          "name": {
+            "description": "The permission in words, as Pocket ID lists it.",
+            "maxLength": 50,
+            "minLength": 1,
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "description": "The commands it permits, as Pocket ID lists them.",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "type": "object"
+      },
+      "PocketIDAPIStatus": {
+        "additionalProperties": false,
+        "description": "What a pocket_id.api apply reports: the keys Pocket ID accepted and the clients it granted.",
+        "properties": {
+          "accepted": {
+            "default": [],
+            "description": "The permission keys Pocket ID lists for the API.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "granted": {
+            "default": [],
+            "description": "The clients HQ granted, by client id.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "accepted",
+          "granted"
+        ]
+      },
+      "PocketIDDevice": {
+        "type": "string",
+        "description": "The key of the permission that marks a client as its owner's own device.",
+        "enum": [
+          "own_device"
+        ],
+        "x-enum-varnames": [
+          "PocketIDDeviceKey"
+        ]
+      },
+      "PocketIDScope": {
+        "type": "string",
+        "description": "What the controller's token asks Pocket ID's own API for: APIs read and written, and nothing else.",
+        "enum": [
+          "apis:read",
+          "apis:write"
+        ],
+        "x-enum-varnames": [
+          "PocketIDScopeAPIsRead",
+          "PocketIDScopeAPIsWrite"
+        ]
+      },
       "PortainerComposeProjectRecord": {
         "properties": {
           "connection_ref": {
@@ -7772,6 +7960,7 @@
           "npm.stream",
           "nws.forecast",
           "pki.authority",
+          "pocket_id.api",
           "portainer.compose_project",
           "portainer.container",
           "portainer.environment",
@@ -7852,6 +8041,7 @@
           "ResourceKindNPMStream",
           "ResourceKindNwsForecast",
           "ResourceKindPKIAuthority",
+          "ResourceKindPocketIDAPI",
           "ResourceKindPortainerComposeProject",
           "ResourceKindPortainerContainer",
           "ResourceKindPortainerEnvironment",

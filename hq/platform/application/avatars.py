@@ -62,17 +62,15 @@ def picture_allowed(url: str, issuer: str) -> bool:
     return bool(web_url(url)) and _origin(url) == _origin(issuer)
 
 
-def fetch_picture(url: str, *, access_token: str = "") -> tuple[str, bytes] | None:
+def fetch_picture(url: str) -> tuple[str, bytes] | None:
     """The picture at ``url`` as (content type, bytes), or None.
 
-    The provider's token is offered, since the picture is its own resource and
-    may be private to the person it shows. No redirect is followed: one would
-    take the request somewhere the origin check never saw.
+    Pocket ID serves it to anyone, so no credential is sent. No redirect is
+    followed: one would take the request somewhere the origin check never saw.
     """
 
-    headers = {"Authorization": f"Bearer {access_token}"} if access_token else {}
     try:
-        response, image = fetch("GET", url, headers=headers, timeout=_TIMEOUT, limit=MAX_BYTES)
+        response, image = fetch("GET", url, timeout=_TIMEOUT, limit=MAX_BYTES)
     except (*UNREACHABLE, ValueError):
         return None
     if response.status_code != 200 or not image or len(image) > MAX_BYTES:
@@ -81,7 +79,7 @@ def fetch_picture(url: str, *, access_token: str = "") -> tuple[str, bytes] | No
     return (kind, image) if kind else None
 
 
-def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "") -> str:
+def remember_avatar(user: Any, url: str, *, issuer: str) -> str:
     """Keep ``user``'s picture current, and return its digest ("" for none).
 
     A provider that names no picture has none to show: one HQ kept earlier is
@@ -103,7 +101,7 @@ def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "")
         return kept.digest if kept else ""
     if kept is not None and kept.source == url and not freshness(AVATAR, kept.fetched_at).due:
         return kept.digest
-    fetched = fetch_picture(url, access_token=access_token)
+    fetched = fetch_picture(url)
     if fetched is None:
         return kept.digest if kept else ""
     kind, image = fetched

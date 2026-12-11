@@ -1,9 +1,10 @@
 """The identity provider's back-channel logout: it signs a person out of HQ the moment it removes them.
 
 Pocket ID posts a logout token (OpenID Connect Back-Channel Logout 1.0) when a
-person is signed out there or loses the group HQ's client admits. It names
-the person by `sub` alone, with no session id, so every HQ session of theirs
-ends. It retries only a 408, a 429 or a 5xx, so a token HQ refuses is a 400.
+person is signed out there or loses the group HQ's client admits. One naming
+a session (`sid`) ends the HQ sessions signed in from it, and any that
+recorded none; one naming only the person (`sub`) ends every session of
+theirs. It retries only a 408, a 429 or a 5xx, so a token HQ refuses is a 400.
 """
 
 import logging
@@ -62,7 +63,7 @@ def backchannel_logout(request):
         return HttpResponseBadRequest("The logout token was not accepted.")
     ran = run_capability(
         SIGN_OUT,
-        {"subject": subject.strip()},
+        {"subject": subject.strip(), "sid": str(claims.get("sid") or "")},
         principal=internal_principal("oidc-backchannel-logout"),
         idempotency_key=jti,
     )

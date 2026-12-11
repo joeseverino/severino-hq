@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 from hq.platform.application import agent_access, agent_registry, denials, roles
 from hq.platform.application.linked_accounts import SIGN_IN
 from hq.platform.application.markup_testing import actions, select, within
@@ -18,7 +19,6 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal, agent_grant, agent_grantable, agent_principal
-from hq.platform.application.tokens import DEVICE_SCOPE
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, OwnDevice
 from hq.platform.core.testing import person

@@ -26,7 +26,7 @@ lazy from hq.platform.core.audit import bound_who, say_on_save
 lazy from hq.platform.core.models import AuditLog
 
 from .answer_clock import reached
-from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
+from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, in_way_of, subject_by
 from .command_fields import Describe
 from .contracts import Effect
 from .derivations import as_of
@@ -167,6 +167,10 @@ def hold_for_approval(
         # that is already waiting, so a caller that retries learns nothing new
         # and creates nothing new.
         return _awaiting(existing, repeated=True)
+    # A call something under way would refuse is refused now, as its handler
+    # would refuse it, rather than held for an Approve that could not run.
+    if (waiting := in_way_of(spec, command)) is not None:
+        raise waiting.refusal
     outstanding = ApprovalRequest.objects.filter(
         requested_actor=principal.actor,
         requested_person_key=principal.person_key,
@@ -466,6 +470,8 @@ class Refusal:
     words: str
     error: Exception | None = None
     needs: tuple[Capability | str, ...] = ()
+    # The page its words name, such as the run in the way.
+    href: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -475,6 +481,7 @@ class Offer:
 
     actions: tuple[ActionLink, ...]
     withheld: str
+    href: str = ""
 
 
 NO_OFFER: Final = Offer((), "")
@@ -522,34 +529,38 @@ def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, O
     """What each of ``rows`` offers ``principal``, by its id: the only place a
     decision's button is made, and only for a decision the rule allows.
 
-    Never an Approve of one whose subject moved since it was asked
-    (``moved``), which says so in its place: its press would settle it
-    stale. That stays the press's own check (``_apply``), so a read writes
-    nothing, and this is measured only where the rule would offer Approve.
+    Never an Approve its press could not apply (``_unappliable``), which says
+    why in its place. The press keeps its own checks (``_apply``), so a read
+    writes nothing, and this is measured only where the rule would offer Approve.
     """
 
     rows = tuple(rows)
     asked = {row.pk: row for row in rows}
     offered = {}
     for pk, refused in refusals(principal, rows).items():
-        if refused[APPROVE] is None and not _still_asked(asked[pk]):
-            refused = {**refused, APPROVE: Refusal(MOVED)}
+        if refused[APPROVE] is None and (unappliable := _unappliable(asked[pk])) is not None:
+            refused = {**refused, APPROVE: unappliable}
         actions = tuple(_decision_link(pk, decision) for decision in DECISIONS if refused[decision] is None)
-        withheld = next((refusal.words for refusal in refused.values() if refusal is not None), "")
-        offered[pk] = Offer(actions, withheld)
+        withheld = next((refusal for refusal in refused.values() if refusal is not None), None)
+        offered[pk] = Offer(actions, withheld.words, withheld.href) if withheld else Offer(actions, "")
     return offered
 
 
-def _still_asked(held: ApprovalRequest) -> bool:
-    """Whether ``held`` measures as it was asked. A call that no longer
-    validates or measures (a machine gone, a playbook that no longer admits
-    it) reads as moved, since its press could not apply it either."""
+def _unappliable(held: ApprovalRequest) -> Refusal | None:
+    """Why approving ``held`` now could not apply it, or None: its subject
+    moved since it was asked, so its press would settle it stale, as a call
+    that no longer validates or measures (a machine gone) does; or something
+    under way stands in its way (``in_way_of``), named and linked until it ends."""
 
     spec = capabilities.capability_spec(held.capability)
     try:
-        return not moved(held, spec, validate_command(spec, held.payload, held.target or None))
+        command = validate_command(spec, held.payload, held.target or None)
+        if moved(held, spec, command):
+            return Refusal(MOVED)
+        waiting = in_way_of(spec, command)
     except HostRefusal, PydanticValidationError:
-        return False
+        return Refusal(MOVED)
+    return None if waiting is None else Refusal(waiting.waits, waiting.refusal, href=waiting.href)
 
 
 def _decision_link(approval_id: Any, decision: str) -> ActionLink:

@@ -1,4 +1,4 @@
-"""Ending every HQ session a person holds, wherever they are signed in."""
+"""Ending the HQ sessions a person holds: every one, or those of one identity provider session."""
 
 from dataclasses import dataclass
 from typing import Annotated, Literal, TypedDict
@@ -19,11 +19,14 @@ from .ui import counted
 
 # The capability the identity provider's back-channel logout runs.
 SIGN_OUT = "session.sign_out"
+# The identity provider's session (the ID token's `sid`) an HQ session was signed in from.
+PROVIDER_SESSION_KEY = "oidc_sid"
 
 
 @dataclass(frozen=True, slots=True)
 class SignOutCommand:
     subject: Annotated[str, Describe("Pocket ID's subject for the account it signed out.")]
+    sid: Annotated[str, Describe("Pocket ID's session it ended; blank for every session.")] = ""
 
 
 class SessionsEnded(TypedDict):
@@ -34,41 +37,35 @@ class SessionsEnded(TypedDict):
 
 
 def sign_out(command: SignOutCommand) -> SessionsEnded:
-    """End every session of the person the identity provider signed out, by its subject.
+    """Sign the person the identity provider signed out, by its subject, out of their live sessions.
 
-    A subject no sign-in names has no session here to end, so nothing is done.
+    With a provider ``sid``, only those signed in from it end, and any that
+    kept none. A subject no sign-in names has no session here, so nothing is
+    done. A session row is keyed by nothing else, so each is read for whose it
+    is. The account is untouched, so a break-glass password still works.
     """
 
     key = sign_in_subject(settings.OIDC_ISSUER, command.subject.strip())
     users = get_user_model()._default_manager
-    found = users.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()
-    if found is None:
+    user = users.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()
+    if user is None:
         return {"ok": True, "sessions": 0}
-    return {"ok": True, "sessions": end_sessions(found, reason="the identity provider signed them out")}
-
-
-def end_sessions(user, *, reason: str) -> int:
-    """Sign ``user`` out of every live session, audited with ``reason``; how many ended.
-
-    The sessions are the database's (Django's default engine), each read for
-    whose it is, since a session row is keyed by nothing else. The account
-    itself is untouched, so a local password kept for break-glass still works.
-    """
-
+    sid = command.sid
     with transaction.atomic():
         theirs = [
             session.session_key
             for session in Session.objects.filter(expire_date__gt=timezone.now()).iterator()
-            if str(session.get_decoded().get(SESSION_KEY, "")) == str(user.pk)
+            if str((data := session.get_decoded()).get(SESSION_KEY, "")) == str(user.pk)
+            and (not sid or data.get(PROVIDER_SESSION_KEY, "") in {"", sid})
         ]
         Session.objects.filter(session_key__in=theirs).delete()
         record_event(
             action=AuditLog.Action.LOGOUT,
             obj=user,
             type_label="User",
-            message=f"{user} signed out of {counted(len(theirs), 'session')}: {reason}",
+            message=f"{user} signed out of {counted(len(theirs), 'session')}: the identity provider signed them out",
             metadata={"sessions": len(theirs)},
             user=user,
             required=True,
         )
-    return len(theirs)
+    return {"ok": True, "sessions": len(theirs)}

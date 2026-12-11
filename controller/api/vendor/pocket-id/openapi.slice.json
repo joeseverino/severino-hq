@@ -1,0 +1,570 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "Pocket ID API",
+  "version": "unknown"
+ },
+ "servers": [
+  {
+   "url": "/"
+  }
+ ],
+ "paths": {
+  "/api/admin/apis": {
+   "get": {
+    "operationId": "GET_/api/admin/apis",
+    "parameters": [
+     {
+      "description": "Search term to filter APIs by name or resource",
+      "in": "query",
+      "name": "search",
+      "schema": {
+       "type": "string",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "description": "Page number for pagination",
+      "in": "query",
+      "name": "pagination[page]",
+      "schema": {
+       "default": 1,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "description": "Number of items per page",
+      "in": "query",
+      "name": "pagination[limit]",
+      "schema": {
+       "default": 20,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Paginated_api.apiResponseDto"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "POST_/api/admin/apis",
+    "parameters": [],
+    "responses": {
+     "201": {
+      "description": "Created",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/apiResponseDto"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apiCreateDto"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/api/admin/apis/{id}/clients": {
+   "get": {
+    "operationId": "GET_/api/admin/apis/:id/clients",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "Page number for pagination",
+      "in": "query",
+      "name": "pagination[page]",
+      "schema": {
+       "default": 1,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "description": "Number of items per page",
+      "in": "query",
+      "name": "pagination[limit]",
+      "schema": {
+       "default": 20,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Paginated_api.apiClientAccessDto"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/apis/{id}/clients/{clientId}": {
+   "put": {
+    "operationId": "PUT_/api/admin/apis/:id/clients/:clientId",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "clientId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/apiClientGrantDto"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apiClientGrantUpdateDto"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
+  "/api/admin/apis/{id}/permissions": {
+   "put": {
+    "operationId": "PUT_/api/admin/apis/:id/permissions",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/apiResponseDto"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apiPermissionsUpdateDto"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "Paginated_api.apiClientAccessDto": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/apiClientAccessDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/PaginationResponse"
+     }
+    },
+    "required": [
+     "data",
+     "pagination"
+    ],
+    "type": "object"
+   },
+   "Paginated_api.apiResponseDto": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/apiResponseDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/PaginationResponse"
+     }
+    },
+    "required": [
+     "data",
+     "pagination"
+    ],
+    "type": "object"
+   },
+   "PaginationResponse": {
+    "properties": {
+     "currentPage": {
+      "type": "integer"
+     },
+     "itemsPerPage": {
+      "type": "integer"
+     },
+     "totalItems": {
+      "type": "integer"
+     },
+     "totalPages": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "currentPage",
+     "itemsPerPage",
+     "totalItems",
+     "totalPages"
+    ],
+    "type": "object"
+   },
+   "apiClientAccessDto": {
+    "properties": {
+     "cimdGrantedAccess": {
+      "type": "boolean"
+     },
+     "cimdGrantedPermissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "client": {
+      "$ref": "#/components/schemas/apiClientDto"
+     },
+     "clientAccess": {
+      "type": "boolean"
+     },
+     "clientPermissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "userDelegatedAccess": {
+      "type": "boolean"
+     },
+     "userDelegatedPermissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "cimdGrantedAccess",
+     "cimdGrantedPermissionIds",
+     "client",
+     "clientAccess",
+     "clientPermissionIds",
+     "userDelegatedAccess",
+     "userDelegatedPermissionIds"
+    ],
+    "type": "object"
+   },
+   "apiClientDto": {
+    "properties": {
+     "clientType": {
+      "type": "string"
+     },
+     "hasDarkLogo": {
+      "type": "boolean"
+     },
+     "hasLogo": {
+      "type": "boolean"
+     },
+     "id": {
+      "type": "string"
+     },
+     "isPublic": {
+      "type": "boolean"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "clientType",
+     "hasDarkLogo",
+     "hasLogo",
+     "id",
+     "isPublic",
+     "name"
+    ],
+    "type": "object"
+   },
+   "apiClientGrantDto": {
+    "properties": {
+     "clientAccess": {
+      "type": "boolean"
+     },
+     "clientPermissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "userDelegatedAccess": {
+      "type": "boolean"
+     },
+     "userDelegatedPermissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "clientAccess",
+     "clientPermissionIds",
+     "userDelegatedAccess",
+     "userDelegatedPermissionIds"
+    ],
+    "type": "object"
+   },
+   "apiClientGrantUpdateDto": {
+    "properties": {
+     "clientAccess": {
+      "type": "boolean"
+     },
+     "clientPermissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "userDelegatedAccess": {
+      "type": "boolean"
+     },
+     "userDelegatedPermissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "apiCreateDto": {
+    "properties": {
+     "name": {
+      "maxLength": 50,
+      "minLength": 1,
+      "type": "string"
+     },
+     "resource": {
+      "maxLength": 350,
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "resource"
+    ],
+    "type": "object"
+   },
+   "apiPermissionInputDto": {
+    "properties": {
+     "description": {
+      "maxLength": 200,
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "icon": {
+      "maxLength": 64,
+      "type": "string"
+     },
+     "key": {
+      "maxLength": 128,
+      "minLength": 1,
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 50,
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "name"
+    ],
+    "type": "object"
+   },
+   "apiPermissionResponseDto": {
+    "properties": {
+     "allowedForCimdClients": {
+      "type": "boolean"
+     },
+     "description": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "icon": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "key": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "allowedForCimdClients",
+     "icon",
+     "id",
+     "key",
+     "name"
+    ],
+    "type": "object"
+   },
+   "apiPermissionsUpdateDto": {
+    "properties": {
+     "permissions": {
+      "items": {
+       "$ref": "#/components/schemas/apiPermissionInputDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "apiResponseDto": {
+    "properties": {
+     "accessTokenSigningAlg": {
+      "type": "string"
+     },
+     "allowCimdClients": {
+      "type": "boolean"
+     },
+     "createdAt": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "permissions": {
+      "items": {
+       "$ref": "#/components/schemas/apiPermissionResponseDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "resource": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "accessTokenSigningAlg",
+     "allowCimdClients",
+     "createdAt",
+     "id",
+     "name",
+     "permissions",
+     "resource"
+    ],
+    "type": "object"
+   }
+  }
+ }
+}

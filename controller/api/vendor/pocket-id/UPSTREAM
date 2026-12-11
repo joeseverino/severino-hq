@@ -1,0 +1,6 @@
+repository: https://github.com/pocket-id/pocket-id
+tag: v3.0.0
+commit: f7e174fd528762cca9b3c0d0ff0014a170467d1d
+made: cd backend && go run -tags exclude_frontend ./cmd/openapi > openapi.json (how its website makes its API reference)
+sha256: 038f14fcf82f83b37ed77fe248fa9fd750789a037526efbc0e94586fd524d68b
+slice: python3 ../slice.py openapi.json > openapi.slice.json

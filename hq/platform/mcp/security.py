@@ -19,6 +19,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 lazy import jwt
+lazy from asgiref.sync import sync_to_async
 lazy from django.conf import settings
 lazy from mcp import types
 lazy from mcp.server.auth.handlers.metadata import ProtectedResourceMetadataHandler
@@ -36,6 +37,7 @@ from hq.platform.core import strict_json
 from hq.platform.core.network import strict_host
 from hq.platform.core.outside_requests import thread_of_its_own
 from hq.platform.mcp.identity import set_principal
+lazy from hq.platform.application.agent_access import accepted
 lazy from hq.platform.application.agent_admission import Stopped, Unadmitted, carrying, challenge
 lazy from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable
 lazy from hq.platform.core import bindings
@@ -306,8 +308,7 @@ class ResourceMetadata:
         self.authorization_server = authorization_server
         self.enabled = gate.enabled and bool(resource) and bool(authorization_server)
 
-    @cached_property
-    def _answer(self) -> ASGIApp:
+    def _answer(self, scopes: list[str]) -> ASGIApp:
         # Validated from text, so the model keeps an empty path empty: the
         # resource it names is compared with each token's `aud` as a string.
         metadata = ProtectedResourceMetadata.model_validate(
@@ -317,7 +318,7 @@ class ResourceMetadata:
                 "resource_name": "Severino HQ",
                 # A native sign-in asks for what is listed here, and the
                 # provider grants only what was asked for.
-                "scopes_supported": token_scopes(),
+                "scopes_supported": scopes,
             }
         )
         return request_response(ProtectedResourceMetadataHandler(metadata).handle)
@@ -331,7 +332,9 @@ class ResourceMetadata:
         if scope["method"] not in {"GET", "HEAD"}:
             await Response(status_code=405, headers={"Allow": "GET, HEAD"})(scope, receive, send)
             return
-        await self._answer(scope, receive, send)
+        async with thread_of_its_own():
+            scopes = await sync_to_async(token_scopes)()
+        await self._answer(scopes)(scope, receive, send)
 
 
 def token_expiry(bearer: str) -> float:
@@ -346,9 +349,13 @@ def token_expiry(bearer: str) -> float:
 
 def token_scopes() -> list[str]:
     """The permission keys an agent's token could carry: every capability HQ
-    and its extensions declare, less those held only by a person."""
+    and its extensions declare, less those held only by a person, and of
+    those only what Pocket ID last accepted where HQ declares its API there,
+    so a sign-in never asks for a scope the provider would refuse."""
 
-    return sorted(agent_grantable())
+    offered = agent_grantable()
+    held = accepted()
+    return sorted(offered if held is None else offered & held)
 
 
 def metadata_url(resource: str) -> str:

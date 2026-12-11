@@ -5,11 +5,13 @@ import arrival from "../src/generated/arrival.json";
 import type { InboundArrival } from "../src/generated/arrival";
 import routes from "../src/generated/routes.json";
 import { LAST_EVENT_ID, LOG_AGE_MS, LOG_EVENTS, type Logged, type Opening } from "../src/hub";
+import { type Route, UNKNOWN, webhook } from "../src/webhook";
 import pullRequest from "./fixtures/pull_request.opened.json";
 import ping from "./fixtures/ping.json";
 import push from "./fixtures/push.json";
 import tailscaleEvents from "./fixtures/tailscale.json";
 import cloudflareNotifications from "./fixtures/cloudflare.json";
+import siemEnvelope from "./fixtures/siem_envelope.json";
 import facts from "./generated/facts.json";
 
 const github = routes.providers.find((route) => route.provider === "github_app")!;
@@ -329,6 +331,87 @@ describe("a Cloudflare notification", () => {
 
     expect(refused.status).toBe(401);
     expect(await listener.next()).toMatchObject({ event: "tunnel_health_event" });
+  });
+});
+
+/**
+ * A route whose sender posts a JSON envelope of events under `events`, each
+ * named by its own `id`, and resends a refused request until it is taken, as
+ * an audit-log stream does (italypaleale/go-kit auditlogs/siem, the
+ * envelope's shape in event.go). No route HQ takes declares one yet, so it
+ * is Cloudflare's, its secret included, with the stream's pointers.
+ */
+const stream = {
+  ...cloudflare,
+  path: "/example-stream",
+  batch_pointer: "/events",
+  delivery_pointer: "/id",
+  event_pointer: "/eventType",
+  unnamed_event: "",
+  subject_pointer: "/targetUserId",
+  resends_refused: true,
+} as Route;
+
+type Envelope = typeof siemEnvelope;
+
+/** POSTs `envelope` on the stream's route, with its length and the route's secret. */
+async function streamDelivery(envelope: Envelope): Promise<Response> {
+  const body = JSON.stringify(envelope);
+  const headers = {
+    "Content-Type": "application/json",
+    "Content-Length": String(new TextEncoder().encode(body).length),
+    [stream.scheme.header]: env.CLOUDFLARE_WEBHOOK_SECRET,
+  };
+  return webhook(new Request(`${ORIGIN}${stream.path}`, { method: "POST", headers, body }), env, stream);
+}
+
+describe("a batch nested in an envelope", () => {
+  const [granted, added] = siemEnvelope.events;
+
+  it("reaches a listener as each event it carries, under the event's own id", async () => {
+    const listener = await listen();
+
+    const response = await streamDelivery(siemEnvelope);
+
+    expect(response.status).toBe(202);
+    for (const event of [granted!, added!]) {
+      expect(await listener.next()).toStrictEqual({
+        provider: stream.provider,
+        event: event.eventType,
+        subject: event.targetUserId,
+        delivery_id: event.id,
+        received_at: expect.any(String),
+      });
+    }
+  });
+
+  it("sent again in a new envelope, its send time and its batch changed, is each event under the id it first had", async () => {
+    const listener = await listen();
+
+    await streamDelivery({ ...siemEnvelope, sentAt: "2006-01-02T15:05:05Z", count: 1, events: [added!] });
+
+    expect(await listener.next()).toMatchObject({ event: added!.eventType, delivery_id: added!.id });
+  });
+
+  it("is answered 202 with an event outside the contract, which reaches a listener by its names alone as unknown", async () => {
+    const listener = await listen();
+    const over = (member: "event" | "delivery_id") => "x".repeat(arrival.properties[member].maxLength + 1);
+    const unnamed = { ...granted!, id: "00000000-0000-4000-8000-000000000103", eventType: over("event") };
+    const unaddressed = { ...granted!, id: over("delivery_id") };
+
+    const response = await streamDelivery({ ...siemEnvelope, count: 3, events: [unnamed, unaddressed, added!] });
+
+    expect(response.status).toBe(202);
+    expect(await listener.next()).toStrictEqual({
+      provider: stream.provider,
+      event: UNKNOWN,
+      delivery_id: unnamed.id,
+      received_at: expect.any(String),
+    });
+    const second = await listener.next();
+    expect(second).toMatchObject({ event: UNKNOWN });
+    expect(second.delivery_id.length).toBeLessThanOrEqual(arrival.properties.delivery_id.maxLength);
+    expect(await listener.next()).toMatchObject({ event: added!.eventType, delivery_id: added!.id });
   });
 });
 

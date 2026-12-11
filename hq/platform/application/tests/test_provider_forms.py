@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
+from hq.platform.application.infrastructure import AUTHORED_KINDS
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import declare, operator
@@ -223,9 +224,8 @@ class ResourceFormViewTests(TestCase):
         The registry is the list, so a kind added later is held to it too.
         """
 
-        for kind, provider in PROVIDERS.items():
-            if provider.withheld:
-                continue
+        for kind in AUTHORED_KINDS:
+            provider = PROVIDERS[kind]
             with self.subTest(kind=kind):
                 response = self.client.get(reverse("control_plane:create"), {"kind": kind})
                 form_class = spec_form_class(kind)

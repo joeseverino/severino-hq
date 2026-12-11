@@ -320,12 +320,22 @@ class InboundSpec:
     events: Mapping[str, tuple[str, ...]]
     path: str = ""
     scheme: SignatureScheme | None = None
-    # Whether the body is a JSON array of events, each read on its own.
-    batched: bool = False
-    # The header that names the delivery, which a repeat keeps; without one,
-    # an event is named by the body's SHA-256 and its place in the body, so
-    # a body sent again is the event already stored.
+    # Where a batched body's JSON array of events is, each read on its own:
+    # an RFC 6901 pointer, "" for a body that is the array; None for a body
+    # that is one event.
+    batch_pointer: str | None = None
+    # What names the delivery, which a repeat keeps: a JSON pointer into the
+    # event, for a sender that names each event of a batch it may send again
+    # in another envelope, else a header. Without either, an event is named
+    # by the body's SHA-256 and its place in the body, so a body sent again
+    # is the event already stored.
     delivery_header: str = ""
+    delivery_pointer: str = ""
+    # Whether the sender resends a refused request until it is taken, so a
+    # refusal holds back every event after it: an event outside the bridge
+    # contract is then sent by its names alone, as an event HQ does not take,
+    # never refused.
+    resends_refused: bool = False
     # Where the event's name is: a header, or a JSON pointer into the event.
     event_header: str = ""
     event_pointer: str = ""

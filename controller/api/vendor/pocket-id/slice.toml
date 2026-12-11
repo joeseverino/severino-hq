@@ -1,0 +1,17 @@
+# What ../slice.py keeps of Pocket ID's spec; the operations are oapi-codegen.yaml's.
+# A self-hosted Pocket ID's spec names no server: each path starts at the
+# instance's root, its issuer.
+servers = [{ url = "/" }]
+strip = ["format"]
+# Each answer is decoded as the spec states it.
+answers = true
+sends = [
+  "POST_/api/admin/apis",
+  "PUT_/api/admin/apis/:id/clients/:clientId",
+  "PUT_/api/admin/apis/:id/permissions",
+]
+
+# HQ's API is found by its resource, and its clients are read page by page.
+[queries]
+"GET_/api/admin/apis" = ["search", "pagination[page]", "pagination[limit]"]
+"GET_/api/admin/apis/:id/clients" = ["pagination[page]", "pagination[limit]"]

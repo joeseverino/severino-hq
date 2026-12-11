@@ -144,7 +144,8 @@ class AgentAskedRunTests(RunTestCase):
 
 class HeldRunCardTests(RunTestCase):
     """A held run's card, once approved, stands as the run it queued, ending
-    as its outcome linked to it."""
+    as its outcome linked to it, and a reader sets it aside like any other
+    item; waiting on Approve or Reject, it is never set aside."""
 
     def setUp(self):
         super().setUp()
@@ -160,6 +161,13 @@ class HeldRunCardTests(RunTestCase):
 
         return [item for item in waiting_for_approval() if item.subject == str(self.held.pk)]
 
+    def can_be_set_aside(self, card):
+        from ..action_items import sortable
+        from ..dashboard import finding_rows
+
+        (row,) = finding_rows("example.approvals", "Waiting for approval", (card,))
+        return sortable(dict(row))
+
     def test_an_approved_card_stands_as_its_run_then_as_its_outcome(self):
         from datetime import timedelta
 
@@ -168,11 +176,15 @@ class HeldRunCardTests(RunTestCase):
 
         from .test_approval_staleness import decided
 
+        (asked,) = self.card()
+        self.assertFalse(self.can_be_set_aside(asked))
+
         decided(self.held)
         run = OperationRequest.objects.get()
 
         (card,) = self.card()
         self.assertTrue(card.under_way.live)
+        self.assertTrue(self.can_be_set_aside(card))
         # Approve and Reject are gone from it, so its own button opens the run.
         self.assertEqual(
             (card.primary.label, card.primary.url), ("Open run", reverse("jobs:run", kwargs={"pk": run.pk}))
@@ -182,6 +194,7 @@ class HeldRunCardTests(RunTestCase):
         (card,) = self.card()
         self.assertIsNone(card.under_way)
         self.assertEqual(card.severity, "serious")
+        self.assertTrue(self.can_be_set_aside(card))
 
         OperationRequest.objects.update(completed_at=timezone.now() - timedelta(hours=1))
         self.assertEqual(self.card(), [])
@@ -366,6 +379,50 @@ class OneWriterTests(RunTestCase):
 
         self.assertEqual((machine["details"]["shared"], machine["details"]["machines"]), ([DB], sorted((APP, DB))))
         self.assertEqual(playbook["details"]["shared"], [])
+
+
+class HeldBehindARunTests(RunTestCase):
+    """A change an agent asks for is never held for an Approve that a run
+    waiting or working on its playbook or machines would refuse."""
+
+    def setUp(self):
+        super().setUp()
+        self.supply(manifest(), manifest(id=LOGS))
+        AgentIdentity.objects.create(
+            client_id=AGENT.actor, interfaces=["mcp"], granted=["read", "manage_infrastructure"]
+        )
+        from .test_approvals import an_operator
+
+        self.decider = an_operator()
+
+    def decisions(self):
+        from ..approvals import offers
+
+        held = ApprovalRequest.objects.get()
+        offer = offers(self.decider, (held,))[held.pk]
+        return [link.name for link in offer.actions], offer
+
+    def test_an_ask_behind_a_run_is_refused_naming_it_and_holds_nothing(self):
+        first = self.ask(run_payload(APP, DB))["operation"]
+
+        error = self.refused(run_payload(DB), "precondition", principal=AGENT, name=f"automation.{LOGS}.run")
+
+        self.assertEqual(error["details"]["holding"]["id"], first["id"])
+        self.assertFalse(ApprovalRequest.objects.exists())
+
+    def test_a_request_held_before_a_run_began_offers_no_approve_until_that_run_ends(self):
+        from ..approvals import APPROVE, REJECT
+
+        self.ask(run_payload(DB), principal=AGENT, name=f"automation.{LOGS}.run")
+        self.assertEqual(self.decisions()[0], [APPROVE, REJECT])
+        first = self.ask(run_payload(APP, DB))["operation"]
+
+        decisions, offer = self.decisions()
+        self.assertEqual(decisions, [REJECT])
+        self.assertIn(first["id"], offer.href)
+
+        OperationRequest.objects.update(state="failed", completed_at="2026-01-01T00:00:00Z")
+        self.assertEqual(self.decisions()[0], [APPROVE, REJECT])
 
 
 class LapsedHoldTests(RunTestCase):

@@ -16,6 +16,7 @@ lazy from django.utils.http import url_has_allowed_host_and_scheme
 lazy from hq.platform.application import roles, tokens
 lazy from hq.platform.application.avatars import SESSION_KEY, remember_avatar
 lazy from hq.platform.application.linked_accounts import SIGN_IN, bind_sign_in, record_claimed_accounts, sign_in_subject
+lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
 lazy from hq.platform.core import outbound_allowed
 lazy from hq.platform.core.attribution import signing_in
 lazy from hq.platform.core.audit import record_event
@@ -134,6 +135,9 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
 
         client_id = settings.OIDC_RP_CLIENT_ID
         payload = tokens.decode(token, key, audience=client_id, types=tokens.ID_TOKEN_TYPES)
+        if payload.get("type") != "id-token":
+            logger.warning("Rejected a token that is not an ID token.", extra={"event": "api.token.rejected"})
+            raise tokens.TokenError("The token is not an ID token.")
         audience = payload["aud"]
         if not isinstance(audience, str) and len(audience) > 1 and payload.get("azp") != client_id:
             logger.warning("Rejected an ID token authorized for another party.", extra={"event": "api.token.rejected"})
@@ -153,7 +157,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         if user is None:
             return None
         with signing_in(user.get_username()):
-            self._remember_picture(user, access_token)
+            self._remember_picture(user)
             bind_sign_in(user, self._subject_key(payload))
             record_claimed_accounts(user, payload)
             if self._role:
@@ -161,6 +165,8 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         # authenticate() holds the callback's request, whose session the library reads too.
         session = self.request.session
         session.setdefault(SIGNED_IN_SESSION_KEY, timezone.now().isoformat())
+        # A renewal may land in another provider session, whose logout must then reach this one.
+        session[PROVIDER_SESSION_KEY] = str(payload.get("sid") or "")
         principal = _tailscale_principal(payload)
         if principal:
             session[TAILSCALE_PRINCIPAL_SESSION_KEY] = principal
@@ -168,7 +174,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             session.pop(TAILSCALE_PRINCIPAL_SESSION_KEY, None)
         return user
 
-    def _remember_picture(self, user, access_token) -> None:
+    def _remember_picture(self, user) -> None:
         """Keep the person's picture, and tell the session which one it is.
 
         Never a reason for a sign-in to fail: whatever goes wrong here, the
@@ -177,12 +183,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
 
         try:
             claims = self._userinfo or {}
-            digest = remember_avatar(
-                user,
-                str(claims.get("picture") or "").strip(),
-                issuer=settings.OIDC_ISSUER,
-                access_token=access_token or "",
-            )
+            digest = remember_avatar(user, str(claims.get("picture") or "").strip(), issuer=settings.OIDC_ISSUER)
         except Exception:  # noqa: BLE001 - a picture must not stop a sign-in
             logger.warning("The picture could not be kept.", extra={"event": "auth.avatar.failed"})
             return

@@ -117,6 +117,7 @@ const (
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
 	ConnectionProviderNPM              ConnectionProvider = "npm"
 	ConnectionProviderOnePassword      ConnectionProvider = "onepassword"
+	ConnectionProviderPocketID         ConnectionProvider = "pocket_id"
 	ConnectionProviderPortainer        ConnectionProvider = "portainer"
 	ConnectionProviderR2               ConnectionProvider = "r2"
 	ConnectionProviderSSH              ConnectionProvider = "ssh"
@@ -141,6 +142,8 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderNPM:
 		return true
 	case ConnectionProviderOnePassword:
+		return true
+	case ConnectionProviderPocketID:
 		return true
 	case ConnectionProviderPortainer:
 		return true
@@ -794,6 +797,39 @@ func (e PassMode) Valid() bool {
 	}
 }
 
+// Defines values for PocketIDDevice.
+const (
+	PocketIDDeviceKey PocketIDDevice = "own_device"
+)
+
+// Valid indicates whether the value is a known member of the PocketIDDevice enum.
+func (e PocketIDDevice) Valid() bool {
+	switch e {
+	case PocketIDDeviceKey:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PocketIDScope.
+const (
+	PocketIDScopeAPIsRead  PocketIDScope = "apis:read"
+	PocketIDScopeAPIsWrite PocketIDScope = "apis:write"
+)
+
+// Valid indicates whether the value is a known member of the PocketIDScope enum.
+func (e PocketIDScope) Valid() bool {
+	switch e {
+	case PocketIDScopeAPIsRead:
+		return true
+	case PocketIDScopeAPIsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ReadProfile.
 const (
 	ReadProfileRead ReadProfile = "read"
@@ -1092,6 +1128,7 @@ const (
 	ResourceKindNetwork                      ResourceKind = "network"
 	ResourceKindNwsForecast                  ResourceKind = "nws.forecast"
 	ResourceKindPKIAuthority                 ResourceKind = "pki.authority"
+	ResourceKindPocketIDAPI                  ResourceKind = "pocket_id.api"
 	ResourceKindPortainerComposeProject      ResourceKind = "portainer.compose_project"
 	ResourceKindPortainerContainer           ResourceKind = "portainer.container"
 	ResourceKindPortainerEnvironment         ResourceKind = "portainer.environment"
@@ -1230,6 +1267,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindNwsForecast:
 		return true
 	case ResourceKindPKIAuthority:
+		return true
+	case ResourceKindPocketIDAPI:
 		return true
 	case ResourceKindPortainerComposeProject:
 		return true
@@ -3489,6 +3528,63 @@ type PlannedOperation struct {
 	Resource    string `json:"resource"`
 	WouldChange bool   `json:"would_change"`
 }
+
+// PocketIDAPISpec A pocket_id.api declaration: HQ's API, its permissions and grants.
+type PocketIDAPISpec struct {
+	// ConnectionRef The Pocket ID connection that writes it.
+	ConnectionRef string `json:"connection_ref"`
+
+	// Device The own_device permission, listed beside the rest, which no grant HQ writes gives or takes.
+	Device PocketIDAPISpecPocketIDPermission `json:"device"`
+
+	// Grants What each agent's client may ask for, by its client id.
+	Grants map[string]PocketIDAPISpecPocketIDGrant `json:"grants"`
+
+	// Issuer The Pocket ID HQ signs in through, by its issuer.
+	Issuer string `json:"issuer"`
+
+	// Name What Pocket ID calls the API, when HQ makes it.
+	Name string `json:"name"`
+
+	// Permissions Every other permission the API lists, by its key.
+	Permissions map[string]PocketIDAPISpecPocketIDPermission `json:"permissions"`
+
+	// Resource HQ's API there, by its resource: the audience HQ checks each token for.
+	Resource string `json:"resource"`
+}
+
+// PocketIDAPISpecPocketIDGrant What one agent's client may ask HQ's API for.
+type PocketIDAPISpecPocketIDGrant struct {
+	// Delegated Whether it may ask for every permission but own_device on a signed-in person's behalf.
+	Delegated bool `json:"delegated"`
+
+	// Machine The permissions it holds as itself, each by its key.
+	Machine []string `json:"machine"`
+}
+
+// PocketIDAPISpecPocketIDPermission One permission on HQ's API, in the words Pocket ID lists it by.
+type PocketIDAPISpecPocketIDPermission struct {
+	// Description The commands it permits, as Pocket ID lists them.
+	Description string `json:"description"`
+
+	// Name The permission in words, as Pocket ID lists it.
+	Name string `json:"name"`
+}
+
+// PocketIDAPIStatus What a pocket_id.api apply reports: the keys Pocket ID accepted and the clients it granted.
+type PocketIDAPIStatus struct {
+	// Accepted The permission keys Pocket ID lists for the API.
+	Accepted []string `json:"accepted"`
+
+	// Granted The clients HQ granted, by client id.
+	Granted []string `json:"granted"`
+}
+
+// PocketIDDevice The key of the permission that marks a client as its owner's own device.
+type PocketIDDevice string
+
+// PocketIDScope What the controller's token asks Pocket ID's own API for: APIs read and written, and nothing else.
+type PocketIDScope string
 
 // PortainerComposeProjectRecord One portainer.compose_project record: Compose project.
 type PortainerComposeProjectRecord struct {

@@ -21,7 +21,7 @@ from hq.platform.application import (
     fragments,
     history,
 )
-from hq.platform.application.agent_access import REMOVE_AGENT, SET_AGENT_ACCESS, SET_AGENT_BLOCK
+from hq.platform.application.agent_access import REMOVE_AGENT, SET_AGENT_ACCESS, SET_AGENT_BLOCK, SET_AGENT_GRANT
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.appearance import SET_THEME
 from hq.platform.application.avatars import avatar_of
@@ -42,7 +42,7 @@ from hq.platform.application.references import Kind
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
-from hq.platform.application.security import agent_grantable, safe_next, web_principal
+from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import scripted
@@ -264,6 +264,26 @@ def own_device_actions(device, here: str) -> tuple[PageAction, ...]:
     return _offered(_set(SET_OWN_DEVICE, "off", target, "registered", "false"))
 
 
+def grant_actions(client_id: str, here: str) -> tuple[PageAction, ...]:
+    """Removing one agent's grant on HQ's API, from its row."""
+
+    target = {"__target": client_id, "next": here}
+    return _offered(_set(SET_AGENT_GRANT, "off", target, "delegated", "false"))
+
+
+def grant_form(*args, **kwargs):
+    """The grant command's own form: the client is its target."""
+
+    return command_form_class(command_spec(SET_AGENT_GRANT))(*args, auto_id="grant-%s", **kwargs)
+
+
+class AgentGrantView(CommandPress):
+    """Declare what one agent's client may ask HQ's API for."""
+
+    submits = SET_AGENT_GRANT
+    success_url_name = "agent_policy"
+
+
 class ThemeView(CommandPress):
     """Choose system, light or dark. The form sends a choice, never a toggle."""
 
@@ -355,12 +375,21 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
             if activity.latest
         )
         context["refused_count"] = sum(activity.refused for activity in by_client.values())
-        context["offered"] = len(agent_grantable())
         context["client_setup"] = agent_activity.CLIENT_SETUP
         context["placement"] = agent_devices.placement_posture()
         own = [(device, own_device_actions(device, here)) for device in devices_of(self.request.user)]
         context["devices"] = agent_tables.own_devices(own)
         context["access_action"] = access_action(agent_access.agents_paused())
+        # What each agent may ask HQ's API for, once HQ manages that API.
+        if api := agent_access.declared():
+            held = (api.spec.get("grants") or {}).items()
+            context["grants"] = agent_tables.grants(
+                [(client, grant, grant_actions(client, here)) for client, grant in held]
+            )
+            context["grants_api"] = entity_link(api.kind, api.key)
+            if runs_here(SET_AGENT_GRANT):
+                context["grant_form"] = grant_form(initial={"next": here})
+                context["grant_verb"] = command_spec(SET_AGENT_GRANT).words("on")
         if runs_here(SET_OWN_DEVICE):
             context["device_form"] = own_device_form(initial={"next": here})
             context["device_choices"] = (("true", command_spec(SET_OWN_DEVICE).words("on")),)

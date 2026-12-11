@@ -25,6 +25,7 @@ def _id_token(key=_KEY, typ="JWT", **overrides) -> str:
         "nonce": NONCE,
         "iat": now,
         "exp": now + timedelta(minutes=5),
+        "type": "id-token",
     }
     claims.update(overrides)
     claims = {name: value for name, value in claims.items() if value is not None}
@@ -58,6 +59,7 @@ class IdTokenTests(SimpleTestCase):
             ("no issuer", _id_token(iss=None)),
             ("an access token", _id_token(typ="at+jwt")),
             ("a logout token", _id_token(typ="logout+jwt")),
+            ("no token type claim", _id_token(type=None)),
             ("another party among several", _id_token(aud=[CLIENT, "example-other"], azp="example-other")),
             ("no party among several", _id_token(aud=[CLIENT, "example-other"])),
         ):

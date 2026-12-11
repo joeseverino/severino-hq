@@ -8,7 +8,7 @@ in ``permissions``.
 
 from collections.abc import Mapping
 
-from .permissions import Cloudflare, Permission, Tailscale
+from .permissions import Cloudflare, Permission, PocketID, Tailscale
 lazy from .connection_kinds import CONNECTION_KINDS
 lazy from .providers import provider_reads
 
@@ -18,6 +18,14 @@ lazy from .providers import provider_reads
 UNREGISTERED_READS: Mapping[str, tuple[tuple[Permission, str], ...]] = frozendict(
     {
         "cloudflare_api": ((Cloudflare.ACCOUNT_SETTINGS_READ, "The account and its analytics sites"),),
+        # HQ's API and its clients' grants, read before each write, and the
+        # clients, groups and claim mappings the Agents page reads them beside.
+        "pocket_id": (
+            (PocketID.APIS_READ, "HQ's API and its grants"),
+            (PocketID.CLIENTS_READ, "Agent clients"),
+            (PocketID.GROUPS_READ, "Who may sign an agent in"),
+            (PocketID.CLAIM_MAPPING_POLICIES_READ, "What a token says of its person"),
+        ),
         "tailscale": (
             (Tailscale.DEVICES_CORE_READ, "Tailnet devices"),
             (Tailscale.DEVICES_ROUTES_READ, "Advertised and approved routes"),

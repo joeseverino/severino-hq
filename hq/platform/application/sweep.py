@@ -32,7 +32,7 @@ from .inventory import (
 )
 from .read_requests import askers, settle_read_requests
 from .zones import RECORD_KIND, adopt_discovered_records
-lazy from . import automation_adoption, host_sections, problems, release_snapshots
+lazy from . import agent_access, automation_adoption, host_sections, problems, release_snapshots
 lazy from .automation_sources import PREVIEW_HEAD, SCAN, preview_heads, scan_when_due
 lazy from .cadence import ask
 lazy from .first_seen import look_due
@@ -77,6 +77,9 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # The adopted playbooks' records, as the catalog adopted now says.
     with bindings.audit_operation(operation=automation_adoption.ADOPT, principal=principal):
         serialized(partial(automation_adoption.derive_records, principal=principal))
+    # HQ's API in Pocket ID, as the catalog this release composes says.
+    with bindings.audit_operation(operation=agent_access.DECLARE, principal=principal):
+        serialized(partial(agent_access.declare, principal=principal))
     # What each host section derives from the readings just stored, and a
     # playbook source whose branch moved is scanned again and previewed.
     for descriptor in host_sections.HOST_DOMAINS:

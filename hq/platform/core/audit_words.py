@@ -17,6 +17,7 @@ from hq.platform.application.ui import counted
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 lazy from hq.domains.reports.services import EXPORT
 lazy from hq.platform.application import capabilities
+lazy from hq.platform.application.agent_access import DECLARE
 lazy from hq.platform.application.approvals import LAPSE, REQUEST
 lazy from hq.platform.application.automation_sources import PREVIEW_HEAD, SCAN
 lazy from hq.platform.application.outbound_work import START, job_names
@@ -94,7 +95,7 @@ def _titled() -> dict[str, str]:
 
     return {
         operation: operation.title
-        for operation in (REQUEST, LAPSE, MCP_OPERATION, EXPORT, SCAN, PREVIEW_HEAD, START, TAKE)
+        for operation in (REQUEST, LAPSE, MCP_OPERATION, EXPORT, SCAN, PREVIEW_HEAD, START, TAKE, DECLARE)
     }
 
 

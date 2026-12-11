@@ -71,12 +71,27 @@ this links to it only for how a provider's permission list is written.
   {% steps %}
     {% step icon="card" %}<strong>Public client</strong> {% muted %}Register one public client per agent, with PKCE.{% endmuted %}{% endstep %}
     {% step icon="shield" %}<strong>Who signs in</strong> {% muted %}Set the user groups allowed to sign it in.{% endmuted %}{% endstep %}
-    {% step icon="lock" %}<strong>Permissions</strong> {% muted %}Grant all {{ offered|counted:"permission" }} HQ offers, then narrow each agent with the rules below. {% entity client_setup|outside label="Client setup" %}{% endmuted %}{% endstep %}
+    {% step icon="lock" %}<strong>Permissions</strong> {% muted %}Grant it under Grants, then narrow each agent with the rules below. {% entity client_setup|outside label="Client setup" %}{% endmuted %}{% endstep %}
     {% step icon="clock" %}<strong>Token life</strong> {% muted %}Set its access token life to about an hour.{% endmuted %}{% endstep %}
     {% step icon="laptop" %}<strong>First sign-in</strong> {% muted %}Sign it in once in a browser, then approve each device it calls from.{% endmuted %}{% endstep %}
     {% step icon="server" %}<strong>Unattended agents</strong> {% muted %}Sign it in with a federated client assertion, granted only what its work needs.{% endmuted %}{% endstep %}
   {% endsteps %}
 {% endsection %}
+
+{% comment %}
+What each agent's client may ask HQ's API for, which HQ writes to Pocket ID
+through its own connection, shown once HQ manages that API there.
+{% endcomment %}
+{% if grants %}
+{% url 'agent_grant' as grant_url %}
+{% section "Grants" counts=grants.rows id="agent-grants" %}
+  {% data_table grants %}
+  {% if grant_form %}
+    {% include "partials/_form.html" with form=grant_form action=grant_url fields="core/_command_fields.html" verb=grant_verb %}
+  {% endif %}
+{% aside %}{% entity grants_api %}
+{% endsection %}
+{% endif %}
 
 {% comment %}
 The tailnet devices each agent called from, a group per agent that has any: the devices it

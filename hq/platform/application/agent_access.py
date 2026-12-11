@@ -1,22 +1,29 @@
 """The brakes on agents, on /mcp/ and on the machine API: the switch that pauses
 every agent, a person's block on one client, and the approval and block of
-each tailnet device an agent calls from (``agent_devices``). The Agents
+each tailnet device an agent calls from (``agent_devices``), and what each
+agent's client may ask for, as HQ declares its API in Pocket ID. The Agents
 domain's commands, a session's sign-out among them, are declared here."""
 
 import logging
+from collections import defaultdict
 from dataclasses import dataclass
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
+from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
+from pydantic import Field, ValidationError
 
-from hq.domains.control_plane.models import CapabilityRule
+from hq.domains.control_plane.models import CapabilityRule, ManagedResource
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, PocketIDAPIStatus, listed
+from hq.domains.control_plane.providers import validate_spec
 from hq.platform.application.security import (
     AGENT_SURFACES,
     DEVICE_INTERFACE,
     Capability,
     Principal,
+    agent_grantable,
     person,
     subject_of,
 )
@@ -35,7 +42,11 @@ from .record_errors import PolicyError, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import Refusal
 from .sessions import SIGN_OUT, SignOutCommand, sign_out
+from .titled import Titled
 from .ui import ended
+lazy from .capabilities import capability_registry
+lazy from .connections.reachable import connections_for
+lazy from .infrastructure import ManagedResourceCommand, save_sourced
 
 logger = logging.getLogger("severino.agents")
 
@@ -288,6 +299,122 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current_
     return {"ok": True, "client_id": row.client_id, "subject": current_key, "devices": devices, "rules": rules}
 
 
+SET_AGENT_GRANT = "agent.grant.set"
+# The operation a sweep's declaration is written under, as HQ.
+DECLARE = Titled("pocket_id.api.declare", "Declared HQ's API in Pocket ID")
+
+
+# HQ's API in Pocket ID is declared here and nowhere else: as HQ at each sweep,
+# so a release that adds a command reaches Pocket ID with no hand step, and as
+# the person who changes an agent's grant. Its reconcile is automatic, so each
+# new generation is applied once it is written (docs/Security.md#agents).
+
+
+def catalog() -> dict[str, dict[str, str]]:
+    """The permission list: every capability an agent's token could carry, each
+    described by the commands it permits."""
+
+    commands: dict[str, list[str]] = defaultdict(list)
+    for spec in capability_registry():
+        for needed in spec.required_capabilities:
+            commands[str(needed)].append(spec.title)
+    return listed(sorted(agent_grantable()), commands)
+
+
+def declared() -> ManagedResource | None:
+    return ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).first()
+
+
+def accepted() -> frozenset[str] | None:
+    """The keys Pocket ID accepted at the last apply, or None while HQ declares
+    no API there, where the catalog is all HQ knows of. Fails closed: a record
+    that cannot be read accepted nothing."""
+
+    try:
+        record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
+        if record is None:
+            return None
+        return frozenset(PocketIDAPIStatus.model_validate(record.status or {}).accepted)
+    except DatabaseError, ValidationError:
+        return frozenset()
+
+
+def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = None) -> bool:
+    """Write HQ's API as the catalog and ``grants`` (else the grants held) say
+    now, as ``principal``. False while HQ names no issuer, no resource or no
+    Pocket ID connection, so it declares none; unchanged, it writes nothing."""
+
+    connection = next((each.connection_ref for each in connections_for("pocket_id")), "")
+    if not (settings.OIDC_ISSUER and settings.SEVERINO_API_RESOURCE and connection):
+        return False
+    current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
+    permissions = catalog()
+    held = (current.spec.get("grants") or {} if current else {}) if grants is None else grants
+    spec = validate_spec(
+        API_KIND,
+        {
+            "connection_ref": connection,
+            "issuer": settings.OIDC_ISSUER,
+            "resource": settings.SEVERINO_API_RESOURCE,
+            "permissions": permissions,
+            # A permission a release took out of the catalog is no longer held.
+            "grants": {
+                client: {**grant, "machine": [key for key in grant.get("machine") or () if key in permissions]}
+                for client, grant in held.items()
+            },
+        },
+    )
+    if current is None or current.spec != spec:
+        save_sourced(
+            ManagedResourceCommand(key=API_RECORD, kind=API_KIND, spec=spec),
+            principal=principal,
+            current_key=API_RECORD if current else None,
+        )
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class AgentGrantCommand:
+    """What one agent's client may ask HQ's API for. Neither removes its grant."""
+
+    delegated: Annotated[
+        bool,
+        Field(title="On behalf of people"),
+        Describe(api="Whether it may ask for every permission but own_device on a signed-in person's behalf."),
+    ] = False
+    machine: Annotated[
+        tuple[str, ...], Field(title="As itself"), Describe(api="The permissions it holds as itself, each by its key.")
+    ] = ()
+
+
+class AgentGranted(TypedDict):
+    """One client's grant on HQ's API, as the call declared it."""
+
+    ok: Literal[True]
+    client_id: Annotated[str, Describe("The client the call granted, by its client id.")]
+    delegated: Annotated[bool, Describe("Whether it may ask on a signed-in person's behalf now.")]
+    machine: Annotated[list[str], Describe("The permissions it holds as itself now.")]
+
+
+@transaction.atomic
+def set_agent_grant(command: AgentGrantCommand, *, principal: Principal, current_client_id: str) -> AgentGranted:
+    """Declare one client's grant on HQ's API, which the controller writes to
+    Pocket ID. Set, not toggled. It never gives ``own_device``: a device's
+    standing is its administrator's to give in Pocket ID."""
+
+    machine = sorted(set(command.machine))
+    if unknown := set(machine) - agent_grantable():
+        raise PolicyError("Name only permissions an agent may hold.", details={"refused": sorted(unknown)})
+    current = declared()
+    grants = {**(current.spec.get("grants") or {} if current else {})}
+    grants.pop(current_client_id, None)
+    if command.delegated or machine:
+        grants[current_client_id] = {"delegated": command.delegated, "machine": machine}
+    if not declare(principal=principal, grants=dict(sorted(grants.items()))):
+        raise PolicyError("HQ manages no API in Pocket ID: add a Pocket ID connection first.")
+    return {"ok": True, "client_id": current_client_id, "delegated": command.delegated, "machine": machine}
+
+
 def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         # Who may act as an agent, decided by a person (security.HELD_ONLY_AT), so
@@ -401,6 +528,26 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             reached_from="agent_policy",
         ),
         CapabilitySpec(
+            SET_AGENT_GRANT,
+            "Declare what one agent's client may ask HQ's API for in Pocket ID, or remove its grant.",
+            Effect.REMOTE_WRITE,
+            Capability.GOVERN_AGENTS,
+            AgentGrantCommand,
+            set_agent_grant,
+            "client_id",
+            target_label="Client",
+            target_help="The client id Pocket ID registered for the agent.",
+            execution_notes=(
+                "For a signed-in person, grant every permission but own_device, each one a release adds included.",
+                "As itself, grant exactly the permissions named; refuse one no agent may hold.",
+                "Never give own_device, and keep it where an administrator gave it.",
+                "Set the grant rather than add to it, so asking twice changes nothing; neither removes it.",
+            ),
+            label="Grant an agent",
+            variants=(("on", "Grant"), ("off", "Remove")),
+            reached_from="agent_policy",
+        ),
+        CapabilitySpec(
             SET_POLICY,
             "Set whether one agent's call to one action runs, waits for approval, or is refused.",
             Effect.REMOTE_WRITE,
@@ -416,14 +563,15 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             SIGN_OUT,
-            "Sign a user out of every HQ session when Pocket ID signs them out.",
+            "Sign a user out of HQ when Pocket ID ends one of their sessions or all of them.",
             Effect.REMOTE_WRITE,
             Capability.END_SESSIONS,
             SignOutCommand,
             sign_out,
             execution_notes=(
                 "Find the user who signed in as Pocket ID's subject; if none did, there is nothing to do.",
-                "End every live session of theirs, leaving the account and any local password alone.",
+                "End their live sessions from the Pocket ID session named, and any that recorded none.",
+                "With no session named, end every one, leaving the account and any local password alone.",
             ),
             label="Sign a user out",
         ),

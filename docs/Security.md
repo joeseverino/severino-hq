@@ -301,23 +301,30 @@ is refused the audit log (`read_audit_log`) and the calendar
   issuer and `sub`. One subject is one user, and one account elsewhere one
   person's (a unique `LinkedAccount` login per provider).
 - A session renews with the provider every 15 minutes, which re-resolves the
-  role. It is how a demotion that keeps HQ access takes effect, since the
-  provider sends no logout then. A renewal HQ refuses (no admitted group, a
-  token that does not verify) ends the session at once (`HQCallbackView`),
-  rather than leaving it to its 12-hour expiry.
-- Pocket ID's back-channel logout (`/oidc/backchannel-logout/`) ends every HQ
-  session of the person it names the moment Pocket ID signs them out or they
-  lose the group the HQ client allows. HQ checks the logout token as every
-  token (`decode`: its `typ` `logout+jwt`, HQ's client as the audience, `exp`,
-  `iss` and `aud`), then its back-channel logout event, a `sub`, a `jti` and
-  no `nonce`. Pocket ID sends no `sid`, so every session of that subject ends;
-  the account and its password, kept for break-glass, are untouched. The
-  sessions end through the `session.sign_out` capability, run by HQ itself
-  with the token's `jti` as its retry key, so a redelivered token acts once and
-  the act is audited. Its `end_sessions` capability is held only at the
-  internal interface (`HELD_ONLY_AT`), so no person, device or agent signs
-  anyone out through it. A token HQ refuses is a 400, which Pocket ID does not
-  retry; an unknown subject is a 200.
+  role. It is how a demotion that keeps HQ access takes effect, and how a
+  provider session that expires ends HQ's, since the provider sends no logout
+  for either. A renewal HQ refuses (no admitted group, a token that does not
+  verify) ends the session at once (`HQCallbackView`), rather than leaving it
+  to its 12-hour expiry.
+- Pocket ID's back-channel logout (`/oidc/backchannel-logout/`) ends a
+  person's HQ sessions the moment Pocket ID ends theirs. HQ checks the logout
+  token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
+  audience, `exp`, `iss` and `aud`), then its back-channel logout event, a
+  `sub`, a `jti` and no `nonce`.
+  - Each sign-in and renewal keeps the ID token's `sid`, Pocket ID's session,
+    in HQ's. A token with a `sid` (one device signed out, a device revoked,
+    each session of a "sign out everywhere") ends the HQ sessions signed in
+    from that one, and any that kept no `sid`, since HQ cannot tell they are
+    not it.
+  - A token with only a `sub` (the person disabled or removed, or out of the
+    group the HQ client allows) ends every session of theirs.
+  - The account and its password, kept for break-glass, are untouched. The
+    sessions end through the `session.sign_out` capability, run by HQ itself
+    with the token's `jti` as its retry key, so a redelivered token acts once
+    and the act is audited. Its `end_sessions` capability is held only at the
+    internal interface (`HELD_ONLY_AT`), so no person, device or agent signs
+    anyone out through it. A token HQ refuses is a 400, which Pocket ID does
+    not retry; an unknown subject is a 200.
 - Demo data (`appearance.demo.set`) lives in one browser's session, so its
   `show_demo` capability is held only by a person (`HELD_ONLY_AT`): no agent
   is offered it, a device is refused it for having no session, and it ends
@@ -432,9 +439,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   no recorded person has a null key: a block on any identity
   of that client holds it until the block is lifted. An empty key instead
   names a machine token, whose block is its own.
-- The identity provider's grant is the one declaration of what an agent may
-  do: each permission is ticked per client on HQ's Pocket ID API resource, and
-  HQ keeps no second list of its own. Removing one there fails that client's
+- An agent's grant is declared once, under Grants on the Agents page
+  (`agent.grant.set`, held only by a person who governs agents), and the
+  controller writes it to that client's grant on HQ's Pocket ID API, the only
+  place a token takes its permissions from. Removing one fails that client's
   next refresh, so it ends within the access token's lifetime; blocking the
   agent on the Agents page ends it at once. What HQ still limits is the role,
   the capabilities `HELD_ONLY_AT` keeps for a person or for HQ itself, the
@@ -468,8 +476,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   - Only an administrator gives it. Pocket ID issues a scope on an API only
     from the client's grants on that API, for every grant type
     (`resolveResource`), and those grants are written only through its admin
-    API, reached by an admin's session or API key and never by an OAuth
-    token. Consent only narrows what a client was granted.
+    API. HQ's own reach there is below. Consent only narrows what a client
+    was granted.
   - A client known only by a Client ID Metadata Document reaches an API
     through one opt-in covering every such client, so it is never a device.
     Its `client_id` is a URL, which no registered client's can be, and HQ
@@ -488,8 +496,18 @@ is refused the audit log (`read_audit_log`) and the calendar
     page, or by removing that client's `own_device` grant in Pocket ID, each
     of which ends it alone, and every act it made names the client in the
     audit log.
-  - HQ holds no Pocket ID admin credential, so nothing reaching HQ can give a
-    client the permission.
+  - HQ's Pocket ID connection is a client of its own, granted `apis:read`,
+    `apis:write`, `clients:read`, `groups:read` and
+    `claim-mapping-policies:read` on Pocket ID's API and nothing else, held
+    only by the controller and shown on Connections. It can grant
+    `own_device` on HQ's API, so nothing a person or an agent sends reaches
+    that: a grant HQ declares refuses `own_device`, and the controller keeps
+    it only where an administrator gave it. The API's record is written only
+    from HQ's catalog and the grant command (`agent.grant.set`): the record
+    commands make or change no record of a kind its source writes
+    (`ProviderSpec.sourced`), and only switch one off or on. It cannot touch the grants of
+    Pocket ID's own API (`protectBuiltInAPI`), so it cannot make any client
+    an administrator, itself included.
 - A token an agent's client got through a person's sign-in (an authorization
   code or device grant) is that agent's. Its client is the actor, and its
   grant is the client's own user-delegated grant, capped and paused as every
@@ -761,7 +779,12 @@ path from the public internet. Setting it up is
   it was said, and each value. It never forwards the body. Each member is
   within the bound the contract's `InboundArrival` gives it
   (`worker/src/generated/arrival.json`); one over its bound, or with no name
-  or delivery id, is refused alone, never sent. A valid sender can make HQ
+  or delivery id, is refused alone, never sent. A sender that resends a
+  refused request until it is taken holds every later event behind a
+  refusal, so its route (`InboundSpec.resends_refused`) sends such an event
+  by its names alone, as one HQ does not take, and answers 202. GitHub,
+  Tailscale and Cloudflare send each delivery on its own, so theirs keep the
+  400. A valid sender can make HQ
   re-read a source with HQ's own credentials, and show what its fact says as
   told on a page until that subject's next read (`inbound_events.told`). A
   fact changes no reading, operation, approval or gate.
@@ -778,6 +801,10 @@ path from the public internet. Setting it up is
   is refused once its window passes. Its delivery names no ID, so each event
   is named by the body's SHA-256 and its place in the body: a body sent again
   is the events already stored.
+- A batch may sit under a key of an envelope (`InboundSpec.batch_pointer`).
+  An envelope usually carries its send time, so a batch sent again would
+  hash anew: a sender that names each event (`delivery_pointer`) has each
+  stored under that name, in whichever envelope carries it.
 - Cloudflare's notifications carry the destination's secret itself in
   `cf-webhook-auth`, signing nothing, so the Worker compares it with
   `CLOUDFLARE_WEBHOOK_SECRET` in constant time, over the two values' SHA-256
@@ -1015,8 +1042,9 @@ nothing leaked.
 - [ ] `SEVERINO_API_RESOURCE` is `https://<hq-host>/api`, the Pocket ID API
       resource's identifier. Both machine doors sit under its path, so one
       audience covers them, and the metadata names what a token is asked for.
-- [ ] Each agent client on the Pocket ID API resource ([Agents](#agents)) is
-      granted only the permissions it actually needs.
+- [ ] Each agent's grant on the Agents page ([Agents](#agents)) holds only
+      the permissions it actually needs, and HQ's Pocket ID connection holds
+      only the permissions [Agents](#agents) names on Pocket ID's API.
 - [ ] `SEVERINO_FINDINGS_AUTO_REMEDY` is on only once the repairs it would
       queue have been watched being proposed.
 - [ ] The DNS-01 token is its own connection item, with only Zone Read and

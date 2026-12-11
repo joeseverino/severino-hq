@@ -193,6 +193,7 @@ func New(env runtime.Environment, held runtime.Connections, transport Transport)
 	r.admitGitHubDependencyRun()
 	r.admitR2()
 	r.admitCalendarFeeds()
+	r.admitPocketID()
 	return r
 }
 

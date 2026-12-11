@@ -23,6 +23,7 @@ from typing import (
 from django.db.models import BigIntegerField, Q
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, create_model
 
+from .command_fields import REGISTERED_CLIENT_ID
 from .contracts import Effect
 from .display_words import display
 from .json_schemas import fields, sent_schema
@@ -78,11 +79,6 @@ class TargetKind:
 # id, a digit fewer than the most a record's id may be, so every one is an id
 # the number form takes.
 INTEGER_TARGET = rf"^[1-9][0-9]{{0,{len(str(BigIntegerField.MAX_BIGINT)) - 2}}}$"
-
-# A client the identity provider registered. A client known only by a Client
-# ID Metadata Document is named by a URL, which this refuses, so one opt-in
-# covering every such client can never reach a person's standing.
-REGISTERED_CLIENT_ID = r"^[A-Za-z0-9._-]+$"
 
 # One declaration drives spec validation, handler binding and request coercion.
 TARGET_KINDS: dict[str, TargetKind] = {

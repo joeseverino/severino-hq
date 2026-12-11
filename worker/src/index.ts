@@ -26,7 +26,9 @@
 //   state its fact says until that read, never change what HQ read. An
 //   event outside the bridge contract's bounds (a name or delivery id empty
 //   or too long, a fact with too many values or one too long) is answered
-//   400 and never sent.
+//   400 and never sent. On a route whose sender resends a refused request,
+//   where a refusal holds back every event after it, such an event is sent
+//   by its names alone as one HQ does not take, and answered 202.
 // - The Hub logs each event it sends, as the socket carries it, for a day at
 //   most, so a listener that reconnects is sent what it missed. Only a
 //   socket of the current token is sent the log.
@@ -34,50 +36,13 @@
 // - A request is logged as its method, path and status alone, never a header
 //   or the body, and counted in Analytics Engine by its path and status alone.
 import routes from "./generated/routes.json";
-import type { InboundArrival } from "./generated/arrival";
-import { bearer, Hub, withinContract } from "./hub";
-import { sameSecret, verify } from "./verify";
+import { bearer, Hub } from "./hub";
+import { sameSecret } from "./verify";
+import { answer, hub, type Route, webhook } from "./webhook";
 
 export { Hub };
 
-// Each route's provider is one the contract takes: both are derived from INBOUND.
-type Route = (typeof routes.providers)[number] & Pick<InboundArrival, "provider">;
-
 const ROUTES = new Map((routes.providers as Route[]).map((route): [string, Route] => [route.path, route]));
-
-/** The value at an RFC 6901 pointer, or undefined where the path ends. */
-function pointer(document: unknown, path: string): unknown {
-  return path
-    .split("/")
-    .slice(1)
-    .map((token) => token.replaceAll("~1", "/").replaceAll("~0", "~"))
-    .reduce<unknown>(
-      (node, token) => (node !== null && typeof node === "object" ? (node as Record<string, unknown>)[token] : undefined),
-      document,
-    );
-}
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-
-/**
- * What the body says of the event named `name`, the action after its dot, by
- * the fact its route declares for that event or its name: the text at each
- * pointer, a value the body leaves empty left out. Nothing for an event with
- * no fact.
- */
-function told(route: Route, name: string, item: unknown): Pick<InboundArrival, "about" | "said_at" | "fact"> {
-  const facts = new Map(Object.entries(route.facts));
-  const fact = facts.get(name) ?? facts.get(name.split(".")[0] ?? "");
-  if (!fact) return {};
-  const at = (path: string) => text(pointer(item, path));
-  return {
-    about: at(fact.about),
-    said_at: fact.said_at.map(at).find(Boolean) ?? "",
-    fact: Object.fromEntries(
-      Object.entries(fact.values).flatMap(([field, path]) => (at(path) ? [[field, at(path)]] : [])),
-    ),
-  };
-}
 
 /** Whether `header` is `Bearer <token>` for a configured token, compared in constant time. */
 async function bearerMatches(header: string | null, token: string): Promise<boolean> {
@@ -85,65 +50,11 @@ async function bearerMatches(header: string | null, token: string): Promise<bool
   return presented !== null && sameSecret(presented, token);
 }
 
-const answer = (status: number): Response => new Response(null, { status });
-
-/** The one Hub every listener and every event meets at. */
-const hub = (env: Env) => env.HUB.getByName("hub");
-
 async function socket(request: Request, env: Env): Promise<Response> {
   if (request.method !== "GET") return answer(405);
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return answer(426);
   if (!(await bearerMatches(request.headers.get("Authorization"), env.SOCKET_TOKEN))) return answer(401);
   return hub(env).fetch(request);
-}
-
-async function webhook(request: Request, env: Env, route: Route): Promise<Response> {
-  if (request.method !== "POST") return answer(405);
-  // Bounded before the body is read: a provider states its length, and
-  // sends nothing larger than its declared cap.
-  const length = request.headers.get("Content-Length") ?? "";
-  if (!/^\d+$/.test(length)) return answer(411);
-  if (Number(length) > route.max_body_bytes) return answer(413);
-  const body = new Uint8Array(await request.arrayBuffer());
-  const secret = (env as unknown as Record<string, unknown>)[route.secret_binding];
-  if (!(await verify(route.scheme, text(secret), request.headers.get(route.scheme.header), body))) return answer(401);
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(new TextDecoder().decode(body));
-  } catch {
-    return answer(400);
-  }
-  const sent: unknown = route.batched ? payload : [payload];
-  if (!Array.isArray(sent)) return answer(400);
-  const header = (name: string) => (name ? request.headers.get(name) : null);
-  const named = header(route.event_header);
-  // A provider that names no delivery has it named by the body it signed, so
-  // the same body sent again is the event already stored.
-  const delivery = route.delivery_header
-    ? (header(route.delivery_header) ?? "")
-    : new Uint8Array(await crypto.subtle.digest("SHA-256", body)).toHex();
-  const received_at = new Date().toISOString();
-  // Every event a verified request carries is sent, one HQ takes or not, so
-  // a provider's test event or a new event type shows in HQ.
-  const events = sent.map((item: unknown, index): InboundArrival => {
-    const name = named ?? (text(pointer(item, route.event_pointer)) || route.unnamed_event);
-    const action = route.action_pointer ? text(pointer(item, route.action_pointer)) : "";
-    const event = action ? `${name}.${action}` : name;
-    return {
-      provider: route.provider,
-      event,
-      subject: route.subject_pointer ? text(pointer(item, route.subject_pointer)) : "",
-      delivery_id: route.batched ? `${delivery}.${index}` : delivery,
-      received_at,
-      ...told(route, event, item),
-    };
-  });
-  const within = events.filter(withinContract);
-  // Answered whether or not a listener is connected: the Hub logs each
-  // event, which a listener that reconnects is sent.
-  for (const event of within) await hub(env).broadcast(event);
-  return answer(within.length === events.length ? 202 : 400);
 }
 
 function answered(request: Request, env: Env, path: string): Promise<Response> | Response {

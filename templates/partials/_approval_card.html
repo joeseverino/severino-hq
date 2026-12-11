@@ -18,7 +18,7 @@
     {% endif %}
     {% if entry.held.reason %}{% fact "Reason" value=entry.held.reason|breakable %}{% endif %}
     {% if entry.held.decision_note %}{% fact "Decision note" value=entry.held.decision_note|breakable %}{% endif %}
-    {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld|breakable %}{% endif %}
+    {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld|breakable url=entry.offer.href %}{% endif %}
     {% if entry.ends %}{% fact "Ends if" value=entry.ends %}{% endif %}
     {% if entry.resource_url %}{% fact "Applies to" value=entry.resource_label url=entry.resource_url %}{% endif %}
     {% if entry.run_fact %}{% fact "Run" %}{% status entry.run_fact.label href=entry.run_fact.url %}{% if entry.run_fact.note %}{% dot %}{{ entry.run_fact.note }}{% endif %}{% endfact %}{% endif %}
