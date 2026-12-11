@@ -762,8 +762,8 @@ HQ_LOCAL_PLUGINS=tests.fixtures.example_hq_plugin.plugin:plugin mise run dev:scr
 
 Every step that composes the set (the composed suite, the dev servers and
 `manage --scratch`, perf and its base, `dev:look --composed` and its base,
-`image:compose`, `audit:mcp`, `audit:memory`, `audit:registry --composed` and
-`wire-pocket-id`) loads the set as one host tree can load it, picked in one
+`image:compose`, `audit:mcp`, `audit:memory` and `audit:registry --composed`)
+loads the set as one host tree can load it, picked in one
 place, `pick` in `tools/dev/extension_set.py`. A file task reaches it through
 `tools/lib/extension-set.sh`. A host tree lands where `landing` says (What
 `fast` runs), asked about the branches a named checkout's repository carries

@@ -71,51 +71,40 @@ would verify here on its signature alone.
 
 ## Setting up a client
 
-In Pocket ID, **Administration → APIs**:
+HQ writes its own API in Pocket ID. It makes the API with
+`SEVERINO_API_RESOURCE` as its **Resource**, lists a permission for each
+capability a token could carry and `own_device`, and writes each agent's grant
+from the Agents page. The `pocket_id` connection does it: a client of its own
+that only the controller holds. Once, in Pocket ID:
 
-1. Create an API. Name it, and set its **Resource** to the value you will put in
-   `SEVERINO_API_RESOURCE` (e.g. `https://hq.example.com/api`). The resource
-   becomes the `aud` claim and **cannot be changed later**. MCP is served at
-   `/api/mcp/`, under the same path, so its resource metadata names this one
-   audience too.
-2. Write the API's permissions from HQ's catalog, on your own machine, with a
-   Pocket ID admin's API key (**Administration → API Keys**):
+1. In **Administration → OIDC Clients**, add a confidential client for HQ with
+   the client credentials grant enabled.
+2. In **Administration → APIs → Pocket ID → Clients**, add that client **As
+   itself** with `apis:read`, `apis:write`, `clients:read`, `groups:read` and
+   `claim-mapping-policies:read`, and confirm with your passkey.
+3. Store its client id and secret as HQ's Pocket ID connection
+   ([Connections](Connections.md#pocket-id)).
 
-   ```sh
-   POCKET_ID_API_KEY='op://Example Vault/pocket-id/credential' \
-     op run -- mise run wire-pocket-id --pocket-id https://id.example.com \
-     --resource https://hq.example.com/api --grant example-client
-   ```
+The resource becomes the `aud` claim and **cannot be changed later**. MCP is
+served at `/api/mcp/`, under the same path, so its resource metadata names this
+one audience too.
 
-   The task derives the list from the extension set `mise.local.toml` names,
-   as production composes it: every capability a token could carry, and
-   `own_device`. It replaces the API's whole list with it and names any
-   permission it removed. `--grant` gives that client every permission but
-   `own_device`, delegated by a signed-in person, and keeps the rest of its
-   grant. Without the key it prints the list and changes nothing. Run it again
-   at the deploy of any release that adds a capability: Pocket ID refuses a
-   sign-in that asks for a permission it does not list.
-
-For a machine client that needs only selected permissions already registered on
-this API, use `--machine-grant` with `--permissions` instead of `--grant`:
-
-```sh
-POCKET_ID_API_KEY='op://Example Vault/pocket-id/credential' \
-  op run -- mise run wire-pocket-id --pocket-id https://id.example.com \
-  --resource https://hq.example.com/api --machine-grant example-client --permissions read
-```
-
-This replaces only that client's machine grant with the exact comma-separated
-permission names. It leaves the API catalog and the client's delegated grant
-unchanged, refuses unknown or duplicate names and `own_device`, and refuses
-reusing a client registered as a person's own device. Without the admin key it
-changes nothing.
+Each sweep declares the API from the catalog HQ runs, extensions included, and
+the controller replaces Pocket ID's list with it, so a release that adds a
+capability reaches Pocket ID with no step. Pocket ID refuses a sign-in that
+asks for a permission it does not list, so `scopes_supported` names only the
+permissions Pocket ID accepted at the last apply.
 
 The permission keys are HQ's capability names on purpose. A mapping table
 between the two systems would be a third home for the authorization model, and
 the first to go stale when an extension adds a capability. So the list is
 written from the catalog, never typed. HQ keeps no admin key: Pocket ID's admin
 keys carry no scopes, so one could do anything.
+
+An agent's grant is set on the Agents page, under **Grants**: on behalf of
+people, every permission but `own_device`, or as itself, the permissions named.
+Removing it there takes it back in Pocket ID. HQ never gives `own_device`, and
+keeps it on a client where an administrator gave it.
 
 Then in **Administration → OIDC Clients**, add a client per automation, with
 the client credentials grant enabled. One client per automation, not one shared
@@ -136,10 +125,8 @@ until a group is chosen.
 
 The steps for an agent's client, one a person signs in or one that runs
 unattended, are on HQ's Agents page, under **Setup**
-(`/agents/#setup`). Its permissions step links back here for the
-task above. The page also names, on each agent's row, a permission HQ offers
-that its last sign-in did not carry, so one a release adds is granted before
-a sign-in asks for it.
+(`/agents/#setup`). The page also names, on each agent's row, a permission
+HQ offers that its last sign-in did not carry, which its next sign-in asks for.
 
 ## What policy can do to a call
 

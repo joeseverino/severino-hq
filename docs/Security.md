@@ -439,9 +439,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   no recorded person has a null key: a block on any identity
   of that client holds it until the block is lifted. An empty key instead
   names a machine token, whose block is its own.
-- The identity provider's grant is the one declaration of what an agent may
-  do: each permission is ticked per client on HQ's Pocket ID API resource, and
-  HQ keeps no second list of its own. Removing one there fails that client's
+- An agent's grant is declared once, under Grants on the Agents page
+  (`agent.grant.set`, held only by a person who governs agents), and the
+  controller writes it to that client's grant on HQ's Pocket ID API, the only
+  place a token takes its permissions from. Removing one fails that client's
   next refresh, so it ends within the access token's lifetime; blocking the
   agent on the Agents page ends it at once. What HQ still limits is the role,
   the capabilities `HELD_ONLY_AT` keeps for a person or for HQ itself, the
@@ -475,8 +476,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   - Only an administrator gives it. Pocket ID issues a scope on an API only
     from the client's grants on that API, for every grant type
     (`resolveResource`), and those grants are written only through its admin
-    API, reached by an admin's session or API key and never by an OAuth
-    token. Consent only narrows what a client was granted.
+    API. HQ's own reach there is below. Consent only narrows what a client
+    was granted.
   - A client known only by a Client ID Metadata Document reaches an API
     through one opt-in covering every such client, so it is never a device.
     Its `client_id` is a URL, which no registered client's can be, and HQ
@@ -495,8 +496,15 @@ is refused the audit log (`read_audit_log`) and the calendar
     page, or by removing that client's `own_device` grant in Pocket ID, each
     of which ends it alone, and every act it made names the client in the
     audit log.
-  - HQ holds no Pocket ID admin credential, so nothing reaching HQ can give a
-    client the permission.
+  - HQ's Pocket ID connection is a client of its own, granted `apis:read`,
+    `apis:write`, `clients:read`, `groups:read` and
+    `claim-mapping-policies:read` on Pocket ID's API and nothing else, held
+    only by the controller and shown on Connections. It can grant
+    `own_device` on HQ's API, so nothing a person or an agent sends reaches
+    that: a grant HQ declares refuses `own_device`, and the controller keeps
+    it only where an administrator gave it. It cannot touch the grants of
+    Pocket ID's own API (`protectBuiltInAPI`), so it cannot make any client
+    an administrator, itself included.
 - A token an agent's client got through a person's sign-in (an authorization
   code or device grant) is that agent's. Its client is the actor, and its
   grant is the client's own user-delegated grant, capped and paused as every
@@ -1031,8 +1039,9 @@ nothing leaked.
 - [ ] `SEVERINO_API_RESOURCE` is `https://<hq-host>/api`, the Pocket ID API
       resource's identifier. Both machine doors sit under its path, so one
       audience covers them, and the metadata names what a token is asked for.
-- [ ] Each agent client on the Pocket ID API resource ([Agents](#agents)) is
-      granted only the permissions it actually needs.
+- [ ] Each agent's grant on the Agents page ([Agents](#agents)) holds only
+      the permissions it actually needs, and HQ's Pocket ID connection holds
+      only the permissions [Agents](#agents) names on Pocket ID's API.
 - [ ] `SEVERINO_FINDINGS_AUTO_REMEDY` is on only once the repairs it would
       queue have been watched being proposed.
 - [ ] The DNS-01 token is its own connection item, with only Zone Read and
