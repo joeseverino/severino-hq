@@ -410,7 +410,12 @@ is refused the audit log (`read_audit_log`) and the calendar
       attributes.
     - `hq-host sign --serve` mints each assertion whole: issuer,
       subject and audience from `host.json`, its times from the host's
-      clock, a fresh `jti`, one minute of life. The caller sends one word, so
+      clock, a fresh `jti`, 60 seconds of life (`ClientAssertionSeconds`,
+      which HQ declares once for its web, the signer and the controller), to
+      which Pocket ID adds 30 seconds of clock skew
+      (`backend/internal/oidc/federated_client_auth.go`): so where the
+      credential's replay protection is off, a captured assertion is good
+      for up to 90 seconds. The caller sends one word, so
       no container can have bytes of its own signed, which would be the key
       exported in all but name. Each answer is one journal line (client,
       request, kid, jti, exp, outcome), never the assertion.
@@ -449,27 +454,55 @@ is refused the audit log (`read_audit_log`) and the calendar
       not compromised. A web process that is draws its own page; the
       registration `hq-host sign --provision` prints on the host is the one
       to trust.
-    - What the TPM stops: a copy of the disk, a backup, a snapshot of the
-      VM's disk, or anything that reads files, carries no usable key, and
-      the key cannot be exported. What it does not stop: root on the running
-      host, or anything that reaches a signer socket, has assertions signed
-      while it holds that reach, and an administrator of the hypervisor
-      holds a virtual TPM's state. Removing the public key at the provider
-      ends a misused key either way.
-    - A key the TPM refuses with its integrity or parent check (a cleared
-      TPM, a rebuilt VM, a file from another host) is the only one HQ calls
-      no longer loaded: the Connections page and the audit row of a refused
-      sign-in say so with the command that renews it. Any other TPM error is
-      tried again by the next request. The sign-in page itself says one
-      fixed sentence.
+    - `hq-host sign --provision` and `--renew` first remove, as root, every
+      file that held that client's key before the TPM did (the web's
+      `sign-in-key.pem` on the data volume, the controller's seeds in its
+      certificate state), and print each one's key id, which the operator
+      removes from the client's credential at the provider. Nothing reads
+      those files once the host names a signer. A backup made before still
+      holds them, which is why their keys come off the provider.
+    - What the TPM stops: once those keys are off the provider, a copy of
+      the disk, a backup, a snapshot of the VM's disk, or anything that reads
+      files, carries no key that signs for HQ, and the TPM's key cannot be
+      exported. What it does not stop: root on the running host, or anything
+      that reaches a signer socket, has assertions signed while it holds
+      that reach, and an administrator of the hypervisor holds a virtual
+      TPM's state. Removing the public key at the provider ends a misused key
+      either way.
+    - A limit HQ does not settle: ECDSA reveals its key when one nonce signs
+      two digests, and whether a virtual TPM restored to an earlier state
+      can draw a nonce it drew before depends on how its `TPM2_Sign` draws
+      one, which HQ has not seen stated for any hypervisor. So the host's VM
+      is never reverted to a checkpoint, or cloned, with its virtual TPM's
+      state while it holds a key. The vendor's statement of how its virtual
+      TPM draws an ECDSA nonce, or signing one digest twice from one restored
+      checkpoint and comparing the two signatures' `r`, would settle it.
+    - A key the TPM refuses with `TPM_RC_INTEGRITY` or `TPM_RC_PARENT` (a
+      cleared TPM, a rebuilt VM, a file from another host) is the only one
+      HQ calls no longer loaded: the Connections page and the audit row of a
+      refused sign-in say so with the command that renews it. Any other TPM
+      error is tried again by the next request. The sign-in page itself says
+      one fixed sentence.
     - `severino-hq-sign-probe@.service` proves, for each client as its
-      signer's account, at boot and on each install, that the TPM still
-      signs with a key it makes and discards and loads that client's key,
-      when provisioned, with those attributes, changing nothing, and
-      `hq-host check` fails until such a run since the release passed.
-    - To renew: `sudo hq-host sign --renew web` makes a new key and prints
-      its registration. Add its public key to the credential beside the old
-      one, then remove the old.
+      signer's account, at boot, on each install and whenever that client's
+      key directory changes (`severino-hq-sign-probe@.path`, so a
+      `--provision` or `--renew` is proved at once), that the TPM still
+      signs with a key it makes and discards and loads that client's key
+      with those attributes, from a file its account alone may read,
+      changing nothing. It leaves one line, which `hq-host check` prints
+      beside each signer's account and groups and the owner and mode of its
+      key and socket directories. The check fails where a signer is named
+      and the host has no TPM, its account may not open the device, or the
+      key is not yet provisioned, each with the command that fixes it, and
+      tells a host with a TPM that keeps its keys in files so, without
+      failing.
+    - To renew: `sudo hq-host sign --renew web` makes a new key in the old
+      one's place, which stops signing at once, and prints its
+      registration. Sign-in (or the manager's calls, for `controller`) fails
+      until its public key is in the same credential's key list, since
+      Pocket ID checks an assertion against the first federated identity
+      whose issuer matches (`backend/internal/model/client.go`); add it
+      there, then remove the old.
   - On a host whose `host.json` names no signer, or that has none, the web
     process makes the key the first time it needs it (a sign-in, or
     `manage.py sign_in_key`) and keeps it in its own state, beside the
@@ -652,7 +685,8 @@ is refused the audit log (`read_audit_log`) and the calendar
       is made there by `sudo hq-host sign --provision controller` and
       reached through `severino-hq-sign-controller.socket`, the only signer
       directory a pass is lent; the controller checks that each assertion
-      names what HQ declares. Elsewhere the key is ML-DSA-65 (FIPS 204),
+      names what HQ declares, and the provisioning removes the seeds it kept
+      before, printing their key ids ([TPM](#tpm)). Elsewhere the key is ML-DSA-65 (FIPS 204),
       generated by the controller on its first apply and kept in the
       controller's own state
       (`<ACME directory>/pocket-id/`, mode 0600, named by a digest of the
@@ -667,7 +701,8 @@ is refused the audit log (`read_audit_log`) and the calendar
       assertion does ([sign-in key](#sign-in-key)), the manager as its
       subject and Pocket ID's issuer as its only audience, so it is good at
       that Pocket ID alone,
-      lives one minute (Pocket ID allows 30 seconds of skew), and carries a
+      lives 60 seconds as the sign-in's does (Pocket ID allows 30 seconds of
+      skew), and carries a
       random `jti` that the credential's replay protection refuses a second
       time.
     - The client is created Public and then made Confidential: Pocket ID
