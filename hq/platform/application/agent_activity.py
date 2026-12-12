@@ -17,11 +17,12 @@ from django.utils import timezone
 from hq.platform.application.role_choices import Role
 from hq.platform.core import source
 from hq.platform.core.audit import audited_labels
-from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog
+from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount
 
 from . import agent_devices, agent_limits, denials, roles
 from .agent_access import GrantStanding, agent_label, agent_name, client_names, grant_standing
 from .agent_devices import DeviceStanding
+from .linked_accounts import TAILNET, tailnet_agreement_of
 from .refusal_codes import LATER_CODES, Code
 from .security import (
     MCP_INTERFACE,
@@ -83,6 +84,9 @@ class DeviceRow:
     refusal: Code | None = None
     # Whether the person reading may approve it: theirs, or a machine's.
     yours: bool = False
+    # Whether its tailnet owner is the person its calls are for
+    # (``linked_accounts.tailnet_agreement``).
+    owned_by_person: bool = False
 
     @property
     def waits_for(self) -> str:
@@ -275,11 +279,18 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
     governs = viewer is not None and web_principal(viewer).permits(Capability.GOVERN_AGENTS)
     activity = _device_activity(sorted(set(clients.values())))
     found: dict[int, list[DeviceRow]] = {}
-    for record in AgentDevice.objects.filter(identity_id__in=clients).select_related(
-        "person", "approved_by", "blocked_by"
-    ):
+    records = tuple(
+        AgentDevice.objects.filter(identity_id__in=clients).select_related("person", "approved_by", "blocked_by")
+    )
+    signed = dict(
+        LinkedAccount.objects.filter(
+            provider=TAILNET, user_id__in={record.person_id for record in records}
+        ).values_list("user_id", "login")
+    )
+    for record in records:
         client = clients[record.identity_id]
         yours = governs and (record.person_id is None or (viewer is not None and record.person_id == viewer.pk))
+        person = record.person
         found.setdefault(record.identity_id, []).append(
             DeviceRow(
                 _record_standing(record),
@@ -291,6 +302,8 @@ def device_rows(identities: list[AgentIdentity], viewer=None) -> dict[int, tuple
                 owner=record.owner,
                 record=record,
                 yours=yours,
+                owned_by_person=person is not None
+                and bool(tailnet_agreement_of(record.owner, person, signed.get(person.pk, ""))),
             )
         )
     first_row = {}

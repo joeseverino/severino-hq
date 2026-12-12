@@ -329,6 +329,42 @@ func pocketIDAllowlisted(settings []pocketidapi.AppConfigVariableDto) ([]string,
 	return []string{}, nil
 }
 
+// pocketIDUndeclared is what Pocket ID holds for each registered client HQ
+// neither declares nor granted before, in HQ's terms, which HQ adopts into its
+// declaration once so a grant given only in Pocket ID keeps working. HQ's
+// grant has no partial delegation, so any delegated permission but own_device
+// reads as delegated; a client holding nothing else is left out.
+func pocketIDUndeclared(held map[string]pocketidapi.APIClientAccessDto, declared map[string]runtime.PocketIDAPISpecPocketIDGrant, granted []string, ids map[string]string) map[string]runtime.PocketIDAPIStatusPocketIDGrant {
+	keys := map[string]string{}
+	for key, id := range ids {
+		if key != string(runtime.PocketIDDeviceKey) {
+			keys[id] = key
+		}
+	}
+	undeclared := map[string]runtime.PocketIDAPIStatusPocketIDGrant{}
+	for id, access := range held {
+		if _, ok := declared[id]; ok || slices.Contains(granted, id) || access.Client.ClientType == "cimd" {
+			continue
+		}
+		grant := runtime.PocketIDAPIStatusPocketIDGrant{Machine: []string{}}
+		for _, permission := range deref(access.UserDelegatedPermissionIds) {
+			if _, ok := keys[permission]; ok {
+				grant.Delegated = true
+			}
+		}
+		for _, permission := range deref(access.ClientPermissionIds) {
+			if key, ok := keys[permission]; ok {
+				grant.Machine = append(grant.Machine, key)
+			}
+		}
+		if grant.Delegated || len(grant.Machine) > 0 {
+			slices.Sort(grant.Machine)
+			undeclared[id] = grant
+		}
+	}
+	return undeclared
+}
+
 // pocketIDHolds is whether a client's grant already is what it is to be.
 func pocketIDHolds(held pocketidapi.APIClientAccessDto, want pocketidapi.APIClientGrantUpdateDto) bool {
 	same := func(live *[]string, wanted *[]string) bool {
@@ -486,6 +522,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
 	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
 	status.Public = pocketIDPublic(held, status.Granted)
+	status.Undeclared = pocketIDUndeclared(held, spec.Grants, applied.Granted, ids)
 	settings, err := json200(client.GETApiAdminApplicationConfigurationWithResponse(ctx))
 	if err != nil {
 		return Result{}, err

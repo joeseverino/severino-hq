@@ -63,10 +63,9 @@ class IdentityTests(TestCase):
         )
         request = a_request()
         request.user.email = "operator@example.test"
-        request.session = {
-            "_auth_user_backend": "django.contrib.auth.backends.ModelBackend",
-            "oidc_tailscale_principal": "operator@passkey",
-        }
+        request.user.save()
+        request.user.linked_accounts.create(provider="tailscale", login="operator@passkey")
+        request.session = {"_auth_user_backend": "django.contrib.auth.backends.ModelBackend"}
 
         self.assertFalse(connection(request).identity.corroborated)
 

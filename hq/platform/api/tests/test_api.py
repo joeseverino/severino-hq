@@ -22,7 +22,7 @@ from hq.platform.core.testing import connection, declare
 
 from .. import views
 from ..testing import ContractClient
-from .tokens import _KEY, ISSUER, KID, OTHER_KEY, RESOURCE, _held, _serving, _token, granted, verified
+from .tokens import _KEY, ISSUER, KID, OTHER_KEY, RESOURCE, _held, _serving, _token, verified
 
 
 @override_settings(
@@ -362,7 +362,6 @@ class TransportTests(SentinelMixin, TestCase):
 
     def test_no_read_serves_a_credential_a_controller_reported(self):
         plant_credentials()
-        granted("example-automation", "read")
         headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
         with _serving():
             listed = self.client.get("/api/v2/resources/", **headers).json()["data"]["resources"]
@@ -422,7 +421,6 @@ class TransportTests(SentinelMixin, TestCase):
 
     def test_a_field_path_reaches_into_each_record_a_reading_holds(self):
         plant_credentials()
-        granted("example-automation", "read")
         headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
         with _serving():
             response = self.client.get(

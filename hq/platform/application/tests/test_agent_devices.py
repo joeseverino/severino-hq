@@ -235,6 +235,36 @@ class ApprovalAtTheDoorsTests(Doors, TestCase):
         self.assertEqual(self.codes(token, LAPTOP_AT, "approved"), (None, None))
         self.assertEqual(set(Project.objects.values_list("slug", flat=True)), {"approved-api", "approved-mcp"})
 
+    def test_a_device_its_persons_signed_tailnet_login_owns_runs_from_its_first_call_and_none_other(self):
+        """The person's provider signed the tailnet login as theirs; a device
+        another login owns, or a tag, waits for them, and what they withdraw
+        stays withdrawn until the device's owner changes."""
+
+        from .tailscaled import answering, peer
+
+        mine, theirs = "person@passkey", "someone@example.com"
+        self.person.linked_accounts.create(provider="tailscale", login=mine)
+        token = _token_for()
+        server = ("example-server", "100.64.0.9", "nSERVER1CNTRL")
+        peers = {
+            LAPTOP_AT: peer(LAPTOP, LAPTOP_ID, user=mine),
+            DESKTOP_AT: peer(DESKTOP, DESKTOP_ID, user=theirs),
+            server[1]: peer(server[0], server[2], tags=("tag:server",)),
+        }
+        with answering(peers):
+            self.assertEqual(self.codes(token, LAPTOP_AT, "own"), (None, None))
+            self.assertEqual(self.codes(token, DESKTOP_AT, "other"), (AWAITING, AWAITING))
+            self.assertEqual(self.codes(token, server[1], "tagged"), (AWAITING, AWAITING))
+            self.assertEqual(self._device(LAPTOP_ID).approved_by, self.person)
+
+            self._set(APPROVE, LAPTOP_ID, state=False)
+            self.assertEqual(self.codes(token, LAPTOP_AT, "withdrawn"), (AWAITING, AWAITING))
+
+        with answering({**peers, DESKTOP_AT: peer(DESKTOP, DESKTOP_ID, user=mine)}):
+            self.assertEqual(self.codes(token, DESKTOP_AT, "now-mine"), (None, None))
+        with answering(peers):
+            self.assertEqual(self.codes(token, DESKTOP_AT, "theirs-again"), (AWAITING, AWAITING))
+
     def test_a_blocked_device_is_refused_while_the_same_clients_other_device_runs(self):
         token = _token_for()
         self.codes(token, LAPTOP_AT, "seen")

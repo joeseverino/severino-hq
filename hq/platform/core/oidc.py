@@ -35,8 +35,6 @@ from .write_bounds import Bound
 logger = logging.getLogger("severino.auth")
 
 
-TAILSCALE_PRINCIPAL_CLAIM = "tailscale_principal"
-TAILSCALE_PRINCIPAL_SESSION_KEY = "oidc_tailscale_principal"
 # Why the last sign-in did not finish, for the page it lands on.
 SSO_FAILURE_SESSION_KEY = "oidc_failure"
 # What the sign-in page says when the host's signer gives no assertion: the
@@ -60,14 +58,6 @@ def sso_only() -> bool:
 
     backends = tuple(settings.AUTHENTICATION_BACKENDS)
     return bool(backends) and not any(name.endswith("ModelBackend") for name in backends)
-
-
-def _tailscale_principal(payload) -> str:
-    value = payload.get(TAILSCALE_PRINCIPAL_CLAIM)
-    if not isinstance(value, str):
-        return ""
-    value = value.strip()
-    return value if value and len(value) <= 254 else ""
 
 
 def _refuse(request, reason: str, detail: str = "") -> None:
@@ -197,11 +187,6 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         session.setdefault(SIGNED_IN_SESSION_KEY, timezone.now().isoformat())
         # A renewal may land in another provider session, whose logout must then reach this one.
         session[PROVIDER_SESSION_KEY] = str(payload.get("sid") or "")
-        principal = _tailscale_principal(payload)
-        if principal:
-            session[TAILSCALE_PRINCIPAL_SESSION_KEY] = principal
-        else:
-            session.pop(TAILSCALE_PRINCIPAL_SESSION_KEY, None)
         return user
 
     def _remember_picture(self, user) -> None:

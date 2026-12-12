@@ -118,7 +118,9 @@ a metadata document is, cannot use client credentials, so it acts only for a
 person and HQ asks nothing as itself for it.
 Removing the last agent of a client takes its grant back in Pocket ID. HQ
 never gives `own_device`, and keeps it on a client where an administrator gave
-it.
+it. A grant given only in Pocket ID is taken into HQ's once, by the first
+sweep after an apply reads it, and from then on is set here like any other; one on behalf of people becomes every permission but
+`own_device`, the only grant for people HQ gives.
 
 An agent named by a Client ID Metadata Document, as Claude Code is, needs no
 client: add its document to Pocket ID's `CIMD_URL_ALLOWLIST`, and the

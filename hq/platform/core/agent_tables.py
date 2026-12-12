@@ -231,6 +231,9 @@ def _device(device: DeviceRow, actions: Any) -> Row:
         said.append(Cell(capfirst(device.refusal.said), data={"unplaced": ""}))
     name = Cell(device.name, header=True, lines=_dotted(said), below=_record(device.record))
     approval = [Cell.state(device.standing)]
+    if device.owned_by_person and device.record is not None:
+        owner = "you" if device.yours else device.record.person.get_username()
+        approval.append(Cell(f"Tailnet owner is {owner}", muted=True))
     if device.waits_for:
         approval.append(Cell(f"For {device.waits_for}", muted=True))
     cells = (

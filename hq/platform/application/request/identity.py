@@ -8,15 +8,14 @@ lazy from urllib.parse import urlsplit
 
 from django.conf import settings
 
-lazy from hq.platform.core.oidc import TAILSCALE_PRINCIPAL_SESSION_KEY
-
 from .. import tailnet
+from ..linked_accounts import SIGNED, TAILNET, linked_login, tailnet_agreement
 lazy from .. import agent_devices
 lazy from ..agent_devices import DeviceStanding
 lazy from ..security import AGENT_SURFACES, Principal
 
 # The agreement single sign-on proves: the tailnet owner is the account it signed in.
-SSO_LINK = "SSO-signed principal link"
+SSO_LINK = SIGNED
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,23 +68,15 @@ class Identity:
 
         if self.agent:
             return self.device_standing == DeviceStanding.APPROVED
-        tailnet = self.tailnet_user.strip().casefold()
-        if not tailnet or not self.session_principals:
-            return False
-        if tailnet in self.session_principals:
-            return True
-        return tailnet == self.provider_principal.strip().casefold()
+        return bool(self.agreement_basis)
 
     @property
     def agreement_basis(self) -> str:
         if self.agent:
             return "device approval" if self.corroborated else ""
-        tailnet = self.tailnet_user.strip().casefold()
-        if tailnet in self.session_principals:
-            return "exact principal"
-        if tailnet == self.provider_principal.strip().casefold():
-            return SSO_LINK
-        return ""
+        if not self.session_principals:
+            return ""
+        return tailnet_agreement(self.tailnet_user, names=self.session_principals, signed=self.provider_principal)
 
     @property
     def conflicted(self) -> bool:
@@ -145,11 +136,8 @@ def identity_of(request, device: tailnet.Device | None, principal: Principal | N
         # beside that session as though it did.
         provider=_provider_host() if "OIDC" in signed_in_by else "",
         token_expires=str((session or {}).get("oidc_id_token_expiration", "") if session is not None else ""),
-        provider_principal=(
-            str((session or {}).get(TAILSCALE_PRINCIPAL_SESSION_KEY, ""))
-            if session is not None and "OIDC" in signed_in_by
-            else ""
-        ),
+        # Only a session the provider signed in may lean on what it signed.
+        provider_principal=linked_login(user, TAILNET) if user is not None and "OIDC" in signed_in_by else "",
     )
 
 

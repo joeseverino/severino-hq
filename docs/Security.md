@@ -184,9 +184,11 @@ is refused the audit log (`read_audit_log`) and the calendar
 - Identity systems may issue unrelated names for one person. Pocket ID can
   assert the association in its signed ID token: add a user custom claim named
   `tailscale_principal` with a string value such as `"operator@passkey"`.
-  HQ binds that claim to the resulting OIDC session and compares it with the
-  requesting device's Tailnet owner. HQ accepts exact equality or that signed
-  association; it does not infer identity from similar usernames.
+  HQ keeps that claim on the person at each sign-in (`LinkedAccount`,
+  provider `tailscale`) and compares it with the requesting device's Tailnet
+  owner, for a single sign-on session and for an agent's device alike
+  (`linked_accounts.tailnet_agreement`). HQ accepts exact equality or that
+  signed association; it does not infer identity from similar usernames.
 - The connection inspector joins the live request to cached Nginx Proxy Manager
   and Tailscale observations. It distinguishes the node serving HQ from the
   node whose daemon made the Tailnet observation, and calls the path an
@@ -661,7 +663,11 @@ is refused the audit log (`read_audit_log`) and the calendar
   for a person or as itself, and for a client named by a metadata document
   the ceiling every such client is admitted at. So a narrowed grant holds on
   the token's next call, though Pocket ID can revoke no access token it
-  minted before, and the client's next refresh fails. What HQ still limits is the role,
+  minted before, and the client's next refresh fails. A grant given only in
+  Pocket ID is taken into the declaration once, by the first sweep after an
+  apply reads it (the status's `undeclared`, the spec's `adopted`); until
+  then a client HQ declares nothing for holds what its token carries, and
+  after it, nothing. What HQ still limits is the role,
   the capabilities `HELD_ONLY_AT` keeps for a person or for HQ itself, the
   person a personal setting needs (`NEEDS_A_PERSON`), the default hold and the operator's rules, approvals, the pause, a block and the
   rate limits. An agent refused a write on one surface is refused it on the
@@ -816,7 +822,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     of each device it calls from, all kept per person who signed it in
     (`security.agent_subject`). Every Claude Code is one client, so two
     people who sign it in are two agents, and the machines one person signs
-    it in from are that agent's devices, each approved on its own.
+    it in from are that agent's devices, each approved on its own or at
+    once where its tailnet owner is that person.
   - It can get only what a delegated grant gets: no token without a person
     (a public client has no client-credentials grant), never `own_device`
     (HQ never selects it, and refuses it on a client named by a URL), and
@@ -824,7 +831,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     a token whose person holds no role in HQ is refused.
   - A stolen token is bounded by its access token's life (Pocket ID's
     default, an hour), by its device where the deployment has a tailnet (a
-    call from a device its person has not approved does nothing), and by the
+    call does nothing from a device its person has not approved and whose
+    tailnet owner is not that person), and by the
     stops on the Agents page:
     blocking the device, blocking the agent, or pausing every agent. A
     refresh token is ended by revoking the person's consent to the client in
@@ -873,12 +881,28 @@ is refused the audit log (`read_audit_log`) and the calendar
   deleted in the sign-in service (`agent.remove`, held as the block is). Its
   record, its devices and its own rules go; the audit log and the changes it
   asked for stay. Removal grants nothing: a client that signs in again is a
-  new agent, its first call from each device waits for approval, and its
+  new agent, each device it calls from is judged again, and its
   grant is what its next token carries. A blocked agent is not removed, so
   only allowing it lifts a block.
 - Every agent call is placed on the tailnet device it came from
   (`agent_devices.place`), and does nothing from a device until that device
   is approved for that client and person. Its properties:
+  - A device first seen for a person is approved at once, as that person,
+    when its tailnet owner is them by the rule a single sign-on session is
+    held to: their HQ username or address exactly, or the
+    `tailscale_principal` Pocket ID signed for them. Everything else waits
+    for its approval: a machine agent's device, a tagged one, another
+    login's, and a node shared in from another tailnet. A withdrawal or a
+    block stays as set, and a device whose owner changes is judged again,
+    so an approval never outlives the login it was given under. The audit
+    log says which way each was approved, and its row on the Agents page
+    says its tailnet owner is its person.
+  - So a stolen token runs only from a device the token's person's own
+    tailnet login owns. Getting one is signing in to the tailnet as that
+    person and, with tailnet lock, a signature from one of their signing
+    devices: the custody the token was taken from. What the per-device
+    approval alone stopped, a token moved to another device of the same
+    person's, is the one case it no longer holds.
   - The device is the one tailscaled names for the caller's address, asked
     per request over the daemon's local API socket
     (`hq.platform.application.tailscaled`, `GET /localapi/v0/whois?addr=`),
@@ -927,9 +951,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   - Only a person approves or blocks a device (`agent.device_approval.set`,
     `agent.device_block.set`, under `govern_agents`, held only at
     `INTERACTIVE_INTERFACES`), so no token approves its own. A device an agent
-    called from for a person is approved by that person alone: the approval
-    is what links their HQ person to the device's tailnet owner, which HQ
-    never infers. A machine agent's device is approved by whoever governs
+    called from for a person is approved by that person alone, or by the
+    agreement above, which only their provider's signature or their own
+    names make. A machine agent's device is approved by whoever governs
     agents.
   - The deployment has a tailnet when the host named the socket
     (`tailscaled.socket_path`), never when the socket happens to be there, so

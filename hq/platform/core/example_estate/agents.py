@@ -230,11 +230,16 @@ def lately(owner=None):
             linked_accounts.bind_sign_in(owner, sign_in_subject(settings.OIDC_ISSUER, PERSON))
         LinkedAccount.objects.filter(user=owner, provider=linked_accounts.SIGN_IN).update(updated_at=first_seen)
     if owner is not None:
-        # From the owner's laptop, which they have not approved for it yet.
+        # From the owner's laptop, approved at its first call: its tailnet owner
+        # is them. From the server, a tagged device, it waits for them.
         with _on(first_seen), _first_call(MCP_INTERFACE):
             _observe_from(signed_in(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
+            _observe_from(signed_in(assistant_claims(), MCP_INTERFACE), MACHINE)
         AgentDevice.objects.filter(identity__client_id=ASSISTANT).update(
             first_seen=first_seen, last_seen=now() - timedelta(minutes=12)
+        )
+        AgentDevice.objects.filter(identity__client_id=ASSISTANT, approved_at__isnull=False).update(
+            approved_at=F("first_seen")
         )
     with _on(first_seen), _first_call(API_INTERFACE):
         agent_registry.observe(token_principal(RUNNER_CLAIMS, API_INTERFACE))
