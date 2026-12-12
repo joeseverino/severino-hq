@@ -1733,7 +1733,7 @@
         "description": "How long a client assertion stands, from its iat to its exp."
       },
       "CloudflareAPITokenRecord": {
-        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
+        "description": "The connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -2066,36 +2066,6 @@
         ],
         "type": "object",
         "description": "One cloudflare.d1_database record: D1 database."
-      },
-      "CloudflareDNSTokenRecord": {
-        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
-        "properties": {
-          "connection_ref": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "granted": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "connection_ref",
-          "id",
-          "granted"
-        ],
-        "type": "object"
       },
       "CloudflareEdgeCertificateRecord": {
         "properties": {
@@ -2581,7 +2551,6 @@
           "acme",
           "adguard",
           "cloudflare_api",
-          "cloudflare_dns",
           "cloudflare_events",
           "github_app",
           "npm",
@@ -2595,7 +2564,6 @@
           "ConnectionProviderACME",
           "ConnectionProviderAdGuard",
           "ConnectionProviderCloudflareAPI",
-          "ConnectionProviderCloudflareDNS",
           "ConnectionProviderCloudflareEvents",
           "ConnectionProviderGitHubApp",
           "ConnectionProviderNPM",
@@ -8418,7 +8386,6 @@
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
-          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -8501,7 +8468,6 @@
           "ResourceKindCloudflareContactSubmission",
           "ResourceKindCloudflareD1Database",
           "ResourceKindCloudflareDNSRecord",
-          "ResourceKindCloudflareDNSToken",
           "ResourceKindCloudflareEdgeCertificate",
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
@@ -9193,7 +9159,6 @@
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
-          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -9251,7 +9216,6 @@
           "SweptCloudflareContactSubmission",
           "SweptCloudflareD1Database",
           "SweptCloudflareDNSRecord",
-          "SweptCloudflareDNSToken",
           "SweptCloudflareEdgeCertificate",
           "SweptCloudflareRedirect",
           "SweptCloudflareTunnel",

@@ -410,7 +410,7 @@ through a connection that manages ([Derived Facts](Derived-Facts.md#adoption)).
 
 On each pass the controller probes every connection it was handed and reports
 what answered and what it can act on: the machines behind a Portainer, the
-zones a DNS token may edit. HQ stores the report, not the credential, and
+zones a Cloudflare token may edit. HQ stores the report, not the credential, and
 `/infrastructure/connections/` shows it. OAuth probes exchange the client
 credential for a short-lived token and discard it at once.
 
@@ -507,9 +507,8 @@ create nothing: a secret goes into 1Password and nowhere else.
   A user permission (API Tokens Read) is granted on the bootstrap token's own
   user, which its policies name.
   `--list-groups` prints the current names.
-- `mise run mint:cloudflare --token <id> --kind <cloudflare_api|cloudflare_dns>`
-  adds to a connection's existing token what that kind's readings need and it
-  lacks, in place: the same bootstrap reads the token's details, adds each
+- `mise run mint:cloudflare --token <id>` adds to the connection's existing
+  token what HQ asks and it lacks, in place: the same bootstrap reads the token's details, adds each
   missing permission group to the token's first allow policy at its level
   (user, account or zone), and writes the token back through Update Token with
   every policy, resource, IP condition, expiry and status it had. The token's
@@ -520,7 +519,7 @@ create nothing: a secret goes into 1Password and nowhere else.
   ```sh
   CLOUDFLARE_BOOTSTRAP_TOKEN='op://Example Bootstrap/cloudflare/credential' \
     op run -- mise run mint:cloudflare \
-    --token 0123456789abcdef0123456789abcdef --kind cloudflare_dns --apply
+    --token 0123456789abcdef0123456789abcdef --apply
   ```
 
   A token without API Tokens Read is refused its own details, or answered

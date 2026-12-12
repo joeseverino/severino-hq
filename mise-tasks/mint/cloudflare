@@ -10,9 +10,6 @@
 #USAGE flag "--list-groups" help="Print permission group names and scopes, then exit"
 #USAGE flag "--store <ref>" help="Create the token and store it at op://<vault>/<item>/<field>"
 #USAGE flag "--token <id>" help="Add to this existing token, by its id, the permissions it lacks"
-#USAGE flag "--kind <kind>" default="cloudflare_api" help="The connection kind whose permissions --token adds" {
-#USAGE   choices "cloudflare_api" "cloudflare_dns"
-#USAGE }
 #USAGE flag "--apply" help="With --token, update the token; without it, print what would change"
 
 # The bootstrap token comes from the environment, never a flag:

@@ -408,7 +408,7 @@ def _policy(policy: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str, Any]]) -> None:
-    """Add to an existing token the groups its connection kind asks for and it lacks.
+    """Add to an existing token the groups HQ asks for and it lacks.
 
     Update Token replaces the token's definition, so the body is the token as
     Token Details read it: every policy, condition, expiry and status, with
@@ -422,10 +422,7 @@ def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str
         raise UsageError("--token adds to a token that exists; --store names where a new one goes.")
     if not _TOKEN_ID.match(identifier):
         raise UsageError("A token id is 32 hexadecimal characters.")
-    kind = usage.text("kind", "cloudflare_api")
-    if kind not in ("cloudflare_api", "cloudflare_dns"):
-        raise UsageError("--kind is cloudflare_api or cloudflare_dns.")
-    resolved = resolve_permissions(listed(usage, "permissions", kind, "Permission list"), groups)
+    resolved = resolve_permissions(listed(usage, "permissions", "cloudflare_api", "Permission list"), groups)
     url = f"{session.api}/user/tokens/{identifier}"
     details = _cloudflare_result(session.send(Call("GET", url, token=token)), "the token's details") or {}
     policies = [_policy(policy) for policy in details.get("policies") or ()]
@@ -457,7 +454,7 @@ def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str
         names = {str(group.get("id")): str(group.get("name")) for group in groups}
         added += [f"{names[id_]} ({level})" for id_ in lacking]
     if not added:
-        session.say(f"Token {identifier} already holds every permission {kind} asks for.")
+        session.say(f"Token {identifier} already holds every permission HQ asks for.")
         return
     if not usage.switch("apply"):
         session.say(f"Would add {', '.join(added)} to token {identifier}.", "Nothing changed. Rerun with --apply.")

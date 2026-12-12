@@ -125,7 +125,7 @@ func TestSettingsAreTrimmedOnce(t *testing.T) {
 // Naming a connection does not skip the provider check: one vendor's
 // credential is never sent to another.
 func TestNamedConnectionMustBeTheProvidersOwn(t *testing.T) {
-	held := NewConnections(tokenConnection("dns", "cloudflare_dns"), tokenConnection("home", "portainer"))
+	held := NewConnections(tokenConnection("dns", "cloudflare_api"), tokenConnection("home", "portainer"))
 	for _, provider := range []ConnectionProvider{ConnectionProviderOnePassword, ConnectionProviderPortainer, ConnectionProviderTailscale} {
 		if _, err := held.For(provider, "dns"); !errors.Is(err, ErrForeignConnection) {
 			t.Errorf("%s took dns: %v", provider, err)

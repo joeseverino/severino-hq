@@ -231,16 +231,13 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
     return ("", (*blocking, *notes)) if blocking else (command, notes)
 
 
-def extend_command(
-    extender: Extender, provider: str, store: Mapping[str, str], identifier: str
-) -> tuple[str, tuple[str, ...]]:
+def extend_command(extender: Extender, store: Mapping[str, str], identifier: str) -> tuple[str, tuple[str, ...]]:
     """The operator command that grants a credential what it lacks in place, and
     what HQ could not derive for it; "" for an id HQ would not put in a command."""
 
     if not _ITEM_ID.match(identifier):
         return "", ()
-    flags = (extender.id_flag, identifier, extender.kind_flag, provider, extender.act_flag)
-    return _bootstrapped(extender, store, [*extender.invocation, *flags])
+    return _bootstrapped(extender, store, [*extender.invocation, extender.id_flag, identifier, extender.act_flag])
 
 
 def _bootstrapped(
@@ -327,7 +324,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     extender = kind.grants.extender if kind and kind.grants else None
     ids = {str(record.get("id") or "") for record in ungranted.records}
     if extender and fix.missing and not (fix.refused or fix.expiring) and len(ids) == 1:
-        adds, gaps = extend_command(extender, row.provider, store_references(row.store), ids.pop())
+        adds, gaps = extend_command(extender, store_references(row.store), ids.pop())
         if adds:
             return replace(fix, adds=adds, gaps=gaps, by_hand="", pages=())
     if minter is None or not (fix.refused or fix.expiring or (fix.missing and not ungranted.step)):

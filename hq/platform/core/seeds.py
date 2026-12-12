@@ -339,11 +339,12 @@ def _short_named(owner: AbstractBaseUser) -> None:
     example_estate.network.short_named()
 
 
-def _tokens_short(owner: AbstractBaseUser) -> None:
-    """The example estate with both Cloudflare tokens short of a permission,
-    so the finding and the connections page draw the command that adds it."""
+def _token_short(*, unread: bool) -> Callable[[AbstractBaseUser], None]:
+    """The example estate with the Cloudflare token short of a permission, or
+    with its grants not read, so the finding and the connections page draw
+    the command that adds it."""
 
-    example_estate.network.tokens_short()
+    return lambda _owner: example_estate.network.token_short(unread=unread)
 
 
 def _loopback_granted(owner: AbstractBaseUser) -> None:
@@ -573,7 +574,8 @@ SEEDS: dict[str, Seed] = {
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
-    "tokens-short": _on_estate(_tokens_short),
+    "token-short": _on_estate(_token_short(unread=False)),
+    "token-unread": _on_estate(_token_short(unread=True)),
     "retired": _on_estate(_retired),
     # The certificate before its renewal window opens, inside a week of expiry with its renewal not run, and past it.
     **{

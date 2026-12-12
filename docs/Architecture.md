@@ -1423,12 +1423,12 @@ certificate authority, kept 0600 under `account/` in the ACME state. Without
 one, it registers a new P-256 key with the ACME connection's email.
 
 Each name is proved with a `_acme-challenge` TXT record created through the
-`cloudflare_dns` connection, in the zone that connection lists. The records
+`cloudflare_api` connection, in the zone that connection lists. The records
 are given `ACME_PROPAGATION_SECONDS` (default 30) to propagate, one wait for
 the whole order in place of lego's own check, since a resolver on a
 split-horizon network does not answer as the public one does. They are removed
-once the order ends, whether it succeeded or not. The DNS token is never
-written to disk.
+once the order ends, whether it succeeded or not. The Cloudflare token is
+never written to disk.
 
 The certificate gets a fresh P-256 key, and is saved only after it is checked
 against its names and key. `fullchain.pem` and `privkey.pem` are written beside

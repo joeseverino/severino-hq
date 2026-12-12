@@ -38,7 +38,7 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 			},
 		}),
 	})
-	records, err := r.cloudflareAPIToken(t.Context())
+	records, err := r.cloudflareTokens(t.Context())
 	if err != nil || len(records) != 1 {
 		t.Fatalf("%v %+v", err, records)
 	}
@@ -46,10 +46,6 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 	want := []string{"API Tokens Read (user)", "D1 Write (account)", "Zone Read (zone)"}
 	if record.ConnectionRef != "example-api" || record.ID != "tok-1" || record.Status != "active" || !slices.Equal(record.Granted, want) {
 		t.Errorf("%+v", record)
-	}
-	dns, err := r.cloudflareDNSToken(t.Context())
-	if err != nil || len(dns) != 1 || dns[0].(runtime.CloudflareDNSTokenRecord).ConnectionRef != "example-dns" {
-		t.Fatalf("%v %+v", err, dns)
 	}
 }
 
@@ -76,7 +72,7 @@ func TestATokenThatCannotReadItselfIsItsVerificationAlone(t *testing.T) {
 			"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
 			"GET /user/tokens/tok-1":  details,
 		})
-		records, err := r.cloudflareAPIToken(t.Context())
+		records, err := r.cloudflareTokens(t.Context())
 		if err != nil || len(records) != 1 {
 			t.Fatalf("%s: %v %+v", name, err, records)
 		}
@@ -91,7 +87,7 @@ func TestATokenThatCannotReadItselfIsItsVerificationAlone(t *testing.T) {
 			tokenPolicy("allow", map[string]any{"com.cloudflare.edge.r2.bucket.acct_default_example": "*"}, "Workers R2 Storage Bucket Item Read"),
 		}}),
 	})
-	records, err := r.cloudflareAPIToken(t.Context())
+	records, err := r.cloudflareTokens(t.Context())
 	if encoded, _ := json.Marshal(records); err != nil || !strings.Contains(string(encoded), `"granted":[]`) {
 		t.Errorf("%v %s", err, encoded)
 	}
@@ -103,7 +99,7 @@ func TestATokenWhoseDetailsFailOtherwiseIsNotRead(t *testing.T) {
 		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
 		"GET /user/tokens/tok-1":  refusing(http.StatusInternalServerError, 10000, "Internal error"),
 	})
-	if _, err := r.cloudflareAPIToken(t.Context()); err == nil {
+	if _, err := r.cloudflareTokens(t.Context()); err == nil {
 		t.Fatal("a failed Token Details read as a token")
 	}
 }

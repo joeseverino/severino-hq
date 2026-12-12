@@ -46,7 +46,6 @@ from .names import (
     CLOUDFLARE,
     CONTAINERS,
     CONTROLLER,
-    DNS,
     EDGE,
     GITHUB,
     HQ,
@@ -250,10 +249,9 @@ def connections(*more, token_left=timedelta(days=12)):
                 answering(
                     PORTAINER, "portainer", "https://portainer.example.com", "1 of 1 environment reachable.", [MACHINE]
                 ),
-                answering(DNS, "cloudflare_dns", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]),
                 {
                     **answering(
-                        CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 account.", [ZONE]
+                        CLOUDFLARE, "cloudflare_api", "https://api.cloudflare.com/client/v4", "1 zone.", [ZONE]
                     ),
                     "expires_at": (timezone.now() + token_left).isoformat(),
                 },

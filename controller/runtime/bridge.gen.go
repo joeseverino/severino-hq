@@ -112,7 +112,6 @@ const (
 	ConnectionProviderACME             ConnectionProvider = "acme"
 	ConnectionProviderAdGuard          ConnectionProvider = "adguard"
 	ConnectionProviderCloudflareAPI    ConnectionProvider = "cloudflare_api"
-	ConnectionProviderCloudflareDNS    ConnectionProvider = "cloudflare_dns"
 	ConnectionProviderCloudflareEvents ConnectionProvider = "cloudflare_events"
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
 	ConnectionProviderNPM              ConnectionProvider = "npm"
@@ -131,8 +130,6 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderAdGuard:
 		return true
 	case ConnectionProviderCloudflareAPI:
-		return true
-	case ConnectionProviderCloudflareDNS:
 		return true
 	case ConnectionProviderCloudflareEvents:
 		return true
@@ -1093,7 +1090,6 @@ const (
 	ResourceKindCloudflareContactSubmission  ResourceKind = "cloudflare.contact_submission"
 	ResourceKindCloudflareD1Database         ResourceKind = "cloudflare.d1_database"
 	ResourceKindCloudflareDNSRecord          ResourceKind = "cloudflare.dns_record"
-	ResourceKindCloudflareDNSToken           ResourceKind = "cloudflare.dns_token"
 	ResourceKindCloudflareEdgeCertificate    ResourceKind = "cloudflare.edge_certificate"
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
@@ -1196,8 +1192,6 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareD1Database:
 		return true
 	case ResourceKindCloudflareDNSRecord:
-		return true
-	case ResourceKindCloudflareDNSToken:
 		return true
 	case ResourceKindCloudflareEdgeCertificate:
 		return true
@@ -1469,7 +1463,6 @@ const (
 	SweptCloudflareContactSubmission  SweptKind = "cloudflare.contact_submission"
 	SweptCloudflareD1Database         SweptKind = "cloudflare.d1_database"
 	SweptCloudflareDNSRecord          SweptKind = "cloudflare.dns_record"
-	SweptCloudflareDNSToken           SweptKind = "cloudflare.dns_token"
 	SweptCloudflareEdgeCertificate    SweptKind = "cloudflare.edge_certificate"
 	SweptCloudflareRedirect           SweptKind = "cloudflare.redirect"
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
@@ -1542,8 +1535,6 @@ func (e SweptKind) Valid() bool {
 	case SweptCloudflareD1Database:
 		return true
 	case SweptCloudflareDNSRecord:
-		return true
-	case SweptCloudflareDNSToken:
 		return true
 	case SweptCloudflareEdgeCertificate:
 		return true
@@ -1992,7 +1983,7 @@ type Capability struct {
 // ClientAssertionSeconds How long a client assertion stands, from its iat to its exp.
 type ClientAssertionSeconds = int
 
-// CloudflareAPITokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
+// CloudflareAPITokenRecord The connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
 type CloudflareAPITokenRecord struct {
 	ConnectionRef string   `json:"connection_ref"`
 	Granted       []string `json:"granted"`
@@ -2084,14 +2075,6 @@ type CloudflareD1DatabaseRecord struct {
 	Name          string `json:"name"`
 	UUID          string `json:"uuid"`
 	Version       string `json:"version,omitempty"`
-}
-
-// CloudflareDNSTokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
-type CloudflareDNSTokenRecord struct {
-	ConnectionRef string   `json:"connection_ref"`
-	Granted       []string `json:"granted"`
-	ID            string   `json:"id"`
-	Status        string   `json:"status,omitempty"`
 }
 
 // CloudflareEdgeCertificateRecord One cloudflare.edge_certificate record: Edge certificate.

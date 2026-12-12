@@ -61,7 +61,7 @@ class PolicyAmendmentRefusalTests(RefusalCase):
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class ReadOnlyAdoptionRefusalTests(RefusalCase):
     def setUp(self):
-        connection("cloudflare_dns", "example-dns", manages=False)
+        connection("cloudflare_api", "example-dns", manages=False)
         swept()
 
     def test_a_name_read_only_through_read_only_connections_is_refused_without_it(self):

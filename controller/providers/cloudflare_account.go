@@ -233,7 +233,7 @@ func (r *Registry) cloudflareTunnels(ctx context.Context) ([]any, error) {
 func (r *Registry) cloudflareEdgeCertificates(ctx context.Context) ([]any, error) {
 	found := []any{}
 	for _, ref := range r.cloudflareAPIRefs() {
-		zones, err := r.cloudflareAPIZones(ctx, ref)
+		zones, err := r.cloudflareZones(ctx, ref)
 		if err != nil {
 			return nil, err
 		}

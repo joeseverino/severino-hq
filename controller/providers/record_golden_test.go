@@ -42,7 +42,6 @@ var recordTypes = map[runtime.ResourceKind][]any{
 	runtime.ResourceKindCloudflareWorker:             {runtime.CloudflareWorkerRecord{}},
 	runtime.ResourceKindCloudflareAlert:              {runtime.CloudflareAlertRecord{}},
 	runtime.ResourceKindCloudflareAPIToken:           {runtime.CloudflareAPITokenRecord{}},
-	runtime.ResourceKindCloudflareDNSToken:           {runtime.CloudflareDNSTokenRecord{}},
 	runtime.ResourceKindGitHubRepository:             {GitHubRepositoryRecord{}, githubCarried{}},
 	runtime.ResourceKindGitHubWorkflowRun:            {GitHubWorkflowRunRecord{}, githubCarried{}},
 	runtime.ResourceKindGitHubOpenPullRequest:        {GitHubOpenPullRequestRecord{}, githubCarried{}},

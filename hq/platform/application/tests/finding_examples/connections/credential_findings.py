@@ -64,11 +64,11 @@ def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example
     return Example(given=given, raises=raises)
 
 
-def held(*lacking: str, kind: str = "cloudflare_api", token: str = TOKEN) -> dict:
+def held(*lacking: str) -> dict:
     """The Cloudflare token's own reading: every permission HQ asks of it but ``lacking``."""
 
-    granted = [name.api for name in credential_permissions(kind) if name.api not in lacking]
-    return READ | {token: ({"connection_ref": "example-api", "id": TOKEN_ID, "granted": granted},)}
+    granted = [name.api for name in credential_permissions("cloudflare_api") if name.api not in lacking]
+    return READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "granted": granted},)}
 
 
 TOKEN_ID = "0123456789abcdef0123456789abcdef"
@@ -77,14 +77,12 @@ VERIFIED = READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "st
 BOOTSTRAP = "CLOUDFLARE_BOOTSTRAP_TOKEN='op://Operator Vault/Cloudflare bootstrap/credential' op run --"
 
 
-def adds(kind: str) -> ByHand:
-    """The step that adds what the token lacks to it, on the operator's Mac."""
-
-    return ByHand(
-        "Add what it is missing on your Mac",
-        f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --kind {kind} --apply",
-        Why.TOUCH_ID,
-    )
+# The step that adds what the token lacks to it, on the operator's Mac.
+ADDS = ByHand(
+    "Add what it is missing on your Mac",
+    f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
+    Why.TOUCH_ID,
+)
 
 
 TOKENS = ("Open API Tokens", "https://dash.cloudflare.com/profile/api-tokens")
@@ -105,15 +103,8 @@ EXAMPLES = (
                     Raised(
                         on("Cloudflare API", "Its token is missing 1 permission"),
                         evidence=(("Missing", "D1 Edit (account; API: D1 Write)"),),
-                        steps=(adds("cloudflare_api"),),
+                        steps=(ADDS,),
                     ),
-                ),
-            ),
-            connected(
-                held("DNS Write (zone)", kind="cloudflare_dns", token="cloudflare.dns_token"),
-                kind="cloudflare_dns",
-                raises=(
-                    Raised(on("Cloudflare DNS", "Its token is missing 1 permission"), steps=(adds("cloudflare_dns"),)),
                 ),
             ),
             # Its verification alone was read, which proves only that it cannot read its own policies.
@@ -123,7 +114,7 @@ EXAMPLES = (
                     Raised(
                         on("Cloudflare API", "Its token is missing 1 permission"),
                         evidence=(("Missing", "API Tokens Read (user)"),),
-                        steps=(adds("cloudflare_api"),),
+                        steps=(ADDS,),
                     ),
                 ),
             ),

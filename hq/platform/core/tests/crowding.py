@@ -515,8 +515,8 @@ def _connections():
             {
                 # Several abilities beside a crowded Depends cell: the row that
                 # squeezes the abilities column until its words break.
-                "connection_ref": "an-example-dns-connection-with-a-long-name",
-                "provider": "cloudflare_dns",
+                "connection_ref": "an-example-cloudflare-connection-with-a-long-name",
+                "provider": "cloudflare_api",
                 "endpoint": "https://api.example.com/client/v4/accounts/0123456789abcdef0123456789abcdef",
                 "reaches": [f"an-example-zone-{index}.example.com" for index in range(4)],
                 "ok": True,

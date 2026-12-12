@@ -257,7 +257,7 @@ class CarriedConnectionPolicyTests(TestCase):
         connection("ssh", "old", controller_id="here", observed_at=timezone.now() - timedelta(minutes=61))
         connection("ssh", "failing", controller_id="here", reachable=False)
         connection("ssh", "never-asked", controller_id="here", probed=False)
-        connection("cloudflare_dns", "an-api", controller_id="here")
+        connection("cloudflare_api", "an-api", controller_id="here")
         connection("ssh", "fresh", controller_id="elsewhere")
 
         self.assertEqual(carried_connections("here"), ["fresh"])

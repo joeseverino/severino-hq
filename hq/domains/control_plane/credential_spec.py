@@ -42,11 +42,9 @@ class Minter(OperatorTask):
 @dataclass(frozen=True, slots=True)
 class Extender(OperatorTask):
     """How a credential granted at its provider gains what it lacks, in place:
-    named by the ``id`` its grant's record holds, with the connection kind
-    whose permissions it is given."""
+    named by the ``id`` its grant's record holds."""
 
     id_flag: str = ""
-    kind_flag: str = ""
     # The flag that makes the task change it rather than say what it would change.
     act_flag: str = ""
 
