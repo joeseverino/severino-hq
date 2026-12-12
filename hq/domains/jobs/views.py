@@ -26,7 +26,7 @@ lazy from hq.platform.application.automation_runs import (
     operation_registry,
     run_in_way,
 )
-lazy from hq.platform.application.labels import lower_first
+lazy from hq.platform.application.labels import lower_first, short_run
 lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_context
@@ -47,10 +47,13 @@ NOTICE_TONES = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
 
 
 def _title(row: dict) -> Cell:
-    """What the work is, linked to its page; one with no page names the record it acts on beneath."""
+    """What the work is, linked to its page; one with no page names the record
+    it acts on beneath, and a run its short name, as its page and a step held
+    by it name it."""
 
     record = (Cell.of(entity_link(Kind.RESOURCE, row["resource"])),) if row["resource"] and not row["url"] else ()
-    return Cell(row["title"], row["url"], role="data", lines=record)
+    named = (Cell(short_run(row["id"]), muted=True),) if row["source"] == RUN else ()
+    return Cell(row["title"], row["url"], role="data", lines=(*record, *named))
 
 
 class JobListView(ListPageMixin, TemplateView):
@@ -159,6 +162,7 @@ class RunView(RecordPageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["page_badges"] = (PageBadge(run_word(self.record["state_label"])),)
+        context["page_facts"] = short_run(self.record["id"])
         context["following_run"] = self.following_run
         context.update(run_context(self.record, user=self.request.user))
         return context

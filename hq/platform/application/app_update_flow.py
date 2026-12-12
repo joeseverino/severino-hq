@@ -161,7 +161,7 @@ def _pull_request(state: UpdateState) -> Read:
         assert state.managed is not None  # noqa: S101 - a merged update is in a repository HQ manages
         return Read(Standing(DONE, note=f"In {state.managed.repository}", word="Merged"))
     if (update := state.update) is not None:
-        return Read(Standing(DONE, word=f"{update.label} opened", url=update.url))
+        return Read(Standing(DONE, update.label, word="Opened", url=update.url))
     return Read(state.pull or Standing(IDLE), yours=True)
 
 
@@ -342,7 +342,7 @@ def again(state: UpdateState) -> OperationAsked | None:
     if lines is None or not state.flow.at_work or operation is None:
         return None
     step = lines.step
-    said = f"{step.title} {lower_first(step.line)}"
+    said = str(dotted(step.said, step.detail))
     message = ended(f"Already asked. {said}" if step.live else said)
     return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 

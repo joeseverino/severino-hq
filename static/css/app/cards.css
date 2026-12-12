@@ -190,7 +190,16 @@
 }
 .step-list.is-numbered:has(> li > div > strong + .command):has(> li:only-child) { grid-template-columns: [label] fit-content(40%) [command] minmax(0, 1fr) [end]; }
 .step-list .command { margin-top: var(--space-2); }
-.step-list li.is-done { color: var(--muted); }
+/* A workflow's step leads with its mark in place of a number, the order
+   being the list's own; a step not reached yet is its title alone, quiet. */
+.step-list.is-sequence > li::before { content: none; }
+.step-list.is-sequence > li > div { flex: 1; min-inline-size: 0; }
+/* Its title, what it says beyond its mark and its press keep one line, the
+   words cut with an ellipsis before the press leaves the row. */
+.step-list .step-head { display: flex; align-items: baseline; gap: var(--space-2); min-inline-size: 0; }
+.step-list .step-head > :is(strong, .ask, .btn) { flex: none; }
+.step-list .step-words { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-list li:is(.is-done, .is-later) { color: var(--muted); }
 .step-list li.is-done .band-icon { background: var(--surface-2); color: var(--muted); }
 .step-list a { font-weight: 600; }
 .step-list .muted { display: block; margin-top: var(--space-1); }

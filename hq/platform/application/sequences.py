@@ -137,10 +137,18 @@ class Step:
         return f"{self.title} {lower_first(self.standing.label)}"
 
     @property
-    def line(self) -> str:
-        """Its word and its detail as one line, where it folds its parts under it."""
+    def words(self) -> str:
+        """Its word where its mark does not say it: none once done, and none
+        that only names its state."""
 
-        return str(dotted(self.standing.label, self.detail))
+        own = replace(self.standing, word="").label
+        return "" if self.done or str(self.standing.label) == str(own) else str(self.standing.label)
+
+    @property
+    def line(self) -> str:
+        """What it says beyond its mark as one line, where it folds its parts under it."""
+
+        return str(dotted(self.words, self.detail))
 
     @property
     def detail(self) -> str:
@@ -159,6 +167,12 @@ class Step:
         """Its title as a link to the page that holds it, None where none does."""
 
         return declared_link(self.title, self.standing.url) if self.standing.url else None
+
+    @property
+    def words_link(self) -> EntityLink | None:
+        """Its words as a link to the page that holds it, where it says any and one does."""
+
+        return declared_link(self.words, self.standing.url) if self.standing.url and self.words else None
 
     @property
     def part(self) -> PartAnswer:
@@ -227,6 +241,14 @@ class Sequence:
         while nothing is at work on it; None while work stands."""
 
         return None if self.at_work else self.next
+
+    @property
+    def later(self) -> tuple[Step, ...]:
+        """The steps it has not reached: waiting, neither the one it stands at
+        nor the person's to take, so their place in the order says all of it."""
+
+        at, yours = self.at, self.yours
+        return tuple(step for step in self.steps if step.standing.state == IDLE and step not in (at, yours))
 
     @property
     def said(self) -> str:

@@ -180,6 +180,14 @@ def short_commit(sha: object) -> Code:
     return Code(str(sha or "")[:7])
 
 
+def short_run(run_id: object) -> str:
+    """A run as every page, answer and message names it in short: ``run``
+    and the last eight characters of its id, its random part, since a run
+    id's lead is the moment it was made and runs asked together share it."""
+
+    return f"run {str(run_id or '').replace('-', '')[-8:]}"
+
+
 _SIBILANT_ENDINGS = ("s", "x", "z", "ch", "sh")
 
 
