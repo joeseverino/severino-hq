@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import functools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -387,7 +388,7 @@ def reached(
     if started <= changed_tests and all(importers(files).get(module) == set() for module in started):
         return {}, started
     every = outlines(files)
-    found_record = ran.recorded(base)
+    found_record = ran.recorded(base, sent=os.environ.get(ran.SENT_RECORD) if os.environ.get(chain.SENT) else None)
     record = found_record.record
     tests = {module_name(path) for path in files if is_test(path)}
     exempt = urls | tests

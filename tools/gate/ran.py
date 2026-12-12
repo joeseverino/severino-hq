@@ -14,7 +14,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import contextlib
+import fcntl
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -24,7 +27,7 @@ from typing import NamedTuple
 
 from coverage import CoverageData
 
-from tools.gate import chain
+from tools.gate import chain, turn
 from tools.gate.landing import landing
 from tools.gate.names import Statement, at_base, fingerprint, functions, module_name
 from tools.gate.tree import working_tree
@@ -33,6 +36,7 @@ from tools.gate.tree import working_tree
 ARTIFACT = "test-record-{}"
 # Where fetched records are kept, under the common git directory, each named by its tree.
 RECORDS = "test-records"
+SENT_RECORD = "HQ_GATE_RECORD"
 # How many fetched records are kept there, the newest fetched.
 KEPT = 8
 # How many commits back from the fork a record is looked for: a commit whose pull request left Test out
@@ -47,6 +51,7 @@ class Record:
     run measured (one none of whose bodies ran holds none)."""
 
     def __init__(self, path: Path):
+        self.tree = path.stem
         kept = json.loads(path.read_text(encoding="utf-8"))
         ran = kept["tests"]
         self.bodies = {
@@ -115,20 +120,27 @@ class Found(NamedTuple):
     said: str
 
 
-def recorded(base: str, root: Path = chain.ROOT) -> Found:
+def recorded(base: str, root: Path = chain.ROOT, *, sent: str | None = None) -> Found:
     """The record CI kept for the newest commit within REACH back on first-parent history from where
     ``base`` forks from the branch it lands on, fetched once for every worktree. A commit kept here is read
     without asking GitHub; once GitHub fails to answer, only those are."""
 
     folder = kept(root)
+    # A detached runner has different branches and may have no GitHub credentials.
+    if sent is not None:
+        if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", sent):
+            with contextlib.suppress(FileNotFoundError):
+                return Found(Record(folder / f"{sent}.json"), f"the sent CI record of tree {sent[:9]}")
+        return Found(None, "no matching CI record arrived from the sender")
     start = fork(base, root)
     trees = chain.answered("log", "--first-parent", f"--max-count={REACH}", "--format=%T", start, root=root)
     asking: str | None = None
     for back, tree in enumerate(trees):
         path = folder / f"{tree}.json"
         if not path.is_file() and asking is None:
-            asking = fetch(tree, path, root)
-        if path.is_file():
+            asking = fill(tree, path, root)
+        # A concurrent download can retire the oldest record before we open it.
+        with contextlib.suppress(FileNotFoundError):
             return Found(Record(path), f"the record CI kept of tree {tree[:9]}, {back} back from {start[:9]}")
     if asking:
         return Found(None, asking)
@@ -150,6 +162,19 @@ def fork(base: str, root: Path) -> str:
         if found := chain.answered("merge-base", base, ref, root=root):
             return found[0]
     return base
+
+
+def fill(tree: str, path: Path, root: Path) -> str | None:
+    """One worktree downloads and prunes. Others use the last record or source selection without waiting."""
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with (path.parent / "download.lock").open("a") as lock:
+            if not turn.flocked(lock.fileno(), fcntl.LOCK_EX):
+                return "another worktree is fetching a record"
+            return None if path.is_file() else fetch(tree, path, root)
+    except OSError as error:
+        return f"cannot cache the test record ({error})"
 
 
 def fetch(tree: str, path: Path, root: Path) -> str | None:
@@ -174,7 +199,6 @@ def fetch(tree: str, path: Path, root: Path) -> str | None:
         ]
         if not runs:
             return None
-        path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=path.parent) as folder:
             got = gh("run", "download", str(runs[0]["id"]), "--name", name, "--dir", folder)
             if got.returncode:

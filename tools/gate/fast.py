@@ -337,7 +337,7 @@ def main(asked: Usage) -> int:
     gate = None if list_only else Gate("fast")
     base, why = fast_base(asked.text("base") or None)
     changed, deleted = changed_paths(base, chain.ROOT)
-    selected = selected_tasks([*changed, *deleted], base) if gate else ()
+    selected = selected_tasks([*changed, *deleted], base)
     fixed: list[str] = []
     if gate:
         (changed, deleted), fixed = fixed_first(gate, selected, base, (changed, deleted), whole=whole_asked)
@@ -347,11 +347,19 @@ def main(asked: Usage) -> int:
     counts = f"{len(changed)} changed, {len(deleted)} deleted, {len(labels)}/{total} test modules"
     print(f"[fast] base {base[:9]}, {why}: {counts}", flush=True)
     every_test = len(labels) == total > 0
-    if gate and not every_test and whole_asked:
+    if not every_test and whole_asked:
         print("[fast] asked for: the whole suite and every quick gate run, so a pass records this tree")
         labels, every_test = whole_suite(files), True
 
     if gate is None:
+        planned = quick_gates() if every_test else selected
+        heavy = heavy_gates(planned)
+        for phase, names in (
+            ("fixes", fixers(selected)),
+            ("quick", [name for name in planned if name not in heavy]),
+            ("heavy", heavy),
+        ):
+            print(f"[fast] {phase}: {' '.join(names) or 'none'}", file=sys.stderr)
         print("\n".join(labels))
         return 0
 

@@ -378,7 +378,12 @@ remote one (fewest commits of its own off it, then fewest it lacks), the one
 a worktree was made from: a branch with no upstream is another worktree's own
 work, never landed on however near. A tie or a detached tree lands nowhere.
 Here the branches asked about are those tracking a remote one. The line that counts the selection names the base and
-why it is the one. `--list` prints the selection.
+why it is the one. `--list` previews a run on this machine, taking no heavy
+turn and running no fix or gate, so the checkout is left as it was; it still
+fetches CI's record into the shared cache as a run does (below). It prints
+the fixes and the quick and heavy gates on stderr, then the selected test
+modules on stdout. A real run selects tests again after its fixes.
+`--whole --list` previews the whole suite.
 
 Before anything judges the tree, each selected quick gate whose tool fixes
 what it finds runs its fix mode (`--fix` in its usage: `lint:ruff` with
@@ -411,7 +416,13 @@ The tests it selects are:
   back on first-parent history from where its base forks from the branch it
   lands on, through `gh`, and keeps it under the common git directory for
   every worktree (`tools/gate/ran.py`), the way pytest-testmon's data file is
-  shared from CI. Where GitHub does not answer and none is kept, fast's line
+  shared from CI. One worktree fetches at a time. While it downloads, other
+  worktrees use a previous record or fall back to source selection.
+  For a run on a second machine the sender chooses the record from its
+  branches and sends only that record. The runner uses it or falls back
+  to source selection without contacting GitHub. A change to selection is
+  checked both with a record available and with none.
+  Where GitHub does not answer and none is kept, fast's line
   says so and the run takes the reach read from the source. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
@@ -867,7 +878,8 @@ heavy tasks asked together (`mise run browser:webkit :::
 browser:demo`) queue on the turn and each runs in full, and a hung holder
 is stopped. A heavy task started inside a turn runs at once, since mise hands
 the lock down (`MISE_TASK_LOCKS`), and a holder killed outright frees it.
-`tests/shell/test-heavy.sh` holds the turn's promises.
+`tests/shell/test-heavy.sh` holds the turn's promises, and a change to how
+turns are taken is also run from two worktrees at once.
 
 A landing goes first. Every task that takes the turn passes the lock `gate`
 first, which mise takes in sorted order, so a task waiting there holds
