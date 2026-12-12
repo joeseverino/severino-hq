@@ -27,15 +27,23 @@ ADOPT = "infrastructure.resource.create"
 UNROUTED = mock.patch("hq.platform.application.paths.reads_every_route", return_value=True)
 
 
-def box(*, reach=None, runtimes=(), declared: dict | None = None, raises=(), **said) -> Example:
+def box(*, reach=None, runtimes=(), declared: dict | None = None, compose=(), raises=(), **said) -> Example:
     """example-box's containers (``test_containers.estate``): app behind a
     release, kuma behind its tag, web current; each reached as ``reach``
-    says, its ``runtimes`` read, and the containers ``declared`` watched."""
+    says, its ``runtimes`` read, the containers ``declared`` watched, and
+    the ``compose`` files a repository HQ reads holds."""
 
     def given():
         estate(**said)
         if runtimes:
             inventory("portainer.runtime", list(runtimes))
+        if compose:
+            projects = [
+                {"host": "example-box", "name": path.split("/")[1], "config_files": [f"/srv/apps/{path[8:]}"]}
+                for path in compose
+            ]
+            inventory("portainer.compose_project", projects)
+            store(compose=list(compose), updater=UPDATER)
         for name, spec in (declared or {}).items():
             declare(
                 f"example-box-{name}",
@@ -515,6 +523,18 @@ EXAMPLES = (
                 raises=(
                     Raised("kuma: Runs privileged", presses=(ADOPT,)),
                     Raised(on("web", "Runs privileged"), presses=("infrastructure.resource.update",)),
+                ),
+            ),
+            # Its Compose file held by a repository HQ reads, its fix is opened there as a pull request.
+            box(
+                runtimes=(runtime("web", privileged=True, user=""),),
+                declared={"web": {}},
+                compose=("compose/web/compose.yaml",),
+                raises=(
+                    Raised(
+                        on("web", "Runs privileged"),
+                        presses=("infrastructure.resource.update", "container.hardening.open"),
+                    ),
                 ),
             ),
             # The socket is marked where the container is watched, else adopted.

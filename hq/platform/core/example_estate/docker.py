@@ -76,6 +76,9 @@ DNS_PORT = 53
 # The front door's ports, which the proxy publishes and AdGuard's image
 # exposes too, though only one process can hold each.
 FRONT_DOOR, FRONT_DOOR_PORTS = BY_TAG, (80, 443)
+# The thumbnailer run privileged for the GPU it renders with, from a Compose
+# file the apps repository holds: the hardening finding whose fix HQ proposes.
+PRIVILEGED = BUILT
 
 
 def _published(name, port):
@@ -228,6 +231,7 @@ def _runtime(name, port):
         service=name,
         image_id=digest("image-id", name),
         **KEPT | ({"network_mode": "host", "user": "", "cap_add": ["NET_BIND_SERVICE", "CHOWN"]} if on_host else {}),
+        privileged=name == PRIVILEGED,
         mounts=mounts,
         # The front door is published on every address, as "80:80" publishes it.
         port_bindings=[
