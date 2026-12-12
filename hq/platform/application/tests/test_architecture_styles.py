@@ -97,8 +97,9 @@ class StyleContractTests(SimpleTestCase):
 
     # Viewport breakpoints left, each for something the viewport genuinely
     # decides: the header and nav, a modal that takes the whole screen, table
-    # sizing, the head's overflow menu, the dashboard strip, a few dense
-    # diagrams. It only goes down. A layout answers to its own width with a
+    # sizing, the head's overflow menu, a section's head on a phone (a
+    # contained head cannot size to its words), the dashboard strip, a few
+    # dense diagrams. It only goes down. A layout answers to its own width with a
     # fluid rule (auto-fit, flex-wrap, clamp) or a container query instead.
     VIEWPORT_BREAKPOINTS = 10
 

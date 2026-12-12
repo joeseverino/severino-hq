@@ -155,17 +155,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
   content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-end: calc(-1 * var(--dot-gap));
   text-align: center; color: var(--muted-2); text-decoration: none;
 }
-/* On a phone's screen the run starts at its box's start, so the dot stands
-   in the gap before the link instead, and where the link opens a line it
-   lies before the run's start and is not drawn. */
-@media (max-width: 640px) {
-  .end-run { clip-path: inset(-100vh -100vw -100vh 0); }
-  .end-run > :not(:last-child)::after { content: none; }
-  .end-run > :last-child::before {
-    content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
-    text-align: center; color: var(--muted-2); text-decoration: none;
-  }
-}
+/* On a phone's screen the run starts at its box's start (surfaces.css). */
 
 /* A page declares its sections; the shell owns how they are traversed. Like
    the global navigation this is one row at every width, horizontally

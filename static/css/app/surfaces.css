@@ -355,13 +355,37 @@
 .section-aside:has(> .ask) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: var(--space-3); }
 .section-aside > .ask > .ask-said { order: -1; flex: 0 1 auto; min-block-size: 0; contain: none; }
 .section-aside > .ask > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
-/* On a phone's screen a control beside the heading (a button, a form's, an
-   ask, a calendar's arrows) is an item of the head's row of its own, apart
-   from the words by the row's gap, and so is each line of words beside it,
-   so the control keeps the heading's row while the words take the next. The
-   words follow the controls, as a page head's lines follow its actions
-   (page.css), and an ask's note is a row of its own under them. */
+/* On a phone's screen (640px, where the command center turns phone-wide
+   too, forms.css) a head is laid out as Primer's PageHeader lays out a
+   narrow one, by the screen's width, so no head's size is contained: the
+   heading at the row's start and a control beside it at that row's end, the
+   words after them, on that row while they fit there and else on the next,
+   from its start and filling it. What follows the heading stands after the
+   room it leaves, so what shares its row sits at the row's end and what
+   takes a row of its own starts at the row's start. The heading with a line
+   under it holds what shares its row to its words' line. Every phone rule of
+   the head is here, in the last sheet, so each wins over its wide rule
+   wherever that is declared (layout.css, page.css). */
 @media (max-width: 640px) {
+  .section-head > :is(h2, h3, h4, h5, h6, hgroup) { margin-inline-end: auto; }
+  .section-head > :not(hgroup) { align-self: baseline; }
+  .section-head > .section-aside { flex: 0 1 auto; min-inline-size: 0; text-align: start; }
+  :where(.section-aside > *) { margin-inline-start: 0; }
+  /* A run of words and a link onward starts at its box's start, so the dot
+     stands in the gap before the link instead, and where the link opens a
+     line it lies before the run's start and is not drawn. */
+  .end-run { clip-path: inset(-100vh -100vw -100vh 0); }
+  .end-run > :not(:last-child)::after { content: none; }
+  .end-run > :last-child::before {
+    content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
+    text-align: center; color: var(--muted-2); text-decoration: none;
+  }
+  /* A control beside the heading (a button, a form's, an ask, a calendar's
+     arrows) is an item of the head's row of its own, apart from the words by
+     the row's gap, and so is each line of words beside it, so the control
+     keeps the heading's row while the words take the next. The words follow
+     the controls, as a page head's lines follow its actions (page.css), and
+     an ask's note is a row of its own under them. */
   .section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) { display: contents; }
   .section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) > :not(.btn:not(.quiet), form, nav, .ask) { order: 1; }
   .section-aside > * + .btn, .section-aside > * + * > .btn { margin-inline-start: 0; }
