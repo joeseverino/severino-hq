@@ -95,8 +95,8 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     standing = running[0].standing
     lead = _lead(running)
     state = update_state(lead)
-    plan = state.plan
-    if has_update(lead, state):
+    plan = state.plan if state is not None else None
+    if state is not None and has_update(lead):
         if not _held_on_github(lead, state):
             yield _update(running, subject, plan, state)
     elif standing.state == VULNERABLE and needs_you(running):
@@ -241,7 +241,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     page = opens("Upgrade plan", f"{lead.url}#upgrade") if plan is not None and lead.running.watcher else _containers()
     state = state or update_state(lead)
     # An image built on its host offers whatever its repository's state does.
-    if not lead.standing.built_here and not has_update(lead, state):
+    if state is None or (not lead.standing.built_here and not has_update(lead)):
         return {"primary": page}
     evidence = (
         *(state.update.evidence if state.update else ()),

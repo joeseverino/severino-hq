@@ -92,7 +92,6 @@ type OwnerRun struct {
 	ExitCode     int            `json:"exit_code"`
 	Outcome      string         `json:"outcome"`
 	Branches     []BranchReport `json:"branches"`
-	Pins         []PinReport    `json:"pins"`
 }
 
 // BranchReport is one branch as Renovate's report says it ended
@@ -119,21 +118,6 @@ type UpgradeReport struct {
 	UpdateType string `json:"update_type"`
 }
 
-// PinReport is one image a Compose file pins, as Renovate's lookup left it in
-// the report (lib/instrumentation/types.ts RepoReport.packageFiles, which
-// lib/workers/repository/index.ts addExtractionStats fills after
-// process/index.ts extractDependencies has looked each dependency up): the
-// tag it read, each newer tag its rules let it offer (allowedVersions, an
-// ignore, a disabled rule leave none), and why it skipped the pin.
-type PinReport struct {
-	Repository string   `json:"repository"`
-	File       string   `json:"file"`
-	Image      string   `json:"image"`
-	Current    string   `json:"current"`
-	Offers     []string `json:"offers"`
-	Skipped    string   `json:"skipped"`
-}
-
 // renovateReport is the part of Renovate's report a run's outcome keeps
 // (lib/instrumentation/types.ts Report); the rest is left unread.
 type renovateReport struct {
@@ -151,52 +135,35 @@ type renovateReport struct {
 				UpdateType  string `json:"updateType"`
 			} `json:"upgrades"`
 		} `json:"branches"`
-		// By manager (lib/modules/manager/types.ts PackageFile); each dep's
-		// updates are its lookup's (process/lookup/types.ts UpdateResult).
-		PackageFiles map[string][]struct {
-			PackageFile string `json:"packageFile"`
-			Deps        []struct {
-				DepName      string `json:"depName"`
-				CurrentValue string `json:"currentValue"`
-				SkipReason   string `json:"skipReason"`
-				Updates      []struct {
-					NewValue string `json:"newValue"`
-				} `json:"updates"`
-			} `json:"deps"`
-		} `json:"packageFiles"`
 	} `json:"repositories"`
 }
 
-// composeManager is Renovate's manager of Compose files
-// (lib/modules/manager/docker-compose), and dockerDatasource the datasource
-// of every image it looks up (lib/modules/datasource/docker).
-const (
-	composeManager   = "docker-compose"
-	dockerDatasource = "docker"
-)
+// dockerDatasource is the datasource of every image Renovate looks up
+// (lib/modules/datasource/docker).
+const dockerDatasource = "docker"
 
 var (
 	// A result as Renovate words one (lib/workers/types.ts BranchResult).
 	resultShape = api.MustPattern("GitHubDependencyRunBranch", "properties", "result")
 	// A package file: a path in the repository, never above it.
 	fileShape = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./ -]{0,254}$`)
-	// An upgrade's tag, digest and kind of move, as the record holds each.
-	upgradeTagShape    = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "tag")
-	upgradeDigestShape = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "digest")
-	updateTypeShape    = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "update_type")
-	// A pin's image, its tag and why Renovate skipped it, as the record holds each.
-	imageShape   = api.MustPattern("GitHubDependencyRunPin", "properties", "image")
-	currentShape = api.MustPattern("GitHubDependencyRunPin", "properties", "current")
-	offerShape   = api.MustPattern("GitHubDependencyRunPin", "properties", "offers", "items")
-	skippedShape = api.MustPattern("GitHubDependencyRunPin", "properties", "skipped")
+	// Each field of an upgrade as the record holds it, by its name there.
+	upgradeShapes = []struct {
+		field string
+		shape *regexp.Regexp
+		value func(UpgradeReport) string
+	}{
+		{"image", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "image"), func(u UpgradeReport) string { return u.Image }},
+		{"tag", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "tag"), func(u UpgradeReport) string { return u.Tag }},
+		{"digest", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "digest"), func(u UpgradeReport) string { return u.Digest }},
+		{"update_type", api.MustPattern("GitHubDependencyRunUpgrade", "properties", "update_type"), func(u UpgradeReport) string { return u.UpdateType }},
+	}
 )
 
 // reportLimits bound what one run's outcome keeps of its report.
 const (
 	branchesKept = 500
 	upgradesKept = 20
-	pinsKept     = 500
-	offersKept   = 10
 )
 
 // Run claims the spooled handoff, runs it, and records the outcome. Nothing
@@ -269,7 +236,7 @@ func (r *Renovator) claim() (string, []byte, error) {
 // runOwner runs Renovate over one owner's repositories, until it ends, its
 // token expires, or the bound passes.
 func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io.Writer, run HandoffRun) OwnerRun {
-	result := OwnerRun{Owner: run.Owner, Repositories: run.Repositories, ExitCode: -1, Outcome: "timeout", Branches: []BranchReport{}, Pins: []PinReport{}}
+	result := OwnerRun{Owner: run.Owner, Repositories: run.Repositories, ExitCode: -1, Outcome: "timeout", Branches: []BranchReport{}}
 	deadline := r.Now().Add(r.OwnerBound)
 	if run.ExpiresAt.Before(deadline) {
 		deadline = run.ExpiresAt
@@ -314,8 +281,8 @@ func (r *Renovator) runOwner(ctx context.Context, work, at, image string, log io
 		result.Outcome = "failed"
 	}
 	// Whatever the run's end, the report it wrote says what became of each
-	// branch it reached, and what it offers for each Compose pin.
-	result.Branches, result.Pins = readReport(reports, run.Repositories, log)
+	// branch it reached.
+	result.Branches = readReport(reports, run.Repositories, log)
 	fmt.Fprintf(log, "%s %s: %s, exit %d\n", r.Now().UTC().Format(time.RFC3339), run.Owner, result.Outcome, result.ExitCode)
 	return result
 }
@@ -346,16 +313,16 @@ func (r *Renovator) prepare(env, reports string, run HandoffRun) error {
 	return os.Chmod(reports, 0o1733) //nolint:gosec // G302: the container's account writes its report here, as the comment above says
 }
 
-// readReport is each branch and each Compose pin of repositories that the
-// report in reports names, as far as each has the shape the record holds;
-// none when there is no report. The container wrote it, so it is read as
-// untrusted: a regular file with one name, bounded, and only what fits each
-// field's shape is kept.
-func readReport(reports string, repositories []string, log io.Writer) ([]BranchReport, []PinReport) {
-	found, pins, cut := []BranchReport{}, []PinReport{}, false
+// readReport is each branch of repositories that the report in reports
+// names, as far as each has the shape the record holds; none when there is
+// no report. The container wrote it, so it is read as untrusted: a regular
+// file with one name, bounded, and only what fits each field's shape is kept.
+// An upgrade out of shape is left out alone, and the log names its field.
+func readReport(reports string, repositories []string, log io.Writer) []BranchReport {
+	found := []BranchReport{}
 	root, err := os.OpenRoot(reports)
 	if err != nil {
-		return found, pins
+		return found
 	}
 	defer root.Close()
 	data, err := readUntrusted(root, reportName, reportLimit)
@@ -363,12 +330,12 @@ func readReport(reports string, repositories []string, log io.Writer) ([]BranchR
 		if !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(log, "the run's report was not read: %v\n", err)
 		}
-		return found, pins
+		return found
 	}
 	var report renovateReport
 	if err := json.Unmarshal(data, &report); err != nil {
 		fmt.Fprintln(log, "the run's report is not Renovate's report")
-		return found, pins
+		return found
 	}
 	for _, repository := range repositories {
 		for named, each := range report.Repositories {
@@ -383,68 +350,36 @@ func readReport(reports string, repositories []string, log io.Writer) ([]BranchR
 				if branch.PrNo != nil && *branch.PrNo > 0 {
 					kept.PullRequest = branch.PrNo
 				}
-				// An upgrade of another datasource moves no image, and one
-				// that does not fit its shape says nothing of one.
+				// An upgrade of another datasource moves no image.
 				for _, upgrade := range branch.Upgrades {
 					read := UpgradeReport{File: upgrade.PackageFile, Image: upgrade.DepName, Tag: upgrade.NewValue, Digest: upgrade.NewDigest, UpdateType: upgrade.UpdateType}
-					if len(kept.Upgrades) < upgradesKept && upgrade.Datasource == dockerDatasource && fitsUpgrade(read) && !slices.Contains(kept.Upgrades, read) {
-						kept.Upgrades = append(kept.Upgrades, read)
+					if len(kept.Upgrades) == upgradesKept || upgrade.Datasource != dockerDatasource || slices.Contains(kept.Upgrades, read) {
+						continue
 					}
+					if field := unshaped(read); field != "" {
+						fmt.Fprintf(log, "an upgrade of %s in %s is left out: its %s is not one HQ holds\n", branch.BranchName, repository, field)
+						continue
+					}
+					kept.Upgrades = append(kept.Upgrades, read)
 				}
 				found = append(found, kept)
 			}
-			for _, file := range each.PackageFiles[composeManager] {
-				if !fileShape.MatchString(file.PackageFile) || strings.Contains(file.PackageFile, "..") {
-					cut = true
-					continue
-				}
-				for _, dep := range file.Deps {
-					pins = append(pins, readPin(repository, file.PackageFile, dep.DepName, dep.CurrentValue, dep.SkipReason, dep.Updates))
-				}
-			}
 		}
 	}
-	// A pin left out would read as a file Renovate does not read, so a
-	// report HQ cannot keep whole keeps none, as one past reportLimit does.
-	if cut || len(pins) > pinsKept {
-		pins = []PinReport{}
-	}
-	return found, pins
+	return found
 }
 
-// fitsUpgrade is whether upgrade has the shape the record holds.
-func fitsUpgrade(upgrade UpgradeReport) bool {
-	return fileShape.MatchString(upgrade.File) && !strings.Contains(upgrade.File, "..") && imageShape.MatchString(upgrade.Image) &&
-		upgradeTagShape.MatchString(upgrade.Tag) && upgradeDigestShape.MatchString(upgrade.Digest) && updateTypeShape.MatchString(upgrade.UpdateType)
-}
-
-// readPin is one dependency of a Compose file as the record holds it. One
-// whose image, tag, skip reason or any offer does not fit its shape is kept
-// as the file alone, so it still says Renovate read the file and says
-// nothing of an image.
-func readPin(repository, file, image, current, skipped string, updates []struct {
-	NewValue string `json:"newValue"`
-}) PinReport {
-	pin := PinReport{Repository: repository, File: file, Offers: []string{}}
-	if !imageShape.MatchString(image) || !currentShape.MatchString(current) || !skippedShape.MatchString(skipped) {
-		return pin
+// unshaped is the first field of upgrade out of the shape the record holds, "" for none.
+func unshaped(upgrade UpgradeReport) string {
+	if !fileShape.MatchString(upgrade.File) || strings.Contains(upgrade.File, "..") {
+		return "file"
 	}
-	offers := []string{}
-	for _, update := range updates {
-		offer := update.NewValue
-		if offer == current || slices.Contains(offers, offer) {
-			continue
-		}
-		if !offerShape.MatchString(offer) {
-			return pin
-		}
-		// Past the cap an offer is still an offer: what is kept is never empty.
-		if len(offers) < offersKept {
-			offers = append(offers, offer)
+	for _, each := range upgradeShapes {
+		if !each.shape.MatchString(each.value(upgrade)) {
+			return each.field
 		}
 	}
-	pin.Image, pin.Current, pin.Offers, pin.Skipped = image, current, offers, skipped
-	return pin
+	return ""
 }
 
 func (r *Renovator) configPath() string {

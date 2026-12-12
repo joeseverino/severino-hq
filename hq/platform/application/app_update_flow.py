@@ -50,7 +50,7 @@ def _login_refused(state: UpdateState) -> Read:
 
 # The kinds of update HQ moves through its steps; the rest a person moves by
 # hand. One merged already has its pull request's steps behind it.
-_MOVED = frozenset({UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD, UpdateKind.UNOPENED})
+_MOVED = frozenset({UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD})
 _OPENING = _MOVED - {UpdateKind.MERGED}
 
 
@@ -346,7 +346,7 @@ def _subjects() -> dict[str, UpdateState]:
     """Each container whose update HQ moves through its steps, by its address, ``machine:container``."""
 
     states = ((item.address, update_state(item)) for item in containers())
-    return {address: state for address, state in states if _moved(state)}
+    return {address: state for address, state in states if state is not None and _moved(state)}
 
 
 # The example estate's containers, by the step each seed leaves its update at.

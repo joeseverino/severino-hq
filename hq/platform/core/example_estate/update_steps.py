@@ -16,13 +16,14 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.audit import stamped
 
 from . import docker, doors
 from .automation import numbered
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import amend, store
-from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run, held_upgrade
+from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run, held_branch
 
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
@@ -346,15 +347,11 @@ def opening(owner, at: str) -> None:
         raise RuntimeError(f"The estate's Create PR was refused: {answer.answer}")
     if at == ASKED:
         return
-    opened = {
-        "repository": f"example/{APPS}",
-        "branch": f"renovate/{HELD_APP}",
-        "result": "pr-created",
-        "pull_request": 61,
-        "upgrades": [held_upgrade(docker.UPDATES)],
-    }
+    opened = {**held_branch(), "result": "pr-created", "pull_request": 61}
+    # The run after the morning's, beside it: its branch stands until a run ends ok.
     store(
         DEPENDENCY_RUN_KIND,
+        *ProviderInventory.objects.get(kind=DEPENDENCY_RUN_KIND).records,
         {
             "connection_ref": GITHUB,
             "owner": "example",

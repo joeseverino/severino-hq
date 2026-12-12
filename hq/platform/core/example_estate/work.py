@@ -60,7 +60,6 @@ from . import doors, rehearsals
 from .names import (
     BUILT,
     CONTAINERS,
-    DECLINED,
     GITHUB,
     GITHUB_LOGIN,
     HQ_DIGEST,
@@ -68,7 +67,6 @@ from .names import (
     NEWER,
     OWNER_NAME,
     SOURCES,
-    UNREAD,
     UPDATER,
     back,
     digest,
@@ -389,7 +387,8 @@ def repositories():
             "permissions": {**granting(credential_permissions("github_app")), "deployments": "read"},
         },
     )
-    # This morning's update run of the opted-in repositories, finished cleanly.
+    # This morning's update run of the opted-in repositories, finished
+    # cleanly, one app's branch held until its release is old enough.
     started = timedelta(hours=5)
     store(
         DEPENDENCY_RUN_KIND,
@@ -401,6 +400,7 @@ def repositories():
             "exit_code": 0,
             "started_at": iso(started),
             "finished_at": iso(started - timedelta(minutes=6)),
+            "branches": [held_branch()],
         },
         age=started,
     )
@@ -1076,43 +1076,23 @@ def update_states(newer: dict[str, str]) -> None:
     open update, the newer releases ``newer`` names out."""
 
     amend(REPOSITORY_KIND, change=lambda record: _states(record, newer), repository=f"example/{APPS}")
-    # The morning's run left one app's branch held until its release is old enough.
-    held_back = {
-        "repository": f"example/{APPS}",
-        "branch": f"renovate/{HELD_APP}",
-        "result": "pending",
-        "pull_request": None,
-        "upgrades": [held_upgrade(newer)],
-    }
-    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back], "pins": _pins(newer)})
     named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
     amend(PULL_REQUEST_KIND, named | resolver_update(newer))
 
 
-def held_upgrade(newer: dict[str, str]) -> dict:
-    """The held app's image as its branch moves it, to the release ``newer`` names."""
+def held_branch() -> dict:
+    """Renovate's branch of the held app, waiting with no pull request, its
+    image moved to the release ``NEWER`` names."""
 
     image = next(ImageRef.parse(image) for name, _port, image in CONTAINERS if name == HELD_APP)
-    return {"file": f"compose/{HELD_APP}/compose.yaml", "image": image.name, "tag": newer[HELD_APP], "update_type": "patch"}
-
-
-def _pins(newer: dict[str, str]) -> list[dict]:
-    """Each Compose pin of the apps repository as the morning's run looked it
-    up: offering the release ``newer`` names, nothing where its rules hold it
-    back (``DECLINED``), and none of a file it does not read (``UNREAD``)."""
-
-    read = [name for name in HELD_APPS if name not in (BUILT, UNHELD_APP, *UNREAD)]
-    images = {name: ImageRef.parse(image) for name, _port, image in CONTAINERS}
-    return [
-        {
-            "repository": f"example/{APPS}",
-            "file": f"compose/{name}/{'docker-compose.yml' if name == UNMATCHED_APP else 'compose.yaml'}",
-            "image": images[name].name,
-            "current": images[name].tag,
-            "offers": [newer[name]] if name in newer and name not in DECLINED else [],
-        }
-        for name in read
-    ]
+    upgrade = {"file": f"compose/{HELD_APP}/compose.yaml", "image": image.name, "tag": NEWER[HELD_APP]}
+    return {
+        "repository": f"example/{APPS}",
+        "branch": f"renovate/{HELD_APP}",
+        "result": "pending",
+        "pull_request": None,
+        "upgrades": [{**upgrade, "update_type": "patch"}],
+    }
 
 
 def resolver_update(newer: dict[str, str]) -> dict:

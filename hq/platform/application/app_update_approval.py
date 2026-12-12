@@ -312,7 +312,7 @@ def _queue_apply(
     on, carrying what ``then`` makes of them; while HQ moves the update
     already, where that stands, queuing nothing (``again``)."""
 
-    if items and (repeated := again(update_state(items[0]))) is not None:
+    if items and (state := update_state(items[0])) is not None and (repeated := again(state)) is not None:
         return repeated
     hosts = applied_on(manifest, items)
     reached(manifest, hosts)

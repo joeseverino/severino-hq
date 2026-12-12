@@ -81,22 +81,12 @@ class OpenUpdateTests(TestCase):
         )
         self.assertFalse(OperationRequest.objects.exists())
 
-    def test_a_release_renovate_holds_nothing_of_asks_a_run_of_its_repository(self):
-        answer = self.press()
-
-        self.assertTrue(answer["ok"], answer)
-        self.assertEqual(plan()["owners"], [{"owner": "example", "repositories": ["example/alpha"], "branches": []}])
-
-    def test_a_release_its_repository_s_rules_hold_back_is_refused_and_asks_no_run(self):
-        at = timezone.now().isoformat()
-        looked = {"repository": "example/alpha", "file": FILES[0], "image": "ghcr.io/example/app", "current": "v1.2.0"}
-        record = {"owner": "example", "repositories": ["example/alpha"], "outcome": "ok", "exit_code": 0}
-        stored(KIND, {**record, "started_at": at, "pins": [{**looked, "offers": []}]})
+    def test_a_release_renovate_holds_no_branch_of_is_refused_and_asks_no_run(self):
+        ran()
 
         answer = self.press()
 
         self.assertFalse(answer["ok"], answer)
-        self.assertIn("does not take", answer["error"]["details"]["why"])
         self.assertFalse([read for read in forced_reads() if read.kind == KIND])
 
     def container_page(self):
@@ -130,6 +120,7 @@ class OpenUpdateTests(TestCase):
 
         operator(self.client)
         declare("example-box-app", "portainer.container", {"host": "example-box", "name": "app"})
+        ran(HELD)
         address = reverse("control_plane:detail", args=["example-box-app"])
 
         part = self.client.get(address, headers={"X-Fragment": "upgrade"})

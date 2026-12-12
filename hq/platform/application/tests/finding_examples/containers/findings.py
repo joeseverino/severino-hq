@@ -125,24 +125,23 @@ def update(
     scanned=(TARGET,),
     digests=(),
     branches=(),
-    pins=(),
     queued: bool | None = None,
     **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
     repository's ``held`` fields, applied by a playbook written for ``on``
     (None for no playbook); its new pin's packages ``scanned``, what its
-    publisher attached to each digest in ``digests``, the ``branches`` and
-    Compose ``pins`` its last dependency run reported, and a run of that playbook waiting
+    publisher attached to each digest in ``digests``, the ``branches`` its
+    last dependency run reported, and a run of that playbook waiting
     (``waiting_run``) where ``queued`` says whose, None for none."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
         if held:
             store(**{**REPOSITORY, **held})
-        if branches or pins:
+        if branches:
             run = {"owner": "example", "repositories": ["example/alpha"], "outcome": "ok", "exit_code": 0}
-            ran = {"started_at": timezone.now().isoformat(), "branches": list(branches), "pins": list(pins)}
+            ran = {"started_at": timezone.now().isoformat(), "branches": list(branches)}
             inventory("github.dependency_run", [{**run, **ran}])
         if digests:
             inventory("registry.digest", list(digests))
@@ -153,11 +152,11 @@ def update(
     return Example(given=given, raises=(*raises, KUMA))
 
 
-def looked(file: str) -> dict:
-    """app's pin as a dependency run looked it up in ``file``, offering nothing newer."""
+def held_branch(image: str, tag: str = "v1.2.1") -> dict:
+    """Renovate's branch held until its release is old enough, moving ``image`` in app's Compose file to ``tag``."""
 
-    image = {"image": "ghcr.io/example/app", "current": "v1.2.0", "offers": []}
-    return {"repository": "example/alpha", "file": file, **image}
+    upgrade = {"file": "compose/app/compose.yaml", "image": image, "tag": tag, "digest": TARGET}
+    return {"repository": "example/alpha", "branch": f"renovate/app-{tag}", "result": "pending", "upgrades": [upgrade]}
 
 
 # What holds an update back where no adopted playbook applies it, as the approval refuses it.
@@ -360,26 +359,22 @@ STATES = (
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
         raises=(Raised(MOVED, presses=(APPLY,), look_into=LookInto(revision="abc")),),
     ),
-    # Renovate holds its branch, or has opened nothing for it: one press has it open the pull request.
-    # Where HQ can't match the repository's files to what runs, it says so.
+    # Renovate holds its branch for the image: one press has it open the pull request.
     update(
         compose=["compose/app/compose.yaml"],
-        branches=[
-            {
-                "repository": "example/alpha",
-                "branch": "renovate/app",
-                "result": "pending",
-                "pull_request": None,
-                "upgrades": [{"file": "compose/app/compose.yaml", "image": "ghcr.io/example/app", "tag": "v1.3.0"}],
-            }
-        ],
+        branches=[held_branch("ghcr.io/example/app")],
         raises=(Raised(MOVED, presses=(OPEN_PR,)),),
     ),
-    update(compose=["compose/app/compose.yaml"], raises=(Raised(MOVED, presses=(OPEN_PR,)),)),
-    # Renovate looked up the pin that runs and its repository's rules offer nothing newer, or it does
-    # not read the app's Compose file: another run would end the same, so nothing is asked.
-    update(compose=["compose/app/compose.yaml"], pins=[looked("compose/app/compose.yaml")], raises=()),
-    update(compose=["compose/app/compose.yaml"], pins=[looked("compose/other/compose.yaml")], raises=()),
+    # Where it holds a branch for the major release too, the card offers the smaller step.
+    update(
+        compose=["compose/app/compose.yaml"],
+        branches=[held_branch("ghcr.io/example/app", "v2.0.0"), held_branch("ghcr.io/example/app")],
+        raises=(Raised(MOVED, presses=(OPEN_PR,)),),
+    ),
+    # A release Renovate offers nothing for, or holds a branch of another image for, is no update.
+    update(compose=["compose/app/compose.yaml"], raises=()),
+    update(compose=["compose/app/compose.yaml"], branches=[held_branch("ghcr.io/example/cache")], raises=()),
+    # Where HQ can't match the repository's files to what runs, it says so.
     update(
         compose=["compose/app/docker-compose.yml"],
         raises=(

@@ -9,14 +9,13 @@ and their image, and the move is judged by the one judge every upgrade uses
 (``upgrades.weigh``). Every page, the API and MCP read ``app_updates()``.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
-lazy from hq.domains.jobs.models import JobState
 
 from .card_items import Answer
 from .containers.image_findings import ranked
@@ -24,7 +23,7 @@ from .containers.running import Container, ImageStanding, containers, published_
 from .containers.words import UPDATE_AVAILABLE, named
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
-from .images import ImageRef
+from .images import ImageRef, version
 from .projection import projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
@@ -44,6 +43,8 @@ lazy from .pages import PageAction
 lazy from .sequences import Lines, Sequence
 
 if TYPE_CHECKING:
+    from hq.domains.control_plane.observations.github import Upgrade
+
     from .dependency_updates import Branch
     from .workflow_contracts import ActionLink
 
@@ -201,9 +202,19 @@ def app_updates() -> tuple[AppUpdate, ...]:
 
 
 def update_of(item: Container) -> AppUpdate | None:
-    """The open update that moves ``item``, the newest when more than one does."""
+    """The open update that moves ``item``, the smallest step where more than one does (``first_step``)."""
 
-    return next((update for update in app_updates() if update.moves(item)), None)
+    moving = (update for update in app_updates() if update.moves(item))
+    return first_step(moving, lambda update: pin.after.tag if (pin := update.pin_of(item)) else "")
+
+
+def first_step[T](moves: Iterable[T], tag: Callable[[T], str]) -> T | None:
+    """Of the moves Renovate offers one container, the one to the lowest
+    version (``images.version``), which its card offers: Renovate keeps a
+    pin's major release on a branch of its own beside the smaller step, and
+    the major is offered once the smaller one runs."""
+
+    return min(moves, key=lambda move: version(tag(move)), default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,14 +393,9 @@ class UpdateKind(StrEnum):
     OPEN = "open"
     # Its repository's default branch pins it, and the container runs the pin before.
     MERGED = "merged"
-    # Renovate holds its branch, with no pull request, as its last run's report says.
+    # Renovate's last finished run left a branch for its image: held with no
+    # pull request, or with the one that run opened.
     HELD = "held"
-    # Its repository holds it, and Renovate has opened nothing for the release.
-    UNOPENED = "unopened"
-    # Renovate's last run settled that no run opens it: its repository's
-    # rules offer nothing newer for the pin that runs, or it does not read
-    # the Compose file.
-    DECLINED = "declined"
     # A repository holds its app, but not the Compose file it runs from.
     UNMATCHED = "unmatched"
     # No connected repository has its Compose files: a person moves it.
@@ -449,10 +455,14 @@ class UpdateState:
     # How its pull request stands before Renovate opened it: its last Open
     # PR (``app_update_open.open_standing``), else what Renovate waits for.
     pull: Standing | None = None
+    # Renovate's branch of it, where it is held.
+    branch: Branch | None = None
     update: AppUpdate | None = None
     managed: Managed | None = None
     # The plan for the move it offers, None where it offers none HQ can weigh.
     plan: Plan | None = None
+    # The tag Renovate offers, which a pulled image's row names alone; "" where it offers none.
+    to_tag: str = ""
     # The update's identity, which every operation of it carries (``update_id``); "" where HQ moves none.
     identity: str = ""
     # Where its step is taken while it offers no press: the plan of a move
@@ -518,18 +528,23 @@ class UpdateState:
         return UPDATE.lines(self.flow)
 
 
-UNOPENED = "Renovate has opened nothing for it."
-
-
-def update_state(item: Container) -> UpdateState:
+def update_state(item: Container) -> UpdateState | None:
     """Where ``item``'s update stands: decided here alone, from the open pull
     request, its repository's default branch, Renovate's last run and the
-    playbook that applies it, so no page and no finding decide it twice."""
+    playbook that applies it, so no page and no finding decide it twice.
+    None for a container a repository manages that Renovate offers nothing:
+    a release its rules hold back is no update. Read once per projection."""
 
-    return replace(_standing(item), address=item.address)
+    with projection_scope():
+        return read_once(f"app_updates.update_state:{item.address}", lambda: _addressed(item))
 
 
-def _standing(item: Container) -> UpdateState:
+def _addressed(item: Container) -> UpdateState | None:
+    state = _standing(item)
+    return replace(state, address=item.address) if state is not None else None
+
+
+def _standing(item: Container) -> UpdateState | None:
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
         plan = plan_to(item, pin.after.reference(pin.digest) if pin else "")
@@ -546,6 +561,7 @@ def _standing(item: Container) -> UpdateState:
             approval_of(update, identity),
             update=update,
             plan=plan,
+            to_tag=pin.after.tag if pin else "",
             identity=identity,
         )
     if _ahead(built := item.standing):
@@ -577,55 +593,67 @@ def _standing(item: Container) -> UpdateState:
             apply_of(managed.repository, head, (item,), identity),
             managed=managed,
             plan=plan_to(item, pinned.reference()) if pinned else None,
+            to_tag=pinned.tag if pinned else "",
             identity=identity,
         )
-    plan = plan_to(item)
-    latest = _move(item, plan)
+    if (held := held_of(item)) is None:
+        return None
+    branch, upgrade = held
+    plan = plan_to(item, _offered(upgrade))
     action = UpdateAction(OPEN, {"repository": managed.repository, "app": managed.app})
-    held = app_branch(managed.repository, managed.app)
-    opening = open_standing(managed.repository, managed.app)
-    if held is not None and held.held:
-        said = ended(f"Asks Renovate to open a pull request from {held.branch}")
-        pull = opening or Standing(IDLE, str(dotted(capfirst(held.until), said)), word="Held by Renovate")
-        words = ended(f"Renovate is holding its branch {held.until}")
-        held_by = Approval(said=said)
-        return UpdateState(UpdateKind.HELD, latest, words, action, held_by, pull=pull, managed=managed, plan=plan)
-    if held is None and plan is not None and (words := _settled(item, managed, plan)):
-        repository = opens("Open its repository", managed.url)
-        return UpdateState(UpdateKind.DECLINED, latest, words, managed=managed, plan=plan, step=repository)
-    said = "Asks Renovate to run."
-    pull = opening or Standing(IDLE, str(dotted(UNOPENED, said)), word="Not opened")
-    asks = Approval(said=said)
-    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
-
-
-def _settled(item: Container, managed: Managed, plan: Plan) -> str:
-    """Why Renovate's last finished run, which opened no branch of the app,
-    would open none again, "" where another run might: it does not read the
-    Compose file ``item`` runs from, or it looked up the pin ``item`` runs
-    and offers no newer tag, ``plan``'s release out before that run began
-    where its publisher says when. A run before HQ kept its pins knows nothing."""
-
-    run = last_run(managed.repository)
-    if run is None or run.seen != JobState.SUCCEEDED or not run.pins:
-        return ""
-    tails = set(map(_tail, item.compose_files))
-    read = [each for each in run.pins if _tail(each.file) in tails]
-    if not read:
-        held = next((path for path in repositories()[managed.repository].compose if _tail(path) in tails), "")
-        return ended(f"Renovate in {managed.repository} does not read {held}") if held else ""
-    published = (plan.release or {}).get("published")
-    if published is not None and published > run.started_at:
-        return ""
-    declined = any(
-        each.image
-        and (image := ImageRef.parse(f"{each.image}:{each.current}")) is not None
-        and image.name == item.standing.image.name
-        and each.current == item.standing.tag
-        and not each.offers
-        for each in read
+    said = ended(f"Asks Renovate to open a pull request from {branch.branch}")
+    if branch.held:
+        words = ended(f"Renovate is holding its branch {branch.until}")
+        waits = Standing(IDLE, str(dotted(capfirst(branch.until), said)), word="Held by Renovate")
+    else:
+        words, waits = ended(f"Renovate opened pull request #{branch.pull_request}"), None
+    return UpdateState(
+        UpdateKind.HELD,
+        _move(item, plan) or f"{item.standing.tag} to {upgrade.tag}",
+        words,
+        action,
+        Approval(said=said),
+        pull=open_standing(managed.repository, branch) or waits,
+        managed=managed,
+        plan=plan,
+        to_tag=upgrade.tag,
+        branch=branch,
     )
-    return ended(f"Renovate in {managed.repository} does not take {plan.target_tag}") if declined else ""
+
+
+def held_of(item: Container) -> tuple[Branch, Upgrade] | None:
+    """The branch the last finished run of ``item``'s repository left for its
+    image, held or with the pull request that run opened, and the upgrade
+    that moves it: matched by the image the upgrade names in the Compose file
+    ``item`` runs from, the smallest step where there are more
+    (``first_step``)."""
+
+    managed = managed_by(item)
+    run = last_run(managed.repository) if managed is not None else None
+    if run is None:
+        return None
+    tails = set(map(_tail, item.compose_files))
+    name = item.standing.image.name
+    return first_step(
+        (
+            (branch, upgrade)
+            for branch in run.branches
+            if branch.held or (branch.pull_request is not None and branch.result == OPENED)
+            for upgrade in branch.upgrades
+            if _tail(upgrade.file) in tails and (image := ImageRef.parse(upgrade.image)) and image.name == name
+        ),
+        lambda held: held[1].tag,
+    )
+
+
+# Renovate's result for a branch whose pull request its run opened.
+OPENED = "pr-created"
+
+
+def _offered(upgrade: Upgrade) -> str:
+    """The image ``upgrade`` moves to, pinned to its digest where Renovate names one."""
+
+    return f"{upgrade.image}:{upgrade.tag}" + (f"@{upgrade.digest}" if upgrade.digest else "")
 
 
 def _planned(item: Container, plan: Plan | None) -> ActionLink | None:
@@ -642,37 +670,40 @@ def _ahead(standing: ImageStanding) -> bool:
     return standing.update_state == UPDATE_AVAILABLE and not standing.newer
 
 
-def has_update(item: Container, state: UpdateState | None = None) -> bool:
+# The kinds whose update a pulled image's registry decides: no repository
+# moves it, or the one that builds it deploys it.
+_REGISTRY = frozenset({UpdateKind.BY_HAND, UpdateKind.UNMATCHED, UpdateKind.DEPLOYS})
+
+
+def has_update(item: Container) -> bool:
     """Whether ``item`` has an update, as its row (``update_said``), its
-    finding and every count of updates say it: for an image built on its
-    host, a pull request that changes it or a merge its host has not built;
-    for a pulled one, what its standing says (``ImageStanding.update_state``).
-    ``state`` is ``update_state(item)`` where the caller holds it."""
+    finding and every count of updates say it: for a pulled image no
+    repository moves, or one its repository deploys, what its standing says
+    (``ImageStanding.update_state``); for any other, a pull request, a merge
+    or a branch Renovate holds for it."""
 
-    if not item.standing.built_here:
-        available = item.standing.update_state == UPDATE_AVAILABLE
-        return available and (state or update_state(item)).kind is not UpdateKind.DECLINED
-    return (state or update_state(item)).kind in (UpdateKind.OPEN, UpdateKind.MERGED)
+    if (state := update_state(item)) is None:
+        return False
+    if not item.standing.built_here and state.kind in _REGISTRY:
+        return item.standing.update_state == UPDATE_AVAILABLE
+    return state.kind in (UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD)
 
 
-def update_said(item: Container, state: UpdateState | None = None) -> Phrase:
+def update_said(item: Container) -> Phrase:
     """``item``'s update in the words its row and its page say, in attention
-    exactly where ``has_update`` counts it: for an image built on its host or
-    one its repository deploys, its update state's move or its words; for any
-    other, its standing's."""
+    exactly where ``has_update`` counts it: for a pulled image no repository
+    moves, its standing's; for one Renovate moves, the tag it offers, since
+    its row and page already say the tag it runs; for any other, its update
+    state's move or its words, and up to date where it has none."""
 
-    if not (item.standing.built_here or _ahead(item.standing)):
-        if item.standing.newer and (state or update_state(item)).kind is UpdateKind.DECLINED:
-            # Its repository's Renovate does not take it: out, and nothing to do.
-            return Phrase(item.standing.latest)
-        return item.standing.update_said
-    state = state or update_state(item)
-    if has_update(item, state):
-        return Phrase(state.move or state.words, Tone.ATTENTION)
-    if state.kind is UpdateKind.UNOPENED and not state.move:
-        # Its repository's default branch pins what it runs, and no release is newer.
+    state = update_state(item)
+    if state is None:
         return Phrase("Up to date", Tone.GOOD)
-    return Phrase(state.move or state.words)
+    if not item.standing.built_here and state.kind in (UpdateKind.BY_HAND, UpdateKind.UNMATCHED):
+        return item.standing.update_said
+    if not item.standing.built_here and state.to_tag:
+        return Phrase(state.to_tag, Tone.ATTENTION)
+    return Phrase(state.move or state.words, Tone.ATTENTION if has_update(item) else "")
 
 
 def _move(item: Container, plan: Plan | None) -> str:
@@ -686,7 +717,7 @@ def plan_for(item: Container) -> Plan | None:
     the pin its pull request or its default branch names, else the newest
     release published, so the move a card titles is the one whose risk it says."""
 
-    return update_state(item).plan
+    return state.plan if (state := update_state(item)) is not None else None
 
 
 def of_app(repository: str, app: str) -> tuple[Container, ...]:
@@ -775,14 +806,6 @@ def _same(image: ImageRef, tag: str, digest: str) -> bool:
     and its digest where both name one."""
 
     return image.tag == tag and not (image.digest and digest and image.digest != digest)
-
-
-def app_branch(repository: str, app: str) -> Branch | None:
-    """The branch of ``app``'s update the last run of ``repository`` reported:
-    the first whose upgrades change a file of the app's directory."""
-
-    run = last_run(repository)
-    return next((each for each in run.branches if any(_app(upgrade.file) == app for upgrade in each.upgrades)), None) if run else None
 
 
 def _unmatched(item: Container) -> tuple[str, str] | None:

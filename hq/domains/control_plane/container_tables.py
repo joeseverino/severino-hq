@@ -45,7 +45,7 @@ def standing_cells(item: Any) -> tuple[Cell, Cell]:
         update = Cell.toned(said, said.tone, icon="check-circle", ink="context")
     else:
         update = Cell(said, muted=True, tip=standing.update_note)
-    if standing.latest:
+    if standing.latest and said.tone == Tone.ATTENTION:
         update = replace(update, aloud=f"{standing.latest} available")
     return known, update
 

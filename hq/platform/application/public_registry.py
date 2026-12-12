@@ -41,9 +41,10 @@ from .moments import moment
 from .reach import is_public, public_label
 from .security import Capability, Principal
 lazy from . import osv, services, zones
-lazy from .app_updates import app_updates
+lazy from .app_updates import app_updates, held_of
 lazy from .attestations import reduce
 lazy from .containers.running import containers
+lazy from .dependency_updates import ring_runs
 lazy from .entity_links import https_url
 lazy from .github_public import GitHubReadError, get
 lazy from .images import ImageRef, newer, version
@@ -202,13 +203,14 @@ def wanted_upstreams() -> tuple[str, ...]:
 
 def wanted_digests() -> tuple[str, ...]:
     """``registry/repository@sha256:…`` for what runs, what its tag names now,
-    what an upgrade would pin, and what each open update of an app pins: every
-    digest a page compares."""
+    what an upgrade would pin, and what each open update or held branch of an
+    app pins: every digest a page compares."""
 
     found = set()
     for item in containers():
         standing = item.standing
-        for digest in (standing.digest, standing.moved_to, standing.target_digest):
+        held = held_of(item)
+        for digest in (standing.digest, standing.moved_to, standing.target_digest, held[1].digest if held else ""):
             if digest and standing.image.name:
                 found.add(f"{standing.image.name}@{digest}")
     found.update(f"{pin.after.name}@{pin.digest}" for update in app_updates() for pin in update.pins if pin.digest)
@@ -578,10 +580,24 @@ def _images(now: datetime, *, force: bool) -> list[Any]:
     )
     recorded: list[Any] = []
     for kind, stage in zip((IMAGE_KIND, DIGEST_KIND, UPSTREAM_KIND, VULNERABILITY_KIND), stages, strict=False):
+        # A tag the image reading lists anew asks its repository's run (``ring_runs``).
+        listed = listed_tags() if kind == IMAGE_KIND else None
         report = stage()
         if report is not None:
             recorded.extend(record_inventory({kind: report}).get("recorded") or ())
+            if listed is not None:
+                ring_runs(listed)
     return recorded
+
+
+def listed_tags() -> dict[str, frozenset[str]]:
+    """Each image's version tags, as the stored registry reading lists them."""
+
+    return {
+        str(record["image"]): frozenset(record.get("tags") or ())
+        for _snapshot, record in inventory_records(IMAGE_KIND)
+        if record.get("image")
+    }
 
 
 def refresh(

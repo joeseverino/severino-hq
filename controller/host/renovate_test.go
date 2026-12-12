@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
-	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"os"
@@ -281,44 +280,9 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("branches\n%s\nwant\n%s", got, want)
 	}
-	// Each Compose pin as Renovate's lookup left it: what it offers past its
-	// rules, and nothing for one they hold back.
-	got, _ = json.Marshal(v.outcome(t).Runs[0].Pins)
-	pin := `{"repository":"example/app","file":"apps/%s/compose.yaml","image":"%s","current":"%s","offers":[%s],"skipped":""}`
-	want = "[" + strings.Join([]string{
-		fmt.Sprintf(pin, "db", "postgres", "16.4", `"16.16","19.0"`),
-		fmt.Sprintf(pin, "portainer", "portainer/portainer-ce", "2.45.5", ""),
-		fmt.Sprintf(pin, "portainer", "portainer/agent", "2.45.5", ""),
-	}, ",") + "]"
-	if string(got) != want {
-		t.Errorf("pins\n%s\nwant\n%s", got, want)
-	}
-	v.nothingLeft(t)
-}
-
-// A pin left out would read as a file Renovate does not read, so a report
-// with a Compose file HQ cannot hold keeps no pin at all.
-func TestAReportHQCannotKeepWholeKeepsNoPin(t *testing.T) {
-	v := newRenovation(t)
-	recorded, err := os.ReadFile(filepath.Join("testdata", "renovate-report-45.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	outside := `{"packageFile":"../outside/compose.yml","deps":[{"depName":"example/app","currentValue":"1.0.0","updates":[]}]},`
-	report := filepath.Join(t.TempDir(), "report.json")
-	if err := os.WriteFile(report, []byte(strings.Replace(string(recorded), `"docker-compose": [`, `"docker-compose": [`+outside, 1)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	v.docker = `for arg in "$@"; do case "$arg" in type=bind,source=*,target=/run/renovate/report) dir=${arg#type=bind,source=}; dir=${dir%%,*};; esac; done; cp "$REPORT" "$dir/report.json"`
-	v.dockerEnv = []string{"REPORT=" + report}
-	v.spool(t, exampleRun("example"))
-
-	if err := v.r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	if run := v.outcome(t).Runs[0]; len(run.Pins) != 0 || len(run.Branches) == 0 {
-		t.Errorf("kept %+v", run)
+	// The one upgrade out of shape is left out alone, and the log says which field.
+	if log, err := os.ReadFile(filepath.Join(v.r.LogDir, "renovate.log")); err != nil || !strings.Contains(string(log), "an upgrade of renovate/mixed in example/app is left out: its image is not one HQ holds") {
+		t.Errorf("log %q", log)
 	}
 	v.nothingLeft(t)
 }

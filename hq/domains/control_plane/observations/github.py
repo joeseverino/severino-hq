@@ -504,23 +504,6 @@ class Branch(ObservationRecord):
     upgrades: list[Upgrade] = Field(default=[], max_length=20)
 
 
-class Pin(ObservationRecord):
-    """One image a Compose file pins, as the run's report says Renovate
-    looked it up (``controller/host/renovate.go`` readReport)."""
-
-    repository: str = Field(pattern=REPOSITORY)
-    file: str
-    # The image it pins, "" where the report names one HQ cannot hold whole:
-    # the file was read, and nothing is said of the image.
-    image: str = Field(default="", pattern=f"{IMAGE}|^$")
-    # The tag the file pins, "" where it pins a digest alone.
-    current: str = Field(default="", pattern=f"{TAG}|^$")
-    # Each newer tag Renovate offers for it, past its rules: none where they take none.
-    offers: list[Annotated[str, Field(pattern=TAG)]] = Field(default=[], max_length=10)
-    # Why Renovate did not look it up (its ``SkipReason``), "" where it did.
-    skipped: str = Field(default="", pattern=r"^([a-z][a-z-]{0,39})?$")
-
-
 class DependencyRunRecord(ObservationRecord):
     """One account's update run: what root reported of it, never its log."""
 
@@ -535,9 +518,6 @@ class DependencyRunRecord(ObservationRecord):
     finished_at: Stamp = None
     # Each branch of its repositories its report names, once it has finished.
     branches: list[Branch] = Field(default=[], max_length=500)
-    # Each Compose pin of its repositories its report names, once it has
-    # finished; none from a run before HQ kept them.
-    pins: list[Pin] = Field(default=[], max_length=500)
 
 
 ALLOWANCE_KIND = "github.allowance"

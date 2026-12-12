@@ -382,18 +382,6 @@
             }
           ]
         }
-      ],
-      "pins": [
-        {
-          "repository": "example/example",
-          "file": "example",
-          "image": "example",
-          "current": "example",
-          "offers": [
-            "example"
-          ],
-          "skipped": "example"
-        }
       ]
     }
   ],
