@@ -496,12 +496,14 @@ EXAMPLES = (
     Examples(
         "container-hardening",
         fires=(
-            # One finding per container, of its serious checks alone.
+            # One finding per container, of its serious checks alone, each
+            # marked intended where the container is watched, else adopted.
             box(
                 runtimes=(runtime("web", privileged=True, user=""), runtime("kuma", privileged=True, user="")),
+                declared={"web": {}},
                 raises=(
                     Raised("kuma: Runs privileged", presses=(ADOPT,)),
-                    Raised("web: Runs privileged", presses=(ADOPT,)),
+                    Raised(on("web", "Runs privileged"), presses=("infrastructure.resource.update",)),
                 ),
             ),
             # The socket is marked where the container is watched, else adopted.

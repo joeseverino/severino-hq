@@ -1,5 +1,6 @@
 """Declaring a resource: the generated create-and-edit form, adoption, and uploaded certificate material."""
 
+import json
 import logging
 from functools import cached_property
 from typing import get_origin, override
@@ -280,35 +281,44 @@ def _derived_spec(resource) -> dict:
 def _initial_spec(request, kind: str, resource) -> dict | None:
     """What the form says before anybody types in it.
 
-    Editing starts from the declaration; creating, from query parameters the page
-    the operator came from names spec fields with (a service page knows the
-    hostname). Only the model's own fields are taken, so the URL cannot add a value
-    the spec has no place for, and a provider joins this flow by having the field.
+    Editing starts from the declaration, creating from nothing, and both take
+    query parameters the page the operator came from names spec fields with
+    (a service page knows the hostname, a finding's press the check it marks
+    intended); an object field's is a JSON object laid over what it holds.
+    Only the model's own fields are taken, so the URL cannot add a value the
+    spec has no place for, and a provider joins this flow by having the field.
     """
 
-    if resource:
-        # A field the declaration leaves blank because something else still
-        # answers it is shown holding that answer, so the form states what is
-        # true rather than an empty box beside a page saying otherwise. Saving
-        # writes it in, which is how a derived value becomes an authored one,
-        # the same adoption every record goes through, and equally a no-op the
-        # first time.
-        return {**_derived_spec(resource), **resource.spec}
+    # A field the declaration leaves blank because something else still
+    # answers it is shown holding that answer, so the form states what is
+    # true rather than an empty box beside a page saying otherwise. Saving
+    # writes it in, which is how a derived value becomes an authored one,
+    # the same adoption every record goes through, and equally a no-op the
+    # first time.
+    initial: dict = {**_derived_spec(resource), **resource.spec} if resource else {}
     provider = PROVIDERS[kind]
-    initial: dict = {}
     hostname = request.GET.get("hostname", "").strip()
-    if provider.seed and hostname:
+    if not resource and provider.seed and hostname:
         initial.update(provider.seed(name_context(hostname)))
     for name, field in provider.spec_type.model_fields.items():
-        if get_origin(field.annotation) is list:
+        shape = get_origin(field.annotation)
+        if shape is list:
             values = [item.strip() for item in request.GET.getlist(name) if item.strip()]
             if values:
                 initial[name] = values
-            continue
-        value = request.GET.get(name, "").strip()
-        if value:
+        elif shape is dict:
+            if isinstance(asked := _json_object(request.GET.get(name, "")), dict):
+                initial[name] = {**(initial.get(name) or {}), **asked}
+        elif value := request.GET.get(name, "").strip():
             initial[name] = value
     return initial or None
+
+
+def _json_object(text: str) -> object:
+    try:
+        return json.loads(text) if text else None
+    except ValueError:
+        return None
 
 
 def _form_context(request, resource) -> NameContext:

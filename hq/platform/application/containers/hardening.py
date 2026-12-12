@@ -7,6 +7,7 @@ not read, gets no change; one that can break the container carries its
 ``caution``, and one HQ cannot write is an ``Unwritten`` naming what is missing.
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,7 @@ from ..findings.steps import Do, Does
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..standards import INTENDED, Check, Standing
 from ..ui import ended
+from ..url_query import with_query
 from .standard import (
     POWERFUL_CAPABILITIES,
     ROOT_POSTURE,
@@ -410,16 +412,23 @@ def _adopt(item: Container, intent: str) -> Does:
 def help_for(item: Container, check: Check) -> Help:
     """What a finding that ``item`` fails ``check`` offers, on its page and on
     Needs you alike: the compose change that meets it, and the update that
-    adopts it or marks it as holding the socket."""
+    adopts it or marks the check as one its job requires (``_intended``)."""
 
-    if not item.running.watcher:
-        remedies: tuple[Does, ...] = (_adopt(item, "Adopt container"),)
-    elif check.id == "no-docker-socket":
-        remedies = (Does(UPDATE_CAPABILITY, item.running.watcher, intent=SOCKET_HOLDER_INTENT),)
-    else:
-        remedies = ()
+    remedies = (_intended(item, check),) if item.running.watcher else (_adopt(item, "Adopt container"),)
     step = item.hardening.step(check)
     return Help(fixes=(*remedies, *((step,) if step else ())))
 
 
-SOCKET_HOLDER_INTENT = "Mark as intended"
+def _intended(item: Container, check: Check) -> Does:
+    """Its declaration's form, opened with ``check`` marked as one its job
+    requires: as holding the socket, or among ``by_design`` with the reason
+    the operator writes there, which saving confirms."""
+
+    asked = (
+        {"holds_docker_socket": "true"} if check.id == "no-docker-socket" else {"by_design": json.dumps({check.id: ""})}
+    )
+    url = with_query(reverse("control_plane:edit", kwargs={"key": item.running.watcher}), asked)
+    return Does(UPDATE_CAPABILITY, item.running.watcher, intent=INTENDED_INTENT, url=url)
+
+
+INTENDED_INTENT = "Mark as intended"
