@@ -1,0 +1,49 @@
+#!/bin/sh
+#MISE description="HQ's sign-in and manager clients walked against the pinned Pocket ID release on localhost, with a throwaway database, which the fake in controller/providers/pocket_id_test.go stands in for elsewhere"
+#MISE hide=true
+#MISE extends="django"
+
+# The pinned release (mise.toml) on a free port of 127.0.0.1, its database,
+# uploads and keys in a directory under var/ removed on every exit, with
+# nothing it would fetch from outside: no analytics, version check, icon
+# library or FIDO metadata. The walk (controller/providers/
+# pocket_id_walk_test.go) reaches it by POCKET_ID_URL as an administrator by
+# its static API key, and skips where neither is set.
+set -eu
+root="$(pwd)"
+mkdir -p var
+dir="$(mktemp -d "${root}/var/pocket-id.XXXXXX")"
+pid=""
+trap 'if [ -n "${pid}" ]; then kill "${pid}" 2>/dev/null || true; wait "${pid}" 2>/dev/null || true; fi; rm -rf "${dir}"' EXIT
+trap 'exit 130' INT TERM
+port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+POCKET_ID_URL="http://localhost:${port}"
+POCKET_ID_API_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+export POCKET_ID_URL POCKET_ID_API_KEY
+# v3 takes the folder its SQLite databases live in, never a file.
+env -i PATH="${PATH}" HOME="${dir}" \
+    APP_URL="${POCKET_ID_URL}" HOST=127.0.0.1 PORT="${port}" \
+    DB_CONNECTION_STRING="${dir}/db" UPLOAD_PATH="${dir}/uploads" CACHE_PATH="${dir}/cache" \
+    ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')" \
+    STATIC_API_KEY="${POCKET_ID_API_KEY}" \
+    ANALYTICS_DISABLED=true VERSION_CHECK_DISABLED=true DISABLE_RATE_LIMITING=true \
+    ICON_LIBRARY_URL=disabled FIDO_MDS_URL=disabled FIDO_CMDS_URL=disabled \
+    pocket-id >"${dir}/pocket-id.log" 2>&1 &
+pid=$!
+tries=0
+until curl -fsS "${POCKET_ID_URL}/healthz" >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    if [ "${tries}" -gt 150 ] || ! kill -0 "${pid}" 2>/dev/null; then
+        echo "Pocket ID did not come up:" >&2
+        cat "${dir}/pocket-id.log" >&2
+        exit 1
+    fi
+    sleep 0.2
+done
+status=0
+go -C controller test -count=1 -v -run '^TestPocketIDWalk$' ./providers/ || status=$?
+if [ "${status}" -ne 0 ]; then
+    echo "--- Pocket ID's log" >&2
+    tail -40 "${dir}/pocket-id.log" >&2
+fi
+exit "${status}"

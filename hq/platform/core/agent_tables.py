@@ -1,7 +1,7 @@
 """The Agents page's tables: the devices waiting for approval, each agent,
 each agent's devices, the reader's own apps, and what the MCP endpoint offers."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -264,9 +264,10 @@ def own_devices(found: Sequence[tuple[Any, Any]]) -> DataTable:
     return DataTable("Your apps", columns, rows, region={"empty": "None registered."})
 
 
-def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]]) -> DataTable:
+def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]], public: Collection[str]) -> DataTable:
     """What each agent's client may ask HQ's API for in Pocket ID, as Pocket
-    ID's own screen splits it, each removable from its row."""
+    ID's own screen splits it, each removable from its row. A ``public``
+    client cannot use client credentials, so it acts only for a person."""
 
     columns = (
         TableColumn("Client", kind="identifier"),
@@ -278,7 +279,7 @@ def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]]) -> DataTable:
             (
                 replace(_code(client_id), header=True),
                 Cell("Every permission" if grant["delegated"] else ""),
-                Cell(parts=_codes(grant["machine"])) if grant["machine"] else Cell(""),
+                _as_itself(grant["machine"], public=client_id in public),
             ),
             actions=actions,
             data={"grant": client_id},
@@ -286,6 +287,12 @@ def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]]) -> DataTable:
         for client_id, grant, actions in found
     )
     return DataTable("Grants", columns, rows, region={"empty": "No agent granted."})
+
+
+def _as_itself(machine: Sequence[str], *, public: bool) -> Cell:
+    if public:
+        return Cell("Only on behalf of people")
+    return Cell(parts=_codes(machine)) if machine else Cell("")
 
 
 def offers(endpoint: Any) -> DataTable:

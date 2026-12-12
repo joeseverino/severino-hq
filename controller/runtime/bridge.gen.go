@@ -3609,10 +3609,16 @@ type PocketIDAPIStatus struct {
 	// Names The name each agent named by a metadata document gives itself there, by its client id.
 	Names map[string]string `json:"names"`
 
+	// Public The clients HQ granted that Pocket ID holds as public, which act only on behalf of people.
+	Public []string `json:"public"`
+
 	// PublicKey That key's public half, as the JWK the manager client's federated credential pins.
 	PublicKey string `json:"public_key"`
 
-	// Registered Whether Pocket ID took the manager client's signed assertion.
+	// Refused Whether Pocket ID refuses that key now, having taken it before; false until it took it.
+	Refused bool `json:"refused"`
+
+	// Registered Whether Pocket ID has taken an assertion the manager client signed with this key.
 	Registered bool `json:"registered"`
 
 	// Unusable Why the host's signer cannot use the manager's key, when it cannot; empty when it can.

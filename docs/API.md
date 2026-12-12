@@ -90,7 +90,10 @@ that only the controller holds. Once, in Pocket ID:
    ([Roles](Security.md#roles)) and refuses a person's token without
    `groups`, so this comes before HQ does.
 
-The resource becomes the `aud` claim and **cannot be changed later**. MCP is
+The resource becomes the `aud` claim and **cannot be changed later**. Pocket
+ID stores it without a trailing slash, so HQ reads `SEVERINO_API_RESOURCE`
+that way too. `mise run test:pocket-id` walks HQ's clients and this API
+against the Pocket ID release mise pins. MCP is
 served at `/api/mcp/`, under the same path, so its resource metadata names this
 one audience too.
 
@@ -108,6 +111,9 @@ keys carry no scopes, so one could do anything.
 
 An agent's grant is set on the Agents page, under **Grants**: on behalf of
 people, every permission but `own_device`, or as itself, the permissions named.
+A public client, as every agent named by a metadata document is, cannot use
+client credentials, so it acts only for a person and HQ asks nothing as
+itself for it.
 Removing it there takes it back in Pocket ID. HQ never gives `own_device`, and
 keeps it on a client where an administrator gave it.
 

@@ -7023,6 +7023,14 @@
             },
             "type": "array"
           },
+          "public": {
+            "default": [],
+            "description": "The clients HQ granted that Pocket ID holds as public, which act only on behalf of people.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "documents": {
             "default": false,
             "description": "Whether Pocket ID admits agents named by a Client ID Metadata Document, at every permission but own_device.",
@@ -7056,7 +7064,12 @@
           },
           "registered": {
             "default": false,
-            "description": "Whether Pocket ID took the manager client's signed assertion.",
+            "description": "Whether Pocket ID has taken an assertion the manager client signed with this key.",
+            "type": "boolean"
+          },
+          "refused": {
+            "default": false,
+            "description": "Whether Pocket ID refuses that key now, having taken it before; false until it took it.",
             "type": "boolean"
           },
           "held_by": {
@@ -7079,12 +7092,14 @@
         "required": [
           "accepted",
           "granted",
+          "public",
           "documents",
           "allowlisted",
           "names",
           "key_id",
           "public_key",
           "registered",
+          "refused",
           "held_by",
           "unusable",
           "key_command"

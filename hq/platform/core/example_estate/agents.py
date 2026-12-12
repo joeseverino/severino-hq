@@ -478,24 +478,29 @@ EXAMPLE_PUBLIC_KEY = json.dumps(
 EXAMPLE_RENEW = "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --renew controller"
 
 
-def pocket_id_manager(state: Literal["unregistered", "registered", "unusable"]) -> None:
+def pocket_id_manager(state: Literal["unregistered", "registered", "refused", "unusable"]) -> None:
     """HQ's API in Pocket ID as the controller last reported it: its key made
-    and Pocket ID refusing it until the operator registers the manager client,
-    registered and applied with the host's TPM holding the key, or that key
-    no longer loaded by the TPM."""
+    and the manager client not registered yet, registered and applied with the
+    host's TPM holding the key, that key taken before and refused now, or that
+    key no longer loaded by the TPM."""
 
     record = ManagedResource.objects.get(key=API_RECORD)
     registered = state == "registered"
     said = {
-        "unregistered": "Pocket ID does not take HQ's key. Register HQ's manager client with the values on the "
-        "Connections page.",
+        "refused": "Pocket ID took HQ's manager key before and refuses it now. Register it again with the values on "
+        "the Connections page.",
         "unusable": "HQ's manager key cannot be used: the host's TPM signer refused: this host's TPM no longer "
         "loads HQ's controller key.",
     }
     condition = (
-        {"type": READY, "status": True, "reason": "Reconciled", "message": ""}
-        if registered
-        else {"type": DEGRADED, "status": True, "reason": state.capitalize(), "message": said[state]}
+        {"type": DEGRADED, "status": True, "reason": state.capitalize(), "message": said[state]}
+        if state in said
+        else {
+            "type": READY,
+            "status": True,
+            "reason": state.capitalize(),
+            "message": "" if registered else "HQ's manager client is not registered in Pocket ID yet.",
+        }
     )
     accepted = sorted([*record.spec["permissions"], "own_device"]) if registered else []
     status = {
@@ -503,11 +508,12 @@ def pocket_id_manager(state: Literal["unregistered", "registered", "unusable"]) 
         "granted": sorted(record.spec["grants"]) if registered else [],
         "key_id": EXAMPLE_KEY_ID if state != "unusable" else "",
         "public_key": EXAMPLE_PUBLIC_KEY if state != "unusable" else "",
-        "registered": registered,
+        "registered": state in {"registered", "refused"},
+        "refused": state == "refused",
         "documents": registered,
         "allowlisted": [DOCUMENT] if registered else [],
         "names": {DOCUMENT: DOCUMENT_NAME} if registered else {},
-        "held_by": "TPM 2.0 STM" if registered else "",
+        "held_by": "TPM 2.0 STM" if state != "unusable" else "",
         "unusable": "the host's TPM signer refused: this host's TPM no longer loads HQ's controller key"
         if state == "unusable"
         else "",

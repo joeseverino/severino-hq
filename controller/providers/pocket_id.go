@@ -211,7 +211,9 @@ func pocketIDClients(ctx context.Context, client *pocketidapi.ClientWithResponse
 
 // pocketIDGrant is what one client is to hold on the API: as declared, never
 // the device permission, which stays where an administrator gave it. A client
-// no longer declared (nil) keeps only that.
+// no longer declared (nil) keeps only that. A public client is asked nothing
+// as itself: it cannot use client credentials, so Pocket ID drops that grant
+// (backend/internal/api/service.go, ChangeAPIClientAccess, at v3.0.0).
 func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketidapi.APIClientAccessDto, ids map[string]string) pocketidapi.APIClientGrantUpdateDto {
 	device := ids[string(runtime.PocketIDDeviceKey)]
 	delegated, machine := []string{}, []string{}
@@ -223,7 +225,9 @@ func pocketIDGrant(declared *runtime.PocketIDAPISpecPocketIDGrant, held pocketid
 			delegated = append(delegated, pocketIDAgentPermissions(ids)...)
 		}
 		for _, key := range declared.Machine {
-			machine = append(machine, ids[key])
+			if !held.Client.IsPublic {
+				machine = append(machine, ids[key])
+			}
 		}
 	}
 	slices.Sort(delegated)
@@ -277,6 +281,18 @@ func pocketIDDocumentNames(held map[string]pocketidapi.APIClientAccessDto) map[s
 	return names
 }
 
+// pocketIDPublic is the granted clients Pocket ID holds as public, which act
+// only for a person.
+func pocketIDPublic(held map[string]pocketidapi.APIClientAccessDto, granted []string) []string {
+	public := []string{}
+	for _, id := range granted {
+		if held[id].Client.IsPublic {
+			public = append(public, id)
+		}
+	}
+	return public
+}
+
 // pocketIDAllowlisted is the metadata documents Pocket ID's allowlist names
 // (CIMD_URL_ALLOWLIST, held as a JSON list of URL patterns), read from its
 // settings, which redact every secret, with the manager's config:read.
@@ -309,9 +325,13 @@ func pocketIDHolds(held pocketidapi.APIClientAccessDto, want pocketidapi.APIClie
 
 // pocketIDUnusable is a manager key the host's signer cannot use: Pocket ID
 // is left as it was, and the status says why and the command on the host
-// that fixes it.
+// that fixes it. Whether Pocket ID took the key is kept, so a key that
+// works again and is refused reads as refused.
 func pocketIDUnusable(applied PocketIDAPIStatus, unusable *errPocketIDSigner) Result {
-	status := PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, Unusable: unusable.said, KeyCommand: unusable.command}
+	status := PocketIDAPIStatus{
+		Accepted: applied.Accepted, Granted: applied.Granted, KeyID: applied.KeyID, Registered: applied.Registered,
+		Unusable: unusable.said, KeyCommand: unusable.command,
+	}
 	said := "HQ's manager key cannot be used: " + unusable.said + "."
 	return Result{Changed: status.Unusable != applied.Unusable, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "KeyUnusable", said)}, Message: said}
 }
@@ -347,14 +367,20 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 		return pocketIDUnusable(applied, unusable), nil
 	}
 	if errors.Is(err, errPocketIDUnregistered) {
-		said := "Pocket ID does not take HQ's key. Register HQ's manager client with the values on the Connections page."
-		return Result{Changed: kid != applied.KeyID, Status: keyed, Conditions: []Condition{condition(runtime.ConditionDegraded, "Unregistered", said)}, Message: said}, nil
+		// A key Pocket ID never took is a setup step the operator has not taken
+		// yet, never a fault; one it took and refuses now is.
+		if !applied.Registered || applied.KeyID != kid {
+			return result(kid != applied.KeyID, keyed, "Unregistered", "HQ's manager client is not registered in Pocket ID yet.", ""), nil
+		}
+		keyed.Registered, keyed.Refused = true, true
+		said := "Pocket ID took HQ's manager key before and refuses it now. Register it again with the values on the Connections page."
+		return Result{Changed: !applied.Refused, Status: keyed, Conditions: []Condition{condition(runtime.ConditionDegraded, "Refused", said)}, Message: said}, nil
 	}
 	if err != nil {
 		return Result{}, err
 	}
 	client := r.pocketIDAt(issuer, token)
-	took := !applied.Registered || applied.KeyID != kid
+	took := !applied.Registered || applied.KeyID != kid || applied.Refused
 	keyed.Registered = true
 	applied = keyed
 	api, err := pocketIDFind(ctx, client, spec.Resource)
@@ -422,12 +448,13 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	status := keyed
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
 	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
+	status.Public = pocketIDPublic(held, status.Granted)
 	if status.Allowlisted, err = pocketIDAllowlisted(ctx, client); err != nil {
 		return Result{}, err
 	}
 	if !apply {
 		planned := keyed
-		planned.Accepted, planned.Documents, planned.Allowlisted, planned.Names = status.Accepted, status.Documents, status.Allowlisted, status.Names
+		planned.Accepted, planned.Documents, planned.Allowlisted, planned.Names, planned.Public = status.Accepted, status.Documents, status.Allowlisted, status.Names, status.Public
 		return result(len(changes) > 0, planned, "Planned", strings.Join(changes, "; "), ""), nil
 	}
 	if took {

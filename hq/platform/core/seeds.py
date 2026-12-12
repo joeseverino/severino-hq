@@ -306,9 +306,10 @@ def _renewal(ended: str) -> Callable[[Any], None]:
     return seed
 
 
-def _pocket_id(state: Literal["unregistered", "registered", "unusable"]) -> Callable[[Any], None]:
-    """The example estate with HQ's manager client in Pocket ID unregistered,
-    registered, or with a key the host's TPM no longer loads
+def _pocket_id(state: Literal["unregistered", "registered", "refused", "unusable"]) -> Callable[[Any], None]:
+    """The example estate with HQ's manager client in Pocket ID not registered
+    yet, registered, refused after Pocket ID took its key, or with a key the
+    host's TPM no longer loads
     (``example_estate.agents.pocket_id_manager``)."""
 
     def seed(owner: AbstractBaseUser) -> None:
@@ -558,6 +559,7 @@ SEEDS: dict[str, Seed] = {
     # and with a key the host's TPM no longer loads.
     "pocket-id-unregistered": _on_estate(_pocket_id("unregistered")),
     "pocket-id-registered": _on_estate(_pocket_id("registered")),
+    "pocket-id-refused": _on_estate(_pocket_id("refused")),
     "pocket-id-unusable": _on_estate(_pocket_id("unusable")),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),

@@ -23,6 +23,8 @@ class Registration:
 
     resource: ManagedResource
     registered: bool
+    # Pocket ID took the key before and refuses it now.
+    refused: bool
     manager: str
     key_id: str
     held_by: str
@@ -109,17 +111,19 @@ def registration() -> Registration | None:
     manager = str(spec.get("manager") or MANAGER_ID)
     public_key = str(status.get("public_key") or "")
     registered = bool(status.get("registered"))
+    refused = registered and bool(status.get("refused"))
     issuer = str(spec.get("issuer") or "").rstrip("/")
     origin = str(spec.get("origin") or "")
     return Registration(
         resource=resource,
         registered=registered,
+        refused=refused,
         manager=manager,
         key_id=str(status.get("key_id") or ""),
         held_by=str(status.get("held_by") or ""),
         unusable=str(status.get("unusable") or ""),
         fix=_fix(str(status.get("key_command") or "")),
-        steps=() if registered or not public_key else _steps(manager, origin, issuer, public_key),
+        steps=_steps(manager, origin, issuer, public_key) if public_key and (refused or not registered) else (),
         last=OperationRequest.objects.filter(resource=resource, action=OperationRequest.Action.RECONCILE)
         .order_by("-created_at")
         .first(),

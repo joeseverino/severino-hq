@@ -700,7 +700,10 @@ OIDC_CALLBACK_CLASS = "hq.platform.core.oidc_views.HQCallbackView"
 # Empty disables the surface fail-closed, and must: without a resource to check
 # `aud` against, a token minted for any other API on the same issuer would
 # verify here on signature alone.
-SEVERINO_API_RESOURCE = env_str("SEVERINO_API_RESOURCE")
+#
+# Pocket ID stores an API's resource without a trailing slash, so it is spelled
+# that way here, the one way the declaration, its lookup and `aud` compare it.
+SEVERINO_API_RESOURCE = env_str("SEVERINO_API_RESOURCE").rstrip("/")
 # Clock skew allowance between the phone, Pocket ID and HQ. Small on purpose:
 # the tokens are short-lived, and a generous window is a longer replay window.
 SEVERINO_API_LEEWAY_SECONDS = 30

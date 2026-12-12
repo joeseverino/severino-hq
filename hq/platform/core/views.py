@@ -393,7 +393,9 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
                 [
                     *((client, grant, grant_actions(client, here)) for client, grant in held),
                     *((document, shared, ()) for document in applied.allowlisted),
-                ]
+                ],
+                # An agent named by a metadata document is a public client.
+                public={*applied.public, *applied.allowlisted},
             )
             context["grants_api"] = entity_link(api.kind, api.key, label=record_name(api.kind, api.spec, api.key))
             if runs_here(SET_AGENT_GRANT):

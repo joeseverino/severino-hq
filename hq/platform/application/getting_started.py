@@ -15,6 +15,7 @@ lazy from . import cadence
 lazy from .connections.catalog import connection_added
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
+lazy from .pocket_id_manager import registration
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,7 @@ def remaining(principal: Principal) -> tuple[SetupStep, ...]:
 
 def _steps(principal: Principal) -> tuple[SetupStep, ...]:
     machines = bool(machine_catalog())
+    manager = registration()
     found = (
         SetupStep(
             "controller",
@@ -68,6 +70,16 @@ def _steps(principal: Principal) -> tuple[SetupStep, ...]:
             icon="server",
         )
         if machines
+        else None,
+        SetupStep(
+            "pocket-id-manager",
+            "Register HQ's manager client in Pocket ID",
+            "HQ then writes its API there: a permission for each command and each agent's grant.",
+            reverse("control_plane:connections") + "#pocket-id",
+            manager.registered,
+            icon="lock",
+        )
+        if manager and manager.key_id
         else None,
     )
     return tuple(step for step in found if step is not None)

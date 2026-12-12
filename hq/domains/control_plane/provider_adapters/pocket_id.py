@@ -169,6 +169,10 @@ class PocketIDAPIStatus(ProviderModel):
 
     accepted: Annotated[tuple[str, ...], Describe(api="The permission keys Pocket ID lists for the API.")] = ()
     granted: Annotated[tuple[str, ...], Describe(api="The clients HQ granted, by client id.")] = ()
+    public: Annotated[
+        tuple[str, ...],
+        Describe(api="The clients HQ granted that Pocket ID holds as public, which act only on behalf of people."),
+    ] = ()
     documents: Annotated[
         bool,
         Describe(
@@ -188,7 +192,12 @@ class PocketIDAPIStatus(ProviderModel):
     public_key: Annotated[
         str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")
     ] = ""
-    registered: Annotated[bool, Describe(api="Whether Pocket ID took the manager client's signed assertion.")] = False
+    registered: Annotated[
+        bool, Describe(api="Whether Pocket ID has taken an assertion the manager client signed with this key.")
+    ] = False
+    refused: Annotated[
+        bool, Describe(api="Whether Pocket ID refuses that key now, having taken it before; false until it took it.")
+    ] = False
     held_by: Annotated[
         str, Describe(api="What holds that key: the host's TPM, by its maker, or the controller's key file.")
     ] = ""

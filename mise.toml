@@ -183,6 +183,14 @@ macos-arm64 = { asset_pattern = "codeql-bundle-osx64.tar.zst" }
 macos-x64 = { asset_pattern = "codeql-bundle-osx64.tar.zst" }
 linux-x64 = { asset_pattern = "codeql-bundle-linux64.tar.zst" }
 
+# The Pocket ID release test:pocket-id walks HQ's sign-in and manager clients
+# against, so Renovate's move to a new release is proved before production
+# takes it. Lazy: only that walk runs it.
+[tools."github:pocket-id/pocket-id"]
+version = "3.0.0"
+lazy = true
+lazy_bins = ["pocket-id"]
+
 # ------------------------------------------------------------- templates
 # A gate never opens the developer's database: each Django gate extends one of
 # these, which name none and ask for a sandbox, so each process the gate runs
