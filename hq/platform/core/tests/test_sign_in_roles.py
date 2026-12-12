@@ -257,3 +257,15 @@ class RenewalTests(CallbackMixin, TestCase):
         self.client.get(reverse("oidc_authentication_callback"))
 
         self.assertTrue(self._signed_in())
+
+    def test_an_answer_whose_state_is_gone_asks_again_from_the_page_it_was_for(self):
+        # Two renewals side by side: the session kept the other one's state.
+        session = self.client.session
+        session["oidc_states"] = {"example-other": {"nonce": NONCE, "code_verifier": None}}
+        session["oidc_login_next"] = "/projects/"
+        session.save()
+
+        response = self.client.get(reverse("oidc_authentication_callback"), {"code": "example", "state": self.STATE})
+
+        self.assertRedirects(response, "/projects/", fetch_redirect_response=False)
+        self.assertTrue(self._signed_in())

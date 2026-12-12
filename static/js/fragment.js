@@ -46,13 +46,13 @@
 // page load.
 
 // Every enhanced request crosses the session boundary the same way. When an
-// OIDC session needs renewal, the server returns the provider URL instead of
-// letting fetch follow a cross-origin redirect that CSP correctly blocks.
-// `renewSession` decides whether a request is allowed to take the page away.
-// A request the operator made can: they asked for something, and renewing is
-// the way to get it. A background one must not: the provider returns to the
-// address that triggered the renewal, so a renewing background fetch would
-// land the operator on the JSON that fetch wanted.
+// OIDC session needs renewal, the server answers with the page to open, which
+// renews it (`HQSessionRefresh`). `renewSession` decides whether a request is
+// allowed to take the page away. A request the operator made can: they asked
+// for something, and renewing is the way to get it. A background one must
+// not: a poll cannot take the page out from under its reader. The page is
+// opened once, however many requests are told to: each opening would start a
+// renewal of its own, racing the others' for the session.
 // A write form's retry key (`{% write_token %}`) names one sending of it, so a
 // resend acts once. Once HQ has answered, the form a post came from, if it is
 // still on the page, takes a new key and asks afresh next time. An answer
@@ -69,6 +69,7 @@ const spendKey = (body, response) => {
   });
 };
 
+let renewing = false;
 const hqFetch = async (input, options = {}) => {
   const { renewSession = true, ...rest } = options;
   const headers = new Headers(rest.headers);
@@ -80,7 +81,8 @@ const hqFetch = async (input, options = {}) => {
   const refreshUrl =
     response.status === 403 ? response.headers.get("refresh_url") : "";
   if (refreshUrl && renewSession) {
-    window.location.assign(refreshUrl);
+    if (!renewing) window.location.assign(refreshUrl);
+    renewing = true;
     return new Promise(() => {});
   }
   return response;

@@ -1,53 +1,50 @@
-"""Renewing a session returns the operator to the page they were on."""
+"""Renewing a session: once, from the page a person opened, returning to it."""
 
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.signed_cookies import SessionStore
-from django.http import HttpResponse, JsonResponse
-from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.http import HttpResponse
+from django.test import RequestFactory, SimpleTestCase, TestCase, modify_settings, override_settings
 
 from hq.platform.core.oidc import HQSessionRefresh
+from hq.platform.core.testing import operator
 
 
-@override_settings(ALLOWED_HOSTS=["hq.example.com"])
-class RenewalTests(SimpleTestCase):
-    def renew(self, path, *, background, referer=None):
-        headers = {"HTTP_HOST": "hq.example.com"}
-        if background:
-            headers["HTTP_X_REQUESTED_WITH"] = "XMLHttpRequest"
-        if referer:
-            headers["HTTP_REFERER"] = referer
-        request = RequestFactory().get(path, secure=True, **headers)
-        request.session = SessionStore()
+# A session whose ID token has aged out, as every one signed in here starts.
+@modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRefresh"})
+class RenewalTests(TestCase):
+    def setUp(self):
+        operator(self.client)
 
-        def renewing(_self, request):
-            request.session["oidc_login_next"] = request.get_full_path()
-            return JsonResponse({}, status=403) if background else HttpResponse(status=302)
+    def background(self, referer=None):
+        headers = {"X-Requested-With": "XMLHttpRequest"} | ({"Referer": referer} if referer else {})
+        return self.client.get("/api/count/", headers=headers)
 
-        with mock.patch("mozilla_django_oidc.middleware.SessionRefresh.process_request", renewing):
-            HQSessionRefresh(lambda request: HttpResponse()).process_request(request)
-        return request.session["oidc_login_next"]
+    def test_a_background_request_is_sent_to_the_page_it_serves_and_records_nothing(self):
+        response = self.background("http://testserver/infrastructure/connections/?kind=dns")
 
-    def test_a_background_request_returns_to_the_page_it_serves(self):
-        self.assertEqual(
-            self.renew(
-                "/health/live/?t=1",
-                background=True,
-                referer="https://hq.example.com/infrastructure/connections/?kind=dns",
-            ),
-            "/infrastructure/connections/?kind=dns",
-        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response["refresh_url"], "/infrastructure/connections/?kind=dns")
+        self.assertNotIn("oidc_states", self.client.session)
 
-    def test_a_background_request_from_another_site_returns_home(self):
-        self.assertEqual(
-            self.renew("/api/count/", background=True, referer="https://evil.example.net/x"),
-            "/",
-        )
-        self.assertEqual(self.renew("/api/count/", background=True), "/")
+    def test_a_background_request_from_another_site_is_sent_home(self):
+        self.assertEqual(self.background("https://evil.example.net/x")["refresh_url"], "/")
+        self.assertEqual(self.background()["refresh_url"], "/")
 
-    def test_a_page_the_operator_opened_returns_to_itself(self):
-        self.assertEqual(self.renew("/projects/?q=hq", background=False), "/projects/?q=hq")
+    def test_a_page_the_operator_opened_renews_and_returns_to_itself(self):
+        response = self.client.get("/projects/?q=hq")
+
+        self.assertTrue(response["Location"].startswith(settings.OIDC_OP_AUTHORIZATION_ENDPOINT))
+        self.assertEqual(len(self.client.session["oidc_states"]), 1)
+        self.assertEqual(self.client.session["oidc_login_next"], "/projects/?q=hq")
+
+    def test_a_prefetched_page_does_not_renew(self):
+        response = self.client.get("/projects/", headers={"Sec-Purpose": "prefetch"})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("oidc_states", self.client.session)
 
     def test_the_probes_never_renew(self):
         exempt = HQSessionRefresh(lambda request: HttpResponse()).exempt_urls

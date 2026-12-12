@@ -335,7 +335,12 @@ is refused the audit log (`read_audit_log`) and the calendar
   provider session that expires ends HQ's, since the provider sends no logout
   for either. A renewal HQ refuses (no admitted group, a token that does not
   verify) ends the session at once (`HQCallbackView`), rather than leaving it
-  to its 12-hour expiry.
+  to its 12-hour expiry. Only a page a person opens renews (`HQSessionRefresh`):
+  a background request is sent to its page and a prefetch is refused, so
+  side-by-side renewals cannot overwrite each other's state in a session
+  Django writes whole. An answer whose state the session does not hold uses
+  nothing in it and returns to the page it was for, which renews or signs in
+  again.
 - Pocket ID's back-channel logout (`/oidc/backchannel-logout/`) ends a
   person's HQ sessions the moment Pocket ID ends theirs. HQ checks the logout
   token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
