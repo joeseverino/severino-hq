@@ -8,7 +8,7 @@ declaration HQ can change to make them agree.
 
 import shlex
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.utils.text import Truncator
 
@@ -33,7 +33,7 @@ from .model import (
     opens,
 )
 from .steps import Advice, ByHand, Do, Does, Runs, Why, Yours
-lazy from .. import exposure, zones
+lazy from .. import cloudflare_fixes, exposure, zones
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import inventory_records
 lazy from ..infrastructure import enabled_resources
@@ -42,6 +42,9 @@ lazy from ..paths import path_to, routed_names
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_nodes
 lazy from ..whereabouts import reads_containers_on
+
+if TYPE_CHECKING:
+    from ..topology_model import TopologyNode
 
 # A service's wiring fault (``services._faults``), one fact per fault on its node.
 SERVICE_FAULT = "service-fault"
@@ -421,6 +424,12 @@ def wiring_incomplete(hostname: str, faults: tuple[str, ...], *, url: str = "") 
     )
 
 
+def _in_access_app(finding: Finding, _node: TopologyNode | None) -> str:
+    """The name, where a Cloudflare Access application names it; "" where only another list does."""
+
+    return finding.part_label if cloudflare_fixes.access_apps_naming(finding.part_label) else ""
+
+
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         "served-certificate-not-held",
@@ -478,9 +487,14 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _gates_guarding_nothing,
         gathered=True,
-        remedy=Yours(
-            Do("Remove the name from the rule.", label="Remove name"),
-            "HQ cannot edit Access applications or access lists.",
+        remedy=Runs(
+            "infrastructure.access_name.remove",
+            target_of=_in_access_app,
+            intent="Remove name",
+            otherwise=Yours(
+                Do("Remove the name from the rule.", label="Remove name"),
+                "HQ edits Cloudflare Access applications, and no other access list.",
+            ),
         ),
         bars={Tone.NEUTRAL: "an access rule names a name that no longer exists"},
         unserved_names=True,

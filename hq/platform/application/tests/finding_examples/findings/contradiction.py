@@ -151,7 +151,12 @@ EXAMPLES = (
         fires=(
             on_estate(
                 {"cloudflare.access_app": (gate("Old admin", "gone.example.com"),)},
-                raises=(on("gone.example.com", "Has an access rule but no DNS record"),),
+                raises=(
+                    Raised(
+                        on("gone.example.com", "Has an access rule but no DNS record"),
+                        presses=("infrastructure.access_name.remove",),
+                    ),
+                ),
             ),
         ),
         # One on a domain HQ does not read names nothing it could see.
