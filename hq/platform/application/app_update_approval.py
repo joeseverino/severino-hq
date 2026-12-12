@@ -39,7 +39,7 @@ from .security import Capability
 from .tone import Tone
 from .ui import counted, ended
 from .workflow_contracts import ActionLink
-lazy from . import app_update_deployments as deployments, cadence
+lazy from . import app_update_deployments as deployments, app_update_propose as proposing, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import Approval, AppUpdate, app_updates, merged_of, target_at_head, update_state
@@ -509,6 +509,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb="Apply",
             wants="apply an app update",
         ),
+        # The proposal of a compose-only change is approved and applied as this update is.
+        *proposing.capabilities(),
     )
 
 
@@ -527,7 +529,7 @@ def _unapprovable(update: AppUpdate) -> _Refused:
 
     review = "Review it on GitHub"
     if not update.renovates:
-        return _Refused(worded("HQ's Renovate run did not open it from this repository. Review it on GitHub."), review)
+        return _Refused(worded("HQ did not open it from this repository. Review it on GitHub."), review)
     if not update.whole:
         return _Refused(worded("HQ could not read every file it changes. Review it on GitHub."), review)
     if not update.within_apps:

@@ -17,7 +17,7 @@ from ..record_errors import one_of
 from ..resources import BoundedQuery
 from ..security import Capability
 lazy from ..app_update_flow import UPDATE
-lazy from ..app_updates import app_updates
+lazy from ..app_updates import app_updates, managed_by
 lazy from ..derived_reads import serialize_measurement
 lazy from ..records.saves import row
 lazy from ..upgrades import plans
@@ -163,6 +163,11 @@ def serialize_container(item: Any) -> ContainerRecord:
             else None
         ),
         "repository": _repository(standing.repository),
+        "compose": (
+            {"repository": managed.repository, "app": managed.app, "file": managed.file, "url": managed.url}
+            if (managed := managed_by(item)) is not None
+            else None
+        ),
         "runtime": dict(item.runtime) if item.runtime is not None else None,
         "usage": _usage(item.usage),
         "posture": serialize_measurement(item.posture),

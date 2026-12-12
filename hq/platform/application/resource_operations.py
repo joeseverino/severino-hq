@@ -661,11 +661,12 @@ ACTION_CAPABILITY = {
     OperationRequest.Action.ENABLE: "infrastructure.resource.enable",
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
+    OperationRequest.Action.PROPOSE: "container.hardening.open",
 }
 # The verbs whose press follows the operation it asked for (``asks.operation_ask``)
-# until the read its end asks for is in (``controller._read_back``). A merge is
-# followed by its update's own steps.
-FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE}
+# until the read its end asks for is in (``controller._read_back``). A merge,
+# and the proposal of a pull request, are followed by its update's own steps.
+FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE, OperationRequest.Action.PROPOSE}
 # The verb each followed command asks for.
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
@@ -812,6 +813,21 @@ def request_route_approval(
         command,
         consented=consented,
         action=OperationRequest.Action.APPROVE_ROUTES,
+    )
+
+
+def request_proposal(
+    command: OperationCommand,
+    *,
+    consented: Consented,
+    current_key: str,
+    carries: dict[str, Any] | None = None,
+) -> OperationAsked:
+    """Open the pull request a ``github.proposal`` record names, carrying what follows it."""
+
+    resource = _resource_for_operation(current_key)
+    return _queue_operation(
+        resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries
     )
 
 

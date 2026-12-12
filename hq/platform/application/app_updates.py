@@ -108,9 +108,10 @@ class AppUpdate:
     # Whether its Compose files loaded at base and head with every image
     # resolved: otherwise its pins are read on GitHub alone.
     readable: bool
-    # Whether HQ's update run opened it from the repository itself: its author
-    # is the login the run opens pull requests as, and its head branch is
-    # the repository's own, never a fork's.
+    # Whether HQ opened it from the repository itself, through Renovate's run
+    # or its own proposal: its author is the login both open pull requests
+    # as, HQ's GitHub App, and its head branch is the repository's own, never
+    # a fork's.
     renovates: bool
     # Whether every file it changes lies in the directory of an app it names.
     within_apps: bool
@@ -159,8 +160,10 @@ class AppUpdate:
             return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
         if self.scanned:
             return Answer(Phrase("Nothing serious", Tone.GOOD))
-        if self.readable and not self.pins:
+        if self.readable and not self.pins and any(item.standing.built_here for item in self.containers):
             return Answer(Phrase("Not checked", Tone.ATTENTION), ("It rebuilds on the host",))
+        if self.readable and not self.pins:
+            return Answer(Phrase("Nothing new", Tone.GOOD), ("It moves no image",))
         if any(pin.unlisted for pin in self.pins):
             publisher = self.publisher or "Its publisher"
             return Answer(Phrase("Can't check", Tone.ATTENTION), (f"{publisher} publishes no package list",))
@@ -223,11 +226,13 @@ def first_step[T](item: Container, moves: Iterable[T], target: Callable[[T], Ima
 
 @dataclass(frozen=True, slots=True)
 class Managed:
-    """The repository that holds a container's Compose files."""
+    """The repository that holds a container's Compose files: the app whose
+    directory holds them, and the file it runs from, as the repository names it."""
 
     repository: str
     app: str
     url: str
+    file: str
 
 
 def managed_by(item: Container) -> Managed | None:
@@ -243,7 +248,7 @@ def _managed() -> dict[str, Managed]:
     found: dict[str, Managed] = {}
     for name, repository in sorted(repositories().items()):
         for path in repository.compose:
-            found.setdefault(_tail(path), Managed(name, _app(path), str(repository.url)))
+            found.setdefault(_tail(path), Managed(name, _app(path), str(repository.url), path))
     return found
 
 

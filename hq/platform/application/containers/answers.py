@@ -47,6 +47,13 @@ class RepositoryPart(TypedDict):
     open_pull_requests: Annotated[list[PullRequestPart], Describe("Its open pull requests.")]
 
 
+class ComposePart(TypedDict):
+    repository: Annotated[str, Describe("The repository that holds its Compose file, `owner/name`.")]
+    app: Annotated[str, Describe("The app whose directory holds the file, `compose/<app>/`.")]
+    file: Annotated[str, Describe("The Compose file it runs from, as the repository names it from its root.")]
+    url: Annotated[str, Describe("The repository's page.")]
+
+
 class UsagePart(TypedDict):
     memory_bytes: Annotated[int, Describe("The memory it uses, in bytes.")]
     memory_counted_as: Annotated[str, Describe("How `memory_bytes` was counted, as Docker reports it.")]
@@ -85,7 +92,17 @@ class ContainerRecord(ContainerRow):
     project: Annotated[ProjectPart | None, Describe("The project it belongs to; null for none.")]
     repository: Annotated[
         RepositoryPart | None,
-        Describe("The repository whose pipeline deploys it; null when none deploys it."),
+        Describe(
+            "The repository that builds its image and whose pipeline deploys it; null when HQ reads none. "
+            "The Compose file it runs from is `compose`."
+        ),
+    ]
+    compose: Annotated[
+        ComposePart | None,
+        Describe(
+            "The repository that holds the Compose file it runs from, which a change to how it runs is made in; "
+            "null when no repository HQ reads holds that file."
+        ),
     ]
     runtime: Annotated[
         AsRead | None, Describe("How it is run, as Docker's inspect reports it; null when that was not read.")

@@ -840,3 +840,80 @@ class ApproveUpdateTests(TestCase):
 
         self.assertFalse(self.applies().exists())
         self.assertIn("refused", merge.result["then"])
+
+
+# The branch HQ proposes the app's not-root fix from.
+PROPOSED = "hq/harden/app-app-not-root"
+
+
+class ProposedFixTests(TestCase):
+    """Open fix proposes a container's hardening change as a pull request
+    from a branch of HQ's own, which is then approved and applied as an
+    update that moves no image."""
+
+    press = ApproveUpdateTests.press
+    merges = ApproveUpdateTests.merges
+    merge = ApproveUpdateTests.merge
+    runs = ApproveUpdateTests.runs
+    preview = ApproveUpdateTests.preview
+    applies = ApproveUpdateTests.applies
+    worked = ApproveUpdateTests.worked
+    settle = ApproveUpdateTests.settle
+    merged = ApproveUpdateTests.merged
+
+    def setUp(self):
+        from hq.platform.core.testing import managing_everything
+
+        managing_everything()
+        self.arrange()
+        self.supply = Supply(self, applies())
+        self.supply.machines = (*self.supply.machines, Machine(APP))
+
+    def arrange(self, *pulls, compose=("compose/app/compose.yaml",), **fields):
+        """The app's container run as root, its Compose file in a repository HQ reads, and ``pulls`` open."""
+
+        from .test_container_standard import KEPT, runtime
+        from .test_containers import inventory
+
+        arranged()
+        inventory("portainer.runtime", [runtime("app", service="app", **{**KEPT, "user": "", **fields})])
+        store(compose=list(compose), updater=UPDATER, pull_requests=list(pulls))
+
+    def propose(self, key="example-propose-1"):
+        payload = {"address": f"{APP}:app", "check": "not-root"}
+        return run_capability("container.hardening.open", payload, principal=PERSON, idempotency_key=key).answer
+
+    def proposals(self):
+        return OperationRequest.objects.filter(action=OperationRequest.Action.PROPOSE)
+
+    def test_open_fix_asks_for_one_pull_request_of_the_one_compose_file(self):
+        answer = self.propose()
+
+        self.assertTrue(answer["ok"], answer)
+        (proposal,) = self.proposals()
+        spec = proposal.resource.spec
+        self.assertEqual(
+            (spec["repository"], spec["path"], spec["branch"]), ("example/alpha", "compose/app/compose.yaml", PROPOSED)
+        )
+        self.assertIn('user: "1000:1000"', spec["set"])
+        self.assertEqual(proposal.requested_actor, PERSON.actor)
+        # A second press is the same proposal.
+        self.assertTrue(self.propose(key="example-propose-2")["ok"])
+        self.assertEqual(self.proposals().count(), 1)
+
+    def test_a_check_it_meets_or_whose_compose_file_no_repository_holds_is_refused(self):
+        self.arrange(user="1000:1000")
+        self.assertFalse(self.propose()["ok"])
+        self.arrange(compose=())
+        self.assertFalse(self.propose(key="example-propose-2")["ok"])
+        self.assertFalse(self.proposals().exists())
+
+    def test_the_pull_request_it_opens_is_approved_and_applied_as_an_update(self):
+        self.arrange(pull(moves=()) | {"branch": PROPOSED, "title": "Runs as a user other than root: app"})
+
+        merge = self.merged()
+
+        self.assertEqual(self.preview().input["parameters"], {"revision": HEAD})
+        self.assertEqual(merge.state, OperationRequest.State.SUCCEEDED)
+        (run,) = self.applies()
+        self.assertEqual(run.input["parameters"], {"revision": MERGED})
