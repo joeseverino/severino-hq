@@ -9,10 +9,10 @@ from typing import Literal, get_args
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
 
-from hq.platform.core.held_values import format_html, format_html_join
+from hq.platform.core.held_values import format_html
 
 from .labels import capfirst
-from .line_breaks import breakable, led
+from .line_breaks import boxed_words, breakable, led
 from .page_parts import html_attributes
 from .tone import Phrase, Tone, Toned, tone_of
 
@@ -119,9 +119,7 @@ def status_pill(
     refuse_mixed(tone=tone, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
     pill = pilled(parts, pill=pill, chip=chip, dot=dot, icon=icon)
     if chip:
-        # Each of a name's words a box of its own, which the chip lays out
-        # whole on its line or wraps between (forms.css).
-        label = format_html_join(" ", "<span>{}</span>", ((each,) for word in words for each in str(word).split()))
+        label = boxed_words(" ".join(map(str, words)))
     else:
         label = mark_safe(" ".join(str(breakable(word)) for word in words))  # noqa: S308 - each word is escaped by breakable
     if not shown:
