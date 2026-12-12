@@ -95,7 +95,6 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             "infrastructure.worker.workers_dev.close",
             target_of=_worker_of,
-            intent="Turn off workers.dev",
             otherwise=Yours(Do(CLOSE, label="Turn off workers.dev"), "Closing it is held for an operator who may."),
         ),
         bars={

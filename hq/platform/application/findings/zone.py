@@ -265,7 +265,6 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             "infrastructure.zone.challenges.delete",
             target_of=_declared_zone,
-            intent="Delete challenge records",
             otherwise=Outside(
                 Do("Delete the left-over challenge records at the DNS provider.", label="Delete challenge records"),
                 "HQ deletes records only in a domain it is responsible for.",
@@ -300,7 +299,6 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Runs(
             "infrastructure.zone.tls.update",
             target_of=_declared_zone,
-            intent="Raise TLS settings",
             otherwise=Outside(
                 Do(
                     "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
