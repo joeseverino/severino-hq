@@ -351,7 +351,8 @@ def asked(held: ApprovalRequest, shown: ChangePreview | None = None, who: Attrib
     """The sentence for ``held``: who asked for it, as the audit row that
     holds the ask names them (``Attribution.named``), and what its capability
     says it wants (``CapabilitySpec.wanted``), a switch as the side it sets,
-    and a change of one value as that change. ``shown`` is its preview and
+    and a change of one value as that change; it wants it while it waits for
+    a decision, and asked for it once decided. ``shown`` is its preview and
     ``who`` its asker, each when already read."""
 
     shown = preview(held) if shown is None else shown
@@ -373,7 +374,7 @@ def asked(held: ApprovalRequest, shown: ChangePreview | None = None, who: Attrib
     who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
         who.named,
-        f"wants to {before}",
+        f"{'wants' if held.state == ApprovalRequest.State.PENDING else 'asked'} to {before}",
         _named(held) if TARGET in phrase else "",
         after,
         whole=said is not None or moved is not None or (spec is not None and spec.effect is Effect.DESTRUCTIVE),

@@ -669,8 +669,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
     ),
     DomainDescriptor(
         id="hq.approvals",
-        label="Waiting for approval",
-        description="Changes held until an operator approves them.",
+        label="Approvals",
+        description="Changes held until an operator decides them, and the work each approval started.",
         # No page in the navigation: a held change is decided on its
         # approval's page, which each item opens, and all of them in the
         # audit log's approval queue, which the queue's heading opens.
