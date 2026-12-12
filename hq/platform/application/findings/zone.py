@@ -22,7 +22,6 @@ from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
-from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .steps import Do, Outside, Runs, Yours
 lazy from ..freshness import never_read
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
@@ -263,7 +262,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _left_over,
         remedy=Runs(
-            CLEAR_CHALLENGES,
+            "infrastructure.zone.challenges.delete",
             target_of=_declared_zone,
             intent="Delete challenge records",
             otherwise=Outside(
@@ -298,7 +297,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _weaker,
         remedy=Runs(
-            RAISE_TLS,
+            "infrastructure.zone.tls.update",
             target_of=_declared_zone,
             intent="Raise TLS settings",
             otherwise=Outside(

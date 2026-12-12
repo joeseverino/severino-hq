@@ -133,7 +133,9 @@ def clear_challenges(
     return {
         "ok": True,
         "records": keys,
-        "message": ended(f"Deleting {counted(len(keys), 'left-over challenge record', 'left-over challenge records')} from {found.zone}"),
+        "message": ended(
+            f"Deleting {counted(len(keys), 'left-over challenge record', 'left-over challenge records')} from {found.zone}"
+        ),
     }
 
 

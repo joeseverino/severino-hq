@@ -13,7 +13,6 @@ from hq.domains.control_plane.observations.cloudflare import (
 )
 
 from .findings.model import Finding, FindingEstate, FindingRule
-from .cloudflare_fixes import CLOSE_WORKERS_DEV
 from .findings.steps import Do, Runs, Yours
 from .references import Kind
 from .tone import Tone
@@ -90,7 +89,7 @@ RULES: tuple[FindingRule, ...] = (
         _on_workers_dev,
         gathered=True,
         remedy=Runs(
-            CLOSE_WORKERS_DEV,
+            "infrastructure.worker.workers_dev.close",
             target_of=lambda finding, _node: finding.part,
             intent="Turn off workers.dev",
             otherwise=Yours(Do(CLOSE, label="Turn off workers.dev"), "Closing it is held for an operator who may."),

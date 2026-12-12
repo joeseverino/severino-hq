@@ -49,9 +49,7 @@ class RaiseTLSTests(TestCase):
 
         spec = ManagedResource.objects.get(key=KEY).spec
         self.assertEqual((spec["ssl"], spec["min_tls_version"]), ("strict", "1.2"))
-        self.assertTrue(
-            OperationRequest.objects.filter(resource__key=KEY, action=OperationRequest.Action.RECONCILE)
-        )
+        self.assertTrue(OperationRequest.objects.filter(resource__key=KEY, action=OperationRequest.Action.RECONCILE))
 
     def test_a_domain_none_is_stronger_than_is_refused(self):
         swept(
@@ -71,9 +69,7 @@ class RaiseTLSTests(TestCase):
         )
         domain()
 
-        result = execute_capability(
-            RAISE_TLS, {"idempotency_key": "once"}, principal=mcp_principal(), target=KEY
-        )
+        result = execute_capability(RAISE_TLS, {"idempotency_key": "once"}, principal=mcp_principal(), target=KEY)
 
         self.assertEqual(result["status"], "awaiting_approval")
         self.assertIsNone(ManagedResource.objects.get(key=KEY).spec.get("ssl"))
