@@ -226,9 +226,9 @@ FACTS = Part(
     list, addresses) takes the row. Narrower than two pairs it is one pair to a row. A
     label with several values holds them as a list inside one fact. Code a value or its detail holds
     is drawn as `|breakable` draws it, by the part, so it wraps only at a separator. An identifier
-    moves to the next line whole where it fits there; one that opens the value runs inline, a chip
-    on each line it wraps to, so a value's first line
-    stands on its label's line in every engine; the value keeps a chip's end padding free at its end,
+    moves to the next line whole where it fits there; one that opens the value or the label runs
+    inline, a chip on each line it wraps to, so a value's first line stands on its label's line and
+    a label longer than its column wraps inside its own row, in every engine; the value keeps a chip's end padding free at its end,
     so a wrapped line's chip stays inside its column in any face. A list opened to read more (in a disclosure, a
     popover, a dialog) or set above what a form changes keeps one pair to a row, sits closer and
     ends with what holds it. A table row's small print, and an approval card's facts, which set its width
