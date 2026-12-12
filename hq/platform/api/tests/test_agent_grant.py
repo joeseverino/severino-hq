@@ -99,45 +99,6 @@ class OneGrantTests(TestCase):
         self.assertEqual(on_api.status_code, 403)
 
     @override_settings(SEVERINO_SITE_HOST="hq.example.test")
-    def test_a_client_granted_only_in_pocket_id_keeps_working_across_the_release_then_narrows_from_hq(self):
-        from django.urls import reverse
-
-        from hq.domains.control_plane.models import ManagedResource
-        from hq.platform.application import agent_access
-        from hq.platform.application.plugin_testing import form_keyed
-        from hq.platform.core.bindings import audit_operation
-        from hq.platform.core.testing import OPERATOR
-
-        def swept():
-            with audit_operation(operation=agent_access.DECLARE, principal=OPERATOR):
-                agent_access.declare(principal=OPERATOR)
-
-        operator(self.client)
-        swept()
-        token = _token(scope="read write_projects")
-        with _serving():
-            released = _mcp_principal(token)
-            # The manager's first apply reads what Pocket ID holds, and the next sweep adopts it.
-            ManagedResource.objects.filter(key="pocket-id-api").update(
-                status={
-                    "undeclared": {"example-automation": {"delegated": False, "machine": ["read", "write_projects"]}}
-                }
-            )
-            swept()
-            adopted = _mcp_principal(token)
-            self.client.post(reverse("agent_grant", args=["example-automation"]), form_keyed({"machine": ["read"]}))
-            swept()
-            narrowed = _mcp_principal(token)
-
-        self.assertTrue(released.permits("write_projects"))
-        self.assertTrue(adopted.permits("write_projects"))
-        self.assertEqual(
-            agent_access.declared().spec["grants"], {"example-automation": {"delegated": False, "machine": ["read"]}}
-        )
-        self.assertFalse(narrowed.permits("write_projects"))
-        self.assertTrue(narrowed.permits("read"))
-
-    @override_settings(SEVERINO_SITE_HOST="hq.example.test")
     def test_a_call_after_pocket_id_changes_its_signing_key_asks_for_the_new_key(self):
         """Pocket ID publishes a key only once it signs with it, so HQ reads
         its keys on the first call it learns of the change, ahead of the

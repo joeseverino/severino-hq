@@ -3585,9 +3585,6 @@ type PlannedOperation struct {
 
 // PocketIDAPISpec A pocket_id.api declaration: HQ's API, its permissions and grants.
 type PocketIDAPISpec struct {
-	// Adopted Whether HQ has taken in what Pocket ID held for each client it declared nothing for, after which a client it declares nothing for holds nothing.
-	Adopted bool `json:"adopted"`
-
 	// Device The own_device permission, listed beside the rest, which no grant HQ writes gives or takes.
 	Device PocketIDAPISpecPocketIDPermission `json:"device"`
 
@@ -3720,9 +3717,6 @@ type PocketIDAPIStatus struct {
 	// SigningSince When an apply changed it, as an RFC 3339 instant; empty while none has.
 	SigningSince string `json:"signing_since"`
 
-	// Undeclared What Pocket ID holds for each registered client HQ never granted, by client id; null until an apply has read it.
-	Undeclared map[string]PocketIDAPIStatusPocketIDGrant `json:"undeclared"`
-
 	// Unusable Why the host's signer cannot use the manager's key, when it cannot; empty when it can.
 	Unusable string `json:"unusable"`
 }
@@ -3772,15 +3766,6 @@ type PocketIDAPIStatusPocketIDClient struct {
 
 	// Secrets Each of its secrets, never the secret itself.
 	Secrets []PocketIDAPIStatusPocketIDSecret `json:"secrets"`
-}
-
-// PocketIDAPIStatusPocketIDGrant What one agent's client may ask HQ's API for.
-type PocketIDAPIStatusPocketIDGrant struct {
-	// Delegated Whether it may ask for every permission but own_device on a signed-in person's behalf.
-	Delegated bool `json:"delegated"`
-
-	// Machine The permissions it holds as itself, each by its key.
-	Machine []string `json:"machine"`
 }
 
 // PocketIDAPIStatusPocketIDPolicy A claim-mapping policy as an apply read it: which of an agent's role

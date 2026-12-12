@@ -480,9 +480,8 @@ class DeclaredAPI:
     def _grant(self, client_id: str, person_key: str) -> frozenset[str] | None:
         """What the declaration lets ``client_id`` hold, for a person or as
         itself; None while there is none, where the token's scope is the only
-        grant there is, as for a client HQ declares nothing for until it has
-        adopted what Pocket ID holds (``declare``). A client named by a
-        metadata document holds the ceiling every such client is admitted at."""
+        grant there is. A client named by a metadata document holds the
+        ceiling every such client is admitted at."""
 
         if self.unread:
             return frozenset()
@@ -491,10 +490,7 @@ class DeclaredAPI:
         listed = frozenset(self.spec.get("permissions") or ())
         if not REGISTERED.fullmatch(client_id):
             return listed if person_key else frozenset()
-        grants = self.spec.get("grants") or {}
-        if client_id not in grants and not self.spec.get("adopted"):
-            return None
-        grant = grants.get(client_id) or {}
+        grant = (self.spec.get("grants") or {}).get(client_id) or {}
         if person_key:
             return listed if grant.get("delegated") else frozenset()
         return listed.intersection(grant.get("machine") or ())
@@ -553,13 +549,6 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
     current = ManagedResource.objects.select_for_update().filter(key=API_RECORD).first()
     permissions = catalog()
     held = (current.spec.get("grants") or {} if current else {}) if grants is None else grants
-    adopted = bool(current and current.spec.get("adopted"))
-    # Once, after an apply first reads what Pocket ID holds for the clients HQ
-    # declares nothing for, HQ declares that too, so a grant given only there
-    # keeps working once admission holds every token to the declaration.
-    undeclared = (current.status or {}).get("undeclared") if current and grants is None else None
-    if not adopted and undeclared is not None:
-        held, adopted = {**undeclared, **held}, True
     spec = validate_spec(
         API_KIND,
         {
@@ -573,7 +562,6 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
                 client: {**grant, "machine": [key for key in grant.get("machine") or () if key in permissions]}
                 for client, grant in held.items()
             },
-            "adopted": adopted,
         },
     )
     if current is None or current.spec != spec:

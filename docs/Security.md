@@ -663,11 +663,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   for a person or as itself, and for a client named by a metadata document
   the ceiling every such client is admitted at. So a narrowed grant holds on
   the token's next call, though Pocket ID can revoke no access token it
-  minted before, and the client's next refresh fails. A grant given only in
-  Pocket ID is taken into the declaration once, by the first sweep after an
-  apply reads it (the status's `undeclared`, the spec's `adopted`); until
-  then a client HQ declares nothing for holds what its token carries, and
-  after it, nothing. What HQ still limits is the role,
+  minted before, and the client's next refresh fails. A registered client
+  HQ declares nothing for holds nothing, whatever Pocket ID grants it.
+  What HQ still limits is the role,
   the capabilities `HELD_ONLY_AT` keeps for a person or for HQ itself, the
   person a personal setting needs (`NEEDS_A_PERSON`), the default hold and the operator's rules, approvals, the pause, a block and the
   rate limits. An agent refused a write on one surface is refused it on the

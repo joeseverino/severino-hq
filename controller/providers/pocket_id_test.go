@@ -448,42 +448,6 @@ func TestPocketIDAdmitsMetadataDocumentAgentsAtEveryPermissionButTheDevice(t *te
 	}
 }
 
-// What Pocket ID holds for a registered client HQ declares nothing for is
-// reported in HQ's terms, for HQ to adopt, and left as it is: never a
-// metadata-document client, and never one holding only own_device.
-func TestPocketIDReportsTheGrantsHQDeclaresNothingFor(t *testing.T) {
-	r, fake, issuer := registered(t)
-	access := func(id, clientType string, delegated, machine []string) map[string]any {
-		return map[string]any{
-			"client":              map[string]any{"id": id, "name": id, "clientType": clientType},
-			"userDelegatedAccess": len(delegated) > 0, "userDelegatedPermissionIds": delegated,
-			"clientAccess": len(machine) > 0, "clientPermissionIds": machine,
-		}
-	}
-	fake.clients["example-phone"] = access("example-phone", "registered", []string{"id-own_device", "id-view_infrastructure"}, nil)
-	fake.clients["example-sync"] = access("example-sync", "registered", nil, []string{"id-view_infrastructure"})
-	fake.clients["example-device"] = access("example-device", "registered", []string{"id-own_device"}, nil)
-	fake.clients["https://agent.example.com/meta"] = access("https://agent.example.com/meta", "cimd", []string{"id-view_infrastructure"}, nil)
-	before, _ := json.Marshal(fake.clients)
-	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]runtime.PocketIDAPIStatusPocketIDGrant{
-		"example-phone": {Delegated: true, Machine: []string{}},
-		"example-sync":  {Machine: []string{"view_infrastructure"}},
-	}
-	got := result.Status.(PocketIDAPIStatus).Undeclared
-	if !maps.EqualFunc(got, want, func(a, b runtime.PocketIDAPIStatusPocketIDGrant) bool {
-		return a.Delegated == b.Delegated && slices.Equal(a.Machine, b.Machine)
-	}) {
-		t.Fatalf("reported %+v", got)
-	}
-	if after, _ := json.Marshal(fake.clients); string(after) != string(before) {
-		t.Errorf("rewrote a grant HQ declares nothing for: %s", after)
-	}
-}
-
 // A Pocket ID listing is read to its last page, no further than its reader
 // takes it, and refused when longer than HQ reads.
 func TestPocketIDListingIsReadPageByPage(t *testing.T) {

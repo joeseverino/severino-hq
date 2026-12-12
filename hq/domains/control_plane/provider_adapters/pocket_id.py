@@ -242,13 +242,6 @@ class PocketIDAPISpec(ProviderModel):
         SigningAlgorithm,
         Describe(api="The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."),
     ] = Field(default=SIGNING, title="Access token signing")
-    adopted: Annotated[
-        bool,
-        Describe(
-            api="Whether HQ has taken in what Pocket ID held for each client it declared nothing for, "
-            "after which a client it declares nothing for holds nothing."
-        ),
-    ] = Field(default=False, title="Grants adopted")
 
     @model_validator(mode="after")
     @checked
@@ -334,13 +327,6 @@ class PocketIDAPIStatus(ProviderModel):
 
     accepted: Annotated[tuple[str, ...], Describe(api="The permission keys Pocket ID lists for the API.")] = ()
     granted: Annotated[tuple[str, ...], Describe(api="The clients HQ granted, by client id.")] = ()
-    undeclared: Annotated[
-        dict[ClientID, PocketIDGrant] | None,
-        Describe(
-            api="What Pocket ID holds for each registered client HQ never granted, by client id; "
-            "null until an apply has read it."
-        ),
-    ] = Field(default=None, max_length=GRANTS_LIMIT)
     public: Annotated[
         tuple[str, ...],
         Describe(api="The clients HQ granted that Pocket ID holds as public, which act only on behalf of people."),

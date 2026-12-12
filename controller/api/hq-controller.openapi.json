@@ -6992,11 +6992,6 @@
             "$ref": "#/components/schemas/PocketIDAPISpecSigningAlgorithm",
             "default": "ES384",
             "description": "The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."
-          },
-          "adopted": {
-            "default": false,
-            "description": "Whether HQ has taken in what Pocket ID held for each client it declared nothing for, after which a client it declares nothing for holds nothing.",
-            "type": "boolean"
           }
         },
         "required": [
@@ -7010,8 +7005,7 @@
           "reads",
           "permissions",
           "grants",
-          "signing",
-          "adopted"
+          "signing"
         ],
         "type": "object"
       },
@@ -7148,23 +7142,6 @@
             },
             "type": "array"
           },
-          "undeclared": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDGrant"
-            },
-            "maxProperties": 200,
-            "propertyNames": {
-              "maxLength": 128,
-              "minLength": 1,
-              "pattern": "^[A-Za-z0-9._-]+$"
-            },
-            "type": [
-              "object",
-              "null"
-            ],
-            "default": null,
-            "description": "What Pocket ID holds for each registered client HQ never granted, by client id; null until an apply has read it."
-          },
           "public": {
             "default": [],
             "description": "The clients HQ granted that Pocket ID holds as public, which act only on behalf of people.",
@@ -7283,7 +7260,6 @@
         "required": [
           "accepted",
           "granted",
-          "undeclared",
           "public",
           "documents",
           "allowlisted",
@@ -7411,37 +7387,6 @@
           "held_keys",
           "held_replay",
           "held_alone"
-        ]
-      },
-      "PocketIDAPIStatusPocketIDGrant": {
-        "additionalProperties": false,
-        "description": "What one agent's client may ask HQ's API for.",
-        "properties": {
-          "delegated": {
-            "default": false,
-            "description": "Whether it may ask for every permission but own_device on a signed-in person's behalf.",
-            "type": "boolean"
-          },
-          "machine": {
-            "default": [],
-            "description": "The permissions it holds as itself, each by its key.",
-            "items": {
-              "maxLength": 128,
-              "minLength": 1,
-              "not": {
-                "pattern": "^(?:[eE][mM][aA][iI][lL]|[eE][mM][aA][iI][lL]_[vV][eE][rR][iI][fF][iI][eE][dD]|[gG][rR][oO][uU][pP][sS]|[oO][fF][fF][lL][iI][nN][eE]_[aA][cC][cC][eE][sS][sS]|[oO][pP][eE][nN][iI][dD]|[pP][rR][oO][fF][iI][lL][eE]|own_device)$"
-              },
-              "pattern": "^[\\x21\\x23-\\x5B\\x5D-\\x7E]+$",
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "type": "array"
-          }
-        },
-        "type": "object",
-        "required": [
-          "delegated",
-          "machine"
         ]
       },
       "PocketIDAPIStatusPocketIDPolicy": {
