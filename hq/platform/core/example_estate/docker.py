@@ -15,6 +15,7 @@ from hq.domains.control_plane.observations.public_registry import (
     VULNERABILITY_KIND,
 )
 from hq.platform.application.containers.findings import UNPINNED
+from hq.platform.application.containers.standard import HARDENING
 from hq.platform.application.docker_estate import release_pins
 from hq.platform.application.images import ImageRef
 from hq.platform.application.references import Kind
@@ -65,9 +66,6 @@ SHELL_FREE = SOCKET_PROXY
 # The one container its compose file starts by tag alone, so the machine holds
 # the digest it could be pinned to and HQ names that pin.
 BY_TAG = "nginx-proxy-manager"
-# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): the image run by tag alone.
-LEFT_ON_PURPOSE = ((UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),)
 # The DNS server tailnet devices use, on the host's network its job needs and
 # as root, which binding port 53 there under no-new-privileges takes, keeping
 # more capabilities than NET_BIND_SERVICE.
@@ -79,6 +77,12 @@ FRONT_DOOR, FRONT_DOOR_PORTS = BY_TAG, (80, 443)
 # The thumbnailer run privileged for the GPU it renders with, from a Compose
 # file the apps repository holds: the hardening finding whose fix HQ proposes.
 PRIVILEGED = BUILT
+# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
+# ``__init__``): the image run by tag alone, and the privileged thumbnailer.
+LEFT_ON_PURPOSE = (
+    (UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),
+    (HARDENING, Kind.MACHINE.of(MACHINE), PRIVILEGED),
+)
 
 
 def _published(name, port):
