@@ -272,7 +272,9 @@ def _steps(
         # Reading again reads what the finding rests on, and names no target.
         again = remedy.capability == READ_NOW_CAPABILITY
         target = "" if again else remedy.target(finding, about or subject)
-        if (again or target) and not any(isinstance(fix, Does) and fix.capability == remedy.capability for fix in fixes):
+        if (again or target) and not any(
+            isinstance(fix, Does) and fix.capability == remedy.capability for fix in fixes
+        ):
             fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
         steps = offered((*fixes, *adopted), principal, subject, reads)
         if remedy.otherwise is None or any(isinstance(step, Press) and not step.link.refusal for step in steps):

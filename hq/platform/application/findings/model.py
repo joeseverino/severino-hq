@@ -504,11 +504,15 @@ def open_the_path(node: TopologyNode) -> tuple[Does, ...]:
     )
 
 
+# The one capability that makes a live record match HQ's config.
+RECONCILE = "infrastructure.resource.reconcile"
+
+
 def reconcile_remedy(node: TopologyNode) -> tuple[Does, ...]:
     """The one capability that makes the live record match HQ's config: it
     creates a record that is missing and corrects one that differs."""
 
-    return (Does("infrastructure.resource.reconcile", node.label),)
+    return (Does(RECONCILE, node.label),)
 
 
 def fact_values(node, key: str) -> tuple[str, ...]:
