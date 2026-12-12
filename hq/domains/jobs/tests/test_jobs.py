@@ -359,6 +359,41 @@ class EndedBadlyTests(TestCase):
         page = self.client.get(reverse("jobs:list")).content
         self.assertEqual(len(with_class(page, "notice-warning")), 1)
 
+    def test_a_failed_apply_fails_no_more_once_its_record_has_read_ready_since(self):
+        from hq.domains.control_plane.models import OperationRequest
+        from hq.platform.core.testing import declare
+
+        now = timezone.now()
+
+        def applied(key, *, ready_hours_ago):
+            since = (now - timedelta(hours=ready_hours_ago)).isoformat()
+            record = declare(
+                key,
+                "adguard.rewrite",
+                {"domain": f"{key}.example.com", "answer": "192.0.2.10"},
+                conditions=[{"type": "Ready", "status": True, "reason": "Observed", "message": "", "since": since}],
+            )
+            OperationRequest.objects.create(
+                resource=record,
+                action=OperationRequest.Action.RECONCILE,
+                state=OperationRequest.State.FAILED,
+                requested_actor="example",
+                requested_interface="web",
+                idempotency_key=f"example-{key}",
+                completed_at=now - timedelta(hours=2),
+            )
+
+        def failing():
+            ended = self.client.get(reverse("jobs:list")).context["ended_badly"]
+            return {title for _state, titles in ended for title in titles}
+
+        applied("example-mended", ready_hours_ago=1)
+        self.assertEqual(failing(), {"Read the example", "Index the example"})
+
+        # Ready since before it failed: nothing has happened since.
+        applied("example-unmended", ready_hours_ago=3)
+        self.assertEqual(len(failing()), 3)
+
     def test_nothing_is_said_when_nothing_failed_last(self):
         Job.objects.exclude(state=Job.State.SUCCEEDED).delete()
 
