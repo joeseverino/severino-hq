@@ -347,20 +347,27 @@
    a control beside it (a button, a month's arrows) adds no height, and heads
    that share a row are one height and start their frames together. */
 .section > .section-head > :is(h2, h3, h4, h5, h6) { min-block-size: var(--control-size); align-content: center; }
-/* A control beside the heading (a button, a form's, an ask, a calendar's
-   arrows) is an item of the head's row of its own, and so is each line of
-   words beside it, so the control keeps the heading's row while the words
-   take the next. The words follow the controls, as a page head's lines
-   follow its actions (page.css). An ask's note is a row of its own under
-   them (forms.css). */
-.section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) { display: contents; }
-.section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) > :not(.btn:not(.quiet), form, nav, .ask) { order: 1; }
-/* A link onward after the words beside the heading stands as far from them
-   as a row's controls stand apart. */
-.section-aside > * + .btn.quiet { margin-inline-start: var(--space-4); }
-/* An ask there (a queue's Refresh) says how its work stands only once there
-   is something to say. */
+/* An ask beside the heading (a queue's Refresh) says how its work stands
+   only once there is something to say. */
 .section-aside > .ask > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
+/* A head wider than a phone holds a control after the words beside the
+   heading, as far from them as a row's controls stand apart, and an ask's
+   note on its button's line, before the button. */
+@container section-head (width >= 30rem) {
+  .section-aside > * + .btn, .section-aside > * + * > .btn { margin-inline-start: var(--space-4); }
+  .section-aside:has(> .ask) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: var(--space-3); }
+  .section-aside > .ask > .ask-said { order: -1; flex: 0 1 auto; min-block-size: 0; contain: none; }
+}
+/* In a phone-wide head a control beside the heading (a button, a form's, an
+   ask, a calendar's arrows) is an item of the head's row of its own, and so
+   is each line of words beside it, so the control keeps the heading's row
+   while the words take the next. The words follow the controls, as a page
+   head's lines follow its actions (page.css), and an ask's note is a row of
+   its own under them (forms.css). */
+@container section-head (width < 30rem) {
+  .section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) { display: contents; }
+  .section-aside:has(> :is(.btn:not(.quiet), form, nav, .ask)) > :not(.btn:not(.quiet), form, nav, .ask) { order: 1; }
+}
 .section > .section-body {
   --section-start: var(--section-inset, var(--space-8));
   --section-end: var(--space-8);
