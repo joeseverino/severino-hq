@@ -228,7 +228,8 @@ class TokenRecord(ObservationRecord):
     connection_ref: str
     id: str
     status: str = ""
-    granted: list[str] = []
+    # None when Token Details was refused, so only its verification was read.
+    granted: list[str] | None
 
 
 class AccessPolicyRecord(ObservationRecord):

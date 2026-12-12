@@ -16,7 +16,7 @@ from hq.platform.application.tone import Phrase, Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
-from ..credential_spec import Granted, Grants, Minter
+from ..credential_spec import Extender, Granted, Grants, Minter
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
@@ -739,8 +739,10 @@ SHARED = (
 _TOKENS = "https://dash.cloudflare.com/profile/api-tokens"
 
 
-def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...]:
-    granted = set(record.get("granted") or ())
+def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...] | None:
+    granted = record.get("granted")
+    if granted is None:
+        return None
     return tuple(permission for permission in asked if permission.api not in granted)
 
 
@@ -757,6 +759,14 @@ def _grant(
     )
 
 
+# The bootstrap token that may create and edit API tokens, held on its item as a connection holds its own.
+_BOOTSTRAP = (("CLOUDFLARE_BOOTSTRAP_TOKEN", "API_TOKEN"),)
+# Adds to a connection's token, by its id, what its kind asks and it lacks.
+_EXTENDER = Extender(
+    task="mint:cloudflare", bootstrap=_BOOTSTRAP, id_flag="--token", kind_flag="--kind", act_flag="--apply"
+)
+
+
 # The connection this provider's credential arrives through, beside its kinds:
 # admitting the module admits both.
 CONNECTIONS = {
@@ -769,12 +779,12 @@ CONNECTIONS = {
         # Changing a contact message's status, notes or presence: the
         # cloudflare.contact_inbox declaration.
         writes=(Cloudflare.D1_EDIT,),
-        grants=Grants(readings.API_TOKEN_KIND, _short, _grant),
+        grants=Grants(readings.API_TOKEN_KIND, _short, _grant, extender=_EXTENDER),
         gives="Your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",
             stores=(("--store", "API_TOKEN"),),
-            bootstrap=(("CLOUDFLARE_BOOTSTRAP_TOKEN", "API_TOKEN"),),
+            bootstrap=_BOOTSTRAP,
             account_flag="--account",
         ),
         observes=(
@@ -797,7 +807,7 @@ CONNECTIONS = {
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens, limited to your zones.",
         create_url=_TOKENS,
         writes=(Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
-        grants=Grants(readings.DNS_TOKEN_KIND, _short, _grant),
+        grants=Grants(readings.DNS_TOKEN_KIND, _short, _grant, extender=_EXTENDER),
         gives="Your domains and their public DNS records.",
     ),
     # The host's listener alone is lent it (hq-host controller --events): the

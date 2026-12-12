@@ -507,6 +507,25 @@ create nothing: a secret goes into 1Password and nowhere else.
   A user permission (API Tokens Read) is granted on the bootstrap token's own
   user, which its policies name.
   `--list-groups` prints the current names.
+- `mise run mint:cloudflare --token <id> --kind <cloudflare_api|cloudflare_dns>`
+  adds to a connection's existing token what that kind's readings need and it
+  lacks, in place: the same bootstrap reads the token's details, adds each
+  missing permission group to the token's first allow policy at its level
+  (user, account or zone), and writes the token back through Update Token with
+  every policy, resource, IP condition, expiry and status it had. The token's
+  secret is neither read nor changed. Without `--apply` it prints what it would
+  add. A Cloudflare connection short of a permission shows this command, with
+  the id HQ's reading of the token holds, in place of a new token:
+
+  ```sh
+  CLOUDFLARE_BOOTSTRAP_TOKEN='op://Example Bootstrap/cloudflare/credential' \
+    op run -- mise run mint:cloudflare \
+    --token 0123456789abcdef0123456789abcdef --kind cloudflare_dns --apply
+  ```
+
+  A token without API Tokens Read cannot read its own details, so its reading
+  holds only its id and status from its verification, and HQ names that one
+  permission missing.
 - `mise run mint:tailscale` creates an OAuth client with every scope the tailscale readings need, all `:read`. The bootstrap needs the
   `oauth_keys` scope: an API access token, or an OAuth client given as
   `TAILSCALE_BOOTSTRAP_CLIENT_ID` and `TAILSCALE_BOOTSTRAP_CLIENT_SECRET`.

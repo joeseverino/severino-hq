@@ -13,6 +13,7 @@ from hq.domains.control_plane.observations.cloudflare import (
     workers_dev_address,
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
+from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.providers import record_spec
 
 from .docker import BY_TAG
@@ -498,6 +499,28 @@ def short_named():
     amend("adguard.rewrite", {"domain": SHORT_NAME, "answer": LAN, "connection_ref": ADGUARD})
     looked_up = {"connection_ref": ADGUARD, "domain": SHORT_NAME, "queries": 42, "last_seen": iso(timedelta(minutes=2))}
     amend("adguard.query_summary", looked_up)
+
+
+def tokens_short():
+    """Both Cloudflare tokens short of a permission, each kept in an item with
+    a bootstrap and far from expiry, so each is extended rather than minted
+    anew: the account's without API Tokens Read, so its reading holds only its
+    verification, and the DNS one without DNS Write."""
+
+    amend(API_TOKEN_KIND, change={"granted": None}, connection_ref=CLOUDFLARE)
+    lacking = Cloudflare.DNS_WRITE.api
+    amend(
+        DNS_TOKEN_KIND,
+        change=lambda token: {**token, "granted": sorted(set(token["granted"]) - {lacking})},
+        connection_ref=DNS,
+    )
+    for ref in (CLOUDFLARE, DNS):
+        store = {"vault": "Example Vault", "item": hexed("item", ref, length=26), "bootstrap": BOOTSTRAP_ITEM}
+        ProviderConnection.objects.filter(connection_ref=ref).update(store=store, expires_at=now() + timedelta(days=90))
+
+
+# The 1Password item holding the token that may edit the others, as docs/Secrets.md names it.
+BOOTSTRAP_ITEM = "op://Example Bootstrap/cloudflare"
 
 
 # The proxy's admin port, which the grant opens beside 443 and the proxy binds

@@ -1986,7 +1986,7 @@ type ClientAssertionSeconds = int
 // CloudflareAPITokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
 type CloudflareAPITokenRecord struct {
 	ConnectionRef string   `json:"connection_ref"`
-	Granted       []string `json:"granted,omitempty"`
+	Granted       []string `json:"granted"`
 	ID            string   `json:"id"`
 	Status        string   `json:"status,omitempty"`
 }
@@ -2080,7 +2080,7 @@ type CloudflareD1DatabaseRecord struct {
 // CloudflareDNSTokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
 type CloudflareDNSTokenRecord struct {
 	ConnectionRef string   `json:"connection_ref"`
-	Granted       []string `json:"granted,omitempty"`
+	Granted       []string `json:"granted"`
 	ID            string   `json:"id"`
 	Status        string   `json:"status,omitempty"`
 }

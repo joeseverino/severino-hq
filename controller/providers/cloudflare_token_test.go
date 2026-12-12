@@ -1,9 +1,10 @@
 package providers
 
 import (
-	"errors"
+	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -52,16 +53,39 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 	}
 }
 
-// A token without API Tokens Read is refused its details: a permission it
-// lacks, never a dead credential, since it still verifies.
-func TestATokenThatCannotReadItselfLacksAPermission(t *testing.T) {
+// A token without API Tokens Read is refused its details, yet still verifies:
+// it is its id and status with its grants not read (null), never an empty
+// grant; one granting nothing that HQ did read is an empty list.
+func TestATokenThatCannotReadItselfIsItsVerificationAlone(t *testing.T) {
 	r, _ := newCloudflare(t, map[string]http.HandlerFunc{
 		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
 		"GET /user/tokens/tok-1":  refusing(http.StatusForbidden, 9109, "Unauthorized to access requested resource"),
 	})
-	_, err := r.cloudflareAPIToken(t.Context())
-	var refused *ProviderError
-	if !errors.As(err, &refused) || refused.Failure != runtime.FailureClassPermission {
-		t.Fatalf("%v", err)
+	records, err := r.cloudflareAPIToken(t.Context())
+	if err != nil || len(records) != 1 {
+		t.Fatalf("%v %+v", err, records)
+	}
+	encoded, _ := json.Marshal(records[0])
+	if want := `{"connection_ref":"example-api","granted":null,"id":"tok-1","status":"active"}`; string(encoded) != want {
+		t.Errorf("%s, want %s", encoded, want)
+	}
+	r, _ = newCloudflare(t, map[string]http.HandlerFunc{
+		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
+		"GET /user/tokens/tok-1":  answer(map[string]any{"id": "tok-1", "status": "active", "policies": []any{}}),
+	})
+	records, err = r.cloudflareAPIToken(t.Context())
+	if encoded, _ = json.Marshal(records); err != nil || !strings.Contains(string(encoded), `"granted":[]`) {
+		t.Errorf("%v %s", err, encoded)
+	}
+}
+
+// A refusal of the token's details that is not a missing permission fails the reading.
+func TestATokenWhoseDetailsFailOtherwiseIsNotRead(t *testing.T) {
+	r, _ := newCloudflare(t, map[string]http.HandlerFunc{
+		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
+		"GET /user/tokens/tok-1":  refusing(http.StatusInternalServerError, 10000, "Internal error"),
+	})
+	if _, err := r.cloudflareAPIToken(t.Context()); err == nil {
+		t.Fatal("a failed Token Details read as a token")
 	}
 }

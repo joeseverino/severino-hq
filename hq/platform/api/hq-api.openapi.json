@@ -46764,7 +46764,6 @@
                   "forwarding_host",
                   "forwarding_port",
                   "free_bytes",
-                  "granted",
                   "handle",
                   "head",
                   "head_repository",

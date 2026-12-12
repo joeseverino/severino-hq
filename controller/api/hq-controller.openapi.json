@@ -1746,16 +1746,19 @@
             "type": "string"
           },
           "granted": {
-            "default": [],
             "items": {
               "type": "string"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "connection_ref",
-          "id"
+          "id",
+          "granted"
         ],
         "type": "object"
       },
@@ -2078,16 +2081,19 @@
             "type": "string"
           },
           "granted": {
-            "default": [],
             "items": {
               "type": "string"
             },
-            "type": "array"
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "connection_ref",
-          "id"
+          "id",
+          "granted"
         ],
         "type": "object"
       },

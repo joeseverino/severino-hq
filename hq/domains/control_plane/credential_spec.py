@@ -8,21 +8,16 @@ from .permissions import Permission
 
 
 @dataclass(frozen=True, slots=True)
-class Minter:
-    """How an observer credential for one provider is minted and stored.
+class OperatorTask:
+    """A mise task an operator runs on their own machine with a bootstrap credential.
 
-    ``task`` is the mise task that mints it. ``stores`` pairs each ``--store``
-    flag with the projection variable whose field it fills, the secret first.
     ``bootstrap`` pairs each environment variable the task reads with the
     projection variable whose field on the bootstrap item holds it, so a
     bootstrap item is shaped like the connection.
     """
 
     task: str
-    stores: tuple[tuple[str, str], ...]
     bootstrap: tuple[tuple[str, str], ...]
-    # The flag naming the account, when the credential is minted for one.
-    account_flag: str = ""
 
     @property
     def invocation(self) -> tuple[str, str, str]:
@@ -32,19 +27,47 @@ class Minter:
 
 
 @dataclass(frozen=True, slots=True)
+class Minter(OperatorTask):
+    """How an observer credential for one provider is minted and stored.
+
+    ``stores`` pairs each ``--store`` flag with the projection variable whose
+    field it fills, the secret first.
+    """
+
+    stores: tuple[tuple[str, str], ...] = ()
+    # The flag naming the account, when the credential is minted for one.
+    account_flag: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Extender(OperatorTask):
+    """How a credential granted at its provider gains what it lacks, in place:
+    named by the ``id`` its grant's record holds, with the connection kind
+    whose permissions it is given."""
+
+    id_flag: str = ""
+    kind_flag: str = ""
+    # The flag that makes the task change it rather than say what it would change.
+    act_flag: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Grants:
     """Where a credential granted at its provider, rather than minted, says
     what it is granted: the reading whose records are each one grant of it,
     and how the provider's own screens grant what one lacks."""
 
     kind: str
-    # Of the permissions asked, those one record's grant gives less of.
-    short: Callable[[Mapping[str, Any], tuple[Permission, ...]], tuple[Permission, ...]]
+    # Of the permissions asked, those one record's grant gives less of; None
+    # for a record that states no grant, whose reading was refused its details.
+    short: Callable[[Mapping[str, Any], tuple[Permission, ...]], tuple[Permission, ...] | None]
     # The step that grants ``missing`` by hand and the pages it is taken on,
     # read from every grant's record and every record of ``registration``.
     grant: Callable[[tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...], tuple[Permission, ...]], Granted]
     # The reading of the credential's own registration, where the provider keeps one apart from its grants.
     registration: str = ""
+    # The task that grants what it lacks in place of the provider's step by hand.
+    extender: Extender | None = None
 
 
 @dataclass(frozen=True, slots=True)
