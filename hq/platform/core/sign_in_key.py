@@ -54,12 +54,73 @@ class KeyFile:
 
     held_by = "A key file beside HQ's database"
 
+    def standing(self) -> Standing:
+        path = Path(settings.OIDC_RP_CLIENT_KEY_PATH)
+        if not path.exists():
+            return Standing(held_by=self.held_by)
+        jwk = _public_jwk(_held(path))
+        return Standing(held_by=self.held_by, key_id=jwk["kid"], public_key=json.dumps(jwk))
+
+    def registration(self) -> dict[str, str]:
+        return {
+            "Issuer": issuer(),
+            "Subject": settings.OIDC_RP_CLIENT_ID,
+            "Audience": settings.OIDC_ISSUER,
+            "Public key": json.dumps(_public_jwk(_held(Path(settings.OIDC_RP_CLIENT_KEY_PATH)))),
+            "Held by": self.held_by,
+            "Replay protection": REPLAY_PROTECTION,
+        }
+
+    def assertion(self) -> str:
+        key = _held(Path(settings.OIDC_RP_CLIENT_KEY_PATH))
+        public = _public_jwk(key)
+        now = int(timezone.now().timestamp())
+        claims = {
+            "iss": issuer(),
+            "sub": settings.OIDC_RP_CLIENT_ID,
+            "aud": settings.OIDC_ISSUER,
+            "iat": now,
+            "exp": now + LIFETIME_SECONDS,
+            "jti": secrets.token_urlsafe(24),
+        }
+        return jwt.encode(claims, key, algorithm=public["alg"], headers={"kid": public["kid"]})
+
 
 @dataclass(frozen=True, slots=True)
 class HostTPM:
     """The host's TPM, through the signer's socket for HQ's sign-in."""
 
     socket: str
+
+    def standing(self) -> Standing:
+        try:
+            answer = _ask(self, "registration")
+            _signed_for(answer.get("issuer"), answer.get("subject"), answer.get("audience"))
+        except SignerError as exc:
+            return Standing(held_by="This host's TPM", unusable=str(exc), command=exc.command)
+        key = cast(dict[str, str], answer["key"])
+        return Standing(held_by=str(answer["held_by"]), key_id=key["kid"], public_key=json.dumps(key))
+
+    def registration(self) -> dict[str, str]:
+        answer = _ask(self, "registration")
+        _signed_for(answer.get("issuer"), answer.get("subject"), answer.get("audience"))
+        return {
+            "Issuer": str(answer["issuer"]),
+            "Subject": str(answer["subject"]),
+            "Audience": str(answer["audience"]),
+            "Public key": json.dumps(answer["key"]),
+            "Held by": str(answer["held_by"]),
+            "Replay protection": REPLAY_PROTECTION,
+        }
+
+    def assertion(self) -> str:
+        minted = str(_ask(self, "assertion").get("assertion") or "")
+        try:
+            claims = jwt.decode(minted, options={"verify_signature": False})
+        except jwt.PyJWTError as exc:
+            raise SignerError("The host's TPM signer answered with no assertion.") from exc
+        _signed_for(claims.get("iss"), claims.get("sub"), claims.get("aud"))
+        return minted
 
 
 class SignerError(Exception):
@@ -195,21 +256,7 @@ def standing() -> Standing:
     """What holds the sign-in key and whether it signs, read without making
     one: the signer loads the key in the TPM before it answers."""
 
-    match holder():
-        case HostTPM() as tpm:
-            try:
-                answer = _ask(tpm, "registration")
-                _signed_for(answer.get("issuer"), answer.get("subject"), answer.get("audience"))
-            except SignerError as exc:
-                return Standing(held_by="This host's TPM", unusable=str(exc), command=exc.command)
-            key = cast(dict[str, str], answer["key"])
-            return Standing(held_by=str(answer["held_by"]), key_id=key["kid"], public_key=json.dumps(key))
-        case KeyFile() as file:
-            path = Path(settings.OIDC_RP_CLIENT_KEY_PATH)
-            if not path.exists():
-                return Standing(held_by=file.held_by)
-            jwk = _public_jwk(_held(path))
-            return Standing(held_by=file.held_by, key_id=jwk["kid"], public_key=json.dumps(jwk))
+    return holder().standing()
 
 
 def registration() -> dict[str, str]:
@@ -220,27 +267,7 @@ def registration() -> dict[str, str]:
     longer loads is a ``SignerError`` naming the command that renews it.
     """
 
-    match holder():
-        case HostTPM() as tpm:
-            answer = _ask(tpm, "registration")
-            _signed_for(answer.get("issuer"), answer.get("subject"), answer.get("audience"))
-            return {
-                "Issuer": str(answer["issuer"]),
-                "Subject": str(answer["subject"]),
-                "Audience": str(answer["audience"]),
-                "Public key": json.dumps(answer["key"]),
-                "Held by": str(answer["held_by"]),
-                "Replay protection": REPLAY_PROTECTION,
-            }
-        case KeyFile() as file:
-            return {
-                "Issuer": issuer(),
-                "Subject": settings.OIDC_RP_CLIENT_ID,
-                "Audience": settings.OIDC_ISSUER,
-                "Public key": json.dumps(_public_jwk(_held(Path(settings.OIDC_RP_CLIENT_KEY_PATH)))),
-                "Held by": file.held_by,
-                "Replay protection": REPLAY_PROTECTION,
-            }
+    return holder().registration()
 
 
 def assertion() -> str:
@@ -253,25 +280,4 @@ def assertion() -> str:
     refused sign-in.
     """
 
-    match holder():
-        case HostTPM() as tpm:
-            minted = str(_ask(tpm, "assertion").get("assertion") or "")
-            try:
-                claims = jwt.decode(minted, options={"verify_signature": False})
-            except jwt.PyJWTError as exc:
-                raise SignerError("The host's TPM signer answered with no assertion.") from exc
-            _signed_for(claims.get("iss"), claims.get("sub"), claims.get("aud"))
-            return minted
-        case KeyFile():
-            key = _held(Path(settings.OIDC_RP_CLIENT_KEY_PATH))
-            public = _public_jwk(key)
-            now = int(timezone.now().timestamp())
-            claims = {
-                "iss": issuer(),
-                "sub": settings.OIDC_RP_CLIENT_ID,
-                "aud": settings.OIDC_ISSUER,
-                "iat": now,
-                "exp": now + LIFETIME_SECONDS,
-                "jti": secrets.token_urlsafe(24),
-            }
-            return jwt.encode(claims, key, algorithm=public["alg"], headers={"kid": public["kid"]})
+    return holder().assertion()
