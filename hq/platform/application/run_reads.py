@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.jobs.models import Job, JobState
+from hq.domains.jobs.runner import SCHEDULER
 
 from .answer_fields import AsRead
 from .answers.managed import (
@@ -29,7 +30,7 @@ from .answers.managed import (
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
 from .conditions import READY
 from .describe import Describe, listed
-from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
+from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListToggle, ResourceSpec
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
@@ -39,6 +40,7 @@ from .security import Capability
 from .tone import Tone
 from .ui import ended
 from .work_runs import (
+    NOT_ROUTINE,
     READ,
     Source,
     WorkRun,
@@ -368,6 +370,13 @@ def _failed_first() -> tuple[str, ...]:
     return failing, failed, newest, superseded, again, recovered
 
 
+def _routine() -> tuple[tuple[str, ...], tuple[()]]:
+    """A job HQ's schedule started that ended well and said nothing, which the toggle brings back."""
+
+    job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, actor=SCHEDULER)
+    return (str(job.pk),), ()
+
+
 def _a_to_z() -> tuple[str, ...]:
     """What work is called, read case-blind."""
 
@@ -409,6 +418,17 @@ def resources() -> tuple[ResourceSpec, ...]:
                         lambda: [(said, said) for said in run_correlations()],
                         pattern=_several(CORRELATION_CHARACTER, CORRELATION_LONGEST),
                         narrows=asked_with,
+                    ),
+                ),
+                toggles=(
+                    ListToggle(
+                        "routine",
+                        "Routine work",
+                        "True for the jobs HQ's schedule ran that ended well and said nothing too; absent, they are "
+                        "left out.",
+                        Q(),
+                        _routine,
+                        unasked=NOT_ROUTINE,
                     ),
                 ),
                 counted=False,

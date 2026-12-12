@@ -20,7 +20,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
-lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
+lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE, SCHEDULER
 
 from .asks import DONE, FAILED, LIVE, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
@@ -325,10 +325,21 @@ def _lead(failing: Q) -> Case:
     return Case(When(failing, then=Value(0)), default=Value(1), output_field=IntegerField())
 
 
-def _failed_now(failing: Q) -> Case:
-    """``_failing`` as a column a kind's latest row carries."""
+def _holds(condition: Q) -> Case:
+    """Whether a row meets ``condition``, as a column of its own."""
 
-    return Case(When(failing, then=Value(True)), default=Value(False), output_field=BooleanField())
+    return Case(When(condition, then=Value(True)), default=Value(False), output_field=BooleanField())
+
+
+def _routine() -> Q:
+    """A job that is HQ's own bookkeeping: started by its schedule, ended
+    well and saying nothing it did, which Runs leaves out until asked."""
+
+    return Q(actor=SCHEDULER, state=JobState.SUCCEEDED, note="")
+
+
+# What the list keeps while its routine toggle is off.
+NOT_ROUTINE = Q(routine=False)
 
 
 def _rows(rows: QuerySet, source: Source) -> QuerySet:
@@ -344,8 +355,8 @@ def work(search: str = "") -> Combined:
     database; ``hydrated`` turns a page of it into ``WorkRun`` rows."""
 
     now = timezone.now()
-    jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title())
-    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind())
+    jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), routine=_holds(_routine()))
+    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind(), routine=Value(False))
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(
@@ -406,7 +417,7 @@ def _kinds() -> list[WorkKind]:
     jobs = (
         Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), named=F("kind"), procedure=Value(""))
         .filter(_jobs_latest())
-        .annotate(failing=_failed_now(_failing(_jobs_latest(), now)))
+        .annotate(failing=_holds(_failing(_jobs_latest(), now)))
         .values_list(*columns)
         .order_by()
     )
@@ -415,7 +426,7 @@ def _kinds() -> list[WorkKind]:
             seen=run_seen_state(now), title=_run_title(), named=_run_kind(), procedure=_run_procedure()
         )
         .filter(_runs_latest())
-        .annotate(failing=_failed_now(_failing(_runs_latest(), now)))
+        .annotate(failing=_holds(_failing(_runs_latest(), now)))
         .values_list(*columns)
         .order_by()
     )

@@ -400,6 +400,26 @@ class EndedBadlyTests(TestCase):
         self.assertNotContains(self.client.get(reverse("jobs:list")), "on its last run")
 
 
+class RoutineWorkTests(TestCase):
+    """HQ's own bookkeeping that did nothing worth saying is left off Runs until asked for."""
+
+    def setUp(self):
+        operator(self.client, "owner", email="owner@example.test")
+        scheduled = {"actor": "timer", "state": Job.State.SUCCEEDED}
+        Job.objects.create(kind="example.tidy", label="Tidy the example", **scheduled)
+        Job.objects.create(kind="example.sync", label="Sync the example", note="Synced 3 pages.", **scheduled)
+        Job.objects.create(kind="example.read", label="Read the example", actor="timer", state=Job.State.FAILED)
+        Job.objects.create(kind="example.index", label="Index the example", state=Job.State.SUCCEEDED)
+
+    def listed(self, **query) -> set[str]:
+        return {row["title"] for row in self.client.get(reverse("jobs:list"), query).context["object_list"]}
+
+    def test_a_scheduled_job_that_said_nothing_is_listed_only_when_asked_for(self):
+        # One that says what it did, one that failed, and one a person asked for stay.
+        self.assertEqual(self.listed(), {"Sync the example", "Read the example", "Index the example"})
+        self.assertIn("Tidy the example", self.listed(routine="true"))
+
+
 class JobNameTests(TestCase):
     """A job is called what its declaration calls it; its kind is an identifier
     nobody reading the list is shown."""
