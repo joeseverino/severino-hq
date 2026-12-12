@@ -133,7 +133,7 @@ class Step:
     def said(self) -> str:
         """Its title and its word, as a card's line and a finding's claim say them: ``Checks running``."""
 
-        return f"{self.title} {lower_first(self.standing.label)}"
+        return f"{self.title} {lower_first(self.standing.label)}".rstrip()
 
     @property
     def words(self) -> str:
