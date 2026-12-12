@@ -116,9 +116,13 @@
    equal specificity. */
 .two-col > * { grid-row: span 2; min-width: 0; margin-bottom: 0; }
 
-/* What sits beside the heading takes the next line when the two do not fit.
-   The row starts at the heading: a folded section's toggle mark is an item
-   of it too, and the aside reaches the row's end by growing. */
+/* A section's head is laid out as Primer's PageHeader lays one out (its
+   PageHeader.module.css: the title area with the actions at its row's end,
+   the description a row of its own under them, from the start): the heading
+   at the row's start, a control beside it at the row's end, and the line about
+   the section after them, on their row while it fits there and else on the
+   next, from the row's start. The row starts at the heading: a folded
+   section's toggle mark is an item of it too. */
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-6); margin-bottom: var(--space-6); }
 /* A closed fold's head heads nothing, so nothing is spaced below it. */
 .section-fold:not([open]) > .section-head { margin-bottom: 0; }
@@ -133,34 +137,30 @@
 /* A heading takes the row's width its words need, before what sits beside
    it does, and no more. A long one shares its row with what sits beside it
    while it keeps 20rem there, its words wrapping in what is left, so the
-   aside takes a line of its own only when the two cannot share one. */
+   aside takes a line of its own only when the two cannot share one. The rest
+   of its row stands after it, so what shares the row sits at the row's end,
+   and what takes a row of its own starts at the row's start. */
 .section-head :is(h2, h3, h4, h5, h6) { margin: 0; }
 .section-head > :is(h2, h3, h4, h5, h6) { flex: 999 1 20rem; max-inline-size: max-content; }
-/* A heading with a line under it holds what sits beside it to its first line. */
-.section-head:has(> hgroup) { align-items: flex-start; }
+.section-head > :is(h2, h3, h4, h5, h6, hgroup) { margin-inline-end: auto; }
 /* The heading's words size its group; the line under it takes no room of
    its own and wraps in what the group is given, most of the row's spare
    width. */
 .section-head > hgroup { flex: 9 1 auto; min-width: 0; margin: 0; }
 .section-lede { contain: inline-size; margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.45; }
-/* The heading's count, and the line about the section at the head's end (a
-   count with its unit, a window, a source), are one quiet voice. Wrapped, the
-   line's lines are as even as its words allow, so none is left with one. */
-.section-head :is(.count, .section-aside) { font-size: var(--text-2xs); color: var(--muted-2); font-weight: 500; font-variant-numeric: tabular-nums; text-wrap: balance; }
+/* The heading's count, and the line about the section beside it (a count
+   with its unit, a window, a source), are one quiet voice. */
+.section-head :is(.count, .section-aside) { font-size: var(--text-2xs); color: var(--muted-2); font-weight: 500; font-variant-numeric: tabular-nums; }
 /* A link in that line is set at the size of its link to the rest
    (`.btn.quiet`), which tells it from the words beside it (WCAG 1.4.1)
    with no underline, so it reads the same alone or among them. A link with
    a class of its own is a control and sizes itself. */
 :where(.section-aside) a:where(:not([class]), .external-link) { font-size: var(--text-xs); }
 /* What sits beside the heading is one box, so its parts (a count, a dot, a
-   link) wrap as one line of text. It sits at the row's end, and under the
-   heading at the end too, as a page head's actions do. It takes the row's
-   spare width, its words set at its end, because WebKit's max-content for a
-   line of inline boxes can fall a fraction of a pixel short of the width that
-   line lays out at, which would wrap it at its own width. */
-.section-head > .section-aside { flex: 1 1 auto; text-align: end; }
-/* A block in it (a nav of links) is as wide as what it holds, at the end. */
-:where(.section-aside > *) { inline-size: fit-content; margin-inline-start: auto; }
+   link) wrap as one line of text, filling each line from the start. */
+.section-head > .section-aside { flex: 0 1 auto; min-inline-size: 0; }
+/* A block in it (a nav of links) is as wide as what it holds. */
+:where(.section-aside > *) { inline-size: fit-content; }
 /* A bare figure counting what a heading heads stands in that heading (a
    section's, a summary's, a group row's, a tab's), after the words it
    counts: a quiet figure, never louder than they are. */

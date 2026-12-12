@@ -149,6 +149,14 @@ SECTION_STATES = {
         "<p>An example line of prose in the frame.</p>"
         "{% aside %}Asked over MCP 15 minutes ago{% dot %}expires in 23 hours{% endsection %}"
     ),
+    # A short heading with a line too long to share its row and a control, as
+    # a container's source draws them on a phone: the control keeps the
+    # heading's row and the line takes the next, from its start.
+    "note-control": Example(
+        '{% section "Example" %}<p>An example line of prose in the frame.</p>'
+        "{% aside %}{% muted %}3 of 4 example checks pass{% dot %}read from its example registry and an example"
+        ' index without a login{% endmuted %}<a class="btn ghost compact" href="/example/">Refresh</a>{% endsection %}'
+    ),
     # A drawing as a figure, its head the caption: the heading, the line that
     # says what it shows, and its legend beside them.
     "figure": Example(
