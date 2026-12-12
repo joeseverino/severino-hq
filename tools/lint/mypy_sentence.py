@@ -200,7 +200,9 @@ def _opener(ctx: MethodContext) -> Expression | None:
             return left
         case CallExpr(callee=MemberExpr(expr=StrExpr(value=""), name="join"), args=[ListExpr(items=[first, _, *_])]):
             match first:
-                case CallExpr(callee=MemberExpr(expr=StrExpr(value="{:{}}" | "{!s:{}}"), name="format"), args=[value, *_]):
+                case CallExpr(
+                    callee=MemberExpr(expr=StrExpr(value="{:{}}" | "{!s:{}}"), name="format"), args=[value, *_]
+                ):
                     return value
     return None
 
