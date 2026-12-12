@@ -146,7 +146,7 @@ class PocketIDReads(ProviderModel):
     """What an apply checks Pocket ID's policies for and which settings it reads."""
 
     claims: Annotated[
-        tuple[str, ...], Describe(api="The claims a person's agent carries its role in, in its access token.")
+        tuple[str, ...], Describe(api="The claims an agent carries its operator's role in, in its access token.")
     ] = Field(default=ROLE_CLAIMS, title="Role claims")
     scopes: Annotated[
         tuple[str, ...], Describe(api="The standard scopes an agent's sign-in asks for so Pocket ID releases them.")

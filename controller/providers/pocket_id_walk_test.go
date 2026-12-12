@@ -557,7 +557,7 @@ func authorizationCode(t *testing.T, admin walkAdmin) (code, verifier string) {
 // asHeld is a status as the next apply is handed it.
 func asHeld(t *testing.T, status PocketIDAPIStatus) Object {
 	t.Helper()
-	encoded, _ := json.Marshal(status)
+	encoded, _ := runtime.EncodePayload(status)
 	held := Object{}
 	if err := json.Unmarshal(encoded, &held); err != nil {
 		t.Fatal(err)
@@ -570,16 +570,17 @@ func asHeld(t *testing.T, status PocketIDAPIStatus) Object {
 // against the sign-in key HQ signs with.
 func judged(t *testing.T, issuer string, status PocketIDAPIStatus, signIn string) string {
 	t.Helper()
-	encoded, _ := json.Marshal(status)
+	encoded, _ := runtime.EncodePayload(status)
 	return hq(t, issuer, judge, "WALK_STATUS="+string(encoded), "WALK_SIGN_IN_KEY="+signIn)
 }
 
 const judge = `
 import os
 from hq.domains.control_plane.provider_adapters.pocket_id import PocketIDAPIStatus
-from hq.platform.application.pocket_id_reading import left
+from hq.platform.application.findings.controller import pocket_id_left
+from hq.platform.core.sign_in_key import Standing
 status = PocketIDAPIStatus.model_validate_json(os.environ["WALK_STATUS"])
-for item in left(status, os.environ["WALK_SIGN_IN_KEY"]):
+for item in pocket_id_left(status, Standing(held_by="", key_id=os.environ["WALK_SIGN_IN_KEY"])):
     print(("finding: " if item.drifted else "step: ") + item.owner + ": " + item.claim)
 `
 

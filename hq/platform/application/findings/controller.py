@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Iterator
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 
 lazy from django.utils.text import get_text_list
@@ -10,21 +10,31 @@ lazy from django.utils.text import get_text_list
 from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
+from hq.domains.control_plane.provider_adapters.pocket_id import (
+    API_RECORD as POCKET_ID_API,
+    BUILT_IN_POLICY,
+    PocketIDAPIStatus,
+    PocketIDClient,
+    PocketIDPolicy,
+)
 from hq.domains.control_plane.providers import PROVIDERS, unswept
+from hq.platform.core import sign_in_key
 
+from .. import agent_access
 from ..absence import NotRead
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
-from ..labels import field_label, lower_first, plural, say
+from ..labels import capfirst, field_label, lower_first, plural, say
 from ..moments import Span, length, when
+from ..projection import read_once
 from ..reading_facts import refusals
 from ..references import Kind
 from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode
-from ..ui import counted, ended
+from ..ui import agreed, counted, ended
 from .model import (
     RUNS_DECLARED_UNITS,
     Finding,
@@ -758,6 +768,210 @@ def _controller_machines(estate: FindingEstate) -> dict[str, str]:
     }
 
 
+# HQ's two clients and the claim-mapping policies in Pocket ID, as the
+# pocket_id.api reconcile last read them, held to what HQ needs of each.
+
+POCKET_ID_SIGN_IN = "HQ's sign-in client"
+POCKET_ID_MANAGER = "HQ's manager client"
+POCKET_ID_DEFAULT_POLICY = "Pocket ID's default claim-mapping policy"
+
+
+@dataclass(frozen=True, slots=True)
+class PocketIDLeft:
+    """One thing left to set in Pocket ID: whose it is, what is wrong, the
+    steps that set it, and whether HQ read it right before."""
+
+    owner: str
+    claim: str
+    steps: tuple[Do, ...]
+    drifted: bool
+
+
+def public_key_step(public_key: str) -> Do:
+    """The step that pins one of HQ's keys on a client's federated credential."""
+
+    return Do(
+        "On the client's Credentials tab, under Signing keys, choose Public keys, paste this Public key, press Add "
+        "public key, turn Replay protection on, and save. Replay protection makes Pocket ID spend each assertion "
+        "once.",
+        value=public_key,
+        label="Public key",
+    )
+
+
+def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key: str) -> Iterator[PocketIDLeft]:
+    # A key HQ does not know (a sign-in key no file or TPM holds here) is
+    # judged by the credential pinning one key alone.
+    other = [key for key in client.keys if key != key_id] if key_id else client.keys[1:]
+    absent = bool(key_id) and key_id not in client.keys
+    if not (other or client.addresses or absent):
+        return
+    held = client.held_keys == (key_id,) if key_id else bool(client.held_keys)
+    # HQ's key goes on before another comes off: Pocket ID checks an
+    # assertion against the first credential whose issuer matches.
+    steps = [
+        *((public_key_step(public_key),) if absent else ()),
+        *(
+            Do(
+                "On the client's Credentials tab, under Signing keys, remove this key and save.",
+                value=key,
+                label="Remove the key",
+            )
+            for key in other
+        ),
+        *(
+            Do(
+                "On the client's Credentials tab, remove the federated credential that names this key set, and save.",
+                value=address,
+                label="Remove the key set",
+            )
+            for address in client.addresses
+        ),
+    ]
+    claim = "Pocket ID takes a key HQ does not sign with" if other or client.addresses else "Pocket ID lacks HQ's key"
+    yield PocketIDLeft(owner, f"{claim}, where it took HQ's key alone before" if held else claim, tuple(steps), held)
+
+
+def _pocket_id_replay(client: PocketIDClient, owner: str) -> Iterator[PocketIDLeft]:
+    if client.replay or not (client.keys or client.addresses):
+        return
+    claim = "Replay protection is off"
+    yield PocketIDLeft(
+        owner,
+        f"{claim}, where it was on before" if client.held_replay else claim,
+        (
+            Do(
+                "On the client's Credentials tab, under Federated client credentials, turn Replay protection on and "
+                "save. Pocket ID then takes each assertion once.",
+                label="Turn on Replay protection",
+            ),
+        ),
+        client.held_replay,
+    )
+
+
+def _pocket_id_secrets(client: PocketIDClient, owner: str) -> Iterator[PocketIDLeft]:
+    if not client.secrets:
+        return
+    claim = capfirst(f"{agreed(len(client.secrets), 'holds a secret', 'holds secrets')} HQ does not use")
+    yield PocketIDLeft(
+        owner,
+        f"{claim}, where it held none before" if client.held_alone else claim,
+        tuple(
+            Do(
+                "On the client's Credentials tab, under Client secrets, delete the secret that starts with this.",
+                value=prefix,
+                label="Delete the secret",
+            )
+            for prefix in client.secrets
+        ),
+        client.held_alone,
+    )
+
+
+def _pocket_id_claims(policy: PocketIDPolicy, owner: str) -> Iterator[PocketIDLeft]:
+    if not policy.missing:
+        return
+    claim = "Agents' access tokens lack the claims their role is read from"
+    built_in = policy.name == BUILT_IN_POLICY
+    steps = (
+        Do(
+            "In Pocket ID, under Administration, Configuration, Features, turn on Claim mappings.",
+            label="Claim mappings",
+        ),
+        Do(
+            "Under Administration, Claim mappings, duplicate the Built-in Policy."
+            if built_in
+            else "Under Administration, Claim mappings, open this policy.",
+            value="" if built_in else policy.name,
+            label="Open the policy",
+        ),
+        Do(
+            "Turn on Access token in each of these mappings, keeping its scope and source, and save.",
+            value=" ".join(policy.missing),
+            label="Access token",
+        ),
+        *((Do("Make the copy default.", label="Make default"),) if built_in else ()),
+    )
+    yield PocketIDLeft(owner, f"{claim}, which they carried before" if policy.held else claim, steps, policy.held)
+
+
+def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> tuple[PocketIDLeft, ...]:
+    """Everything left to set in Pocket ID, by its owner: HQ's sign-in client
+    (held to ``sign_in``, the key HQ signs in with now), its manager client,
+    the default policy, then each agent's own policy."""
+
+    if not status.read:
+        return ()
+    found: list[PocketIDLeft] = []
+    for client, owner, key_id, public_key in (
+        (status.sign_in_client, POCKET_ID_SIGN_IN, sign_in.key_id, sign_in.public_key),
+        (status.manager_client, POCKET_ID_MANAGER, status.key_id, status.public_key),
+    ):
+        if client.found:
+            found += [
+                *_pocket_id_keys(client, owner, key_id, public_key),
+                *_pocket_id_replay(client, owner),
+                *_pocket_id_secrets(client, owner),
+            ]
+    found += _pocket_id_claims(status.policy, POCKET_ID_DEFAULT_POLICY)
+    for agent in status.agents:
+        found += _pocket_id_claims(agent.policy, f"{agent.client}'s claim-mapping policy")
+    return tuple(found)
+
+
+@dataclass(frozen=True, slots=True)
+class PocketIDReading:
+    """HQ's API record in Pocket ID, what its last apply read, and what is left."""
+
+    resource: ManagedResource
+    status: PocketIDAPIStatus
+    left: tuple[PocketIDLeft, ...]
+
+
+def pocket_id_reading() -> PocketIDReading | None:
+    """What HQ last read of Pocket ID, judged against the key HQ signs in with
+    now; None before HQ declares its API there. Read once a request, since
+    the key is the host signer's answer."""
+
+    return read_once("pocket_id_reading", _pocket_id_reading)
+
+
+def _pocket_id_reading() -> PocketIDReading | None:
+    resource = agent_access.declared()
+    if resource is None:
+        return None
+    status = agent_access.applied(resource)
+    unread = sign_in_key.Standing(held_by="")
+    return PocketIDReading(
+        resource, status, pocket_id_left(status, sign_in_key.standing() if status.sign_in_client.found else unread)
+    )
+
+
+def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:
+    """Each thing HQ read right in Pocket ID before and reads wrong now."""
+
+    reading = pocket_id_reading()
+    held = estate.by_key().get(POCKET_ID_API)
+    if reading is None or held is None:
+        return ()
+    return tuple(
+        Finding(
+            rule="pocket-id-drifted",
+            subject=held.placed["subject"],
+            # Each thing left is an item of its own in the queue, which keys
+            # an item by its rule, subject and part.
+            part=f"{item.owner}: {item.claim}",
+            claim=item.claim,
+            part_label=item.owner,
+            severity=Tone.SERIOUS,
+            fixes=item.steps,
+        )
+        for item in reading.left
+        if item.drifted
+    )
+
+
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -930,5 +1144,16 @@ RULES: tuple[FindingRule, ...] = (
             "HQ does not change this type. Change it at its source.",
         ),
         bars={Tone.ATTENTION: "HQ has no way to check a record against its service"},
+    ),
+    FindingRule(
+        "pocket-id-drifted",
+        "Pocket ID changed from what HQ read before",
+        Tone.SERIOUS,
+        _pocket_id_drifted,
+        remedy=Yours(
+            Do("Set it in Pocket ID as the steps say.", label="Set it in Pocket ID"),
+            "HQ only reads Pocket ID's clients and policies, and never writes them.",
+        ),
+        bars={Tone.SERIOUS: "HQ read it right in Pocket ID before and reads it wrong now"},
     ),
 )

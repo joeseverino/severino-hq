@@ -3592,7 +3592,7 @@ type PocketIDAPISpecPocketIDPermission struct {
 
 // PocketIDAPISpecPocketIDReads What an apply checks Pocket ID's policies for and which settings it reads.
 type PocketIDAPISpecPocketIDReads struct {
-	// Claims The claims a person's agent carries its role in, in its access token.
+	// Claims The claims an agent carries its operator's role in, in its access token.
 	Claims []string `json:"claims"`
 
 	// Scopes The standard scopes an agent's sign-in asks for so Pocket ID releases them.

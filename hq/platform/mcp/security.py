@@ -37,10 +37,10 @@ from hq.platform.core import strict_json
 from hq.platform.core.network import strict_host
 from hq.platform.core.outside_requests import thread_of_its_own
 from hq.platform.mcp.identity import set_principal
+lazy from hq.domains.control_plane.provider_adapters.pocket_id import ROLE_SCOPES
 lazy from hq.platform.application.agent_access import accepted
 lazy from hq.platform.application.agent_admission import Stopped, Unadmitted, carrying, challenge
 lazy from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable
-lazy from hq.domains.control_plane.provider_adapters.pocket_id import ROLE_SCOPES
 lazy from hq.platform.core import bindings
 lazy from hq.platform.mcp import listen
 

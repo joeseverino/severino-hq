@@ -7033,7 +7033,7 @@
               "email",
               "email_verified"
             ],
-            "description": "The claims a person's agent carries its role in, in its access token.",
+            "description": "The claims an agent carries its operator's role in, in its access token.",
             "items": {
               "type": "string"
             },

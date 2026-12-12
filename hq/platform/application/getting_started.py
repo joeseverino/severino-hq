@@ -13,8 +13,9 @@ lazy from django.utils.text import slugify
 from .projection import read_once
 from .routes import reverse
 from .security import Principal
-lazy from . import cadence, pocket_id_reading
+lazy from . import cadence
 lazy from .connections.catalog import connection_added
+lazy from .findings.controller import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
 lazy from .pocket_id_manager import registration
@@ -94,7 +95,7 @@ def _pocket_id_steps() -> tuple[SetupStep, ...]:
     something HQ has never read right on it, done once nothing is left; what
     was right before and is wrong now is a finding instead."""
 
-    reading = pocket_id_reading.current()
+    reading = pocket_id_reading()
     if reading is None or not reading.status.read:
         return ()
     owners = dict.fromkeys(item.owner for item in reading.left)

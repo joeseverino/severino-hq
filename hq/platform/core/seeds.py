@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 from uuid import NAMESPACE_URL, uuid5, uuid7
 
 from django.apps import apps
@@ -306,7 +306,7 @@ def _renewal(ended: str) -> Callable[[Any], None]:
     return seed
 
 
-def _pocket_id(state: "example_estate.agents.PocketIDState") -> Callable[[Any], None]:
+def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], None]:
     """The example estate with HQ's manager client in Pocket ID not registered
     yet, registered with every reading right, refused after Pocket ID took its
     key, with a key the host's TPM no longer loads, registered with nothing

@@ -179,12 +179,14 @@ def issuer() -> str:
 
 @dataclass(frozen=True, slots=True)
 class Standing:
-    """The sign-in key as an operator's page shows it: what holds it, its id,
-    and, where the host's signer cannot use it, why and the command on the
-    host that fixes it."""
+    """The sign-in key as an operator's page shows it: what holds it, its id
+    and public half (a JWK, as the provider's form takes it), and, where the
+    host's signer cannot use it, why and the command on the host that fixes
+    it."""
 
     held_by: str
     key_id: str = ""
+    public_key: str = ""
     unusable: str = ""
     command: str = ""
 
@@ -201,10 +203,13 @@ def standing() -> Standing:
             except SignerError as exc:
                 return Standing(held_by="This host's TPM", unusable=str(exc), command=exc.command)
             key = cast(dict[str, str], answer["key"])
-            return Standing(held_by=str(answer["held_by"]), key_id=key["kid"])
+            return Standing(held_by=str(answer["held_by"]), key_id=key["kid"], public_key=json.dumps(key))
         case KeyFile() as file:
             path = Path(settings.OIDC_RP_CLIENT_KEY_PATH)
-            return Standing(held_by=file.held_by, key_id=_public_jwk(_held(path))["kid"] if path.exists() else "")
+            if not path.exists():
+                return Standing(held_by=file.held_by)
+            jwk = _public_jwk(_held(path))
+            return Standing(held_by=file.held_by, key_id=jwk["kid"], public_key=json.dumps(jwk))
 
 
 def registration() -> dict[str, str]:

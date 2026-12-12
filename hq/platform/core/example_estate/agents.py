@@ -474,10 +474,6 @@ EXAMPLE_PUBLIC_KEY = json.dumps(
 )
 
 
-# The sign-in key's id where no key file or TPM holds one here.
-EXAMPLE_SIGN_IN_KEY_ID = "s1GnInK3yThumbpr1ntExAmPlE0123456789abcdefgh"
-
-
 # The manager key's command on the host when the TPM no longer loads it.
 EXAMPLE_RENEW = "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --renew controller"
 
@@ -496,7 +492,7 @@ _POCKET_ID_SETTINGS = (
 )
 # A key HQ does not sign with, as a thumbprint, and a secret's first characters.
 EXAMPLE_OTHER_KEY = "x0Y1z2A3b4C5d6E7f8G9h0I1j2K3l4M5n6O7p8Q9r0S"
-EXAMPLE_SECRET = "pk_7Fq2"
+EXAMPLE_PREFIX = "pk_7Fq2"
 
 
 def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
@@ -504,7 +500,9 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
     (registered), each never right (unset), or each read right before and
     wrong now (drifted)."""
 
-    sign_in = sign_in_key.standing().key_id or EXAMPLE_SIGN_IN_KEY_ID
+    # The key HQ signs in with, made as ``manage.py sign_in_key`` makes it,
+    # so the reading is judged against it as on a running HQ.
+    sign_in = json.loads(sign_in_key.registration()["Public key"])["kid"]
     right, drifted = state == "registered", state == "drifted"
 
     def client(client_id: str, key: str) -> dict:
@@ -513,7 +511,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
             "found": True,
             "keys": [key] if right else sorted([key, EXAMPLE_OTHER_KEY]),
             "replay": right,
-            "secrets": [] if right else [EXAMPLE_SECRET],
+            "secrets": [] if right else [EXAMPLE_PREFIX],
             "device_code": not right,
             "held_keys": [] if state == "unset" else [key],
             "held_replay": state != "unset",
@@ -523,11 +521,19 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
     missing = [] if right else ["groups", "email", "email_verified"]
     return {
         "read": True,
-        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in),
+        # Never set up, the sign-in client pins a key HQ no longer signs with.
+        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in)
+        | ({"keys": [EXAMPLE_OTHER_KEY]} if state == "unset" else {}),
         "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID),
         "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": state != "unset"},
         "agents": [
-            {"client": agent, "found": True, "device_code": True, "restricted": right, "groups": ["admins"] if right else []}
+            {
+                "client": agent,
+                "found": True,
+                "device_code": True,
+                "restricted": right,
+                "groups": ["admins"] if right else [],
+            }
             for agent in sorted(grants)
         ],
         "settings": [
@@ -569,7 +575,7 @@ def pocket_id_manager(state: PocketIDState) -> None:
         "granted": sorted(record.spec["grants"]) if registered else [],
         "key_id": EXAMPLE_KEY_ID if state != "unusable" else "",
         "public_key": EXAMPLE_PUBLIC_KEY if state != "unusable" else "",
-        "registered": state != "unregistered" and state != "unusable",
+        "registered": state not in {"unregistered", "unusable"},
         "refused": state == "refused",
         "documents": registered,
         "allowlisted": [DOCUMENT] if registered else [],

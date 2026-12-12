@@ -78,14 +78,7 @@ func pocketIDThumbprint(raw any) string {
 // read held right on it carried: the one key it pinned alone, Replay
 // protection on, no secret.
 func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllowedGroupsDto, last pocketIDClient) pocketIDClient {
-	read := pocketIDClient{
-		Client: id, Keys: []string{}, Addresses: []string{}, Secrets: []string{}, Groups: []string{},
-		HeldKeys: last.HeldKeys, HeldReplay: last.HeldReplay, HeldAlone: last.HeldAlone,
-		Policy: pocketIDPolicy{Missing: []string{}},
-	}
-	if read.HeldKeys == nil {
-		read.HeldKeys = []string{}
-	}
+	read := pocketIDClient{Client: id, HeldKeys: last.HeldKeys, HeldReplay: last.HeldReplay, HeldAlone: last.HeldAlone}
 	found, ok := listed[id]
 	if !ok {
 		return read
@@ -126,7 +119,7 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 // under a scope an agent's sign-in asks for (oidc/claims_service.go,
 // isScopeMatching).
 func pocketIDMissing(policy pocketidapi.ClaimMappingPolicyDto, reads runtime.PocketIDAPISpecPocketIDReads) []string {
-	missing := []string{}
+	var missing []string
 	for _, claim := range reads.Claims {
 		released := slices.ContainsFunc(deref(policy.ClaimMappings), func(mapping pocketidapi.ClaimMappingDto) bool {
 			return mapping.ClaimName == claim && deref(mapping.AccessToken) && mapping.SourceType == "user_field" && mapping.SourceValue == claim &&
@@ -181,7 +174,7 @@ func pocketIDDefault(ctx context.Context, client *pocketidapi.ClientWithResponse
 
 // pocketIDSettings is each setting the spec's reads name, in their order.
 func pocketIDSettings(settings []pocketidapi.AppConfigVariableDto, reads runtime.PocketIDAPISpecPocketIDReads) []runtime.PocketIDAPIStatusPocketIDSetting {
-	shown := []runtime.PocketIDAPIStatusPocketIDSetting{}
+	var shown []runtime.PocketIDAPIStatusPocketIDSetting
 	for _, key := range reads.Settings {
 		for _, setting := range settings {
 			if setting.Key == key {
@@ -214,7 +207,7 @@ func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, 
 	policy.Held = last.Policy.Held || len(policy.Missing) == 0
 	reading := pocketIDReading{
 		manager: pocketIDClientRead(spec.Manager, listed, last.ManagerClient), policy: policy,
-		agents: []pocketIDClient{}, settings: pocketIDSettings(settings, spec.Reads),
+		settings: pocketIDSettings(settings, spec.Reads),
 	}
 	if spec.SignIn != "" {
 		reading.signIn = pocketIDClientRead(spec.SignIn, listed, last.SignInClient)

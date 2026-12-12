@@ -450,8 +450,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     - No caller can unlink a socket or bind one of its own in its place:
       only root writes the directory. So the answer a container reads is the
       one its own signer's service gave, and the public key the Connections
-      page shows to register is the TPM's, while HQ's web process itself is
-      not compromised. A web process that is draws its own page; the
+      page shows to register, once HQ reads that the client lacks it, is the
+      TPM's, while HQ's web process itself is not compromised. A web process that is draws its own page; the
       registration `hq-host sign --provision` prints on the host is the one
       to trust.
     - `hq-host sign --provision` and `--renew` first remove, as root, every

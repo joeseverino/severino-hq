@@ -305,8 +305,7 @@ func pocketIDAllowlisted(settings []pocketidapi.AppConfigVariableDto) ([]string,
 		if err := json.Unmarshal([]byte(setting.Value), &allowlisted); err != nil {
 			return nil, &ProviderError{Message: "pocket id's metadata document allowlist is not a list of URLs"}
 		}
-		// An empty list sorts to nil, which HQ would read as no list at all.
-		return append([]string{}, slices.Sorted(slices.Values(allowlisted))...), nil
+		return slices.Sorted(slices.Values(allowlisted)), nil
 	}
 	return []string{}, nil
 }
