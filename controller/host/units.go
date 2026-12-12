@@ -136,6 +136,49 @@ func passStarters(dir string) ([]string, error) {
 	return starters, nil
 }
 
+// runOnce is each service or service instance of names whose unit and
+// drop-ins under dir make it a oneshot that does not remain after it exits
+// (systemd.service(5)): it ends once it has run and reads inactive again, so
+// the setup runs it and never counts it among what it keeps running.
+func runOnce(dir string, shipped, names []string) ([]string, error) {
+	var once []string
+	for _, name := range names {
+		if !strings.HasSuffix(name, ".service") || strings.Contains(name, "@.") {
+			continue
+		}
+		file := name
+		if instance(name) {
+			file = template(name)
+		}
+		kind, remains := "", false
+		for _, part := range append([]string{file}, dropInsOf(name, shipped)...) {
+			assignments, err := serviceAssignments(filepath.Join(dir, part))
+			if err != nil {
+				return nil, err
+			}
+			for _, assignment := range assignments {
+				key, value, _ := strings.Cut(assignment, "=")
+				switch key {
+				case "Type":
+					kind = value
+				case "RemainAfterExit":
+					remains = systemdTrue(value)
+				}
+			}
+		}
+		if kind == "oneshot" && !remains {
+			once = append(once, name)
+		}
+	}
+	return once, nil
+}
+
+// systemdTrue is whether value is one of systemd's words for true
+// (systemd.syntax(7)).
+func systemdTrue(value string) bool {
+	return slices.Contains([]string{"1", "yes", "y", "true", "t", "on"}, strings.ToLower(value))
+}
+
 // start starts each of names, those that start a controller pass under the
 // unit directory units last: a pass reads the state of every unit HQ ships,
 // so one that began while the rest were still stopped would report them so.

@@ -5,11 +5,12 @@ Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Security
 [Service]
 # As the account whose key it loads, the one that may read it.
 User=severino-hq-signer-%i
-# Started on each install with the rest, at boot, and when the key's
-# directory changes (severino-hq-sign-probe@.path), and a failure is the
-# operator's to read in hq-host check, never one that holds a deploy: so the
-# start returns once the probe runs, and its result is the unit's.
-Type=exec
+# Run at boot, on each install and when the key's directory changes
+# (severino-hq-sign-probe@.path): a oneshot that ends once it has proved the
+# key, so each of those starts runs it again. A failure is the operator's to
+# read in hq-host check, never one that holds a deploy, so the install queues
+# its start without waiting on it.
+Type=oneshot
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host sign --probe %i
 # A host with a TPM whose keys are in files: told so in the status the probe
 # leaves, which hq-host check prints, and no failure.
