@@ -6,6 +6,7 @@ from functools import cache
 
 lazy from hq.domains.control_plane.bridge_actions import CONTROLLER
 lazy from hq.domains.jobs.runner import SCHEDULER
+lazy from hq.platform.application.agent_access import client_names
 
 from .labels import dotted
 from .routes import reverse
@@ -19,6 +20,7 @@ from .security import (
     MCP_INTERFACE,
     WEB_INTERFACE,
 )
+lazy from .entity_links import https_url
 lazy from .tables import Cell
 
 # Each interface named on its own, as in a list of them: "MCP, API".
@@ -95,10 +97,14 @@ class Attribution:
     # The held change whose decision ``approved_by`` took, by its id, where
     # one did: its entry is where "approved by" opens.
     approval: str = ""
+    # Worded into a stored sentence, which keeps the verified client id: a
+    # name read now would be frozen into the row.
+    stored: bool = False
 
     def __post_init__(self) -> None:
         # A person who approves their own agent's request is still its
-        # approver, so ``approved_by`` stays and opens the approval.
+        # approver, so ``approved_by`` stays and opens the approval. Compared
+        # as the verified ids, never the names an agent chooses for itself.
         if self.through == self.actor:
             object.__setattr__(self, "through", "")
 
@@ -114,7 +120,7 @@ class Attribution:
         """Who acted, by name: a person first and then the agent that acted
         for them, "joe, through example-agent", else whoever acted alone."""
 
-        return f"{self.actor}, through {self.through}" if self.through else self.actor
+        return f"{self.actor}, through {self._agent(self.through)}" if self.through else self.actor
 
     @property
     def asker(self) -> str:
@@ -125,7 +131,17 @@ class Attribution:
             return self.named
         if own := _machinery().get((self.actor, self.interface)):
             return own
-        return f"{self.actor}, {self.door}" if self.door else self.actor
+        actor = self._agent(self.actor)
+        return f"{actor}, {self.door}" if self.door else actor
+
+    def _agent(self, client: str) -> str:
+        """An agent's client as a person reads it: the name its metadata
+        document gives it (``client_names``), else its client id. Only a
+        client named by its document's https address has one to read."""
+
+        if self.stored or not https_url(client):
+            return client
+        return client_names().get(client, client)
 
     @property
     def approval_url(self) -> str:

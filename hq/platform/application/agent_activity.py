@@ -107,14 +107,11 @@ class DevicePrompt:
 
     agent: str
     device: DeviceRow
-    # Whom it acts for: the reader, or nobody for a machine's own token.
-    for_you: bool
+    record: AgentDevice
 
     @property
     def text(self) -> str:
-        owner = f"owned by {self.device.owner}" if self.device.owner else "a tagged device"
-        acts = "wants to act for you from" if self.for_you else "wants to act from"
-        return f"{self.agent} {acts} {self.device.name}, {owner}"
+        return agent_devices.wants_to_act(self.agent, self.record)
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,7 +223,7 @@ def prompts(found: list[AgentStanding]) -> list[DevicePrompt]:
     """Each device in ``found`` awaiting the approval of the person they were read for."""
 
     return [
-        DevicePrompt(standing.name, device, for_you=device.record.person_id is not None)
+        DevicePrompt(standing.name, device, device.record)
         for standing in found
         for device in standing.devices
         if device.standing is DeviceStanding.AWAITING and device.yours and device.record is not None

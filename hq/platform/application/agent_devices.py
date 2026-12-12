@@ -161,6 +161,15 @@ def device_anchor(key: int | str) -> str:
     return f"device-{key}"
 
 
+def wants_to_act(agent: str, device: AgentDevice) -> str:
+    """What a device awaiting approval asks, as every page says it: the agent
+    by the name a person reads it as, and the device and whose it is."""
+
+    acts = "wants to act from" if device.person_id is None else "wants to act for you from"
+    owner = f"owned by {device.owner}" if device.owner else "a tagged device"
+    return f"{agent} {acts} {device.name or device.node_id}, {owner}"
+
+
 def where(principal: Principal) -> str:
     """The address of ``principal``'s device's row on HQ's Agents page, or "" with no record of it."""
 

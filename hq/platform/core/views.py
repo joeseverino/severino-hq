@@ -368,13 +368,13 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         context["recent_days"] = agent_activity.RECENT.days
         # Each client's latest events, drawn as the audit log draws its rows,
         # once however many people signed it in: an audit row names the client.
-        by_client = {standing.identity.client_id: standing.activity for standing in standings}
+        by_client = {standing.identity.client_id: standing for standing in standings}
         context["agent_entries"] = tuple(
-            history.HistoryGroup(tuple(history.entries(list(activity.latest))), client)
-            for client, activity in by_client.items()
-            if activity.latest
+            history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.name)
+            for standing in by_client.values()
+            if standing.activity.latest
         )
-        context["refused_count"] = sum(activity.refused for activity in by_client.values())
+        context["refused_count"] = sum(standing.activity.refused for standing in by_client.values())
         context["client_setup"] = agent_activity.CLIENT_SETUP
         context["mcp_address"] = mcp_address()
         context["placement"] = agent_devices.placement_posture()

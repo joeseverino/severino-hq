@@ -10,7 +10,7 @@ import json
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from functools import cache
@@ -723,7 +723,7 @@ def bound_who() -> Attribution:
     user = _signed_in(context)
     user = user if user is not None and user.is_authenticated else None
     metadata = {"interface": context.interface, "actor": _actor(context, user, stamped_user=False)}
-    return who(AuditLog(user=user, metadata=metadata))
+    return replace(who(AuditLog(user=user, metadata=metadata)), stored=True)
 
 
 def _actor(context: OperationContext, user: AbstractBaseUser | None, *, stamped_user: bool) -> str:

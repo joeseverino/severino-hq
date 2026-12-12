@@ -40,6 +40,7 @@ from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .own_devices import SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
+from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import Refusal
@@ -334,13 +335,17 @@ def applied(api: ManagedResource) -> PocketIDAPIStatus:
 
 def client_names() -> Mapping[str, str]:
     """The name each agent named by a metadata document gives itself, by its
-    client id, as the last apply found them; none where it cannot be read."""
+    client id, as the last apply found them; none where it cannot be read.
+    Read once however many agents a page names."""
 
-    try:
-        record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
-        return applied(record).names if record else {}
-    except DatabaseError, ValidationError:
-        return {}
+    def load() -> Mapping[str, str]:
+        try:
+            record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
+            return applied(record).names if record else {}
+        except DatabaseError, ValidationError:
+            return {}
+
+    return read_once("agent_access.client_names", load)
 
 
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:

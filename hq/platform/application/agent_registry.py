@@ -130,7 +130,7 @@ def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
         )
         say_on_save(
             first,
-            f"First seen: {Attribution(str(first), principal.interface).asker}, "
+            f"First seen: {Attribution(str(first), principal.interface, stored=True).asker}, "
             f"granted {counted(len(granted), 'permission')}",
         )
         try:
