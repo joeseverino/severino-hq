@@ -160,10 +160,8 @@ class AppUpdate:
             return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
         if self.scanned:
             return Answer(Phrase("Nothing serious", Tone.GOOD))
-        if self.readable and not self.pins and any(item.standing.built_here for item in self.containers):
-            return Answer(Phrase("Not checked", Tone.ATTENTION), ("It rebuilds on the host",))
         if self.readable and not self.pins:
-            return Answer(Phrase("Nothing new", Tone.GOOD), ("It moves no image",))
+            return Answer(Phrase("Not checked", Tone.ATTENTION), ("It rebuilds on the host",))
         if any(pin.unlisted for pin in self.pins):
             publisher = self.publisher or "Its publisher"
             return Answer(Phrase("Can't check", Tone.ATTENTION), (f"{publisher} publishes no package list",))

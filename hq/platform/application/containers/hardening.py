@@ -151,7 +151,8 @@ class Hardening:
         removals = [removal for removal in self.removals if removal.check == check_id]
         if not changes and not removals:
             return None
-        cautions = tuple(each.caution for each in (*removals, *changes) if each.caution)
+        said = (*(removal.caution for removal in removals), *(change.caution for change in changes))
+        cautions = tuple(caution for caution in said if caution)
         return Edit("\n".join(change.yaml for change in changes), tuple(each.key for each in removals), cautions)
 
     def covers(self, check_id: str) -> bool:
