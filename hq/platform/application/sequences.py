@@ -26,7 +26,7 @@ from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .findings.steps import Do, Remedy
 from .labels import dotted, lower_first
-from .tone import Phrase, Tone
+from .tone import Tone
 from .ui import ended
 lazy from .command_routes import command_url
 lazy from .domains import host_specs
@@ -57,7 +57,6 @@ PERSON: Final = "person"
 # What a step says once it has stood under way past its ``stalls_after``.
 STALLED: Final = "Stalled"
 # What a step says while it waits, unless its declaration words its wait.
-WAITS: Final = Phrase("Waiting", Tone.NEUTRAL)
 # The states a step stands at while it is not done, and those it may stall in.
 _OPEN = (IDLE, QUEUED, RUNNING, FAILED)
 _UNDER_WAY = (IDLE, QUEUED, RUNNING)
@@ -134,13 +133,21 @@ class Step:
     def said(self) -> str:
         """Its title and its word, as a card's line and a finding's claim say them: ``Checks running``."""
 
-        return f"{self.title} {lower_first(self.standing.label)}"
+        return f"{self.title} {lower_first(self.standing.label)}".rstrip()
+
+    @property
+    def words(self) -> str:
+        """Its word where its mark does not say it: none once done, and none
+        that only names its state."""
+
+        own = replace(self.standing, word="").label
+        return "" if self.done or str(self.standing.label) == str(own) else str(self.standing.label)
 
     @property
     def line(self) -> str:
-        """Its word and its detail as one line, where it folds its parts under it."""
+        """What it says beyond its mark as one line, where it folds its parts under it."""
 
-        return str(dotted(self.standing.label, self.detail))
+        return str(dotted(self.words, self.detail))
 
     @property
     def detail(self) -> str:
@@ -159,6 +166,12 @@ class Step:
         """Its title as a link to the page that holds it, None where none does."""
 
         return declared_link(self.title, self.standing.url) if self.standing.url else None
+
+    @property
+    def words_link(self) -> EntityLink | None:
+        """Its words as a link to the page that holds it, where it says any and one does."""
+
+        return declared_link(self.words, self.standing.url) if self.standing.url and self.words else None
 
     @property
     def part(self) -> PartAnswer:
@@ -229,10 +242,18 @@ class Sequence:
         return None if self.at_work else self.next
 
     @property
+    def later(self) -> tuple[Step, ...]:
+        """The steps it has not reached: waiting, neither the one it stands at
+        nor the person's to take, so their place in the order says all of it."""
+
+        at, yours = self.at, self.yours
+        return tuple(step for step in self.steps if step.standing.state == IDLE and step not in (at, yours))
+
+    @property
     def said(self) -> str:
         """Where it stands and the person's next step, each in its few words,
-        as the line a card leads with says them: ``Checks running. Approve:
-        yours, once checks pass.``; its last step once every step is done.
+        as a finding and an answer say them: ``Checks running. Approve:
+        waiting on run 0a1b2c3d.``; its last step once every step is done.
         What each says beyond its word is its step's, never repeated here,
         and a next step with a sentence of its own (why its press waits, what
         it does) says itself in its line, beside its press."""
@@ -242,7 +263,9 @@ class Sequence:
             return ""
         lines = (
             at.said if at is not yours else "",
-            f"{yours.title}: {lower_first(yours.standing.label)}" if yours and not yours.standing.note else "",
+            f"{yours.title}: {lower_first(yours.standing.label)}"
+            if yours and yours.standing.label and not yours.standing.note
+            else "",
         )
         return " ".join(ended(line) for line in lines if line)
 
@@ -375,8 +398,9 @@ class StepSpec[Subject]:
     # None where the subject's way does not pass through the step.
     reads: Callable[[Subject], Read | None]
     by: str
-    # What it says while it waits on the steps before it, read idle with no word.
-    waiting: str = WAITS
+    # What it waits for while it stands at it idle with no word, where its
+    # place in the order does not say it (``Once it is due``); "" for none.
+    waiting: str = ""
     # The press that takes it, so it is the person's only while the subject
     # offers that press (``SequenceSpec.press``); "" for a step no press takes.
     takes: str = ""
@@ -413,7 +437,7 @@ class StepSpec[Subject]:
         ):
             stood = f"{standing.label} for more than {Span(self.stalls_after)}"
             standing = replace(standing, state=FAILED, word=STALLED, note=str(dotted(stood, standing.note)))
-        if standing.state == IDLE and not standing.word:
+        if standing.state == IDLE and not standing.word and self.waiting:
             standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press
         return Step(self.title, standing, read.parts, PERSON if yours else read.by or self.by, read.told, until)

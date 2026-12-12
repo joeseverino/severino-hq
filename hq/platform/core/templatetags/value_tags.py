@@ -37,6 +37,7 @@ from hq.platform.application.labels import (
     dotted_html,
     human_bytes,
     short_commit as _short_commit,
+    short_run as _short_run,
 )
 from hq.platform.application.line_breaks import breakable, button_words, code_spans, held
 from hq.platform.application.moments import (
@@ -206,6 +207,13 @@ def short_commit(sha: object) -> Code:
     (``labels.short_commit``)."""
 
     return _short_commit(sha)
+
+
+@register.filter
+def short_run(run_id: object) -> str:
+    """``{{ run.id|short_run }}``: a run as every page names it in short (``labels.short_run``)."""
+
+    return _short_run(run_id)
 
 
 @register.filter

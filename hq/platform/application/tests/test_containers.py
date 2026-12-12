@@ -207,16 +207,18 @@ class StandingTests(TestCase):
         )
 
 
-def built(*, digests=(), build=True, **held):
-    """thumb on example-box, from a tag no registry holds, of a service the
-    apps repository's Compose file builds (or names only, ``build`` false),
-    with the repository's ``held`` fields; its machine's copy holds ``digests``."""
+def built(*, build=True, runs="example-thumb:local", **held):
+    """thumb on example-box, started as ``runs``, from a tag no registry holds,
+    of a service the apps repository's Compose file builds (or names only,
+    ``build`` false), with the repository's ``held`` fields. Its machine's
+    copy carries the repository digest Docker's containerd store gives a build."""
 
     reference = "example-thumb:local"
-    inventory("portainer.container", [running("thumb", reference)])
+    inventory("portainer.container", [running("thumb", runs)])
     copy = {"connection_ref": "example-portainer", "host": "example-box", "id": "sha256:ccc", "tags": [reference]}
-    users = [{"container": "thumb", "reference": reference, "service": "thumb"}]
-    inventory("portainer.image", [{**copy, "digests": list(digests), "containers": users}])
+    users = [{"container": "thumb", "reference": runs, "service": "thumb"}]
+    digests = ["example-thumb@sha256:ccc"]
+    inventory("portainer.image", [{**copy, "digests": digests, "containers": users}])
     project = {"connection_ref": "example-portainer", "host": "example-box", "name": "thumb"}
     inventory("portainer.compose_project", [{**project, "config_files": ["/srv/apps/thumb/compose.yaml"]}])
     service = {"path": "compose/thumb/compose.yaml", "service": "thumb", "image": reference, "build": build}
@@ -253,15 +255,21 @@ class BuiltHereTests(TestCase):
         self.assertFalse(checked & {"source-known", "tag-current"})
         self.assertIn("no-urgent", checked)
 
-    def test_an_image_a_registry_digest_names_or_a_service_that_builds_nothing_is_pulled(self):
+    def test_a_build_whose_name_moved_to_a_newer_build_still_reads_as_built_on_its_host(self):
+        built(runs="sha256:ccc")
+
+        found = self.thumb().standing
+
+        self.assertTrue(found.built_here)
+        self.assertEqual(found.unread, "")
+
+    def test_an_image_of_a_service_that_builds_nothing_is_pulled(self):
         from ..public_registry import wanted_images
 
-        for case in ({"digests": ["docker.io/library/example-thumb@sha256:ddd"]}, {"build": False}):
-            with self.subTest(**case):
-                built(**case)
+        built(build=False)
 
-                self.assertFalse(self.thumb().standing.built_here)
-                self.assertEqual(list(wanted_images()), ["docker.io/library/example-thumb"])
+        self.assertFalse(self.thumb().standing.built_here)
+        self.assertEqual(list(wanted_images()), ["docker.io/library/example-thumb"])
 
 
 class ToneTests(TestCase):

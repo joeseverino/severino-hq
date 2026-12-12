@@ -1,7 +1,7 @@
 """A declared workflow's steps as ``{% steps of=... %}`` draws them: under way
 with its checks folded, a check failing that opens its fold and names it, one that ran to
 its end with a part that failed, one stopped on the host, one whose
-person's step is refused, its press in that step's line, and one whose
+person's step is held by a run in its way, its press in that step's line, and one whose
 person's step folds its parts, its press under the fold."""
 
 from dataclasses import replace
@@ -22,12 +22,12 @@ _KEY = "app_update:example-host:apps"
 _DRAWN = '{% section "Example update" %}{% steps of=sequence %}{% endsection %}'
 
 
-def _waiting(*steps: tuple[str, str]) -> tuple[Step, ...]:
-    return tuple(Step(title, Standing(IDLE, word=word), by=HOST) for title, word in steps)
+def _waiting(*titles: str) -> tuple[Step, ...]:
+    return tuple(Step(title, Standing(IDLE), by=HOST) for title in titles)
 
 
-_AFTER = (("Preview", "After you approve"), ("Merge", "After the preview"))
-_LATER = (("Apply", "After it merges"), ("Health check", "After it applies"))
+_AFTER = ("Preview", "Merge")
+_LATER = ("Apply", "Health check")
 
 
 def _check(name: str, state: str, word: str, note: str, *, told: bool = False) -> Step:
@@ -36,7 +36,7 @@ def _check(name: str, state: str, word: str, note: str, *, told: bool = False) -
 
 
 def _opened() -> Step:
-    return Step("Pull request", Standing(DONE, word="#58 opened", url=_PULL), by=GITHUB)
+    return Step("Pull request", Standing(DONE, "#58", word="Opened", url=_PULL), by=GITHUB)
 
 
 def _checking(*checks: Step) -> dict[str, Sequence]:
@@ -51,7 +51,7 @@ def _checking(*checks: Step) -> dict[str, Sequence]:
     steps = (
         _opened(),
         Step("Checks", standing, checks, by=GITHUB),
-        Step("Approve", Standing(IDLE, word="Yours, once checks pass"), by=PERSON),
+        Step("Approve", Standing(IDLE), by=PERSON),
         *_waiting(*_AFTER, *_LATER),
     )
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
@@ -110,25 +110,26 @@ def _failed() -> dict[str, Sequence]:
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
-        Step("Approve", Standing(IDLE, word="Yours to approve"), by=PERSON),
+        Step("Approve", Standing(IDLE), by=PERSON),
         Step("Preview", Standing(FAILED, stopped, word="Failed", url="/example/runs/1/"), by=HOST),
         *_waiting(_AFTER[1], *_LATER),
     )
     return {"sequence": Sequence(_KEY, "example/apps#58", steps)}
 
 
-_REASON = "An example reason it waits."
+_REASON = "example-host is busy with a run of “Empty a cache”. Ask again once that run ends."
 
 
 def _held() -> dict[str, object]:
-    """The person's step refused, its press in its line saying no reason of
-    its own, since the step's sentence is the reason."""
+    """The person's step held by another run on its machine: the run named in
+    short and linked beside its disabled press, whose reason is its
+    description, never a line of the page."""
 
     checks = (_check("validate", DONE, "Passed", "58 s"),)
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
-        Step("Approve", Standing(IDLE, _REASON, word="Needs an example"), by=PERSON),
+        Step("Approve", Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/"), by=PERSON),
         *_waiting(*_AFTER, *_LATER),
     )
     press = PageAction("Approve example", "/example/approve/", refusal=_REASON)

@@ -276,13 +276,12 @@ APPROVAL = StepSpec(
     "Approval",
     _approval,
     GITHUB,
-    waiting="After it composes",
     stalls_after=WAITING_SERIOUS_AFTER.value,
     finds=WAITING_RULE,
 )
-CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval", finds=ON_ITS_WAY)
-REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
-DEPLOY = StepSpec("Deploy", _deploy, GITHUB, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
+CHECKS = StepSpec("Checks", _checks, GITHUB, finds=ON_ITS_WAY)
+REHEARSE = StepSpec("Rehearse", _rehearse, HOST, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
+DEPLOY = StepSpec("Deploy", _deploy, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 PRODUCTION = StepSpec("Production", _production, GITHUB)
 
 # The example estate's one delivery.

@@ -414,7 +414,15 @@ def checks_running() -> None:
     ).told(
         about=update["head"],
         said_at=timezone.now(),
-        fact={**said["fact"], "name": "scan", "started_at": started, "url": queued["url"]},
+        fact={
+            **said["fact"],
+            "name": "scan",
+            "status": "in_progress",
+            "conclusion": "",
+            "started_at": started,
+            "completed_at": None,
+            "url": queued["url"],
+        },
     ).save()
 
 

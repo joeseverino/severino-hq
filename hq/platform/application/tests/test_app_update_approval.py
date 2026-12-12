@@ -488,6 +488,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(self.applies().count(), 2)
 
     def test_no_press_is_offered_while_another_run_holds_its_playbook_or_its_machine(self):
+        from ..work_runs import run_url
         from .procedures import RESTART_RUN, manifest
 
         self.supply(applies(), manifest(hosts=(APP,)))
@@ -505,6 +506,10 @@ class ApproveUpdateTests(TestCase):
                 # Drawn unusable, saying why, rather than refused once pressed.
                 act, state = page.context["container"]["act"], page.context["container"]["state"]
                 self.assertEqual(act.refusal, state.approval.held)
+                # Its Approve step says what clears it, linked to the run in its way.
+                (approve,) = [step for step in state.flow.steps if step.title == "Approve"]
+                self.assertEqual(approve.standing.label, state.approval.clears)
+                self.assertEqual(approve.standing.url, run_url(str(held["operation"]["id"])))
                 transaction.set_rollback(True)
 
     def test_a_failed_apply_held_back_by_another_run_leads_with_its_own_run(self):

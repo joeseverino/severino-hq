@@ -77,6 +77,7 @@ _RUNS = uuid5(NAMESPACE_URL, "https://example.com/runs")
 _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
 _FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
 _APPROVED = uuid5(NAMESPACE_URL, "https://example.com/approved")
+_IN_THE_WAY = uuid5(NAMESPACE_URL, "https://example.com/in-the-way")
 
 CACHE_FLUSH = "homelab.cache_flush"
 DISK_REPORT = "homelab.disk_report"
@@ -434,6 +435,26 @@ def _applying(person: Principal, host: str) -> None:
         approver=person,
         parameters={"revision": APPLY_REVISION},
     )
+
+
+def in_the_way(person: Principal) -> None:
+    """The cache flush asked on the server by ``person`` a minute ago, once
+    the runs there ended, and taken by its worker, so an update applied
+    there waits for it. Claimed by name: the worker's next claim may be
+    another machine's run."""
+
+    def taken(run: OperationRequest) -> None:
+        claimed = timezone.now() - timedelta(seconds=50)
+        OperationRequest.objects.filter(pk=run.pk).update(
+            state=OperationRequest.State.CLAIMED,
+            claimed_by=WORKER,
+            claimed_at=claimed,
+            lease_expires_at=timezone.now() + WORKING_LEASE,
+        )
+
+    _freed(MACHINE)
+    with numbered(_IN_THE_WAY):
+        _asked(operation_registry()[CACHE_FLUSH], MACHINE, person, timedelta(minutes=1), taken, approver=person)
 
 
 def _freed(host: str) -> None:

@@ -21,12 +21,12 @@ from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers.running import Container, containers
 from .github_estate import check_state, check_step
-from .labels import capfirst, dotted, lower_first
+from .labels import capfirst, dotted
 from .moments import when
 from .projection import read_once
 from .quoted import Quoted
 from .routes import reverse
-from .sequences import PERSON, WAITS, Example, Read, SequenceSpec, Step, StepSpec
+from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import agreed, ended
 lazy from .app_update_approval import RECEIPT, REFUSED, pull_applied, waits_on
@@ -161,7 +161,7 @@ def _pull_request(state: UpdateState) -> Read:
         assert state.managed is not None  # noqa: S101 - a merged update is in a repository HQ manages
         return Read(Standing(DONE, note=f"In {state.managed.repository}", word="Merged"))
     if (update := state.update) is not None:
-        return Read(Standing(DONE, word=f"{update.label} opened", url=update.url))
+        return Read(Standing(DONE, update.label, word="Opened", url=update.url))
     return Read(state.pull or Standing(IDLE), yours=True)
 
 
@@ -193,9 +193,22 @@ def _approve(state: UpdateState) -> Read:
         )
     if state.approval.login:
         return _login_refused(state)
-    if state.kind == UpdateKind.OPEN and not state.approval.held:
-        return Read(Standing(IDLE, state.approval.said, word="Yours now"), yours=True)
-    return Read(Standing(IDLE), yours=True)
+    if state.kind != UpdateKind.OPEN:
+        return Read(Standing(IDLE), yours=True)
+    return _held(state)
+
+
+def _held(state: UpdateState) -> Read:
+    """The person's step: what its press does, and while something holds
+    the press, what clears it in a few words, linked to the run in its way;
+    nothing while its pull request's checks have not passed, which its
+    Checks step says."""
+
+    approval, update = state.approval, state.update
+    checking = update is not None and (update.checks.state if update.checks else "") != "success"
+    word = "" if not approval.held or checking else approval.clears
+    url = approval.run.url if approval.held and approval.run else ""
+    return Read(Standing(IDLE, approval.said, word=word, url=url), yours=True)
 
 
 def _preview(state: UpdateState) -> Read:
@@ -254,9 +267,7 @@ def _apply(state: UpdateState) -> Read:
         if state.kind == UpdateKind.MERGED and state.approval.login:
             return _login_refused(state)
         if state.kind == UpdateKind.MERGED:
-            return Read(
-                Standing(IDLE, state.approval.said, word=WAITS if state.approval.held else "Yours now"), yours=True
-            )
+            return _held(state)
         return WAITING
     apply = asked.apply
     run = asked.run(apply)
@@ -337,7 +348,7 @@ def again(state: UpdateState) -> OperationAsked | None:
     if lines is None or not state.flow.at_work or operation is None:
         return None
     step = lines.step
-    said = f"{step.title} {lower_first(step.line)}"
+    said = str(dotted(step.said, step.detail))
     message = ended(f"Already asked. {said}" if step.live else said)
     return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 
@@ -351,16 +362,15 @@ def _subjects() -> dict[str, UpdateState]:
 
 # The example estate's containers, by the step each seed leaves its update at.
 _UPDATED, _MERGED, _HELD = "docker-host-01:home-automation", "docker-host-01:immich", "docker-host-01:jellyfin"
+_BUILT = "docker-host-01:thumbnailer"
 
 PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening)
-APPROVE = StepSpec(
-    "Approve", _approve, PERSON, waiting="Yours, once checks pass", takes=APPROVE_PRESS, applies=_opening
-)
-PREVIEW = StepSpec("Preview", _preview, HOST, waiting="After you approve", applies=_opening)
-MERGE = StepSpec("Merge", _merge, GITHUB, waiting="After the preview", applies=_opening)
-APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges", takes=APPLY_PRESS, applies=_moved)
-HEALTH = StepSpec("Health check", _health, HOST, waiting="After it applies", applies=_moved)
+APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
+PREVIEW = StepSpec("Preview", _preview, HOST, applies=_opening)
+MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening)
+APPLY = StepSpec("Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved)
+HEALTH = StepSpec("Health check", _health, HOST, applies=_moved)
 
 UPDATE = SequenceSpec(
     "app_update",
@@ -380,6 +390,10 @@ UPDATE = SequenceSpec(
         "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE),
         "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE),
+        # Another run working on its machine holds the press until it ends.
+        "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE),
+        # A change to the sources its host builds its image from is approved as a pin's is.
+        "source-to-approve": Example("app-update-source", _BUILT, APPROVE, IDLE, APPROVE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED, APPROVE),
         # Its machine refused the login the preview plays as, so it is refused before it is asked.

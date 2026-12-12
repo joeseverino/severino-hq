@@ -1100,6 +1100,22 @@ def resolver_update(newer: dict[str, str]) -> dict:
     return app_update(APPS, RESOLVER_APP, 59, newer)
 
 
+def source_update() -> None:
+    """Renovate's update of a module the built app's image is built from,
+    checks passing: it changes the app's sources and pins no image."""
+
+    update = app_update(APPS, BUILT, 61, {BUILT: ""})
+    module = {"status": "modified", "additions": 1, "deletions": 1, "app": BUILT}
+    files = [{**module, "path": f"compose/{BUILT}/src/{name}"} for name in ("go.mod", "go.sum")]
+    update |= {
+        "title": "Update module example.com/imaging to v1.4.2",
+        "files": files,
+        "changed_files": len(files),
+        "apps": [{"app": BUILT, "read": True, "images": []}],
+    }
+    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}"} | update)
+
+
 def _built() -> dict:
     """The service of the apps repository whose image its host builds."""
 

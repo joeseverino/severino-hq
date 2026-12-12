@@ -58,7 +58,7 @@ lazy from .display_words import Code
 lazy from .finding_flow import FINDING_RUN
 lazy from .findings.runs import finding_run
 lazy from .json_schemas import json_schema
-lazy from .labels import lower_first, say
+lazy from .labels import lower_first, say, short_run
 lazy from .moments import Span, moment, since_when
 lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
@@ -486,7 +486,7 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     return HeldWords(
         sentence,
         run_url(str(holding["id"])),
-        f"Waiting for “{title}”",
+        f"Waiting on {short_run(holding['id'])}",
         cancel=holder_cancel(holding, principal),
     )
 

@@ -39,7 +39,7 @@ of its repository instead: the production deploy, and the repository's alerts.
         {% if standing.newer|length > 1 %}<small>newest of {{ standing.newer|length|counted:"newer release,newer releases" }}</small>{% endif %}
       {% elif standing.update_state == "current" %}
         <small>No newer version.</small>
-      {% elif standing.update_note %}
+      {% elif standing.update_note and not update.tone %}
         <small>{{ standing.update_note }}</small>
       {% endif %}
       {% if standing.reading.said %}<small>{% include "partials/_reading_age.html" with reading=standing.reading only %}</small>{% endif %}

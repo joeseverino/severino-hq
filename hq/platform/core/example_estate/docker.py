@@ -188,12 +188,13 @@ def running_digest(image):
 
 def _pulled(name, image):
     ref = _ref(image)
-    # Docker keeps a build's tag as written, and no registry digest for it.
+    # Docker keeps a build's tag as written, and its containerd store names
+    # the build by a repository digest of its own, which no registry holds.
     built = name == BUILT
     return _on_machine(
         id=digest("image-id", name),
         tags=[image if built else f"{ref.name}:{ref.tag}"],
-        digests=[] if built else [f"{ref.name}@{running_digest(image)}"],
+        digests=[f"{ref.name}@{digest('image-id', name) if built else running_digest(image)}"],
         created_at=iso(UP_FOR + timedelta(days=2)),
         size=180_000_000 + len(name) * 9_000_000,
         containers=[{"container": name, "reference": started_by(name, image), "service": name}],

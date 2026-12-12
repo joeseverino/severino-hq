@@ -48,7 +48,7 @@ def previewed(changed: int) -> Example:
 
     return Example(
         given=given,
-        raises=(Raised(on(PLAYBOOK, "Approve yours now")),) if changed else (),
+        raises=(Raised(on(PLAYBOOK, "Approve")),) if changed else (),
     )
 
 
