@@ -27,6 +27,11 @@ export function withinContract(event: InboundArrival): boolean {
   );
 }
 
+/** The most characters the contract allows `member` of an event. */
+export function arrivalBound(member: "token"): number {
+  return arrival.properties[member].maxLength;
+}
+
 const encoder = new TextEncoder();
 
 const ROTATED = "The socket token has changed";

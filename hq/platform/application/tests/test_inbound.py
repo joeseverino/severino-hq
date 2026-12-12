@@ -44,6 +44,12 @@ def worker(*events: dict) -> dict:
     return {"source": "worker", "events": list(events)}
 
 
+def local(*events: dict) -> dict:
+    """As the listener on the Worker on HQ's own host posts them."""
+
+    return {"source": "local", "events": list(events)}
+
+
 def asked() -> list[str]:
     return sorted(ReadRequest.objects.values_list("kind", flat=True))
 
@@ -170,33 +176,78 @@ class ApplyEventsTests(TestCase):
 
         self.assertEqual(asked(), ["cloudflare.alert", "cloudflare.tunnel"])
 
+    def test_a_pocket_id_change_has_the_reconcile_read_pocket_id_again_now(self):
+        """As the Worker forwards Pocket ID's audit-log stream: each event's
+        type, the client it names and its own id. A change to a client has
+        the controller's next pass read Pocket ID again, which no sweep does;
+        a signed-out session changes nothing HQ reads, and once read again
+        nothing more is due."""
+
+        from hq.domains.control_plane.models import ManagedResource, OperationRequest
+        from hq.platform.core.testing import declare
+
+        from ..controller import schedule_automatic_operations
+
+        read = timezone.now() - timedelta(minutes=5)
+        api = declare("pocket-id-api", "pocket_id.api", generation=1, observed_generation=1, last_observed_at=read)
+        event = {"provider": "pocket_id", "received_at": "2026-12-12T14:08:21Z"}
+
+        self.apply(local({**event, "event": "SESSION_REVOKED", "delivery_id": "40076462-b5d1-4957-b607-8d424cbbaaf9"}))
+        schedule_automatic_operations("example-controller")
+        self.assertFalse(OperationRequest.objects.exists())
+
+        self.apply(local({
+            **event, "event": "CLIENT_SECRET_CREATED", "subject": "Example agent",
+            "delivery_id": "354d3e9b-1f32-4f0e-90ec-2bd7a53ac5c5",
+        }))  # fmt: skip
+        schedule_automatic_operations("example-controller")
+        queued = OperationRequest.objects.get()
+        self.assertEqual((queued.resource, queued.action), (api, OperationRequest.Action.RECONCILE))
+
+        queued.delete()
+        ManagedResource.objects.filter(pk=api.pk).update(last_observed_at=timezone.now() + timedelta(seconds=1))
+        schedule_automatic_operations("example-controller")
+        self.assertFalse(OperationRequest.objects.exists())
+
     @override_settings(SEVERINO_CLIENT_KEY="tpm:/run/severino-hq-sign/web/sign.sock")
     def test_a_read_no_snapshot_holds_lands_once_it_is_read(self):
-        """The web's read of its signer stores no snapshot: an event that
-        asked it is waiting until the web's read ends, and read once it has."""
+        """The reconcile's recheck of Pocket ID and the web's read of its
+        signer store no snapshot: an event that asked either is waiting until
+        the reconcile reads the resource again, or the web's read ends, and
+        read once it has."""
 
-        from hq.domains.control_plane.models import InboundEvent
+        from hq.domains.control_plane.models import InboundEvent, ManagedResource
         from hq.domains.jobs.models import Job, JobState
         from hq.domains.jobs.testing import held_jobs
+        from hq.platform.core.testing import declare
 
         from ..asks import DONE, QUEUED
         from ..inbound_flow import LANDED, Arrived
         from ..inbound_reads import item_of
 
+        api = declare("pocket-id-api", "pocket_id.api", last_observed_at=timezone.now() - timedelta(minutes=5))
         with held_jobs():
+            self.apply(local({
+                "provider": "pocket_id", "event": "CLIENT_UPDATED", "subject": "Example agent",
+                "delivery_id": "354d3e9b-1f32-4f0e-90ec-2bd7a53ac5c5", "received_at": "2026-12-12T14:08:21Z",
+            }))  # fmt: skip
             self.apply({"source": "host", "events": [{
                 "provider": "host", "event": "sign_in_key.done", "subject": "severino-hq-sign-probe@web.service",
                 "delivery_id": "job-4036-1797085701000000000", "received_at": "2026-12-12T14:08:21Z",
             }]})  # fmt: skip
 
-        def landed() -> str:
-            return LANDED.of(Arrived.of(item_of(InboundEvent.objects.get()))).standing.state
+        def landed() -> dict[str, str]:
+            return {
+                event.provider: LANDED.of(Arrived.of(item_of(event))).standing.state
+                for event in InboundEvent.objects.all()
+            }
 
-        self.assertEqual(landed(), QUEUED)
+        self.assertEqual(landed(), {"pocket_id": QUEUED, "host": QUEUED})
 
         read = timezone.now() + timedelta(seconds=1)
+        ManagedResource.objects.filter(pk=api.pk).update(last_observed_at=read)
         Job.objects.filter(kind="sign_in.read").update(state=JobState.SUCCEEDED, finished_at=read)
-        self.assertEqual(landed(), DONE)
+        self.assertEqual(landed(), {"pocket_id": DONE, "host": DONE})
 
     def test_a_host_event_outside_the_declaration_makes_nothing_due(self):
         from hq.domains.control_plane.models import InboundEvent
@@ -252,17 +303,20 @@ class ApplyEventsTests(TestCase):
         self.assertIsNotNone(channel_standing(InboundSource.WORKER).seen_at)
         self.assertIsNone(channel_standing(InboundSource.HOST).seen_at)
 
-    def test_a_reconnect_asks_every_reading_the_worker_carries(self):
-        from hq.domains.control_plane.provider_adapters import INBOUND
-
-        routed = sorted(
-            {kind for spec in INBOUND.values() if spec.path for kinds in spec.events.values() for kind in kinds}
-        )
+    def test_a_reconnect_asks_every_reading_its_own_worker_carries(self):
+        """A gap in one channel is repaired by reading again what that
+        channel carries: Cloudflare's Worker GitHub's, the host's own Pocket
+        ID's, and neither the other's."""
 
         answer = self.apply({**worker(), "reconnected": True})
 
-        self.assertEqual(asked(), routed)
-        self.assertEqual(sorted(answer["asked"]), routed)
+        self.assertIn("github.repository", asked())
+        self.assertNotIn("pocket_id.api", asked())
+        self.assertEqual(sorted(answer["asked"]), asked())
+        ReadRequest.objects.all().delete()
+
+        self.apply({**local(), "reconnected": True})
+        self.assertEqual(asked(), ["pocket_id.api"])
         ReadRequest.objects.all().delete()
 
         self.apply({**worker(), "reconnected": False})

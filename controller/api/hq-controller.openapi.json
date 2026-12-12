@@ -6181,6 +6181,11 @@
               "maxLength": 64
             },
             "type": "object"
+          },
+          "token": {
+            "description": "A back-channel logout's token, forwarded whole, which HQ verifies as its logout view does.",
+            "maxLength": 8192,
+            "type": "string"
           }
         },
         "required": [
@@ -6228,12 +6233,14 @@
           "cloudflare_api",
           "github_app",
           "host",
+          "pocket_id",
           "tailscale"
         ],
         "x-enum-varnames": [
           "InboundProviderCloudflareAPI",
           "InboundProviderGitHubApp",
           "InboundProviderHost",
+          "InboundProviderPocketID",
           "InboundProviderTailscale"
         ]
       },
@@ -6242,10 +6249,12 @@
         "description": "Who was told an event happened: the listener on the Worker's socket, or HQ's own host jobs.",
         "enum": [
           "worker",
+          "local",
           "host"
         ],
         "x-enum-varnames": [
           "InboundSourceWorker",
+          "InboundSourceLocal",
           "InboundSourceHost"
         ]
       },

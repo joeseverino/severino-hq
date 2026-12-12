@@ -1,6 +1,8 @@
 """Ending the HQ sessions a person holds: every one, or those of one identity provider session."""
 
+import logging
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Annotated, Literal, TypedDict
 
 from django.conf import settings
@@ -16,6 +18,11 @@ from hq.platform.core.models import AuditLog
 from .command_fields import Describe
 from .linked_accounts import SIGN_IN, sign_in_subject
 from .ui import counted
+lazy from . import tokens
+lazy from .capabilities import run_capability
+lazy from .refusal_codes import Door, answered_by
+lazy from .refusal_status import refusal_of
+lazy from .security import internal_principal
 
 # The capability the identity provider's back-channel logout runs.
 SIGN_OUT = "session.sign_out"
@@ -69,3 +76,72 @@ def sign_out(command: SignOutCommand) -> SessionsEnded:
             required=True,
         )
     return {"ok": True, "sessions": len(theirs)}
+
+
+logger = logging.getLogger("severino.auth")
+
+LOGOUT_TOKEN_TYPES = frozenset({"logout+jwt"})
+LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
+
+
+class Ended(StrEnum):
+    """What HQ made of a logout token, wherever it arrived."""
+
+    # The sessions it names are ended, or were by the same token before.
+    ENDED = "ended"
+    # The token's fault: not a logout token of HQ's client, or a jti spent on another subject.
+    REFUSED = "refused"
+    # HQ's: the provider sends it again.
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class Logout:
+    ended: Ended
+    # The person it names, once the token is verified; "" for one refused unread.
+    subject: str = ""
+
+
+def end_sessions(token: str) -> Logout:
+    """End the HQ sessions a back-channel logout ``token`` names, once it
+    verifies: the one way a logout is acted on, whether the provider posted
+    it here or through the events Worker on HQ's host."""
+
+    try:
+        claims = tokens.decode(
+            token,
+            tokens.signing_key(token),
+            algorithms=(settings.OIDC_RP_SIGN_ALGO,),
+            audience=settings.OIDC_RP_CLIENT_ID,
+            types=LOGOUT_TOKEN_TYPES,
+        )
+    except tokens.TokenError:
+        return Logout(Ended.REFUSED)
+    subject = claims.get("sub")
+    events = claims.get("events")
+    # What a logout token holds that decode does not ask of every token
+    # (section 2.6): its event, no nonce, so an ID token is never one, and a subject.
+    if not isinstance(events, dict) or LOGOUT_EVENT not in events or "nonce" in claims:
+        logger.warning("Rejected a logout token that is not one.", extra={"event": "auth.logout.rejected"})
+        return Logout(Ended.REFUSED)
+    if not isinstance(subject, str) or not subject.strip():
+        logger.warning("Rejected a logout token naming nobody.", extra={"event": "auth.logout.rejected"})
+        return Logout(Ended.REFUSED)
+    jti = claims.get("jti")
+    # Required by section 2.4, and the retry key that makes a redelivered token act once.
+    if not isinstance(jti, str) or not jti:
+        logger.warning("Rejected a logout token with no jti.", extra={"event": "auth.logout.rejected"})
+        return Logout(Ended.REFUSED, subject.strip())
+    ran = run_capability(
+        SIGN_OUT,
+        {"subject": subject.strip(), "sid": str(claims.get("sid") or "")},
+        principal=internal_principal("oidc-backchannel-logout"),
+        idempotency_key=jti,
+    )
+    if ran.answer.get("ok"):
+        return Logout(Ended.ENDED, subject.strip())
+    code = refusal_of(ran.answer).code
+    logger.warning("A logout token was not acted on: %s.", code, extra={"event": "auth.logout.rejected"})
+    # A jti that is no retry key, or one already spent on another subject, is the
+    # token's fault; anything else is HQ's, which the provider retries.
+    return Logout(Ended.REFUSED if code in answered_by(Door.RETRY_KEY) else Ended.FAILED, subject.strip())

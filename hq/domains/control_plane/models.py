@@ -334,10 +334,12 @@ class ReadRequest(TimestampedModel):
 
 
 class InboundSource(models.TextChoices):
-    """Who told HQ an event happened: the listener on the Worker's socket, or
-    HQ's own host jobs. Each label is what every page calls the channel."""
+    """Who told HQ an event happened: the listener on the socket of
+    Cloudflare's Worker or of the one on HQ's own host, or HQ's own host jobs.
+    Each label is what every page calls the channel."""
 
     WORKER = "worker", "Event listener"
+    LOCAL = "local", "Local event listener"
     HOST = "host", "Host"
 
 

@@ -718,6 +718,7 @@ const (
 	InboundProviderCloudflareAPI InboundProvider = "cloudflare_api"
 	InboundProviderGitHubApp     InboundProvider = "github_app"
 	InboundProviderHost          InboundProvider = "host"
+	InboundProviderPocketID      InboundProvider = "pocket_id"
 	InboundProviderTailscale     InboundProvider = "tailscale"
 )
 
@@ -730,6 +731,8 @@ func (e InboundProvider) Valid() bool {
 		return true
 	case InboundProviderHost:
 		return true
+	case InboundProviderPocketID:
+		return true
 	case InboundProviderTailscale:
 		return true
 	default:
@@ -740,6 +743,7 @@ func (e InboundProvider) Valid() bool {
 // Defines values for InboundSource.
 const (
 	InboundSourceHost   InboundSource = "host"
+	InboundSourceLocal  InboundSource = "local"
 	InboundSourceWorker InboundSource = "worker"
 )
 
@@ -747,6 +751,8 @@ const (
 func (e InboundSource) Valid() bool {
 	switch e {
 	case InboundSourceHost:
+		return true
+	case InboundSourceLocal:
 		return true
 	case InboundSourceWorker:
 		return true
@@ -3373,6 +3379,9 @@ type InboundArrival struct {
 	// SaidAt When the body says the fact was said, in the provider's words.
 	SaidAt  string `json:"said_at,omitempty"`
 	Subject string `json:"subject,omitempty"`
+
+	// Token A back-channel logout's token, forwarded whole, which HQ verifies as its logout view does.
+	Token string `json:"token,omitempty"`
 }
 
 // InboundBatch What one source was told happened (inbound.apply_events). No events says it is listening.

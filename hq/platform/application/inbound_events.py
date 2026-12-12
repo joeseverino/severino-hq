@@ -16,12 +16,12 @@ from django.db.models import Q
 from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
 from hq.domains.control_plane.bridge_names import Enumeration
-from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundSource, told_fact
+from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
-lazy from hq.domains.control_plane.provider_spec import InboundSpec
+lazy from hq.domains.control_plane.provider_spec import LOGOUT_ARRIVAL, InboundSpec, Sender
 
 from . import readings, workers
 from .card_items import Answer, Kpi
@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 # What each channel's reader is called in a sentence about it, as its
 # channel's label (``InboundSource``) says it at the head of one.
 LISTENER_NAMED: Final = "event listener"
+LOCAL_NAMED: Final = "local event listener"
 HOST_NAMED: Final = "host event reader"
 
 # How often each channel's reader (the Worker's listener, the Docker reader)
@@ -87,6 +88,15 @@ class InboundArrival(TypedDict):
             Field(max_length=12, description="Each value of the fact, by its field."),
         ]
     ]
+    token: NotRequired[
+        Annotated[
+            str,
+            Field(
+                max_length=8192,
+                description="A back-channel logout's token, forwarded whole, which HQ verifies as its logout view does.",
+            ),
+        ]
+    ]
 
 
 @with_config(extra="forbid")
@@ -113,13 +123,17 @@ def unheard(source: InboundSource) -> WorkerState:
     return WorkerState.UNHEARD if source == InboundSource.HOST else WorkerState.NOT_CONFIGURED
 
 
-def setup_guide(standing: WorkerStanding) -> str:
-    """Where setting up the listener and the Worker it hears is written down,
-    for a channel not set up; "" for any other."""
+# Where setting up each listener and the Worker it hears is written down.
+_SET_UP = {InboundSource.WORKER: "12-hear-providers-events", InboundSource.LOCAL: "senders-on-this-host"}
 
-    if standing.state is not WorkerState.NOT_CONFIGURED:
+
+def setup_guide(source: InboundSource, standing: WorkerStanding) -> str:
+    """Where setting up ``source``'s listener and the Worker it hears is
+    written down, for a channel not set up; "" for any other."""
+
+    if standing.state is not WorkerState.NOT_CONFIGURED or source not in _SET_UP:
         return ""
-    return docs_url("Install.md", "12-hear-providers-events")
+    return docs_url("Install.md", _SET_UP[source])
 
 
 def channel(source: InboundSource) -> str:
@@ -135,7 +149,13 @@ def channel_standing(source: InboundSource) -> WorkerStanding:
     return WorkerStanding.heard(
         readings.heard(channel(source)),
         SILENT_AFTER,
-        named=worded(LISTENER_NAMED if source == InboundSource.WORKER else HOST_NAMED),
+        named=worded(
+            LISTENER_NAMED
+            if source == InboundSource.WORKER
+            else LOCAL_NAMED
+            if source == InboundSource.LOCAL
+            else HOST_NAMED
+        ),
         unheard=unheard(source),
     )
 
@@ -165,10 +185,23 @@ def falls_silent() -> datetime | None:
 
 
 def arrives_by(spec: InboundSpec) -> InboundSource:
-    """The channel a declaration's events arrive by: the Worker routes each
-    one with a path, and HQ's own host jobs tell the rest."""
+    """The channel a declaration's events arrive by: the Worker its sender
+    reaches routes each one with a path, and HQ's own host jobs tell the rest."""
 
-    return InboundSource.WORKER if spec.path else InboundSource.HOST
+    if not spec.path:
+        return InboundSource.HOST
+    return InboundSource.LOCAL if spec.sender == Sender.HOST else InboundSource.WORKER
+
+
+def told_since(kind: str, since: datetime) -> bool:
+    """Whether an event HQ took after ``since`` made ``kind`` due: how a kind
+    its reconcile reads, which no sweep answers an ask of, is read again."""
+
+    providers = [provider for provider, spec in INBOUND.items() if any(kind in kinds for kinds in spec.events.values())]
+    if not providers:
+        return False
+    told = InboundEvent.objects.filter(provider__in=providers, outcome=InboundOutcome.APPLIED, applied_at__gt=since)
+    return any(kind in reads for reads in told.values_list("reads", flat=True))
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +229,9 @@ def taken() -> tuple[Taken, ...]:
         alike: dict[tuple[str, ...], list[str]] = {}
         for event, reads in spec.events.items():
             alike.setdefault(reads, []).append(event)
+        if spec.logout_path:
+            # A sign-out ends sessions, and makes nothing due.
+            alike.setdefault((), []).append(LOGOUT_ARRIVAL)
         source = arrives_by(spec)
         found += (
             Taken(
@@ -320,7 +356,7 @@ def _routes(answers: list[dict[str, Any]]) -> tuple[RouteAnswers, ...]:
     declared = [
         (spec.path, label, label, spec.scheme.proof, spec.secret_binding)
         for provider, spec in INBOUND.items()
-        if spec.scheme
+        if spec.scheme and spec.sender == Sender.REMOTE
         for label in (provider_label(provider),)
     ]
     listener = (capfirst(LISTENER_NAMED), f"the {LISTENER_NAMED}", "token", inbound_worker.SOCKET_TOKEN)

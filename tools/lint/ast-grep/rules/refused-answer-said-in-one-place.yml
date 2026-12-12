@@ -10,12 +10,10 @@
 # The application's and the MCP door's readers go through refusal_of too;
 # refusal_status is where the envelope is read.
 #
-# The exceptions: the identity provider's back-channel logout, which answers
-# another server, where the status it chooses tells that server whether to
-# retry, which no refusal's own status says. And two readers of a result that
-# is no capability's envelope, only a dict with an "error" key of its own: a
-# refresh's sub-results (projects.refresh_summary) and the DNS resolver's
-# answer (lookup.look_up_address).
+# The exceptions: two readers of a result that is no capability's envelope,
+# only a dict with an "error" key of its own: a refresh's sub-results
+# (projects.refresh_summary) and the DNS resolver's answer
+# (lookup.look_up_address).
 id: refused-answer-said-in-one-place
 language: python
 severity: error
@@ -33,7 +31,6 @@ ignores:
   - "**/tests/**"
   - "**/test_*.py"
   - "**/migrations/**"
-  - "hq/platform/core/oidc_logout.py"
   - "hq/platform/application/refusal_status.py"
 rule:
   not:

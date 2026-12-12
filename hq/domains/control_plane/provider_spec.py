@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import StrEnum
 from functools import cache
 from typing import Annotated, Any, Literal, NamedTuple, get_args, get_type_hints
 
@@ -316,6 +317,20 @@ def pointed(body: Any, path: str) -> str:
     return node if isinstance(node, str) else ""
 
 
+class Sender(StrEnum):
+    """Where a provider's sender runs, and so which copy of the events Worker
+    serves its route: Cloudflare's, for one on the internet, or the one on
+    HQ's own host in workerd, for one beside HQ, whose requests never leave
+    the host."""
+
+    REMOTE = "remote"
+    HOST = "host"
+
+
+# What a back-channel logout arrives as: its token, which HQ verifies itself.
+LOGOUT_ARRIVAL = "backchannel_logout"
+
+
 @dataclass(frozen=True, slots=True)
 class InboundSpec:
     """The events one provider tells HQ of, and the readings each makes due.
@@ -332,6 +347,12 @@ class InboundSpec:
     # rest; the readings it makes due.
     events: Mapping[str, tuple[str, ...]]
     path: str = ""
+    # Which copy of the Worker serves the route.
+    sender: Sender = Sender.REMOTE
+    # Where the provider posts an OpenID back-channel logout token, served by
+    # the Worker that serves ``path``: it forwards the token whole as a
+    # LOGOUT_ARRIVAL, and HQ verifies it as its logout view does.
+    logout_path: str = ""
     scheme: SignatureScheme | None = None
     # Where a batched body's JSON array of events is, each read on its own:
     # an RFC 6901 pointer, "" for a body that is the array; None for a body
@@ -401,6 +422,8 @@ class InboundSpec:
             )
         if self.unnamed_event and not self.event_pointer:
             raise ValueError("Only an event named in its body can arrive with no name.")
+        if self.logout_path and (not self.path or self.logout_path == self.path):
+            raise ValueError("A logout route is a second route of a provider the Worker already serves.")
 
     def declared(self, event: str) -> str:
         """The entry ``event`` is taken by: its own, else its name's before
@@ -413,6 +436,8 @@ class InboundSpec:
         """``event`` in words, its action after them, in the tone its
         words carry; its name as words for one HQ does not take."""
 
+        if self.logout_path and event == LOGOUT_ARRIVAL:
+            return "Sign-out"
         if not (entry := self.declared(event)):
             return field_label(event)
         words, tone = words_and_tone(self.named[entry])

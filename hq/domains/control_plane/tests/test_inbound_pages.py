@@ -104,6 +104,7 @@ class EventsPageTests(TestCase):
     def test_a_listener_never_heard_points_to_its_setup_and_the_host_is_not_called_unset(self):
         empty = self.client.get(reverse("control_plane:events"))
         channel_heard(InboundSource.WORKER)
+        channel_heard(InboundSource.LOCAL)
         listening = self.client.get(reverse("control_plane:events"))
 
         self.assertContains(empty, "No events yet.")

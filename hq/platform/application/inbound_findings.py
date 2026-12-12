@@ -25,6 +25,7 @@ REFUSING = "events-worker-refusing"
 # The unit on HQ's machine that runs each channel's reader (deploy/systemd).
 READERS = {
     InboundSource.WORKER: "severino-hq-listener.service",
+    InboundSource.LOCAL: "severino-hq-listener.service",
     InboundSource.HOST: "severino-hq-events.service",
 }
 

@@ -5,18 +5,20 @@ import arrival from "../src/generated/arrival.json";
 import type { InboundArrival } from "../src/generated/arrival";
 import routes from "../src/generated/routes.json";
 import { LAST_EVENT_ID, LOG_AGE_MS, LOG_EVENTS, type Logged, type Opening } from "../src/hub";
-import { type Route, UNKNOWN, webhook } from "../src/webhook";
+import worker from "../src/index";
+import { UNKNOWN } from "../src/webhook";
 import pullRequest from "./fixtures/pull_request.opened.json";
 import ping from "./fixtures/ping.json";
 import push from "./fixtures/push.json";
 import tailscaleEvents from "./fixtures/tailscale.json";
 import cloudflareNotifications from "./fixtures/cloudflare.json";
-import siemEnvelope from "./fixtures/siem_envelope.json";
+import pocketIdBatch from "./fixtures/pocket_id.json";
 import facts from "./generated/facts.json";
 
 const github = routes.providers.find((route) => route.provider === "github_app")!;
 const tailscale = routes.providers.find((route) => route.provider === "tailscale")!;
 const cloudflare = routes.providers.find((route) => route.provider === "cloudflare_api")!;
+const pocketId = routes.providers.find((route) => route.provider === "pocket_id")!;
 const ORIGIN = "https://example.com";
 
 /** A listener: the Hub's opening, then each event its socket has been sent, in order. */
@@ -335,50 +337,66 @@ describe("a Cloudflare notification", () => {
 });
 
 /**
- * A route whose sender posts a JSON envelope of events under `events`, each
- * named by its own `id`, and resends a refused request until it is taken, as
- * an audit-log stream does (italypaleale/go-kit auditlogs/siem, the
- * envelope's shape in event.go). No route HQ takes declares one yet, so it
- * is Cloudflare's, its secret included, with the stream's pointers.
+ * The copy of the Worker HQ's own host runs for the senders beside HQ, as
+ * deploy/workerd/hq-events.capnp configures it: its SENDERS, and the key its
+ * Pocket ID route shares with Pocket ID.
  */
-const stream = {
-  ...cloudflare,
-  path: "/example-stream",
-  batch_pointer: "/events",
-  delivery_pointer: "/id",
-  event_pointer: "/eventType",
-  unnamed_event: "",
-  subject_pointer: "/targetUserId",
-  resends_refused: true,
-} as Route;
+const STREAM_KEY = "example-pocket-id-stream-key";
+const hosted = { ...env, SENDERS: "host", POCKET_ID_WEBHOOK_SECRET: STREAM_KEY } as unknown as Env;
 
-type Envelope = typeof siemEnvelope;
-
-/** POSTs `envelope` on the stream's route, with its length and the route's secret. */
-async function streamDelivery(envelope: Envelope): Promise<Response> {
-  const body = JSON.stringify(envelope);
-  const headers = {
-    "Content-Type": "application/json",
-    "Content-Length": String(new TextEncoder().encode(body).length),
-    [stream.scheme.header]: env.CLOUDFLARE_WEBHOOK_SECRET,
-  };
-  return webhook(new Request(`${ORIGIN}${stream.path}`, { method: "POST", headers, body }), env, stream);
+/** A request to the host's copy of the Worker. */
+function onHost(path: string, init: RequestInit): Promise<Response> {
+  const request = new Request(`${ORIGIN}${path}`, init) as Parameters<typeof worker.fetch>[0];
+  return worker.fetch(request, hosted);
 }
 
-describe("a batch nested in an envelope", () => {
-  const [granted, added] = siemEnvelope.events;
+/** POSTs `batch` on Pocket ID's route of the host's Worker, with the stream key it sends verbatim, or `key`. */
+async function pocketIdDelivery(batch: typeof pocketIdBatch, key: string | null = STREAM_KEY) {
+  const body = JSON.stringify(batch);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "Content-Length": String(new TextEncoder().encode(body).length),
+  };
+  if (key !== null) headers[pocketId.scheme.header] = key;
+  return onHost(pocketId.path, { method: "POST", headers, body });
+}
+
+/** POSTs a back-channel logout as Pocket ID sends one, its token form-encoded. */
+async function logoutDelivery(token: string): Promise<Response> {
+  const body = new URLSearchParams({ logout_token: token }).toString();
+  const headers = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Content-Length": String(new TextEncoder().encode(body).length),
+  };
+  return onHost(pocketId.logout_path, { method: "POST", headers, body });
+}
+
+describe("a sender beside HQ", () => {
+  it.each([pocketId.path, pocketId.logout_path])("is never answered on %s by the Worker on the internet", async (path) => {
+    const listener = await listen();
+
+    const response = await exports.default.fetch(`${ORIGIN}${path}`, { method: "POST", body: "{}" });
+    await cloudflareDelivery(cloudflareNotifications[1]);
+
+    expect(response.status).toBe(404);
+    expect(await listener.next()).toMatchObject({ provider: cloudflare.provider });
+  });
+});
+
+describe("a Pocket ID audit-log batch", () => {
+  const [secretAdded, groupRemoved, sessionRevoked] = pocketIdBatch.events;
 
   it("reaches a listener as each event it carries, under the event's own id", async () => {
     const listener = await listen();
 
-    const response = await streamDelivery(siemEnvelope);
+    const response = await pocketIdDelivery(pocketIdBatch);
 
     expect(response.status).toBe(202);
-    for (const event of [granted!, added!]) {
+    for (const event of [secretAdded!, groupRemoved!, sessionRevoked!]) {
       expect(await listener.next()).toStrictEqual({
-        provider: stream.provider,
+        provider: pocketId.provider,
         event: event.eventType,
-        subject: event.targetUserId,
+        subject: "clientName" in event.metadata ? event.metadata.clientName : "",
         delivery_id: event.id,
         received_at: expect.any(String),
       });
@@ -388,22 +406,22 @@ describe("a batch nested in an envelope", () => {
   it("sent again in a new envelope, its send time and its batch changed, is each event under the id it first had", async () => {
     const listener = await listen();
 
-    await streamDelivery({ ...siemEnvelope, sentAt: "2006-01-02T15:05:05Z", count: 1, events: [added!] });
+    await pocketIdDelivery({ ...pocketIdBatch, sentAt: "2026-12-12T14:09:20Z", count: 1, events: [groupRemoved!] });
 
-    expect(await listener.next()).toMatchObject({ event: added!.eventType, delivery_id: added!.id });
+    expect(await listener.next()).toMatchObject({ event: groupRemoved!.eventType, delivery_id: groupRemoved!.id });
   });
 
   it("is answered 202 with an event outside the contract, which reaches a listener by its names alone as unknown", async () => {
     const listener = await listen();
     const over = (member: "event" | "delivery_id") => "x".repeat(arrival.properties[member].maxLength + 1);
-    const unnamed = { ...granted!, id: "00000000-0000-4000-8000-000000000103", eventType: over("event") };
-    const unaddressed = { ...granted!, id: over("delivery_id") };
+    const unnamed = { ...secretAdded!, id: "00000000-0000-4000-8000-000000000103", eventType: over("event") };
+    const unaddressed = { ...secretAdded!, id: over("delivery_id") };
 
-    const response = await streamDelivery({ ...siemEnvelope, count: 3, events: [unnamed, unaddressed, added!] });
+    const response = await pocketIdDelivery({ ...pocketIdBatch, events: [unnamed, unaddressed, groupRemoved!] });
 
     expect(response.status).toBe(202);
     expect(await listener.next()).toStrictEqual({
-      provider: stream.provider,
+      provider: pocketId.provider,
       event: UNKNOWN,
       delivery_id: unnamed.id,
       received_at: expect.any(String),
@@ -411,7 +429,54 @@ describe("a batch nested in an envelope", () => {
     const second = await listener.next();
     expect(second).toMatchObject({ event: UNKNOWN });
     expect(second.delivery_id.length).toBeLessThanOrEqual(arrival.properties.delivery_id.maxLength);
-    expect(await listener.next()).toMatchObject({ event: added!.eventType, delivery_id: added!.id });
+    expect(await listener.next()).toMatchObject({ event: groupRemoved!.eventType, delivery_id: groupRemoved!.id });
+  });
+
+  it.each<[string, string | null]>([
+    ["another key", "example-other-stream-key"],
+    ["no key", null],
+  ])("with %s never reaches a listener", async (_, key) => {
+    const listener = await listen();
+
+    const refused = await pocketIdDelivery(pocketIdBatch, key);
+    await pocketIdDelivery({ ...pocketIdBatch, events: [sessionRevoked!] });
+
+    expect(refused.status).toBe(401);
+    expect(await listener.next()).toMatchObject({ event: sessionRevoked!.eventType });
+  });
+});
+
+describe("a back-channel logout", () => {
+  // The shape of a logout token: three base64url parts. HQ, never the Worker, verifies it.
+  const token = "eyJhbGciOiJSUzI1NiIsInR5cCI6ImxvZ291dCtqd3QifQ.eyJzdWIiOiJleGFtcGxlIn0.c2lnbmF0dXJl";
+
+  it("reaches a listener as its token, whole, under the token's digest", async () => {
+    const listener = await listen();
+
+    const response = await logoutDelivery(token);
+
+    expect(response.status).toBe(202);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toHex();
+    expect(await listener.next()).toStrictEqual({
+      provider: pocketId.provider,
+      event: routes.logout_event,
+      delivery_id: digest,
+      received_at: expect.any(String),
+      token,
+    });
+  });
+
+  it.each([
+    ["no token", "", 400],
+    ["a token longer than the contract holds", "x".repeat(arrival.properties.token.maxLength + 1), 400],
+  ])("with %s never reaches a listener", async (_, sent, status) => {
+    const listener = await listen();
+
+    const refused = await logoutDelivery(sent);
+    await logoutDelivery(token);
+
+    expect(refused.status).toBe(status);
+    expect(await listener.next()).toMatchObject({ event: routes.logout_event, token });
   });
 });
 

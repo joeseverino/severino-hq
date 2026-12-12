@@ -2,7 +2,7 @@
 // (index.ts states the security properties).
 import routes from "./generated/routes.json";
 import type { InboundArrival } from "./generated/arrival";
-import { withinContract } from "./hub";
+import { arrivalBound, withinContract } from "./hub";
 import { verify } from "./verify";
 
 // Each route's provider is one the contract takes: both are derived from INBOUND.
@@ -106,3 +106,30 @@ export async function webhook(request: Request, env: Env, route: Route): Promise
   for (const event of within) await hub(env).broadcast(event);
   return answer(within.length === events.length ? 202 : 400);
 }
+
+/**
+ * A back-channel logout: its token forwarded whole, as the contract bounds
+ * it, under its SHA-256, so a token sent again is the event already stored.
+ * It is signed by the identity provider and verified by HQ, so the Worker
+ * checks only its shape; one refused here is the provider's to give up on.
+ */
+export async function logout(request: Request, env: Env, route: Route): Promise<Response> {
+  if (request.method !== "POST") return answer(405);
+  const length = request.headers.get("Content-Length") ?? "";
+  if (!/^\d+$/.test(length)) return answer(411);
+  if (Number(length) > LOGOUT_BODY_BYTES) return answer(413);
+  const token = new URLSearchParams(await request.text()).get("logout_token") ?? "";
+  const arrival: InboundArrival = {
+    provider: route.provider,
+    event: routes.logout_event,
+    delivery_id: new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toHex(),
+    received_at: new Date().toISOString(),
+    token,
+  };
+  if (!token || !withinContract(arrival)) return answer(400);
+  await hub(env).broadcast(arrival);
+  return answer(202);
+}
+
+/** The largest form a logout token within the contract is posted in, each byte percent-encoded at worst. */
+const LOGOUT_BODY_BYTES = "logout_token=".length + 3 * arrivalBound("token");

@@ -1,6 +1,7 @@
 """What the estate was told happened outside it: GitHub's deliveries and a
-Cloudflare alert through the event listener, one it does not take, and a unit
-HQ's host saw fail."""
+Cloudflare alert through the event listener, one it does not take, a unit
+HQ's host saw fail, and Pocket ID's client change and sign-out through the
+Worker on HQ's host."""
 
 from datetime import timedelta
 
@@ -10,7 +11,9 @@ from hq.domains.control_plane.models import InboundEvent, InboundOutcome, Inboun
 from hq.domains.control_plane.observations.cloudflare import ALERT_KIND, EDGE_CERTIFICATE_KIND
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import UNIT_JOB, UNIT_KIND
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND as POCKET_ID_API
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.provider_spec import LOGOUT_ARRIVAL
 from hq.platform.application import readings
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.read_requests import read_request_lifetime
@@ -30,6 +33,8 @@ EVENTS = (
     ),
     (InboundSource.WORKER, GITHUB, "pull_request", "example/site", timedelta(hours=3), (REPOSITORY_KIND,)),
     (InboundSource.WORKER, GITHUB, "star", "example/hq", timedelta(hours=7), ()),
+    (InboundSource.LOCAL, "pocket_id", "CLIENT_UPDATED", "Example client", timedelta(minutes=2), (POCKET_ID_API,)),
+    (InboundSource.LOCAL, "pocket_id", LOGOUT_ARRIVAL, "example-person", timedelta(minutes=6), ()),
     (InboundSource.HOST, "host", f"{UNIT_JOB}.failed", "severino-hq-backup.service", timedelta(days=2), (UNIT_KIND,)),
 )
 
@@ -44,7 +49,8 @@ def _store(number: int, source, provider: str, event: str, subject: str, age: ti
         source=source,
         received_at=now - age,
         applied_at=now - age,
-        outcome=InboundOutcome.APPLIED if reads else InboundOutcome.IGNORED,
+        # A sign-out ends sessions, and makes nothing due to read.
+        outcome=InboundOutcome.APPLIED if reads or event == LOGOUT_ARRIVAL else InboundOutcome.IGNORED,
         reads=list(reads),
     )
 
@@ -59,6 +65,7 @@ def told() -> None:
         for number, each in enumerate(EVENTS, start=1):
             _store(number, *each)
     readings.record(readings.heartbeat(channel(InboundSource.WORKER)), {})
+    readings.record(readings.heartbeat(channel(InboundSource.LOCAL)), {})
     host = min(age for source, *_, age, _reads in EVENTS if source == InboundSource.HOST)
     readings.record(readings.heartbeat(channel(InboundSource.HOST)), {}, observed_at=now - host)
 

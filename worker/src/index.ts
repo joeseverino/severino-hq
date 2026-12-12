@@ -33,16 +33,36 @@
 //   most, so a listener that reconnects is sent what it missed. Only a
 //   socket of the current token is sent the log.
 // - Every secret is a Worker secret, named by the route that uses it.
+// - The same Worker runs on Cloudflare for the senders on the internet and on
+//   HQ's own host, in workerd, for the senders beside HQ, and each copy serves
+//   only the routes of its own senders (SENDERS), so a route of a sender
+//   beside HQ is never answered from the internet.
+// - A back-channel logout's token is its own credential, signed by the
+//   identity provider: the Worker forwards it whole, within the contract's
+//   bound, and HQ verifies it as its own logout view does before it acts.
 // - A request is logged as its method, path and status alone, never a header
 //   or the body, and counted in Analytics Engine by its path and status alone.
 import routes from "./generated/routes.json";
 import { bearer, Hub } from "./hub";
 import { sameSecret } from "./verify";
-import { answer, hub, type Route, webhook } from "./webhook";
+import { answer, hub, logout, type Route, webhook } from "./webhook";
 
 export { Hub };
 
-const ROUTES = new Map((routes.providers as Route[]).map((route): [string, Route] => [route.path, route]));
+type Handler = (request: Request, env: Env) => Promise<Response>;
+
+/** Each path the copy of the Worker for `senders` answers, by its handler. */
+function served(senders: string): Map<string, Handler> {
+  const handlers = new Map<string, Handler>();
+  for (const route of routes.providers as Route[]) {
+    if (route.sender !== senders) continue;
+    handlers.set(route.path, (request, env) => webhook(request, env, route));
+    if (route.logout_path) handlers.set(route.logout_path, (request, env) => logout(request, env, route));
+  }
+  return handlers;
+}
+
+const ROUTES: Partial<Record<string, Map<string, Handler>>> = { remote: served("remote"), host: served("host") };
 
 /** Whether `header` is `Bearer <token>` for a configured token, compared in constant time. */
 async function bearerMatches(header: string | null, token: string): Promise<boolean> {
@@ -59,8 +79,9 @@ async function socket(request: Request, env: Env): Promise<Response> {
 
 function answered(request: Request, env: Env, path: string): Promise<Response> | Response {
   if (path === routes.socket) return socket(request, env);
-  const route = ROUTES.get(path);
-  return route ? webhook(request, env, route) : answer(404);
+  // A copy given no SENDERS, or one HQ never names, serves no route.
+  const handler = ROUTES[env.SENDERS]?.get(path);
+  return handler ? handler(request, env) : answer(404);
 }
 
 export default {
