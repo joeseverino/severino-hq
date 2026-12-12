@@ -30,18 +30,19 @@ def violations(path: Path, lines: Iterable[bytes], *, script: bool) -> Iterator[
             yield number, "a mktemp template with a suffix after its X's"
 
 
-def main() -> int:
+def main(root: Path = ROOT) -> int:
     failed = False
-    sources = names("ls-files", "--cached", "--others", "--exclude-standard")
-    scripts = {ROOT / name: True for name in sources if (ROOT / name).is_file() and is_script(ROOT / name)}
-    workflows = {*ROOT.glob(".github/workflows/*.yml"), *ROOT.glob(".github/actions/*/action.yml")}
+    sources = names("ls-files", "--cached", "--others", "--exclude-standard", root=root)
+    scripts = {root / name: True for name in sources if (root / name).is_file() and is_script(root / name)}
+    workflows = {*root.glob(".github/workflows/*.yml"), *root.glob(".github/actions/*/action.yml")}
     for path in sorted(workflows):
         scripts.setdefault(path, False)
     for path, script in scripts.items():
-        name = str(path.relative_to(ROOT))
-        if script:
-            if "\n" in name or "\r" in name:
-                sys.exit(f"ShellCheck needs one path per line. Rename {name!r}.")
+        name = str(path.relative_to(root))
+        if script and ("\n" in name or "\r" in name):
+            print(f"ShellCheck needs one path per line. Rename {name!r}.", file=sys.stderr)
+            failed = True
+        elif script:
             print(name)
         with path.open("rb") as source:
             for line, why in violations(path, source, script=script):

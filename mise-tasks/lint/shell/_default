@@ -14,10 +14,13 @@ turn_share=1
 turn_bound=30m
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh
-# Through a file, so a failed listing fails the gate.
+# Through a file, so a failed listing fails the gate. Each step runs whatever
+# the one before found, so one run reports every failure.
 sources="$(mktemp)"
 trap 'rm -f "${sources}"' EXIT
-uv run python -m tools.gate.shell_sources >"${sources}"
+failed=0
+uv run python -m tools.gate.shell_sources >"${sources}" || failed=1
 # A file that does not parse in the dialect its first line names fails shellcheck.
-shellcheck -x --files-from="${sources}"
-mise run lint:shell:suites tests/shell/test-*.sh
+shellcheck -x --files-from="${sources}" || failed=1
+mise run lint:shell:suites tests/shell/test-*.sh || failed=1
+exit "${failed}"
