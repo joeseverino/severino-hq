@@ -56,7 +56,7 @@ class MeasureTests(SimpleTestCase):
 
         self.assertEqual((enforced.tone, quiet.tone), ("attention", "neutral"))
 
-    def test_a_count_under_its_total_reads_in_its_worst_shortfalls_tone(self):
+    def test_a_measurement_reads_in_its_worst_unmet_checks_tone(self):
         from dataclasses import replace
 
         alerts = _check("Alerts on", "Alerts are off", Reading.unmet())
@@ -68,7 +68,7 @@ class MeasureTests(SimpleTestCase):
 
         self.assertEqual(
             (tone(alerts, met), tone(replace(alerts, serious=True), met), tone(port, met, **{"Port kept": "DNS."})),
-            ("attention", "serious", "neutral"),
+            ("attention", "serious", "good"),
         )
         self.assertEqual(tone(met), "good")
 
