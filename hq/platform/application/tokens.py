@@ -6,7 +6,8 @@ Every door a token reaches reads it here, so no door depends on another.
 
 import logging
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -87,12 +88,26 @@ class SigningKeys:
     def __init__(self) -> None:
         self.held: dict[str, PyJWK] = {}
         self.wanted = threading.Event()
+        # When the last read began, as a POSIX time.
+        self.read_at = 0.0
 
     def load(self) -> None:
         """Read the key set now. Never while serving a request."""
 
+        self.read_at = time.time()
         client = PyJWKClient(settings.OIDC_OP_JWKS_ENDPOINT, cache_jwk_set=False, timeout=settings.OIDC_TIMEOUT)
         self.held = {key.key_id: key for key in client.get_signing_keys() if key.key_id}
+
+    def read_since(self, changed: float) -> None:
+        """Ask for a read when the provider changed the key it signs with after the last one began.
+
+        Pocket ID publishes a key only once something signs with it, so the
+        key a change brings is read when admission first learns of the change,
+        ahead of the first token signed with it.
+        """
+
+        if changed > self.read_at:
+            self.wanted.set()
 
     def find(self, kid: str) -> PyJWK:
         """The held key ``kid`` names, or ``TokenError`` and a read asked for."""
@@ -164,21 +179,34 @@ def is_configured() -> bool:
     return bool(settings.SEVERINO_API_RESOURCE)
 
 
-def verify(token: str) -> dict[str, Any]:
+def verify(token: str, signed_with: Callable[[float | None], Sequence[str]]) -> dict[str, Any]:
     """Return the claims of a valid access token, or raise.
 
     Signature alone is not enough and the check is not optional: a token minted
     for a *different* API resource on the same Pocket ID instance is correctly
     signed by the same key. `aud` is what stops it being accepted here.
+    ``signed_with`` names the algorithm Pocket ID signed HQ's API's tokens with
+    when a token says it was issued, which the signature then proves.
     """
 
     return decode(
         token,
         signing_key(token),
+        algorithms=signed_with(_issued(token)),
         audience=settings.SEVERINO_API_RESOURCE,
         types=ACCESS_TOKEN_TYPES,
         leeway=settings.SEVERINO_API_LEEWAY_SECONDS,
     )
+
+
+def _issued(token: str) -> float | None:
+    """The ``iat`` a token claims, before anything proves it; None where it names none."""
+
+    try:
+        issued = jwt.decode(token, options={"verify_signature": False}).get("iat")
+    except jwt.PyJWTError:
+        return None
+    return float(issued) if isinstance(issued, int | float) else None
 
 
 def signing_key(token: str) -> PyJWK:
@@ -187,16 +215,26 @@ def signing_key(token: str) -> PyJWK:
     return KEYS.find(str(_header(token).get("kid") or ""))
 
 
-def decode(token: str, key: PyJWK, *, audience: str, types: frozenset[str], leeway: float = 0) -> dict[str, Any]:
-    """The claims of a token the issuer signed with ``key`` for ``audience``, of a type in ``types``.
+def decode(
+    token: str,
+    key: PyJWK,
+    *,
+    algorithms: Sequence[str],
+    audience: str,
+    types: frozenset[str],
+    leeway: float = 0,
+) -> dict[str, Any]:
+    """The claims of a token the issuer signed with ``key`` by one of ``algorithms`` for ``audience``, of a type in ``types``.
 
     The one check of every token HQ is handed, a browser's ID token and an
-    agent's access token alike, so each is held to the same algorithm, issuer
-    and required claims. An empty audience or issuer refuses every token.
+    agent's access token alike, so each is held to the same issuer and
+    required claims. Pocket ID signs the two with their own algorithms: the
+    sign-in client's, and HQ's API's. An empty audience, issuer or list of
+    algorithms refuses every token.
     """
 
     issuer = settings.OIDC_ISSUER
-    if not audience or not issuer:
+    if not audience or not issuer or not algorithms:
         raise TokenError("The access token was not accepted.")
     try:
         # Anything else the provider signs (an ID token, a logout token) is
@@ -208,7 +246,7 @@ def decode(token: str, key: PyJWK, *, audience: str, types: frozenset[str], leew
         return jwt.decode(
             token,
             key,
-            algorithms=[settings.OIDC_RP_SIGN_ALGO],
+            algorithms=list(algorithms),
             audience=audience,
             issuer=issuer,
             leeway=leeway,

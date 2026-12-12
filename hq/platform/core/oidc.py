@@ -162,7 +162,9 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         """
 
         client_id = settings.OIDC_RP_CLIENT_ID
-        payload = tokens.decode(token, key, audience=client_id, types=tokens.ID_TOKEN_TYPES)
+        payload = tokens.decode(
+            token, key, algorithms=(settings.OIDC_RP_SIGN_ALGO,), audience=client_id, types=tokens.ID_TOKEN_TYPES
+        )
         if payload.get("type") != "id-token":
             logger.warning("Rejected a token that is not an ID token.", extra={"event": "api.token.rejected"})
             raise tokens.TokenError("The token is not an ID token.")

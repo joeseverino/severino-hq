@@ -16,7 +16,7 @@ from .agent_registry import observe, observe_ungranted
 from .denials import record_denial, record_limited, settle
 from .refusal_codes import Code
 from .security import AuthorizationError, Capability, Principal, agent_subject
-from .tokens import TokenError, Ungranted, token_principal, verify
+from .tokens import KEYS, TokenError, Ungranted, token_principal, verify
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +64,10 @@ def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | 
         unadmitted = MISSING
     else:
         try:
-            principal = agent_access.held_to_declaration(token_principal(verify(bearer), interface))
+            api = agent_access.declared_api()
+            if (switched := api.switched) is not None:
+                KEYS.read_since(switched)
+            principal = api.held(token_principal(verify(bearer, api.signed_with), interface))
         except TokenError as exc:
             unadmitted = Unadmitted(exc.code, exc.reason, verified=False)
         except Ungranted as exc:

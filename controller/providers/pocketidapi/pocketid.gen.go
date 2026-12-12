@@ -35,6 +35,66 @@ func (e ClaimMappingDtoSourceType) Valid() bool {
 	}
 }
 
+// Defines values for PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg.
+const (
+	PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgES256   PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg = "ES256"
+	PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgES384   PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg = "ES384"
+	PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgMLDSA65 PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg = "ML-DSA-65"
+	PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgMLDSA87 PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg = "ML-DSA-87"
+	PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgPS256   PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg = "PS256"
+	PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgRS256   PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg = "RS256"
+)
+
+// Valid indicates whether the value is a known member of the PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg enum.
+func (e PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg) Valid() bool {
+	switch e {
+	case PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgES256:
+		return true
+	case PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgES384:
+		return true
+	case PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgMLDSA65:
+		return true
+	case PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgMLDSA87:
+		return true
+	case PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgPS256:
+		return true
+	case PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlgRS256:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg.
+const (
+	PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgES256   PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg = "ES256"
+	PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgES384   PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg = "ES384"
+	PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgMLDSA65 PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg = "ML-DSA-65"
+	PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgMLDSA87 PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg = "ML-DSA-87"
+	PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgPS256   PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg = "PS256"
+	PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgRS256   PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg = "RS256"
+)
+
+// Valid indicates whether the value is a known member of the PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg enum.
+func (e PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg) Valid() bool {
+	switch e {
+	case PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgES256:
+		return true
+	case PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgES384:
+		return true
+	case PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgMLDSA65:
+		return true
+	case PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgMLDSA87:
+		return true
+	case PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgPS256:
+		return true
+	case PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlgRS256:
+		return true
+	default:
+		return false
+	}
+}
+
 // AppConfigVariableDto defines model for AppConfigVariableDto.
 type AppConfigVariableDto struct {
 	EnvOverride bool   `json:"envOverride"`
@@ -277,6 +337,24 @@ type GETApiAdminApisParams struct {
 	PaginationLimit *int `form:"pagination[limit],omitempty" json:"pagination[limit],omitempty"`
 }
 
+// PATCHApiAdminApisIDJSONBody defines body for PATCHApiAdminApisID for application/json ContentType.
+type PATCHApiAdminApisIDJSONBody struct {
+	AccessTokenSigningAlg *PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg `json:"accessTokenSigningAlg,omitempty"`
+	Name                  *string                                           `json:"name,omitempty"`
+}
+
+// PATCHApiAdminApisIDApplicationMergePatchPlusJSONBody defines body for PATCHApiAdminApisID for application/merge-patch+json ContentType.
+type PATCHApiAdminApisIDApplicationMergePatchPlusJSONBody struct {
+	AccessTokenSigningAlg *PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg `json:"accessTokenSigningAlg,omitempty"`
+	Name                  *string                                                                    `json:"name,omitempty"`
+}
+
+// PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg defines model for PATCHApiAdminApisIDJSONBody.AccessTokenSigningAlg.
+type PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg string
+
+// PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg defines model for PATCHApiAdminApisIDApplicationMergePatchPlusJSONBody.AccessTokenSigningAlg.
+type PATCHApiAdminApisIDApplicationMergePatchPlusJSONBodyAccessTokenSigningAlg string
+
 // GETApiAdminApisIDClientsParams defines parameters for GETApiAdminApisIDClients.
 type GETApiAdminApisIDClientsParams struct {
 	// PaginationPage Page number for pagination
@@ -306,6 +384,12 @@ type GETApiAdminClientsParams struct {
 
 // POSTApiAdminApisJSONRequestBody defines body for POSTApiAdminApis for application/json ContentType.
 type POSTApiAdminApisJSONRequestBody = APICreateDto
+
+// PATCHApiAdminApisIDJSONRequestBody defines body for PATCHApiAdminApisID for application/json ContentType.
+type PATCHApiAdminApisIDJSONRequestBody PATCHApiAdminApisIDJSONBody
+
+// PATCHApiAdminApisIDApplicationMergePatchPlusJSONRequestBody defines body for PATCHApiAdminApisID for application/merge-patch+json ContentType.
+type PATCHApiAdminApisIDApplicationMergePatchPlusJSONRequestBody PATCHApiAdminApisIDApplicationMergePatchPlusJSONBody
 
 // PUTApiAdminApisIDCimdAccessJSONRequestBody defines body for PUTApiAdminApisIDCimdAccess for application/json ContentType.
 type PUTApiAdminApisIDCimdAccessJSONRequestBody = APICimdAccessUpdateDto
@@ -401,6 +485,18 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	POSTApiAdminApis(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PATCHApiAdminApisIDWithBody performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request,
+	// with any type of body and a specified content type.
+	PATCHApiAdminApisIDWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PATCHApiAdminApisID performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PATCHApiAdminApisID(ctx context.Context, id string, body PATCHApiAdminApisIDJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBody performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type.
+	PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBody(ctx context.Context, id string, body PATCHApiAdminApisIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// PUTApiAdminApisIDCimdAccessWithBody performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
 	// with any type of body and a specified content type.
 	PUTApiAdminApisIDCimdAccessWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -472,6 +568,48 @@ func (c *API) POSTApiAdminApisWithBody(ctx context.Context, contentType string, 
 // Takes a body of the `application/json` content type.
 func (c *API) POSTApiAdminApis(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPOSTApiAdminApisRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PATCHApiAdminApisIDWithBody performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request,
+// with any type of body and a specified content type.
+func (c *API) PATCHApiAdminApisIDWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPATCHApiAdminApisIDRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PATCHApiAdminApisID performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *API) PATCHApiAdminApisID(ctx context.Context, id string, body PATCHApiAdminApisIDJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPATCHApiAdminApisIDRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBody performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type.
+func (c *API) PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBody(ctx context.Context, id string, body PATCHApiAdminApisIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPATCHApiAdminApisIDRequestWithApplicationMergePatchPlusJSONBody(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -740,6 +878,64 @@ func NewPOSTApiAdminApisRequestWithBody(server string, contentType string, body 
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPATCHApiAdminApisIDRequest calls the generic PATCHApiAdminApisID builder with application/json body
+func NewPATCHApiAdminApisIDRequest(server string, id string, body PATCHApiAdminApisIDJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPATCHApiAdminApisIDRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewPATCHApiAdminApisIDRequestWithApplicationMergePatchPlusJSONBody calls the generic PATCHApiAdminApisID builder with application/merge-patch+json body
+func NewPATCHApiAdminApisIDRequestWithApplicationMergePatchPlusJSONBody(server string, id string, body PATCHApiAdminApisIDApplicationMergePatchPlusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPATCHApiAdminApisIDRequestWithBody(server, id, "application/merge-patch+json", bodyReader)
+}
+
+// NewPATCHApiAdminApisIDRequestWithBody constructs an http.Request for the PATCHApiAdminApisID method, with any body, and a specified content type
+func NewPATCHApiAdminApisIDRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/apis/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -1222,6 +1418,20 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	POSTApiAdminApisWithResponse(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*POSTApiAdminApisReply, error)
 
+	// PATCHApiAdminApisIDWithBodyWithResponse performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PATCHApiAdminApisIDWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PATCHApiAdminApisIDReply, error)
+
+	// PATCHApiAdminApisIDWithResponse performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PATCHApiAdminApisIDWithResponse(ctx context.Context, id string, body PATCHApiAdminApisIDJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminApisIDReply, error)
+
+	// PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+	// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+	PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, id string, body PATCHApiAdminApisIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminApisIDReply, error)
+
 	// PUTApiAdminApisIDCimdAccessWithBodyWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -1354,6 +1564,47 @@ func (r POSTApiAdminApisReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r POSTApiAdminApisReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PATCHApiAdminApisIDReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *APIResponseDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PATCHApiAdminApisIDReply) GetJSON200() *APIResponseDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r PATCHApiAdminApisIDReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PATCHApiAdminApisIDReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PATCHApiAdminApisIDReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PATCHApiAdminApisIDReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1721,6 +1972,38 @@ func (c *ClientWithResponses) POSTApiAdminApisWithResponse(ctx context.Context, 
 	return ParsePOSTApiAdminApisReply(rsp)
 }
 
+// PATCHApiAdminApisIDWithBodyWithResponse performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PATCHApiAdminApisIDWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PATCHApiAdminApisIDReply, error) {
+	rsp, err := c.PATCHApiAdminApisIDWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePATCHApiAdminApisIDReply(rsp)
+}
+
+// PATCHApiAdminApisIDWithResponse performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PATCHApiAdminApisIDWithResponse(ctx context.Context, id string, body PATCHApiAdminApisIDJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminApisIDReply, error) {
+	rsp, err := c.PATCHApiAdminApisID(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePATCHApiAdminApisIDReply(rsp)
+}
+
+// PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBodyWithResponse performs a PATCH /api/admin/apis/{id} (the `PATCHApiAdminApisID` operationId) request.
+// Takes a body of the `application/merge-patch+json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBodyWithResponse(ctx context.Context, id string, body PATCHApiAdminApisIDApplicationMergePatchPlusJSONRequestBody, reqEditors ...RequestEditorFn) (*PATCHApiAdminApisIDReply, error) {
+	rsp, err := c.PATCHApiAdminApisIDWithApplicationMergePatchPlusJSONBody(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePATCHApiAdminApisIDReply(rsp)
+}
+
 // PUTApiAdminApisIDCimdAccessWithBodyWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -1888,6 +2171,32 @@ func ParsePOSTApiAdminApisReply(rsp *http.Response) (*POSTApiAdminApisReply, err
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePATCHApiAdminApisIDReply parses an HTTP response from a PATCHApiAdminApisIDWithResponse call
+func ParsePATCHApiAdminApisIDReply(rsp *http.Response) (*PATCHApiAdminApisIDReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PATCHApiAdminApisIDReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest APIResponseDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

@@ -6,6 +6,7 @@ strip = ["format"]
 # Each answer is decoded as the spec states it.
 answers = true
 sends = [
+  "PATCH_/api/admin/apis/:id",
   "POST_/api/admin/apis",
   "PUT_/api/admin/apis/:id/cimd-access",
   "PUT_/api/admin/apis/:id/clients/:clientId",

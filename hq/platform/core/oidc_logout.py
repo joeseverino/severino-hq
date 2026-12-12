@@ -41,6 +41,7 @@ def backchannel_logout(request):
         claims = tokens.decode(
             token,
             tokens.signing_key(token),
+            algorithms=(settings.OIDC_RP_SIGN_ALGO,),
             audience=settings.OIDC_RP_CLIENT_ID,
             types=LOGOUT_TOKEN_TYPES,
         )

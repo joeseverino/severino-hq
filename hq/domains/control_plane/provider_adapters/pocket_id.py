@@ -24,7 +24,7 @@ audit-log stream sends of a change to a client or a group (``INBOUND``).
 import re
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -101,6 +101,16 @@ BUILT_IN_POLICY = "Built-in Policy"
 # Pocket ID's clients and settings move without HQ, so an apply reads them
 # again twice a day.
 RECHECKED_EVERY = timedelta(hours=12)
+# What Pocket ID v3.0.0 signs an API's access tokens with
+# (backend/internal/api/dto.go, apiUpdateDto) that PyJWT can verify: it has
+# no ML-DSA.
+type SigningAlgorithm = Literal["RS256", "PS256", "ES256", "ES384"]
+# P-384, which Pocket ID's own form calls the stronger curve beside ES256, at
+# a fraction of an RSA signature's size.
+SIGNING: SigningAlgorithm = "ES384"
+# What Pocket ID signs with for an API that names no algorithm: the key it
+# makes at its first start (backend/internal/signingkey/key.go, Load).
+DEFAULT_SIGNING = "RS256"
 # What the API is called where Pocket ID lists it, when HQ makes it.
 API_NAME = "Severino HQ"
 # More than HQ's catalog holds, so a list Pocket ID would take whole is never cut.
@@ -228,6 +238,10 @@ class PocketIDAPISpec(ProviderModel):
     grants: Annotated[
         dict[ClientID, PocketIDGrant], Describe(api="What each agent's client may ask for, by its client id.")
     ] = Field(default_factory=dict, max_length=GRANTS_LIMIT, title="Grants")
+    signing: Annotated[
+        SigningAlgorithm,
+        Describe(api="The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."),
+    ] = Field(default=SIGNING, title="Access token signing")
 
     @model_validator(mode="after")
     @checked
@@ -347,6 +361,18 @@ class PocketIDAPIStatus(ProviderModel):
     ] = ""
     unusable: Annotated[
         str, Describe(api="Why the host's signer cannot use the manager's key, when it cannot; empty when it can.")
+    ] = ""
+    signing: Annotated[
+        str,
+        Describe(
+            api="The algorithm Pocket ID signs the API's access tokens with, as the last apply read it; empty for its default key."
+        ),
+    ] = ""
+    signed_before: Annotated[
+        str, Describe(api="The algorithm it signed them with before an apply changed it; empty for its default key.")
+    ] = ""
+    signing_since: Annotated[
+        str, Describe(api="When an apply changed it, as an RFC 3339 instant; empty while none has.")
     ] = ""
     key_command: Annotated[
         str, Describe(api="The command on the host that makes the manager's key usable again, when it is not.")

@@ -7,7 +7,7 @@ domain's commands, a session's sign-out among them, are declared here."""
 import logging
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal, TypedDict
 
 from django.conf import settings
@@ -17,7 +17,13 @@ from django.utils import timezone
 from pydantic import Field, ValidationError
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
-from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, PocketIDAPIStatus, listed
+from hq.domains.control_plane.provider_adapters.pocket_id import (
+    API_KIND,
+    API_RECORD,
+    DEFAULT_SIGNING,
+    PocketIDAPIStatus,
+    listed,
+)
 from hq.domains.control_plane.providers import reported, validate_spec
 from hq.platform.application.security import (
     AGENT_SURFACES,
@@ -39,6 +45,7 @@ from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
+from .moments import moment
 from .own_devices import REGISTERED, SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
 from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound
@@ -411,46 +418,96 @@ def _grants() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
     return read_once("agent_access.grants", load)
 
 
-def held_to_declaration(principal: Principal) -> Principal:
-    """``principal`` holding no more than HQ declares its client may hold now,
-    or ``Ungranted`` when that leaves it nothing.
+@dataclass(frozen=True, slots=True)
+class DeclaredAPI:
+    """HQ's API in Pocket ID as one admission reads it, once: what HQ declares
+    (``spec``, None while it declares no API at the issuer that signs its
+    tokens) and what the last apply found there (``status``). One that could
+    not be read admits nothing."""
 
-    Pocket ID can revoke no access token, so a grant narrowed on the Agents
-    page would otherwise live in a token minted before it for the token's
-    whole life. Read on every admission, never cached. Fails closed.
-    """
+    spec: Mapping[str, Any] | None = None
+    status: Mapping[str, Any] = field(default_factory=dict)
+    unread: bool = False
 
-    allowed = _declared_grant(principal.actor, principal.person_key)
-    if allowed is None:
-        return principal
-    held = frozenset(capability for capability in principal.capabilities if str(capability) in allowed)
-    if not held:
-        raise Ungranted(replace(principal, capabilities=frozenset()))
-    return replace(principal, capabilities=held)
+    def signed_with(self, issued: float | None) -> tuple[str, ...]:
+        """The algorithm Pocket ID signed HQ's API's tokens with at ``issued``.
+
+        A token issued before an apply changed it was signed with the one
+        before, and lives no longer than its lifetime; near the change, by
+        the clock skew HQ allows, either. So no token is refused across the
+        switch, and none is verified by an algorithm Pocket ID was not
+        signing with when it was issued.
+        """
+
+        if self.unread:
+            return ()
+        now = str(self.status.get("signing") or DEFAULT_SIGNING)
+        before = str(self.status.get("signed_before") or DEFAULT_SIGNING)
+        since = self.switched
+        if since is None or issued is None:
+            return (now,)
+        skew = settings.SEVERINO_API_LEEWAY_SECONDS
+        if issued >= since + skew:
+            return (now,)
+        if issued < since - skew:
+            return (before,)
+        return tuple(dict.fromkeys((now, before)))
+
+    @property
+    def switched(self) -> float | None:
+        """When an apply last changed the algorithm, as a POSIX time; None while none has."""
+
+        since = moment(self.status.get("signing_since"))
+        return since.timestamp() if since is not None else None
+
+    def held(self, principal: Principal) -> Principal:
+        """``principal`` holding no more than HQ declares its client may hold
+        now, or ``Ungranted`` when that leaves it nothing.
+
+        Pocket ID can revoke no access token, so a grant narrowed on the
+        Agents page would otherwise live in a token minted before it for the
+        token's whole life.
+        """
+
+        allowed = self._grant(principal.actor, principal.person_key)
+        if allowed is None:
+            return principal
+        held = frozenset(capability for capability in principal.capabilities if str(capability) in allowed)
+        if not held:
+            raise Ungranted(replace(principal, capabilities=frozenset()))
+        return replace(principal, capabilities=held)
+
+    def _grant(self, client_id: str, person_key: str) -> frozenset[str] | None:
+        """What the declaration lets ``client_id`` hold, for a person or as
+        itself; None while there is none, where the token's scope is the only
+        grant there is. A client named by a metadata document holds the
+        ceiling every such client is admitted at."""
+
+        if self.unread:
+            return frozenset()
+        if self.spec is None:
+            return None
+        listed = frozenset(self.spec.get("permissions") or ())
+        if not REGISTERED.fullmatch(client_id):
+            return listed if person_key else frozenset()
+        grant = (self.spec.get("grants") or {}).get(client_id) or {}
+        if person_key:
+            return listed if grant.get("delegated") else frozenset()
+        return listed.intersection(grant.get("machine") or ())
 
 
-def _declared_grant(client_id: str, person_key: str) -> frozenset[str] | None:
-    """What HQ's declaration lets ``client_id`` hold, for a person or as
-    itself; None while HQ declares no API at the Pocket ID that signs its
-    tokens, where the token's scope is the only grant there is. A client
-    named by a metadata document holds the ceiling every such client is
-    admitted at."""
+def declared_api() -> DeclaredAPI:
+    """HQ's API in Pocket ID as it stands, read on every admission, never cached. Fails closed."""
 
     try:
-        spec = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).values_list("spec", flat=True).first()
+        found = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).values_list("spec", "status").first()
     except DatabaseError:
-        logger.warning("HQ's API unreadable; refusing %s.", client_id, extra={"event": "agents.grant.unreadable"})
-        return frozenset()
-    # A declaration at another issuer says nothing of the clients this one signs for.
-    if spec is None or spec.get("issuer") != settings.OIDC_ISSUER:
-        return None
-    listed = frozenset(spec.get("permissions") or ())
-    if not REGISTERED.fullmatch(client_id):
-        return listed if person_key else frozenset()
-    grant = (spec.get("grants") or {}).get(client_id) or {}
-    if person_key:
-        return listed if grant.get("delegated") else frozenset()
-    return listed.intersection(grant.get("machine") or ())
+        logger.warning("HQ's API unreadable; refusing tokens.", extra={"event": "agents.grant.unreadable"})
+        return DeclaredAPI(unread=True)
+    # A declaration at another issuer says nothing of the tokens this one signs.
+    if found is None or found[0].get("issuer") != settings.OIDC_ISSUER:
+        return DeclaredAPI()
+    return DeclaredAPI(found[0], found[1] or {})
 
 
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:

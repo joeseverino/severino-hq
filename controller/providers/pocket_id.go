@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/providers/pocketidapi"
@@ -413,6 +414,23 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 		}
 		api = &made
 	}
+	// The algorithm Pocket ID signs the API's access tokens with, as declared.
+	// HQ verifies a token by the one Pocket ID signed with when it was issued,
+	// so the change records the one before and when it moved.
+	if signing := string(spec.Signing); api.AccessTokenSigningAlg != signing {
+		changes = append(changes, "signs its tokens with "+signing)
+		if !apply {
+			return result(true, applied, "Planned", "Pocket ID signs HQ's API's tokens with another algorithm; applying sets "+signing+".", ""), nil
+		}
+		before, since := api.AccessTokenSigningAlg, time.Now().UTC().Format(time.RFC3339)
+		alg := pocketidapi.PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg(signing)
+		written, err := json200(client.PATCHApiAdminApisIDWithResponse(ctx, api.ID, pocketidapi.PATCHApiAdminApisIDJSONRequestBody{AccessTokenSigningAlg: &alg}))
+		if err != nil {
+			return Result{}, err
+		}
+		api = &written
+		keyed.SignedBefore, keyed.SigningSince = before, since
+	}
 	permissions := pocketIDPermissions(spec)
 	if !pocketIDListed(api, permissions) {
 		changes = append(changes, "wrote its permissions")
@@ -464,6 +482,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 		}
 	}
 	status := keyed
+	status.Signing = api.AccessTokenSigningAlg
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
 	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
 	status.Public = pocketIDPublic(held, status.Granted)

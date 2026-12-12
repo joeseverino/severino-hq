@@ -6987,6 +6987,11 @@
               "pattern": "^[A-Za-z0-9._-]+$"
             },
             "type": "object"
+          },
+          "signing": {
+            "$ref": "#/components/schemas/PocketIDAPISpecSigningAlgorithm",
+            "default": "ES384",
+            "description": "The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."
           }
         },
         "required": [
@@ -6999,7 +7004,8 @@
           "device",
           "reads",
           "permissions",
-          "grants"
+          "grants",
+          "signing"
         ],
         "type": "object"
       },
@@ -7107,6 +7113,15 @@
           "settings"
         ]
       },
+      "PocketIDAPISpecSigningAlgorithm": {
+        "enum": [
+          "RS256",
+          "PS256",
+          "ES256",
+          "ES384"
+        ],
+        "type": "string"
+      },
       "PocketIDAPIStatus": {
         "additionalProperties": false,
         "description": "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
@@ -7186,6 +7201,21 @@
             "description": "Why the host's signer cannot use the manager's key, when it cannot; empty when it can.",
             "type": "string"
           },
+          "signing": {
+            "default": "",
+            "description": "The algorithm Pocket ID signs the API's access tokens with, as the last apply read it; empty for its default key.",
+            "type": "string"
+          },
+          "signed_before": {
+            "default": "",
+            "description": "The algorithm it signed them with before an apply changed it; empty for its default key.",
+            "type": "string"
+          },
+          "signing_since": {
+            "default": "",
+            "description": "When an apply changed it, as an RFC 3339 instant; empty while none has.",
+            "type": "string"
+          },
           "key_command": {
             "default": "",
             "description": "The command on the host that makes the manager's key usable again, when it is not.",
@@ -7240,6 +7270,9 @@
           "refused",
           "held_by",
           "unusable",
+          "signing",
+          "signed_before",
+          "signing_since",
           "key_command",
           "read",
           "sign_in_client",

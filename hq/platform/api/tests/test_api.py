@@ -22,7 +22,7 @@ from hq.platform.core.testing import connection, declare
 
 from .. import views
 from ..testing import ContractClient
-from .tokens import _KEY, ISSUER, KID, OTHER_KEY, RESOURCE, _held, _serving, _token, granted
+from .tokens import _KEY, ISSUER, KID, OTHER_KEY, RESOURCE, _held, _serving, _token, granted, verified
 
 
 @override_settings(
@@ -46,7 +46,7 @@ class TokenVerificationTests(SimpleTestCase):
         ):
             with tokens.keeping_keys():
                 pass
-            self.assertEqual(tokens.verify(_token())["client_id"], "example-automation")
+            self.assertEqual(verified(_token())["client_id"], "example-automation")
         self.assertEqual(len(reader), 1)
         self.assertIsNot(reader[0], threading.current_thread())
 

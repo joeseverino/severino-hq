@@ -231,5 +231,8 @@ func pocketIDCarried(status, last PocketIDAPIStatus) PocketIDAPIStatus {
 	status.Read = last.Read
 	status.SignInClient, status.ManagerClient, status.Agents = last.SignInClient, last.ManagerClient, last.Agents
 	status.Policy, status.Settings = last.Policy, last.Settings
+	// What HQ verifies the API's tokens by stays known through an apply that
+	// reaches no further than the manager's key.
+	status.Signing, status.SignedBefore, status.SigningSince = last.Signing, last.SignedBefore, last.SigningSince
 	return status
 }

@@ -389,11 +389,23 @@ is refused the audit log (`read_audit_log`) and the calendar
   `hq/platform/application/tokens.py`), the browser's ID token and an agent's
   access token alike. It checks the algorithm, the issuer, the audience (HQ's
   client for an ID token, `SEVERINO_API_RESOURCE` for an access token), `exp`, `iss` and `aud`
-  required, and the header `typ` of that kind of token. An ID token for
+  required, and the header `typ` of that kind of token. Each kind has its
+  own algorithm, as Pocket ID signs them: an ID token the sign-in client's
+  (`OIDC_RP_SIGN_ALGO`), and an access token its API's, which HQ declares
+  (`signing` on `pocket_id.api`, ES384) and the controller writes. An access
+  token is verified by the algorithm the last apply read Pocket ID signing
+  with when the token was issued, the one before for a token issued before
+  the apply changed it, so no token is refused across a change and none is
+  taken by an algorithm Pocket ID was not using. ES384 is P-384, which
+  Pocket ID's form ranks above ES256; its ML-DSA algorithms are out, since
+  PyJWT has none. An ID token for
   several parties is accepted only when HQ's client is its `azp`. Both read the
   provider's signing keys from the one store HQ reads at start and hourly
   (`KEYS`), never on a request. A token naming a key not held is refused and
   asks for a read, so a sign-in it stops succeeds when the person tries again.
+  Pocket ID publishes a key only once it signs with it, so the first agent
+  call after an apply changed the API's algorithm asks for a read too,
+  ahead of the first token signed with the new key.
 - <a id="sign-in-key"></a>HQ's client proves itself at the provider's token
   endpoint with a key (RFC 7523 `private_key_jwt`, as RFC 9700 §2.5
   recommends for a confidential client). No client secret exists, in HQ's
@@ -645,7 +657,7 @@ is refused the audit log (`read_audit_log`) and the calendar
   controller writes it to that client's grant on HQ's Pocket ID API, the only
   place a token takes its permissions from. Admission holds every token to
   what HQ declares its client may hold at that moment
-  (`agent_access.held_to_declaration`, read on every call): a client's grant
+  (`agent_access.DeclaredAPI.held`, read on every call): a client's grant
   for a person or as itself, and for a client named by a metadata document
   the ceiling every such client is admitted at. So a narrowed grant holds on
   the token's next call, though Pocket ID can revoke no access token it

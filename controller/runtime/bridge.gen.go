@@ -800,6 +800,30 @@ func (e PassMode) Valid() bool {
 	}
 }
 
+// Defines values for PocketIDAPISpecSigningAlgorithm.
+const (
+	ES256 PocketIDAPISpecSigningAlgorithm = "ES256"
+	ES384 PocketIDAPISpecSigningAlgorithm = "ES384"
+	PS256 PocketIDAPISpecSigningAlgorithm = "PS256"
+	RS256 PocketIDAPISpecSigningAlgorithm = "RS256"
+)
+
+// Valid indicates whether the value is a known member of the PocketIDAPISpecSigningAlgorithm enum.
+func (e PocketIDAPISpecSigningAlgorithm) Valid() bool {
+	switch e {
+	case ES256:
+		return true
+	case ES384:
+		return true
+	case PS256:
+		return true
+	case RS256:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PocketIDDevice.
 const (
 	PocketIDDeviceKey PocketIDDevice = "own_device"
@@ -3590,6 +3614,9 @@ type PocketIDAPISpec struct {
 
 	// SignIn The client people sign in to HQ through, whose credential HQ reads and never writes.
 	SignIn string `json:"sign_in"`
+
+	// Signing The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by.
+	Signing PocketIDAPISpecSigningAlgorithm `json:"signing"`
 }
 
 // PocketIDAPISpecPocketIDGrant What one agent's client may ask HQ's API for.
@@ -3621,6 +3648,9 @@ type PocketIDAPISpecPocketIDReads struct {
 	// Settings Pocket ID's settings HQ shows, by their API names.
 	Settings []string `json:"settings"`
 }
+
+// PocketIDAPISpecSigningAlgorithm defines model for PocketIDAPISpecSigningAlgorithm.
+type PocketIDAPISpecSigningAlgorithm string
 
 // PocketIDAPIStatus What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.
 type PocketIDAPIStatus struct {
@@ -3677,6 +3707,15 @@ type PocketIDAPIStatus struct {
 
 	// SignInClient HQ's sign-in client, as the last read found it.
 	SignInClient PocketIDAPIStatusPocketIDClient `json:"sign_in_client"`
+
+	// SignedBefore The algorithm it signed them with before an apply changed it; empty for its default key.
+	SignedBefore string `json:"signed_before"`
+
+	// Signing The algorithm Pocket ID signs the API's access tokens with, as the last apply read it; empty for its default key.
+	Signing string `json:"signing"`
+
+	// SigningSince When an apply changed it, as an RFC 3339 instant; empty while none has.
+	SigningSince string `json:"signing_since"`
 
 	// Unusable Why the host's signer cannot use the manager's key, when it cannot; empty when it can.
 	Unusable string `json:"unusable"`

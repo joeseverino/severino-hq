@@ -38,6 +38,12 @@ def _token(client: str = "example-automation", *, key: rsa.RSAPrivateKey = _KEY,
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": KID, "typ": "at+jwt"})
 
 
+def verified(token: str) -> dict[str, Any]:
+    """The claims ``tokens.verify`` reads of ``token``, signed as this provider signs: RS256."""
+
+    return tokens.verify(token, lambda _issued: ("RS256",))
+
+
 def _held(key: rsa.RSAPrivateKey) -> dict[str, jwt.PyJWK]:
     jwk = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
     return {KID: jwt.PyJWK({**jwk, "kid": KID, "use": "sig", "alg": "RS256"})}

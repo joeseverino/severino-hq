@@ -254,6 +254,7 @@ func TestPocketIDWalk(t *testing.T) {
 		walkPublic: map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}},
 		walkPhone:  map[string]any{"delegated": true},
 	}
+	signing := hq(t, issuer, "from hq.domains.control_plane.provider_adapters.pocket_id import SIGNING; print(SIGNING)")
 	spec := Object{
 		"manager": pocketIDManager, "origin": walkOrigin, "issuer": issuer, "resource": resource, "name": "Severino HQ",
 		"device": map[string]any{"name": "Own device", "description": "Marks a client as a person's own device"},
@@ -262,6 +263,8 @@ func TestPocketIDWalk(t *testing.T) {
 			"run_operation":       map[string]any{"name": "Run operation", "description": "Run an operation"},
 		},
 		"grants": grants,
+		// What Pocket ID signs the API's access tokens with, as HQ declares it.
+		"signing": signing,
 		// What HQ reads beside its API, as HQ declares it.
 		"sign_in": walkSignIn, "reads": json.RawMessage(hq(t, issuer, "from hq.domains.control_plane.provider_adapters.pocket_id import READS; print(READS.model_dump_json())")),
 	}
@@ -355,12 +358,19 @@ func TestPocketIDWalk(t *testing.T) {
 		t.Errorf("the public agent holds %v for people, %v As itself", delegated, machine)
 	}
 	step(t, started, "read back: permissions %v, metadata documents at %v, the agent's ceiling, the public agent's none As itself", keysHeld, documents)
+	if api["accessTokenSigningAlg"] != signing || status.Signing != signing || status.SignedBefore != "" || status.SigningSince == "" {
+		t.Errorf("Pocket ID signs the API's tokens with %v; the apply reported %q, before it %q, since %q", api["accessTokenSigningAlg"], status.Signing, status.SignedBefore, status.SigningSince)
+	}
+	step(t, started, "the API's access tokens signed with %s from %s, its default key before", signing, status.SigningSince)
 
 	// An administrator gives the phone its standing, which HQ never takes.
 	admin.do("PUT", "/api/admin/apis/"+apiID+"/clients/"+walkPhone, map[string]any{
 		"userDelegatedAccess": true, "userDelegatedPermissionIds": []any{idOf["own_device"], idOf["run_operation"], idOf["view_infrastructure"]},
 	}, http.StatusOK)
-	held := Object{"key_id": status.KeyID, "registered": true, "granted": []any{walkAgent, walkPhone, walkPublic}}
+	held := Object{
+		"key_id": status.KeyID, "registered": true, "granted": []any{walkAgent, walkPhone, walkPublic},
+		"signing": status.Signing, "signing_since": status.SigningSince,
+	}
 	again, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, held, true)
 	if err != nil || again.Changed {
 		t.Fatalf("a second apply answered %+v, %v", again, err)
@@ -385,9 +395,12 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	header, _ := base64.RawURLEncoding.DecodeString(strings.Split(token.AccessToken, ".")[0])
 	var kid struct {
-		Kid string `json:"kid"`
+		Kid, Alg string
 	}
 	_ = json.Unmarshal(header, &kid)
+	if kid.Alg != signing {
+		t.Errorf("Pocket ID signed the agent's token with %s", kid.Alg)
+	}
 	keys := admin.do("GET", "/.well-known/jwks.json", nil, http.StatusOK)
 	var jwk []byte
 	for _, each := range keys["keys"].([]any) {
@@ -395,8 +408,9 @@ func TestPocketIDWalk(t *testing.T) {
 			jwk, _ = json.Marshal(each)
 		}
 	}
-	aud := hq(t, issuer, checkAudience, "WALK_TOKEN="+token.AccessToken, "WALK_JWK="+string(jwk))
-	step(t, started, "the agent's token, checked by HQ's tokens.decode against SEVERINO_API_RESOURCE: %s", aud)
+	reported, _ := json.Marshal(status)
+	aud := hq(t, issuer, checkAudience, "WALK_TOKEN="+token.AccessToken, "WALK_JWK="+string(jwk), "WALK_STATUS="+string(reported))
+	step(t, started, "the agent's %s token, checked by HQ's tokens.decode against SEVERINO_API_RESOURCE by the algorithm the apply reported: %s", kid.Alg, aud)
 
 	changed := maps.Clone(spec)
 	changed["grants"] = map[string]any{walkAgent: map[string]any{"machine": []any{"run_operation"}}, walkPublic: grants[walkPublic]}
@@ -474,8 +488,11 @@ import json, os
 import jwt
 from django.conf import settings
 from hq.platform.application import tokens
+from hq.platform.application.agent_access import DeclaredAPI
+token = os.environ["WALK_TOKEN"]
 claims = tokens.decode(
-    os.environ["WALK_TOKEN"], jwt.PyJWK(json.loads(os.environ["WALK_JWK"])),
+    token, jwt.PyJWK(json.loads(os.environ["WALK_JWK"])),
+    algorithms=DeclaredAPI(status=json.loads(os.environ["WALK_STATUS"])).signed_with(tokens._issued(token)),
     audience=settings.SEVERINO_API_RESOURCE, types=tokens.ACCESS_TOKEN_TYPES,
 )
 print("aud", claims["aud"])
