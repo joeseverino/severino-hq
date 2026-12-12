@@ -139,9 +139,11 @@ def recorded(base: str, root: Path = chain.ROOT, *, sent: str | None = None) -> 
         path = folder / f"{tree}.json"
         if not path.is_file() and asking is None:
             asking = fill(tree, path, root)
-        # A concurrent download can retire the oldest record before we open it.
-        with contextlib.suppress(FileNotFoundError):
+        try:
             return Found(Record(path), f"the record CI kept of tree {tree[:9]}, {back} back from {start[:9]}")
+        except FileNotFoundError:
+            # A concurrent download can retire the oldest record before we open it.
+            continue
     if asking:
         return Found(None, asking)
     return Found(None, f"CI kept none for the {len(trees)} commits back from {start[:9]}")
