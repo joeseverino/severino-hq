@@ -665,7 +665,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         describe=lambda record: f"{record.get('security_upgrades', 0):,} security",
         relation="Health of",
         read_by="run",
-        # A run of the host health playbook states it; a day's runs keep it current.
+        # A playbook whose sidecar names it states it, and HQ runs that playbook each day (``automation_runs.READS``).
         every=timedelta(days=1),
         from_last=security_waiting_since,
     ),

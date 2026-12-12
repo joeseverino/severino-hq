@@ -93,6 +93,38 @@ class QueuedRunTests(RunTestCase):
         self.assertEqual((resource.spec["revision"], resource.generation), (NEXT_REVISION, 2))
 
 
+class OwnReadTests(TestCase):
+    """A reading only a run takes is kept current by HQ running the playbook that states it."""
+
+    def test_hq_runs_each_read_that_states_a_reading_only_a_run_takes_on_every_machine_it_reaches(self):
+        from hq.platform.application.contracts import Closed
+
+        from ..outbound_work import run_for_host
+
+        class Nothing(Closed):
+            pass
+
+        states = {"readings": ("host.health",), "preconditions": (), "verification": ()}
+        Supply(
+            self,
+            manifest(id="example.host_health", effect="read", retry="safe", input_type=Nothing, **states),
+            # A change, and a read that needs an input of its own, are never run by HQ alone.
+            manifest(id="example.health_fix", input_type=Nothing, readings=("host.health",)),
+            manifest(id=LOGS, effect="read", retry="safe", **states),
+        )
+
+        ran = run_for_host("automation.reads")
+        run_for_host("automation.reads")
+
+        self.assertEqual(ran["state"], "succeeded", ran)
+        run = OperationRequest.objects.get()
+        self.assertEqual(
+            (run.action, run.state, run.input["operation"], run.input["hosts"]),
+            (OperationRequest.Action.RUN, OperationRequest.State.QUEUED, "example.host_health", [APP, DB, EDGE]),
+        )
+        self.assertFalse(ApprovalRequest.objects.exists())
+
+
 class AgentAskedRunTests(RunTestCase):
     """A procedure that changes a machine waits for a person whenever an agent
     asks for it, and no rule an operator sets for that agent lets it past."""

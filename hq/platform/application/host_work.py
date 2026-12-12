@@ -35,7 +35,7 @@ lazy from hq.platform.search_index.services import reproject
 from .moments import Span
 from .outbound_work import OutboundWork
 from .ui import counted
-lazy from . import approvals, automation_logins, outbound_work, public_registry
+lazy from . import approvals, automation_logins, automation_runs, outbound_work, public_registry
 lazy from .automation_adoption import prune_proposals
 lazy from .inbound import prune_events
 lazy from .public_registry import refresh
@@ -93,6 +93,10 @@ def _public_registry(_progress: Any, *, principal: Any) -> dict[str, Any]:
 
 def _logins(progress: Any, *, principal: Any) -> dict[str, Any]:
     return automation_logins.ask_logins(principal, asked_in=progress.job_id)
+
+
+def _run_reads(progress: Any, *, principal: Any) -> dict[str, Any]:
+    return automation_runs.ask_reads(principal, _read_by_run(), asked_in=progress.job_id)
 
 
 def _sign_in_key(_progress: Any) -> dict[str, Any]:
@@ -177,6 +181,12 @@ def _read_here() -> tuple[str, ...]:
     return tuple(kind for kind, spec in OBSERVATIONS.items() if spec.read_by == "hq" and not spec.on_open)
 
 
+def _read_by_run() -> tuple[str, ...]:
+    """The readings only a playbook's run states, each from the playbooks HQ runs for it (``read_by``)."""
+
+    return tuple(kind for kind, spec in OBSERVATIONS.items() if spec.read_by == "run")
+
+
 def outbound() -> tuple[OutboundWork, ...]:
     """Work with ``every`` is done on that cadence (``start_scheduled``).
     Work without one is started by HQ when it learns something is due
@@ -189,6 +199,7 @@ def outbound() -> tuple[OutboundWork, ...]:
         # The act it asks of each profile's worker, by that act's name.
         _reading(automation_logins.TRY, OperationRequest.Action.TRY_LOGINS.label, _logins, (LOGIN_KIND,)),
         _reading(public_registry.REFRESH, "Registry refresh", _public_registry, _read_here()),
+        _reading(automation_runs.READS, "Playbook reads", _run_reads, _read_by_run()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
         _own(
             "sign_in.read",

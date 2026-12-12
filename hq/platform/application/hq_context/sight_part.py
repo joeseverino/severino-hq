@@ -17,7 +17,7 @@ from ..projection import iso, read_once
 from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Phrase, Tone
 from ..ui import counted
-lazy from ..cadence import every_sweep, swept
+lazy from ..cadence import own_clock
 lazy from ..connections.credential_sight import (
     NEVER_SWEPT,
     NOT_CONNECTED,
@@ -177,15 +177,15 @@ def _reading(row: Standing) -> Cell:
 def _age(row: Standing) -> Cell:
     """When it was last read, the moment alone since its column's header and
     its state say the rest, with when it was tried beside it where that try
-    failed (``freshness.age_of``). Its own clock, where it is read slower than
-    every sweep or only when asked, which a state never read already says,
-    is on its open line."""
+    failed (``freshness.age_of``). Its own clock, where it is read on one
+    rather than by every sweep, or only when asked, which a state never read
+    already says, is on its open line."""
 
     seen = row.sight
     asked = asked_when(seen.kind) if seen.state != NEVER_SWEPT else ""
     clock = asked or (
         capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}")
-        if swept(seen.kind) and not every_sweep(seen.kind)
+        if own_clock(seen.kind) is not None
         else ""
     )
     tried = age_of(row.age, tried=seen.tried_at).note if row.failed and seen.tried_at else ""
