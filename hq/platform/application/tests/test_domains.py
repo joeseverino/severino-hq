@@ -12,6 +12,7 @@ from hq.domains.projects.models import Project
 from hq.platform.application.security import cli_principal
 
 from ..domains import (
+    all_domains,
     domain_dashboard_cards,
     domain_navigation,
 )
@@ -26,6 +27,9 @@ class DomainRegistryTests(SimpleTestCase):
         class Second(View):
             page_title = "Second page"
 
+        class Untitled(View):
+            pass
+
         def title():
             return next(item.label for item in domain_navigation() if item.route == "dashboard")
 
@@ -38,6 +42,11 @@ class DomainRegistryTests(SimpleTestCase):
         self.assertEqual(title(), First.page_title)
         set_urlconf((second, first))
         self.assertEqual(title(), Second.page_title)
+        declared = next(
+            item.label for domain in all_domains() for item in domain.navigation if item.route == "dashboard"
+        )
+        set_urlconf((path("untitled/", Untitled.as_view(), name="dashboard"), first))
+        self.assertEqual(title(), declared)
         set_urlconf(original)
         self.assertEqual(title(), before)
 

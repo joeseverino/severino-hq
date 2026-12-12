@@ -251,7 +251,14 @@ def host_specs(kind: str) -> tuple[Any, ...]:
 
 
 def domain_navigation() -> tuple[NavigationItem, ...]:
-    """The active URL configuration's navigation, before the request filters it by permission."""
+    """The active URL configuration's navigation, in presentation order,
+    before each request filters it by permission.
+
+    Sorted by ``(order, label)`` so a tie between a host section and an
+    extension resolves the same way every render rather than by registry
+    ordering, which would make the bar depend on which extensions are
+    installed.
+    """
 
     declarations = tuple((domain.origin, domain.navigation) for domain in all_domains())
     return _navigation(get_resolver(get_urlconf()), declarations)

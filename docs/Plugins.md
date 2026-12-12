@@ -89,10 +89,8 @@ navigation group says what it is for once, in the host or one manifest. Every
 page is reached: one whose address names no record is a navigation item or
 names the page it opens from in its `page_trail` (`hq.E120`).
 
-HQ reuses navigation placement and static page titles while the active URL
-resolver and navigation declarations stay the same. The first matching route
-supplies the title. If it has no static title, the declared label stands.
-HQ checks which links a person may see on each request.
+A navigation entry is named by the static `page_title` of the first route
+matching its name; where that view has none, the declared label stands.
 
 Every extension view needs a session wherever it is mounted. A native or machine
 client uses the versioned [API](API.md), derived from the same command and query
