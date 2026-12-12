@@ -99,10 +99,12 @@ exclude_type_checking_imports = true
 contract_types = ["modules_in_cycles: tools.lint.import_cycles.ModulesInCycles"]
 
 [[tool.importlinter.contracts]]
-name = "Nothing outside tools/ imports it: it is development and CI code the image does not ship"
+# demo/ imports itself freely, since import-linter skips a forbidden module
+# that contains the source, and tools/ may import demo/.
+name = "Nothing the image ships imports tools/ or demo/, the development and CI code it leaves out, and demo/ imports no tools/"
 type = "forbidden"
 source_modules = ["hq", "hq_sdk", "hq_runner", "hq_bridge", "tests", "demo"]
-forbidden_modules = ["tools"]
+forbidden_modules = ["tools", "demo"]
 
 [[tool.importlinter.contracts]]
 name = "The MCP services reach no model: they read and write through an application service or projection"

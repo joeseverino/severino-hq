@@ -16,7 +16,6 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from demo import first_glance
 from hq.config import sandbox
 from hq.domains.projects.models import Project
 from hq.platform.application import plugin_testing
@@ -27,7 +26,7 @@ from hq.platform.core import seeds
 from hq.platform.core.audit import Unattributed
 from hq.platform.core.example_estate import example_owner
 from hq.platform.core.example_estate.names import OWNER_USERNAME
-from hq.platform.core.example_estate.testing import as_production, throwaway_media
+from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog
 from hq.platform.core.stored_json import refusals
 from hq.platform.core.tests import crowding
@@ -99,9 +98,8 @@ class BuiltTests(TestCase):
     def test_each_set_loads_through_its_shapes_and_stands_where_its_examples_say(self):
         """Every set built once: each stored value loads through its declared
         shape, and each workflow example's subject stands at its step, offering
-        the person the press it says; an estate the demo is built from
-        settles to what it leaves on purpose. The scaled set is planted at a
-        tenth, where every variant it cycles through is still stored."""
+        the person the press it says. The scaled set is planted at a tenth,
+        where every variant it cycles through is still stored."""
 
         examples: dict[str, list] = {}
         for spec in declared():
@@ -127,11 +125,8 @@ class BuiltTests(TestCase):
                     )
 
         with throwaway_media():
-            for seed, owner in seeds.each_built(sorted(set(seeds.SEEDS) - {"scale"})):
+            for seed, _owner in seeds.each_built(sorted(set(seeds.SEEDS) - {"scale"})):
                 holds(seed)
-                if seed in first_glance.ESTATES:
-                    with self.subTest(seed=seed, settled=True), as_production():
-                        first_glance.settle(owner)
             with transaction.atomic():
                 seeds.plant("scale", example_owner(), 0.1)
                 holds("scale")
