@@ -125,7 +125,7 @@ def status_pill(
     if pill:
         # The words a box of their own inside the pill, the one a clamped
         # cell cuts (cuts.css), so the pill keeps its baseline on the line.
-        label = format_html('<span class="pill-words">{}</span>', label)
+        label = format_html('<span class="status-words">{}</span>', label)
     if not shown:
         label = format_html('<span class="visually-hidden">{}</span>', label)
     if icon:
