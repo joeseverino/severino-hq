@@ -21,7 +21,7 @@ from hq.platform.mcp.security import token_scopes
 AGENT = "example-agent"
 SITE = override_settings(
     OIDC_ISSUER="https://id.example.com",
-    SEVERINO_API_RESOURCE="https://hq.example.com/api/v2/",
+    SEVERINO_API_RESOURCE="https://hq.example.com/api/v2",
     SEVERINO_SITE_HOST="hq.example.com",
 )
 UPDATE = "infrastructure.resource.update"
@@ -50,15 +50,15 @@ class DeclareTests(TestCase):
 
 
 class SpecTests(SimpleTestCase):
-    """A list Pocket ID would take and ruin is refused before it is written."""
+    """A declaration Pocket ID would take and ruin is refused before it is written."""
 
     WHOLE = {
         "issuer": "https://id.example.com",
-        "resource": "https://hq.example.com/api/v2/",
+        "resource": "https://hq.example.com/api/v2",
         "permissions": {"read": {"name": "Read"}},
     }
 
-    def test_each_list_pocket_id_would_ruin_is_refused(self):
+    def test_each_declaration_pocket_id_would_ruin_is_refused(self):
         PocketIDAPISpec.model_validate(self.WHOLE)
         listed = self.WHOLE["permissions"]
         for case, change in {
@@ -66,6 +66,9 @@ class SpecTests(SimpleTestCase):
             "the device listed as a permission": {"permissions": {**listed, DEVICE_SCOPE: {"name": "Own device"}}},
             "the device held as itself": {"grants": {AGENT: {"machine": [DEVICE_SCOPE]}}},
             "an unlisted key held": {"grants": {AGENT: {"machine": ["manage"]}}},
+            # Pocket ID stores neither with the slash, so the API would never be found.
+            "a resource ending in a slash": {"resource": "https://hq.example.com/api/v2/"},
+            "an issuer ending in a slash": {"issuer": "https://id.example.com/"},
         }.items():
             with self.subTest(case), self.assertRaises(ValidationError):
                 PocketIDAPISpec.model_validate({**self.WHOLE, **change})

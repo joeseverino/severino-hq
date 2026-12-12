@@ -6930,7 +6930,7 @@
             "description": "The Pocket ID HQ signs in through, by its issuer.",
             "maxLength": 350,
             "minLength": 1,
-            "pattern": "^https://",
+            "pattern": "^https://.*[^/]$",
             "type": "string"
           },
           "origin": {
@@ -6944,7 +6944,7 @@
             "description": "HQ's API there, by its resource: the audience HQ checks each token for.",
             "maxLength": 350,
             "minLength": 1,
-            "pattern": "^https://",
+            "pattern": "^https://.*[^/]$",
             "type": "string"
           },
           "name": {

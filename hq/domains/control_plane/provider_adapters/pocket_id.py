@@ -54,6 +54,10 @@ MANAGER_SCOPES = (
 # What Pocket ID v3.0.0 takes for a permission (backend/internal/api/dto.go,
 # apiPermissionInputDto) and for an API's resource (apiCreateDto).
 KEY_LIMIT, NAME_LIMIT, DESCRIPTION_LIMIT, RESOURCE_LIMIT = 128, 50, 200, 350
+# An issuer or resource as Pocket ID compares it: it stores a resource without
+# a trailing slash (backend/internal/api/service.go, Create) and names itself
+# without one, so a declaration that ends in one would never find its match.
+ADDRESS = r"^https://.*[^/]$"
 # The keys Pocket ID keeps for its identity layer (backend/internal/api/service.go,
 # isPermissionKeyReserved), compared without case.
 RESERVED = frozenset({"openid", "profile", "email", "email_verified", "groups", "offline_access"})
@@ -183,7 +187,7 @@ class PocketIDAPISpec(ProviderModel):
     ] = Field(default="", title="Sign-in client")
     issuer: Annotated[
         RequiredText,
-        Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
+        Field(max_length=RESOURCE_LIMIT, pattern=ADDRESS),
         Describe(api="The Pocket ID HQ signs in through, by its issuer."),
     ] = Field(title="Pocket ID")
     origin: Annotated[
@@ -193,7 +197,7 @@ class PocketIDAPISpec(ProviderModel):
     ] = Field(default="", title="HQ")
     resource: Annotated[
         RequiredText,
-        Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
+        Field(max_length=RESOURCE_LIMIT, pattern=ADDRESS),
         Describe(api="HQ's API there, by its resource: the audience HQ checks each token for."),
     ] = Field(title="Resource")
     name: Annotated[str, Describe(api="What Pocket ID calls the API, when HQ makes it.")] = Field(

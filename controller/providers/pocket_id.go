@@ -359,8 +359,7 @@ func pocketIDUnusable(applied PocketIDAPIStatus, unusable *errPocketIDSigner) Re
 // registers; until Pocket ID takes it, it writes nothing and says so. A key
 // the host's signer cannot use is reported with the command that fixes it.
 func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, applied PocketIDAPIStatus, apply bool) (Result, error) {
-	issuer := strings.TrimRight(spec.Issuer, "/")
-	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: spec.Origin, manager: spec.Manager, issuer: issuer}, apply)
+	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: spec.Origin, manager: spec.Manager, issuer: spec.Issuer}, apply)
 	if err != nil {
 		return Result{}, err
 	}
@@ -377,7 +376,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	// What Pocket ID was last read to hold is kept until it is read again.
 	keyed := pocketIDCarried(PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: public.kid, PublicKey: string(public.jwk), HeldBy: public.heldBy}, applied)
 	kid := public.kid
-	token, err := r.pocketIDToken(ctx, key, spec.Manager, issuer)
+	token, err := r.pocketIDToken(ctx, key, spec.Manager, spec.Issuer)
 	if unusable, ok := errors.AsType[*errPocketIDSigner](err); ok {
 		return pocketIDUnusable(applied, unusable), nil
 	}
@@ -394,7 +393,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	if err != nil {
 		return Result{}, err
 	}
-	client := r.pocketIDAt(issuer, token)
+	client := r.pocketIDAt(spec.Issuer, token)
 	took := !applied.Registered || applied.KeyID != kid || applied.Refused
 	keyed.Registered = true
 	applied = keyed
