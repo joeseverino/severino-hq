@@ -540,8 +540,9 @@ quick gate's sources also name the tool pins and task definitions, and each
 one that runs Python its dependencies (`pyproject.toml`, `uv.lock`), so a
 change to one runs every gate that reads it. The controller's Go tests
 (`test:controller`) are a quick gate too, which runs beside the tests in
-the heavy turn, as it takes the lock itself, and Go's own test cache reruns
-only the packages a change reached. Each quick gate declares
+the heavy turn, as it takes the lock itself, and runs every package under the
+race detector. The controller reads files outside its Go module, so
+`GOFLAGS=-count=1` disables test result reuse. Each quick gate declares
 `outputs = []`, so a direct `mise run` of it never skips as up to date. The
 shell gate also runs when a path the change touched is one
 `tools/gate/shell-sources.sh` names (a deleted one as the base had it), which

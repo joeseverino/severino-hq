@@ -283,6 +283,12 @@ type githubHarness struct {
 	key *rsa.PrivateKey // the app's signing key, as the renderer writes it
 }
 
+// The app is the same in every fake. Generate its key once per test process.
+// Each harness still owns its key file, including tests that replace or remove it.
+var githubTestKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, 2048)
+})
+
 func newGitHubHarness(t *testing.T, routes map[string]string, extra runtime.Environment) *githubHarness {
 	t.Helper()
 	fake := &githubFake{t: t, routes: map[string]string{
@@ -307,11 +313,14 @@ func newGitHubHarness(t *testing.T, routes map[string]string, extra runtime.Envi
 	}, Remote: func(context.Context, string, string, []byte) ([]byte, []byte, int, error) {
 		return nil, nil, 0, errors.New("a GitHub App connection makes no SSH call")
 	}}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := githubTestKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	der, _ := x509.MarshalPKCS8PrivateKey(key)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(env.SSHDir, "hq-app.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o400); err != nil {
 		t.Fatal(err)
 	}
