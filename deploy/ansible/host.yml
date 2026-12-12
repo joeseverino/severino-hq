@@ -19,6 +19,12 @@
     first: "{{ shipped | select('search', '/|\\.mount$') | list + [secrets_unit, web_unit] }}"
     # The units an earlier release installed and this one dropped, once found.
     retired: "{{ installed.files | map(attribute='path') | map('basename') | difference(units) }}"
+    # Each file in a prefix drop-in directory this release does not ship, and
+    # each such directory it ships nothing in, once found.
+    retired_drop_ins: >-
+      {{ (prefixed.files | default([]) | map(attribute='path') | map('relpath', systemd_dir) | list
+          + prefixes.files | map(attribute='path') | map('basename') | list)
+         | difference(shipped + shipped | select('search', '/') | map('dirname') | list) }}
     # The drop-in directories a check finds missing. Check mode makes none, and
     # copy and template refuse a file whose directory does not exist, so a file
     # into one is skipped: the directory's own change stands for it.
@@ -153,7 +159,7 @@
       tags: [files]
 
     # A drop-in beside a shipped unit is the host's own, so only units are
-    # looked for.
+    # looked for here, and drop-ins only in the prefix directories below.
     - name: Find the units installed
       ansible.builtin.find:
         paths: "{{ systemd_dir }}"
@@ -182,6 +188,36 @@
         path: "{{ systemd_dir }}/{{ item }}"
         state: absent
       loop: "{{ retired }}"
+      loop_control:
+        label: "{{ systemd_dir }}/{{ item }}"
+      tags: [files]
+
+    # A drop-in directory named for a prefix of HQ's unit names
+    # (severino-hq-.service.d and the like, systemd.unit(5)) reaches every
+    # unit with that prefix, so it is the release's alone and holds no drop-in
+    # of the host's, unlike one beside a single unit. What an earlier release
+    # shipped there and this one does not is removed.
+    - name: Find the prefix drop-in directories
+      ansible.builtin.find:
+        paths: "{{ systemd_dir }}"
+        patterns: "{{ prefix_drop_ins }}"
+        file_type: directory
+      register: prefixes
+      tags: [files]
+
+    - name: Find the drop-ins in them
+      ansible.builtin.find:
+        paths: "{{ prefixes.files | map(attribute='path') | list }}"
+        file_type: any
+      register: prefixed
+      when: prefixes.files | length > 0
+      tags: [files]
+
+    - name: Remove the drop-ins the release no longer ships
+      ansible.builtin.file:
+        path: "{{ systemd_dir }}/{{ item }}"
+        state: absent
+      loop: "{{ retired_drop_ins }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
       tags: [files]

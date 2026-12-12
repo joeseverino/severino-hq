@@ -267,13 +267,55 @@ func (c *Checker) signer(caller string) {
 	} else {
 		c.ok("%s is in %s", account, strings.Join(groups, ", "))
 	}
-	c.held(filepath.Join(c.SignKeys, caller), uid, -1, 0o700, account+"'s alone", install)
+	keys := filepath.Join(c.SignKeys, caller)
+	c.held(keys, uid, -1, 0o700, account+"'s alone", install)
+	c.reached(keys, account, uid, groups)
 	gid, err := c.GroupID(group)
 	if err != nil {
 		c.bad("the group %s cannot be read (%v); %s", group, err, install)
 		return
 	}
 	c.held(filepath.Join(c.SignSockets, caller), c.RootUID, int64(gid), 0o750, "root's, entered by "+group+" alone", install)
+}
+
+// reached: account (uid, in groups) may enter each directory above path, as
+// the kernel decides it from each one's owner, group and mode, read here
+// without becoming the account. The first that shuts it out fails.
+func (c *Checker) reached(path, account string, uid uint32, groups []string) {
+	var gids []uint32
+	for _, name := range groups {
+		if gid, err := c.GroupID(name); err == nil {
+			gids = append(gids, gid)
+		}
+	}
+	var above []string
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		above = append(above, dir)
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	for _, dir := range slices.Backward(above) {
+		info, err := os.Stat(dir)
+		if err != nil {
+			return
+		}
+		stat := info.Sys().(*syscall.Stat_t)
+		search := os.FileMode(0o001)
+		switch {
+		case uid == 0:
+			continue
+		case stat.Uid == uid:
+			search = 0o100
+		case slices.Contains(gids, stat.Gid):
+			search = 0o010
+		}
+		if info.Mode().Perm()&search == 0 {
+			c.bad("%s cannot enter %s (%s, owner %d, group %d), above its key's directory; 'sudo %s install' opens it",
+				account, dir, info.Mode(), stat.Uid, stat.Gid, HostProgram)
+			return
+		}
+	}
 }
 
 // held: path is a directory owner owns, of group where it is not -1, with

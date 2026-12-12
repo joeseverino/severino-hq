@@ -68,8 +68,8 @@ func (s *Signer) Probe(client Client) (said string, inFile bool, err error) {
 		}
 	}
 	if err != nil {
-		if fix := refusal(client, err).Command; fix != "" && !errors.Is(err, errAsMade) {
-			err = fmt.Errorf("%w: run `%s`", err, fix)
+		if refused, ok := known(client, err); ok {
+			err = fmt.Errorf("%w: run `%s`", err, refused.Command)
 		}
 		return "", false, s.stepped("load the key", client, err)
 	}
@@ -88,11 +88,8 @@ var errAsMade = errors.New("the key file is not its signer's alone")
 func (s *Signer) held(client Client) (key, error) {
 	path := s.path(client)
 	info, err := os.Stat(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return key{}, errNotProvisioned
-	}
 	if err != nil {
-		return key{}, err
+		return key{}, unread(path, err)
 	}
 	owner := int(info.Sys().(*syscall.Stat_t).Uid)
 	if owner != os.Getuid() || info.Mode().Perm()&0o077 != 0 {
@@ -107,10 +104,6 @@ func (s *Signer) unopened(err error) error {
 	if !errors.Is(err, fs.ErrPermission) {
 		return fmt.Errorf("%w: %w", errUnopened, err)
 	}
-	account := strconv.Itoa(os.Getuid())
-	if me, err := user.Current(); err == nil {
-		account = me.Username
-	}
 	var in []string
 	gids, _ := os.Getgroups()
 	for _, gid := range gids {
@@ -121,7 +114,7 @@ func (s *Signer) unopened(err error) error {
 		held = fmt.Sprintf(", which is group %s's, mode %04o", groupName(strconv.FormatUint(uint64(info.Sys().(*syscall.Stat_t).Gid), 10)), info.Mode().Perm())
 	}
 	return fmt.Errorf("%w: %s (groups %s) may not open %s%s: the device must be group %s's, mode 0660, as Ubuntu's tpm-udev package makes it (sudo apt install tpm-udev), and the account in %s, as `sudo %s install` makes it",
-		errUnopened, account, strings.Join(in, ", "), s.Device, held, host.TPMGroup, host.TPMGroup, host.HostProgram)
+		errUnopened, me(), strings.Join(in, ", "), s.Device, held, host.TPMGroup, host.TPMGroup, host.HostProgram)
 }
 
 // groupName is the name of the group numbered id, or id where the group

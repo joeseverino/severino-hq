@@ -61,7 +61,7 @@ func tpm(t *testing.T) (*simulator.Simulator, *Signer, *bytes.Buffer) {
 	t.Cleanup(func() { sim.Close() })
 	device := kept{transport.FromReadWriter(sim)}
 	journal := new(bytes.Buffer)
-	return sim, &Signer{
+	signer := &Signer{
 		Config: config, Keys: t.TempDir(), Now: time.Now,
 		Device: os.DevNull,
 		Open:   func() (transport.TPMCloser, error) { return device, nil },
@@ -70,7 +70,24 @@ func tpm(t *testing.T) (*simulator.Simulator, *Signer, *bytes.Buffer) {
 		Caller: os.Getuid(),
 		Become: func(string) error { return nil },
 		Former: func(Client) ([]string, error) { return nil, nil },
-	}, journal
+	}
+	// Each client's directory, as the install's tmpfiles rule makes it.
+	for _, client := range Clients {
+		if err := os.Mkdir(signer.dir(client), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return sim, signer, journal
+}
+
+// stored is every key file under signer's directories.
+func stored(t *testing.T, signer *Signer) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(signer.Keys, "*", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 // provisioned is client's registration once --provision has made its key.
@@ -339,7 +356,7 @@ func TestARequestNeverMakesAKey(t *testing.T) {
 	if answer := ask(t, signer, SignIn, `assertion {"sub":"example-manager","exp":4102444800}`); answer.Refused == "" {
 		t.Errorf("a request with claims of its own is answered %+v", answer)
 	}
-	if entries, _ := os.ReadDir(signer.Keys); len(entries) != 0 {
+	if entries := stored(t, signer); len(entries) != 0 {
 		t.Errorf("a request made a key: %v", entries)
 	}
 }
@@ -472,7 +489,7 @@ func TestAKeyIsMadeOnlyAsItsSignersAccount(t *testing.T) {
 	if !slices.Equal(became, []string{signer.dir(Manager), signer.dir(Manager)}) {
 		t.Errorf("gave root up for %v, not the manager's key directory", became)
 	}
-	if entries, _ := os.ReadDir(signer.Keys); len(entries) != 0 {
+	if entries := stored(t, signer); len(entries) != 0 {
 		t.Errorf("a key was made as root: %v", entries)
 	}
 
@@ -649,7 +666,7 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 
 	for _, client := range Clients {
 		code, said := probe(client)
-		if code != 1 || !strings.Contains(said, "not provisioned") || !strings.Contains(said, command("--provision", client)) {
+		if code != host.SignProbeUnprovisioned || !strings.Contains(said, "not provisioned") || !strings.Contains(said, command("--provision", client)) {
 			t.Fatalf("a signer with no %s key probes %d: %s", client, code, said)
 		}
 		for _, line := range []string{
@@ -662,7 +679,7 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 			}
 		}
 	}
-	if entries, _ := os.ReadDir(signer.Keys); len(entries) != 0 {
+	if entries := stored(t, signer); len(entries) != 0 {
 		t.Errorf("the probe stored a key: %v", entries)
 	}
 
@@ -748,5 +765,36 @@ func TestTheProbeTellsAHostWhereItsKeysAreAndWhyItsTPMIsOutOfReach(t *testing.T)
 	}
 	if code, said := run(); code != 1 || !strings.Contains(said, "may not open "+os.DevNull) || !strings.Contains(said, "mode 0660") || !strings.Contains(said, "sudo "+host.HostProgram+" install") {
 		t.Errorf("a TPM the signer's account may not open probes %d: %s", code, said)
+	}
+}
+
+// A key directory its signer's account cannot enter, behind a directory that
+// shuts the account out, is told as that, naming the directory and the
+// install that makes it right, by a request, the probe and --provision
+// alike, and never as the TPM's refusal.
+func TestAKeyOutOfItsSignersReachIsToldAsThatWithTheInstall(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root enters every directory")
+	}
+	_, signer, _ := tpm(t)
+	provisioned(t, signer, SignIn)
+	if err := os.Chmod(signer.Keys, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(signer.Keys, 0o700) })
+	install := "sudo " + host.HostProgram + " install"
+	told := func(said string) bool {
+		return strings.Contains(said, signer.dir(SignIn)) && strings.Contains(said, install) && !strings.Contains(said, "TPM")
+	}
+
+	if answer := ask(t, signer, SignIn, Assertion); !told(answer.Refused + " " + answer.Command) {
+		t.Errorf("a request is answered %+v", answer)
+	}
+	var out, errs bytes.Buffer
+	if code := Main([]string{"--probe", string(SignIn)}, nil, &out, &errs, signer); code != 1 || !told(errs.String()) {
+		t.Errorf("the probe exits %d: %s", code, errs.String())
+	}
+	if _, err := signer.Provision(SignIn, false); err == nil || !told(err.Error()) {
+		t.Errorf("provisioning is refused with %v", err)
 	}
 }

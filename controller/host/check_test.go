@@ -328,6 +328,12 @@ func TestEachSignerAndWhatItsProbeSaidAreTheCheck(t *testing.T) {
 	h.dir(filepath.Join(h.checker.SignKeys, SignWeb), 0o750)
 	h.says(h.check(CheckFailed), "FAIL    "+filepath.Join(h.checker.SignKeys, SignWeb)+" is drwxr-x---")
 	h.dir(filepath.Join(h.checker.SignKeys, SignWeb), 0o700)
+	// A directory above the keys that shuts the signer's account out, as
+	// that account would meet it, whoever runs the check.
+	t.Cleanup(func() { _ = os.Chmod(h.checker.SignKeys, 0o755) })
+	h.dir(h.checker.SignKeys, 0o070)
+	h.says(h.check(CheckFailed), "FAIL    "+SignerOf(SignWeb)+" cannot enter "+h.checker.SignKeys+" (")
+	h.dir(h.checker.SignKeys, 0o755)
 	if err := os.Remove(filepath.Join(h.checker.SignSockets, SignController)); err != nil {
 		t.Fatal(err)
 	}

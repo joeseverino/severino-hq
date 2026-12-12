@@ -47,6 +47,28 @@
       vars:
         extra: "{{ installed.files | map(attribute='path') | map('basename') | difference(setup.shipped) }}"
 
+    - name: Find the prefix drop-in directories
+      ansible.builtin.find:
+        paths: "{{ setup.systemd_dir }}"
+        patterns: "{{ setup.prefix_drop_ins }}"
+        file_type: directory
+      register: prefixes
+
+    - name: Find the drop-ins in them
+      ansible.builtin.find:
+        paths: "{{ prefixes.files | map(attribute='path') | list }}"
+        file_type: any
+      register: prefixed
+
+    - name: Only the release's drop-ins are in the prefix directories
+      ansible.builtin.assert:
+        that: extra | length == 0
+        fail_msg: "In a prefix directory beyond the release: {{ extra }}"
+      vars:
+        extra: >-
+          {{ prefixed.files | map(attribute='path') | map('relpath', setup.systemd_dir) | list
+             | difference(setup.shipped) }}
+
     - name: Edit a unit after the setup
       ansible.builtin.lineinfile:
         path: "{{ web_unit }}"
@@ -119,9 +141,10 @@
 
     # --provision gives root up for the web signer's account and reads back
     # the groups the process then holds, its group database's (tss among
-    # them), before it reaches the TPM: so a host with no TPM ends at opening
-    # it, which only a run that became the account reaches, and one with a
-    # TPM makes the key as that account.
+    # them), then enters the key's directory as that account, which stage.yml
+    # shut it out of, before it reaches the TPM: so a host with no TPM ends at
+    # opening it, which only a run that became the account and reached its
+    # directory gets to, and one with a TPM makes the key as that account.
     - name: Provisioning gave root up for the signer's account and its groups
       ansible.builtin.assert:
         that: provisioned.rc == 0 or 'the TPM could not be opened' in provisioned.stderr

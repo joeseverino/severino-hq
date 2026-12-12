@@ -443,7 +443,8 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 // unitsToRestore is kept with each unit the failed release added, as it is
 // now: the kept release's setup stops, disables and removes it as a unit it
 // does not ship, which removing its file alone would leave running. A drop-in
-// the failed release added goes, since no setup removes one.
+// the failed release added goes, since a setup takes one beside a unit for
+// the host's own.
 func (d *Deployer) unitsToRestore(kept unitFiles) (unitFiles, error) {
 	now, err := d.installedUnits()
 	if err != nil {

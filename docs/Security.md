@@ -495,11 +495,15 @@ is refused the audit log (`read_audit_log`) and the calendar
       with those attributes, from a file its account alone may read,
       changing nothing. It leaves one line, which `hq-host check` prints
       beside each signer's account and groups and the owner and mode of its
-      key and socket directories. The check fails where a signer is named
-      and the host has no TPM, its account may not open the device, or the
+      key and socket directories, and whether each directory above its key
+      directory lets the account in, read from their owners and modes. The
+      check fails where a signer is named and the host has no TPM, its
+      account may not open the device or enter its key directory, or the
       key is not yet provisioned, each with the command that fixes it, and
       tells a host with a TPM that keeps its keys in files so, without
-      failing.
+      failing. An operator's `hq-host install` waits on each probe and
+      fails with what a failed one said, but for a key not yet
+      provisioned, which it prints as the next step with its command.
     - To renew: `sudo hq-host sign --renew web` makes a new key in the old
       one's place, which stops signing at once, and prints its
       registration. Sign-in (or the manager's calls, for `controller`) fails

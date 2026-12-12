@@ -482,7 +482,10 @@ controller pass (a timer or path whose unit is the controller's) starts last,
 once the rest is up, since a pass reads every unit's state. Adding a unit is
 adding its file. A unit a release no longer ships is stopped, disabled and removed. A
 drop-in the host adds beside a shipped one is the host's, and `verify` does not
-compare it.
+compare it. A drop-in directory named for a prefix of HQ's unit names
+(`severino-hq-.service.d` and the like) reaches every unit with that prefix, so
+it is the release's alone: a drop-in there the release does not ship is
+removed, and so is such a directory it ships nothing in.
 
 | Unit | Runs |
 | :--- | :--- |
@@ -500,7 +503,7 @@ compare it.
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-unit.socket` / `severino-hq-unit@.service` | `hq-host unit --serve`, one instance per connection from the controller |
 | `severino-hq-sign-web.socket` / `severino-hq-sign-controller.socket` and their `@.service` | `hq-host sign --serve web` or `controller`, as that client's signer account, one instance per request from that client's container, whose group alone may connect ([TPM](Security.md#tpm)) |
-| `severino-hq-sign-probe@.service` | `hq-host sign --probe web` or `controller`, as that client's signer account, at boot and on each install, which `multi-user.target.d/severino-hq-sign-probe.conf` wants: where a signer is named, it proves the TPM still signs and loads that client's key without making or changing one, and fails, naming the fix, when the host has no TPM, the account may not open it, or the key is not provisioned; it tells a host with a TPM whose keys are in files so (exit 3, a success). It leaves one line as its status, which `hq-host check` prints, and the check fails on a run that failed or none since the release was installed |
+| `severino-hq-sign-probe@.service` | `hq-host sign --probe web` or `controller`, as that client's signer account, at boot and on each install, which `multi-user.target.d/severino-hq-sign-probe.conf` wants: where a signer is named, it proves the TPM still signs and loads that client's key without making or changing one, and fails, naming the fix, when the host has no TPM, the account may not open it, the key directory is out of its reach, or the key is not provisioned (exit 4, which an install names as its next step and does not fail on); it tells a host with a TPM whose keys are in files so (exit 3, a success). It leaves one line as its status, which `hq-host check` prints, and the check fails on a run that failed or none since the release was installed |
 | `severino-hq-sign-probe@.path` | starts that client's probe when its key directory changes, so a `--provision` or `--renew` is proved at once; `paths.target.d/severino-hq-sign-probe.conf` wants one for each client |
 
 A unit that fails is reported to HQ by `severino-hq-events.service`, with no

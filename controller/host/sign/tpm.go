@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -350,21 +349,15 @@ var errNotProvisioned = errors.New("not provisioned")
 // readKey is the key in path.
 func readKey(path string) (key, error) {
 	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return key{}, errNotProvisioned
-	}
 	if err != nil {
-		return key{}, err
+		return key{}, unread(path, err)
 	}
 	return parse(data)
 }
 
 // store puts k at path whole: over the key there when replace is set, else
-// only where there is none.
+// only where there is none, in the directory the install made for it.
 func store(path string, k key, replace bool) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
 	staged, err := atomicfile.Create(path, 0o600)
 	if err != nil {
 		return err
