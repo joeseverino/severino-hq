@@ -36,7 +36,7 @@ from .model import (
     FindingRule,
     LookInto,
 )
-from .steps import ByHand, Do, Fix, Why, Yours
+from .steps import Do, Fix, Yours
 lazy from .steps import on_unit
 
 # The renderer's timer starts it every OnUnitActiveSec, up to
@@ -196,13 +196,9 @@ def _run_again(
         for step in on_unit(
             "infrastructure.resource.start",
             unit,
-            ByHand.on(
-                node.label,
-                "Run refresh job" + _job(rendering, renderings),
-                f"systemctl start {unit}",
-                Why.NOT_GRANTED,
-                notes,
-            ),
+            node.label,
+            "Run refresh job" + _job(rendering, renderings),
+            notes=notes,
             intent="Run refresh job",
         )
     )

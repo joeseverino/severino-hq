@@ -13,7 +13,7 @@ from hq.platform.application.action_links import READ_NOW_CAPABILITY, read_now_p
 from hq.platform.application.asks import AskMixin, read_ask
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.findings.controller import pocket_id_reading
-from hq.platform.application.findings.steps import ByHand, Why, on_unit
+from hq.platform.application.findings.steps import on_unit
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.pocket_id_manager import card, registration, sign_in
 from hq.platform.application.resource_operations import ACTION_CAPABILITY
@@ -80,8 +80,7 @@ class ConnectionListView(PageMixin, TemplateView):
         if settings.SEVERINO_OIDC_ENABLED:
             context["sign_in_key"] = sign_in()
         # Reading the vault now is starting the refresh unit.
-        by_hand = ByHand(READ_VAULT, f"sudo systemctl start {SECRETS_UNIT}", Why.NOT_GRANTED)
-        fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, (by_hand,), intent=READ_VAULT)
+        fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, READ_VAULT, intent=READ_VAULT)
         context["read_vault"] = offered(fixes, web_principal(self.request.user))
         context["page_facts"] = render_to_string("control_plane/_connection_summary.html", context)
         return context

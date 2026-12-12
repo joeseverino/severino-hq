@@ -38,7 +38,7 @@ from .model import (
     LookInto,
     matter_key,
 )
-from .steps import ByHand, Do, Fix, Why, Yours, on_unit
+from .steps import ByHand, Do, Does, Fix, Why, Yours, on_unit, unit_key
 
 # ``LoadState`` when systemd holds the unit's configuration, and
 # ``UnitFileState`` when the file is there and nothing starts it at boot.
@@ -263,7 +263,6 @@ def stopped_reporting(
     # whose unit stopped is started.
     runs = any(each.unit == unit and each.active == "active" for _, units in machine_units(estate) for each in units)
     verb = "restart" if runs else "start"
-    start = ByHand("Start worker", f"sudo systemctl {verb} {shlex.quote(unit)}", Why.NOT_GRANTED)
 
     return Finding(
         rule=rule,
@@ -274,7 +273,7 @@ def stopped_reporting(
         severity=severity,
         gist=say(t"Last seen {when(seen_at)}."),
         evidence=(("Last seen", when(seen_at)),),
-        fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start worker"),
+        fixes=on_unit(f"infrastructure.resource.{verb}", unit, None, "Start worker", intent="Start worker"),
         primary=primary,
         follows=unit_causes(estate, unit),
         look_into=LookInto(machine=unit_machine(estate, unit), service_unit=unit),
@@ -343,16 +342,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=tuple(
                     step
                     for unit in failed
-                    for step in on_unit(
-                        "infrastructure.resource.start",
-                        unit.unit,
-                        ByHand.on(
-                            node.label,
-                            f"Start {unit.named}",
-                            f"systemctl start {shlex.quote(unit.unit)}",
-                            Why.NOT_GRANTED,
-                        ),
-                    )
+                    for step in on_unit("infrastructure.resource.start", unit.unit, node.label, f"Start {unit.named}")
                 ),
                 look_into=LookInto(service_unit=failed[0].unit if len(failed) == 1 else ""),
                 # A job cannot start without a unit it requires, so its failure
@@ -459,12 +449,15 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
         command = setup.command(unit)
         if command in steps:
             continue
-        by_hand = ByHand.on(node.label, setup.label.format(unit=unit.named), command, Why.NOT_GRANTED)
-        verbs = setup.verbs or ("",)
-        steps[command] = tuple(
-            fix
-            for index, verb in enumerate(verbs)
-            for fix in (on_unit(verb, unit.unit, by_hand if index == 0 else ()) if verb else by_hand)
+        label = setup.label.format(unit=unit.named)
+        if not setup.verbs:
+            steps[command] = ByHand.on(node.label, label, command, Why.NOT_GRANTED)
+            continue
+        first, *rest = setup.verbs
+        key = unit_key(unit.unit)
+        steps[command] = (
+            *on_unit(first, unit.unit, node.label, label, command=command),
+            *(Does(verb, key) for verb in rest if key),
         )
     return sentence, tuple(fix for fixes in steps.values() for fix in fixes)
 
@@ -593,14 +586,7 @@ _restarting = OnEachMachine(
         ("How it last ended", _ended(unit)),
     ),
     fixes=lambda node, unit: on_unit(
-        "infrastructure.resource.reset_failed",
-        unit.unit,
-        ByHand.on(
-            node.label,
-            "Clear restart count",
-            f"systemctl reset-failed {shlex.quote(unit.unit)}",
-            Why.NOT_GRANTED,
-        ),
+        "infrastructure.resource.reset_failed", unit.unit, node.label, "Clear restart count"
     ),
 )
 

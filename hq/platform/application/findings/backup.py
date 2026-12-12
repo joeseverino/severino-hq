@@ -21,7 +21,7 @@ from ..projection import read_once
 from ..tone import Tone
 from ..ui import counted
 from .model import RUNS_DECLARED_UNITS, Finding, FindingEstate, FindingRule, LookInto
-from .steps import ByHand, Do, Why, Yours, on_unit
+from .steps import Do, Yours, on_unit
 lazy from ..connections.rows import connection_rows
 lazy from ..derivations import reached
 lazy from ..entity_links import entity_link
@@ -123,12 +123,8 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=on_unit(
                     "infrastructure.resource.start",
                     BACKUP_UNIT,
-                    ByHand.on(
-                        unit_machine(estate, BACKUP_UNIT),
-                        "Run backup",
-                        f"systemctl start {BACKUP_UNIT}",
-                        Why.NOT_GRANTED,
-                    ),
+                    unit_machine(estate, BACKUP_UNIT),
+                    "Run backup",
                     intent="Run backup",
                 )
                 if copy.manages
