@@ -1,0 +1,29 @@
+[Unit]
+Description=Severino HQ's events Worker on this host
+# The inbound-events Worker, unchanged, in workerd, for the senders beside HQ
+# (InboundSpec.sender HOST): it verifies each request as Cloudflare's copy
+# does and holds each event in its Hub's log for the listener, which reaches
+# it on the socket systemd bound. HQ is never dialed.
+Requires=severino-hq-workerd.socket severino-hq-workerd-keys.service
+After=severino-hq-workerd.socket severino-hq-workerd-keys.service
+
+[Service]
+Type=simple
+# An account of its own, never root's or the web's.
+User=severino-hq-workerd
+WorkingDirectory=/usr/local/lib/severino-hq/deploy/workerd
+# Each secret is a credential of this unit (10-keys.conf), which the config
+# embeds from the credentials directory by its name.
+ExecStart=/usr/local/lib/severino-hq-workerd/workerd serve --import-path=%d -S listener=3 -S senders=4 hq-events.capnp
+# Where its Hub keeps its log, the only place it writes, so a restart loses no event.
+StateDirectory=severino-hq-workerd
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5s
+# With a listener's socket open, workerd does not end on SIGTERM, so it is
+# killed soon after: the Hub's log on disk keeps every event, which the
+# listener's next connection resumes from.
+TimeoutStopSec=5s
+
+[Install]
+WantedBy=multi-user.target

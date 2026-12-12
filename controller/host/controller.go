@@ -29,6 +29,7 @@ const (
 	controllerCA          = "/run/secrets/severino_controller_ca.pem"
 	controllerACME        = "/var/lib/severino-hq/acme"
 	controllerSeal        = "/var/lib/severino-hq/seal"
+	controllerLocalToken  = "/run/secrets/local-events-token" //nolint:gosec // G101: a file's path
 )
 
 // Controller runs one controller pass in a short-lived container made from
@@ -49,6 +50,10 @@ type Controller struct {
 	// UnitSocket is root's socket for a container's unit (UnitSocket on a
 	// host); its directory is lent to the pass when it is there.
 	UnitSocket string
+	// LocalEvents is the listener's socket to this host's events Worker
+	// (LocalEventsSocket on a host), and LocalKeys where its token is
+	// (LocalEventsKeys); the listener is lent both when the socket is there.
+	LocalEvents, LocalKeys string
 	// ClientKey is what holds HQ's manager key; its socket's directory, when
 	// the TPM holds it, is the only one of the signer's the pass is lent.
 	ClientKey ClientKey
@@ -170,6 +175,12 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	defer os.RemoveAll(run)
 	line.took("prepare")
 
+	local := false
+	if pass == Listen {
+		if local, err = c.lendLocalEvents(run); err != nil {
+			return err
+		}
+	}
 	lent, err := c.copySecrets(ctx, run, pass)
 	if err != nil {
 		return err
@@ -178,7 +189,7 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 	// A listener with nothing to hold stays until it is stopped, so its unit
 	// runs whether or not the host has an events connection, and the path
 	// unit's restart on a changed connections document starts one that holds.
-	if pass == Listen && lent == 0 {
+	if pass == Listen && lent == 0 && !local {
 		line.message = "No events connection is configured, so there is no socket to hold."
 		<-ctx.Done()
 		return nil
@@ -225,6 +236,15 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 			args = append(args, "--dns", resolver)
 		}
 		bridge, variable = EventsBridgeSocket, "SEVERINO_EVENTS_BRIDGE_SOCKET"
+		if local {
+			// The socket's directory, which is the web account's alone, and
+			// the token, so the listener holds this host's Worker too.
+			args = append(args,
+				"--mount", "type=bind,source="+filepath.Dir(c.LocalEvents)+",target="+filepath.Dir(c.LocalEvents),
+				"--env", "SEVERINO_LOCAL_EVENTS_SOCKET="+c.LocalEvents,
+				"--mount", readOnly(filepath.Join(run, localEventsToken), controllerLocalToken),
+				"--env", "SEVERINO_LOCAL_EVENTS_TOKEN_FILE="+controllerLocalToken)
+		}
 	} else {
 		// A pass reads this host and the tailnet as the host does.
 		args = append(args, "--network", "host")
@@ -422,6 +442,33 @@ func (c *Controller) copySecrets(ctx context.Context, run string, pass Pass) (in
 		return 0, err
 	}
 	return len(lent), c.ownTree(run)
+}
+
+// localEventsToken is the listener's copy of this host's events Worker's
+// token in the run directory, which ownTree gives the pass's account.
+const localEventsToken = "local-events-token"
+
+// lendLocalEvents copies the token of this host's events Worker into run
+// where the host runs one, its listener's socket bound, and answers whether
+// it did. One whose token is not minted yet is not running, and is lent
+// once the listener's next start finds it.
+func (c *Controller) lendLocalEvents(run string) (bool, error) {
+	if c.LocalEvents == "" {
+		return false, nil
+	}
+	if _, err := os.Lstat(c.LocalEvents); errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	token, err := os.ReadFile(filepath.Join(c.LocalKeys, LocalEventsTokenName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, os.WriteFile(filepath.Join(run, localEventsToken), token, 0o400) //nolint:gosec // G703: a fixed name in the run directory, which MkdirTemp made under the root-only SecretDir
 }
 
 // runnerTransport is whether a connection is the automation worker's way to

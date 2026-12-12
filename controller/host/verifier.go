@@ -70,7 +70,7 @@ func download(ctx context.Context, client *http.Client, from string, file *os.Fi
 		}
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusOK {
-			return 0, fmt.Errorf("GitHub answered %d", response.StatusCode)
+			return 0, fmt.Errorf("%s answered %d", request.URL.Host, response.StatusCode)
 		}
 		return io.Copy(file, io.LimitReader(response.Body, 512<<20))
 	}, backoff.WithBackOff(&backoff.ExponentialBackOff{InitialInterval: 2 * time.Second, Multiplier: 2, MaxInterval: 4 * time.Second}), backoff.WithMaxTries(3))

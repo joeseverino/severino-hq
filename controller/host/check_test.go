@@ -3,6 +3,9 @@ package host
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -44,6 +47,8 @@ type checkHost struct {
 	// webKeyShown prints it; webGone fails the inspect.
 	web     string
 	webGone bool
+	// workerd is what the installed workerd says its version is.
+	workerd string
 }
 
 func newCheckHost(t *testing.T) *checkHost {
@@ -53,8 +58,9 @@ func newCheckHost(t *testing.T) *checkHost {
 		groups: []string{"signer", TPMGroup},
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
-		table: strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1),
-		web:   ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + " mounted"}
+		table:   strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1),
+		web:     ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + " mounted",
+		workerd: WorkerdReports}
 	lib := filepath.Join(root, "lib")
 	config := filepath.Join(root, "host.json")
 	if err := os.WriteFile(config, []byte(hostJSON), 0o600); err != nil {
@@ -67,8 +73,9 @@ func newCheckHost(t *testing.T) *checkHost {
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
 		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
 		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
-		HostConfig: config,
+		HostConfig: config, Workerd: filepath.Join(root, "workerd", "workerd"),
 	}
+	h.installWorkerd([]byte("the pinned workerd"))
 	for _, caller := range SignCallers {
 		h.dir(filepath.Join(root, "keys", caller), 0o700)
 		h.dir(filepath.Join(root, "sockets", caller), 0o750)
@@ -77,6 +84,21 @@ func newCheckHost(t *testing.T) *checkHost {
 		h.file(filepath.Join(lib, path), 0o755)
 	}
 	return h
+}
+
+// installWorkerd puts program where the install would, with the record it
+// writes beside it.
+func (h *checkHost) installWorkerd(program []byte) {
+	h.t.Helper()
+	h.file(h.checker.Workerd, 0o755)
+	if err := os.WriteFile(h.checker.Workerd, program, 0o755); err != nil {
+		h.t.Fatal(err)
+	}
+	sum := sha256.Sum256(program)
+	record, _ := json.Marshal(WorkerdInstalled{Integrity: WorkerdIntegrity, SHA256: hex.EncodeToString(sum[:])})
+	if err := os.WriteFile(h.checker.Workerd+".release", record, 0o644); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 func (h *checkHost) file(path string, mode os.FileMode) {
@@ -114,6 +136,8 @@ func (h *checkHost) command(ctx context.Context, name string, args ...string) *e
 		unit := args[len(args)-1]
 		shown := map[string]string{DriftUnit: h.drift, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[unit]
 		return answer("Id="+unit+"\n"+shown, 0)
+	case name == h.checker.Workerd:
+		return answer(h.workerd+"\n", 0)
 	case strings.HasPrefix(call, "docker inspect --format "):
 		if h.webGone {
 			return answer("Error: No such object: severino-hq\n", 1)
@@ -173,6 +197,7 @@ func TestACurrentHostIsReady(t *testing.T) {
 	h.says(out, "ok      the host is the release it runs, the runner's sudo rules with it")
 	h.says(out, filepath.Join(h.checker.Lib, "deploy", "bin", "hq-host")+" is root's alone")
 	h.says(out, filepath.Join(h.checker.Lib, "deploy", "bin", "hq-edge")+" is root's alone")
+	h.says(out, "ok      "+h.checker.Workerd+" is workerd "+WorkerdVersion)
 }
 
 func TestEachHostFaultFailsAndSaysWhatItIs(t *testing.T) {
@@ -215,6 +240,11 @@ func TestEachHostFaultFailsAndSaysWhatItIs(t *testing.T) {
 				h.t.Fatal(err)
 			}
 		}, "hq-edge is writable by its group or others"},
+		"a workerd the install did not verify": {func(h *checkHost) {
+			if err := os.WriteFile(h.checker.Workerd, []byte("another program"), 0o755); err != nil {
+				h.t.Fatal(err)
+			}
+		}, "workerd is not the program the install verified"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newCheckHost(t)

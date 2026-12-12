@@ -57,7 +57,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | rehearse-units IMAGE | sync IMAGE | verify | backup | unit --serve | sign --provision|--renew|--serve CLIENT | sign --probe | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
+const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | rehearse-units IMAGE | sync IMAGE | verify | mint-keys DIR LIST | backup | unit --serve | sign --provision|--renew|--serve CLIENT | sign --probe | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
 
 // passes are the controller passes `hq-host controller` launches, by flag.
 var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
@@ -196,6 +196,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		if drift, err = machine(stdout).Verify(ctx); err == nil {
 			return drifted(drift, stdout, stderr, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
 		}
+	case "mint-keys":
+		// The events Worker's unit, before it starts: each secret it reads.
+		if len(args) != 3 {
+			fmt.Fprintln(stderr, usage)
+			return 2
+		}
+		err = host.MintKeys(args[1], args[2])
 	case "backup":
 		err = machine(stdout).Backup(ctx, getenv)
 	default:
@@ -318,7 +325,7 @@ func hostChecker(out io.Writer) *host.Checker {
 		Command: hostcore.Command, Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
-		HostConfig: host.ConfigFile,
+		HostConfig: host.ConfigFile, Workerd: host.WorkerdProgram,
 	}
 }
 
@@ -437,9 +444,12 @@ func machine(stdout io.Writer) *host.Machine {
 		Own:        func(path string) error { return os.Lchown(path, 0, 0) },
 		Owner:      func(root *os.Root, name string) error { return root.Lchown(name, hostcore.WebUID, hostcore.WebGID) },
 		Lend:       func(path string) error { return os.Lchown(path, 0, hostcore.WebGID) },
-		Verifier: func(ctx context.Context) error {
+		Programs: func(ctx context.Context) error {
 			client := &http.Client{Timeout: 3 * time.Minute}
-			return host.InstallVerifier(ctx, client, host.CosignURL, cosign)
+			if err := host.InstallVerifier(ctx, client, host.CosignURL, cosign); err != nil {
+				return err
+			}
+			return host.InstallWorkerd(ctx, client, host.WorkerdProgram)
 		},
 		Out: stdout,
 	}
@@ -456,6 +466,8 @@ func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 		CertStore:      "/usr/local/share/ca-certificates",
 		Tailscaled:     host.TailscaledSocket,
 		UnitSocket:     host.UnitSocket,
+		LocalEvents:    host.LocalEventsSocket,
+		LocalKeys:      host.LocalEventsKeys,
 		ClientKey:      clientKey(host.SignControllerDir, stderr),
 		Grants:         hostGrants(stderr),
 		DependencyRun:  host.DependencyRunFile,

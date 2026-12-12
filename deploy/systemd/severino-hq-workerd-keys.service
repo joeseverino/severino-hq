@@ -1,0 +1,12 @@
+[Unit]
+Description=Mint the secrets Severino HQ's events Worker on this host shares
+# Each secret the Worker's routes and its listener are checked with, made on
+# this host once and kept, never in a vault or at Cloudflare: its senders and
+# its listener are on this host, so it never needs to leave it. Which
+# secrets is written with its config (deploy/workerd/keys).
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host mint-keys /var/lib/severino-hq/local-events /usr/local/lib/severino-hq/deploy/workerd/keys
+ReadWritePaths=/var/lib/severino-hq/local-events

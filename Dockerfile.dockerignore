@@ -21,8 +21,15 @@
 !templates/
 !tests/
 !uv.lock
-# The tag worker:deploy gives the events Worker, which HQ compares with the one Cloudflare serves.
-!worker/src/generated/deploy-tag
+# The events Worker: the tag worker:deploy gives it, which HQ compares with
+# the one Cloudflare serves, and what the local-worker stage builds the copy
+# HQ's host runs from.
+!worker/package.json
+!worker/package-lock.json
+!worker/tsconfig.json
+!worker/wrangler.jsonc
+!worker/public/
+!worker/src/
 
 # Inside those, what a checkout builds or caches.
 **/__pycache__

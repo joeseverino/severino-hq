@@ -33,5 +33,8 @@
     "issuer": "https://id.example.com",
     "sign_in": "example-sign-in",
     "manager": "severino-hq-manager"
+  },
+  "local_events": {
+    "senders": "192.0.2.1:8788"
   }
 }

@@ -30,6 +30,11 @@ type Environment struct {
 	// EventsBridgeSocket is the listener's, which serves the events action
 	// alone.
 	EventsBridgeSocket string `env:"SEVERINO_EVENTS_BRIDGE_SOCKET"`
+	// LocalEventsSocket is the listener's socket to the events Worker on
+	// this host, and LocalEventsToken the file holding its bearer, both
+	// mounted for the listener alone; unset where the host runs none.
+	LocalEventsSocket string `env:"SEVERINO_LOCAL_EVENTS_SOCKET"`
+	LocalEventsToken  string `env:"SEVERINO_LOCAL_EVENTS_TOKEN_FILE"`
 	// ConnectionsFile is the connections document the launcher mounts.
 	// Connections arrive in that document and never in the container's
 	// environment, where `docker inspect` would show them.

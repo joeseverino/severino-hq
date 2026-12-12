@@ -35,6 +35,8 @@ bar() {
         severino-hq-sign-web@.service) echo 9 ;;
         severino-hq-unit@.service) echo 7 ;;
         severino-hq-web.service) echo 7 ;;
+        severino-hq-workerd.service) echo 9 ;;
+        severino-hq-workerd-keys.service) echo 9 ;;
         *) return 1 ;;
     esac
 }

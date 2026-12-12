@@ -319,6 +319,8 @@ hide = true
 tags = ["fast"]
 sources = [
   "controller/**",
+  # workerd.gen.go's spec.
+  "worker/package-lock.json",
   "pyproject.toml",
   "uv.lock",
   "mise.toml",

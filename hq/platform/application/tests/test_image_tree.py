@@ -17,7 +17,8 @@ SOURCED = re.compile(r"^[ \t]*\. \./tools/lib/(\S+)", re.MULTILINE)
 # A checkout's files, and what the image built from it holds in /app with
 # this repository's Dockerfile and Dockerfile.dockerignore: docs/ is not
 # admitted, controller/ and mise.toml are other stages' inputs, and the
-# controller's host programs and the bytecode beside a module are built.
+# controller's host programs, the host's events Worker's bundle and the
+# bytecode beside a module are built.
 CHECKOUT = ("hq/app.py", "hq/README.md", "deploy/unit.sh", "docs/guide.md", "controller/main.go", "mise.toml")
 SHIPPED = (
     "hq/app.py",
@@ -26,6 +27,7 @@ SHIPPED = (
     "deploy/bin/hq-host",
     "deploy/bin/hq-secrets",
     "deploy/bin/hq-edge",
+    "deploy/workerd/index.js",
     "hq/__pycache__/app.cpython-315.pyc",
 )
 

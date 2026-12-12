@@ -19,6 +19,18 @@ const socketMode fs.FileMode = 0o600
 // and answered by a process the kernel reports as uid. Each refusal says
 // which rule failed; none is retried another way.
 func DialTrusted(path string, uid int) func(context.Context, string, string) (net.Conn, error) {
+	return DialActivated(path, uid, uid)
+}
+
+// SocketActivator is the account the kernel reports at the other end of a
+// socket systemd bound and handed to its service: the peer of a connection
+// is whoever called listen, which socket activation makes systemd itself.
+const SocketActivator = 0
+
+// DialActivated is DialTrusted for a socket answered by a process the kernel
+// reports as peer: SocketActivator for one systemd bound for its service,
+// which no account but root can have bound.
+func DialActivated(path string, uid, peer int) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
 		if err := trustedSocket(path, uid); err != nil {
 			return nil, err
@@ -33,8 +45,8 @@ func DialTrusted(path string, uid int) func(context.Context, string, string) (ne
 		// The path was checked before the connection existed; the peer is
 		// checked on the connection itself, so a socket swapped in between
 		// is still answered by uid or refused.
-		peer, err := readPeerUID(conn)
-		if err != nil || peer != uid {
+		answered, err := readPeerUID(conn)
+		if err != nil || answered != peer {
 			conn.Close()
 			return nil, &BridgeError{"the bridge socket is answered by another account"}
 		}

@@ -341,6 +341,39 @@ func TestTheUnitSocketIsWhereTheLayoutSays(t *testing.T) {
 	}
 }
 
+// The listener is lent the socket and the token where the units put them:
+// the socket systemd binds in the web account's own directory, and the token
+// among the keys the Worker's keys unit mints and its credentials read.
+func TestTheLocalEventsWorkerIsWhereTheLayoutSays(t *testing.T) {
+	systemd := filepath.Join("..", "..", "deploy", "systemd")
+	if got := unitValue(t, filepath.Join(systemd, "severino-hq-workerd.socket"), "ListenStream"); got != LocalEventsSocket {
+		t.Errorf("the listener's socket is bound at %s, the listener is lent %s", got, LocalEventsSocket)
+	}
+	if got := unitValue(t, filepath.Join(systemd, "severino-hq-workerd.socket"), "SocketUser"); got != strconv.Itoa(hostcore.WebUID) {
+		t.Errorf("the listener's socket is %s's", got)
+	}
+	minted := HostProgram + " mint-keys " + LocalEventsKeys + " " + Lib + "/deploy/workerd/keys"
+	if got := unitValue(t, filepath.Join(systemd, "severino-hq-workerd-keys.service"), "ExecStart"); got != minted {
+		t.Errorf("the keys are minted by %q", got)
+	}
+	credential := LocalEventsTokenName + ":" + filepath.Join(LocalEventsKeys, LocalEventsTokenName)
+	loaded, err := os.ReadFile(filepath.Join(systemd, "severino-hq-workerd.service.d", "10-keys.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(loaded), "LoadCredential="+credential+"\n") {
+		t.Errorf("the Worker reads no %s, the listener's token", credential)
+	}
+	want := fmt.Sprintf("d %s 0700 %d %d -", filepath.Dir(LocalEventsSocket), hostcore.WebUID, hostcore.WebGID)
+	rules, err := os.ReadFile(filepath.Join("..", "..", "deploy", "tmpfiles", "severino-hq.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(strings.Split(string(rules), "\n"), want) {
+		t.Errorf("no tmpfiles rule %q makes the socket's directory the web account's alone", want)
+	}
+}
+
 // deployLines is each line of a file under deploy/ that holds a rule, its
 // fields split as tmpfiles.d(5) and sysusers.d(5) split them.
 func deployLines(t *testing.T, name string) [][]string {

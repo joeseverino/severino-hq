@@ -80,6 +80,9 @@ type hostVars struct {
 	Connect    ConnectConfig `json:"connect"`
 	Runner     RunnerConfig  `json:"runner"`
 	Automation bool          `json:"automation"`
+	// LocalEvents is the address this host's events Worker answers its
+	// senders on (LocalEventsConfig).
+	LocalEvents string `json:"local_events"`
 }
 
 // SetupVariables is the variables for the playbook in tree, from the host's
@@ -129,7 +132,7 @@ func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 		HostProgram: HostProgram, Container: hostcore.Container,
 		Host: hostVars{
 			Vault: config.Vault, EnvItem: config.EnvItem, Connect: config.Connect, Runner: config.Runner,
-			Automation: config.Automation != nil,
+			Automation: config.Automation != nil, LocalEvents: config.LocalEvents.Address(),
 		},
 	})
 }

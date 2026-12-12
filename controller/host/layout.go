@@ -104,6 +104,20 @@ const (
 	// action alone, in a volume of its own: the listener is lent it, and
 	// `hq-controller events` in the web container reaches it there.
 	EventsBridgeSocket = "/run/hq-events-bridge/bridge.sock"
+	// LocalEventsSocket is where systemd binds the listener's socket to the
+	// events Worker this host runs (severino-hq-workerd.socket), in a
+	// directory of the web account's alone, and LocalEventsKeys where the
+	// secrets that Worker shares with its senders and its listener are
+	// minted, root's alone (deploy/systemd/severino-hq-workerd.service.d).
+	LocalEventsSocket = "/run/severino-hq-events-local/listener.sock"
+	LocalEventsKeys   = "/var/lib/severino-hq/local-events"
+	// LocalEventsTokenName is the listener's token's file there: the Worker
+	// secret the listener's socket is checked with
+	// (control_plane.inbound_worker.SOCKET_TOKEN).
+	LocalEventsTokenName = "SOCKET_TOKEN"
+	// WorkerdProgram is the runtime that Worker runs in, root's, outside the
+	// tree a deploy replaces, as the install puts it there (InstallWorkerd).
+	WorkerdProgram = "/usr/local/lib/severino-hq-workerd/workerd"
 	// UnitSocketDir holds the socket root's `hq-host unit --serve` answers
 	// on (severino-hq-unit.socket). Only WebUID may enter it, and only the
 	// controller's container mounts it, at the same path.

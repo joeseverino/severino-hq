@@ -1169,6 +1169,38 @@ only reads. The `names-nothing` finding
 (`hq/platform/application/findings/reference.py`) reports a record whose
 connection no controller has, or whose domain HQ neither expects nor has read.
 
+### Inbound events
+
+A provider tells HQ something changed through the events Worker
+(`worker/`), never by dialing HQ. A provider's `INBOUND` declaration
+(`InboundSpec`) is the one source of each route: its path, how the Worker
+verifies it, where each event's name is, and the readings each event makes
+due. `manage.py inbound_worker` writes from it everything the Worker runs
+from, and the drift gate holds each file.
+
+The Worker runs in two places, the same code in both, so verification,
+routing, event naming and delivery have one implementation:
+
+- **On Cloudflare**, for senders on the internet (`Sender.REMOTE`), from
+  `wrangler.jsonc`. HQ's listener holds a socket to it over TLS.
+- **On HQ's host**, in workerd, for senders beside HQ (`Sender.HOST`, Pocket
+  ID's audit stream and back-channel logout), from
+  `deploy/workerd/hq-events.capnp`. workerd is the binary the Worker's tests
+  already run in, at the version `worker/package-lock.json` locks, so
+  Renovate moves both together: `hq-host install` fetches Cloudflare's
+  package at that version and refuses it unless it matches the lock's
+  integrity (`controller/host/workerd.gen.go`, generated from the lock), and
+  the image carries only the Worker's bundle. systemd binds its sockets
+  (`severino-hq-workerd.socket`), and the same listener process holds a
+  socket to it over a Unix socket.
+
+Each copy serves only its own senders' routes, by the `SENDERS` it is given.
+The listener names each batch's channel (`InboundSource`: `worker` or
+`local`, beside `host` for HQ's own host jobs), and `inbound.apply_events`
+is the one door every channel reports through. A reconnect on one channel
+asks again only the readings that channel carries. What each piece may
+reach, and why: [Security](Security.md#the-inbound-events-worker).
+
 ### The controller
 
 Controllers claim operations with an expiring lease and receive a minimal,

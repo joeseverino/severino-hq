@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -427,4 +430,80 @@ func dropped() <-chan struct{} {
 	closed := make(chan struct{})
 	close(closed)
 	return closed
+}
+
+// localHub is the Worker on this host as the listener meets it: newHub's
+// handler, served on a socket of this account's, as systemd binds it.
+func localHub(t *testing.T, serve func(context.Context, *websocket.Conn)) (*hub, string) {
+	t.Helper()
+	w := newHub(t, serve)
+	path := filepath.Join(socketDir(t), "events.sock")
+	server := &http.Server{Handler: w.Config.Handler}
+	go func(l net.Listener) { _ = server.Serve(l) }(listen(t, path))
+	t.Cleanup(func() { server.Close() })
+	return w, path
+}
+
+// answeredBy stands in the kernel's answer for who is at the other end of
+// each connection to the socket at path.
+func answeredBy(t *testing.T, path string, uid int) {
+	t.Helper()
+	previous := readPeerUID
+	t.Cleanup(func() { readPeerUID = previous })
+	readPeerUID = func(conn net.Conn) (int, error) {
+		if conn.RemoteAddr().String() == path {
+			return uid, nil
+		}
+		return previous(conn)
+	}
+}
+
+func TestAnEventFromThisHostsWorkerIsPostedFromItsOwnChannel(t *testing.T) {
+	bridge, batches := hq(t)
+	w, path := localHub(t, opened(unresumed, nil, asLogged(1, pushEvent)))
+	answeredBy(t, path, SocketActivator)
+	listener, err := NewLocalListener(path, secret.New(socketToken), bridge.Events, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, listener)
+
+	next(t, w.dialed, "connection to this host's Worker")
+	if first := next(t, batches, "batch on connecting"); !first.Reconnected || first.Source != InboundSourceLocal {
+		t.Fatalf("the first batch is %+v, not a reconnect of the local channel", first)
+	}
+	if batch := next(t, batches, "batch of the event"); batch.Source != InboundSourceLocal || len(batch.Events) != 1 {
+		t.Fatalf("the event arrived as %+v", batch)
+	}
+}
+
+// lines is a logger whose each line the test reads.
+type lines chan string
+
+func (l lines) Write(p []byte) (int, error) {
+	l <- string(p)
+	return len(p), nil
+}
+
+// A socket bound by an account rather than handed to the Worker by systemd
+// is not the one systemd bound, so the token is never presented to it.
+func TestThisHostsWorkerIsReachedOnlyOnTheSocketSystemdBound(t *testing.T) {
+	bridge, _ := hq(t)
+	w, path := localHub(t, holding)
+	answeredBy(t, path, os.Geteuid())
+	logged := make(lines, 64)
+	listener, err := NewLocalListener(path, secret.New(socketToken), bridge.Events, slog.New(slog.NewTextHandler(logged, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, listener)
+
+	if line := next(t, logged, "lost socket"); !strings.Contains(line, "answered by another account") {
+		t.Fatalf("the listener said %q", line)
+	}
+	select {
+	case <-w.dialed:
+		t.Fatal("the listener reached a socket systemd did not bind")
+	default:
+	}
 }
