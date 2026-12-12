@@ -202,9 +202,12 @@ func (k key) jwk() (jose.JSONWebKey, error) {
 var errUnloadable = errors.New("this TPM no longer loads the key")
 
 // refusedAsNotItsOwn are the codes TPM2_Load answers a key it cannot unwrap
-// with: its integrity check or its parent fails. Any other code is the TPM's
-// trouble at that moment, tried again by the next request.
-var refusedAsNotItsOwn = []tpm2.TPMRC{tpm2.TPMRCIntegrity, tpm2.TPMRCParent, tpm2.TPMRCHash, tpm2.TPMRCKey}
+// with: its integrity check or its parent fails, which a cleared TPM, a
+// rebuilt VM or another TPM's file meets on every try. TPM_RC_HASH and
+// TPM_RC_KEY also name a public area this TPM does not take, which a damaged
+// file meets as well, so neither steers the operator to a new key. Any other
+// code is the TPM's trouble at that moment, tried again by the next request.
+var refusedAsNotItsOwn = []tpm2.TPMRC{tpm2.TPMRCIntegrity, tpm2.TPMRCParent}
 
 // loaded is the key loaded under the SRK, and how to flush both.
 func (k key) loaded(tpm transport.TPM) (tpm2.AuthHandle, func(), error) {
@@ -240,7 +243,9 @@ func (k key) loaded(tpm transport.TPM) (tpm2.AuthHandle, func(), error) {
 var errBroken = errors.New("the key is not one the TPM made to stay in it and only sign")
 
 // promised refuses a key whose public area, as the TPM read it back, does
-// not hold what template promises, so no other key is ever used.
+// not hold what template promises, so no other key is ever used: its
+// attributes, and a scheme fixed to ECDSA over the digest its curve's suite
+// signs with.
 func promised(public tpm2.TPM2BPublic) error {
 	contents, err := public.Contents()
 	if err != nil {
@@ -248,6 +253,18 @@ func promised(public tpm2.TPM2BPublic) error {
 	}
 	held := contents.ObjectAttributes
 	if !held.FixedTPM || !held.FixedParent || !held.SensitiveDataOrigin || !held.SignEncrypt || held.Decrypt || held.Restricted {
+		return errBroken
+	}
+	parameters, err := contents.Parameters.ECCDetail()
+	if err != nil {
+		return errBroken
+	}
+	i := slices.IndexFunc(suites, func(each suite) bool { return each.curve == parameters.CurveID })
+	if i < 0 || parameters.Scheme.Scheme != tpm2.TPMAlgECDSA {
+		return errBroken
+	}
+	scheme, err := parameters.Scheme.Details.ECDSA()
+	if err != nil || scheme.HashAlg != suites[i].hash {
 		return errBroken
 	}
 	return nil

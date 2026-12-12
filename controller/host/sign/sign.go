@@ -151,11 +151,13 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 		}
 		return 0
 	case "--serve":
-		answer := Answer{Refused: "the request came from an account that may not ask"}
-		if admitted(stdin, signer.Caller) {
-			answer = signer.Serve(client, stdin)
+		uid, err := admitted(stdin, signer.Caller)
+		if err != nil {
+			signer.Log.Info("hq-host sign", "client", client, "peer", uid, "outcome", "refused", "error", err)
+			write(stdout, Answer{Refused: "the request came from an account that may not ask"})
+			return 0
 		}
-		write(stdout, answer)
+		write(stdout, signer.Serve(client, stdin))
 		return 0
 	case "--provision", "--renew":
 		if err := signer.Become(signer.dir(client)); err != nil {
@@ -174,26 +176,32 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 	return 2
 }
 
-// admitted is whether the connection on stdin is a local socket's from the
-// account caller, bounding its reads.
-func admitted(stdin *os.File, caller int) bool {
+// admitted is nil when the connection on stdin is a local socket's from the
+// account caller, its reads then bounded; else why not, with the peer's uid
+// where the kernel named one.
+func admitted(stdin *os.File, caller int) (int, error) {
 	// Read in place: net.FileConn would dup the descriptor and make the open
 	// file it shares with stdin nonblocking, as package unit says.
 	raw, err := stdin.SyscallConn()
 	if err != nil {
-		return false
+		return -1, err
 	}
 	uid, err := runtime.PeerUIDOf(raw)
-	if err != nil || uid != caller {
-		return false
+	switch {
+	case err != nil:
+		return -1, err
+	case uid != caller:
+		return uid, fmt.Errorf("the peer's account is %d, and only %d may ask", uid, caller)
 	}
-	return runtime.ReadTimeoutOf(raw, readLimit) == nil
+	return uid, runtime.ReadTimeoutOf(raw, readLimit)
 }
 
-// served is what the journal says of one answer.
+// served is what the journal says of one answer: what the page is never
+// told (why the TPM refused) among it.
 type served struct {
 	request, kid, jti string
 	expires           time.Time
+	detail            error
 }
 
 // Serve reads one request for client and answers it.
@@ -207,6 +215,9 @@ func (s *Signer) Serve(client Client, in io.Reader) Answer {
 	attrs := []any{"client", client, "request", record.request, "kid", record.kid, "jti", record.jti, "outcome", outcome}
 	if !record.expires.IsZero() {
 		attrs = append(attrs, "exp", record.expires.Unix())
+	}
+	if record.detail != nil {
+		attrs = append(attrs, "error", record.detail)
 	}
 	s.Log.Info("hq-host sign", attrs...)
 	return answer
@@ -225,36 +236,43 @@ func (s *Signer) serve(client Client, in io.Reader, record *served) Answer {
 	if s.Config == nil {
 		return Answer{Refused: "this host's configuration names no signer (signer in " + host.ConfigFile + ")"}
 	}
+	answer, err := s.answer(client, record)
+	if err != nil {
+		record.detail = err
+		return refusal(client, err)
+	}
+	return answer
+}
+
+// answer is the answer to record's request, signed in the TPM.
+func (s *Signer) answer(client Client, record *served) (Answer, error) {
 	tpm, err := s.Open()
 	if err != nil {
-		return Answer{Refused: "the TPM could not be opened: " + err.Error()}
+		return Answer{}, fmt.Errorf("%w: %w", errUnopened, err)
 	}
 	defer tpm.Close()
 	k, err := readKey(s.path(client))
 	if err != nil {
-		return refusal(client, err)
+		return Answer{}, err
 	}
 	public, err := k.jwk()
 	if err != nil {
-		return refusal(client, err)
+		return Answer{}, err
 	}
 	record.kid = public.KeyID
 	if record.request == Registration {
-		answer, err := s.registrationOf(tpm, client, k)
-		if err != nil {
-			return refusal(client, err)
-		}
-		return answer
+		return s.registrationOf(tpm, client, k)
 	}
 	assertion, err := s.mint(tpm, k, public, client, record)
-	if err != nil {
-		return refusal(client, err)
-	}
-	return Answer{Assertion: assertion}
+	return Answer{Assertion: assertion}, err
 }
 
-// refusal says why there is no answer, with the command that fixes a key
-// that is missing or that this TPM no longer loads.
+// errUnopened is a TPM this account could not open.
+var errUnopened = errors.New("the TPM could not be opened")
+
+// refusal is the one fixed sentence a page is told for each kind of refusal,
+// with the command on the host that fixes it or says why; what the TPM said
+// goes to the journal alone.
 func refusal(client Client, err error) Answer {
 	switch {
 	case errors.Is(err, errNotProvisioned):
@@ -263,8 +281,15 @@ func refusal(client Client, err error) Answer {
 		return Answer{Refused: fmt.Sprintf("this host's TPM no longer loads HQ's %s key", client), Command: command("--renew", client)}
 	case errors.Is(err, errBroken):
 		return Answer{Refused: fmt.Sprintf("HQ's %s key is not one this host's TPM made to stay in it and only sign", client), Command: command("--renew", client)}
+	case errors.Is(err, errUnopened):
+		return Answer{Refused: "this host's TPM could not be opened", Command: journalOf(client)}
 	}
-	return Answer{Refused: err.Error()}
+	return Answer{Refused: fmt.Sprintf("this host's TPM did not sign with HQ's %s key", client), Command: journalOf(client)}
+}
+
+// journalOf is the host command that shows why client's signer refused.
+func journalOf(client Client) string {
+	return "journalctl -u 'severino-hq-sign-" + string(client) + "@*'"
 }
 
 // command is the host command that runs verb for client, as root runs it:

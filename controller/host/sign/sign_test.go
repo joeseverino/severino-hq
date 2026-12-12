@@ -352,8 +352,11 @@ func TestAnotherAccountsRequestIsRefused(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
 		t.Fatal(err)
 	}
-	if answer.Assertion != "" || !strings.Contains(answer.Refused, "account") || journal.Len() != 0 {
+	if answer.Assertion != "" || !strings.Contains(answer.Refused, "account") {
 		t.Errorf("another account is answered %+v", answer)
+	}
+	if lines := strings.Split(strings.TrimSpace(journal.String()), "\n"); len(lines) != 1 || !strings.Contains(lines[0], "outcome=refused") {
+		t.Errorf("a refused peer is journaled as %q", journal.String())
 	}
 }
 
@@ -399,7 +402,7 @@ func TestAKeyIsMadeOnlyAsItsSignersAccount(t *testing.T) {
 // say to renew it and keep its file, and --renew makes one that loads. Any
 // other trouble is the TPM's at the moment, and never offers renewal.
 func TestOnlyAKeyTheTPMRefusesAsNotItsOwnIsOfferedRenewal(t *testing.T) {
-	sim, signer, _ := tpm(t)
+	sim, signer, journal := tpm(t)
 	old := provisioned(t, signer, SignIn)
 	path := signer.path(SignIn)
 	before, err := os.ReadFile(path)
@@ -416,8 +419,15 @@ func TestOnlyAKeyTheTPMRefusesAsNotItsOwnIsOfferedRenewal(t *testing.T) {
 	if err := store(path, short, true); err != nil {
 		t.Fatal(err)
 	}
-	if answer := ask(t, signer, SignIn, Assertion); answer.Refused == "" || answer.Command != "" {
+	// The page is told one fixed sentence and where to read why; what the
+	// TPM said is the journal's alone.
+	journal.Reset()
+	answer := ask(t, signer, SignIn, Assertion)
+	if answer.Refused == "" || answer.Command != journalOf(SignIn) || strings.Contains(answer.Refused, "TPM_RC") {
 		t.Errorf("a key the TPM could not read is answered %+v", answer)
+	}
+	if !strings.Contains(journal.String(), "TPM_RC") {
+		t.Errorf("the journal does not say what the TPM answered: %s", journal)
 	}
 	if err := os.WriteFile(path, before, 0o600); err != nil {
 		t.Fatal(err)
@@ -464,6 +474,28 @@ func weakened(s suite) map[string]func(*tpm2.TPMTPublic) {
 			p.ObjectAttributes.Decrypt = true
 			p.Parameters = tpm2.NewTPMUPublicParms(tpm2.TPMAlgECC, &tpm2.TPMSECCParms{
 				Scheme: tpm2.TPMTECCScheme{Scheme: tpm2.TPMAlgNull}, CurveID: s.curve,
+			})
+		},
+		// A signing key with no scheme fixed signs whatever scheme a caller
+		// names.
+		"no scheme": func(p *tpm2.TPMTPublic) {
+			p.Parameters = tpm2.NewTPMUPublicParms(tpm2.TPMAlgECC, &tpm2.TPMSECCParms{
+				Scheme: tpm2.TPMTECCScheme{Scheme: tpm2.TPMAlgNull}, CurveID: s.curve,
+			})
+		},
+		// ECDSA over a digest other than the one its curve's JOSE algorithm
+		// names.
+		"another digest": func(p *tpm2.TPMTPublic) {
+			other := tpm2.TPMAlgSHA256
+			if s.hash == other {
+				other = tpm2.TPMAlgSHA384
+			}
+			p.Parameters = tpm2.NewTPMUPublicParms(tpm2.TPMAlgECC, &tpm2.TPMSECCParms{
+				Scheme: tpm2.TPMTECCScheme{
+					Scheme:  tpm2.TPMAlgECDSA,
+					Details: tpm2.NewTPMUAsymScheme(tpm2.TPMAlgECDSA, &tpm2.TPMSSigSchemeECDSA{HashAlg: other}),
+				},
+				CurveID: s.curve,
 			})
 		},
 	}
