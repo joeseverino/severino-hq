@@ -6,9 +6,7 @@ import (
 	"crypto"
 	"crypto/mldsa"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,15 +86,13 @@ type pocketIDFileKey struct {
 }
 
 // pocketIDKeyFile is where this controller keeps its key for one client of
-// one Pocket ID, so each client it signs for holds a key of its own: in the
-// one directory of its own a pass may write and that outlives it (ACMEDir),
-// named by a digest so no part of an address or an id becomes a path.
+// one Pocket ID, so each client it signs for holds a key of its own
+// (runtime.PocketIDKeyFile).
 func (r *Registry) pocketIDKeyFile(issuer, client string) (string, error) {
 	if r.Env.ACMEDir == "" {
 		return "", &ProviderError{Message: "this run keeps no keys of its own, so it cannot sign for Pocket ID"}
 	}
-	digest := sha256.Sum256([]byte(issuer + "\x00" + client))
-	return filepath.Join(r.Env.ACMEDir, "pocket-id", hex.EncodeToString(digest[:8])+".seed"), nil
+	return runtime.PocketIDKeyFile(r.Env.ACMEDir, issuer, client), nil
 }
 
 // pocketIDKey is the key client signs with at issuer. Where there is none

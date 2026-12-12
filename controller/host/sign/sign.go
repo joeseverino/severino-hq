@@ -115,9 +115,13 @@ type Signer struct {
 	Config *host.SignerConfig
 	// Keys is the directory of the wrapped keys (host.SignKeyDir).
 	Keys string
-	// Open reaches the TPM (host.TPMDevice on a host).
-	Open func() (transport.TPMCloser, error)
-	Now  func() time.Time
+	// Device is the TPM's device (host.TPMDevice), and Open reaches it.
+	Device string
+	Open   func() (transport.TPMCloser, error)
+	// Notify tells the service manager a state (host.Notify), which keeps
+	// a probe's STATUS for hq-host check to read.
+	Notify func(state string) error
+	Now    func() time.Time
 	// Log is the journal: one line an answer.
 	Log *slog.Logger
 	// Caller is the one account a request may come from: the containers'
@@ -126,6 +130,9 @@ type Signer struct {
 	// Become gives up root for the account that owns a client's key
 	// directory, before --provision or --renew touches the TPM or a key.
 	Become func(dir string) error
+	// Former is the files that held a client's key before the TPM did
+	// (host.Machine.FormerKeys), which --provision and --renew remove.
+	Former func(client Client) ([]string, error)
 }
 
 // usage is how `hq-host sign` is run.
@@ -133,7 +140,8 @@ const usage = "usage: hq-host sign --provision|--renew|--serve|--probe web|contr
 
 // Main runs `hq-host sign`. --serve exits 0 once it has answered, whatever
 // the answer; --provision and --renew exit 0 with the registration printed,
-// and --probe once every step passed, each 1 with why not; anything else is 2.
+// and --probe once every step passed, or host.SignProbeInFile, each 1 with
+// why not; anything else is 2.
 func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
 	if len(args) != 2 || !slices.Contains(Clients, Client(args[1])) {
 		fmt.Fprintln(stderr, usage)
@@ -142,9 +150,22 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 	client := Client(args[1])
 	switch args[0] {
 	case "--probe":
-		if err := signer.Probe(client); err != nil {
-			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
+		said, inFile, err := signer.Probe(client)
+		if err != nil {
+			said = err.Error()
+		}
+		if said != "" {
+			_ = signer.Notify("STATUS=" + said)
+		}
+		switch {
+		case err != nil:
+			fmt.Fprintf(stderr, "hq-host sign: %s\n", said)
 			return 1
+		case said != "":
+			fmt.Fprintln(stdout, said)
+		}
+		if inFile {
+			return host.SignProbeInFile
 		}
 		return 0
 	case "--serve":
@@ -157,11 +178,7 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 		write(stdout, signer.Serve(client, stdin))
 		return 0
 	case "--provision", "--renew":
-		if err := signer.Become(signer.dir(client)); err != nil {
-			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
-			return 1
-		}
-		answer, err := signer.Provision(client, args[0] == "--renew")
+		answer, err := signer.provisioned(client, args[0] == "--renew", stdout)
 		if err != nil {
 			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
 			return 1
@@ -295,13 +312,27 @@ func command(verb string, client Client) string {
 	return "sudo " + host.HostProgram + " sign " + verb + " " + string(client)
 }
 
+// provisioned is --provision's and --renew's whole run, refused where the
+// host names no signer: as root, the files that held client's key before the
+// TPM are retired, each key's id said on out; then root is given up for the
+// account that owns the key's directory, and the key made as it.
+func (s *Signer) provisioned(client Client, replace bool, out io.Writer) (Answer, error) {
+	if s.Config == nil {
+		return Answer{}, fmt.Errorf("%s names no signer: add one, and install again, before a key is made for it", host.ConfigFile)
+	}
+	if err := s.retire(client, out); err != nil {
+		return Answer{}, err
+	}
+	if err := s.Become(s.dir(client)); err != nil {
+		return Answer{}, err
+	}
+	return s.Provision(client, replace)
+}
+
 // Provision makes client's key when it has none, or a new one in its place
 // when replace is set, and answers its registration. It is the only way a
-// key is made.
+// key is made, reached through provisioned.
 func (s *Signer) Provision(client Client, replace bool) (Answer, error) {
-	if s.Config == nil {
-		return Answer{}, fmt.Errorf("%s names no signer: add one before a key is made for it", host.ConfigFile)
-	}
 	tpm, err := s.Open()
 	if err != nil {
 		return Answer{}, fmt.Errorf("the TPM could not be opened: %w", err)

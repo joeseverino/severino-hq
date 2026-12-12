@@ -24,6 +24,15 @@ func SignProbeOf(caller string) string {
 	return strings.Replace(SignProbeUnit, "@.", "@"+caller+".", 1)
 }
 
+// SignerOf is the account caller's signer runs as, which owns its key, and
+// SignGroupOf the group alone admitted to caller's socket: both declared in
+// sysusers.d/severino-hq.conf, and named in the units, as the layout test
+// holds. TPMGroup is the group the TPM's device is opened by.
+func SignerOf(caller string) string    { return "severino-hq-signer-" + caller }
+func SignGroupOf(caller string) string { return "severino-hq-sign-" + caller }
+
+const TPMGroup = "tss"
+
 // ClientKey is what holds one container's client key, as the host's
 // configuration chose it: a file in the container's own state, or this
 // host's TPM through the signer socket in dir. Only ClientKeyOf makes one,

@@ -2,18 +2,28 @@ package sign
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"math/big"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,10 +63,13 @@ func tpm(t *testing.T) (*simulator.Simulator, *Signer, *bytes.Buffer) {
 	journal := new(bytes.Buffer)
 	return sim, &Signer{
 		Config: config, Keys: t.TempDir(), Now: time.Now,
+		Device: os.DevNull,
 		Open:   func() (transport.TPMCloser, error) { return device, nil },
+		Notify: func(string) error { return nil },
 		Log:    slog.New(slog.NewTextHandler(journal, nil)),
 		Caller: os.Getuid(),
 		Become: func(string) error { return nil },
+		Former: func(Client) ([]string, error) { return nil, nil },
 	}, journal
 }
 
@@ -361,6 +374,85 @@ func TestAnotherAccountsRequestIsRefused(t *testing.T) {
 	}
 }
 
+// --provision removes, as root before it gives root up, each file that held
+// the client's key before the TPM, and names the key each held as the
+// identity provider registered it, so the operator removes it there; a host
+// that names no signer makes no key and keeps its files.
+func TestProvisioningRetiresTheKeyFilesItReplaces(t *testing.T) {
+	_, signer, _ := tpm(t)
+	dir := t.TempDir()
+	web, controller := filepath.Join(dir, "sign-in-key.pem"), filepath.Join(dir, "manager.seed")
+	ec, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(web, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	seeded, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(controller, seeded.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	signer.Former = func(client Client) ([]string, error) {
+		steps = append(steps, "former "+string(client))
+		return map[Client][]string{SignIn: {web}, Manager: {controller}}[client], nil
+	}
+	signer.Become = func(dir string) error {
+		steps = append(steps, "become "+filepath.Base(dir))
+		return nil
+	}
+	// The kid as HQ's web names its key: RFC 7638's members of the JWK,
+	// in order, hashed.
+	width := (ec.Curve.Params().BitSize + 7) / 8
+	members := fmt.Sprintf(`{"crv":"P-521","kty":"EC","x":%q,"y":%q}`,
+		base64.RawURLEncoding.EncodeToString(ec.X.FillBytes(make([]byte, width))),
+		base64.RawURLEncoding.EncodeToString(ec.Y.FillBytes(make([]byte, width))))
+	digest := sha256.Sum256([]byte(members))
+	webKid := base64.RawURLEncoding.EncodeToString(digest[:])
+	thumbprint, err := (&jose.JSONWebKey{Key: seeded.PublicKey(), Algorithm: string(jose.MLDSA65)}).Thumbprint(crypto.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	managerKid := base64.RawURLEncoding.EncodeToString(thumbprint)
+
+	configured := signer.Config
+	signer.Config = nil
+	var out, errs bytes.Buffer
+	if code := Main([]string{"--provision", string(SignIn)}, nil, &out, &errs, signer); code != 1 || !strings.Contains(errs.String(), "names no signer") || len(steps) != 0 {
+		t.Errorf("a host that names no signer provisions %d, %v: %s", code, steps, errs.String())
+	}
+	if _, err := os.Stat(web); err != nil {
+		t.Errorf("a host that names no signer lost its key file: %v", err)
+	}
+	signer.Config = configured
+
+	for client, retired := range map[Client]struct{ path, kid string }{SignIn: {web, webKid}, Manager: {controller, managerKid}} {
+		steps = nil
+		out.Reset()
+		errs.Reset()
+		if code := Main([]string{"--provision", string(client)}, nil, &out, &errs, signer); code != 0 {
+			t.Fatalf("%s provisions %d: %s", client, code, errs.String())
+		}
+		if !slices.Equal(steps, []string{"former " + string(client), "become " + string(client)}) {
+			t.Errorf("%s's provisioning ran %v", client, steps)
+		}
+		if _, err := os.Stat(retired.path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s's former key file is still there: %v", client, err)
+		}
+		if said := "Removed " + retired.path + ", which held the key " + retired.kid + ": remove that key from HQ's " + string(client) + " client"; !strings.Contains(out.String(), said) {
+			t.Errorf("%s's provisioning lacks %q:\n%s", client, said, out.String())
+		}
+	}
+}
+
 // --provision and --renew give root up for the account that owns the
 // client's key directory before they reach the TPM or a key, so a key is
 // never made or replaced as root: a step that cannot give it up makes none.
@@ -384,14 +476,26 @@ func TestAKeyIsMadeOnlyAsItsSignersAccount(t *testing.T) {
 		t.Errorf("a key was made as root: %v", entries)
 	}
 
-	// The account is the directory's owner, never root.
-	if _, _, _, err := ownerOf("/"); err == nil {
+	// The account is the directory's owner, never root, and in the group
+	// that opens the TPM, else the command that makes it so is named.
+	primary, err := user.LookupGroupId(strconv.Itoa(os.Getgid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := ownerOf("/", primary.Name); err == nil {
 		t.Error("a directory root owns names an account to become")
 	}
 	if os.Getuid() != 0 {
-		uid, gid, groups, err := ownerOf(t.TempDir())
+		uid, gid, groups, err := ownerOf(t.TempDir(), primary.Name)
 		if err != nil || uid != os.Getuid() || gid != os.Getgid() || !slices.Contains(groups, gid) {
 			t.Errorf("the owner of a directory of this account's is %d:%d %v (%v)", uid, gid, groups, err)
+		}
+		others, err := user.LookupGroupId("0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := ownerOf(t.TempDir(), others.Name); err == nil || !strings.Contains(err.Error(), "is not in "+others.Name) || !strings.Contains(err.Error(), install) {
+			t.Errorf("an account outside the TPM's group is become: %v", err)
 		}
 		if err := Become(t.TempDir()); err == nil || !strings.Contains(err.Error(), "sudo") {
 			t.Errorf("an account that is not root gives up root: %v", err)
@@ -523,27 +627,35 @@ func storeWeakened(t *testing.T, device transport.TPM, signer *Signer, client Cl
 }
 
 // The probe proves the TPM signs and loads a client's provisioned key,
-// journals each step, and makes and changes nothing; a key the TPM made
-// without its promises fails that client's alone, naming the command that
-// replaces it.
+// journals each step, makes and changes nothing, and says it in the one line
+// its unit keeps; a key not yet made, one another account could read, or one
+// the TPM made without its promises fails that client's alone, naming the
+// command that makes it right.
 func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 	sim, signer, journal := tpm(t)
 	device := transport.FromReadWriter(sim)
+	var status string
+	signer.Notify = func(state string) error { status = state; return nil }
 	probe := func(client Client) (int, string) {
 		var out, errs bytes.Buffer
 		journal.Reset()
+		status = ""
 		code := Main([]string{"--probe", string(client)}, nil, &out, &errs, signer)
-		return code, errs.String()
+		if said := strings.TrimSpace(out.String() + strings.TrimPrefix(errs.String(), "hq-host sign: ")); status != "STATUS="+said && said != "" {
+			t.Errorf("the probe said %q and its unit keeps %q", said, status)
+		}
+		return code, out.String() + errs.String()
 	}
 
 	for _, client := range Clients {
-		if code, errs := probe(client); code != 0 {
-			t.Fatalf("a TPM with no %s key provisioned fails its probe (%d): %s", client, code, errs)
+		code, said := probe(client)
+		if code != 1 || !strings.Contains(said, "not provisioned") || !strings.Contains(said, command("--provision", client)) {
+			t.Fatalf("a signer with no %s key probes %d: %s", client, code, said)
 		}
 		for _, line := range []string{
 			"step=\"derive the storage root key\" client=" + string(client) + " outcome=ok",
 			"step=\"sign with a key that is never stored\" client=" + string(client) + " outcome=ok",
-			"step=\"load the key\" client=" + string(client) + " outcome=\"not provisioned\"",
+			"step=\"load the key\" client=" + string(client) + " outcome=failed",
 		} {
 			if !strings.Contains(journal.String(), line) {
 				t.Errorf("the journal lacks %s:\n%s", line, journal)
@@ -561,13 +673,23 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, client := range Clients {
-		if code, errs := probe(client); code != 0 || strings.Contains(journal.String(), "failed") ||
-			!strings.Contains(journal.String(), "step=\"load the key\" client="+string(client)+" outcome=ok") {
-			t.Fatalf("a TPM with both keys fails %s's probe (%d): %s\n%s", client, code, errs, journal)
+		if code, said := probe(client); code != 0 || strings.Contains(journal.String(), "failed") ||
+			!strings.Contains(said, "loads HQ's "+string(client)+" key (kid ") {
+			t.Fatalf("a TPM with both keys fails %s's probe (%d): %s\n%s", client, code, said, journal)
 		}
 	}
 	if after, _ := os.ReadFile(signer.path(SignIn)); !bytes.Equal(before, after) {
 		t.Error("the probe changed a key")
+	}
+
+	if err := os.Chmod(signer.path(SignIn), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if code, said := probe(SignIn); code != 1 || !strings.Contains(said, errAsMade.Error()) || !strings.Contains(said, command("--renew", SignIn)) {
+		t.Errorf("a key its group may read probes %d: %s", code, said)
+	}
+	if err := os.Chmod(signer.path(SignIn), 0o600); err != nil {
+		t.Fatal(err)
 	}
 
 	s, err := strongest(device)
@@ -576,19 +698,55 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 	}
 	for name, weaken := range weakened(s) {
 		storeWeakened(t, device, signer, Manager, s, weaken, name)
-		code, errs := probe(Manager)
-		if code != 1 || !strings.Contains(errs, errBroken.Error()) || !strings.Contains(errs, command("--renew", Manager)) {
-			t.Errorf("a key made with %s probes %d: %s", name, code, errs)
+		code, said := probe(Manager)
+		if code != 1 || !strings.Contains(said, errBroken.Error()) || !strings.Contains(said, command("--renew", Manager)) {
+			t.Errorf("a key made with %s probes %d: %s", name, code, said)
 		}
-		if code, errs := probe(SignIn); code != 0 {
-			t.Errorf("a weakened manager key fails the sign-in key's probe (%d): %s", code, errs)
+		if code, said := probe(SignIn); code != 0 {
+			t.Errorf("a weakened manager key fails the sign-in key's probe (%d): %s", code, said)
 		}
 	}
 
 	if err := sim.ManufactureReset(); err != nil {
 		t.Fatal(err)
 	}
-	if code, errs := probe(SignIn); code != 1 || !strings.Contains(errs, "TPM_RC_") || !strings.Contains(errs, command("--renew", SignIn)) {
-		t.Errorf("a cleared TPM probes %d: %s", code, errs)
+	if code, said := probe(SignIn); code != 1 || !strings.Contains(said, "TPM_RC_") || !strings.Contains(said, command("--renew", SignIn)) {
+		t.Errorf("a cleared TPM probes %d: %s", code, said)
+	}
+}
+
+// Where the host names no signer, a TPM is told its keys are in files, as
+// a pass its unit counts a success, and no TPM is told nothing; where it
+// names one, no TPM, or one the signer's account may not open, fails and
+// says what makes it right.
+func TestTheProbeTellsAHostWhereItsKeysAreAndWhyItsTPMIsOutOfReach(t *testing.T) {
+	_, signer, _ := tpm(t)
+	run := func() (int, string) {
+		var out, errs bytes.Buffer
+		code := Main([]string{"--probe", string(SignIn)}, nil, &out, &errs, signer)
+		return code, out.String() + errs.String()
+	}
+	configured := signer.Config
+
+	signer.Config = nil
+	if code, said := run(); code != host.SignProbeInFile || !strings.Contains(said, "keeps HQ's web key in a file: add signer to "+host.ConfigFile) {
+		t.Errorf("a TPM with its keys in files probes %d: %s", code, said)
+	}
+	signer.Device = filepath.Join(t.TempDir(), "tpmrm0")
+	if code, said := run(); code != 0 || said != "" {
+		t.Errorf("a host with no TPM and no signer probes %d: %s", code, said)
+	}
+
+	signer.Config = configured
+	if code, said := run(); code != 1 || !strings.Contains(said, "names a signer, and this host has no TPM") {
+		t.Errorf("a signer with no TPM probes %d: %s", code, said)
+	}
+
+	signer.Device = os.DevNull
+	signer.Open = func() (transport.TPMCloser, error) {
+		return nil, &fs.PathError{Op: "open", Path: signer.Device, Err: fs.ErrPermission}
+	}
+	if code, said := run(); code != 1 || !strings.Contains(said, "may not open "+os.DevNull) || !strings.Contains(said, "mode 0660") || !strings.Contains(said, "sudo "+host.HostProgram+" install") {
+		t.Errorf("a TPM the signer's account may not open probes %d: %s", code, said)
 	}
 }

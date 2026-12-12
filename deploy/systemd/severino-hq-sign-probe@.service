@@ -1,14 +1,16 @@
 [Unit]
 Description=Prove this host's TPM signs and loads Severino HQ's %i key
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Security.md#tpm
-# A host with no TPM keeps its keys in files, and has nothing to prove here.
-ConditionPathExists=/dev/tpmrm0
 
 [Service]
 # As the account whose key it loads, the one that may read it.
 User=severino-hq-signer-%i
-# Started on each install with the rest, and a failure is the operator's to
-# read in hq-host check, never one that holds a deploy: so the start returns
-# once the probe runs, and its result is the unit's.
+# Started on each install with the rest, at boot, and when the key's
+# directory changes (severino-hq-sign-probe@.path), and a failure is the
+# operator's to read in hq-host check, never one that holds a deploy: so the
+# start returns once the probe runs, and its result is the unit's.
 Type=exec
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host sign --probe %i
+# A host with a TPM whose keys are in files: told so in the status the probe
+# leaves, which hq-host check prints, and no failure.
+SuccessExitStatus=3

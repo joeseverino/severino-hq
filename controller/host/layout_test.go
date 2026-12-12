@@ -326,7 +326,7 @@ func TestEachSignerRunsAsItsCallersOwnAccountBehindItsCallersGroup(t *testing.T)
 		// The kernel admits the caller's group alone, to the socket and to
 		// the directory that holds it, both root's.
 		group := unitValue(t, filepath.Join(shippedUnits, socket), "SocketGroup")
-		if !sysusers["g "+group+" -"] {
+		if group != SignGroupOf(caller) || !sysusers["g "+group+" -"] {
 			t.Errorf("%s admits group %q, which sysusers does not declare", socket, group)
 		}
 		for key, want := range map[string]string{
@@ -349,13 +349,13 @@ func TestEachSignerRunsAsItsCallersOwnAccountBehindItsCallersGroup(t *testing.T)
 		}
 		// The signer's account owns the caller's key alone, and is tss's.
 		account := unitValue(t, filepath.Join(shippedUnits, service), "User")
-		if account == "" || account == "root" || account == "0" {
-			t.Errorf("%s runs as %q", service, account)
+		if account != SignerOf(caller) {
+			t.Errorf("%s runs as %q, not %s", service, account, SignerOf(caller))
 		}
 		if probe := strings.ReplaceAll(unitValue(t, filepath.Join(shippedUnits, SignProbeUnit), "User"), "%i", caller); probe != account {
 			t.Errorf("%s probes %s's key as %q, not as %s", SignProbeUnit, caller, probe, account)
 		}
-		if !sysusers["u! "+account+" -"] || !sysusers["m "+account+" tss"] {
+		if !sysusers["u! "+account+" -"] || !sysusers["m "+account+" "+TPMGroup] {
 			t.Errorf("sysusers does not declare %s, locked and in tss", account)
 		}
 		keys := filepath.Join(SignKeyDir, caller)
@@ -374,12 +374,29 @@ func TestEachSignerRunsAsItsCallersOwnAccountBehindItsCallersGroup(t *testing.T)
 			t.Errorf("nothing starts %s at boot", SignProbeOf(caller))
 		}
 	}
-	// The probe runs where there is a TPM, at boot, under the signer's own
-	// sandbox, so what it proves is what a request can reach.
+	// The probe runs on every host, at boot and whenever a key's directory
+	// changes, under the signer's own sandbox, so what it proves is what a
+	// request can reach; a host with a TPM and its keys in files is told so
+	// by a run its unit counts a success.
 	probe := filepath.Join(shippedUnits, SignProbeUnit)
-	for key, want := range map[string]string{"ExecStart": HostProgram + " sign --probe %i", "ConditionPathExists": TPMDevice} {
+	for key, want := range map[string]string{
+		"ExecStart": HostProgram + " sign --probe %i", "ConditionPathExists": "",
+		"SuccessExitStatus": strconv.Itoa(SignProbeInFile),
+	} {
 		if got := unitValue(t, probe, key); got != want {
 			t.Errorf("%s sets %s=%q, not %q", SignProbeUnit, key, got, want)
+		}
+	}
+	watched := strings.Fields(unitValue(t, filepath.Join(shippedUnits, "paths.target.d", "severino-hq-sign-probe.conf"), "Wants"))
+	watcher := filepath.Join(shippedUnits, SignProbePathUnit)
+	for key, want := range map[string]string{"PathChanged": SignKeyDir + "/%i", "Unit": strings.Replace(SignProbeUnit, "@.", "@%i.", 1)} {
+		if got := unitValue(t, watcher, key); got != want {
+			t.Errorf("%s sets %s=%q, not %q", SignProbePathUnit, key, got, want)
+		}
+	}
+	for _, caller := range SignCallers {
+		if path := strings.Replace(SignProbePathUnit, "@.", "@"+caller+".", 1); !slices.Contains(watched, path) {
+			t.Errorf("nothing watches %s's key directory: paths.target wants %v", caller, watched)
 		}
 	}
 	if got, _ := effective(t, shippedUnits, SignProbeUnit, "StandardInput"); got == "socket" {

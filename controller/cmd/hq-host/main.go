@@ -224,11 +224,16 @@ func signer(args []string, getenv func(string) string, stdin io.Reader, stdout, 
 	return sign.Main(args, carrier, stdout, stderr, &sign.Signer{
 		Config: config.Signer,
 		Keys:   host.SignKeyDir,
+		Device: host.TPMDevice,
 		Open:   func() (transport.TPMCloser, error) { return linuxtpm.Open(host.TPMDevice) },
+		Notify: func(state string) error { return host.Notify(getenv("NOTIFY_SOCKET"), state) },
 		Now:    time.Now,
 		Log:    mask.Logger(stderr),
 		Caller: hostcore.WebUID,
 		Become: sign.Become,
+		Former: func(client sign.Client) ([]string, error) {
+			return machine(stderr).FormerKeys(context.Background(), string(client), host.ACMEDir)
+		},
 	})
 }
 
@@ -303,6 +308,8 @@ func hostChecker(out io.Writer) *host.Checker {
 		Lib: host.Lib, RootUID: 0,
 		FreeBytes: host.DeployFreeBytes, Free: host.Free,
 		Command: hostcore.Command, Out: out,
+		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
+		Account: host.SystemAccount, GroupID: host.SystemGroupID,
 	}
 }
 
