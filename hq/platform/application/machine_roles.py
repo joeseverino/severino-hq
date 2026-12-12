@@ -1,7 +1,7 @@
 """What a machine does for the rest of the estate, derived from its readings.
 
 A role is a rule over what HQ already read: the tailnet device reading and the
-tailnet policy. Each rule is declared once, below; the machine list, the
+tailnet DNS reading. Each rule is declared once, below; the machine list, the
 machine page and search all read ``roles_of``.
 """
 
@@ -9,8 +9,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+lazy from hq.domains.control_plane.observations import OBSERVATIONS
+
 from .locate import host_of
-lazy from .tailnet import policy
+lazy from .facts import snapshots_of
+
+# The reading that names the resolvers tailnet devices use.
+DNS_KIND = "tailscale.dns"
 
 # Named for annotations alone: a class's annotations can be read as it is made
 # (a dataclass's are), which would load a lazy import at once.
@@ -63,10 +68,18 @@ ROLES: tuple[MachineRole, ...] = (
 
 
 def role_context() -> RoleContext:
-    """The tailnet-wide facts, from the stored policy reading."""
+    """The tailnet-wide facts, from the stored DNS reading: every resolver
+    tailnet devices use, the global ones and each a split domain names."""
 
+    resolvers = OBSERVATIONS[DNS_KIND].addresses
     return RoleContext(
-        nameservers=frozenset(host_of(str(server)) for server in policy().dns.get("dns") or () if server)
+        nameservers=frozenset(
+            host_of(server)
+            for snapshot in snapshots_of(DNS_KIND)
+            for record in snapshot.records
+            for server in resolvers(record)
+            if server
+        )
     )
 
 
