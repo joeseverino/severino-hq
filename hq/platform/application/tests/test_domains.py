@@ -4,18 +4,52 @@ from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase, TestCase, tag
+from django.urls import get_urlconf, path, set_urlconf
+from django.views import View
 
 from hq.domains.content.models import ContentItem
 from hq.domains.projects.models import Project
 from hq.platform.application.security import cli_principal
 
 from ..domains import (
+    all_domains,
     domain_dashboard_cards,
+    domain_navigation,
 )
 from ..host_sections import HOST_DOMAINS
 
 
 class DomainRegistryTests(SimpleTestCase):
+    def test_navigation_follows_the_active_resolver_and_the_first_matching_route(self):
+        class First(View):
+            page_title = "First page"
+
+        class Second(View):
+            page_title = "Second page"
+
+        class Untitled(View):
+            pass
+
+        def title():
+            return next(item.label for item in domain_navigation() if item.route == "dashboard")
+
+        original = get_urlconf()
+        self.addCleanup(set_urlconf, original)
+        before = title()
+        first = path("first/", First.as_view(), name="dashboard")
+        second = path("second/", Second.as_view(), name="dashboard")
+        set_urlconf((first, second))
+        self.assertEqual(title(), First.page_title)
+        set_urlconf((second, first))
+        self.assertEqual(title(), Second.page_title)
+        declared = next(
+            item.label for domain in all_domains() for item in domain.navigation if item.route == "dashboard"
+        )
+        set_urlconf((path("untitled/", Untitled.as_view(), name="dashboard"), first))
+        self.assertEqual(title(), declared)
+        set_urlconf(original)
+        self.assertEqual(title(), before)
+
     @tag("source")
     def test_apps_and_urls_are_read_off_the_declarations(self):
         """settings and the root urlconf name no domain; each declares itself."""

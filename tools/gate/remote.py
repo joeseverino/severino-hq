@@ -67,6 +67,7 @@ LEFT = {
         *("PYTHONPATH", "SANDBOX_WRITES", "SEVERINO_DATABASE_PATH"),
         *("SEVERINO_HQ_PLUGINS", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON"),
     ),
+    "the sender chooses the CI record from its branches": (ran.SENT_RECORD,),
     "remote-host.sh names it to the run there": ("HQ_GATE_SENT",),
     "it picks the machine, so only a run here reads it": (KEEP, THERE),
     "a run sent there is handed it, and one here reserves its own": (runs.RUN,),
@@ -218,6 +219,7 @@ class Sent(NamedTuple):
     extension: tuple[str, str, str] | None
     packages: str
     fixed: list[str]
+    record: str = ""
 
 
 class Where(NamedTuple):
@@ -295,11 +297,25 @@ def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
     # fast's chain: the trees passed here, so it selects as it would here.
     if chain.passes().is_dir():
         done(["rsync", "-a", "-e", shlex.join(SSH), str(chain.passes()), f"{remote}/.git/severino/"])
-    # The records of what each test ran fetched from CI here, fetched first, since the machine there may
-    # have no gh signed in, and read there before it asks GitHub.
-    if task == "fast" and (ran.recorded("HEAD").record or ran.kept().is_dir()):
-        done(["rsync", "-a", "-e", shlex.join(SSH), str(ran.kept()), f"{remote}/.git/severino/"])
-    return Sent(tree, commit, git("rev-parse", "HEAD", root=ROOT)[0], argv, run, extension, packages, fixed)
+    # Select against the same merge base as a local run. Only send the chosen
+    # record, never the lock or a download another worktree has yet to publish.
+    record = ""
+    if task == "fast" and (found := ran.recorded(chain.merge_base(values["base"])).record):
+        record = found.tree
+        done(
+            [
+                "rsync",
+                "-a",
+                "-e",
+                shlex.join(SSH),
+                f"--include=/{ran.RECORDS}/",
+                f"--include={record}.json",
+                "--exclude=*",
+                str(ran.kept()),
+                f"{remote}/.git/severino/",
+            ]
+        )
+    return Sent(tree, commit, git("rev-parse", "HEAD", root=ROOT)[0], argv, run, extension, packages, fixed, record)
 
 
 def run_there(task: str, host: str, checkout: str, values: dict[str, str], took: Callable[[str], None]) -> int:
@@ -309,6 +325,8 @@ def run_there(task: str, host: str, checkout: str, values: dict[str, str], took:
     carried = {OUTPUT: "all" if shows_all(sys.stdout) else "short"} | {
         name: value for name, value in os.environ.items() if name in CARRIED
     }
+    if task == "fast":
+        carried[ran.SENT_RECORD] = sent.record
     if task == "dev:look":
         # Its shots come back into this checkout's runs, so their folder is named here, where every run lands.
         carried[runs.RUN] = runs.new_run(ROOT / "var" / "look").name

@@ -9,7 +9,7 @@ which on a served page logs it and shows the value instead.
 
 import logging
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field as dataclass_field, fields
 from enum import Enum
 from functools import cache
@@ -155,8 +155,11 @@ def said_in_words(view: Any) -> None:
             )
         if field.quoted is True or (field.quoted and getattr(view, field.quoted)):
             continue
-        for text in _texts(value, field.holds):
-            in_words(text, field.where, label=field.label)
+        # An empty str, a flag or None holds no words, and most optional
+        # fields hold one; its type was checked above.
+        if value is None or isinstance(value, bool) or (type(value) is str and not value):
+            continue
+        _check_text(value, field)
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,15 +220,15 @@ def refused(said: str, logged: str, error: type[Exception] | Exception = ValueEr
     raise error
 
 
-def _texts(value: Any, holds: tuple[type, ...] | None = None) -> Iterator[str]:
-    """Each str in ``value``, in a tuple too, or in a run its field declares
-    beside text (a ``labels.Listed``)."""
+def _check_text(value: Any, field: _Field) -> None:
+    """Hold each str in ``value`` to words, in a tuple too, or in a run its
+    field declares beside text (a ``labels.Listed``)."""
 
     if isinstance(value, str):
-        yield value
-    elif isinstance(value, tuple) or (type(value) in (holds or ()) and isinstance(value, Iterable)):
+        in_words(value, field.where, label=field.label)
+    elif isinstance(value, tuple) or (type(value) in (field.holds or ()) and isinstance(value, Iterable)):
         for item in value:
-            yield from _texts(item)
+            _check_text(item, field)
 
 
 @dataclass_transform(frozen_default=True, field_specifiers=(dataclass_field,))

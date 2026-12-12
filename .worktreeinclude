@@ -1,5 +1,6 @@
 # The gitignored files Claude Code copies from the main checkout into each
-# worktree it makes (.gitignore syntax; a tracked file is never copied).
+# worktree it makes (.gitignore syntax; a tracked file is never copied), as
+# setup:worktree and the second machine's worktrees take them too.
 # The extension set the composed suite and the dev servers load.
 mise.local.toml
 # mypy's cache: a worktree's first lint:mypy reads it and rechecks only the

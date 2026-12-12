@@ -378,7 +378,12 @@ remote one (fewest commits of its own off it, then fewest it lacks), the one
 a worktree was made from: a branch with no upstream is another worktree's own
 work, never landed on however near. A tie or a detached tree lands nowhere.
 Here the branches asked about are those tracking a remote one. The line that counts the selection names the base and
-why it is the one. `--list` prints the selection.
+why it is the one. `--list` previews a run on this machine, taking no heavy
+turn and running no fix or gate, so the checkout is left as it was; it still
+fetches CI's record into the shared cache as a run does (below). It prints
+the fixes and the quick and heavy gates on stderr, then the selected test
+modules on stdout. A real run selects tests again after its fixes.
+`--whole --list` previews the whole suite.
 
 Before anything judges the tree, each selected quick gate whose tool fixes
 what it finds runs its fix mode (`--fix` in its usage: `lint:ruff` with
@@ -411,7 +416,13 @@ The tests it selects are:
   back on first-parent history from where its base forks from the branch it
   lands on, through `gh`, and keeps it under the common git directory for
   every worktree (`tools/gate/ran.py`), the way pytest-testmon's data file is
-  shared from CI. Where GitHub does not answer and none is kept, fast's line
+  shared from CI. One worktree fetches at a time. While it downloads, other
+  worktrees use a previous record or fall back to source selection.
+  For a run on a second machine the sender chooses the record from its
+  branches and sends only that record. The runner uses it or falls back
+  to source selection without contacting GitHub. A change to selection is
+  checked both with a record available and with none.
+  Where GitHub does not answer and none is kept, fast's line
   says so and the run takes the reach read from the source. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
@@ -529,12 +540,16 @@ quick gate's sources also name the tool pins and task definitions, and each
 one that runs Python its dependencies (`pyproject.toml`, `uv.lock`), so a
 change to one runs every gate that reads it. The controller's Go tests
 (`test:controller`) are a quick gate too, which runs beside the tests in
-the heavy turn, as it takes the lock itself, and Go's own test cache reruns
-only the packages a change reached. Each quick gate declares
+the heavy turn, as it takes the lock itself, and runs every package under the
+race detector. The controller reads files outside its Go module, so
+`GOFLAGS=-count=1` disables test result reuse. Each quick gate declares
 `outputs = []`, so a direct `mise run` of it never skips as up to date. The
 shell gate also runs when a path the change touched is one
-`tools/gate/shell-sources.sh` names (a deleted one as the base had it), which
-no glob can say. `mise run --tag fast --affected --affected-base <ref>
+`tools/gate/shell_sources.py` recognizes by its first line (a deleted one as
+the base had it), which no glob can say. The same pass lists scripts for
+ShellCheck and checks temporary file templates and pagination of job
+listings, and a suite with a `/bin/sh` shebang runs under that shell and
+under `/bin/dash` where that is a distinct executable. `mise run --tag fast --affected --affected-base <ref>
 --affected-json` names each gate it would pick and why, running none. A lint gate that reaches the network, or whose check
 fast makes another way, is left untagged, and so is one whose input is the
 whole tree whatever changed: the `lint:drift-*` gates a Django command
@@ -723,7 +738,11 @@ one is its writer and that gate; everything else reads the declaration:
 
 - `mise run fix` (`fix:derived`) runs every derived gate's fix mode, then
   `go generate` for the Go types the controller's contracts feed, which
-  `lint:controller` holds and declares in its own `vars.writes`;
+  `lint:controller` holds and declares in its own `vars.writes`. The
+  writers declared with `vars.command` share one Django process, and the
+  rest run as their own tasks. A file whose source has not moved is left
+  untouched, its timestamp included, by both kinds of writer
+  (`DerivedFileCommand` and `tools.derived.hold`);
 - `.gitattributes` marks each declared file `linguist-generated`, written by
   `lint:drift-gitattributes` (a hand-written attribute goes in a
   `.gitattributes` in its own directory);
@@ -753,6 +772,9 @@ mise writes the file and keeps every other value in it, and
 
 A worktree Claude Code makes gets a copy of the file, and of mypy's cache,
 through `.worktreeinclude`, so it composes the extensions' main checkouts.
+One made with plain `git worktree add` has neither: `mise run setup:worktree`
+there copies from the main checkout each path `.worktreeinclude` names, keeping
+any the worktree already has, and syncs the branch's locked environment.
 A value of either variable already in the environment wins. So an extension
 worktree is composed by naming its sources on the command line, one `src` per
 package, joined by `:`, and another set by naming its manifests:
@@ -863,7 +885,8 @@ heavy tasks asked together (`mise run browser:webkit :::
 browser:demo`) queue on the turn and each runs in full, and a hung holder
 is stopped. A heavy task started inside a turn runs at once, since mise hands
 the lock down (`MISE_TASK_LOCKS`), and a holder killed outright frees it.
-`tests/shell/test-heavy.sh` holds the turn's promises.
+`tests/shell/test-heavy.sh` holds the turn's promises, and a change to how
+turns are taken is also run from two worktrees at once.
 
 A landing goes first. Every task that takes the turn passes the lock `gate`
 first, which mise takes in sorted order, so a task waiting there holds
