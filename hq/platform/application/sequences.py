@@ -26,7 +26,7 @@ from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .findings.steps import Do, Remedy
 from .labels import dotted, lower_first
-from .tone import Phrase, Tone
+from .tone import Tone
 from .ui import ended
 lazy from .command_routes import command_url
 lazy from .domains import host_specs

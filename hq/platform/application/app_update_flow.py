@@ -21,7 +21,7 @@ from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers.running import Container, containers
 from .github_estate import check_state, check_step
-from .labels import capfirst, dotted, lower_first
+from .labels import capfirst, dotted
 from .moments import when
 from .projection import read_once
 from .quoted import Quoted
@@ -366,9 +366,7 @@ _BUILT = "docker-host-01:thumbnailer"
 
 PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening)
-APPROVE = StepSpec(
-    "Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening
-)
+APPROVE = StepSpec("Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening)
 PREVIEW = StepSpec("Preview", _preview, HOST, applies=_opening)
 MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening)
 APPLY = StepSpec("Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved)
