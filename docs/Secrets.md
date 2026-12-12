@@ -508,13 +508,16 @@ create nothing: a secret goes into 1Password and nowhere else.
   user, which its policies name.
   `--list-groups` prints the current names.
 - `mise run mint:cloudflare --token <id>` adds to the connection's existing
-  token what HQ asks and it lacks, in place: the same bootstrap reads the token's details, adds each
+  token what HQ asks and it lacks, and takes back each write group HQ does not
+  ask for, in place: the same bootstrap reads the token's details, adds each
   missing permission group to the token's first allow policy at its level
-  (user, account or zone), and writes the token back through Update Token with
-  every policy, resource, IP condition, expiry and status it had. The token's
-  secret is neither read nor changed. Without `--apply` it prints what it would
-  add. A Cloudflare connection short of a permission shows this command, with
-  the id HQ's reading of the token holds, in place of a new token:
+  (user, account or zone), removes each write group no line names from its
+  allow policies (a Read beyond what HQ asks stays), and writes the token back
+  through Update Token with every other policy, resource, IP condition, expiry
+  and status it had. The token's secret is neither read nor changed. Without
+  `--apply` it prints what it would change. A Cloudflare connection short of a
+  permission, or holding a write HQ does not use, shows this command, with the
+  id HQ's reading of the token holds, in place of a new token:
 
   ```sh
   CLOUDFLARE_BOOTSTRAP_TOKEN='op://Example Bootstrap/cloudflare/credential' \

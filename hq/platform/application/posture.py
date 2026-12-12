@@ -166,10 +166,11 @@ def _scope(inputs) -> Reading:
             named("with a write HQ does not use", surplus),
         )
         counts = tuple(each for each in found if each.names)
-        # A permission missing is the credential's own finding to raise, so
-        # this check raises one only for what reaches further than HQ needs,
-        # and otherwise points at that finding.
-        stated = "" if broad or surplus else MISSING_PERMISSIONS
+        # A permission missing, or a write HQ does not use, is the
+        # credential's own finding to raise, so this check raises one only
+        # for full account access a scoped token would narrow, and otherwise
+        # points at that finding.
+        stated = "" if broad else MISSING_PERMISSIONS
         unused = get_text_list([scope for _group, held in surplus for scope in held.instance.surplus_scopes], "and")
         return Reading.unmet(
             tallied(counts),

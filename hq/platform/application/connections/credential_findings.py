@@ -1,4 +1,5 @@
-"""Findings about a connection's credential: what it lacks and when it lapses.
+"""Findings about a connection's credential: what it lacks, what it holds
+that HQ does not use, and when it lapses.
 
 Read off the facts ``topology`` puts on each connection node from
 ``credential_mint.credential_fixes``. Each carries the one approved fix: an
@@ -21,7 +22,7 @@ lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..answer_clock import reached
 from ..entity_links import web_url
-from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
+from ..findings.model import Finding, FindingEstate, FindingRule, fact_values, opens
 from ..findings.steps import ByHand, Do, Outside, Yours
 from ..moments import moment, when_day
 from ..tone import Tone
@@ -41,6 +42,8 @@ FAILURE = "connection-failure"
 UNREPORTED = UNREPORTED_FACT
 ENDPOINT = "connection-endpoint"
 MISSING = "credential-missing"
+# A write it is granted that nothing HQ does uses.
+SURPLUS = "credential-surplus"
 UNSEEN = "credential-unseen"
 EXPIRES = "credential-expires"
 MINT = "credential-mint"
@@ -59,6 +62,7 @@ def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
     if fix is None or not fix.needed:
         return ()
     found = [(MISSING, name) for name in fix.missing]
+    found += [(SURPLUS, name) for name in fix.surplus]
     found += [(UNSEEN, label) for label in fix.unseen]
     if fix.expiring:
         found.append((EXPIRES, fix.expires_at.isoformat()))
@@ -100,6 +104,7 @@ def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:
         next(iter(fact_values(node, BY_HAND)), ""),
         fact_values(node, MISSING),
         next(iter(fact_values(node, ADDS)), ""),
+        fact_values(node, SURPLUS),
     )
 
 
@@ -157,27 +162,35 @@ def _host(endpoint: str) -> str:
     return text.rsplit(":", 1)[0] if text.count(":") == 1 else text
 
 
-# The finding a credential short of a permission raises, which HQ's standard
-# points at rather than raising its own.
-MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE = "credential-missing-permissions", "Token missing permissions"
+# The finding a credential short of a permission, or holding a write HQ
+# does not use, raises, which HQ's standard points at rather than raising its own.
+MISSING_PERMISSIONS, MISSING_PERMISSIONS_TITLE = "credential-missing-permissions", "Token permissions to change"
 
 
 def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A valid credential the provider refuses some readings, named by permission."""
+    """A valid credential the provider refuses some readings, or that holds
+    a write nothing HQ does uses, named by permission."""
 
     found = []
-    for node, missing in connections_carrying(estate, MISSING):
+    for node in estate.nodes():
+        missing, surplus = fact_values(node, MISSING), fact_values(node, SURPLUS)
+        if node.kind != "connection" or not (missing or surplus):
+            continue
         unseen = fact_values(node, UNSEEN)
+        unused = ended(f"Unused: {get_text_list(list(surplus), 'and')}") if surplus else ""
         found.append(
             Finding(
                 rule=MISSING_PERMISSIONS,
                 subject=node.id,
-                claim=f"Its token is missing {counted(len(missing), 'permission')}",
+                claim=f"Its token is missing {counted(len(missing), 'permission')}"
+                if missing
+                else f"Its token holds {counted(len(surplus), 'write')} HQ does not use",
                 severity=Tone.ATTENTION,
-                gist=ended(f"Missing {get_text_list(list(missing), 'and')}"),
+                gist=ended(f"Missing {get_text_list(list(missing), 'and')}") if missing else unused,
                 evidence=(
                     *(("Missing", name) for name in missing),
                     *(("Cannot read", label) for label in unseen),
+                    *(("Not used", name) for name in surplus),
                 ),
                 fixes=mint_steps(node),
                 offers=grant_pages(node)[1:],
@@ -222,11 +235,14 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         missing_permissions,
         remedy=Outside(
-            Do("Grant the missing permissions, by the step on the connection's page.", label="Grant permissions"),
+            Do(
+                "Grant the missing permissions, or take back what HQ does not use, by the step on the connection's page.",
+                label="Fix permissions",
+            ),
             "Only its provider grants a token a permission.",
             _granted_on,
         ),
-        bars={Tone.ATTENTION: "a token lacks a permission HQ uses"},
+        bars={Tone.ATTENTION: "a token lacks a permission HQ uses, or holds a write it does not"},
     ),
     FindingRule(
         "credential-expiring",

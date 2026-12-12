@@ -328,7 +328,10 @@ def _surplus(_record: Mapping[str, Any], _asked: tuple[Permission, ...]) -> tupl
 
 
 def _grant(
-    records: tuple[Mapping[str, Any], ...], apps: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
+    records: tuple[Mapping[str, Any], ...],
+    apps: tuple[Mapping[str, Any], ...],
+    missing: tuple[Permission, ...],
+    _unused: tuple[str, ...],
 ) -> Granted:
     """GitHub's step for ``missing``, and the pages it is taken on: an
     installation grants only what the App's registration holds, so one that

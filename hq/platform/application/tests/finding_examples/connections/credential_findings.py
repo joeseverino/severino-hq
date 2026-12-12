@@ -76,7 +76,8 @@ TOKEN_ID = "0123456789abcdef0123456789abcdef"
 VERIFIED = READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "status": "active", "granted": None},)}
 # A token holding all HQ asks, its grants as Token Details named them: one
 # Access group for apps and policies, the registrar group without a colon, and
-# Zone Settings Write standing for its Read.
+# reads HQ does not ask for; and the same token with Zone Settings Write
+# standing for its Read, a write HQ does not use.
 GRANTS_ALL = READ | {
     TOKEN: (
         {
@@ -105,6 +106,17 @@ GRANTS_ALL = READ | {
                 "URL Scanner Read (account)",
                 "Workers Scripts Read (account)",
                 "Zone Read (zone)",
+                "Zone Settings Read (zone)",
+            ],
+        },
+    )
+}
+GRANTS_A_WRITE = READ | {
+    TOKEN: (
+        {
+            **GRANTS_ALL[TOKEN][0],
+            "granted": [
+                *(name for name in GRANTS_ALL[TOKEN][0]["granted"] if name != "Zone Settings Read (zone)"),
                 "Zone Settings Write (zone)",
             ],
         },
@@ -115,7 +127,7 @@ BOOTSTRAP = "CLOUDFLARE_BOOTSTRAP_TOKEN='op://Operator Vault/Cloudflare bootstra
 
 # The step that adds what the token lacks to it, on the operator's Mac.
 ADDS = ByHand(
-    "Add what it is missing on your Mac",
+    "Add permissions on your Mac",
     f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
     Why.TOUCH_ID,
 )
@@ -133,11 +145,13 @@ TAILNET_STORE = {
 }
 
 
-def client(*lacking: str, tags: tuple[str, ...] = (), raises: tuple[Says, ...] = ()) -> Example:
+def client(
+    *lacking: str, beyond: tuple[str, ...] = (), tags: tuple[str, ...] = (), raises: tuple[Says, ...] = ()
+) -> Example:
     """A Tailscale connection whose OAuth client's own key grants every scope
-    HQ asks of it but ``lacking``, tagged ``tags``."""
+    HQ asks of it but ``lacking``, and ``beyond`` it, tagged ``tags``."""
 
-    scopes = [name.api for name in credential_permissions("tailscale") if name.api not in lacking]
+    scopes = [*(name.api for name in credential_permissions("tailscale") if name.api not in lacking), *beyond]
     key = {"connection_ref": "example-tailnet", "id": "kExample1CNTRL", "key_type": "client", "scopes": scopes}
     return Example(
         readings={"tailscale.oauth_client": ({**key, "tags": list(tags)},)},
@@ -146,7 +160,8 @@ def client(*lacking: str, tags: tuple[str, ...] = (), raises: tuple[Says, ...] =
     )
 
 
-# The client's replacement, minted on the operator's Mac.
+# The client's replacement, minted on the operator's Mac, or made by hand.
+BY_HAND_CLIENT = "Or by hand: An OAuth client in the Tailscale admin console, under Settings, Trust credentials"
 MINT_CLIENT = (
     "TAILSCALE_BOOTSTRAP_CLIENT_ID='op://Operator Vault/Tailscale bootstrap/username' "
     "TAILSCALE_BOOTSTRAP_CLIENT_SECRET='op://Operator Vault/Tailscale bootstrap/credential' op run -- "
@@ -171,10 +186,60 @@ EXAMPLES = (
                                 "Make a new token on your Mac",
                                 f"{MINT_CLIENT} --tag tag:example",
                                 Why.TOUCH_ID,
-                                notes=(
-                                    "Or by hand: An OAuth client in the Tailscale admin console, under Settings, "
-                                    "Trust credentials, adding devices:core.",
-                                ),
+                                notes=(f"{BY_HAND_CLIENT}, adding devices:core.",),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            # A write it holds that HQ does not use, taken back from the token it has by the command.
+            connected(
+                GRANTS_A_WRITE,
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        evidence=(("Not used", "Zone Settings Write (zone)"),),
+                        steps=(
+                            ByHand(
+                                "Remove unused writes on your Mac",
+                                f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
+                                Why.TOUCH_ID,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            # Kept in an item naming no bootstrap, so the token's page takes it back.
+            connected(
+                GRANTS_A_WRITE,
+                store={"vault": "Example Vault", "item": "exampleitem01"},
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        steps=(
+                            Do(
+                                "On the token under My Profile, API Tokens, remove Zone Settings Write from a Zone policy, then save.",
+                                label="Remove unused writes",
+                            ),
+                        ),
+                        primary=TOKENS,
+                    ),
+                ),
+            ),
+            # A write scope HQ does not use: a client is minted with only what HQ uses.
+            client(
+                beyond=("auth_keys",),
+                tags=("tag:example",),
+                raises=(
+                    Raised(
+                        on("Tailscale", "Its token holds 1 write HQ does not use"),
+                        evidence=(("Not used", "auth_keys"),),
+                        steps=(
+                            ByHand(
+                                "Make a new token on your Mac",
+                                f"{MINT_CLIENT} --tag tag:example",
+                                Why.TOUCH_ID,
+                                notes=(f"{BY_HAND_CLIENT}.",),
                             ),
                         ),
                     ),
@@ -274,8 +339,8 @@ EXAMPLES = (
             connected(GRANTS_ALL),
             connected({ALERTS: REFUSED}),
             installed({"administration": "write"}),
-            # Its key grants every scope HQ reads and writes with.
-            client(),
+            # Its key grants every scope HQ reads and writes with, and reads beyond them.
+            client(beyond=("logs:network:read", "all:read")),
         ),
     ),
     Examples(

@@ -740,22 +740,36 @@ _TOKENS = "https://dash.cloudflare.com/profile/api-tokens"
 
 
 def _grant(
-    _records: tuple[Mapping[str, Any], ...], _registered: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
+    _records: tuple[Mapping[str, Any], ...],
+    _registered: tuple[Mapping[str, Any], ...],
+    missing: tuple[Permission, ...],
+    surplus: tuple[str, ...],
 ) -> Granted:
-    """Cloudflare's step for ``missing``: a token's permissions are edited on
-    the token itself, under My Profile, API Tokens, each group in a policy of
-    its level's kind."""
+    """Cloudflare's step for ``missing`` and ``surplus``: a token's
+    permissions are edited on the token itself, under My Profile, API Tokens,
+    each group in a policy of its level's kind."""
+
+    added = tuple((permission.group, permission.level) for permission in missing if isinstance(permission, Cloudflare))
+    removed = tuple((group, level.removesuffix(")")) for group, _, level in (name.rpartition(" (") for name in surplus))
+    edits = [
+        f"{verb} {_in_policies(groups, where)}"
+        for verb, where, groups in (("add", "in", added), ("remove", "from", removed))
+        if groups
+    ]
+    return Granted(
+        f"On the token under My Profile, API Tokens, {get_text_list(edits, 'and')}, then save.",
+        (("Open API Tokens", _TOKENS),),
+    )
+
+
+def _in_policies(groups: tuple[tuple[str, str], ...], where: str) -> str:
+    """Each group with the kind of policy it is in, by level: "DNS Write in a Zone policy"."""
 
     by_level: dict[str, list[str]] = {}
-    for permission in missing:
-        if isinstance(permission, Cloudflare):
-            by_level.setdefault(permission.level, []).append(permission.group)
-    names = "; ".join(
-        f"{get_text_list(groups, 'and')} in {_POLICY[level]} policy" for level, groups in by_level.items()
-    )
-    return Granted(
-        f"On the token under My Profile, API Tokens, add {names}, then save.",
-        (("Open API Tokens", _TOKENS),),
+    for group, level in groups:
+        by_level.setdefault(level, []).append(group)
+    return "; ".join(
+        f"{get_text_list(names, 'and')} {where} {_POLICY[level]} policy" for level, names in by_level.items()
     )
 
 
@@ -765,7 +779,8 @@ _POLICY = {"user": "a User", "account": "an Account", "zone": "a Zone"}
 
 # The bootstrap token that may create and edit API tokens, held on its item as a connection holds its own.
 _BOOTSTRAP = (("CLOUDFLARE_BOOTSTRAP_TOKEN", "API_TOKEN"),)
-# Adds to the connection's token, by its id, what HQ asks and it lacks.
+# Adds to the connection's token, by its id, what HQ asks and it lacks, and takes
+# back each write HQ does not use.
 _EXTENDER = Extender(task="mint:cloudflare", bootstrap=_BOOTSTRAP, id_flag="--token", act_flag="--apply")
 
 

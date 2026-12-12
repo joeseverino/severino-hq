@@ -66,15 +66,21 @@ class Grants:
     # as the provider names it: a read beyond what HQ asks is left out, since
     # a read-only source costs nothing to hold.
     surplus: Callable[[Mapping[str, Any], tuple[Permission, ...]], tuple[str, ...]]
-    # The step that grants ``missing`` by hand and the pages it is taken on,
-    # read from every grant's record and every record of ``registration``;
-    # None where a replacement is minted instead (``ConnectionKind.minter``).
+    # The step that grants ``missing`` and takes back ``surplus`` by hand, and
+    # the pages it is taken on, read from every grant's record and every
+    # record of ``registration``; None where a replacement is minted instead
+    # (``ConnectionKind.minter``).
     grant: (
-        Callable[[tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...], tuple[Permission, ...]], Granted] | None
+        Callable[
+            [tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...], tuple[Permission, ...], tuple[str, ...]],
+            Granted,
+        ]
+        | None
     ) = None
     # The reading of the credential's own registration, where the provider keeps one apart from its grants.
     registration: str = ""
-    # The task that grants what it lacks in place of the provider's step by hand.
+    # The task that grants what it lacks and takes back what HQ does not use,
+    # in place of the provider's step by hand.
     extender: Extender | None = None
 
 
