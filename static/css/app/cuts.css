@@ -116,13 +116,17 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
     & * { line-height: inherit; }
     &:is(.is-expanded *) { -webkit-line-clamp: none; line-clamp: none; max-block-size: none; }
   }
-  /* A pill in a held value is one box of one line, cut at its own end: a pill of several lines would stand across the clamp's foot. Its open row, released, shows it whole: a chip wraps inside its own paint, and a pill keeps its line (cards.css). */
-  .cell-clamp:not(.row-detail *) :is(.pill, .tag) {
-    display: inline-block; vertical-align: top; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* A pill or a chip in a held value is one box of one line, cut at its own end: one of several lines would stand across the clamp's foot. A pill cuts its words (`pill-words`, status_pill.py) and stands on its line's baseline: a box that cuts what it holds takes its bottom edge as its baseline. Its open row, released, shows it whole: a chip wraps inside its own paint, and a pill keeps its line (cards.css). */
+  .cell-clamp:not(.row-detail *) .pill { max-inline-size: 100%; }
+  .cell-clamp:not(.row-detail *) :is(.pill > .pill-words, .tag) {
+    min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     &:is(.is-expanded *) { overflow: visible; }
-    &.tag:is(.is-expanded *) { white-space: normal; }
     /* Its words run as text, so the cut ends them in an ellipsis. */
     & :is(.words, .words > *) { display: inline; }
+  }
+  .cell-clamp:not(.row-detail *) .tag {
+    display: inline-block; vertical-align: top; max-inline-size: 100%;
+    &:is(.is-expanded *) { white-space: normal; }
   }
   /* A list inside a clamp uses its inline line boxes. A flex item's padded
      rows can cross the clamp's last line and leave half a glyph visible. */

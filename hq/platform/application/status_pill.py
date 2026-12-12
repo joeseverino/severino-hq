@@ -122,6 +122,10 @@ def status_pill(
         label = boxed_words(" ".join(map(str, words)))
     else:
         label = mark_safe(" ".join(str(breakable(word)) for word in words))  # noqa: S308 - each word is escaped by breakable
+    if pill:
+        # The words a box of their own inside the pill, the one a clamped
+        # cell cuts (cuts.css), so the pill keeps its baseline on the line.
+        label = format_html('<span class="pill-words">{}</span>', label)
     if not shown:
         label = format_html('<span class="visually-hidden">{}</span>', label)
     if icon:
