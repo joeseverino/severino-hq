@@ -87,13 +87,18 @@ class RealAdmissionTests(test_mcp.BoundaryRequests):
 
         self.assertEqual(status, 204)
 
-    def test_a_verified_token_with_no_hq_permission_is_a_403_insufficient_scope(self):
+    def test_a_verified_token_with_no_hq_permission_is_a_403_and_its_agent_is_listed_refused(self):
+        from hq.platform.core.models import AgentIdentity, AuditLog
+
         headers = {}
 
         status, _ = self._through_hq(_token(scope=""), headers_seen=headers)
 
         self.assertEqual(status, 403)
         self.assertEqual(_challenge(headers)[1]["scope"], "read")
+        listed = AgentIdentity.objects.get(client_id="example-automation")
+        self.assertEqual(listed.granted, [])
+        self.assertTrue(AuditLog.objects.filter(action=AuditLog.Action.DENIED, actor="example-automation").exists())
 
     def test_an_expired_or_foreign_token_is_a_401(self):
         for token in (_token(aud="https://elsewhere.example.test"), _token(iss="https://evil.example.test")):

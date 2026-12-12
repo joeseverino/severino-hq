@@ -956,6 +956,13 @@ is refused the audit log (`read_audit_log`) and the calendar
   `agent_access.py` answers a code and a reason, so a new brake reaches both
   doors in its own words. So a person's own device runs while the agents
   beside it are refused.
+- A verified token that carries no HQ permission (`tokens.Ungranted`) is
+  refused as `insufficient_scope`, and `admit` records the agent it names,
+  holding nothing, with that refusal counted against it a window at a time,
+  so the Agents page lists it beside the press that grants it. Only a token
+  Pocket ID signed for HQ's API reaches this, so the agents it can add are
+  bounded by Pocket ID's clients times its people, and a listed agent holds
+  nothing until a person grants it.
 - Capability policy at `/agents/` sets, per agent and capability, whether a
   call is on, asks a person first, or is off. The identity provider's grant is
   the ceiling, changed rarely and only with a new sign-in; a rule narrows it at

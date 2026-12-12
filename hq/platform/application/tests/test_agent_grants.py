@@ -9,18 +9,22 @@ from pydantic import ValidationError
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters import pocket_id
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, DEVICE_SCOPE, PocketIDAPISpec
-from hq.platform.application import agent_access
+from hq.platform.application import agent_access, agent_registry
 from hq.platform.application.capabilities import run_capability
+from hq.platform.application.linked_accounts import sign_in_subject
+from hq.platform.application.markup_testing import all_elements, select
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.security import agent_grantable
+from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable, agent_principal, agent_subject
 from hq.platform.core.bindings import audit_operation
 from hq.platform.core.testing import OPERATOR, declare, operator
 from hq.platform.core.tests.test_agent_page import _submit
 from hq.platform.mcp.security import token_scopes
 
 AGENT = "example-agent"
+ISSUER = "https://id.example.com"
+PERSON = "example-person"
 SITE = override_settings(
-    OIDC_ISSUER="https://id.example.com",
+    OIDC_ISSUER=ISSUER,
     SEVERINO_API_RESOURCE="https://hq.example.com/api/v2",
     SEVERINO_SITE_HOST="hq.example.com",
 )
@@ -101,21 +105,52 @@ class GrantPageTests(TestCase):
     def grants(self):
         return agent_access.declared().spec["grants"]
 
-    def grant(self, **fields):
-        return self.client.post(reverse("agent_grant"), form_keyed({"__target": AGENT, **fields}))
+    def refused(self, person: str = PERSON) -> str:
+        """The agent a person signed in whose token carried nothing, listed as admission lists it."""
 
-    def test_a_grant_set_on_the_agents_page_is_declared_and_its_row_removes_it(self):
-        self.grant(delegated="on", machine="read")
-        self.assertEqual(self.grants(), {AGENT: {"delegated": True, "machine": ["read"]}})
+        principal = Principal(AGENT, MCP_INTERFACE, frozenset(), person_key=sign_in_subject(ISSUER, person))
+        agent_registry.observe_ungranted(principal)
+        return agent_subject(principal)
 
-        _submit(self.client, self.client.get(reverse("agent_policy")), "data-grant", AGENT)
+    def row(self, subject):
+        (row,) = select(self.client.get(reverse("agent_policy")), "data-agent", subject)
+        return row
 
-        self.assertEqual(self.grants(), {})
+    def test_a_persons_agent_refused_for_no_grant_is_granted_from_its_row(self):
+        subject = self.refused()
+        self.assertEqual(self.row(subject).attrs["data-admission"], "not_granted")
+
+        _submit(self.client, self.client.get(reverse("agent_policy")), "data-agent", subject, pressing="delegated")
+
+        self.assertEqual(self.grants(), {AGENT: {"delegated": True, "machine": []}})
+        self.assertEqual(self.row(subject).attrs["data-admission"], "granting")
+
+    def test_a_machines_grant_is_the_permissions_its_row_editor_names(self):
+        agent_registry.observe(agent_principal(AGENT, MCP_INTERFACE, frozenset({"read"})))
+        page = self.client.get(reverse("agent_policy"), {"edit": AGENT})
+        action = reverse("agent_grant", args=[AGENT])
+        self.assertTrue(
+            [form for form in all_elements(page) if form.tag == "form" if form.attrs.get("action") == action]
+        )
+
+        answer = self.client.post(action, form_keyed({"machine": ["read", "sync_documentation"]}))
+
+        self.assertEqual(answer.status_code, 302)
+        self.assertEqual(self.grants(), {AGENT: {"delegated": False, "machine": ["read", "sync_documentation"]}})
 
     def test_a_permission_no_agent_may_hold_is_refused(self):
-        self.grant(machine="govern_agents")
+        self.client.post(reverse("agent_grant", args=[AGENT]), form_keyed({"machine": "govern_agents"}))
 
         self.assertEqual(self.grants(), {})
+
+    def test_removing_a_clients_last_agent_withdraws_its_grant(self):
+        first, second = self.refused(), self.refused("example-other")
+        self.client.post(reverse("agent_grant", args=[AGENT]), form_keyed({"delegated": "on"}))
+
+        for subject, left in ((first, {AGENT: {"delegated": True, "machine": []}}), (second, {})):
+            with self.subTest(subject):
+                self.client.post(reverse("agent_remove"), form_keyed({"__target": subject}))
+                self.assertEqual(self.grants(), left)
 
     def test_hqs_api_is_written_only_from_its_catalog_and_the_grants(self):
         record = agent_access.declared()

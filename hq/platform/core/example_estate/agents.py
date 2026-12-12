@@ -325,7 +325,7 @@ def _grant(owner, client, grant):
         override_settings(
             OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
         ),
-        doors.page("agent_grant"),
+        doors.page("agent_grant", client_id=client),
     ):
         granted = run_capability(
             SET_AGENT_GRANT, grant, principal=web_principal(owner), target=client, idempotency_key=f"example-{client}"

@@ -29,20 +29,22 @@ from hq.platform.application.capabilities import command_spec
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_center import command_center
 from hq.platform.application.command_forms import command_form_class
+from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import capfirst
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
-from hq.platform.application.own_devices import REGISTERED, SET_OWN_DEVICE, devices_of
+from hq.platform.application.own_devices import SET_OWN_DEVICE, devices_of
 from hq.platform.application.pages import PageAction, PageMixin, runs_here
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.references import Kind
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import agent_grantable, safe_next, web_principal
+from hq.platform.application.tables import RowEditor
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import scripted
@@ -237,15 +239,31 @@ def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[Pa
 
 def _grant(standing: agent_activity.AgentStanding, here: str) -> PageAction | None:
     """Granting a person's agent its client's grant on their behalf, where HQ
-    grants it none, or revoking a grant HQ holds for its client alone. A
-    metadata document's agents share the grant every document has."""
+    grants it none. A machine's grant names its permissions, so its row's
+    editor holds it (``grant_editor``)."""
 
-    target = {"__target": standing.identity.client_id, "next": here}
-    if standing.grant == "none" and standing.identity.person_key:
-        return _set(SET_AGENT_GRANT, "on", target, "delegated", "true", primary=True)
-    if standing.grant in {"granted", "granting"} and REGISTERED.fullmatch(standing.identity.client_id):
-        return _set(SET_AGENT_GRANT, "off", target, "delegated", "false")
-    return None
+    if standing.grant != "none" or not standing.identity.person_key:
+        return None
+    sends = {"delegated": "true", "next": here}
+    return PageAction.post(SET_AGENT_GRANT, standing.identity.client_id, sends=sends, primary=True)
+
+
+def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor | None:
+    """The permissions a machine's agent holds as itself, chosen on its row,
+    while HQ manages its API in Pocket ID and the agent is not blocked."""
+
+    identity = standing.identity
+    if identity.person_key or identity.blocked_at or not standing.grant or form is None:
+        return None
+    client = identity.client_id
+    return RowEditor(
+        form,
+        client,
+        label=command_spec(SET_AGENT_GRANT).words(""),
+        action=reverse("agent_grant", args=[client]),
+        verb=command_spec(SET_AGENT_GRANT).words(""),
+        initial={"machine": list(agent_access.machine_grant(client))},
+    )
 
 
 def device_actions(device: agent_activity.DeviceRow, here: str) -> tuple[PageAction, ...]:
@@ -278,10 +296,19 @@ def own_device_actions(device, here: str) -> tuple[PageAction, ...]:
     return _offered(_set(SET_OWN_DEVICE, "off", target, "registered", "false"))
 
 
+def grant_form(*args, **kwargs):
+    """The form a machine agent's row editor draws: the permissions it holds as itself."""
+
+    held = tuple(CommandTargetOption(key, key) for key in sorted(agent_grantable()))
+    spec = command_spec(SET_AGENT_GRANT)
+    return command_form_class(spec, fields=("machine",), record_choices={"machine": held})(*args, **kwargs)
+
+
 class AgentGrantView(CommandPress):
-    """Declare what one agent's client may ask HQ's API for."""
+    """Declare what one agent's client, which its address names, may ask HQ's API for."""
 
     submits = SET_AGENT_GRANT
+    target_argument = "client_id"
     success_url_name = "agent_policy"
 
 
@@ -355,7 +382,10 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         context["standings"] = standings = agent_activity.standings(self.request.user)
         # Each row with what may be done to it, which returns to this view.
         here = self.request.get_full_path()
-        context["agents"] = agent_tables.agents([(standing, agent_actions(standing, here)) for standing in standings])
+        form = grant_form() if runs_here(SET_AGENT_GRANT) else None
+        context["agents"] = agent_tables.agents(
+            [(standing, agent_actions(standing, here), grant_editor(standing, form)) for standing in standings]
+        )
         prompts = [(prompt, device_actions(prompt.device, here)) for prompt in agent_activity.prompts(standings)]
         context["prompts"] = agent_tables.prompts(prompts) if prompts else None
         # The steps for adding an agent start open until one has connected.

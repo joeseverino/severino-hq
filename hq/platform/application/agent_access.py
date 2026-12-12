@@ -298,7 +298,20 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current_
         devices = row.devices.count()
         say_on_delete(row, f"Removed {row}")
         row.delete()
+        _withdraw(row.client_id, principal=principal)
     return {"ok": True, "client_id": row.client_id, "subject": current_key, "devices": devices, "rules": rules}
+
+
+def _withdraw(client_id: str, *, principal: Principal) -> None:
+    """Take ``client_id``'s grant out of HQ's API once no agent of it is
+    left, so nothing in Pocket ID outlives the last row that shows it."""
+
+    if AgentIdentity.objects.filter(client_id=client_id).exists():
+        return
+    current = declared()
+    grants = {**(current.spec.get("grants") or {} if current else {})}
+    if grants.pop(client_id, None) is not None:
+        declare(principal=principal, grants=grants)
 
 
 SET_AGENT_GRANT = "agent.grant.set"
@@ -357,7 +370,32 @@ def grant_standing(identity: AgentIdentity) -> GrantStanding:
     once Pocket ID holds it, granting while HQ declared it and Pocket ID has
     not, none while HQ declares nothing for it, and "" while HQ manages no API
     there to know. A metadata document's agents share the grant Pocket ID
-    gives every document. Read once however many agents a page names."""
+    gives every document."""
+
+    found = _grants()
+    if found is None:
+        return ""
+    held, granted, documents = found
+    client = identity.client_id
+    if not REGISTERED.fullmatch(client):
+        return "granted" if documents and identity.person_key else "none"
+    grant = held.get(client) or {}
+    if not (grant.get("delegated") if identity.person_key else grant.get("machine")):
+        return "none"
+    return "granted" if client in granted else "granting"
+
+
+def machine_grant(client_id: str) -> tuple[str, ...]:
+    """The permissions HQ declares ``client_id`` holds as itself."""
+
+    found = _grants()
+    return tuple((found[0].get(client_id) or {}).get("machine") or ()) if found else ()
+
+
+def _grants() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
+    """The grants HQ declares by client, the clients Pocket ID holds a grant
+    for, and whether it admits metadata documents; None while HQ manages no
+    API there. Read once however many agents a page names."""
 
     def load() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
         try:
@@ -369,17 +407,7 @@ def grant_standing(identity: AgentIdentity) -> GrantStanding:
         except DatabaseError, ValidationError:
             return None
 
-    found = read_once("agent_access.grants", load)
-    if found is None:
-        return ""
-    held, granted, documents = found
-    client = identity.client_id
-    if not REGISTERED.fullmatch(client):
-        return "granted" if documents and identity.person_key else "none"
-    grant = held.get(client) or {}
-    if not (grant.get("delegated") if identity.person_key else grant.get("machine")):
-        return "none"
-    return "granted" if client in granted else "granting"
+    return read_once("agent_access.grants", load)
 
 
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:
@@ -524,7 +552,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             REMOVE_AGENT,
-            "Remove one agent HQ has seen, with its devices and its own rules, so it is listed no more.",
+            "Remove one agent HQ has seen, with its devices, its own rules and its client's last grant, so it is listed no more.",
             Effect.DESTRUCTIVE,
             Capability.GOVERN_AGENTS,
             AgentRemoveCommand,
@@ -536,6 +564,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Refuse a client HQ has never seen.",
                 "Refuse a blocked agent, so removing it never lifts its block.",
                 "Keeps its audit log and requests. A client that signs in again becomes a new agent.",
+                "Withdraw its client's grant on HQ's API once no agent of that client is left.",
             ),
             label="Remove an agent",
             verb="Remove",
@@ -616,7 +645,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Set the grant rather than add to it, so asking twice changes nothing; neither removes it.",
             ),
             label="Grant an agent",
-            variants=(("on", "Grant"), ("off", "Revoke")),
+            verb="Grant",
             reached_from="agent_policy",
         ),
         CapabilitySpec(

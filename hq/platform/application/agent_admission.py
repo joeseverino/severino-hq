@@ -68,8 +68,9 @@ def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | 
         except TokenError as exc:
             unadmitted = Unadmitted(exc.code, exc.reason, verified=False)
         except Ungranted as exc:
-            observe_ungranted(exc.principal)
-            unadmitted = Unadmitted(Code.INSUFFICIENT_SCOPE, exc.reason, verified=True)
+            # Verified, so it is its agent's refusal, recorded as theirs.
+            observe_ungranted(exc.principal, source=source)
+            return Unadmitted(Code.INSUFFICIENT_SCOPE, exc.reason, verified=True)
         except AuthorizationError as exc:
             # RFC 6750's word for a good token that grants too little, on both doors.
             unadmitted = Unadmitted(Code.INSUFFICIENT_SCOPE, exc.reason, verified=True)

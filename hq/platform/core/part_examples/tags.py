@@ -215,8 +215,10 @@ class _ExampleDistance(forms.Form):
 
 
 # A table whose rows each open an editor under them (`Cell(editor=)`).
-def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
-    """A section holding a table named ``name`` whose rows ``first`` and ``second`` each open an editor, drawn at ``address``."""
+def _edited_rows(name: str, first: str, second: str, address: str, *, said: bool = False) -> Example:
+    """A section holding a table named ``name`` whose rows ``first`` and
+    ``second`` each open an editor, drawn at ``address``; with ``said``, the
+    editor's way in beneath lines its cell says."""
 
     def context() -> dict[str, DataTable]:
         form = _ExampleDistance()
@@ -225,7 +227,8 @@ def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
             editor = tables.RowEditor(
                 form, key, "Correct distance", "/example/distance/", "Save distance", {"distance_miles": miles}
             )
-            return (key, Cell(miles), Cell(editor=editor))
+            lines = (Cell.toned("Checked", "good"), Cell(f"{miles} by the watch", muted=True)) if said else ()
+            return (key, Cell(miles), Cell(editor=editor, lines=lines))
 
         columns = ("Run", TableColumn("Miles", kind="numeric"), TableColumn("Distance check", kind="control"))
         return {"table": table(name, columns, row(first, "3.10"), row(second, "5.00"))}
@@ -815,6 +818,8 @@ ROW_EDITOR_STATES = {
     # first row's form in the line beneath it.
     "states": _edited_rows("Example runs to correct", "example-01", "example-02", "/example/runs/"),
     "open": _edited_rows("Example runs corrected", "example-11", "example-12", "/example/runs/?edit=example-11"),
+    # The way in beneath what its cell says of the row.
+    "beneath": _edited_rows("Example runs checked", "example-21", "example-22", "/example/runs/", said=True),
 }
 
 

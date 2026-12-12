@@ -8,7 +8,7 @@ from typing import Any
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, RowEditor, TableColumn
 from hq.platform.core.templatetags.value_tags import counted, interface_label, measured
 
 
@@ -34,15 +34,16 @@ _AGENT_COLUMNS = (
 )
 
 
-def agents(found: Sequence[tuple[AgentStanding, Any]]) -> DataTable:
+def agents(found: Sequence[tuple[AgentStanding, Any, RowEditor | None]]) -> DataTable:
     """Each agent HQ has seen: what it is, whether its tokens are let in and
-    what of its grant HQ lets it use, when it was last seen and what it did,
-    and in its detail what it holds."""
+    what of its grant HQ lets it use, with a machine's grant chosen there,
+    when it was last seen and what it did, and in its detail what it holds."""
 
-    return DataTable("Agents", _AGENT_COLUMNS, tuple(_agent(standing, actions) for standing, actions in found))
+    rows = tuple(_agent(standing, actions, editor) for standing, actions, editor in found)
+    return DataTable("Agents", _AGENT_COLUMNS, rows)
 
 
-def _agent(standing: AgentStanding, actions: Any) -> Row:
+def _agent(standing: AgentStanding, actions: Any, editor: RowEditor | None) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id, "admission": standing.admission.name.lower()}
     if identity.blocked_at:
@@ -67,7 +68,7 @@ def _agent(standing: AgentStanding, actions: Any) -> Row:
             access.append(Cell(f"{len(standing.missing)} more after a new sign-in", muted=True))
     cells = (
         name,
-        Cell(lines=tuple(access), sort=str(standing.admission.tone.rank)),
+        Cell(lines=tuple(access), sort=str(standing.admission.tone.rank), editor=editor),
         Cell(moment=identity.last_seen),
         _activity(standing.activity, standing.streams),
     )
