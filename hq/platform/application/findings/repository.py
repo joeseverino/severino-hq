@@ -160,14 +160,14 @@ def _next_step(failure: JobFailure) -> Advice | None:
 
     log = [line.strip() for line in failure.log]
     if any(_UNLOCKED.search(line) for line in log):
-        return ByHand("Lock every tool mise.toml pins, then commit mise.lock", "mise lock", Why.OTHER_MACHINE)
+        return ByHand("Lock tools", "mise lock", Why.OTHER_MACHINE)
     vulnerability = next((found[1] for line in log if (found := VULNERABILITY.match(line))), "")
     fixed = next((found for line in log if (found := _FIXED_IN_GO.match(line))), None)
     if fixed:
         return Do(
             ended(f"Move Go to {fixed[2]}, the release that fixes {vulnerability or fixed[1]} in {fixed[1]}"),
             value=fixed[2],
-            label="Move Go to the fixed release",
+            label="Upgrade Go",
         )
     return None
 
@@ -198,9 +198,9 @@ def _alerts_said(repo: Repository) -> tuple[str, str]:
 
 # What settles the alerts of each part GitHub raises them in.
 _SETTLES = {
-    DEPENDABOT: Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade the dependencies"),
-    CODE_SCANNING: Do("Fix the code each code scanning alert flags.", label="Fix the code"),
-    LEAKED_CREDENTIALS: Do("Revoke each leaked credential, then close its alert.", label="Revoke the credentials"),
+    DEPENDABOT: Do("Upgrade the dependency each Dependabot alert names.", label="Upgrade dependencies"),
+    CODE_SCANNING: Do("Fix the code each code scanning alert flags.", label="Fix code"),
+    LEAKED_CREDENTIALS: Do("Revoke each leaked credential, then close its alert.", label="Revoke credentials"),
 }
 
 
@@ -292,7 +292,7 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
         Do(
             f"{repo.short}: check that this workflow pins its own actions, then require pinning.",
             value=workflow,
-            label="Check the workflow's pins",
+            label="Check workflow pins",
         )
         for repo in missing
         for workflow in (calls_workflows(repo) if check.id == "actions-pinned" else ())
@@ -300,7 +300,7 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     said = left_out(check, missing)
     if not runs:
         return Help(fixes=called, why=said, offers=settings)
-    return Help(fixes=runs + called + ((Do(said, label="Pin the rest by hand"),) if said else ()), offers=settings)
+    return Help(fixes=runs + called + ((Do(said, label="Pin actions"),) if said else ()), offers=settings)
 
 
 def repositories_measured(_estate: FindingEstate | None = None) -> tuple[Measured, ...]:
@@ -324,7 +324,7 @@ REPOSITORY_STANDARD = Standard(
     remedy=Yours(
         Do(
             "In each repository that fails the check, change the setting it names.",
-            label="Change the repository setting",
+            label="Change setting",
         ),
         "HQ's GitHub App reads a repository's settings and holds no permission to change them.",
     ),
@@ -344,7 +344,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _each(_waiting),
         remedy=Yours(
-            Do("Approve or reject the run on GitHub.", label="Approve or reject the run"),
+            Do("Approve or reject the run on GitHub.", label="Review run"),
             "Only a required reviewer can approve a deployment.",
         ),
         bars={
@@ -363,7 +363,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Read the failing run's log on GitHub, then fix the error it reports.",
-                label="Read the failing run's log",
+                label="Read run log",
             ),
             "HQ has no command that fixes a failing run.",
         ),
@@ -379,7 +379,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Read the failed step in the deploy's log on GitHub, then fix the repository.",
-                label="Read the deploy's log",
+                label="Read deploy log",
             ),
             "HQ sees which step failed, not why.",
         ),
@@ -393,7 +393,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _each(_alerts),
         remedy=Yours(
-            Do("Upgrade, fix or revoke what each alert names.", label="Act on each alert"),
+            Do("Upgrade, fix or revoke what each alert names.", label="Fix alerts"),
             "HQ has no command that acts on these alerts.",
         ),
         bars={
@@ -409,7 +409,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _each(_lapsing),
         remedy=Yours(
-            Do("Run the extension's admission workflow again on GitHub.", label="Run the admission workflow again"),
+            Do("Run the extension's admission workflow again on GitHub.", label="Rerun admission"),
             "HQ has no command that runs a GitHub workflow.",
         ),
         bars={

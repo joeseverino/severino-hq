@@ -3,7 +3,7 @@ from datetime import timedelta
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import Ago, Example, Examples, Raised, Says, on
+from . import Ago, Example, Examples, Raised, Says, on, played
 
 DEVICES = "tailscale.device"
 LOCK = "host.tailnet_lock"
@@ -141,13 +141,17 @@ EXAMPLES = (
             devices(
                 {"name": "example-host", "update_available": True, "client_version": "1.102.3-t0abc"},
                 {"name": "example-laptop", "client_version": "1.102.4-t0def"},
-                raises=(Raised(on("example-host", "Tailscale update available"), presses=("Run tailscale update",)),),
+                raises=(
+                    Raised(on("example-host", "Tailscale update available"), presses=played("tailnet-client-update")),
+                ),
             ),
             # A device the tailnet calls by its owner's label is the machine HQ lists under its own name.
             devices(
                 {"name": "Someone’s Laptop", "addresses": ["100.64.0.5"], "update_available": True},
                 given=a_ready_laptop,
-                raises=(Raised(on("example-laptop", "Tailscale update available"), presses=("Run tailscale update",)),),
+                raises=(
+                    Raised(on("example-laptop", "Tailscale update available"), presses=played("tailnet-client-update")),
+                ),
             ),
         ),
         quiet=(SOUND,),

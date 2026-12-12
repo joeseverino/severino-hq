@@ -818,7 +818,7 @@ def links_to_nothing(
         Tone.ATTENTION,
         detect,
         remedy=Yours(
-            Do("Choose something else for the link, or clear it.", label="Choose something else"),
+            Do("Choose something else for the link, or clear it.", label="Change link"),
             "HQ cannot tell what the link was meant to point to.",
         ),
         bars={Tone.ATTENTION: "a record links to something HQ no longer has"},

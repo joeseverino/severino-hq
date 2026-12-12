@@ -155,7 +155,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Read the failed check in the Deploy run's log on GitHub, then fix it.",
-                label="Read the Deploy run's log",
+                label="Read deploy log",
             ),
             "HQ reads that a check failed, not which.",
         ),
@@ -170,7 +170,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _server_errors,
         remedy=Yours(
-            Do("Read each error's traceback in Errors, then fix its cause.", label="Read each error's traceback"),
+            Do("Read each error's traceback in Errors, then fix its cause.", label="Read tracebacks"),
             "HQ records each error, not its cause.",
         ),
         bars={Tone.ATTENTION: "a page answered with a server error since the release production runs went live"},
@@ -188,7 +188,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Open the release's heavier pages, then cut their new queries or bytes.",
-                label="Open the heavier pages",
+                label="Open heavier pages",
             ),
             "HQ measures what a page cost, not which change made it cost more.",
         ),

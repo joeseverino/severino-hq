@@ -168,10 +168,16 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                     claim=f"Unrecognized container {name}",
                     severity=Tone.SERIOUS,
                     fixes=(
-                        Does("infrastructure.resource.create", name, intent="Adopt it", url=adopt_url, method="POST"),
+                        Does(
+                            "infrastructure.resource.create",
+                            name,
+                            intent="Adopt container",
+                            url=adopt_url,
+                            method="POST",
+                        ),
                         *ByHand.on(
                             host or node.label,
-                            f"If nothing needs it, remove it from {host or node.label}",
+                            "Remove container",
                             f"docker rm -f {shlex.quote(name)}",
                             Why.NOT_GRANTED,
                         ),
@@ -232,7 +238,7 @@ def images_unused(estate: FindingEstate) -> tuple[Finding, ...]:
                     evidence=tuple(("Image", Code(image_title(record))) for record in spare),
                     fixes=ByHand.on(
                         host,
-                        f"Remove them from {host}",
+                        "Remove images",
                         "docker image rm "
                         + " ".join(shlex.quote(ref) for record in spare for ref in _removed_by(record)),
                         Why.NOT_GRANTED,
@@ -282,7 +288,7 @@ def images_untagged(estate: FindingEstate) -> tuple[Finding, ...]:
                 *((("Started from", reference),) if reference else ()),
             ),
             fixes=(
-                Do("Pin a tag in its compose file.", label="Pin a tag"),
+                Do("Pin a tag in its compose file.", label="Pin tag"),
                 *_recreate(container, service, host or node.label),
             ),
         )
@@ -295,7 +301,7 @@ def _recreate(container: str, service: str, host: str) -> tuple[ByHand, ...]:
 
     return (
         ByHand(
-            f"On {host}, in the compose project that runs {container}, recreate it",
+            "Recreate container",
             f"docker compose up -d --force-recreate {service}".rstrip(),
             Why.NOT_GRANTED,
         ),
@@ -311,7 +317,7 @@ RULES: tuple[FindingRule, ...] = (
         unrecognized_containers,
         gathered=True,
         remedy=Yours(
-            Do("Adopt it, or remove it on its machine.", label="Adopt it or remove it"),
+            Do("Adopt it, or remove it on its machine.", label="Adopt or remove"),
             "HQ cannot remove a container it did not start.",
         ),
         card=CONTAINERS_CARD,
@@ -324,7 +330,7 @@ RULES: tuple[FindingRule, ...] = (
         images_behind,
         gathered=True,
         remedy=Yours(
-            Do("Recreate it from its compose project.", label="Recreate it from its project"),
+            Do("Recreate it from its compose project.", label="Recreate container"),
             "HQ's Portainer connection restarts a container and does not recreate one.",
         ),
         card=CONTAINERS_CARD,
@@ -336,7 +342,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         images_untagged,
         gathered=True,
-        remedy=Yours(Do("Pin a tag in its compose file, then recreate it.", label="Pin a tag"), CANNOT_EDIT_COMPOSE),
+        remedy=Yours(Do("Pin a tag in its compose file, then recreate it.", label="Pin tag"), CANNOT_EDIT_COMPOSE),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs an image with no tag"},
     ),
@@ -347,7 +353,7 @@ RULES: tuple[FindingRule, ...] = (
         images_unused,
         gathered=True,
         remedy=Yours(
-            Do("Remove the images nothing runs from the machine.", label="Remove the unused images"),
+            Do("Remove the images nothing runs from the machine.", label="Remove unused images"),
             "HQ's Portainer connection does not remove images.",
         ),
         card=CONTAINERS_CARD,

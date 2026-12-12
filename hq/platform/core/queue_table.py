@@ -93,10 +93,13 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
     name = Cell(
         entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=Listed(mark, gist, join="spaced")
     )
+    lead = tuple(remedies(context, entry["lead"]))
     return Row(
         (name,),
-        actions=tuple(remedies(context, entry["lead"])),
-        put_away=away,
+        actions=lead,
+        # With no press its items share, the row is its fold alone: each item
+        # says its own step and is dismissed on its own.
+        put_away=away if lead else None,
         folds=family,
         heads=True,
         data={"queue-family": ""},

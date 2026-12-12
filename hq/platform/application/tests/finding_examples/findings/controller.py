@@ -139,11 +139,10 @@ EMPTY = on("example-host", "Portainer's example-env environment lists no contain
 READER = "docker restart \\$(docker ps -q --filter label=io.portainer.server=true)"
 
 
-def emptied(restarted: str, opens: str, command: str) -> tuple[Raised]:
-    """The environment listing nothing, its step restarting ``restarted`` example-host as root by ``command``."""
+def emptied(command: str) -> tuple[Raised]:
+    """The environment listing nothing, its step restarting its containers on example-host as root by ``command``."""
 
-    label = f"Restart {restarted} example-host, so {opens} the Docker socket again"
-    run = ByHand(label, f"ssh example-host \"sudo sh -c '{command}'\"", Why.CHANNEL, "example-host")
+    run = ByHand("Restart containers", f"ssh example-host \"sudo sh -c '{command}'\"", Why.CHANNEL, "example-host")
     return (Raised(EMPTY, presses=(REFRESH,), steps=(run,)),)
 
 
@@ -252,24 +251,18 @@ EXAMPLES = (
         "environment-read-empty",
         fires=(
             # Docker's socket mounted into Portainer, which is what restarting it reopens.
-            machine(
-                box("web", ago(hours=3)), box("db", ago(hours=3)), raises=emptied("Portainer on", "it opens", READER)
-            ),
+            machine(box("web", ago(hours=3)), box("db", ago(hours=3)), raises=emptied(READER)),
             # A declared socket proxy that Portainer reaches Docker through: the proxy first, then Portainer.
             machine(
                 box("web", ago(hours=3)),
                 box("socket-proxy", ago(hours=3), holds_docker_socket=True),
-                raises=emptied(
-                    "socket-proxy, then Portainer, on", "they open", f"docker restart socket-proxy && {READER}"
-                ),
+                raises=emptied(f"docker restart socket-proxy && {READER}"),
             ),
             # An agent environment, read through the agent on the machine.
             machine(
                 box("web", ago(hours=3)),
                 agent=True,
                 raises=emptied(
-                    "the Portainer agent on",
-                    "it opens",
                     "docker restart \\$(docker ps -q --filter label=io.portainer.agent=true)",
                 ),
             ),
@@ -467,13 +460,13 @@ EXAMPLES = (
                                 "On the client's Credentials tab, under Client secrets, delete the secret created on "
                                 "this day.",
                                 value="Mar\xa04,\xa02025",
-                                label="Delete the secret",
+                                label="Delete secret",
                             ),
                             Do(
                                 "On the client's Credentials tab, under Client secrets, delete the secret that starts "
                                 "with this.",
                                 value="7Fq2",
-                                label="Delete the secret",
+                                label="Delete secret",
                             ),
                         ),
                     ),

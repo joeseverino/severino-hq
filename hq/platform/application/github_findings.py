@@ -54,10 +54,10 @@ FINGERPRINT_COMMAND = "openssl rsa -in PATH_TO_PEM_FILE -pubout -outform DER | o
 STEPS = (
     Do(
         "Open the App's settings on GitHub and count the keys under Private keys. Each one listed can sign for the App.",
-        label="Count the App's keys",
+        label="Count App keys",
     ),
     ByHand(
-        "Compute the fingerprint of HQ's key, and compare it with the ones GitHub lists.",
+        "Compare key fingerprints",
         FINGERPRINT_COMMAND,
         Why.OTHER_MACHINE,
         notes=(
@@ -69,7 +69,7 @@ STEPS = (
         "Delete every key that is not HQ's. Then rotate HQ's: generate a new key, store it with "
         "mise run wire-github-app, and delete the old one.",
         notes=("A token issued under the old key lasts up to an hour after the key is deleted.",),
-        label="Delete the other keys",
+        label="Delete other keys",
     ),
 )
 
@@ -193,16 +193,12 @@ def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
         evidence=tuple(facts),
         primary=opens("Open the App's settings", settings) if settings else None,
         fixes=(
-            *(
-                (Do(f"Tick {events} under Subscribe to events, then save.", label="Tick the missing events"),)
-                if missing
-                else ()
-            ),
+            *((Do(f"Tick {events} under Subscribe to events, then save.", label="Tick events"),) if missing else ()),
             *(
                 (
                     Do(
                         "Read the failed delivery's response under Advanced, in Recent Deliveries.",
-                        label="Read the failed delivery",
+                        label="Read delivery",
                     ),
                 )
                 if failing
@@ -288,7 +284,7 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
                     gist=ended(f"Named by {lower_first(by)}"),
                     evidence=(("Repository", name), ("Named by", by)),
                     primary=primary,
-                    fixes=(Do(ended(f"Choose {name} {where}"), label="Choose the repository"),),
+                    fixes=(Do(ended(f"Choose {name} {where}"), label="Choose repository"),),
                 )
             )
     return tuple(found)
@@ -302,7 +298,7 @@ RULES: tuple[FindingRule, ...] = (
         others_spent,
         gathered=True,
         remedy=Yours(
-            Do("Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete the other App keys"),
+            Do("Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete other keys"),
             "GitHub lists the App's keys only on its settings page.",
         ),
         bars={Tone.ATTENTION: "something besides HQ spends the App's requests in an hour"},
@@ -316,7 +312,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Fix the error the failed delivery returned, and tick each event HQ takes in the App's settings.",
-                label="Fix the failed delivery",
+                label="Fix delivery",
             ),
             "HQ reads the App's settings and never changes them.",
         ),
@@ -332,7 +328,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Choose the repository in the App's installation settings, or install the App on its account.",
-                label="Choose the repository",
+                label="Choose repository",
             ),
             "Only the account's owner can choose which repositories an installation covers.",
         ),

@@ -413,7 +413,7 @@ def help_for(item: Container, check: Check) -> Help:
     adopts it or marks it as holding the socket."""
 
     if not item.running.watcher:
-        remedies: tuple[Does, ...] = (_adopt(item, "Adopt it"),)
+        remedies: tuple[Does, ...] = (_adopt(item, "Adopt container"),)
     elif check.id == "no-docker-socket":
         remedies = (Does(UPDATE_CAPABILITY, item.running.watcher, intent=SOCKET_HOLDER_INTENT),)
     else:

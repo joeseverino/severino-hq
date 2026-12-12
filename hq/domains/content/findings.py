@@ -33,7 +33,7 @@ RULES: tuple[FindingRule, ...] = (
             occurrence=_newest_draft,
         ),
         remedy=Yours(
-            Do("Finish each draft and publish it, or delete it.", label="Finish or delete each draft"),
+            Do("Finish each draft and publish it, or delete it.", label="Finish drafts"),
             "Only you decide when a piece is ready.",
         ),
         bar="a draft is not published",
@@ -58,7 +58,7 @@ RULES: tuple[FindingRule, ...] = (
             ),
         ),
         remedy=Yours(
-            Do("Link each published piece to its doc.", label="Link each piece to its doc"),
+            Do("Link each published piece to its doc.", label="Link docs"),
             "Only you know which doc a piece belongs with.",
         ),
         bar="a published piece has no doc linked",

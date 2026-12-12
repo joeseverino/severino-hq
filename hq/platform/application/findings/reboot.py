@@ -97,10 +97,10 @@ def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
 def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
     # What waits on it and when it is due are its evidence already.
     if row.scheduled:
-        return ByHand.on(node.label, "Cancel it where it is not wanted", "shutdown -c", Why.NOT_GRANTED)
+        return ByHand.on(node.label, "Cancel restart", "shutdown -c", Why.NOT_GRANTED)
     return ByHand.on(
         node.label,
-        "Schedule the restart for a quiet hour",
+        "Schedule restart",
         "shutdown -r 03:00",
         Why.NOT_GRANTED,
         ("HQ reads the time back and shows it here.",),
@@ -109,7 +109,7 @@ def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
 
 # A scheduled restart happens on its own, so nothing offers to schedule another.
 _SCHEDULED = Yours(
-    Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel the restart"),
+    Do("Nothing, unless the restart is not wanted: then cancel it.", label="Cancel restart"),
     "It restarts on its own at the time scheduled.",
 )
 
@@ -156,7 +156,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _restarts,
         gathered=True,
-        remedy=Plays(Do("Schedule the restart for a quiet hour.", label="Schedule the restart")),
+        remedy=Plays(Do("Schedule the restart for a quiet hour.", label="Schedule restart")),
         bars={Tone.ATTENTION: "an update waits on a restart to take effect"},
     ),
 )

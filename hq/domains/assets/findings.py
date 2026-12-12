@@ -40,7 +40,7 @@ RULES: tuple[FindingRule, ...] = (
             named=_unpriced,
         ),
         remedy=Yours(
-            Do("Fill in each asset's purchase date and cost.", label="Fill in each purchase date"),
+            Do("Fill in each asset's purchase date and cost.", label="Fill purchase dates"),
             "Only you have the receipt that says them.",
         ),
         bar="an active asset lacks the purchase date or cost depreciation needs",

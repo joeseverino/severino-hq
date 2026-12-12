@@ -136,7 +136,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Change the record to name a connection or domain HQ has, or add the missing one.",
-                label="Change the record",
+                label="Change record",
             ),
             "HQ cannot tell which one was meant.",
         ),

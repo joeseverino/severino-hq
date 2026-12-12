@@ -948,13 +948,13 @@ def opened_problems() -> list[QueueItem]:
                     fixes=(
                         *ByHand.on(
                             "example-host-01",
-                            "Schedule the restart for a quiet hour",
+                            "Schedule restart",
                             "shutdown -r 03:00",
                             Why.NOT_GRANTED,
                         ),
                         *ByHand.on(
                             "example-host-01",
-                            "Cancel it",
+                            "Cancel restart",
                             "shutdown -c",
                             Why.NOT_GRANTED,
                             ("HQ reads the time back and shows it here.",),
@@ -968,7 +968,7 @@ def opened_problems() -> list[QueueItem]:
                     claim="Example certificate expired",
                     gist="Expired 2 days ago; it serves no name.",
                     evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
-                    fixes=(renew := Do("Renew the certificate where it is held.", label="Renew the certificate"),),
+                    fixes=(renew := Do("Renew the certificate where it is held.", label="Renew certificate"),),
                     remedy=Yours(renew, "HQ cannot renew this certificate."),
                 ),
             ),

@@ -67,7 +67,7 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=(
                     Do(
                         ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}"),
-                        label="Renew the domain",
+                        label="Renew domain",
                     ),
                 ),
             )
@@ -86,7 +86,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _registration_lapsing,
         remedy=Yours(
-            Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew the domain"),
+            Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew domain"),
             "HQ cannot renew a domain.",
         ),
         bars={

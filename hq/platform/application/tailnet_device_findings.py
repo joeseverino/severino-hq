@@ -161,7 +161,7 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                         else ended(f"Sign in to Tailscale again on {name}")
                     ),
                     notes=_console(row),
-                    label="Sign in to Tailscale again",
+                    label="Sign in again",
                 ),
             ),
         )
@@ -180,15 +180,17 @@ def _sign_key(name: str) -> tuple[ByHand, ...]:
 
     return (
         ByHand(
-            f"On a machine that can sign, list the keys waiting, then run tailscale lock sign with the key it "
-            f"lists for {name}",
+            "List waiting keys",
             "tailscale lock status",
             Why.OTHER_MACHINE,
+            notes=(
+                ended(f"Then, on a machine that can sign, run tailscale lock sign with the key it lists for {name}"),
+            ),
         ),
     )
 
 
-SIGN_IT = Do("On a machine that can sign, run tailscale lock sign with the machine's key.", label="Sign its key")
+SIGN_IT = Do("On a machine that can sign, run tailscale lock sign with the machine's key.", label="Sign key")
 ONLY_SIGNERS = "Only a machine holding a tailnet lock key can sign."
 
 
@@ -224,7 +226,7 @@ def _unauthorized(estate: FindingEstate) -> tuple[Finding, ...]:
                     Do(
                         "Approve it in the Tailscale admin console, under Machines.",
                         notes=_console(row),
-                        label="Approve it in Tailscale",
+                        label="Approve device",
                     ),
                 ),
             )
@@ -266,8 +268,7 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
             severity=Tone.SERIOUS,
             claim="Can sign devices onto the tailnet",
             fixes=tuple(
-                ByHand("On another signing device, remove its key", f"tailscale lock remove {key}", Why.OTHER_MACHINE)
-                for key in keys
+                ByHand("Remove signing key", f"tailscale lock remove {key}", Why.OTHER_MACHINE) for key in keys
             ),
         )
         for node, keys in by_node(estate, (("", name, key) for name, key in _signing_servers()))
@@ -294,7 +295,7 @@ def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION,
                 claim="Tailscale update available",
                 gist=_update_said(row),
-                fixes=(ByHand(f"On {node.label}, as an administrator", "tailscale update", Why.OTHER_MACHINE),),
+                fixes=(ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE),),
             )
             if row.update
             else None
@@ -337,7 +338,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Sign in to Tailscale again on the machine, or turn off its key expiry in the admin console.",
-                label="Sign in to Tailscale again",
+                label="Sign in again",
             ),
             "HQ cannot sign the machine in.",
         ),
@@ -365,7 +366,7 @@ RULES: tuple[FindingRule, ...] = (
         _unauthorized,
         gathered=True,
         remedy=Yours(
-            Do("Approve it in the Tailscale admin console, under Machines.", label="Approve it in Tailscale"),
+            Do("Approve it in the Tailscale admin console, under Machines.", label="Approve device"),
             "HQ cannot approve a device on the tailnet.",
         ),
         card=TAILNET_CARD,
@@ -390,7 +391,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "On another signing device, run tailscale lock remove with the server's key.",
-                label="Remove the server's signing key",
+                label="Remove signing key",
             ),
             "Only a signing device changes the keys tailnet lock trusts.",
         ),
@@ -403,7 +404,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _client_update,
         gathered=True,
-        remedy=Plays(Do("Run tailscale update on the machine, as an administrator.", label="Run tailscale update")),
+        remedy=Plays(Do("Run tailscale update on the machine, as an administrator.", label="Update Tailscale")),
         card=TAILNET_CARD,
         bars={Tone.ATTENTION: "a newer Tailscale client is out for a device"},
     ),
@@ -416,7 +417,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Approve the routes you want on the machine's page, and stop offering the rest.",
-                label="Approve the routes you want",
+                label="Approve routes",
             ),
             "Only you know which routes to approve.",
         ),

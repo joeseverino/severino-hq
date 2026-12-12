@@ -58,9 +58,7 @@ def _read_source(node: TopologyNode, row: HostHealth) -> tuple[ByHand, ...]:
     return tuple(
         step
         for name in row.sources_disabled
-        for step in ByHand.on(
-            node.label, "Read the disabled source", f"cat {shlex.quote(f'{SOURCES}/{name}')}", Why.NOT_GRANTED
-        )
+        for step in ByHand.on(node.label, "Read source", f"cat {shlex.quote(f'{SOURCES}/{name}')}", Why.NOT_GRANTED)
     )
 
 
@@ -89,7 +87,7 @@ _security_waiting = OnEachMachine(
     claim=lambda rows: f"{counted(rows[0].security_upgrades, 'security upgrade', 'security upgrades')} waiting",
     gist=lambda rows: ended(f"{counted(rows[0].upgrades_waiting, 'upgrade waits', 'upgrades wait')} in all"),
     evidence=lambda row: (("All upgrades waiting", f"{row.upgrades_waiting:,}"),),
-    fixes=lambda node, _row: ByHand.on(node.label, "Install the waiting upgrades", "apt-get upgrade", Why.NOT_GRANTED),
+    fixes=lambda node, _row: ByHand.on(node.label, "Install upgrades", "apt-get upgrade", Why.NOT_GRANTED),
 )
 
 
@@ -104,7 +102,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Convert the source to the release's format and enable it again, or delete it.",
-                label="Convert the source, or delete it",
+                label="Convert source",
             ),
             "Whether to turn the source back on is yours to judge.",
         ),
@@ -116,7 +114,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _security_waiting,
         gathered=True,
-        remedy=Plays(Do("Install the waiting upgrades.", label="Install the waiting upgrades")),
+        remedy=Plays(Do("Install the waiting upgrades.", label="Install upgrades")),
         bars={Tone.ATTENTION: "security upgrades still wait a reading after one first stated them"},
     ),
 )

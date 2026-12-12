@@ -354,7 +354,7 @@ def channels_inside(resource: ManagedResource) -> tuple[ConnectionInside, ...]:
         iter(
             ByHand.on(
                 host,
-                f"Start it again on {host}",
+                "Start container",
                 f"systemctl start {shlex.quote(supervised.unit)}"
                 if supervised is not None
                 else f"docker start {shlex.quote(name)}",

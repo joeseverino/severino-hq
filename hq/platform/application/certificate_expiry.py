@@ -284,7 +284,7 @@ RULES: tuple[FindingRule, ...] = (
         expiring,
         gathered=True,
         remedy=Yours(
-            Do("Renew it at its provider, or fix its automatic renewal there.", label="Renew the certificate"),
+            Do("Renew it at its provider.", label="Renew certificate"),
             "HQ renews only a certificate it issues.",
         ),
         bars={

@@ -27,16 +27,14 @@ HOST_CONFIGURATION = "/etc/severino-hq/host.json"
 # As deploy/host.example.json shows it: the grant is one of the file's own,
 # and reads that repository's contents.
 _ENTRY = (
-    ByHand("On HQ's machine, open its configuration", f"sudoedit {HOST_CONFIGURATION}", Why.FIRST_INSTALL),
+    ByHand("Open configuration", f"sudoedit {HOST_CONFIGURATION}", Why.FIRST_INSTALL),
     Do(
         "Add this, naming the repository your playbooks are in and, for a private one, the grant that reads it",
         value='"automation": {"repository": "OWNER/REPOSITORY", "grant": "GRANT"}',
-        label="Add the automation entry",
+        label="Add automation entry",
     ),
 )
-_START = ByHand(
-    "Start the worker, which reports any setup still missing", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL
-)
+_START = ByHand("Start worker", f"sudo {HQ_HOST} automation", Why.FIRST_INSTALL)
 
 
 def worker_problems(principal: Principal) -> tuple[dict[str, Any], ...]:
@@ -101,7 +99,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
-                label="Add an automation entry",
+                label="Add automation entry",
             ),
             "HQ cannot change its own machine's setup.",
         ),

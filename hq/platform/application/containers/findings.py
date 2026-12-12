@@ -382,7 +382,7 @@ def _by_hand(running: list[Container], plan: Plan) -> tuple[Advice, ...]:
         return (
             Do(
                 f"{_names(running)} on {running[0].machine.name} is HQ's own image. Its release pipeline deploys it.",
-                label="Deploy it through HQ's release",
+                label="Deploy HQ",
             ),
         )
     wanted = replace(standing.image, tag=plan.target_tag, digest="").reference(plan.target_digest)
@@ -405,7 +405,7 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
         start = (
             ByHand.on(
                 machine,
-                "Then start it again",
+                "Start container",
                 "docker compose "
                 + " ".join(f"-f {shlex.quote(path)}" for path in files)
                 + " up -d "
@@ -420,7 +420,7 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
                 Do(
                     ended(f"On {machine}, set the image of {names} in {_sets_image(files)}"),
                     value=f"image: {wanted}",
-                    label="Set the image",
+                    label="Set image",
                 )
             )
             steps.extend(start)
@@ -429,7 +429,7 @@ def _compose_steps(running: list[Container], image: Callable[[Container], str]) 
                 Do(
                     f"On {machine}, set the image of {names} where it is defined, then start it again.",
                     value=f"image: {wanted}",
-                    label="Set the image",
+                    label="Set image",
                 )
             )
     return tuple(steps)
@@ -488,7 +488,7 @@ HARDENING_STANDARD = Standard(
     subjects=_on_machines,
     raises=Per.SUBJECT,
     remedy=Yours(
-        Do("Make the compose change on the container's page.", label="Make the compose change"), CANNOT_EDIT_COMPOSE
+        Do("Make the compose change on the container's page.", label="Change compose file"), CANNOT_EDIT_COMPOSE
     ),
     bars={
         Tone.SERIOUS: "a container anyone may reach fails a serious hardening check",
@@ -507,7 +507,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(ADVISORY),
         gathered=True,
-        remedy=Yours(Do("Move it to a release that fixes it.", label="Move to a release that fixes it"), BY_HAND),
+        remedy=Yours(Do("Move it to a release that fixes it.", label="Upgrade release"), BY_HAND),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container the internet may reach has an advisory no release fixes"},
     ),
@@ -517,7 +517,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(UPDATE),
         gathered=True,
-        remedy=Yours(Do("Move it to the newer release.", label="Move to the newer release"), BY_HAND),
+        remedy=Yours(Do("Move it to the newer release.", label="Upgrade release"), BY_HAND),
         card=CONTAINERS_CARD,
         bars={
             Tone.SERIOUS: "a container anyone may reach has a serious vulnerability the newer release fixes",
@@ -532,7 +532,7 @@ RULES: tuple[FindingRule, ...] = (
         _images(UNPINNED),
         gathered=True,
         remedy=Yours(
-            Do("Pin it by digest in its compose file, then recreate it.", label="Pin it by digest"), CANNOT_EDIT_COMPOSE
+            Do("Pin it by digest in its compose file, then recreate it.", label="Pin digest"), CANNOT_EDIT_COMPOSE
         ),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container runs a registry image by its tag, with no digest"},

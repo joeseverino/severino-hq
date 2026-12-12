@@ -358,7 +358,7 @@ def operator_steps(
     if adds:
         return (told("Add what it is missing on your Mac", adds, Why.TOUCH_ID, notes),)
     if not command and not notes:
-        return (Do(by_hand, label="Grant what it is missing"),) if by_hand else ()
+        return (Do(by_hand, label="Grant permissions"),) if by_hand else ()
     if by_hand:
         notes += (ended(f"Or by hand: {by_hand}" + (f", adding {', '.join(missing)}" if missing else "")),)
     return (told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),)

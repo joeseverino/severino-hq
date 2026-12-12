@@ -22,7 +22,7 @@ def gate_links(service) -> tuple[ActionLink, ...]:
                     "gate",
                     UPDATE_CAPABILITY,
                     target=claim.resource_key,
-                    intent="Add an access list",
+                    intent="Add access list",
                     reason="Set its access list, so the proxy admits only whom the list allows.",
                 )
             )

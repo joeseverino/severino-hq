@@ -148,7 +148,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _perimeter_open,
         remedy=Yours(
-            Do("Close them in the machine's firewall.", label="Close them in the firewall"),
+            Do("Close them in the machine's firewall.", label="Close ports"),
             "HQ cannot change the firewall.",
         ),
         bars={Tone.SERIOUS: "a port answers from the internet"},
@@ -159,7 +159,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _perimeter_unchecked,
         remedy=Yours(
-            Do("Have the machine report its public addresses and ports.", label="Have it report its addresses"),
+            Do("Have the machine report its public addresses and ports.", label="Report addresses"),
             "HQ cannot change what the machine reports.",
         ),
         bars={Tone.ATTENTION: "HQ cannot test a machine for ports open to the internet"},
@@ -169,7 +169,7 @@ RULES: tuple[FindingRule, ...] = (
         "Firewall not running",
         Tone.SERIOUS,
         _firewall_stopped,
-        remedy=Plays(Do("Start the firewall, then check it stays running.", label="Start the firewall")),
+        remedy=Plays(Do("Start the firewall, then check it stays running.", label="Start firewall")),
         bars={Tone.SERIOUS: "a machine's firewall is not running"},
     ),
     FindingRule(

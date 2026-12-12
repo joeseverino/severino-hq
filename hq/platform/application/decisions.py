@@ -139,6 +139,13 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
     subject = item.get("subject") or {}
     links, advice = _next_step(item, actions)
     anchor = item_anchor(str(item.get("key", "")))
+    # A command under a control that says what it does stands alone.
+    said = {action.label for action in actions + links} | {item.get("action", "")}
+    steps = [
+        {**step, "label": ""} if step["kind"] == "run" and step["label"] in said else step
+        for step in item.get("steps", ())
+        if step["kind"] != "press"
+    ]
     return {
         **item,
         "href": subject.get("url") or item.get("url") or "",
@@ -151,5 +158,5 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
         "origin": _origin(item),
         "advice": advice,
         "reason": item.get("no_help_reason", ""),
-        "steps": [step for step in item.get("steps", ()) if step["kind"] != "press"],
+        "steps": steps,
     }

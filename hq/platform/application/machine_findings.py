@@ -65,7 +65,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _offline,
         remedy=Yours(
-            Do("Bring it back at the machine: power, network, then Tailscale.", label="Bring the machine back"),
+            Do("Bring it back at the machine: power, network, then Tailscale.", label="Restore machine"),
             "HQ has no power or console access to machines.",
         ),
         bars={

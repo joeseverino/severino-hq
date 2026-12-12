@@ -132,7 +132,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _connection_not_answering,
         remedy=Yours(
-            Do("Open the connection and fix what its error says.", label="Fix the connection's error"),
+            Do("Open the connection and fix what its error says.", label="Fix connection"),
             "HQ cannot change 1Password or your network.",
         ),
         bars={Tone.ATTENTION: "a connection fails its check"},
@@ -143,7 +143,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _unreachable_consumer,
         remedy=Yours(
-            Do("Make it reachable from the controller's machine.", label="Make it reachable"),
+            Do("Make it reachable from the controller's machine.", label="Fix network path"),
             "HQ cannot reach it any other way.",
         ),
         # Says the same thing with the name of the consumer in it. The generic

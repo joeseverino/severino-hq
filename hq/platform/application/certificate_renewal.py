@@ -140,9 +140,7 @@ DUE = Finds(
     "certificate-renewal",
     "Certificate renewals due",
     remedy=Yours(
-        Do(
-            "Renew it from its page, or read on its record why its renewal did not run.", label="Renew it from its page"
-        ),
+        Do("Renew it from its page, or read there why its renewal failed.", label="Renew"),
         "Only its authority issues the new certificate.",
     ),
     clears="the renewal issues a new certificate",

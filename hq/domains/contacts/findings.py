@@ -29,7 +29,7 @@ RULES: tuple[FindingRule, ...] = (
             count=_unread,
         ),
         remedy=Yours(
-            Do("Read each message, and reply where one asks for it.", label="Read each message"),
+            Do("Read each message, and reply where one asks for it.", label="Read messages"),
             "A reply is yours to write.",
         ),
         bar="a message from the contact form is unread",

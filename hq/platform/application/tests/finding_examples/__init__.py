@@ -149,6 +149,14 @@ class Example:
         object.__setattr__(self, "raises", said)
 
 
+def played(rule: str) -> tuple[str, ...]:
+    """The press a rule its playbook settles offers, in its rule's words."""
+
+    from ...findings.rules import rule_for
+
+    return (rule_for(rule).remedy.step.label,)
+
+
 def on(subject: str, claim: str) -> tuple[str, str]:
     """``claim`` as said away from its subject's page, led by its name, and on it."""
 
