@@ -1,18 +1,21 @@
 [Unit]
 Description=Severino HQ's sign-in assertions for Pocket ID, signed in this host's TPM
 # Each connection starts one severino-hq-sign-web@.service, which answers one
-# request as root with the sign-in key alone (hq-host sign, whose package doc
-# states the design). The directory is the boundary: tmpfiles makes it the
-# containers' account's alone, and only the web's container mounts it, so the
-# socket in it may be open to every account that can reach it.
+# request with the sign-in key alone (hq-host sign, whose package doc states
+# the design). The kernel decides who connects: the socket and its directory
+# are root's and open to the group only the web's container is given
+# (sysusers.d/severino-hq.conf), so no other container, the controller's
+# among them, reaches it, and none can put a socket of its own in its place.
 
 [Socket]
 ListenStream=/run/severino-hq-sign/web/sign.sock
 Accept=yes
-SocketMode=0666
-DirectoryMode=0700
+SocketUser=root
+SocketGroup=severino-hq-sign-web
+SocketMode=0660
+DirectoryMode=0750
 RemoveOnStop=yes
-# Sign-ins arrive one a person; this bounds what root runs for them at once.
+# Sign-ins arrive one a person; this bounds the signers running at once.
 MaxConnections=4
 
 [Install]

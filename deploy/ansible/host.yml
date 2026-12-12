@@ -92,6 +92,15 @@
       changed_when: false
       tags: [web]
 
+    # The signer's accounts and the groups that may ask it, which the tmpfiles
+    # rule and the signer's units name, so they exist before either is read.
+    # They are records in the host's account database, which outlive this
+    # run, so the rule is read from the tree and installed nowhere.
+    - name: Make the accounts and groups the sysusers rule declares
+      ansible.builtin.command:
+        argv: [systemd-sysusers, "{{ tree }}/deploy/sysusers/severino-hq.conf"]
+      changed_when: false
+
     # The directories the units write, the renderer's among them.
     - name: Install the tmpfiles rule
       ansible.builtin.copy:

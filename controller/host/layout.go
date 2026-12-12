@@ -109,23 +109,32 @@ const (
 	// controller's container mounts it, at the same path.
 	UnitSocketDir = "/run/severino-hq-unit"
 	UnitSocket    = UnitSocketDir + "/unit.sock"
-	// SignSocketDir holds one directory for each caller of root's `hq-host
-	// sign --serve`, with that caller's socket in it (severino-hq-sign-web.socket
-	// and severino-hq-sign-controller.socket), each WebUID's alone and mounted
-	// into that caller's container alone, at SignSocketTarget. SignKeyDir
-	// holds the keys the TPM wrapped.
+	// SignWeb and SignController are the callers of `hq-host sign`, each
+	// with a directory of its own in SignSocketDir and in SignKeyDir.
+	SignWeb        = "web"
+	SignController = "controller"
+	// SignSocketDir holds one directory for each caller of `hq-host sign
+	// --serve`, with that caller's socket in it (severino-hq-sign-web.socket
+	// and severino-hq-sign-controller.socket), each root's, entered only by
+	// that caller's group, and mounted into that caller's container alone, at
+	// SignSocketTarget. SignKeyDir holds, in a directory per caller that its
+	// signer's account owns, the key the TPM wrapped.
 	SignSocketDir     = "/run/severino-hq-sign"
-	SignWebDir        = SignSocketDir + "/web"
-	SignControllerDir = SignSocketDir + "/controller"
+	SignWebDir        = SignSocketDir + "/" + SignWeb
+	SignControllerDir = SignSocketDir + "/" + SignController
 	SignSocketTarget  = "/run/severino-hq-sign"
 	SignSocketName    = "sign.sock"
 	SignKeyDir        = StateDir + "/sign"
 	// TPMDevice is the kernel's resource manager for the TPM, which keeps
 	// each open's transient objects its own.
 	TPMDevice = "/dev/tpmrm0"
-	// SignProbeUnit runs `hq-host sign --probe` where there is a TPM, at boot
-	// and on each install; `hq-host check` reads its last run.
-	SignProbeUnit = "severino-hq-sign-probe.service"
+	// SignProbeUnit runs `hq-host sign --probe CALLER` where there is a TPM,
+	// at boot and on each install, an instance for each caller as its
+	// signer's account; `hq-host check` reads each one's last run.
+	SignProbeUnit = "severino-hq-sign-probe@.service"
+	// ConfigCredential is the name a signer's unit hands it ConfigFile by
+	// (LoadCredential=), which its account may not open itself.
+	ConfigCredential = "host.json"
 	// DeployLockDir is root's alone and mounted nowhere (Lock), and the
 	// tmpfiles rule makes the lock in it at boot, since the socket's service
 	// sees /run read-only.

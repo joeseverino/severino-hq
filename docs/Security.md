@@ -403,26 +403,52 @@ is refused the audit log (`read_audit_log`) and the calendar
       is ECDSA on the strongest of P-521, P-384 and P-256 the TPM lists
       (ES384 on a TPM with P-384 and SHA-384), with FixedTPM, FixedParent,
       SensitiveDataOrigin and sign only, no authorization value and no
-      persistent handle. Its file in `/var/lib/severino-hq/sign` holds what
+      persistent handle. Its file in `/var/lib/severino-hq/sign/<client>` holds what
       the TPM wrapped under the TCG's storage root key, derived again from
       the owner seed on each use, so only this TPM loads it. Each use reads
       the key's public area back from the TPM and refuses one without those
       attributes.
-    - Root's `hq-host sign --serve` mints each assertion whole: issuer,
+    - `hq-host sign --serve` mints each assertion whole: issuer,
       subject and audience from `host.json`, its times from the host's
       clock, a fresh `jti`, one minute of life. The caller sends one word, so
       no container can have bytes of its own signed, which would be the key
       exported in all but name. Each answer is one journal line (client,
       request, kid, jti, exp, outcome), never the assertion.
-    - Each caller has its own socket (`severino-hq-sign-web.socket`,
-      `severino-hq-sign-controller.socket`) in a directory only its
-      container mounts, and its service serves that caller's key alone.
-      Both containers run as the same account, so the mount is the one
-      boundary between the web and the manager key; the signer's check of
-      the peer's account only keeps the host's other accounts out. Only the
-      signer's services open `/dev/tpmrm0`: that device under a closed
-      device policy, through the `tss` group, with no capability. Neither
-      container holds the device or a key.
+    - Each client's signer runs as an account of its own, never root
+      (`severino-hq-signer-web`, `severino-hq-signer-controller`, from
+      `deploy/sysusers/severino-hq.conf`), which alone owns that client's key
+      directory and reaches the TPM through the `tss` group. Its services see
+      the file system read-only, keys included, with no capability; only
+      `hq-host sign --provision` and `--renew` write a key, run with sudo,
+      and each gives root up for that account before it touches the TPM or
+      a key. A flaw in the signer reaches one client's key, and neither the
+      other's nor Docker's socket, the rendered secrets or anything else root
+      owns. Only the signer's services open `/dev/tpmrm0`: that device under
+      a closed device policy. Neither container holds the device or a key.
+    - Each client has its own socket (`severino-hq-sign-web.socket`,
+      `severino-hq-sign-controller.socket`) in a directory of its own, and
+      its service serves that client's key alone. What decides who reaches
+      a socket, in order:
+      - the group: the socket (`SocketMode=0660`) and its directory
+        (`0750`) are root's and open to one group each
+        (`severino-hq-sign-web`, `severino-hq-sign-controller`), which only
+        that client's container is given (`docker run --group-add`, the
+        directory's own group). The web and the controller run as the same
+        account, so the kernel, not the account, keeps the web from the
+        manager key, and keeps the automation and Renovate containers from
+        both;
+      - the mount: only that client's container mounts the directory, and
+        read-only;
+      - the account: the signer answers only a peer the kernel names as the
+        containers' account (`SO_PEERCRED`), so another account that holds
+        the group all the same is refused.
+    - No caller can unlink a socket or bind one of its own in its place:
+      only root writes the directory. So the answer a container reads is the
+      one its own signer's service gave, and the public key the Connections
+      page shows to register is the TPM's, while HQ's web process itself is
+      not compromised. A web process that is draws its own page; the
+      registration `hq-host sign --provision` prints on the host is the one
+      to trust.
     - What the TPM stops: a copy of the disk, a backup, a snapshot of the
       VM's disk, or anything that reads files, carries no usable key, and
       the key cannot be exported. What it does not stop: root on the running
@@ -436,9 +462,10 @@ is refused the audit log (`read_audit_log`) and the calendar
       sign-in say so with the command that renews it. Any other TPM error is
       tried again by the next request. The sign-in page itself says one
       fixed sentence.
-    - `severino-hq-sign-probe.service` proves, at boot and on each install,
-      that the TPM still signs with a key it makes and discards and loads
-      each provisioned key with those attributes, changing nothing, and
+    - `severino-hq-sign-probe@.service` proves, for each client as its
+      signer's account, at boot and on each install, that the TPM still
+      signs with a key it makes and discards and loads that client's key,
+      when provisioned, with those attributes, changing nothing, and
       `hq-host check` fails until such a run since the release passed.
     - To renew: `sudo hq-host sign --renew web` makes a new key and prints
       its registration. Add its public key to the credential beside the old

@@ -41,6 +41,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -83,7 +84,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		return unit.Main(ctx, args[1:], euid, stdin, stdout)
 	}
 	if args[0] == "sign" {
-		return signer(args[1:], stdin, stdout, stderr)
+		return signer(args[1:], getenv, stdin, stdout, stderr)
 	}
 	// A preflight runs its check as the operator's own account.
 	if args[0] == "check" {
@@ -206,9 +207,15 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 
 // signer runs `hq-host sign` on the host's configuration, which must read:
 // a signer that took an unreadable file for none would refuse every request
-// with the wrong reason.
-func signer(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	config, err := host.LoadConfig(host.ConfigFile)
+// with the wrong reason. Its units run it as a signer's account, which may
+// not open the file, and hand it a copy as a credential; run by hand, it is
+// root, and reads the file before it gives root up.
+func signer(args []string, getenv func(string) string, stdin io.Reader, stdout, stderr io.Writer) int {
+	path := host.ConfigFile
+	if dir := getenv("CREDENTIALS_DIRECTORY"); dir != "" {
+		path = filepath.Join(dir, host.ConfigCredential)
+	}
+	config, err := host.LoadConfig(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
 		return 1
@@ -220,6 +227,8 @@ func signer(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Open:   func() (transport.TPMCloser, error) { return linuxtpm.Open(host.TPMDevice) },
 		Now:    time.Now,
 		Log:    mask.Logger(stderr),
+		Caller: hostcore.WebUID,
+		Become: sign.Become,
 	})
 }
 

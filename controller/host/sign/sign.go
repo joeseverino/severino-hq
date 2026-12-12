@@ -4,16 +4,25 @@
 //	hq-host sign --provision CLIENT   make CLIENT's key, when it has none, and print its registration
 //	hq-host sign --renew CLIENT       make CLIENT a new key in place of its old one, and print it
 //	hq-host sign --serve CLIENT       answer one request on CLIENT's socket
-//	hq-host sign --probe              prove the TPM signs and loads each key (Probe)
+//	hq-host sign --probe CLIENT       prove the TPM signs and loads CLIENT's key (Probe)
 //
 // The CLIENT is web, for HQ's browser sign-in, or controller, for its
-// manager. Each has a socket of its own (severino-hq-sign-web.socket and
-// severino-hq-sign-controller.socket), in a directory of its own that only
-// its container mounts, and each socket's service serves that client's key
-// alone. Which key a request reaches is the unit systemd started for the
-// socket, never anything the request says. Both containers run as the same
-// account (hostcore.WebUID), so the mount is the one boundary between them;
-// the peer's account is checked only to keep the host's other accounts out.
+// manager. Each has an account of its own on the host (deploy/sysusers),
+// which alone owns that client's key and reaches the TPM through the tss
+// group, and never root: each socket's service runs as it, as does the
+// probe, and --provision and --renew, run as root, give root up for it
+// (Become) before they touch the TPM or a key. So a flaw in the signer
+// reaches one client's key, and neither the other's nor what root owns.
+//
+// Each client has a socket of its own (severino-hq-sign-web.socket and
+// severino-hq-sign-controller.socket) in a directory of its own, root's and
+// entered only by a group only that client's container is given, which
+// mounts it read-only. The kernel decides who connects, and no caller can
+// unlink the socket or bind one of its own in its place, so the answer a
+// container reads is always its own service's. Which key a request reaches
+// is the unit systemd started for the socket, never anything the request
+// says. The peer's account is checked last (admitted), for a process of
+// another account that holds the group all the same.
 //
 // A request is one word, `assertion` or `registration`, read within
 // readLimit, and the answer one line of JSON (Answer), logged to the journal
@@ -55,18 +64,17 @@ import (
 	"github.com/google/go-tpm/tpm2/transport"
 
 	"github.com/joeseverino/severino-hq/controller/host"
-	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// Client is a caller of the signer, by the name of its socket's directory.
+// Client is a caller of the signer, by the name of its directories.
 type Client string
 
 // SignIn is the web's, for HQ's browser sign-in; Manager the controller's,
 // for HQ's manager client.
 const (
-	SignIn  Client = "web"
-	Manager Client = "controller"
+	SignIn  Client = host.SignWeb
+	Manager Client = host.SignController
 )
 
 // Clients are the callers, each with a socket and a key of its own.
@@ -115,36 +123,45 @@ type Signer struct {
 	Now  func() time.Time
 	// Log is the journal: one line an answer.
 	Log *slog.Logger
+	// Caller is the one account a request may come from: the containers'
+	// (hostcore.WebUID).
+	Caller int
+	// Become gives up root for the account that owns a client's key
+	// directory, before --provision or --renew touches the TPM or a key.
+	Become func(dir string) error
 }
 
 // usage is how `hq-host sign` is run.
-const usage = "usage: hq-host sign --provision|--renew|--serve web|controller, or hq-host sign --probe"
+const usage = "usage: hq-host sign --provision|--renew|--serve|--probe web|controller"
 
 // Main runs `hq-host sign`. --serve exits 0 once it has answered, whatever
 // the answer; --provision and --renew exit 0 with the registration printed,
 // and --probe once every step passed, each 1 with why not; anything else is 2.
 func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
-	if len(args) == 1 && args[0] == "--probe" {
-		if err := signer.Probe(); err != nil {
-			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
-			return 1
-		}
-		return 0
-	}
 	if len(args) != 2 || !slices.Contains(Clients, Client(args[1])) {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	client := Client(args[1])
 	switch args[0] {
+	case "--probe":
+		if err := signer.Probe(client); err != nil {
+			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
+			return 1
+		}
+		return 0
 	case "--serve":
 		answer := Answer{Refused: "the request came from an account that may not ask"}
-		if admitted(stdin, 0, hostcore.WebUID) {
+		if admitted(stdin, signer.Caller) {
 			answer = signer.Serve(client, stdin)
 		}
 		write(stdout, answer)
 		return 0
 	case "--provision", "--renew":
+		if err := signer.Become(signer.dir(client)); err != nil {
+			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
+			return 1
+		}
 		answer, err := signer.Provision(client, args[0] == "--renew")
 		if err != nil {
 			fmt.Fprintf(stderr, "hq-host sign: %v\n", err)
@@ -157,9 +174,9 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 	return 2
 }
 
-// admitted is whether the connection on stdin is a local socket's from one
-// of the accounts in uids, root's or the containers', bounding its reads.
-func admitted(stdin *os.File, uids ...int) bool {
+// admitted is whether the connection on stdin is a local socket's from the
+// account caller, bounding its reads.
+func admitted(stdin *os.File, caller int) bool {
 	// Read in place: net.FileConn would dup the descriptor and make the open
 	// file it shares with stdin nonblocking, as package unit says.
 	raw, err := stdin.SyscallConn()
@@ -167,7 +184,7 @@ func admitted(stdin *os.File, uids ...int) bool {
 		return false
 	}
 	uid, err := runtime.PeerUIDOf(raw)
-	if err != nil || !slices.Contains(uids, uid) {
+	if err != nil || uid != caller {
 		return false
 	}
 	return runtime.ReadTimeoutOf(raw, readLimit) == nil
@@ -250,7 +267,8 @@ func refusal(client Client, err error) Answer {
 	return Answer{Refused: err.Error()}
 }
 
-// command is the host command that runs verb for client, as root runs it.
+// command is the host command that runs verb for client, as root runs it:
+// the command gives root up for the client's account itself.
 func command(verb string, client Client) string {
 	return "sudo " + host.HostProgram + " sign " + verb + " " + string(client)
 }
@@ -318,8 +336,13 @@ func (s *Signer) registrationOf(tpm transport.TPM, client Client, k key) (Answer
 	return Answer{Issuer: issuer, Subject: subject, Audience: audience, Key: encoded, HeldBy: heldBy(tpm)}, nil
 }
 
+// dir is client's key directory, which its signer's account owns.
+func (s *Signer) dir(client Client) string {
+	return filepath.Join(s.Keys, string(client))
+}
+
 func (s *Signer) path(client Client) string {
-	return filepath.Join(s.Keys, string(client)+".tpm")
+	return filepath.Join(s.dir(client), string(client)+".tpm")
 }
 
 // claims are the issuer, subject and audience of client's assertions.

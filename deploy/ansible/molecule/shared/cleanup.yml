@@ -45,6 +45,13 @@
           /etc/sudoers.d/severino-hq-deploy /etc/tmpfiles.d/severino-hq.conf /run/severino-hq* /run/hq-*
       changed_when: true
 
+    # The accounts and groups the sysusers rule made, each named there.
+    - name: Remove the signer's accounts and groups
+      ansible.builtin.shell: |
+        for account in severino-hq-signer-web severino-hq-signer-controller; do userdel "$account" 2>/dev/null || :; done
+        for group in severino-hq-sign-web severino-hq-sign-controller; do groupdel "$group" 2>/dev/null || :; done
+      changed_when: true
+
     - name: Reload systemd
       ansible.builtin.command:
         argv: [systemctl, daemon-reload]

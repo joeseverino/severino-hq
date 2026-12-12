@@ -10,19 +10,19 @@ import (
 	"github.com/google/go-tpm/tpm2/transport"
 )
 
-// Probe is whether this host's TPM still does all the signer needs, proved
-// on the TPM itself without making a stored key or changing anything: it
-// derives the storage root key, makes a key that is never written, has it
-// sign and checks the signature, then loads each provisioned client's key and
-// holds it to what template promises, signing no assertion. Each step is one
-// journal line with its outcome; the error names the step, or each client,
-// that failed and the TPM's code, with the command that fixes a key it no
-// longer loads. severino-hq-sign-probe.service runs it at boot and on each
-// install, and `hq-host check` reads that unit's last run.
-func (s *Signer) Probe() error {
+// Probe is whether this host's TPM still does all client's signer needs,
+// proved on the TPM itself without making a stored key or changing anything:
+// it derives the storage root key, makes a key that is never written, has it
+// sign and checks the signature, then loads client's key, when provisioned,
+// and holds it to what template promises, signing no assertion. Each step is
+// one journal line with its outcome; the error names the step that failed
+// and the TPM's code, with the command that fixes a key it no longer loads.
+// severino-hq-sign-probe@.service runs it for each client as that client's
+// account, at boot and on each install, and `hq-host check` reads each run.
+func (s *Signer) Probe(client Client) error {
 	tpm, err := s.Open()
 	if err != nil {
-		return s.stepped("open the TPM", "", fmt.Errorf("the TPM could not be opened: %w", err))
+		return s.stepped("open the TPM", client, fmt.Errorf("the TPM could not be opened: %w", err))
 	}
 	defer tpm.Close()
 
@@ -30,36 +30,29 @@ func (s *Signer) Probe() error {
 	if err == nil {
 		flush()
 	}
-	if err := s.stepped("derive the storage root key", "", err); err != nil {
+	if err := s.stepped("derive the storage root key", client, err); err != nil {
 		return err
 	}
-	if err := s.stepped("sign with a key that is never stored", "", transient(tpm)); err != nil {
+	if err := s.stepped("sign with a key that is never stored", client, transient(tpm)); err != nil {
 		return err
 	}
-	var failed []error
-	for _, client := range Clients {
-		k, err := readKey(s.path(client))
-		if errors.Is(err, errNotProvisioned) {
-			s.Log.Info("probe", "step", "load the key", "client", client, "outcome", "not provisioned")
-			continue
-		}
-		if err == nil {
-			var flush func()
-			if _, flush, err = k.loaded(tpm); err == nil {
-				flush()
-			}
-		}
-		if err != nil {
-			if fix := refusal(client, err).Command; fix != "" {
-				err = fmt.Errorf("%w; run `%s`", err, fix)
-			}
-			err = fmt.Errorf("%s: %w", client, err)
-		}
-		if err := s.stepped("load the key", client, err); err != nil {
-			failed = append(failed, err)
+	k, err := readKey(s.path(client))
+	if errors.Is(err, errNotProvisioned) {
+		s.Log.Info("probe", "step", "load the key", "client", client, "outcome", "not provisioned")
+		return nil
+	}
+	if err == nil {
+		var flush func()
+		if _, flush, err = k.loaded(tpm); err == nil {
+			flush()
 		}
 	}
-	return errors.Join(failed...)
+	if err != nil {
+		if fix := refusal(client, err).Command; fix != "" {
+			err = fmt.Errorf("%w; run `%s`", err, fix)
+		}
+	}
+	return s.stepped("load the key", client, err)
 }
 
 // transient has a key of the suite the signer would choose made, used and
@@ -98,13 +91,9 @@ func transient(tpm transport.TPM) error {
 	return nil
 }
 
-// stepped journals one step of the probe, for client when it is one's, and
-// passes its error on.
+// stepped journals one step of client's probe, and passes its error on.
 func (s *Signer) stepped(step string, client Client, err error) error {
-	attrs := []any{"step", step}
-	if client != "" {
-		attrs = append(attrs, "client", client)
-	}
+	attrs := []any{"step", step, "client", client}
 	if err != nil {
 		s.Log.Error("probe", append(attrs, "outcome", "failed", "error", err)...)
 		return fmt.Errorf("%s: %w", step, err)

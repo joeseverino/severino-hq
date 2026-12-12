@@ -77,7 +77,7 @@ func (h *checkHost) command(ctx context.Context, name string, args ...string) *e
 		h.t.Errorf("a sudo that could prompt: %s", call)
 	case strings.HasPrefix(call, "systemctl show --timestamp=unix"):
 		unit := args[len(args)-1]
-		shown := map[string]string{DriftUnit: h.drift, SignProbeUnit: h.probe}[unit]
+		shown := map[string]string{DriftUnit: h.drift, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[unit]
 		return answer("Id="+unit+"\n"+shown, 0)
 	case strings.HasPrefix(call, "sudo -n nft list") && h.nftDenied:
 		return answer("sudo: a password is required\n", 1)
@@ -237,38 +237,41 @@ func TestWithoutSudoTheDriftUnitIsTheEvidence(t *testing.T) {
 	h.says(h.check(CheckUnverified), "when this release was installed cannot be read")
 }
 
-// Where there is a TPM, the sign probe's run since the release was installed
-// is the evidence the signer works: a failed, stale or missing run fails and
-// says what to run, a host with no TPM is told nothing, and one whose release
-// predates the probe is told it comes with this one.
+// Where there is a TPM, each caller's sign probe run since the release was
+// installed is the evidence its signer works: a failed, stale or missing run
+// fails and says what to run, a host with no TPM is told nothing, and one
+// whose release predates the probe is told it comes with this one.
 func TestTheSignProbesLastRunIsTheTPMsEvidence(t *testing.T) {
 	h := newCheckHost(t)
 	installed := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if err := os.Chtimes(filepath.Join(h.checker.Lib, ".source"), installed, installed); err != nil {
 		t.Fatal(err)
 	}
-	if out := h.check(CheckReady); strings.Contains(out, SignProbeUnit) {
+	if out := h.check(CheckReady); strings.Contains(out, "severino-hq-sign-probe") {
 		t.Errorf("a host with no TPM is told of the probe:\n%s", out)
 	}
 
 	h.probe = ranAt(installed.Add(time.Minute), true)
-	h.says(h.check(CheckReady), "ok      the TPM signs and loads each client key provisioned ("+SignProbeUnit)
+	out := h.check(CheckReady)
+	for _, caller := range SignCallers {
+		h.says(out, "ok      the TPM signs and loads HQ's "+caller+" key, where provisioned ("+SignProbeOf(caller))
+	}
 
 	h.probe = ranAt(installed.Add(time.Minute), false)
-	out := h.check(CheckFailed)
-	h.says(out, "FAIL    "+SignProbeUnit+" failed since this release was installed; 'journalctl -u severino-hq-sign-probe' there")
-	h.says(out, "'sudo "+HostProgram+" sign --renew web|controller' replaces a key the TPM no longer loads")
+	out = h.check(CheckFailed)
+	h.says(out, "FAIL    "+SignProbeOf(SignWeb)+" failed since this release was installed; 'journalctl -u "+SignProbeOf(SignWeb)+"' there")
+	h.says(out, "'sudo "+HostProgram+" sign --renew controller' replaces a key the TPM no longer loads")
 
 	for name, run := range map[string]string{
 		"before this release": ranAt(installed.Add(-time.Minute), true),
 		"never since boot":    "ConditionResult=yes\nActiveState=inactive\nResult=success\n",
 	} {
 		h.probe = run
-		if out := h.check(CheckFailed); !strings.Contains(out, SignProbeUnit+" has not run since this release was installed; run 'sudo systemctl start severino-hq-sign-probe'") {
+		if out := h.check(CheckFailed); !strings.Contains(out, SignProbeOf(SignWeb)+" has not run since this release was installed; run 'sudo systemctl start "+SignProbeOf(SignWeb)+"'") {
 			t.Errorf("a probe run %s is told:\n%s", name, out)
 		}
 	}
 
 	h.probe = "LoadState=not-found\n"
-	h.says(h.check(CheckReady), "skip    "+SignProbeUnit+" is not installed yet")
+	h.says(h.check(CheckReady), "skip    "+SignProbeOf(SignWeb)+" is not installed yet")
 }

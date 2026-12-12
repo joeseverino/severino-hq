@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,8 +52,10 @@ func tpm(t *testing.T) (*simulator.Simulator, *Signer, *bytes.Buffer) {
 	journal := new(bytes.Buffer)
 	return sim, &Signer{
 		Config: config, Keys: t.TempDir(), Now: time.Now,
-		Open: func() (transport.TPMCloser, error) { return device, nil },
-		Log:  slog.New(slog.NewTextHandler(journal, nil)),
+		Open:   func() (transport.TPMCloser, error) { return device, nil },
+		Log:    slog.New(slog.NewTextHandler(journal, nil)),
+		Caller: os.Getuid(),
+		Become: func(string) error { return nil },
 	}, journal
 }
 
@@ -107,18 +110,17 @@ func connected(t *testing.T) (stdin *os.File, caller net.Conn) {
 }
 
 // ask is the signer's answer to request on client's socket, from a caller
-// of this test's own account.
+// of this test's own account, which stands for the containers'.
 func ask(t *testing.T, signer *Signer, client Client, request string) Answer {
 	t.Helper()
 	stdin, caller := connected(t)
 	if _, err := caller.Write([]byte(request + "\n")); err != nil {
 		t.Fatal(err)
 	}
-	if !admitted(stdin, os.Getuid()) {
-		t.Fatal("the test's own account was refused")
+	var out, errs bytes.Buffer
+	if code := Main([]string{"--serve", string(client)}, stdin, &out, &errs, signer); code != 0 {
+		t.Fatalf("exit %d: %s", code, errs.String())
 	}
-	var out bytes.Buffer
-	write(&out, signer.Serve(client, stdin))
 	var answer Answer
 	if err := json.Unmarshal(out.Bytes(), &answer); err != nil {
 		t.Fatal(err)
@@ -328,17 +330,19 @@ func TestARequestNeverMakesAKey(t *testing.T) {
 	}
 }
 
-// A request from an account other than root's or the containers' is refused
-// before it is read.
+// A request from any account but the containers', root's among them, is
+// refused before it is read; the containers' is answered (ask).
 func TestAnotherAccountsRequestIsRefused(t *testing.T) {
 	_, signer, journal := tpm(t)
 	provisioned(t, signer, SignIn)
+	if answer := ask(t, signer, SignIn, Assertion); answer.Assertion == "" {
+		t.Fatalf("the containers' account is refused: %+v", answer)
+	}
+	journal.Reset()
+	signer.Caller = os.Getuid() + 1
 	stdin, caller := connected(t)
 	if _, err := caller.Write([]byte(Assertion + "\n")); err != nil {
 		t.Fatal(err)
-	}
-	if os.Getuid() == 0 {
-		t.Skip("root is admitted")
 	}
 	var out, errs bytes.Buffer
 	if code := Main([]string{"--serve", string(SignIn)}, stdin, &out, &errs, signer); code != 0 {
@@ -350,6 +354,44 @@ func TestAnotherAccountsRequestIsRefused(t *testing.T) {
 	}
 	if answer.Assertion != "" || !strings.Contains(answer.Refused, "account") || journal.Len() != 0 {
 		t.Errorf("another account is answered %+v", answer)
+	}
+}
+
+// --provision and --renew give root up for the account that owns the
+// client's key directory before they reach the TPM or a key, so a key is
+// never made or replaced as root: a step that cannot give it up makes none.
+func TestAKeyIsMadeOnlyAsItsSignersAccount(t *testing.T) {
+	_, signer, _ := tpm(t)
+	var became []string
+	signer.Become = func(dir string) error {
+		became = append(became, dir)
+		return errors.New("example: the directory is root's")
+	}
+	for _, verb := range []string{"--provision", "--renew"} {
+		var out, errs bytes.Buffer
+		if code := Main([]string{verb, string(Manager)}, nil, &out, &errs, signer); code != 1 || !strings.Contains(errs.String(), "root's") {
+			t.Errorf("%s that could not give up root exits %d: %s", verb, code, errs.String())
+		}
+	}
+	if !slices.Equal(became, []string{signer.dir(Manager), signer.dir(Manager)}) {
+		t.Errorf("gave root up for %v, not the manager's key directory", became)
+	}
+	if entries, _ := os.ReadDir(signer.Keys); len(entries) != 0 {
+		t.Errorf("a key was made as root: %v", entries)
+	}
+
+	// The account is the directory's owner, never root.
+	if _, _, _, err := ownerOf("/"); err == nil {
+		t.Error("a directory root owns names an account to become")
+	}
+	if os.Getuid() != 0 {
+		uid, gid, groups, err := ownerOf(t.TempDir())
+		if err != nil || uid != os.Getuid() || gid != os.Getgid() || !slices.Contains(groups, gid) {
+			t.Errorf("the owner of a directory of this account's is %d:%d %v (%v)", uid, gid, groups, err)
+		}
+		if err := Become(t.TempDir()); err == nil || !strings.Contains(err.Error(), "sudo") {
+			t.Errorf("an account that is not root gives up root: %v", err)
+		}
 	}
 }
 
@@ -447,34 +489,36 @@ func storeWeakened(t *testing.T, device transport.TPM, signer *Signer, client Cl
 	}
 }
 
-// The probe proves the TPM signs and loads each provisioned key, journals
-// each step, and makes and changes nothing; a key the TPM made without its
-// promises fails it, naming the client and the command that replaces it.
+// The probe proves the TPM signs and loads a client's provisioned key,
+// journals each step, and makes and changes nothing; a key the TPM made
+// without its promises fails that client's alone, naming the command that
+// replaces it.
 func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 	sim, signer, journal := tpm(t)
 	device := transport.FromReadWriter(sim)
-	probe := func() (int, string) {
+	probe := func(client Client) (int, string) {
 		var out, errs bytes.Buffer
 		journal.Reset()
-		code := Main([]string{"--probe"}, nil, &out, &errs, signer)
+		code := Main([]string{"--probe", string(client)}, nil, &out, &errs, signer)
 		return code, errs.String()
 	}
 
-	if code, errs := probe(); code != 0 {
-		t.Fatalf("a TPM with no key provisioned fails the probe (%d): %s", code, errs)
+	for _, client := range Clients {
+		if code, errs := probe(client); code != 0 {
+			t.Fatalf("a TPM with no %s key provisioned fails its probe (%d): %s", client, code, errs)
+		}
+		for _, line := range []string{
+			"step=\"derive the storage root key\" client=" + string(client) + " outcome=ok",
+			"step=\"sign with a key that is never stored\" client=" + string(client) + " outcome=ok",
+			"step=\"load the key\" client=" + string(client) + " outcome=\"not provisioned\"",
+		} {
+			if !strings.Contains(journal.String(), line) {
+				t.Errorf("the journal lacks %s:\n%s", line, journal)
+			}
+		}
 	}
 	if entries, _ := os.ReadDir(signer.Keys); len(entries) != 0 {
 		t.Errorf("the probe stored a key: %v", entries)
-	}
-	for _, line := range []string{
-		"step=\"derive the storage root key\" outcome=ok",
-		"step=\"sign with a key that is never stored\" outcome=ok",
-		"step=\"load the key\" client=web outcome=\"not provisioned\"",
-		"step=\"load the key\" client=controller outcome=\"not provisioned\"",
-	} {
-		if !strings.Contains(journal.String(), line) {
-			t.Errorf("the journal lacks %s:\n%s", line, journal)
-		}
 	}
 
 	provisioned(t, signer, SignIn)
@@ -483,8 +527,11 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, errs := probe(); code != 0 || strings.Count(journal.String(), "client=") != 2 || strings.Contains(journal.String(), "failed") {
-		t.Fatalf("a TPM with both keys fails the probe (%d): %s\n%s", code, errs, journal)
+	for _, client := range Clients {
+		if code, errs := probe(client); code != 0 || strings.Contains(journal.String(), "failed") ||
+			!strings.Contains(journal.String(), "step=\"load the key\" client="+string(client)+" outcome=ok") {
+			t.Fatalf("a TPM with both keys fails %s's probe (%d): %s\n%s", client, code, errs, journal)
+		}
 	}
 	if after, _ := os.ReadFile(signer.path(SignIn)); !bytes.Equal(before, after) {
 		t.Error("the probe changed a key")
@@ -496,19 +543,19 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 	}
 	for name, weaken := range weakened(s) {
 		storeWeakened(t, device, signer, Manager, s, weaken, name)
-		code, errs := probe()
-		if code != 1 || !strings.Contains(errs, "controller: "+errBroken.Error()) || !strings.Contains(errs, command("--renew", Manager)) {
+		code, errs := probe(Manager)
+		if code != 1 || !strings.Contains(errs, errBroken.Error()) || !strings.Contains(errs, command("--renew", Manager)) {
 			t.Errorf("a key made with %s probes %d: %s", name, code, errs)
 		}
-		if !strings.Contains(journal.String(), "client=web outcome=ok") {
-			t.Errorf("a weakened key kept the other client from being probed:\n%s", journal)
+		if code, errs := probe(SignIn); code != 0 {
+			t.Errorf("a weakened manager key fails the sign-in key's probe (%d): %s", code, errs)
 		}
 	}
 
 	if err := sim.ManufactureReset(); err != nil {
 		t.Fatal(err)
 	}
-	if code, errs := probe(); code != 1 || !strings.Contains(errs, "TPM_RC_") || !strings.Contains(errs, command("--renew", SignIn)) {
+	if code, errs := probe(SignIn); code != 1 || !strings.Contains(errs, "TPM_RC_") || !strings.Contains(errs, command("--renew", SignIn)) {
 		t.Errorf("a cleared TPM probes %d: %s", code, errs)
 	}
 }

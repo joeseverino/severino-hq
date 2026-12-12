@@ -161,28 +161,30 @@ func (c *Checker) lastRun(ctx context.Context, unit string, since int64) string 
 	return "failure"
 }
 
-// signProbe: where the host has a TPM, the sign probe's run since this
-// release was installed proved the TPM signs and loads each provisioned key.
-// systemd reports it to anyone, and it runs at boot and on each install, so
-// no such run is a fault too. A host with no TPM keeps its keys in files and
-// is told nothing, and one whose release predates the probe gets it with this
-// deploy.
+// signProbe: where the host has a TPM, each caller's sign probe run since
+// this release was installed proved the TPM signs and loads that caller's
+// key, where provisioned. systemd reports it to anyone, and it runs at boot
+// and on each install, so no such run is a fault too. A host with no TPM
+// keeps its keys in files and is told nothing, and one whose release
+// predates the probe gets it with this deploy.
 func (c *Checker) signProbe(ctx context.Context) {
 	installed, err := os.Stat(filepath.Join(c.Lib, ".source"))
 	if err != nil {
 		return
 	}
-	unit := strings.TrimSuffix(SignProbeUnit, ".service")
-	switch c.lastRun(ctx, SignProbeUnit, installed.ModTime().Unix()) {
-	case "success":
-		c.ok("the TPM signs and loads each client key provisioned (%s, since this release was installed)", SignProbeUnit)
-	case "failure":
-		c.bad("%s failed since this release was installed; 'journalctl -u %s' there names the step or client, and 'sudo %s sign --renew web|controller' replaces a key the TPM no longer loads", SignProbeUnit, unit, HostProgram)
-	case "skipped":
-	case "missing":
-		c.skip("%s is not installed yet; this release installs it", SignProbeUnit)
-	default:
-		c.bad("%s has not run since this release was installed; run 'sudo systemctl start %s' there, then 'journalctl -u %s' says how it ended", SignProbeUnit, unit, unit)
+	for _, caller := range SignCallers {
+		unit := SignProbeOf(caller)
+		switch c.lastRun(ctx, unit, installed.ModTime().Unix()) {
+		case "success":
+			c.ok("the TPM signs and loads HQ's %s key, where provisioned (%s, since this release was installed)", caller, unit)
+		case "failure":
+			c.bad("%s failed since this release was installed; 'journalctl -u %s' there names the step, and 'sudo %s sign --renew %s' replaces a key the TPM no longer loads", unit, unit, HostProgram, caller)
+		case "skipped":
+		case "missing":
+			c.skip("%s is not installed yet; this release installs it", unit)
+		default:
+			c.bad("%s has not run since this release was installed; run 'sudo systemctl start %s' there, then 'journalctl -u %s' says how it ended", unit, unit, unit)
+		}
 	}
 }
 

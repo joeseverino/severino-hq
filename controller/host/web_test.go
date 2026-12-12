@@ -202,12 +202,29 @@ func TestAContainerIsToldWhatHoldsItsKeyAndReachesOnlyItsOwnSignerSocket(t *test
 	if got := told(away); got != socket || strings.Contains(strings.Join(away, " "), "source="+mine) {
 		t.Errorf("a signer directory not there yet: told %q, lent %v", got, away)
 	}
-	if err := os.Mkdir(mine, 0o700); err != nil {
+	if err := os.Mkdir(mine, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	// The directory's group is the one its socket admits, so the container
+	// is given that group and no other; one root's group owns is no caller's.
+	if err := os.Chown(mine, -1, 0); err == nil {
+		if lent := strings.Join(Web{Image: image, ClientKey: key}.Args(), " "); strings.Contains(lent, "--group-add") || strings.Contains(lent, "source="+mine) {
+			t.Errorf("a directory root's group owns is lent: %s", lent)
+		}
+	}
+	group := os.Getgid()
+	if group == 0 {
+		group = 4242
+	}
+	if err := os.Chown(mine, -1, group); err != nil {
 		t.Fatal(err)
 	}
 	with := strings.Join(Web{Image: image, ClientKey: key}.Args(), " ")
 	if !strings.Contains(with, "--mount type=bind,source="+mine+",target="+SignSocketTarget+",readonly") {
 		t.Errorf("the web is not lent its signer directory: %s", with)
+	}
+	if !strings.Contains(with, fmt.Sprintf("--group-add %d ", group)) || strings.Count(with, "--group-add") != 1 {
+		t.Errorf("the web is not given its signer directory's group alone: %s", with)
 	}
 	if strings.Contains(with, SignControllerDir) || strings.Contains(with, "--device") || strings.Contains(with, TPMDevice) {
 		t.Errorf("the web reaches the manager's socket or the TPM: %s", with)

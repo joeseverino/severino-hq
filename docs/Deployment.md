@@ -388,6 +388,8 @@ The security properties:
 | `/run/severino-hq-secrets/` | rendered credentials, on a root-only `noswap` tmpfs (`run-severino\x2dhq\x2dsecrets.mount`) | `hq-secrets` |
 | `/run/severino-hq/` | the doorbells HQ rings: `controller-doorbell` when it queues controller work, `glance-doorbell` when someone asks for a dashboard reading, `automation-doorbell` when it queues a procedure's run | `deploy/tmpfiles/severino-hq.conf` |
 | `/run/severino-hq-unit/` | the unit socket, in a directory only the controller's account and root may enter, mounted into the controller's container alone | `deploy/tmpfiles/severino-hq.conf`, `severino-hq-unit.socket` |
+| `/run/severino-hq-sign/web/`, `/run/severino-hq-sign/controller/` | each client's signer socket, root's, mode 0750, entered only by that client's group (`severino-hq-sign-web`, `severino-hq-sign-controller`), which only that client's container is given, mounted into it alone, read-only | `deploy/tmpfiles/severino-hq.conf`, `deploy/sysusers/severino-hq.conf`, the sockets |
+| `/var/lib/severino-hq/sign/web/`, `/var/lib/severino-hq/sign/controller/` | each client's key as the TPM wrapped it, its signer account's alone, mode 0700 | `deploy/tmpfiles/severino-hq.conf`, `hq-host sign --provision` and `--renew` |
 | each grant's `path` under `/run` | a host grant's installation token, root's, mode 0400 ([Tokens on the host](#tokens-on-the-host)) | `hq-host controller` |
 | `/run/severino-hq-runs/` | root's, mode 0711: one empty file per hq-host run in flight that starts containers (a pass, a deploy, a worker, a dependency run), named by the nonce its containers carry as `severino-hq.run`, mounted read-only into a pass, which leaves those containers out of what it finds (`controller/host/runs.go`) | `deploy/tmpfiles/severino-hq.conf`, each such run |
 | `/run/severino-hq-deploy/deploy.lock` | root-only, mounted nowhere: held exclusively by a deploy while it replaces the release, shared by the unit socket while it acts on a unit the release ships | `deploy/tmpfiles/severino-hq.conf`, a deploy |
@@ -432,7 +434,8 @@ The host's setup is one Ansible playbook the tree carries,
 against the compose workflow's identity before they pull it. It installs the
 release's units and tmpfiles rule, renders the drop-ins and the runner's sudo
 rule `host.json` decides (the rule passes the host's `visudo` first), makes the
-directories the units write, starts the renderer and HQ, preflights the
+signer's accounts and groups (`deploy/sysusers/severino-hq.conf`, read in
+place) and the directories the units write, starts the renderer and HQ, preflights the
 controller, and enables and starts every unit that
 installs. `controller/host/setup.go` states its security properties.
 
@@ -496,8 +499,8 @@ compare it.
 | `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-unit.socket` / `severino-hq-unit@.service` | `hq-host unit --serve`, one instance per connection from the controller |
-| `severino-hq-sign-web.socket` / `severino-hq-sign-controller.socket` and their `@.service` | `hq-host sign --serve web` or `controller`, one instance per request from that client's container ([TPM](Security.md#tpm)) |
-| `severino-hq-sign-probe.service` | `hq-host sign --probe` where the host has a TPM, at boot and on each install: it proves the TPM still signs and loads each provisioned client key without making or changing one, and `hq-host check` fails on a run that failed or none since the release was installed |
+| `severino-hq-sign-web.socket` / `severino-hq-sign-controller.socket` and their `@.service` | `hq-host sign --serve web` or `controller`, as that client's signer account, one instance per request from that client's container, whose group alone may connect ([TPM](Security.md#tpm)) |
+| `severino-hq-sign-probe@.service` | `hq-host sign --probe web` or `controller` where the host has a TPM, as that client's signer account, at boot and on each install, which `multi-user.target.d/severino-hq-sign-probe.conf` wants: it proves the TPM still signs and loads that client's key, when provisioned, without making or changing one, and `hq-host check` fails on a run that failed or none since the release was installed |
 
 A unit that fails is reported to HQ by `severino-hq-events.service`, with no
 wiring of its own: systemd's `JobRemoved` names every unit's job that ended,

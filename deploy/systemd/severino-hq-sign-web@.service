@@ -2,6 +2,9 @@
 Description=Severino HQ sign-in assertion signed in the TPM
 
 [Service]
+# The account that owns this caller's key alone, never root, so a flaw in
+# hq-host sign reaches neither the other caller's key nor what root owns.
+User=severino-hq-signer-web
 StandardInput=socket
 StandardOutput=socket
 # One request on the accepted connection and one answer on it. A refusal is
