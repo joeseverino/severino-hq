@@ -125,25 +125,25 @@ def update(
     scanned=(TARGET,),
     digests=(),
     branches=(),
+    pins=(),
     queued: bool | None = None,
     **held,
 ) -> Example:
     """example-box's app, held in example/alpha with ``pulls`` open and the
     repository's ``held`` fields, applied by a playbook written for ``on``
     (None for no playbook); its new pin's packages ``scanned``, what its
-    publisher attached to each digest in ``digests``, the ``branches`` its
-    last dependency run reported, and a run of that playbook waiting
+    publisher attached to each digest in ``digests``, the ``branches`` and
+    Compose ``pins`` its last dependency run reported, and a run of that playbook waiting
     (``waiting_run``) where ``queued`` says whose, None for none."""
 
     def given():
         arranged(*pulls, scanned=scanned, advisories=())
         if held:
             store(**{**REPOSITORY, **held})
-        if branches:
+        if branches or pins:
             run = {"owner": "example", "repositories": ["example/alpha"], "outcome": "ok", "exit_code": 0}
-            inventory(
-                "github.dependency_run", [{**run, "started_at": timezone.now().isoformat(), "branches": branches}]
-            )
+            ran = {"started_at": timezone.now().isoformat(), "branches": list(branches), "pins": list(pins)}
+            inventory("github.dependency_run", [{**run, **ran}])
         if digests:
             inventory("registry.digest", list(digests))
         if queued is not None:
@@ -369,6 +369,20 @@ STATES = (
         raises=(Raised(MOVED, presses=(OPEN_PR,)),),
     ),
     update(compose=["compose/app/compose.yaml"], raises=(Raised(MOVED, presses=(OPEN_PR,)),)),
+    # Renovate looked up the pin that runs and its repository's rules offer nothing newer: nothing to ask.
+    update(
+        compose=["compose/app/compose.yaml"],
+        pins=[
+            {
+                "repository": "example/alpha",
+                "file": "compose/app/compose.yaml",
+                "image": "ghcr.io/example/app",
+                "current": "v1.2.0",
+                "offers": [],
+            }
+        ],
+        raises=(),
+    ),
     update(
         compose=["compose/app/docker-compose.yml"],
         raises=(

@@ -22,6 +22,7 @@ from hq.platform.application.references import Kind
 from .names import (
     BUILT,
     CONTAINERS,
+    DECLINED,
     HQ_PULL_HEAD,
     HQ_SOURCE,
     LAN,
@@ -360,10 +361,10 @@ BETWEEN = {"adguard": "v0.107.56"}
 
 
 def updates_out():
-    """The registries with a newer release of each app in ``UPDATES``, and
-    of each in ``BETWEEN`` one before it."""
+    """The registries with a newer release of each app in ``UPDATES`` and
+    ``DECLINED``, and of each in ``BETWEEN`` one before it."""
 
-    _registries(UPDATES, between=BETWEEN)
+    _registries({**UPDATES, **DECLINED}, between=BETWEEN)
 
 
 def applied_out():

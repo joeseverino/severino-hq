@@ -116,6 +116,17 @@ class Branch:
 
 
 @dataclass(frozen=True, slots=True)
+class Looked:
+    """One Compose pin as the run's report says Renovate looked it up."""
+
+    file: str
+    image: str
+    current: str
+    # Each newer tag its rules let it offer, none where they take none.
+    offers: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Run:
     """How the latest run that covered a repository went, as root reported it."""
 
@@ -125,6 +136,8 @@ class Run:
     finished_at: datetime | None
     # Each branch of the repository the run's report names.
     branches: tuple[Branch, ...] = ()
+    # Each Compose pin of the repository it names, none from a run before HQ kept them.
+    pins: tuple[Looked, ...] = ()
 
     @property
     def seen(self) -> JobState:
@@ -162,7 +175,12 @@ def _last_runs() -> dict[str, Run]:
                     for each in record.branches
                     if each.repository.lower() == key
                 )
-                found[key] = Run(record.outcome, started, record.finished_at, branches)
+                pins = tuple(
+                    Looked(each.file, each.image, each.current, tuple(each.offers))
+                    for each in record.pins
+                    if each.repository.lower() == key
+                )
+                found[key] = Run(record.outcome, started, record.finished_at, branches, pins)
     return found
 
 

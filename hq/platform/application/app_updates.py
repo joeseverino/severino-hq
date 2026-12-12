@@ -16,6 +16,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
+lazy from hq.domains.jobs.models import JobState
 
 from .card_items import Answer
 from .containers.image_findings import ranked
@@ -385,6 +386,9 @@ class UpdateKind(StrEnum):
     HELD = "held"
     # Its repository holds it, and Renovate has opened nothing for the release.
     UNOPENED = "unopened"
+    # Renovate's last run looked up the pin that runs, and its repository's
+    # rules let it offer no newer release.
+    DECLINED = "declined"
     # A repository holds its app, but not the Compose file it runs from.
     UNMATCHED = "unmatched"
     # No connected repository has its Compose files: a person moves it.
@@ -585,10 +589,37 @@ def _standing(item: Container) -> UpdateState:
         words = ended(f"Renovate is holding its branch {held.until}")
         held_by = Approval(said=said)
         return UpdateState(UpdateKind.HELD, latest, words, action, held_by, pull=pull, managed=managed, plan=plan)
+    if plan is not None and _declined(item, managed, plan):
+        words = ended(f"Renovate in {managed.repository} does not take {plan.target_tag}")
+        repository = opens("Open its repository", managed.url)
+        return UpdateState(UpdateKind.DECLINED, latest, words, managed=managed, plan=plan, step=repository)
     said = "Asks Renovate to run."
     pull = opening or Standing(IDLE, str(dotted(UNOPENED, said)), word="Not opened")
     asks = Approval(said=said)
     return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
+
+
+def _declined(item: Container, managed: Managed, plan: Plan) -> bool:
+    """Whether Renovate's last finished run looked up the pin ``item`` runs
+    and offers no newer tag for it, with ``plan``'s release out before that
+    run began, where its publisher says when it was. A run before HQ kept
+    what Renovate offers knows nothing of it."""
+
+    run = last_run(managed.repository)
+    if run is None or run.seen != JobState.SUCCEEDED:
+        return False
+    published = (plan.release or {}).get("published")
+    if published is not None and published > run.started_at:
+        return False
+    tails = set(map(_tail, item.compose_files))
+    return any(
+        _tail(each.file) in tails
+        and (image := ImageRef.parse(f"{each.image}:{each.current}")) is not None
+        and image.name == item.standing.image.name
+        and each.current == item.standing.tag
+        and not each.offers
+        for each in run.pins
+    )
 
 
 def _planned(item: Container, plan: Plan | None) -> ActionLink | None:
@@ -613,7 +644,8 @@ def has_update(item: Container, state: UpdateState | None = None) -> bool:
     ``state`` is ``update_state(item)`` where the caller holds it."""
 
     if not item.standing.built_here:
-        return item.standing.update_state == UPDATE_AVAILABLE
+        available = item.standing.update_state == UPDATE_AVAILABLE
+        return available and (state or update_state(item)).kind is not UpdateKind.DECLINED
     return (state or update_state(item)).kind in (UpdateKind.OPEN, UpdateKind.MERGED)
 
 
@@ -624,6 +656,9 @@ def update_said(item: Container, state: UpdateState | None = None) -> Phrase:
     other, its standing's."""
 
     if not (item.standing.built_here or _ahead(item.standing)):
+        if item.standing.newer and (state or update_state(item)).kind is UpdateKind.DECLINED:
+            # Its repository's Renovate does not take it: out, and nothing to do.
+            return Phrase(item.standing.latest)
         return item.standing.update_said
     state = state or update_state(item)
     if has_update(item, state):

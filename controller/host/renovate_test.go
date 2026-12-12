@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"os"
@@ -257,6 +258,22 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 		`{"repository":"example/app","branch":"renovate/example-cache-7.x","result":"needs-approval","pull_request":null,"files":["compose/example/compose.yml"]}]`
 	if string(got) != want {
 		t.Errorf("branches\n%s\nwant\n%s", got, want)
+	}
+	// Each Compose pin as Renovate's lookup left it: what it offers past its
+	// rules, nothing for one they hold back, and why it skipped one. A pin
+	// of another manager, a file above the repository or an image a
+	// variable names is left out.
+	got, _ = json.Marshal(v.outcome(t).Runs[0].Pins)
+	pin := `{"repository":"example/app","file":"compose/example/compose.yml","image":"example/%s","current":"%s","offers":[%s],"skipped":"%s"}`
+	want = "[" + strings.Join([]string{
+		fmt.Sprintf(pin, "app", "1.4.0", `"2.0.1"`, ""),
+		fmt.Sprintf(pin, "worker", "4.2.0", `"5.0.0"`, ""),
+		fmt.Sprintf(pin, "cache", "6", `"7"`, ""),
+		fmt.Sprintf(pin, "agent", "2.45.5", "", ""),
+		fmt.Sprintf(pin, "pinned", "", "", "ignored"),
+	}, ",") + "]"
+	if string(got) != want {
+		t.Errorf("pins\n%s\nwant\n%s", got, want)
 	}
 	v.nothingLeft(t)
 }

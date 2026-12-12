@@ -2369,6 +2369,17 @@ type GitHubDependencyRunBranch struct {
 	Result      string   `json:"result"`
 }
 
+// GitHubDependencyRunPin One image a Compose file pins, as the run's report says Renovate
+// looked it up (“controller/host/renovate.go“ readReport).
+type GitHubDependencyRunPin struct {
+	Current    string   `json:"current,omitempty"`
+	File       string   `json:"file"`
+	Image      string   `json:"image"`
+	Offers     []string `json:"offers,omitempty"`
+	Repository string   `json:"repository"`
+	Skipped    string   `json:"skipped,omitempty"`
+}
+
 // GitHubDependencyRunRecord One account's update run: what root reported of it, never its log.
 type GitHubDependencyRunRecord struct {
 	Branches     []GitHubDependencyRunBranch `json:"branches,omitempty"`
@@ -2376,6 +2387,7 @@ type GitHubDependencyRunRecord struct {
 	FinishedAt   string                      `json:"finished_at,omitempty"`
 	Outcome      string                      `json:"outcome"`
 	Owner        string                      `json:"owner"`
+	Pins         []GitHubDependencyRunPin    `json:"pins,omitempty"`
 	Repositories []string                    `json:"repositories,omitempty"`
 	StartedAt    string                      `json:"started_at,omitempty"`
 }

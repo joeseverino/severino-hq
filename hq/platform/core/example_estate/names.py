@@ -186,6 +186,9 @@ SOURCES = {
 # Releases published since the versions that run: home-automation's has its
 # update open, and jellyfin's waits for Renovate to open one.
 NEWER = {"home-automation": "2024.12.1-ubu2404-ls48", "jellyfin": "10.10.1"}
+# A release out of an app whose repository's Renovate rules hold it back, as
+# an agent is held to its server's version.
+DECLINED = {"portainer-agent-portainer-agent-1": "3.0.0"}
 
 
 def now():

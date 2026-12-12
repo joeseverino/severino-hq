@@ -3027,6 +3027,47 @@
         ],
         "type": "object"
       },
+      "GitHubDependencyRunPin": {
+        "description": "One image a Compose file pins, as the run's report says Renovate\nlooked it up (``controller/host/renovate.go`` readReport).",
+        "properties": {
+          "repository": {
+            "pattern": "^([a-z0-9-]{1,39})/[a-z0-9._-]{1,100}$",
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "image": {
+            "pattern": "^[a-z0-9][a-z0-9._/:-]{0,254}$",
+            "type": "string"
+          },
+          "current": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$|^$",
+            "type": "string"
+          },
+          "offers": {
+            "default": [],
+            "items": {
+              "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
+          "skipped": {
+            "default": "",
+            "pattern": "^([a-z][a-z-]{0,39})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "file",
+          "image"
+        ],
+        "type": "object"
+      },
       "GitHubDependencyRunRecord": {
         "description": "One account's update run: what root reported of it, never its log.",
         "properties": {
@@ -3070,6 +3111,14 @@
             "default": [],
             "items": {
               "$ref": "#/components/schemas/GitHubDependencyRunBranch"
+            },
+            "maxItems": 500,
+            "type": "array"
+          },
+          "pins": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubDependencyRunPin"
             },
             "maxItems": 500,
             "type": "array"

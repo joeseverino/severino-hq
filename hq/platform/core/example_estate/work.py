@@ -60,6 +60,7 @@ from . import doors, rehearsals
 from .names import (
     BUILT,
     CONTAINERS,
+    DECLINED,
     GITHUB,
     GITHUB_LOGIN,
     HQ_DIGEST,
@@ -1082,7 +1083,19 @@ def update_states(newer: dict[str, str]) -> None:
         "pull_request": None,
         "files": [f"compose/{HELD_APP}/compose.yaml"],
     }
-    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back]})
+    # And looked up the pin of the app whose newer release its rules hold back, offering nothing.
+    declined = [
+        {
+            "repository": f"example/{APPS}",
+            "file": f"compose/{name}/compose.yaml",
+            "image": ref.name,
+            "current": ref.tag,
+            "offers": [],
+        }
+        for name, _port, image in CONTAINERS
+        if name in DECLINED and (ref := ImageRef.parse(image)) is not None
+    ]
+    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back], "pins": declined})
     named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
     amend(PULL_REQUEST_KIND, named | resolver_update(newer))
 

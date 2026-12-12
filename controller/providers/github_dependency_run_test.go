@@ -227,7 +227,8 @@ func TestAPlanSpanningTwoOwnersInOneTokenIsRefused(t *testing.T) {
 
 const dependencyResult = `{"version":1,"started_at":"2030-01-02T03:00:00Z","finished_at":"2030-01-02T03:20:00Z",
 "runs":[{"owner":"example","repositories":["example/app"],"exit_code":0,"outcome":"ok",
-"branches":[{"repository":"example/app","branch":"renovate/example-app-2.x","result":"pr-created","pull_request":52,"files":["compose/example/compose.yml"]}]},
+"branches":[{"repository":"example/app","branch":"renovate/example-app-2.x","result":"pr-created","pull_request":52,"files":["compose/example/compose.yml"]}],
+"pins":[{"repository":"example/app","file":"compose/example/compose.yml","image":"example/agent","current":"2.45.5","offers":[],"skipped":""}]},
 {"owner":"example-org","repositories":["example-org/site"],"exit_code":1,"outcome":"failed","branches":[]}]}`
 
 func writeResult(t *testing.T, text string) string {
@@ -261,6 +262,9 @@ func TestTheRunResultIsReadOnceItIsNews(t *testing.T) {
 	}
 	if len(ok.Branches) != 1 || ok.Branches[0].Result != "pr-created" || ok.Branches[0].PullRequest == nil || *ok.Branches[0].PullRequest != 52 {
 		t.Fatalf("each branch the run's report names, with its pull request: %+v", ok.Branches)
+	}
+	if len(ok.Pins) != 1 || ok.Pins[0].Image != "example/agent" || len(ok.Pins[0].Offers) != 0 {
+		t.Fatalf("each Compose pin the run's report names, with what Renovate offers for it: %+v", ok.Pins)
 	}
 	if h.minted() != 0 {
 		t.Fatal("a run that is not due mints nothing")
@@ -300,6 +304,9 @@ func TestAMalformedRunResultIsRefused(t *testing.T) {
 		"foreign branch": strings.Replace(dependencyResult, `{"repository":"example/app"`, `{"repository":"example-org/site"`, 1),
 		"bad result":     strings.Replace(dependencyResult, `"pr-created"`, `"PR Created!"`, 1),
 		"no pr number":   strings.Replace(dependencyResult, `"pull_request":52`, `"pull_request":0`, 1),
+		"foreign pin":    strings.Replace(dependencyResult, `{"repository":"example/app","file"`, `{"repository":"example-org/site","file"`, 1),
+		"bad image":      strings.Replace(dependencyResult, `"example/agent"`, `"${REGISTRY}/agent"`, 1),
+		"bad offer":      strings.Replace(dependencyResult, `"offers":[]`, `"offers":["3.0.0; rm"]`, 1),
 	} {
 		h := newDependencyRunHarness(t, runtime.DependencyUpdatesPlan{}, runtime.Environment{DependencyRun: writeResult(t, text)})
 		_, err := h.read(t)

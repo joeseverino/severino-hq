@@ -43,11 +43,17 @@ var (
 	githubRunResult     = api.MustPattern("GitHubDependencyRunBranch", "properties", "result")
 	githubRunBranches   = api.MustLimit("GitHubDependencyRunRecord", "properties", "branches", "maxItems")
 	githubRunFiles      = api.MustLimit("GitHubDependencyRunBranch", "properties", "files", "maxItems")
+	githubRunPins       = api.MustLimit("GitHubDependencyRunRecord", "properties", "pins", "maxItems")
+	githubRunImage      = api.MustPattern("GitHubDependencyRunPin", "properties", "image")
+	githubRunCurrent    = api.MustPattern("GitHubDependencyRunPin", "properties", "current")
+	githubRunOffer      = api.MustPattern("GitHubDependencyRunPin", "properties", "offers", "items")
+	githubRunOffers     = api.MustLimit("GitHubDependencyRunPin", "properties", "offers", "maxItems")
+	githubRunSkipped    = api.MustPattern("GitHubDependencyRunPin", "properties", "skipped")
 )
 
 // GitHubDependencyRunRecord is one owner's run: handed off, or as root
-// reported it, with each branch its report names. ExitCode is null until the
-// run has finished.
+// reported it, with each branch and Compose pin its report names. ExitCode
+// is null until the run has finished.
 type GitHubDependencyRunRecord struct {
 	Owner        string              `json:"owner"`
 	Repositories []string            `json:"repositories"`
@@ -56,6 +62,7 @@ type GitHubDependencyRunRecord struct {
 	StartedAt    string              `json:"started_at"`
 	FinishedAt   string              `json:"finished_at"`
 	Branches     []host.BranchReport `json:"branches"`
+	Pins         []host.PinReport    `json:"pins"`
 }
 
 func (r *Registry) admitGitHubDependencyRun() {
@@ -90,7 +97,7 @@ func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
 		for _, run := range result.Runs {
 			records = append(records, GitHubDependencyRunRecord{
 				Owner: run.Owner, Repositories: run.Repositories, Outcome: run.Outcome, ExitCode: &run.ExitCode,
-				StartedAt: started, FinishedAt: finished, Branches: run.Branches,
+				StartedAt: started, FinishedAt: finished, Branches: run.Branches, Pins: run.Pins,
 			})
 		}
 	}
@@ -178,7 +185,7 @@ func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.Depen
 	}
 	records := make([]GitHubDependencyRunRecord, len(handed))
 	for i, owner := range handed {
-		records[i] = GitHubDependencyRunRecord{Owner: owner.Owner, Repositories: owner.Repositories, Outcome: dependencyHandedOff, StartedAt: started, Branches: []host.BranchReport{}}
+		records[i] = GitHubDependencyRunRecord{Owner: owner.Owner, Repositories: owner.Repositories, Outcome: dependencyHandedOff, StartedAt: started, Branches: []host.BranchReport{}, Pins: []host.PinReport{}}
 	}
 	return records, nil
 }
@@ -225,11 +232,29 @@ func readDependencyRunResult(path, held string) (*host.DependencyRun, error) {
 	}
 	for _, run := range result.Runs {
 		finishedRun := run.Outcome != dependencyHandedOff && githubRunOutcome.MatchString(run.Outcome)
-		if checkRunRepositories(run.Owner, run.Repositories) != nil || !finishedRun || !reportedBranches(run) {
+		if checkRunRepositories(run.Owner, run.Repositories) != nil || !finishedRun || !reportedBranches(run) || !reportedPins(run) {
 			return nil, errDependencyResult
 		}
 	}
 	return &result, nil
+}
+
+// reportedPins is whether each Compose pin run reports is one of its
+// repositories', in the shape the record holds, within the record's bounds.
+// A result from before root kept pins names none.
+func reportedPins(run host.OwnerRun) bool {
+	if len(run.Pins) > githubRunPins {
+		return false
+	}
+	for _, pin := range run.Pins {
+		ours := slices.ContainsFunc(run.Repositories, func(name string) bool { return strings.EqualFold(name, pin.Repository) })
+		shaped := githubRunImage.MatchString(pin.Image) && githubRunCurrent.MatchString(pin.Current) && githubRunSkipped.MatchString(pin.Skipped) && len(pin.Offers) <= githubRunOffers
+		offered := !slices.ContainsFunc(pin.Offers, func(offer string) bool { return !githubRunOffer.MatchString(offer) })
+		if !ours || !shaped || !offered {
+			return false
+		}
+	}
+	return true
 }
 
 // reportedBranches is whether each branch run reports is one of its

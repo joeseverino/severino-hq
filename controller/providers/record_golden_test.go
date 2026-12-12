@@ -93,6 +93,7 @@ var admittedMembers = map[string]any{
 	"GitHubDependencyRunRecord.Repositories": []string{"example/example"},
 	"GitHubDependencyRunRecord.Outcome":      "ok",
 	"BranchReport.Repository":                "example/example",
+	"PinReport.Repository":                   "example/example",
 	"GitHubRepositoryRecord.Alerts":          map[runtime.ReadingPartName]map[string]int{runtime.PartDependabot: {"high": 1}},
 	"GitHubOpenPullRequestRecord.Alerts":     map[runtime.ReadingPartName]map[string]int{runtime.PartCodeScanning: {"high": 1}},
 	"GitHubAccess.Token":                     "read",

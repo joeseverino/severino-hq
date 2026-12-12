@@ -11,6 +11,8 @@ its update moves.
   {% if state.flow.steps %}
   {% button_row %}<span><strong>{{ state.flow.about }}.</strong> {{ state.flow.said }}{% if update.brings %} {% status update.brings_said.short tone=update.brings_said.tone icon="shield" %}{% endif %}</span>{% if act and not state.flow.yours %}{% include "partials/_page_action.html" with action=act only %}{% endif %}{% endbutton_row %}
   {% steps of=state.flow press=act %}
+  {% elif state.kind == "declined" %}
+  {% button_row %}<span>{{ state.words }}</span>{% include "partials/_page_action.html" with action=act only %}{% endbutton_row %}
   {% elif plan.waits_on %}{% list %}{% for blocker in plan.waits_on %}<li>{% muted %}{{ blocker.reason }}{% endmuted %}</li>{% endfor %}{% endlist %}
   {% endif %}
   {% section "What it changes" fold=True line=True %}

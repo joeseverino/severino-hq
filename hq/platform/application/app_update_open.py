@@ -14,6 +14,7 @@ that one repository.
 """
 
 from dataclasses import dataclass
+from typing import Final
 
 from django.db import transaction
 
@@ -60,6 +61,9 @@ def open_update(command: OpenUpdateCommand) -> AskedAnswer | RefusalEnvelope:
     if not kinds & set(opening):
         if kinds & {UpdateKind.OPEN, UpdateKind.MERGED}:
             return Asked(Standing(DONE, OPENED), message=OPENED).answer()
+        # Renovate's last run settled it: another would end the same.
+        if declined := next((state.words for state in states if state.kind is UpdateKind.DECLINED), ""):
+            raise RecordNotFound(SETTLED, details={"why": declined})
         raise RecordNotFound("Renovate has no pending update for that app.")
     branch = app_branch(command.repository, command.app)
     return request_open(command.repository, branch.branch if branch and branch.held else "", message=ASKED)
@@ -94,6 +98,7 @@ RENOVATE = "Renovate's run"
 ASKS_AGAIN = f"{LABEL} asks again"
 ASKED = "Renovate is asked to open its pull request."
 OPENED = "Renovate has opened its pull request."
+SETTLED: Final = "Renovate's last run opens nothing for that app, and another would end the same; details.why says why."
 
 
 def _opening(*lines: str) -> Standing:
@@ -112,7 +117,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             OpenUpdateCommand,
             open_update,
             execution_notes=(
-                "Refuse an app Renovate neither holds nor has opened a pull request for.",
+                "Refuse an app Renovate neither holds nor has opened a pull request for, and one whose newer release its repository's rules hold back.",
                 "Ask a run of the app's repository alone.",
                 "Where Renovate holds its branch, the run opens it, as if its box on the Dependency Dashboard were ticked.",
                 "The run's outcome names the pull request it opened, which comes back with the repository's next read.",
