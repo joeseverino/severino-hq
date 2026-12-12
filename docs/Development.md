@@ -723,7 +723,11 @@ one is its writer and that gate; everything else reads the declaration:
 
 - `mise run fix` (`fix:derived`) runs every derived gate's fix mode, then
   `go generate` for the Go types the controller's contracts feed, which
-  `lint:controller` holds and declares in its own `vars.writes`;
+  `lint:controller` holds and declares in its own `vars.writes`. The
+  writers declared with `vars.command` share one Django process, and the
+  rest run as their own tasks. A file whose source has not moved is left
+  untouched, its timestamp included, by both kinds of writer
+  (`DerivedFileCommand` and `tools.derived.hold`);
 - `.gitattributes` marks each declared file `linguist-generated`, written by
   `lint:drift-gitattributes` (a hand-written attribute goes in a
   `.gitattributes` in its own directory);
