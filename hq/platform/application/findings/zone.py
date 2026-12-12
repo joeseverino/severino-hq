@@ -19,10 +19,11 @@ from ..display_words import Code
 from ..entity_links import entity_link
 from ..mail_policy import SPF_LOOKUP_LIMIT, mail_overview
 from ..references import Kind
+from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
-from .steps import Do, Outside, Yours
+from .steps import Do, Outside, Runs, Yours
 lazy from ..facts import inventory_records
 lazy from ..freshness import never_read
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering
@@ -262,13 +263,6 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim="DMARC delivers mail that fails it",
                 severity=Tone.ATTENTION,
                 evidence=(("Policy", "Deliver it anyway"),),
-                fixes=(
-                    Do(
-                        "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
-                        "or Reject it outright.",
-                        label="Tighten DMARC",
-                    ),
-                ),
                 primary=opens("Open failed mail", f"{_mail_page(zone)}#failed-mail"),
             )
         )
@@ -361,9 +355,18 @@ RULES: tuple[FindingRule, ...] = (
         "DMARC not enforcing",
         Tone.ATTENTION,
         _dmarc_not_enforcing,
-        remedy=Yours(
-            Do("Set the DMARC policy to quarantine or reject on the domain's Email page.", label="Set DMARC policy"),
-            "When every real sender passes is yours to judge from the reports.",
+        remedy=Runs(
+            UPDATE_CAPABILITY,
+            variant=MAIL_POLICY,
+            intent="Set DMARC policy",
+            otherwise=Yours(
+                Do(
+                    "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
+                    "or Reject it outright.",
+                    label="Set DMARC policy",
+                ),
+                "When every real sender passes is yours to judge from the reports.",
+            ),
         ),
         card=MAIL_CARD,
         bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},

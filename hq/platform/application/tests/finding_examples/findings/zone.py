@@ -151,7 +151,18 @@ EXAMPLES = (
     ),
     Examples(
         "dmarc-not-enforcing",
-        fires=(records(SPF, dmarc("none"), raises=(on("example.com", "DMARC delivers mail that fails it"),)),),
+        fires=(
+            records(
+                SPF,
+                dmarc("none"),
+                raises=(
+                    Raised(
+                        on("example.com", "DMARC delivers mail that fails it"),
+                        presses=("infrastructure.resource.update",),
+                    ),
+                ),
+            ),
+        ),
         quiet=(records(SPF, dmarc("reject")),),
     ),
 )
