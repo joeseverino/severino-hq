@@ -370,6 +370,13 @@ def _resolved(
     )
 
 
+def resolved(finding: Finding, principal: Principal) -> Finding:
+    """A finding a page raises of its own, about no node, with what this
+    principal is shown to do about it, as derivation shows every finding."""
+
+    return _resolved(finding, principal, None)
+
+
 # The resource each part of a finding is read through, whose declared
 # capabilities are that part's read gate: a topology node through the
 # relationships around it, a declared kind through its records, an observed

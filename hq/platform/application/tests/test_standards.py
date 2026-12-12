@@ -1,8 +1,11 @@
 from django.test import SimpleTestCase, TestCase
 
 from ..findings.steps import Do, Yours
+from ..security import Capability, Principal
 from ..standards import Check, CheckResult, Measurement, Reading, Standing, measure
 from ..tone import Tone
+
+READER = Principal("test", "read", frozenset({Capability.READ}))
 
 
 def _check(label, unmet, reading=None):
@@ -88,7 +91,7 @@ class GapTests(SimpleTestCase):
             ),
         )
 
-        rows = measurement.notes({"example-unpinned"})
+        rows = measurement.notes(READER, {"example-unpinned"})
 
         self.assertEqual(
             [(row["label"], row["status"]) for row in rows],
@@ -99,7 +102,7 @@ class GapTests(SimpleTestCase):
             ],
         )
         self.assertEqual(rows[2]["detail"], "It answers DNS.")
-        self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes()])
+        self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes(READER)])
 
 
 class RaisesTests(SimpleTestCase):
@@ -239,7 +242,7 @@ class UnmetCheckRowTests(SimpleTestCase):
         )
         measurement = Measurement(subject=None, results=(CheckResult(check, Reading.unmet()),))
 
-        (row,) = measurement.notes()
+        (row,) = measurement.notes(READER)
 
         self.assertIn("Turn the alerts on.", str(row["steps"]))
         self.assertEqual(row["action"], "")

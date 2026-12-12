@@ -86,16 +86,20 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
     parts = {"page": About(urls=(url,))}
     if item is not None:
         parts = {CONTAINERS_CARD: About(urls=(url,), cards=(CONTAINERS_CARD,)), **parts}
-    found = grouped(problems_by_part(parts, web_principal(request.user)))
+    principal = web_principal(request.user)
+    found = grouped(problems_by_part(parts, principal))
     card = [(rule_of(row["key"]), row) for row in found.get(CONTAINERS_CARD, ())]
     drawn = {rule for rule, _row in card}
     return {
         "page": found.get("page", ()),
         "source": (
             *(row for rule, row in card if rule not in (HARDENING, UPDATE)),
-            *(item.supply_chain.notes(drawn) if item else ()),
+            *(item.supply_chain.notes(principal, drawn) if item else ()),
         ),
-        "runtime": (*(row for rule, row in card if rule == HARDENING), *(item.posture.notes(drawn) if item else ())),
+        "runtime": (
+            *(row for rule, row in card if rule == HARDENING),
+            *(item.posture.notes(principal, drawn) if item else ()),
+        ),
     }
 
 

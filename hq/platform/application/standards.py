@@ -15,11 +15,13 @@ from .tone import Phrase, Tone, Toned
 from .ui import counted, ended
 lazy from . import dashboard
 lazy from .cadence import ControllerSweepCommand
+lazy from .findings.derived import resolved
 lazy from .findings.model import Finding
 lazy from .findings.standard import worded
 
 if TYPE_CHECKING:
     from .findings.steps import Do
+    from .security import Principal
 
 
 class Standing(Toned):
@@ -363,11 +365,12 @@ class Measurement:
 
         return "\n".join(result.check.unmet for result in self.unmet if result.check.serious)
 
-    def notes(self, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
+    def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
         """The rows its subject's page draws beside the queue's own, whose
         rules are ``drawn``: each check it does not meet that none of them
         raises (``Check.raised_by``), serious first, as a note, since only the
-        queue's row asks someone to act; then each it fails by design, with why."""
+        queue's row asks someone to act, its steps what ``principal`` is shown
+        as on any finding (``resolved``); then each it fails by design, with why."""
 
         unmet = sorted(
             (result for result in self.unmet if not result.check.raised_by or result.check.raised_by not in drawn),
@@ -376,11 +379,14 @@ class Measurement:
         read = ControllerSweepCommand(kinds=(self.reads,)) if self.reads else None
         noted = tuple(
             replace(
-                worded(
-                    _rule(result.check),
-                    (result.check,),
-                    [(None, result)],
-                    said=[self.helps(result.check)] if self.helps else None,
+                resolved(
+                    worded(
+                        _rule(result.check),
+                        (result.check,),
+                        [(None, result)],
+                        said=[self.helps(result.check)] if self.helps else None,
+                    ),
+                    principal,
                 ),
                 severity=Tone.NEUTRAL,
                 read_now=read,

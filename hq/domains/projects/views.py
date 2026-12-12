@@ -47,6 +47,7 @@ from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
+lazy from hq.platform.application.findings.derived import resolved
 lazy from hq.platform.application.findings.repository import REPOSITORY_STANDARD, repositories_measured
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
@@ -543,7 +544,8 @@ class PostureView(PageMixin, TemplateView):
             held = [state for item in found if (state := item.state_of(check.id))]
             if held and all(state == standards.Standing.MET for state in held):
                 everywhere.append(check)
-        raised = REPOSITORY_STANDARD.raised(repositories_measured())
+        principal = web_principal(self.request.user)
+        raised = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))
         context["unmet"] = finding_rows(
             "standards", "Standards", sorted(raised, key=lambda finding: finding.severity.rank)
         )

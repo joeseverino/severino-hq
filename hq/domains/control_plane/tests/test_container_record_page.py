@@ -3,6 +3,8 @@
 from django.test import TestCase
 from django.urls import reverse
 
+from hq.platform.application.containers.running import EXAMPLES
+from hq.platform.application.decisions import decision
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import declare, operator
 
@@ -26,8 +28,10 @@ class ContainerRecordPageTests(TestCase):
                 "portainer.container",
                 {"host": "example-box", "name": name, "connection_ref": "example-portainer"},
             )
-        # The sweep reads the machine and finds only one of the two declared.
+        # The sweep reads the machine and finds only one of the two declared,
+        # meeting every check but running as root.
         store("portainer.container", running("web"))
+        store("portainer.runtime", {**ON_BOX, **EXAMPLES.kept, "container": "web", "user": "root"})
 
     def open(self, name: str):
         return self.client.get(reverse("control_plane:detail", args=[f"example-box-{name}"]))
@@ -45,3 +49,19 @@ class ContainerRecordPageTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIsNotNone(response.context["container"]["standing"])
+
+    def test_a_check_it_fails_offers_to_mark_it_intended_on_its_page(self):
+        response = self.open("web")
+
+        presses = [
+            step["link"]
+            for row in response.context["container"]["problems"]["runtime"]
+            for step in row["steps"]
+            if step["kind"] == "press"
+        ]
+        self.assertIn("Mark as intended", [press["label"] for press in presses])
+        marked = next(press for press in presses if press["label"] == "Mark as intended")
+        self.assertIn("by_design", marked["url"])
+        # The press is its button alone, never said again as words beneath it.
+        rows = [decision(row) for row in response.context["container"]["problems"]["runtime"]]
+        self.assertNotIn("Mark as intended", [row["advice"] for row in rows])
