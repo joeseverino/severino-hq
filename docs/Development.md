@@ -1371,9 +1371,21 @@ run goes on.
 
 One that does not stop within 30 seconds of that ends its process, and a
 parallel worker that ends stops the whole run. So a hang never holds the heavy
-turn or a CI job until its bound. A loop that spins (a renderer inside
-`page.evaluate`) spends CPU, so the watch keeps it; its job's
-`timeout-minutes` bounds it on CI.
+turn or a CI job until its bound. A loop that spins spends CPU, so the watch
+keeps it. A page that keeps drawing while a gate waits on it is the usual
+one, so every wait a gate's page does is Playwright's own, held to the
+context's timeout: a promise a gate's `page.evaluate` is handed back is
+waited on through `wait_for_function` (`tools/browser/reading.py`,
+`bounded`), whose timeout fails the test with what it waited on. A spin anywhere else is bounded by its job's
+`timeout-minutes` on CI.
+
+A run stopped from outside (a cancelled job, a task's timeout, `kill`) names
+the test each marked process was in, and each dumps its stacks as it ends
+(faulthandler, on `SIGTERM`):
+
+```text
+heavy: stopped by SIGTERM in example.tests.Hung.test_forever (pid 4121)
+```
 
 A hang outside every test process's watch (a worker that never starts, a
 parent waiting on a pipe, a process stuck on its way out) is the measurer's

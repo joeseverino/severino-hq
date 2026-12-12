@@ -3,7 +3,9 @@
 from functools import cache
 
 from django.conf import settings
+from django.utils.text import Truncator
 lazy from django.template import Context, Template
+lazy from playwright.sync_api import TimeoutError as BrowserTimeout
 
 from hq.platform.core.tests.browser.serving import NONCE
 
@@ -56,6 +58,49 @@ def _in_one_trip(sources):
   }}
   return out;
 }}"""
+
+
+# Where a page keeps the promise a function it was handed returned, for the wait on it.
+_PENDING = "globalThis[Symbol.for('hq.pending')]"
+
+
+def bounded(page):
+    """``page.evaluate``, any promise its function returns waited on within the context's timeout.
+
+    Playwright's ``evaluate`` waits on that promise with no bound, so a page
+    that never settles it (a frame that never comes, a face that never
+    loads) holds its test, busy, until the job's timeout. The promise is
+    kept in the page and waited on by ``wait_for_function``, which races it
+    against the timeout, and its ``TimeoutError`` fails the test where it
+    waited, naming what it waited on. A function that returns a value runs
+    in the one call, as Playwright runs it: ``wait_for_function`` runs its
+    function again once a navigation replaces the page, which would repeat
+    a press that follows a link. Each answer is wrapped in a list, so a falsy
+    one is never read as "not yet". ``source`` is a function or an
+    expression, as Playwright takes either: a function is called with
+    ``arg``."""
+
+    evaluate = page.evaluate
+
+    def bounded_evaluate(source, arg=None):
+        said = evaluate(
+            f"(arg) => {{ let out = ({source}); if (typeof out === 'function') out = out(arg);"
+            f" if (typeof out?.then !== 'function') return [out]; {_PENDING} = out; return null; }}",
+            arg,
+        )
+        if said is not None:
+            return said[0]
+        try:
+            handle = page.wait_for_function(f"() => {_PENDING}.then((out) => [out])")
+        except BrowserTimeout as late:
+            waited = Truncator(" ".join(source.split())).chars(160)
+            raise BrowserTimeout(f"{late.message.rstrip('.')} waiting on {waited}") from None
+        try:
+            return handle.json_value()[0]
+        finally:
+            handle.dispose()
+
+    return bounded_evaluate
 
 
 def _probe(probe):

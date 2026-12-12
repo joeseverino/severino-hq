@@ -54,7 +54,7 @@ from tools.browser.probes.settle import (
     hushed,
 )
 from tools.browser.probes.tables import PRESS, TABLE_LAYOUT, UNPRESS, tables_read
-from tools.browser.reading import _in_one_trip, taken
+from tools.browser.reading import _in_one_trip, bounded, taken
 from tools.browser.shots import shoot_page
 from tools.browser.survey import (
     CHECKS,
@@ -392,6 +392,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         # as a request rather than answered.
         self.page.on("request", self.reported)
         self.page.screenshot = self.shot_by(self.page.screenshot)
+        self.page.evaluate = bounded(self.page)
         self.uncaught = Uncaught(self.page, self.where_and_width)
 
     def shot_by(self, screenshot):
