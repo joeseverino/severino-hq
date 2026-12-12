@@ -6228,14 +6228,12 @@
           "cloudflare_api",
           "github_app",
           "host",
-          "pocket_id",
           "tailscale"
         ],
         "x-enum-varnames": [
           "InboundProviderCloudflareAPI",
           "InboundProviderGitHubApp",
           "InboundProviderHost",
-          "InboundProviderPocketID",
           "InboundProviderTailscale"
         ]
       },
