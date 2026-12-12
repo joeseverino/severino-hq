@@ -58,7 +58,7 @@ def _settled(way: FindingRun) -> Read | None:
 
 
 RUN = StepSpec("Run", _run, HOST)
-SETTLED = StepSpec("Settled", _settled, HOST, waiting="After the run")
+SETTLED = StepSpec("Settled", _settled, HOST)
 
 
 def _subjects() -> dict[str, FindingRun]:

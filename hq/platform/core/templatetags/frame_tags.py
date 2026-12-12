@@ -119,20 +119,27 @@ slotted(
         `partials/_operator_step.html` given `step`: HQ never runs what it hands out, and it carries no secret.
 
         A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
-        which encloses nothing: one list read down at every width, each step numbered, its title linked to
-        the page that holds it, its state's word and its sentence. The press that takes the person's step
-        (`press`, `Sequence.yours`) stands in that step's line, a refused one saying no reason of its own,
-        since the step's sentence is it. While a step of it is under way it is
-        drawn again as its read set (`Sequence.follows`) commits, found by the id its key gives it
-        (`Sequence.anchor`), on every page that draws it, so no page says when it is live and two ways on
-        one page are each drawn again alone. A step made of parts (a check, an app)
-        is one line, its word and how many stand where, folding its parts (`{% section line=True %}`): each
-        on a line of its own, its mark and state in its tone, its name linked, then the step's own title
-        linked to the page that holds it, where one does, since the line is the fold's toggle and holds no
-        link. The person's press stands under that fold for the same reason, drawn whether the fold is open
-        or closed, and a refused one says its own reason there. A failed part opens the fold
-        as it is drawn. A part an event told HQ of since its record was read says who told it, until the
-        next read replaces it.
+        which encloses nothing: one list read down at every width in the workflow's order, each step led
+        by its mark in its tone (done, failed, under way, waiting) where a number would stand. A step says
+        in words only what its mark and its place cannot (`Step.words`), and says it once. A done step is
+        its title, linked to the page that holds it, and at most one fact (`#58`, `2 of 2 passed`). The
+        step it stands at says its word where the word is more than its state, and its sentence under it.
+        A step not reached yet (`Sequence.later`) is its title alone, quiet: no step narrates the order
+        ("After you approve"), so a `StepSpec` declares `waiting` words only for what a step waits on that
+        its place does not say ("Once it is due"). The press that takes the person's step (`press`,
+        `Sequence.yours`) stands alone in that step's line. A refused one keeps its reason as its
+        description, never a line of the page, and beside it stand the step's few words linked to what
+        holds it (the run in its way, named `|short_run`), on one line with the press. The line a page
+        leads a workflow with names its subject, never the step state its steps draw. While a step of it
+        is under way it is drawn again as its read set (`Sequence.follows`) commits, found by the id its
+        key gives it (`Sequence.anchor`), on every page that draws it, so no page says when it is live and
+        two ways on one page are each drawn again alone. A step made of parts (a check, an app) is one
+        line, how many stand where, folding its parts (`{% section line=True %}`): each on a line of its
+        own, its mark and state in its tone, its name linked, then the step's own title linked to the page
+        that holds it, where one does, since the line is the fold's toggle and holds no link. The person's
+        press stands under that fold for the same reason, drawn whether the fold is open or closed. A failed
+        part opens the fold as it is drawn. A part an event told HQ of since its record was read says who
+        told it, until the next read replaces it.
         """,
         example='{% steps %}{% step icon="card" %}Register an example client.{% endstep %}{% endsteps %}',
         classes=("is-numbered", "is-sequence", "step-list"),

@@ -707,7 +707,7 @@ def _approve(way: HeadWay) -> Read | None:
     if apply is not None:
         return Read(Standing(DONE, word="Approved"))
     # Its preview's page shows what would change, beside the press that applies it.
-    return Read(Standing(IDLE, way.changes, word="Yours now", url=run_url(str(preview.pk))), yours=True)
+    return Read(Standing(IDLE, way.changes, url=run_url(str(preview.pk))), yours=True)
 
 
 def _apply(way: HeadWay) -> Read | None:
@@ -770,8 +770,8 @@ WAITS = Finds(
 )
 
 PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new head")
-APPROVE = StepSpec("Approve", _approve, PERSON, waiting="After the preview", finds=WAITS)
-APPLY = StepSpec("Apply", _apply, HOST, waiting="After you approve")
+APPROVE = StepSpec("Approve", _approve, PERSON, finds=WAITS)
+APPLY = StepSpec("Apply", _apply, HOST)
 
 HEAD = SequenceSpec(
     "head_apply",

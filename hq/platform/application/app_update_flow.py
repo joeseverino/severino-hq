@@ -26,7 +26,7 @@ from .moments import when
 from .projection import read_once
 from .quoted import Quoted
 from .routes import reverse
-from .sequences import PERSON, WAITS, Example, Read, SequenceSpec, Step, StepSpec
+from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import agreed, ended
 lazy from .app_update_approval import RECEIPT, REFUSED, pull_applied, waits_on
@@ -195,12 +195,20 @@ def _approve(state: UpdateState) -> Read:
         return _login_refused(state)
     if state.kind != UpdateKind.OPEN:
         return Read(Standing(IDLE), yours=True)
-    if state.approval.held:
-        # What clears it, in a few words, linked to the run in its way: the
-        # disabled press already says why.
-        run = state.approval.run
-        return Read(Standing(IDLE, word=state.approval.clears, url=run.url if run else ""), yours=True)
-    return Read(Standing(IDLE, state.approval.said, word="Yours now"), yours=True)
+    return _held(state)
+
+
+def _held(state: UpdateState) -> Read:
+    """The person's step: what its press does, and while something holds
+    the press, what clears it in a few words, linked to the run in its way;
+    nothing while its pull request's checks have not passed, which its
+    Checks step says."""
+
+    approval, update = state.approval, state.update
+    checking = update is not None and (update.checks.state if update.checks else "") != "success"
+    word = "" if not approval.held or checking else approval.clears
+    url = approval.run.url if approval.held and approval.run else ""
+    return Read(Standing(IDLE, approval.said, word=word, url=url), yours=True)
 
 
 def _preview(state: UpdateState) -> Read:
@@ -259,9 +267,7 @@ def _apply(state: UpdateState) -> Read:
         if state.kind == UpdateKind.MERGED and state.approval.login:
             return _login_refused(state)
         if state.kind == UpdateKind.MERGED:
-            return Read(
-                Standing(IDLE, state.approval.said, word=WAITS if state.approval.held else "Yours now"), yours=True
-            )
+            return _held(state)
         return WAITING
     apply = asked.apply
     run = asked.run(apply)
@@ -361,12 +367,12 @@ _BUILT = "docker-host-01:thumbnailer"
 PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening)
 APPROVE = StepSpec(
-    "Approve", _approve, PERSON, waiting="Yours, once checks pass", takes=APPROVE_PRESS, applies=_opening
+    "Approve", _approve, PERSON, takes=APPROVE_PRESS, applies=_opening
 )
-PREVIEW = StepSpec("Preview", _preview, HOST, waiting="After you approve", applies=_opening)
-MERGE = StepSpec("Merge", _merge, GITHUB, waiting="After the preview", applies=_opening)
-APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges", takes=APPLY_PRESS, applies=_moved)
-HEALTH = StepSpec("Health check", _health, HOST, waiting="After it applies", applies=_moved)
+PREVIEW = StepSpec("Preview", _preview, HOST, applies=_opening)
+MERGE = StepSpec("Merge", _merge, GITHUB, applies=_opening)
+APPLY = StepSpec("Apply", _apply, HOST, takes=APPLY_PRESS, applies=_moved)
+HEALTH = StepSpec("Health check", _health, HOST, applies=_moved)
 
 UPDATE = SequenceSpec(
     "app_update",
