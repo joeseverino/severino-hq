@@ -20,6 +20,11 @@ port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0))
 POCKET_ID_URL="http://localhost:${port}"
 POCKET_ID_API_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export POCKET_ID_URL POCKET_ID_API_KEY
+# The release is lazy (mise.toml), so `pocket-id` on PATH can be mise's shim,
+# which cannot read this checkout's configuration from the emptied
+# environment below. It is installed and found here, where mise can.
+mise install github:pocket-id/pocket-id
+pocket_id="$(mise which pocket-id)"
 # v3 takes the folder its SQLite databases live in, never a file.
 env -i PATH="${PATH}" HOME="${dir}" \
     APP_URL="${POCKET_ID_URL}" HOST=127.0.0.1 PORT="${port}" \
@@ -28,7 +33,7 @@ env -i PATH="${PATH}" HOME="${dir}" \
     STATIC_API_KEY="${POCKET_ID_API_KEY}" \
     ANALYTICS_DISABLED=true VERSION_CHECK_DISABLED=true DISABLE_RATE_LIMITING=true \
     ICON_LIBRARY_URL=disabled FIDO_MDS_URL=disabled FIDO_CMDS_URL=disabled \
-    pocket-id >"${dir}/pocket-id.log" 2>&1 &
+    "${pocket_id}" >"${dir}/pocket-id.log" 2>&1 &
 pid=$!
 tries=0
 until curl -fsS "${POCKET_ID_URL}/healthz" >/dev/null 2>&1; do
