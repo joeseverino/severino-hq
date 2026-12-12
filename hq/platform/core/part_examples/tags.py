@@ -518,7 +518,7 @@ APPROVAL_CARD_STATES = {
     ),
     "failed": Example(
         '{% include "partials/_approval_card.html" %}',
-        lambda: _approved(Standing(FAILED, "Empty the cache failed on example-host-01", url="/jobs/runs/example/")),
+        lambda: _approved(Standing(FAILED, "At “Empty the cache” on example-host-01", url="/jobs/runs/example/")),
     ),
     # A run's parameters have no state: how the run stands is the card's Run fact, which opens it.
     "run-waiting": Example('{% include "partials/_approval_card.html" %}', lambda: _ran(QUEUED)),
@@ -526,7 +526,7 @@ APPROVAL_CARD_STATES = {
         '{% include "partials/_approval_card.html" %}', lambda: _ran(RUNNING, "Emptying apt on example-host-01")
     ),
     "run-failed": Example(
-        '{% include "partials/_approval_card.html" %}', lambda: _ran(FAILED, "Empty a cache failed on example-host-01")
+        '{% include "partials/_approval_card.html" %}', lambda: _ran(FAILED, "At “Empty a cache” on example-host-01")
     ),
     "run-cancelled": Example(
         '{% include "partials/_approval_card.html" %}',

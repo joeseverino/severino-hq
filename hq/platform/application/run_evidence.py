@@ -246,7 +246,8 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
         case Ending.SUCCEEDED:
             said = evidence.told or message or (f"Ran {evidence.tallied}" if evidence.tallied else "")
         case Ending.TASK_FAILED:
-            said = f"{task} failed on {host}"
+            # The task's name in quotes, so the playbook's words read as the name they are beside the State.
+            said = f"At “{task}” on {host}" if host else f"At “{task}”"
         case Ending.UNREACHABLE:
             said = f"{host} could not be reached"
         case Ending.KEY_REFUSED:

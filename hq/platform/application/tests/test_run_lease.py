@@ -445,6 +445,16 @@ class RunReportTests(LeasedRunTestCase):
         self.assertEqual(ended.metadata["failure"]["message"], ended.message)
         self.assertEqual(self.operation().state, OperationRequest.State.FAILED)
 
+    def test_a_failed_task_is_named_as_the_playbook_names_it_apart_from_hq_s_words(self):
+        from ..work_runs import run_of
+
+        task = "Require every app to be proven"
+        self.report(ending="task_failed", task=task, host=DB, events=[event("failed", host=DB)])
+
+        note = run_of(self.operation_id)[0].note
+        self.assertIn(f"“{task}”", note)
+        self.assertIn(DB, note)
+
     def test_events_from_work_other_than_a_run_are_refused(self):
         OperationRequest.objects.filter(pk=self.operation_id).update(action=OperationRequest.Action.RECONCILE)
 
