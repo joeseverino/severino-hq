@@ -504,9 +504,10 @@ def _attested(pinned, image, source, released):
             "builder": "https://github.com/actions/runner",
             "finished_at": stamp(released + timedelta(days=1)),
             # Package URLs, whose qualifier keeps the digest's colon as written:
-            # its base, and BuildKit's default SBOM generator, which the build
-            # pulled to list its packages.
+            # the Dockerfile frontend its `# syntax=` line names, its base, and
+            # BuildKit's default SBOM generator, which listed its packages.
             "materials": [
+                "pkg:docker/docker/dockerfile@1?platform=linux%2Famd64",
                 # ast-grep-ignore: query-added-by-with-query
                 f"pkg:docker/alpine@3.20?digest={digest('alpine', '3.20')}",
                 "pkg:docker/docker/buildkit-syft-scanner@stable-1?platform=linux%2Famd64",
