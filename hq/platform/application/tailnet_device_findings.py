@@ -161,7 +161,7 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                         else ended(f"Sign in to Tailscale again on {name}")
                     ),
                     notes=_console(row),
-                    label="Sign in to Tailscale again",
+                    label="Sign in again",
                 ),
             ),
         )
@@ -180,15 +180,17 @@ def _sign_key(name: str) -> tuple[ByHand, ...]:
 
     return (
         ByHand(
-            f"On a machine that can sign, list the keys waiting, then run tailscale lock sign with the key it "
-            f"lists for {name}",
+            "List waiting keys",
             "tailscale lock status",
             Why.OTHER_MACHINE,
+            notes=(
+                ended(f"Then, on a machine that can sign, run tailscale lock sign with the key it lists for {name}"),
+            ),
         ),
     )
 
 
-SIGN_IT = Do("On a machine that can sign, run tailscale lock sign with the machine's key.", label="Sign its key")
+SIGN_IT = Do("On a machine that can sign, run tailscale lock sign with the machine's key.", label="Sign key")
 ONLY_SIGNERS = "Only a machine holding a tailnet lock key can sign."
 
 
@@ -209,50 +211,59 @@ def _locked_out(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _unauthorized(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A device the tailnet has not authorized, which reaches nothing."""
+def _flagged(
+    rule: str,
+    severity: Tone,
+    claim: str,
+    picked: Callable[[TailnetDevice], object],
+    said: Callable[[TopologyNode, TailnetDevice], dict[str, Any]],
+) -> Callable[[FindingEstate], tuple[Finding, ...]]:
+    """A detector raising ``claim`` once per machine whose device ``picked``
+    holds, with what ``said`` adds of that device."""
 
-    return _each(
-        estate,
-        lambda node, row: (
-            Finding(
-                rule="tailnet-device-unapproved",
-                subject=node.id,
-                severity=Tone.SERIOUS,
-                claim="Waiting for tailnet approval",
-                fixes=(
-                    Do(
-                        "Approve it in the Tailscale admin console, under Machines.",
-                        notes=_console(row),
-                        label="Approve it in Tailscale",
-                    ),
-                ),
-            )
-            if row.unauthorized
-            else None
-        ),
-    )
+    def found(estate: FindingEstate) -> tuple[Finding, ...]:
+        return _each(
+            estate,
+            lambda node, row: (
+                Finding(rule=rule, subject=node.id, severity=severity, claim=claim, **said(node, row))
+                if picked(row)
+                else None
+            ),
+        )
+
+    return found
 
 
-def _lock_unsigned(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A device carrying a lock error, which nothing under tailnet lock reaches."""
+# A device the tailnet has not authorized, which reaches nothing.
+_unauthorized = _flagged(
+    "tailnet-device-unapproved",
+    Tone.SERIOUS,
+    "Waiting for tailnet approval",
+    lambda row: row.unauthorized,
+    lambda _node, row: {
+        "fixes": (
+            Do(
+                "Approve it in the Tailscale admin console, under Machines.",
+                notes=_console(row),
+                label="Approve device",
+            ),
+        )
+    },
+)
 
-    return _each(
-        estate,
-        lambda node, row: (
-            Finding(
-                rule="tailnet-lock-unsigned",
-                subject=node.id,
-                severity=Tone.SERIOUS,
-                claim="Not signed for tailnet lock",
-                gist=ended(f"Tailscale says: {row.lock_error}"),
-                evidence=(("Tailscale says", row.lock_error),),
-                fixes=_sign_key(node.label),
-            )
-            if row.lock_error
-            else None
-        ),
-    )
+
+# A device carrying a lock error, which nothing under tailnet lock reaches.
+_lock_unsigned = _flagged(
+    "tailnet-lock-unsigned",
+    Tone.SERIOUS,
+    "Not signed for tailnet lock",
+    lambda row: row.lock_error,
+    lambda node, row: {
+        "gist": ended(f"Tailscale says: {row.lock_error}"),
+        "evidence": (("Tailscale says", row.lock_error),),
+        "fixes": _sign_key(node.label),
+    },
+)
 
 
 def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -266,8 +277,7 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
             severity=Tone.SERIOUS,
             claim="Can sign devices onto the tailnet",
             fixes=tuple(
-                ByHand("On another signing device, remove its key", f"tailscale lock remove {key}", Why.OTHER_MACHINE)
-                for key in keys
+                ByHand("Remove signing key", f"tailscale lock remove {key}", Why.OTHER_MACHINE) for key in keys
             ),
         )
         for node, keys in by_node(estate, (("", name, key) for name, key in _signing_servers()))
@@ -282,24 +292,17 @@ def _update_said(row: TailnetDevice) -> str:
     return ended(f"Runs {row.running}")
 
 
-def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
-    """A client left behind, which is how a fleet acquires versions nobody chose."""
-
-    return _each(
-        estate,
-        lambda node, row: (
-            Finding(
-                rule="tailnet-client-update",
-                subject=node.id,
-                severity=Tone.ATTENTION,
-                claim="Tailscale update available",
-                gist=_update_said(row),
-                fixes=(ByHand(f"On {node.label}, as an administrator", "tailscale update", Why.OTHER_MACHINE),),
-            )
-            if row.update
-            else None
-        ),
-    )
+# A client left behind, which is how a fleet acquires versions nobody chose.
+_client_update = _flagged(
+    "tailnet-client-update",
+    Tone.ATTENTION,
+    "Tailscale update available",
+    lambda row: row.update,
+    lambda _node, row: {
+        "gist": _update_said(row),
+        "fixes": (ByHand("Update Tailscale", "tailscale update", Why.OTHER_MACHINE),),
+    },
+)
 
 
 def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -337,7 +340,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Sign in to Tailscale again on the machine, or turn off its key expiry in the admin console.",
-                label="Sign in to Tailscale again",
+                label="Sign in again",
             ),
             "HQ cannot sign the machine in.",
         ),
@@ -365,7 +368,7 @@ RULES: tuple[FindingRule, ...] = (
         _unauthorized,
         gathered=True,
         remedy=Yours(
-            Do("Approve it in the Tailscale admin console, under Machines.", label="Approve it in Tailscale"),
+            Do("Approve it in the Tailscale admin console, under Machines.", label="Approve device"),
             "HQ cannot approve a device on the tailnet.",
         ),
         card=TAILNET_CARD,
@@ -390,7 +393,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "On another signing device, run tailscale lock remove with the server's key.",
-                label="Remove the server's signing key",
+                label="Remove signing key",
             ),
             "Only a signing device changes the keys tailnet lock trusts.",
         ),
@@ -403,7 +406,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _client_update,
         gathered=True,
-        remedy=Plays(Do("Run tailscale update on the machine, as an administrator.", label="Run tailscale update")),
+        remedy=Plays(Do("Run tailscale update on the machine, as an administrator.", label="Update Tailscale")),
         card=TAILNET_CARD,
         bars={Tone.ATTENTION: "a newer Tailscale client is out for a device"},
     ),
@@ -416,7 +419,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Approve the routes you want on the machine's page, and stop offering the rest.",
-                label="Approve the routes you want",
+                label="Approve routes",
             ),
             "Only you know which routes to approve.",
         ),

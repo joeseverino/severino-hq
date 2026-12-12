@@ -320,7 +320,7 @@ STEPS_STATES = {
         "{% endsteps %}{% endsection %}",
         lambda: {
             "step": ByHand(
-                "Make a new example token on your Mac",
+                "Make token",
                 "example-mint --account example-01 --item example-token --permission example.read",
                 Why.TOUCH_ID,
                 notes=("HQ could not tell which example account holds it.", "Then press Refresh."),
@@ -328,7 +328,7 @@ STEPS_STATES = {
             "pin": Do(
                 "Pin example-app's image by its digest",
                 value="example/app:1.2@sha256:" + "0f" * 32,
-                label="Pin the image by digest",
+                label="Pin digest",
             ),
         },
     ),

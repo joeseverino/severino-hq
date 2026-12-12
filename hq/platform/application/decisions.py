@@ -20,9 +20,6 @@ lazy from .routes import reverse
 lazy from .ui import ended
 lazy from .workflow_contracts import ActionLink
 
-# A next step said as a label is a link; said as a sentence it is advice.
-_LABEL_LENGTH = 40
-
 
 def _link(action: ActionLink | Mapping[str, Any]) -> ActionLink:
     """An item's action as the link it is, from the form an item is serialized in."""
@@ -43,7 +40,8 @@ def _next_step(item: Mapping[str, Any], actions: list[ActionLink]) -> tuple[list
     url = item.get("url") or ""
     if not said:
         return [], ""
-    if not url or len(said) > _LABEL_LENGTH or said.endswith("."):
+    # A next step said as a label is a link; said as a sentence it is advice.
+    if not url or said.endswith("."):
         return [], said
     if any(_identity(action) == ("GET", url) or action.label == said for action in actions):
         return [], ""
@@ -141,6 +139,13 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
     subject = item.get("subject") or {}
     links, advice = _next_step(item, actions)
     anchor = item_anchor(str(item.get("key", "")))
+    # A command under a control that says what it does stands alone.
+    said = {action.label for action in actions + links} | {item.get("action", "")}
+    steps = [
+        {**step, "label": ""} if step["kind"] == "run" and step["label"] in said else step
+        for step in item.get("steps", ())
+        if step["kind"] != "press"
+    ]
     return {
         **item,
         "href": subject.get("url") or item.get("url") or "",
@@ -153,5 +158,5 @@ def decision(item: Mapping[str, Any]) -> dict[str, Any]:
         "origin": _origin(item),
         "advice": advice,
         "reason": item.get("no_help_reason", ""),
-        "steps": [step for step in item.get("steps", ()) if step["kind"] != "press"],
+        "steps": steps,
     }

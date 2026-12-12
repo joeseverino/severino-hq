@@ -134,7 +134,7 @@ EXAMPLES = (
                         steps=(
                             Do(
                                 "Read the failed delivery's response under Advanced, in Recent Deliveries.",
-                                label="Read the failed delivery",
+                                label="Read delivery",
                             ),
                         ),
                     ),
@@ -160,7 +160,7 @@ EXAMPLES = (
                         steps=(
                             Do(
                                 "Tick deployment_review under Subscribe to events, then save.",
-                                label="Tick the missing events",
+                                label="Tick events",
                             ),
                         ),
                     ),
@@ -183,9 +183,7 @@ EXAMPLES = (
                     Raised(
                         on("GitHub App", "Cannot reach example/hq"),
                         evidence=(("Repository", "example/hq"), ("Named by", "HQ deploys")),
-                        steps=(
-                            Do("Choose example/hq under Repository access, then save.", label="Choose the repository"),
-                        ),
+                        steps=(Do("Choose example/hq under Repository access, then save.", label="Choose repository"),),
                         primary=("Open the installation's settings", INSTALLATION_URL),
                     ),
                 ),
@@ -196,7 +194,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("GitHub App", "Cannot reach other/hq"),
-                        steps=(Do("Choose other/hq when installing the App on other.", label="Choose the repository"),),
+                        steps=(Do("Choose other/hq when installing the App on other.", label="Choose repository"),),
                         primary=("Install the App", "https://github.com/apps/example-hq/installations/new"),
                     ),
                 ),

@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from ....findings.steps import ByHand, Why
 from ....freshness import stale_after
-from .. import NOW, Example, Examples, Raised, ago, on, stored
+from .. import NOW, Example, Examples, Raised, ago, on, played, stored
 from .reboot import edge
 
 KIND = "host.health"
@@ -47,7 +47,7 @@ EXAMPLES = (
                         evidence=(("Source", "example-agent.sources.disabled"),),
                         steps=(
                             ByHand(
-                                "Read the disabled source",
+                                "Read source",
                                 f'ssh {EDGE} "sudo cat /etc/apt/sources.list.d/example-agent.sources.disabled"',
                                 Why.NOT_GRANTED,
                                 EDGE,
@@ -84,11 +84,11 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on(EDGE, "3 security upgrades waiting"),
-                        presses=("Install the waiting upgrades",),
+                        presses=played("security-upgrades-waiting"),
                         evidence=(("All upgrades waiting", "12"),),
                         steps=(
                             ByHand(
-                                "Install the waiting upgrades",
+                                "Install upgrades",
                                 f'ssh {EDGE} "sudo apt-get upgrade"',
                                 Why.NOT_GRANTED,
                                 EDGE,

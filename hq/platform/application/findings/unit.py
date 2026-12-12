@@ -263,7 +263,7 @@ def stopped_reporting(
     # whose unit stopped is started.
     runs = any(each.unit == unit and each.active == "active" for _, units in machine_units(estate) for each in units)
     verb = "restart" if runs else "start"
-    start = ByHand("Start the worker again", f"sudo systemctl {verb} {shlex.quote(unit)}", Why.NOT_GRANTED)
+    start = ByHand("Start worker", f"sudo systemctl {verb} {shlex.quote(unit)}", Why.NOT_GRANTED)
 
     return Finding(
         rule=rule,
@@ -274,7 +274,7 @@ def stopped_reporting(
         severity=severity,
         gist=say(t"Last seen {when(seen_at)}."),
         evidence=(("Last seen", when(seen_at)),),
-        fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start the worker"),
+        fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start worker"),
         primary=primary,
         follows=unit_causes(estate, unit),
         look_into=LookInto(machine=unit_machine(estate, unit), service_unit=unit),
@@ -348,7 +348,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                         unit.unit,
                         ByHand.on(
                             node.label,
-                            f"Start {unit.named} again",
+                            f"Start {unit.named}",
                             f"systemctl start {shlex.quote(unit.unit)}",
                             Why.NOT_GRANTED,
                         ),
@@ -381,7 +381,7 @@ _failed_by_name = OnEachMachine(
         step
         for unit in row.failed
         for step in ByHand.on(
-            node.label, f"Start {unit.said} again", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED
+            node.label, f"Start {unit.said}", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED
         )
     ),
 )
@@ -597,7 +597,7 @@ _restarting = OnEachMachine(
         unit.unit,
         ByHand.on(
             node.label,
-            "Once it is fixed, clear its restart count",
+            "Clear restart count",
             f"systemctl reset-failed {shlex.quote(unit.unit)}",
             Why.NOT_GRANTED,
         ),
@@ -654,7 +654,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Read the job's log on the machine, fix the error it reports, then start it again.",
-                label="Read the job's log",
+                label="Read job log",
             ),
             "HQ reads that the job failed, not why.",
         ),
@@ -670,7 +670,7 @@ RULES: tuple[FindingRule, ...] = (
         _absent,
         gathered=True,
         remedy=Yours(
-            Do("Install HQ's release on the machine, or start the job there.", label="Install HQ's release there"),
+            Do("Install HQ's release on the machine, or start the job there.", label="Install HQ"),
             "Only a deploy of HQ installs its jobs on the machine.",
         ),
         bars={Tone.SERIOUS: "a job HQ needs is not installed or not turned on"},
@@ -682,7 +682,7 @@ RULES: tuple[FindingRule, ...] = (
         _stalled,
         gathered=True,
         remedy=Yours(
-            Do("Read the job's log on the machine, then start the job.", label="Read the job's log, then start it"),
+            Do("Read the job's log on the machine, then start the job.", label="Read job log"),
             "HQ reads that the job is late, not why.",
         ),
         bars={
@@ -701,7 +701,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Read the service's log on the machine, fix the error it reports, then clear its restart count.",
-                label="Read the service's log",
+                label="Read service log",
             ),
             "HQ reads that the service restarts, not why.",
         ),
@@ -719,7 +719,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Check that systemd answers on the controller's machine. If it does and HQ still cannot read its units, deploy HQ.",
-                label="Check that systemd answers",
+                label="Check systemd",
             ),
             "HQ reads nothing from systemd there to act on.",
         ),

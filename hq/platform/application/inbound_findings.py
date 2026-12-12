@@ -68,7 +68,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
             ),
             fixes=(
                 ByHand(
-                    "Deploy it from the commit production runs",
+                    "Deploy Worker",
                     "gh workflow run deploy-worker.yml --ref main",
                     Why.NOT_GRANTED,
                 ),
@@ -97,8 +97,8 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Secret", route.secret),
             ),
             fixes=(
-                Do(f"Set the Worker's {route.secret} to the one {route.named} uses.", label="Set the Worker's secret"),
-                ByHand("Upload it", "mise run worker:deploy --with-secrets", Why.NOT_GRANTED),
+                Do(f"Set the Worker's {route.secret} to the one {route.named} uses.", label="Set Worker secret"),
+                ByHand("Upload secret", "mise run worker:deploy --with-secrets", Why.NOT_GRANTED),
             ),
             primary=opens("Open events", reverse("control_plane:events")),
             observed_at=worker.standing.sight.observed_at,
@@ -120,7 +120,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Check that the event listener on HQ's machine is running and reaches the Worker.",
-                label="Check the event listener",
+                label="Check listener",
             ),
             "HQ cannot tell why the listener does not reach the Worker.",
         ),
@@ -135,7 +135,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Run Deploy Worker, which deploys the events Worker from the commit production runs.",
-                label="Run Deploy Worker",
+                label="Deploy Worker",
             ),
             "HQ has no command that deploys the Worker.",
         ),
@@ -149,7 +149,7 @@ RULES: tuple[FindingRule, ...] = (
         _refusing,
         gathered=True,
         remedy=Yours(
-            Do("Set the Worker's secret for the route to the one its sender uses.", label="Set the Worker secret"),
+            Do("Set the Worker's secret for the route to the one its sender uses.", label="Set Worker secret"),
             "HQ has no credential that can set Worker secrets.",
         ),
         bars={Tone.ATTENTION: "every request to a route in the last hour was refused for its signature or token"},

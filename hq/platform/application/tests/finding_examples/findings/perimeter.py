@@ -1,12 +1,10 @@
-from datetime import timedelta
-
-from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.platform.core.testing import connection
 
 from ....connections.reachable import ConnectionInstance, ConnectionLink, ConnectionSpec
 from ....plugin_testing import offering
 from ....security import Capability
-from .. import AT, Example, Examples, Raised, Says, on
+from ...test_paths import estate
+from .. import Example, Examples, Raised, Says, on, played, visited
 
 PERIMETER = "host.perimeter"
 
@@ -37,21 +35,16 @@ def perimeter(raises: tuple[Says, ...] = (), **record) -> Example:
     )
 
 
-def reaching(*hosts: str, measured: tuple[str, ...] = (), raises: tuple[Says, ...] = ()) -> Example:
-    """A connection that reaches ``hosts``, and analytics counting visitors to those ``measured``."""
+def reaching(
+    *hosts: str, measured: tuple[str, ...] = (), sites: bool = False, raises: tuple[Says, ...] = ()
+) -> Example:
+    """A connection that reaches ``hosts``, analytics counting visitors to
+    those ``measured``, and with ``sites`` the sites ``test_paths.estate`` serves."""
 
     def given():
-        for host in measured:
-            site = AnalyticsSite.objects.create(site_tag=f"tag-{host}", host=host)
-            RumDaily.objects.create(
-                site=site,
-                date=AT.date() - timedelta(days=1),
-                dimension=RumDaily.Dimension.PATH,
-                value="/",
-                pageviews=250,
-                visits=200,
-                sample_interval=1,
-            )
+        if sites:
+            estate()
+        visited(*measured)
         instance = ConnectionInstance(
             "one",
             "One",
@@ -96,7 +89,7 @@ EXAMPLES = (
         fires=(
             perimeter(
                 firewall_unit="inactive",
-                raises=(Raised(on("SSH", "Its firewall is not running"), presses=("Start the firewall",)),),
+                raises=(Raised(on("SSH", "Its firewall is not running"), presses=played("firewall-stopped")),),
             ),
         ),
         quiet=(perimeter(),),
@@ -104,15 +97,18 @@ EXAMPLES = (
     Examples(
         "reached-but-unmeasured",
         fires=(
-            # An unmeasured name beside a measured one.
+            # An unmeasured site beside a measured one.
             reaching(
                 "counted.example.com",
-                "uncounted.example.com",
+                "example.com",
                 measured=("counted.example.com",),
-                raises=("No visitor counts",),
+                sites=True,
+                raises=(on("example.com", "No visitor counts"),),
             ),
         ),
         quiet=(
+            # A name HQ knows of only as a connection's target is no site of its own.
+            reaching("counted.example.com", "uncounted.example.com", measured=("counted.example.com",)),
             # A connection nothing measures is not a per-name gap.
             reaching("a.example.com", "b.example.com"),
             # A fully measured one.

@@ -23,7 +23,7 @@ from ..action_links import READ_NOW_CAPABILITY, read_now_payload
 from ..attention import finding_why
 from ..dashboard import estate_rows, work_queue
 from ..derivation_testing import frozen, uncached
-from ..findings import rules
+from ..findings import derived, rules
 from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
 from ..findings.model import Finding, FindingRule
 from ..findings.rules import RULE_MODULES, rule_for
@@ -36,6 +36,7 @@ from ..projection import projection_scope
 from ..security import cli_principal
 from ..tone import Tone
 from ..topology import derive_topology
+from ..topology_model import Topology
 from .finding_examples import AT, Ago, Example, Examples, Raised, Stored
 
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
@@ -89,9 +90,18 @@ def a_controller() -> None:
 
 
 class Walked:
-    """What one example's estate raises, read as every door reads it."""
+    """What one example's estate raises, read as every door reads it;
+    ``unserved``, with every name in it serving no site."""
 
-    def __init__(self, rule: FindingRule, example: Example, *, failed: bool = False, raising: Exception | None = None):
+    def __init__(
+        self,
+        rule: FindingRule,
+        example: Example,
+        *,
+        failed: bool = False,
+        raising: Exception | None = None,
+        unserved: bool = False,
+    ):
         a_controller()
         _store(example.readings, failed=failed)
         with (
@@ -99,19 +109,34 @@ class Walked:
             override_settings(**example.settings, **({"SEVERINO_STRICT_PRINT": False} if raising else {})),
             _raises(rule, raising) if raising else nullcontext(),
             mock.patch.object(hq_self, "host_addresses", return_value=frozenset({*LOOPBACK, *example.hq_at})),
+            mock.patch.object(derived, "derive_topology", _serving_nothing) if unserved else nullcontext(),
             uncached(),
             projection_scope(),
         ):
             # The operator the queue reads as, so the queue is answered from
             # the findings read here rather than deriving them again.
             operator = cli_principal()
-            topology = derive_topology(principal=operator)
+            topology = derived.derive_topology(principal=operator)
             self.detected = rule.detect(_estate(topology, operator))
             self.found: tuple[Finding, ...] = estate_findings(principal=operator, rule=rule.name)
             self.every: tuple[Finding, ...] = estate_findings(principal=operator)
             # An item's own key, and each of what it says beneath it.
             self.queued = {each["key"] for item in work_queue() for each in (item, *item["consequences"])}
         self.subjects = {node.id: node for node in topology.nodes}
+
+
+def _serving_nothing(**kwargs: Any) -> Topology:
+    """The topology, each name in it one nothing HQ knows answers at and no visitor reached."""
+
+    from ..findings.model import NAME_KINDS
+
+    topology = derive_topology(**kwargs)
+    return replace(
+        topology,
+        nodes=tuple(
+            replace(node, answers=False, pageviews=None) if node.kind in NAME_KINDS else node for node in topology.nodes
+        ),
+    )
 
 
 def _raises(rule: FindingRule, error: Exception) -> AbstractContextManager[object]:
@@ -198,7 +223,7 @@ class EveryRuleTests(TestCase):
                 )
 
     def test_every_example_of_every_rule(self):
-        walked_beside = False
+        walked_beside = quieted = False
         for module in rule_modules():
             # As HQ composes it: raised under the section that declares it.
             rules = {rule.name: rule_for(rule.name) for rule in module.RULES}
@@ -209,8 +234,13 @@ class EveryRuleTests(TestCase):
                 beside: tuple[int, Example, set[str]] | None = None
                 for index, example in enumerate((*examples.fires, *examples.quiet)):
                     with self.subTest(rule=rule.name, example=index), transaction.atomic():
-                        others = _others(rule, self._walk(rule, example).every)
+                        walked = self._walk(rule, example)
+                        others = _others(rule, walked.every)
                         transaction.set_rollback(True)
+                    if index < len(examples.fires):
+                        with self.subTest(rule=rule.name, example=index, names="unserved"), transaction.atomic():
+                            quieted |= self._walk_unserved(rule, example, walked)
+                            transaction.set_rollback(True)
                     if index < len(examples.fires) and (beside is None or len(others) > len(beside[2])):
                         beside = (index, example, others)
                 if beside is not None:
@@ -229,6 +259,29 @@ class EveryRuleTests(TestCase):
                                 "raises of the failure",
                             )
         self.assertTrue(walked_beside, "some rule raises beside another rule's findings")
+        self.assertTrue(quieted, "some rule's finding about a name is quiet once the name serves nothing")
+
+    def _walk_unserved(self, rule: FindingRule, example: Example, served: Walked) -> bool:
+        """``example`` walked again with every name in it serving no site: a
+        finding about one of them stands only where its rule stands on such
+        a name, and every other finding stands as it did. Whether a finding
+        about a name went quiet."""
+
+        from ..findings.model import NAME_KINDS
+
+        about_names = {
+            finding.said
+            for finding in served.found
+            if (node := served.subjects.get(finding.subject)) is not None and node.kind in NAME_KINDS
+        }
+        quiet = set() if rule.unserved_names else about_names
+        walked = Walked(rule, example, unserved=True)
+        self.assertEqual(
+            {finding.said for finding in walked.found},
+            {finding.said for finding in served.found} - quiet,
+            "a finding about a name that serves nothing stands only where its rule says it stands on one",
+        )
+        return bool(quiet)
 
     def test_a_check_that_raises_fails_where_a_developer_sees_it(self):
         error = RuntimeError("An example check raised.")

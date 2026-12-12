@@ -3,7 +3,7 @@ from hq.platform.core.testing import declare
 from ....display_words import Code
 from ....findings.steps import Do
 from ...test_paths import record
-from .. import Example, Examples, Raised, Says, on
+from .. import Example, Examples, Raised, Says, on, visited
 
 ZONE = "cloudflare.zone"
 RECORD = "cloudflare.dns_record"
@@ -67,7 +67,7 @@ EXAMPLES = (
                             ("Record", Code("_acme-challenge.example.com")),
                             ("Record", Code("_acme-challenge.www.example.com")),
                         ),
-                        steps=(Do("Delete each record named here at the DNS provider.", label="Delete the records"),),
+                        steps=(Do("Delete each record named here at the DNS provider.", label="Delete records"),),
                     ),
                 ),
             ),
@@ -88,7 +88,7 @@ EXAMPLES = (
                             Do(
                                 "Add this CAA record to example.com.",
                                 value='0 issue "letsencrypt.org"',
-                                label="Add the CAA record",
+                                label="Add CAA record",
                             ),
                         ),
                     ),
@@ -110,6 +110,8 @@ EXAMPLES = (
                     zone(ssl="full", min_tls_version="1.0"),
                     zone("example.net", ssl="strict", min_tls_version="1.2"),
                 ),
+                # A site visitors reach, whose TLS settings guard them.
+                given=lambda: visited("example.com"),
                 raises=(
                     Raised(
                         on("example.com", "Accepts weaker TLS than example.net"),
@@ -121,7 +123,7 @@ EXAMPLES = (
                             Do(
                                 "In Cloudflare's SSL/TLS settings for example.com, set the encryption mode to "
                                 "Full (strict) and the minimum TLS version to 1.2, as on example.net.",
-                                label="Change the SSL/TLS setting",
+                                label="Change SSL/TLS",
                             ),
                         ),
                     ),

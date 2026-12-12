@@ -206,8 +206,8 @@ class EveryEmittedRemedyOpensReadyTests(TestCase):
         labels = {label for label, _url in _command_links(self.emitted())}
 
         # The fixture is only worth something while it raises these.
-        self.assertIn("Change the internal record", labels)
-        self.assertIn("Add an access list", labels)
+        self.assertIn("Change internal record", labels)
+        self.assertIn("Add access list", labels)
         self.assertIn("Keep the live version", labels)
         self.assertIn("Remove empty groups", labels)
         self.assertIn(capability_words(UPDATE_CAPABILITY), labels)

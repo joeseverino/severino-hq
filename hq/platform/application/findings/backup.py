@@ -125,11 +125,11 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                     BACKUP_UNIT,
                     ByHand.on(
                         unit_machine(estate, BACKUP_UNIT),
-                        "Run the backup now",
+                        "Run backup",
                         f"systemctl start {BACKUP_UNIT}",
                         Why.NOT_GRANTED,
                     ),
-                    intent="Run the backup now",
+                    intent="Run backup",
                 )
                 if copy.manages
                 else (
@@ -158,7 +158,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Check the backup unit ran, then that the controller copies its archive off-site on its next pass.",
-                label="Check the backup unit ran",
+                label="Check backup unit",
             ),
             RUNS_DECLARED_UNITS,
         ),

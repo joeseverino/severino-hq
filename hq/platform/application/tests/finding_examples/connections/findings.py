@@ -79,7 +79,7 @@ EXAMPLES = (
                         steps=(
                             Do(
                                 "Check that 192.0.2.9 is up and the controller can reach it",
-                                label="Check the service is up",
+                                label="Check service",
                             ),
                         ),
                     ),
@@ -93,7 +93,7 @@ EXAMPLES = (
                         steps=(
                             Do(
                                 "Check that proxy.example.com is up and the controller can reach it",
-                                label="Check the service is up",
+                                label="Check service",
                             ),
                         ),
                     ),

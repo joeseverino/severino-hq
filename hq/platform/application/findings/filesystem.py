@@ -95,9 +95,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _nearly_full,
         gathered=True,
-        remedy=Yours(
-            Do("Free space on the mount.", label="Free space on the mount"), "Which files to remove is yours to judge."
-        ),
+        remedy=Yours(Do("Free space on the mount.", label="Free space"), "Which files to remove is yours to judge."),
         bars={
             Tone.SERIOUS: f"free space is under {SERIOUS_FREE} and {SERIOUS_SHARE} of the disk",
             Tone.ATTENTION: f"free space is under {ATTENTION_FREE} and {ATTENTION_SHARE} of the disk",

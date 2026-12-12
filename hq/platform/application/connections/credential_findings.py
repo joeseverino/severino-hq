@@ -131,15 +131,15 @@ def answer_steps(node: Any) -> tuple[ByHand | Do, ...]:
                     *((f"{endpoint} is not the API.",) if endpoint else ()),
                     ended(f"Set the address in the connection's 1Password item, {address_fields()}"),
                 ),
-                label="Point it at the service's API",
+                label="Fix API address",
             ),
         )
     if failure == NETWORK_FAILURE:
         where = _host(endpoint) or "the machine it points at"
-        return (Do(f"Check that {where} is up and the controller can reach it", label="Check the service is up"),)
+        return (Do(f"Check that {where} is up and the controller can reach it", label="Check service"),)
     if failure in REFUSALS:
         return mint_steps(node) or (
-            Do("Replace the credential in the connection's 1Password item", label="Replace the credential"),
+            Do("Replace the credential in the connection's 1Password item", label="Replace credential"),
         )
     return ()
 
@@ -222,9 +222,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         missing_permissions,
         remedy=Outside(
-            Do(
-                "Grant the missing permissions, by the step on the connection's page.", label="Grant what it is missing"
-            ),
+            Do("Grant the missing permissions, by the step on the connection's page.", label="Grant permissions"),
             "Only its provider grants a token a permission.",
             _granted_on,
         ),
@@ -235,7 +233,7 @@ RULES: tuple[FindingRule, ...] = (
         "Token expiring",
         Tone.ATTENTION,
         expiring,
-        remedy=Yours(Do("Make a new token from the connection's page.", label="Make a new token"), _CANNOT_ISSUE),
+        remedy=Yours(Do("Make a new token from the connection's page.", label="Make token"), _CANNOT_ISSUE),
         bars={
             Tone.SERIOUS: "a token has expired",
             Tone.ATTENTION: "a token is inside its renewal window",

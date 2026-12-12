@@ -127,7 +127,7 @@ COULD_NOT_RUN = FindingRule(
     Tone.ATTENTION,
     _of_checks_that_raised,
     remedy=Yours(
-        Do("Read the check's error in Errors, then fix its cause.", label="Read the check's error"),
+        Do("Read the check's error in Errors, then fix its cause.", label="Read error"),
         "HQ records the error, not its cause.",
     ),
     bars={Tone.ATTENTION: "a check failed with an error, so what it would find is unknown"},
@@ -194,7 +194,9 @@ def _raised_under(domain: str, rule: FindingRule) -> FindingRule:
 def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
     """What ``declared`` finds in ``estate``: the one place a rule's detector
     runs, so a rule that raises costs only its own findings, said in their
-    place as a finding of ``COULD_NOT_RUN``."""
+    place as a finding of ``COULD_NOT_RUN``, and a finding about a name that
+    serves nothing is raised only by a rule that stands on one
+    (``FindingRule.unserved_names``)."""
 
     try:
         # An extension's detector is typed by nothing HQ checks.
@@ -203,6 +205,8 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
         if len(found) != len(answered):
             stray = next(item for item in answered if not isinstance(item, Finding))
             raise TypeError(f"The finding rule {declared.name} answered {stray!r}, which is not a Finding.")
+        if not declared.unserved_names:
+            found = tuple(finding for finding in found if estate.serves(finding.subject))
         return _placed(found, estate.principal or cli_principal())
     except Exception as error:  # noqa: BLE001 - one check that raises never takes every other's findings with it
         refused(f"The finding rule {declared.name} raised.", f"The finding rule {declared.name} could not run.", error)

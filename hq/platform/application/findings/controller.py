@@ -172,11 +172,9 @@ def _restart(machine: str, environment: dict) -> tuple[ByHand, ...]:
         commands.append(f"docker restart $(docker ps -q --filter label={label})")
     if not commands:
         return ()
-    held = get_text_list(holders, "and")
-    restarted = f"{held}, then {reader}," if holders and reader else held or reader
     return ByHand.on(
         machine,
-        f"Restart {restarted} on {machine}, so {'they open' if holders else 'it opens'} the Docker socket again",
+        "Restart containers",
         commands[0] if not reader else f"sh -c '{' && '.join(commands)}'",
         Why.CHANNEL,
     )
@@ -243,11 +241,11 @@ def _skipped_remedies(node: TopologyNode) -> tuple[Does, ...]:
     """
 
     if node.kind_key == CONTAINER_KIND:
-        return (Does("infrastructure.resource.update", node.label, intent="Mark it as running only sometimes"),)
+        return (Does("infrastructure.resource.update", node.label, intent="Mark as occasional"),)
     provider = PROVIDERS.get(node.kind_key)
     if provider is not None and provider.declaration_only:
         return ()
-    return tuple(replace(remedy, intent="Create it again") for remedy in reconcile_remedy(node))
+    return tuple(replace(remedy, intent="Recreate it") for remedy in reconcile_remedy(node))
 
 
 def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -461,7 +459,7 @@ def _reports_itself(node: TopologyNode) -> bool:
 
 
 # What fixes a fault a resource reports, in words.
-_FIX_THE_ERROR = Do("Open it, fix the error, then apply again.", label="Fix the error and apply again")
+_FIX_THE_ERROR = Do("Open it, fix the error, then apply again.", label="Fix and apply")
 
 
 def _fixed_where_reported(node: TopologyNode) -> Yours | None:
@@ -726,8 +724,8 @@ def _refresh_steps(machine: str) -> tuple[Fix, ...]:
     return on_unit(
         "infrastructure.resource.start",
         unit,
-        ByHand.on(machine, "Run the refresh job now", f"systemctl start {unit}", Why.NOT_GRANTED),
-        intent="Run the refresh job now",
+        ByHand.on(machine, "Run refresh job", f"systemctl start {unit}", Why.NOT_GRANTED),
+        intent="Run refresh job",
     )
 
 
@@ -817,7 +815,7 @@ def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key:
             Do(
                 "On the client's Credentials tab, under Signing keys, remove this key and save.",
                 value=key,
-                label="Remove the key",
+                label="Remove key",
             )
             for key in other
         ),
@@ -825,7 +823,7 @@ def _pocket_id_keys(client: PocketIDClient, owner: str, key_id: str, public_key:
             Do(
                 "On the client's Credentials tab, remove the federated credential that names this key set, and save.",
                 value=address,
-                label="Remove the key set",
+                label="Remove key set",
             )
             for address in client.addresses
         ),
@@ -860,13 +858,13 @@ def _delete_secret(secret: PocketIDSecret) -> Iterator[Do]:
         yield Do(
             "On the client's Credentials tab, under Client secrets, delete the secret that starts with this.",
             value=secret.prefix,
-            label="Delete the secret",
+            label="Delete secret",
         )
     elif (created := moment(secret.created)) is not None:
         yield Do(
             "On the client's Credentials tab, under Client secrets, delete the secret created on this day.",
             value=when_exact(localdate(created)),
-            label="Delete the secret",
+            label="Delete secret",
         )
 
 
@@ -897,7 +895,7 @@ def _pocket_id_claims(policy: PocketIDPolicy, owner: str) -> Iterator[PocketIDLe
             if built_in
             else "Under Administration, Claim mappings, open this policy.",
             value="" if built_in else policy.name,
-            label="Open the policy",
+            label="Open policy",
         ),
         Do(
             "Turn on Access token in each of these mappings, keeping its scope and source, and save.",
@@ -1016,7 +1014,7 @@ RULES: tuple[FindingRule, ...] = (
             Do(
                 f"Check the machine's vault holds the connection items, run the refresh job, then press "
                 f"{CONTROLLER_REFRESH.words()}.",
-                label="Check the vault's connection items",
+                label="Check vault items",
             ),
             "Only the machine's vault holds its connection items.",
         ),
@@ -1028,7 +1026,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _work_that_keeps_failing,
         remedy=Yours(
-            Do("Read the controller's log and fix the error it reports.", label="Read the controller's log"),
+            Do("Read the controller's log and fix the error it reports.", label="Read controller log"),
             "HQ cannot read the controller's log.",
         ),
         bars={Tone.ATTENTION: "work through a connection that answers keeps failing"},
@@ -1041,7 +1039,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 f"Check the controller is running, then press {CONTROLLER_REFRESH.words('all')}.",
-                label="Check the controller is running",
+                label="Check controller",
             ),
             RUNS_DECLARED_UNITS,
         ),
@@ -1056,7 +1054,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Restart the containers that mount Docker's socket, then Portainer or its agent.",
-                label="Restart the containers that mount the socket",
+                label="Restart containers",
             ),
             "HQ restarts containers through Portainer, which cannot reach Docker there.",
         ),
@@ -1070,7 +1068,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Remove it from HQ if it is gone, or mark it as running only sometimes.",
-                label="Remove it from HQ",
+                label="Remove from HQ",
             ),
             "HQ cannot tell whether it was removed on purpose.",
         ),
@@ -1085,7 +1083,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 f"Fix the connection that reads this type of record, then press {CONTROLLER_REFRESH.words()}.",
-                label="Fix the connection",
+                label="Fix connection",
             ),
             "HQ cannot fix a connection that does not answer.",
         ),
@@ -1108,7 +1106,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _reconciled_but_still_wrong,
         remedy=Yours(
-            Do("Change HQ's config to one the service accepts, then apply again.", label="Change HQ's config"),
+            Do("Change HQ's config to one the service accepts, then apply again.", label="Change config"),
             "HQ cannot tell which setting was refused.",
         ),
         bars={Tone.SERIOUS: "HQ applied its config and the service still differs"},
@@ -1119,7 +1117,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _weakly_verified,
         remedy=Yours(
-            Do("Apply HQ's config to read them back.", label="Apply HQ's config"),
+            Do("Apply HQ's config to read them back.", label="Apply config"),
             "HQ cannot read this setting from the service.",
         ),
         subsumes=("resource-unchecked",),
@@ -1134,7 +1132,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Fix the error the write reported, then apply HQ's config again.",
-                label="Fix the write and apply again",
+                label="Fix and apply",
             ),
             "HQ cannot tell what to change from what the write said.",
         ),
@@ -1146,7 +1144,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _never_observed,
         remedy=Yours(
-            Do("Check its exact name on the service, or remove it from HQ.", label="Check its name on the service"),
+            Do("Check its exact name on the service, or remove it from HQ.", label="Check name"),
             "HQ cannot tell whether it exists under another name.",
         ),
         subsumes=("resource-unchecked",),
@@ -1158,7 +1156,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _unchecked,
         remedy=Yours(
-            Do("Apply HQ's config to it to read it back.", label="Apply HQ's config to it"),
+            Do("Apply HQ's config to it to read it back.", label="Apply config"),
             "HQ does not change this type. Change it at its source.",
         ),
         bars={Tone.ATTENTION: "HQ has no way to check a record against its service"},
@@ -1169,7 +1167,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _pocket_id_drifted,
         remedy=Yours(
-            Do("Set it in Pocket ID as the steps say.", label="Set it in Pocket ID"),
+            Do("Set it in Pocket ID as the steps say.", label="Set in Pocket ID"),
             "HQ only reads Pocket ID's clients and policies, and never writes them.",
         ),
         bars={Tone.SERIOUS: "HQ read it right in Pocket ID before and reads it wrong now"},

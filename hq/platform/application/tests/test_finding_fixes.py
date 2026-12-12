@@ -207,7 +207,7 @@ class ProductionFindingsTests(TestCase):
         self.assertIn("docker rm -f example-leftover", steps_text(finding))
         self.assertTrue(
             any(
-                remedy["label"] == "Adopt it"
+                remedy["label"] == "Adopt container"
                 for remedy in [step["link"] for step in finding["steps"] if step["kind"] == "press"]
             )
         )

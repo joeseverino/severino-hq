@@ -75,7 +75,7 @@ BROUGHT = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}
 SET_APP = Do(
     "On example-box, set the image of app where it is defined, then start it again.",
     value="image: ghcr.io/example/app:v1.3.0",
-    label="Set the image",
+    label="Set image",
 )
 PINNED = f"ghcr.io/example/app:v1.2.1@{TARGET}"
 PLANNED, LISTED = "/infrastructure/example-box-app/#upgrade", "/infrastructure/containers/"
@@ -87,7 +87,7 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
     """A vulnerable app the internet reaches with no move worth making: said,
     not urged, and no step makes one."""
 
-    steps = (Do("Move it to a release that fixes it.", label="Move to a release that fixes it"),)
+    steps = (Do("Move it to a release that fixes it.", label="Upgrade release"),)
     away, here = on("app", f"{ADVISED}, and {why}")
     # On the page of a container HQ declares, it is said without the container's name.
     here = here if "declared" in said else away

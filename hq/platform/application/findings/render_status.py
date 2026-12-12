@@ -185,7 +185,6 @@ def _job(rendering: Rendering, among: tuple[Rendering, ...]) -> str:
 def _run_again(
     node: TopologyNode,
     renderings: tuple[Rendering, ...],
-    label: str,
     notes: tuple[str, ...] = (),
 ) -> tuple[Fix, ...]:
     """Start each refresh job whose unit HQ knows, on the machine."""
@@ -198,9 +197,13 @@ def _run_again(
             "infrastructure.resource.start",
             unit,
             ByHand.on(
-                node.label, label + _job(rendering, renderings), f"systemctl start {unit}", Why.NOT_GRANTED, notes
+                node.label,
+                "Run refresh job" + _job(rendering, renderings),
+                f"systemctl start {unit}",
+                Why.NOT_GRANTED,
+                notes,
             ),
-            intent="Run the refresh job now",
+            intent="Run refresh job",
         )
     )
 
@@ -256,7 +259,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Last refreshed", when(rendering.confirmed_at)),
                     )
                 ),
-                fixes=_run_again(node, failed, "Run it again"),
+                fixes=_run_again(node, failed),
                 look_into=_look_into(failed),
             )
         )
@@ -317,7 +320,7 @@ def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(item for rendering in stale for item in _stale_evidence(rendering)),
                     ("Due", f"Every {Span(RENDER_EVERY)}, in full every {Span(FULL_READ_EVERY)}"),
                 ),
-                fixes=_run_again(node, stale, "Run it now"),
+                fixes=_run_again(node, stale),
                 look_into=_look_into(stale),
             )
         )
@@ -363,7 +366,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                         notes=("TOKEN_NEEDED means it has not been given its credentials file.",),
                         label="Restart 1Password Connect",
                     ),
-                    *_run_again(node, stalled, "Then run the refresh again"),
+                    *_run_again(node, stalled),
                 ),
             )
         )
@@ -404,7 +407,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                         ),
                     )
                 ),
-                fixes=_run_again(node, unread, "Run it once", ("If HQ still cannot read it, deploy HQ.",)),
+                fixes=_run_again(node, unread, ("If HQ still cannot read it, deploy HQ.",)),
             )
         )
     return tuple(found)
@@ -422,7 +425,7 @@ RULES: tuple[FindingRule, ...] = (
         _failing,
         gathered=True,
         remedy=Yours(
-            Do("Read the refresh job's log, fix the cause, then run it again.", label="Read the refresh job's log"),
+            Do("Read the refresh job's log, fix the cause, then run it again.", label="Read job log"),
             "HQ reads that the refresh failed, not why.",
         ),
         bars={
@@ -438,7 +441,7 @@ RULES: tuple[FindingRule, ...] = (
         _stale,
         gathered=True,
         remedy=Yours(
-            Do("Check the refresh job's timer is on, then run the job.", label="Check the refresh job's timer"),
+            Do("Check the refresh job's timer is on, then run the job.", label="Check job timer"),
             RUNS_DECLARED_UNITS,
         ),
         bars={
@@ -468,7 +471,7 @@ RULES: tuple[FindingRule, ...] = (
         _unread,
         gathered=True,
         remedy=Yours(
-            Do("Run the refresh job. If HQ still cannot read it, deploy HQ.", label="Run the refresh job"),
+            Do("Run the refresh job. If HQ still cannot read it, deploy HQ.", label="Run refresh job"),
             RUNS_DECLARED_UNITS,
         ),
         bars={Tone.ATTENTION: "HQ cannot read when credentials were last refreshed"},

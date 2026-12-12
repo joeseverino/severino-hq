@@ -89,7 +89,7 @@ _EMPTY_GROUP_GRANTED = _GrantedToNobody(
     many="no members but are still granted access",
     step=Do(
         "Remove {names} from the policy's groups and from every rule that names them, or add their members.",
-        label="Remove the group, or add members",
+        label="Fix group",
     ),
 )
 _TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
@@ -101,7 +101,7 @@ _TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
     many="granted access but no device has them",
     step=Do(
         "Remove {names} from the rules that name them, or tag the devices they were meant for.",
-        label="Remove the tag, or tag its devices",
+        label="Fix tag",
     ),
 )
 
@@ -223,7 +223,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _tag_granted_to_nobody,
         remedy=Yours(
-            Do("Remove the tag from its rules, or tag its devices.", label="Remove the tag, or tag its devices"),
+            Do("Remove the tag from its rules, or tag its devices.", label="Fix tag"),
             "HQ cannot tell whether the rule or the devices are wrong.",
         ),
         bars={Tone.NEUTRAL: "the policy grants a tag that no device carries"},
@@ -236,7 +236,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "In Tailscale's DNS settings, set the nameserver to the DNS server's tailnet address.",
-                label="Set the tailnet's nameserver",
+                label="Set nameserver",
             ),
             "HQ cannot change the tailnet's DNS settings.",
         ),
@@ -259,7 +259,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _empty_group_granted,
         remedy=Yours(
-            Do("Remove the group from the policy, or add its members.", label="Remove the group, or add members"),
+            Do("Remove the group from the policy, or add its members.", label="Fix group"),
             "HQ edits only a policy it manages.",
         ),
         bars={Tone.NEUTRAL: "the policy grants access to a group with no members"},
@@ -273,7 +273,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Remove the port from the grant, and deny it in its policy test.",
-                label="Remove the port from the grant",
+                label="Remove port",
             ),
             "HQ edits only a policy it manages.",
         ),
@@ -287,7 +287,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Narrow HQ's trusted networks to the tailnet's addresses and routes, then restart HQ.",
-                label="Narrow HQ's trusted networks",
+                label="Narrow trusted networks",
             ),
             "HQ cannot change its own deploy settings.",
         ),

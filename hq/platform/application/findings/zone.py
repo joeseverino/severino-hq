@@ -90,7 +90,7 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 evidence=tuple(("Record", Code(name)) for name in stale),
-                fixes=(Do("Delete each record named here at the DNS provider.", label="Delete the records"),),
+                fixes=(Do("Delete each record named here at the DNS provider.", label="Delete records"),),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -127,7 +127,7 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
                     Do(
                         ended(f"Add this CAA record to {zone.zone}"),
                         value=f'0 issue "{MANAGED_ISSUER}"',
-                        label="Add the CAA record",
+                        label="Add CAA record",
                     ),
                 ),
                 primary=opens("Open certificate", certificate.url),
@@ -204,7 +204,7 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=(
                     Do(
                         ended(f"In Cloudflare's SSL/TLS settings for {name}, {change}, as on {best}"),
-                        label="Change the SSL/TLS setting",
+                        label="Change SSL/TLS",
                     ),
                 ),
             )
@@ -239,7 +239,7 @@ def _spf_over(estate: FindingEstate) -> tuple[Finding, ...]:
                     Do(
                         f"Remove senders from the SPF record, or name their addresses in place of an include, "
                         f"until it needs {SPF_LOOKUP_LIMIT} lookups or fewer.",
-                        label="Cut the SPF record's lookups",
+                        label="Cut SPF lookups",
                     ),
                 ),
                 primary=opens("Open senders", f"{_mail_page(zone)}#senders"),
@@ -266,7 +266,7 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                     Do(
                         "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
                         "or Reject it outright.",
-                        label="Tighten the DMARC policy",
+                        label="Tighten DMARC",
                     ),
                 ),
                 primary=opens("Open failed mail", f"{_mail_page(zone)}#failed-mail"),
@@ -299,13 +299,14 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _left_over,
         remedy=Outside(
-            Do("Delete the left-over challenge records at the DNS provider.", label="Delete the challenge records"),
+            Do("Delete the left-over challenge records at the DNS provider.", label="Delete challenge records"),
             "HQ removes a challenge record only in the issuance that made it, and these outlived theirs.",
             _dns_records,
         ),
         bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
         gathered=True,
+        unserved_names=True,
     ),
     FindingRule(
         CAA_REFUSES_RENEWAL,
@@ -313,13 +314,14 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _caa_refuses,
         remedy=Yours(
-            Do("Add a CAA record that permits the authority HQ renews with.", label="Add a CAA record"),
+            Do("Add a CAA record that permits the authority HQ renews with.", label="Add CAA record"),
             "HQ does not change a domain's CAA policy for you.",
         ),
         card=SECURITY_CARD,
         bars={Tone.ATTENTION: "a domain's CAA records refuse the authority a certificate HQ renews there needs"},
         clears="the CAA records permit that authority",
         gathered=True,
+        unserved_names=True,
     ),
     FindingRule(
         TLS_WEAKER,
@@ -329,7 +331,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Outside(
             Do(
                 "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
-                label="Raise the domain's TLS settings",
+                label="Raise TLS settings",
             ),
             "HQ's Cloudflare credentials read a domain's TLS settings and hold no permission to change them.",
             _tls_settings,
@@ -345,13 +347,14 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _spf_over,
         remedy=Yours(
-            Do(f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut the SPF record's lookups"),
+            Do(f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut SPF lookups"),
             "Which senders to keep is yours to decide.",
         ),
         card=MAIL_CARD,
         bars={Tone.ATTENTION: f"an SPF record needs more than {SPF_LOOKUP_LIMIT} DNS lookups"},
         clears=f"the SPF record needs {SPF_LOOKUP_LIMIT} lookups or fewer",
         gathered=True,
+        unserved_names=True,
     ),
     FindingRule(
         DMARC_NOT_ENFORCING,
@@ -359,14 +362,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _dmarc_not_enforcing,
         remedy=Yours(
-            Do(
-                "Set the DMARC policy to quarantine or reject on the domain's Email page.", label="Set the DMARC policy"
-            ),
+            Do("Set the DMARC policy to quarantine or reject on the domain's Email page.", label="Set DMARC policy"),
             "When every real sender passes is yours to judge from the reports.",
         ),
         card=MAIL_CARD,
         bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},
         clears="the policy quarantines or rejects failing mail",
         gathered=True,
+        unserved_names=True,
     ),
 )

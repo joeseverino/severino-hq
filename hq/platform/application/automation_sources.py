@@ -761,7 +761,7 @@ WAITS = Finds(
     "head-change-waits",
     "Merged changes waiting to apply",
     remedy=Yours(
-        Do("Read on its preview's page what would change, and apply it there.", label="Open its preview"),
+        Do("Read on its preview's page what would change, and apply it there.", label="Open preview"),
         "HQ applies a change to the machines only once you approve it.",
     ),
     clears="its apply runs, or a newer head previews with nothing to change",

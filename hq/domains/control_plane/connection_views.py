@@ -24,7 +24,7 @@ lazy from hq.platform.application.findings.derived import offered
 from .connection_tables import connections_table, setup_fields
 from .models import OperationRequest
 
-READ_VAULT = "Read the vault now"
+READ_VAULT = "Read vault"
 
 
 class ConnectionListView(PageMixin, TemplateView):

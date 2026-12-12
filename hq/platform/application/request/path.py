@@ -248,15 +248,13 @@ def _device_check(found: Connection) -> HopCheck:
         return HopCheck(
             Standing.UNMET,
             f"{found.address} forwarded this request and is not a trusted proxy.",
-            Do("If it is your proxy, add it to HQ's trusted proxies.", label="Add it to the trusted proxies"),
+            Do("If it is your proxy, add it to HQ's trusted proxies.", label="Trust proxy"),
         )
     if channel == "opaque":
         return HopCheck(
             Standing.UNMET,
             "Every hop is a trusted proxy, so HQ has no address for you.",
-            Do(
-                "Have the proxy pass the client's address in X-Forwarded-For.", label="Have the proxy pass your address"
-            ),
+            Do("Have the proxy pass the client's address in X-Forwarded-For.", label="Forward client address"),
         )
     if channel == "tailnet":
         return _tailnet_device_check(found)
@@ -275,7 +273,7 @@ def _device_check(found: Connection) -> HopCheck:
         f"{found.address} is in none of the ranges HQ accepts.",
         Do(
             "Turn on the trusted-network check in HQ's settings so HQ refuses other networks.",
-            label="Turn on the trusted-network check",
+            label="Turn on network check",
         ),
     )
 
@@ -300,7 +298,7 @@ def _tailnet_device_check(found: Connection) -> HopCheck:
     return HopCheck(
         Standing.UNMET,
         f"No tailnet device has {ended(found.address)}",
-        Do("Refresh the tailnet. A device shared in from another tailnet never appears.", label="Refresh the tailnet"),
+        Do("Refresh the tailnet. A device shared in from another tailnet never appears.", label="Refresh tailnet"),
     )
 
 
@@ -337,7 +335,7 @@ def _network(hop: Hop, context: _Context):
         ),
         Do(
             ended(f"Check which DNS server the device uses for {context.host}, and that the device is on the {here}"),
-            label="Check the device's DNS server",
+            label="Check device DNS",
         ),
     )
 
@@ -362,7 +360,7 @@ def _machine(hop: Hop, context: _Context):
             ended(f"HQ's records put it behind {hop.name}, but this request reached HQ on {own}"),
             Do(
                 "Correct the proxy host's forward address, or the machine HQ is recorded on.",
-                label="Correct the forward address",
+                label="Fix forward address",
             ),
         )
     if own:
@@ -387,7 +385,7 @@ def _ingress(hop: Hop, context: _Context):
         return evidence, HopCheck(
             Standing.UNMET,
             ended(f"{proxy} is in front of {context.host}, but this request reached HQ straight from {peer}"),
-            Do("Bind HQ to an address only the proxy can reach.", label="Bind HQ to a private address"),
+            Do("Bind HQ to an address only the proxy can reach.", label="Bind HQ privately"),
         )
     if not forwarding.trusted:
         return evidence, HopCheck(
@@ -395,7 +393,7 @@ def _ingress(hop: Hop, context: _Context):
             f"{peer} forwarded this request but is not on HQ's list of trusted proxies.",
             Do(
                 f"If {peer} is {proxy}, add it to the trusted proxies in HQ's settings.",
-                label="Add it to the trusted proxies",
+                label="Trust proxy",
             ),
         )
     return evidence, _forwarder_check(hop, context, peer, proxy)
@@ -415,7 +413,7 @@ def _forwarder_check(hop: Hop, context: _Context, peer: str, proxy: str) -> HopC
         return HopCheck(
             Standing.UNMET,
             f"{proxy}'s own headers differ from the address HQ used.",
-            Do("Check the proxy host's forwarding settings.", label="Check the forwarding settings"),
+            Do("Check the proxy host's forwarding settings.", label="Check forwarding"),
         )
     return HopCheck(
         Standing.MET,
@@ -453,7 +451,7 @@ def _edge(_hop: Hop, context: _Context):
             f"Access protects {context.host}, and this request has no Access header.",
             Do(
                 "Check that the name is proxied through the edge and that HQ cannot be reached around it.",
-                label="Check the name is proxied",
+                label="Check proxying",
             ),
         )
     return evidence, HopCheck(

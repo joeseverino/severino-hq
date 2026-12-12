@@ -112,7 +112,7 @@ RULES: tuple[FindingRule, ...] = (
         severity=Tone.ATTENTION,
         detect=protection_off,
         remedy=Yours(
-            Do("Turn protection back on in AdGuard.", label="Turn protection back on"),
+            Do("Turn protection back on in AdGuard.", label="Turn on protection"),
             "HQ has no command that switches AdGuard's protection on.",
         ),
         bars={Tone.ATTENTION: "AdGuard's protection is switched off"},
@@ -123,7 +123,7 @@ RULES: tuple[FindingRule, ...] = (
         severity=Tone.ATTENTION,
         detect=filtering_off,
         remedy=Yours(
-            Do("Turn filtering on under Filters, DNS blocklists in AdGuard.", label="Turn filtering on"),
+            Do("Turn filtering on under Filters, DNS blocklists in AdGuard.", label="Turn on filtering"),
             "HQ has no command that switches AdGuard's filtering on.",
         ),
         bars={Tone.ATTENTION: "AdGuard's filtering is switched off"},
@@ -136,7 +136,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Switch each to its DNS-over-TLS or DNS-over-HTTPS address in AdGuard.",
-                label="Switch to encrypted upstreams",
+                label="Encrypt upstreams",
             ),
             "HQ has no command that changes AdGuard's upstream servers.",
         ),
@@ -150,10 +150,11 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Yours(
             Do(
                 "Remove the service, or check its devices use AdGuard for DNS.",
-                label="Remove the service, or check its DNS",
+                label="Check DNS",
             ),
             "HQ cannot tell whether anything still needs it.",
         ),
         bars={Tone.NEUTRAL: "no device has looked up a name AdGuard answers for"},
+        unserved_names=True,
     ),
 )

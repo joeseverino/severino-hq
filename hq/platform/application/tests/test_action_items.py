@@ -28,9 +28,10 @@ from ..action_items import (
     waiting_count,
     with_aside_state,
 )
-from ..dashboard import readable_queue
+from ..dashboard import finding_rows, readable_queue
 from ..findings.derived import finding_key
 from ..findings.model import Finding
+from ..findings.steps import Do
 from ..projection import projection_scope
 from ..security import Capability, Principal, cli_principal
 
@@ -40,6 +41,7 @@ ITEM = {
     "source_id": "example",
     "source": "Example",
     "label": "Two widgets need a look",
+    "in_family": "Two widgets need a look",
     "detail": "",
     "count": 2,
     "status": "attention",
@@ -203,6 +205,32 @@ class AsideStateTests(TestCase):
             [(False, "", 1), (False, "", 1), (True, "Widgets", 2)],
         )
 
+    def test_a_family_named_as_its_items_claim_lists_what_each_is_about(self):
+        # Under a heading that says the claim, a row says it no more.
+        items = finding_rows(
+            "example",
+            "Example",
+            (
+                Finding(
+                    rule="",
+                    subject="",
+                    part=name,
+                    part_label=name,
+                    severity="attention",
+                    claim="No visitor counts",
+                    family="No visitor counts",
+                    steps=(Do("Turn on analytics.", label="Turn on analytics"),),
+                )
+                for name in ("example.org", "2 services")
+            ),
+        )
+
+        (group,) = by_source(list(items))
+        (entry,) = group["entries"]
+
+        self.assertEqual([item["label"] for item in entry["items"]], ["example.org", "2 services"])
+        self.assertEqual(entry["summary"], "example.org, and 1 more")
+
 
 class PageTests(TestCase):
     def setUp(self):
@@ -289,7 +317,13 @@ class PageTests(TestCase):
 
     def test_a_family_folds_and_can_be_dismissed_whole(self):
         family = [
-            {**ITEM, "key": f"example:advisory:{n}", "label": f"Image {n} has advisories", "family": "Image advisories"}
+            {
+                **ITEM,
+                "key": f"example:advisory:{n}",
+                "label": f"Image {n} has advisories",
+                "in_family": f"Image {n} has advisories",
+                "family": "Image advisories",
+            }
             for n in range(3)
         ]
         with (

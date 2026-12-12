@@ -1960,6 +1960,8 @@ done in order are `{% steps numbered=True %}`: wider columns, as many as fit up 
 its steps take no icon. A step an operator takes, a press (a `Press`, its control's `place` beside it),
 a command on their own machine (a `ByHand`) or words (a `Do`), each with its notes, is
 `partials/_operator_step.html` given `step`: HQ never runs what it hands out, and it carries no secret.
+A command stands without its label where a control beside it already says it, and never says why
+it is the person's: the command itself shows what to do.
 
 A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
 which encloses nothing: one list read down at every width in the workflow's order, each step led

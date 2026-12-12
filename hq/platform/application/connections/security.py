@@ -242,7 +242,7 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "Keys are kept in a vault",
         _custody,
         "a compromised web process leaking keys",
-        Do("Name the store that keeps each connection's secret on its item.", label="Name the store that keeps it"),
+        Do("Name the store that keeps each connection's secret on its item.", label="Name secret store"),
         unmet="A key is kept outside a vault",
         # Each connection says where its secret is kept, or that it needs none.
         breaks=(),
@@ -254,7 +254,7 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "Connections have been read",
         _freshness,
         "a page showing a connection HQ never read",
-        Do("Start the controller, or press Refresh on the connection.", label="Start the controller"),
+        Do("Start the controller, or press Refresh on the connection.", label="Start controller"),
         unmet="A connection has no current reading",
         breaks=({"observed_at": None}, {"lifecycle": Lifecycle.STALE}),
     ),

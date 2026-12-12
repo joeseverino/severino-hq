@@ -125,7 +125,7 @@ TOKENS = ("Open API Tokens", "https://dash.cloudflare.com/profile/api-tokens")
 APP = "GitHub App"
 INSTALLATIONS = "https://github.com/settings/installations"
 ACCEPT = "the App's new permissions in its installation's settings on example."
-GRANT = "Grant what it is missing"
+GRANT = "Grant permissions"
 
 EXAMPLES = (
     Examples(

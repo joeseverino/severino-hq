@@ -3,7 +3,7 @@ from datetime import timedelta
 from hq.platform.core.testing import connection
 
 from ....freshness import stale_after
-from .. import NOW, Ago, Example, Examples, Raised, ago, on, stored
+from .. import NOW, Ago, Example, Examples, Raised, ago, on, played, stored
 
 KIND = "host.reboot"
 EDGE_KIND = "host.edge_reboot"
@@ -14,7 +14,7 @@ OUT_OF_DATE = stale_after(KIND) + timedelta(minutes=10)
 AT_ELEVEN = "Jan\xa015, 11:00\xa0AM"
 
 
-NEWER = Raised(on("example-edge", "Needs a restart"), presses=("Schedule the restart",))
+NEWER = Raised(on("example-edge", "Needs a restart"), presses=played("reboot-pending"))
 
 
 def reading(*, pending: bool = True, **said) -> dict:
@@ -53,7 +53,7 @@ EXAMPLES = (
             # Waiting since when and for what, and how to read then schedule the restart.
             Example(
                 readings={KIND: (reading(),)},
-                raises=(Raised(on("example-controller", "Needs a restart"), presses=("Schedule the restart",)),),
+                raises=(Raised(on("example-controller", "Needs a restart"), presses=played("reboot-pending")),),
             ),
             # A scheduled restart says when, and shows it rather than scheduling another.
             Example(

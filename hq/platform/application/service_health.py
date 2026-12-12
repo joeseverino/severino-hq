@@ -33,6 +33,9 @@ class Health:
     # Each part of a label that counts several kinds, in its own tone, so a
     # row says them as separate states that wrap between them.
     counts: tuple[tuple[Tone, str], ...] = ()
+    # Whether anything HQ knows answers at the name: false for a name HQ
+    # holds only a DNS record of, or nothing at all.
+    answers: bool = True
 
     @property
     def tone(self) -> Tone:
@@ -104,7 +107,9 @@ def _in_place(service: Any) -> Health:
     checked = f"{get_text_list(parts, 'and')} {agreed(len(parts), 'is', 'are')} in place" if parts else ""
     checked = capfirst(checked)
     if parts == [_PART_NOUNS["dns"]]:
-        return Health(None, "DNS record only", "A DNS record exists, but no service HQ knows answers at it.")
+        return Health(
+            None, "DNS record only", "A DNS record exists, but no service HQ knows answers at it.", answers=False
+        )
     route = service.path.primary
     end = route.forwards[-1] if route is not None and route.forwards else None
     if end is None or not end.machine:
@@ -157,7 +162,7 @@ def _undeclared(service: Any) -> Health:
 
     path = service.path
     if not path.observed_line:
-        return Health(None, "Nothing set up in HQ")
+        return Health(None, "Nothing set up in HQ", answers=False)
     said: list[str | Listed[str]] = [path.observed_line]
     if not path.routes and path.gaps:
         said.append(_dns_state(path.gaps[0]))

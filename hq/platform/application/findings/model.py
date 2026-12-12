@@ -280,10 +280,16 @@ class Finding:
         return Urgency.of(self.tone, notice=self.notice is not None)
 
     @property
+    def named(self) -> str:
+        """The name of what it is about, as its line leads with it; "" for none."""
+
+        return self.part_label or (self.subject_link.label if self.subject_link else "")
+
+    @property
     def said(self) -> str:
         """Its line on every page but that of what it is about: that thing's name, then its claim."""
 
-        about = self.part_label or (self.subject_link.label if self.subject_link else "")
+        about = self.named
         return say(t"{Code(about)}: {cast(Phrase, self.claim)}") if about else self.claim
 
     @property
@@ -377,6 +383,12 @@ class FindingRule:
     # rather than the projection. It runs as the estate is gathered, before
     # derivation, which reads nothing of its own.
     gathered: bool = False
+    # Whether its findings stand on a name that serves no site
+    # (``FindingEstate.unserved``): a domain's mail or registration, or a
+    # name whose fault is that nothing answers there. Every other rule's
+    # finding about such a name is never raised, since nothing it asks
+    # changes anything while the name serves nothing.
+    unserved_names: bool = False
 
     def __post_init__(self) -> None:
         as_members(self)
@@ -417,6 +429,10 @@ def records_by_part(topology: Topology) -> dict[tuple[str, str], TopologyNode]:
     return {(node.id, record.label): record for node in topology.nodes for record in node.records}
 
 
+# The nodes that are a name on the internet, which may serve a site or nothing.
+NAME_KINDS = frozenset({"service", "zone"})
+
+
 @dataclass(frozen=True, slots=True)
 class FindingEstate:
     """The projection plus the two indices every rule wants, built once."""
@@ -434,6 +450,10 @@ class FindingEstate:
     principal: Principal | None = None
     # Each connection's node id by its ref, the first where controllers share one.
     connections: Mapping[str, str] = field(init=False)
+    # Each name that serves no site HQ knows of: a service nothing answers at
+    # past its DNS record, and a domain none of whose services answers, each
+    # where no visitor was counted.
+    unserved: frozenset[str] = field(init=False)
 
     def __post_init__(self) -> None:
         found: dict[str, str] = {}
@@ -441,6 +461,16 @@ class FindingEstate:
             if node.kind == "connection" and node.connection_ref:
                 found.setdefault(node.connection_ref, node.id)
         object.__setattr__(self, "connections", found)
+        names = {node.id: node for node in self.topology.nodes if node.kind in NAME_KINDS}
+        serving = {node_id for node_id, node in names.items() if node.answers or node.pageviews is not None}
+        held = {edge.source for edge in self.topology.edges if edge.kind == "contains" and edge.target in serving}
+        object.__setattr__(self, "unserved", frozenset(names) - serving - held)
+
+    def serves(self, subject: str) -> bool:
+        """Whether ``subject`` serves a site HQ knows of, where it is a name;
+        anything else is never a name that serves nothing."""
+
+        return subject not in self.unserved
 
     def nodes(self) -> tuple[TopologyNode, ...]:
         return self.topology.nodes

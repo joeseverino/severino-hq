@@ -70,7 +70,7 @@ EXAMPLES = (
                             Do(
                                 f"Add this line to hq-runner's ~/.ssh/authorized_keys on {BOX}.",
                                 value=KEY,
-                                label="Add the login's key",
+                                label="Add login key",
                             ),
                         ),
                     ),

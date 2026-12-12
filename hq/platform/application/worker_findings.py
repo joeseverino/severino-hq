@@ -93,5 +93,6 @@ RULES: tuple[FindingRule, ...] = (
             Tone.ATTENTION: "a Worker with a custom domain is also reachable at its workers.dev address or Preview URLs"
         },
         clears="the Worker is reachable only at its custom domains",
+        unserved_names=True,
     ),
 )

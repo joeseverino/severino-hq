@@ -213,10 +213,12 @@ def _entry(entry: dict[str, Any]) -> dict[str, Any]:
     """An entry as its row draws it. A folded family says what is inside while
     closed (its worst item and how many more) and offers what its items do."""
 
-    items = entry["items"]
-    folded = bool(entry["family"]) and len(items) > 1
+    folded = bool(entry["family"]) and len(entry["items"]) > 1
+    # Under its heading an item says only what the heading leaves unsaid.
+    items = [{**item, "label": item["in_family"]} for item in entry["items"]] if folded else entry["items"]
     return {
         **entry,
+        "items": items,
         "folded": folded,
         "status": items[0].get("status", ""),
         "summary": f"{items[0]['label']}, and {len(items) - 1} more" if folded else "",

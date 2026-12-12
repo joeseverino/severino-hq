@@ -22,7 +22,7 @@ RULES: tuple[FindingRule, ...] = (
             named=lambda: named(Expense.objects.filter(NO_RECEIPT.keeps).order_by("-date")),
         ),
         remedy=Yours(
-            Do("Upload or attach the receipt for each expense.", label="Attach each receipt"),
+            Do("Upload or attach the receipt for each expense.", label="Attach receipts"),
             "A receipt is a file only you can hand HQ.",
         ),
         bar="an expense has no receipt, and a deduction needs its receipt",
