@@ -50,7 +50,7 @@ class Registration:
 
 @dataclass(frozen=True, slots=True)
 class SignIn:
-    """HQ's sign-in client's key, as HQ reads it now."""
+    """HQ's sign-in client's key, as ``sign_in_key.standing`` answers it."""
 
     standing: sign_in_key.Standing
     fix: tuple[ByHand, ...]

@@ -483,6 +483,10 @@ is refused the audit log (`read_audit_log`) and the calendar
       refused sign-in say so with the command that renews it. Any other TPM
       error is tried again by the next request. The sign-in page itself says
       one fixed sentence.
+    - No page asks the signer: the web reads what holds its key as it
+      starts and keeps that answer, and each sign-in corrects it from what
+      the signer said, a refusal or the key id its assertion names. A page
+      the web serves before it has read the signer says so.
     - `severino-hq-sign-probe@.service` proves, for each client as its
       signer's account, at boot, on each install and whenever that client's
       key directory changes (`severino-hq-sign-probe@.path`, so a
@@ -502,7 +506,9 @@ is refused the audit log (`read_audit_log`) and the calendar
       until its public key is in the same credential's key list, since
       Pocket ID checks an assertion against the first federated identity
       whose issuer matches (`backend/internal/model/client.go`); add it
-      there, then remove the old.
+      there, then remove the old. For `web`, restart the web
+      (`sudo systemctl restart severino-hq-web`) so the Connections page
+      reads the new key's public half.
   - On a host whose `host.json` names no signer, or that has none, the web
     process makes the key the first time it needs it (a sign-in, or
     `manage.py sign_in_key`) and keeps it in its own state, beside the

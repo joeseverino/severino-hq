@@ -931,8 +931,8 @@ class PocketIDReading:
 
 def pocket_id_reading() -> PocketIDReading | None:
     """What HQ last read of Pocket ID, judged against the key HQ signs in with
-    now; None before HQ declares its API there. Read once a request, since
-    the key is the host signer's answer."""
+    (``sign_in_key.standing``); None before HQ declares its API there. Read
+    once a request."""
 
     return read_once("pocket_id_reading", _pocket_id_reading)
 
@@ -942,10 +942,7 @@ def _pocket_id_reading() -> PocketIDReading | None:
     if resource is None:
         return None
     status = agent_access.applied(resource)
-    unread = sign_in_key.Standing(held_by="")
-    return PocketIDReading(
-        resource, status, pocket_id_left(status, sign_in_key.standing() if status.sign_in_client.found else unread)
-    )
+    return PocketIDReading(resource, status, pocket_id_left(status, sign_in_key.standing()))
 
 
 def _pocket_id_drifted(estate: FindingEstate) -> tuple[Finding, ...]:

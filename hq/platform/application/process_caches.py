@@ -36,6 +36,17 @@ class Kept[T]:
             self.held = (arguments, answer)
             return answer
 
+    def holds(self, *arguments: Any) -> bool:
+        """Whether it holds an answer for ``arguments``, asking nothing."""
+
+        held = self.held
+        return held is not None and held[0] == arguments
+
+    def hold(self, answer: T, *arguments: Any) -> None:
+        """Hold ``answer`` for ``arguments``, learned without asking ``function``."""
+
+        self.held = (arguments, answer)
+
     def cache_clear(self) -> None:
         self.held = None
 
