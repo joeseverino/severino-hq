@@ -7,7 +7,6 @@ Unix socket, never on this application's listener.
 import asyncio
 import contextlib
 import os
-from urllib.parse import urlsplit
 
 lazy from asgiref.sync import sync_to_async
 lazy from django.conf import settings
@@ -26,7 +25,7 @@ lazy from hq.platform.core.ahead import keeping
 lazy from hq.platform.core.doorway import BoundDoor
 lazy from hq.platform.core.network import ForwardedCaller, TrustedNetworkASGI
 lazy from hq.platform.core.static import CachedStaticFiles
-lazy from hq.platform.mcp.security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_url
+lazy from hq.platform.mcp.security import MCPBoundary, ResourceMetadata, TailnetGate, metadata_paths
 lazy from hq.platform.mcp.server import mcp
 
 # Before any name above is first used, which is when its module loads.
@@ -179,12 +178,14 @@ async def lifespan(_app):
             yield
 
 
+MCP_DOOR = "/api/mcp"
+
 application = Starlette(
     routes=[
         # Under the API resource's path, so the one audience covers both
         # machine doors (RFC 8707; the MCP SDK's check_resource_allowed).
-        Mount("/api/mcp", app=mcp_application),
-        Route(urlsplit(metadata_url(mcp_metadata.resource)).path, endpoint=mcp_metadata),
+        Mount(MCP_DOOR, app=mcp_application),
+        *(Route(path, endpoint=mcp_metadata) for path in metadata_paths(mcp_metadata.resource, MCP_DOOR)),
         # Collected assets, on the native async path and before the Django stack.
         Mount(settings.STATIC_URL.rstrip("/"), app=static_application),
         # Each answer in the smallest coding the client takes, an encoded one
