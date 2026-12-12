@@ -205,16 +205,20 @@ def update_of(item: Container) -> AppUpdate | None:
     """The open update that moves ``item``, the smallest step where more than one does (``first_step``)."""
 
     moving = (update for update in app_updates() if update.moves(item))
-    return first_step(moving, lambda update: pin.after.tag if (pin := update.pin_of(item)) else "")
+    return first_step(item, moving, lambda update: pin.after if (pin := update.pin_of(item)) else None)
 
 
-def first_step[T](moves: Iterable[T], tag: Callable[[T], str]) -> T | None:
-    """Of the moves Renovate offers one container, the one to the lowest
-    version (``images.version``), which its card offers: Renovate keeps a
-    pin's major release on a branch of its own beside the smaller step, and
-    the major is offered once the smaller one runs."""
+def first_step[T](item: Container, moves: Iterable[T], target: Callable[[T], ImageRef | None]) -> T | None:
+    """Of the moves offered ``item`` (a pull request's pin, the default
+    branch's, a branch Renovate's run left), the one to the lowest version
+    (``images.version``) it does not run yet, which its card offers:
+    Renovate keeps a pin's major release on a branch of its own beside the
+    smaller step, and the major is offered once the smaller one runs. A move
+    to what it runs is applied, whatever a reading of GitHub or Renovate's
+    report still names; one that names no image (a rebuild) stands."""
 
-    return min(moves, key=lambda move: version(tag(move)), default=None)
+    left = [move for move in moves if (image := target(move)) is None or not _runs(item, image)]
+    return min(left, key=lambda move: version(image.tag if (image := target(move)) else ""), default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -635,6 +639,7 @@ def held_of(item: Container) -> tuple[Branch, Upgrade] | None:
     tails = set(map(_tail, item.compose_files))
     name = item.standing.image.name
     return first_step(
+        item,
         (
             (branch, upgrade)
             for branch in run.branches
@@ -642,7 +647,7 @@ def held_of(item: Container) -> tuple[Branch, Upgrade] | None:
             for upgrade in branch.upgrades
             if _tail(upgrade.file) in tails and (image := ImageRef.parse(upgrade.image)) and image.name == name
         ),
-        lambda held: held[1].tag,
+        lambda held: ImageRef.parse(_offered(held[1])),
     )
 
 
@@ -777,8 +782,7 @@ def _pinned_at_head(item: Container, repository: Repository) -> ImageRef | None:
 
     service = str((item.runtime or {}).get("service", "") or "")
     held = _at_head(repository, set(map(_tail, item.compose_files)), service)
-    pinned = next((each for each in held if each.name == item.standing.image.name), None)
-    return None if pinned is None or _runs(item, pinned) else pinned
+    return first_step(item, (each for each in held if each.name == item.standing.image.name), lambda each: each)
 
 
 def _at_head(repository: Repository, tails: set[str], service: str) -> Iterator[ImageRef]:

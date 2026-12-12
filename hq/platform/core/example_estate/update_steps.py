@@ -17,6 +17,7 @@ from hq.domains.control_plane.observations.github import (
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application.images import ImageRef
 from hq.platform.core.audit import stamped
 
 from . import docker, doors
@@ -136,6 +137,27 @@ def _merged_on_main(update: dict, merged: str) -> None:
         },
         repository=f"example/{APPS}",
     )
+
+
+def _opened_by_last_run(update: dict) -> None:
+    """Renovate's last finished run as the one that opened ``update``, its
+    report naming the branch and the image it moves to until Renovate runs
+    again, however long after the merge and the apply."""
+
+    upgrades = [
+        {"file": file["path"], "image": ref.name, "tag": ref.tag, "digest": ref.digest}
+        for file, app in zip(update["files"], update["apps"], strict=True)
+        for image in app["images"]
+        if (ref := ImageRef.parse(image["after"])) is not None
+    ]
+    opened = {
+        "repository": f"example/{APPS}",
+        "branch": update["branch"],
+        "result": "pr-created",
+        "pull_request": update["number"],
+        "upgrades": upgrades,
+    }
+    amend(DEPENDENCY_RUN_KIND, change=lambda run: {**run, "branches": [*run["branches"], opened]}, outcome="ok")
 
 
 def _stale_pull() -> None:
@@ -322,6 +344,8 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     # Ended as the controller's report ends it.
     with doors.controller("report"):
         release_anchor(merge)
+    if ended == APPLIED:
+        _opened_by_last_run(update)
 
 
 # How the Create PR of the app Renovate holds stands, by the seed that leaves it so.

@@ -392,7 +392,6 @@ UPDATE = SequenceSpec(
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED, APPLY),
         # A commit merged since that leaves the app alone keeps its failed apply on its card.
         "not-applied-merged-since": Example("update-not-applied-merged-since", _UPDATED, APPLY, FAILED, APPLY),
-        "applied": Example("update-applied", _UPDATED),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
         "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY),

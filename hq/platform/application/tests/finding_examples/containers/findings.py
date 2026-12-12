@@ -12,7 +12,7 @@ from ....machines import Machine
 from ....sequences import UNLESS_STALLED
 from ....tone import Tone
 from ...test_app_update_approval import APPLY as APPLIER, PERSON, applies
-from ...test_app_updates import UPDATER, arranged, moved, pull
+from ...test_app_updates import RUNNING, UPDATER, arranged, moved, pull
 from ...test_container_standard import KEPT, runtime
 from ...test_containers import HIGH, built, estate, exposed, inventory, running
 from ...test_github_estate import store
@@ -152,10 +152,10 @@ def update(
     return Example(given=given, raises=(*raises, KUMA))
 
 
-def held_branch(image: str, tag: str = "v1.2.1") -> dict:
+def held_branch(image: str, tag: str = "v1.2.1", digest: str = TARGET) -> dict:
     """Renovate's branch held until its release is old enough, moving ``image`` in app's Compose file to ``tag``."""
 
-    upgrade = {"file": "compose/app/compose.yaml", "image": image, "tag": tag, "digest": TARGET}
+    upgrade = {"file": "compose/app/compose.yaml", "image": image, "tag": tag, "digest": digest}
     return {"repository": "example/alpha", "branch": f"renovate/app-{tag}", "result": "pending", "upgrades": [upgrade]}
 
 
@@ -374,6 +374,13 @@ STATES = (
     # A release Renovate offers nothing for, or holds a branch of another image for, is no update.
     update(compose=["compose/app/compose.yaml"], raises=()),
     update(compose=["compose/app/compose.yaml"], branches=[held_branch("ghcr.io/example/cache")], raises=()),
+    # A move to the release it runs is applied, though GitHub's read or Renovate's last run still names it.
+    update(pull(moves=[moved(before=f"ghcr.io/example/app:v1.1.0@{OTHER}", after=RUNNING)]), raises=()),
+    update(
+        compose=["compose/app/compose.yaml"],
+        branches=[{**held_branch("ghcr.io/example/app", "v1.2.0", ""), "result": "pr-created", "pull_request": 7}],
+        raises=(),
+    ),
     # Where HQ can't match the repository's files to what runs, it says so.
     update(
         compose=["compose/app/docker-compose.yml"],
