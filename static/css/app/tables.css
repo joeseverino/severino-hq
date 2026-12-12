@@ -352,7 +352,14 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
    `narrow-more` parts in place, each on a line of its own that asks its
    column for no width and wraps in it, so opening a row moves no column. */
 .data-table .narrow-only { display: none; }
-@container table-region (width < 36rem) {
+/* A table of a column per choice is a narrow box sooner, at the width its region writes for its count of columns (`data-narrow-below`, table_layout), so its choices stand on lines of their own before they run past it. */
+.table-scroll:has(> .data-table[data-narrow-below="40"]) { --narrow-below: 40; }
+.table-scroll:has(> .data-table[data-narrow-below="48"]) { --narrow-below: 48; }
+.table-scroll:has(> .data-table[data-narrow-below="56"]) { --narrow-below: 56; }
+.table-scroll:has(> .data-table[data-narrow-below="64"]) { --narrow-below: 64; }
+.table-scroll:has(> .data-table[data-narrow-below="72"]) { --narrow-below: 72; }
+.table-scroll:has(> .data-table[data-narrow-below="80"]) { --narrow-below: 80; }
+@container table-region (width < 36rem) or ((width < 40rem) and style(--narrow-below: 40)) or ((width < 48rem) and style(--narrow-below: 48)) or ((width < 56rem) and style(--narrow-below: 56)) or ((width < 64rem) and style(--narrow-below: 64)) or ((width < 72rem) and style(--narrow-below: 72)) or ((width < 80rem) and style(--narrow-below: 80)) {
   /* A narrow box wraps a held value (below), so a row's name stands whole before its state does. */
   .data-table { --cell-pad: var(--space-4); --held-wraps: 1; }
   .data-table > tbody { --row-pad: var(--space-3); }
