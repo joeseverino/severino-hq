@@ -2,6 +2,7 @@ from django.urls import path
 
 from hq.platform.application.app_update_approval import APPLY, APPROVE
 from hq.platform.application.app_update_open import OPEN
+from hq.platform.application.app_update_propose import OPEN_FIX
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 
@@ -93,6 +94,11 @@ urlpatterns = [
         "app-updates/<path:repository>/<str:app>/open/",
         AppUpdatePressView.as_view(submits=OPEN),
         name="app_update_open",
+    ),
+    path(
+        "containers/<str:address>/hardening/<str:check>/open/",
+        AppUpdatePressView.as_view(submits=OPEN_FIX),
+        name="container_fix_open",
     ),
     # One specific record rather than everything a hostname answers with. A
     # container has no hostname at all, so it is unreachable from the route

@@ -897,8 +897,12 @@ class ProposedFixTests(TestCase):
         )
         self.assertIn('user: "1000:1000"', spec["set"])
         self.assertEqual(proposal.requested_actor, PERSON.actor)
-        # A second press is the same proposal.
-        self.assertTrue(self.propose(key="example-propose-2")["ok"])
+        # A second press, the browser's included, is the same proposal.
+        from hq.platform.core.testing import operator
+
+        operator(self.client)
+        url = reverse("control_plane:container_fix_open", kwargs={"address": f"{APP}:app", "check": "not-root"})
+        self.assertEqual(self.client.post(url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.proposals().count(), 1)
 
     def test_a_check_it_meets_or_whose_compose_file_no_repository_holds_is_refused(self):
