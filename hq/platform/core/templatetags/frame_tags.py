@@ -162,7 +162,7 @@ slotted(
     part=Part(
         name="step",
         example="{% steps numbered=True %}{% step done=True %}Pull the example image.{% endstep %}{% step %}Start it.{% endstep %}{% endsteps %}",
-        classes=("is-done",),
+        classes=("is-done", "is-later", "step-head"),
         draws=(FACT,),
         partial="partials/_step.html",
         about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
