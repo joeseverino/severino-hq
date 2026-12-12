@@ -856,9 +856,11 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
 def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
     """Store what a try of the logins found, as the reading of them, and record how it ended."""
 
+    message = report.message
     if report.logins is not MISSING:
-        record_logins(operation, [login.model_dump(mode="json", exclude_unset=True) for login in report.logins])
-    _finish(operation, report, {"message": report.message, "conditions": report.conditions})
+        found = [login.model_dump(mode="json", exclude_unset=True) for login in report.logins]
+        message = record_logins(operation, found)
+    _finish(operation, report, {"message": message, "conditions": report.conditions})
     return {"ok": True, "operation": serialize_operation(operation)}
 
 

@@ -257,6 +257,33 @@ class ClaimTests(LeasedRunTestCase):
         self.assertEqual(claimed["input"]["hosts"], asked[READ_PROFILE])
         self.assertEqual(asked[READ_PROFILE], [APP, DB, EDGE])
 
+    def test_a_try_of_the_logins_says_whose_login_it_tried_and_how_many_machines_let_it_in(self):
+        from ..automation_logins import ask_logins
+        from ..security import internal_principal
+        from ..work_runs import run_of
+
+        ask_logins(internal_principal("scheduler"), asked_in="example-job")
+        claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "try-logins"),))
+        tried = [
+            {"connection_ref": host, "machine": host, "profile": READ_PROFILE, "user": "example-read", "key": ""}
+            | (
+                {"outcome": "refused", "said": "Permission denied (publickey)."}
+                if host == EDGE
+                else {"outcome": "reached"}
+            )
+            for host in claimed["input"]["hosts"]
+        ]
+        report_operation(
+            claimed["operation"]["id"],
+            ControllerReport(success=True, observed_generation=claimed["input"]["generation"], logins=tried),
+            controller_id=WORKER,
+        )
+
+        # Each profile's worker tries its own login, so its run is told apart by the login it tried.
+        note = run_of(claimed["operation"]["id"])[0].note
+        self.assertIn("example-read", note)
+        self.assertIn("2 of 3 let in", note)
+
     def test_a_duplicate_report_is_refused(self):
         self.claim()
         self.report(events=[event()])
