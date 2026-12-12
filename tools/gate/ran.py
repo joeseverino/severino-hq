@@ -128,9 +128,8 @@ def recorded(base: str, root: Path = chain.ROOT, *, sent: str | None = None) -> 
     folder = kept(root)
     # A detached runner has different branches and may have no GitHub credentials.
     if sent is not None:
-        if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", sent):
-            with contextlib.suppress(FileNotFoundError):
-                return Found(Record(folder / f"{sent}.json"), f"the sent CI record of tree {sent[:9]}")
+        if re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", sent) and (record := opened(folder / f"{sent}.json")):
+            return Found(record, f"the sent CI record of tree {sent[:9]}")
         return Found(None, "no matching CI record arrived from the sender")
     start = fork(base, root)
     trees = chain.answered("log", "--first-parent", f"--max-count={REACH}", "--format=%T", start, root=root)
@@ -139,14 +138,20 @@ def recorded(base: str, root: Path = chain.ROOT, *, sent: str | None = None) -> 
         path = folder / f"{tree}.json"
         if not path.is_file() and asking is None:
             asking = fill(tree, path, root)
-        try:
-            return Found(Record(path), f"the record CI kept of tree {tree[:9]}, {back} back from {start[:9]}")
-        except FileNotFoundError:
-            # A concurrent download can retire the oldest record before we open it.
-            continue
+        if record := opened(path):
+            return Found(record, f"the record CI kept of tree {tree[:9]}, {back} back from {start[:9]}")
     if asking:
         return Found(None, asking)
     return Found(None, f"CI kept none for the {len(trees)} commits back from {start[:9]}")
+
+
+def opened(path: Path) -> Record | None:
+    """The record at ``path``, or None where there is none: a concurrent download can retire the oldest
+    record before it is opened."""
+
+    with contextlib.suppress(FileNotFoundError):
+        return Record(path)
+    return None
 
 
 def kept(root: Path = chain.ROOT) -> Path:
