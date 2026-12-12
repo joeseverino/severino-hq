@@ -29,6 +29,7 @@ from hq.domains.control_plane.observations.public_registry import (
     VULNERABILITY_KIND,
 )
 
+from .. import attestations
 from ..display_words import Code, as_members
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
@@ -348,14 +349,7 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
     @property
     def built_on(self) -> tuple[str, ...]:
-        """The images its provenance says it was built on, as ``name:tag``."""
-
-        found = []
-        for uri in (self.provenance or {}).get("materials") or ():
-            reference = str(uri).removeprefix("pkg:docker/").partition("?")[0]
-            name, _, tag = reference.rpartition("@")
-            found.append(f"{name}:{tag}" if name else reference)
-        return tuple(dict.fromkeys(found))
+        return attestations.built_on((self.provenance or {}).get("materials") or ())
 
     @property
     def shell_free(self) -> bool:

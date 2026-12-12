@@ -140,6 +140,25 @@ def _builder(builder_id: str, environment: Mapping[str, Any]) -> str:
     return builder_id
 
 
+# BuildKit's default SBOM generator (frontend/attestations/parse.go), pulled as
+# an image of the build (frontend/attestations/sbom/sbom.go) and so listed
+# among its materials, which mark no image as a base or a tool.
+_SBOM_GENERATOR = "docker/buildkit-syft-scanner"
+
+
+def built_on(materials: Iterable[str]) -> tuple[str, ...]:
+    """The images a provenance's materials say it was built on, as
+    ``name:tag``, once each, without the generator that listed its packages."""
+
+    found = []
+    for uri in materials:
+        reference = str(uri).removeprefix("pkg:docker/").partition("?")[0]
+        name, _, tag = reference.rpartition("@")
+        if name != _SBOM_GENERATOR:
+            found.append(f"{name}:{tag}" if name else reference)
+    return tuple(dict.fromkeys(found))
+
+
 def _materials(items) -> tuple[str, ...]:
     return tuple(
         str(item.get("uri", ""))

@@ -301,11 +301,11 @@ def _advisory(name, vulnerable, patched=""):
     }
 
 
-def _package_finding(name, severity, fixed=()):
+def _package_finding(name, severity, fixed=(), package="openssl", installed="3.3.2-r1"):
     return {
         "id": _ghsa(name),
-        "package": "openssl",
-        "installed": "3.3.2-r1",
+        "package": package,
+        "installed": installed,
         "fixed": list(fixed),
         "severity": severity,
         "summary": "Out-of-bounds read in X.509 name checks",
@@ -315,15 +315,25 @@ def _package_finding(name, severity, fixed=()):
 
 # What OSV knows against the packages of each image that runs, and whether the
 # newest release published still holds it. forgejo's packages name a fix that
-# no release carries (a newer one, in ``advised``, clears it); jellyfin's two
-# stay in the release after it, beside its own project's advisory; and OSV
+# no release carries (a newer one, in ``advised``, clears it); jellyfin's stay
+# in the release after it, beside its own project's advisory, one in a Go
+# module fixed on two of its major versions; and OSV
 # was asked about one package fewer than immich's publisher lists.
 PACKAGE_FINDINGS = {
     "forgejo": ((_package_finding("forgejo-openssl", "high", ("3.3.3-r0",)), False),),
     "jellyfin": (
         (_package_finding("jellyfin-openssl", "critical", ("3.3.3-r0",)), True),
         (_package_finding("jellyfin-zlib", "high"), True),
-        (_package_finding("jellyfin-musl", "medium", ("1.2.6-r0",)), True),
+        (
+            _package_finding(
+                "jellyfin-jwt",
+                "medium",
+                ("v4.5.2", "v5.2.2"),
+                package="github.com/golang-jwt/jwt/v5",
+                installed="v5.2.1",
+            ),
+            True,
+        ),
     ),
 }
 UNASKED = {"immich": 1}
@@ -493,9 +503,14 @@ def _attested(pinned, image, source, released):
             "revision": hexed("revision", pinned, length=40),
             "builder": "https://github.com/actions/runner",
             "finished_at": stamp(released + timedelta(days=1)),
-            # A package URL, whose qualifier keeps the digest's colon as written.
-            # ast-grep-ignore: query-added-by-with-query
-            "materials": [f"pkg:docker/alpine@3.20?digest={digest('alpine', '3.20')}"],
+            # Package URLs, whose qualifier keeps the digest's colon as written:
+            # its base, and BuildKit's default SBOM generator, which the build
+            # pulled to list its packages.
+            "materials": [
+                # ast-grep-ignore: query-added-by-with-query
+                f"pkg:docker/alpine@3.20?digest={digest('alpine', '3.20')}",
+                "pkg:docker/docker/buildkit-syft-scanner@stable-1?platform=linux%2Famd64",
+            ],
         },
         "read_at": stamp(timedelta(hours=3)),
     }
