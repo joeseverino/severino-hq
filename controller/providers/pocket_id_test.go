@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -444,5 +445,33 @@ func TestPocketIDAdmitsMetadataDocumentAgentsAtEveryPermissionButTheDevice(t *te
 	}
 	if admitted, _ := admittedForDocuments(fake); !slices.Equal(admitted, []string{"id-manage_dns", "id-view_infrastructure"}) {
 		t.Errorf("after a release, metadata-document agents may ask for %v", admitted)
+	}
+}
+
+// A Pocket ID listing is read to its last page, no further than its reader
+// takes it, and refused when longer than HQ reads.
+func TestPocketIDListingIsReadPageByPage(t *testing.T) {
+	read := 0
+	listing := func(pages int) func(page, limit *int) ([]string, int, error) {
+		return func(page, _ *int) ([]string, int, error) {
+			read++
+			return []string{strconv.Itoa(*page)}, pages, nil
+		}
+	}
+	if all, err := pocketIDByID("items", strings.Clone, listing(3)); err != nil || len(all) != 3 {
+		t.Errorf("a listing of three pages read as %v, %v", all, err)
+	}
+	read = 0
+	for _, err := range pocketIDPaged("items", listing(3)) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		break
+	}
+	if read != 1 {
+		t.Errorf("a reader that took the first item had %d pages read", read)
+	}
+	if _, err := pocketIDByID("items", strings.Clone, listing(pocketIDMaxPages+1)); err == nil {
+		t.Error("a listing longer than HQ reads was taken")
 	}
 }

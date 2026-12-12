@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"net/http"
 	"net/url"
@@ -33,6 +34,42 @@ const (
 	pocketIDPerPage  = 100
 	pocketIDMaxPages = 50
 )
+
+// pocketIDPaged is each item of a Pocket ID listing of what, read a page at a
+// time only as far as the caller takes it. fetch reads one page and says the
+// listing's total pages.
+func pocketIDPaged[T any](what string, fetch func(page, limit *int) ([]T, int, error)) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		for page := 1; page <= pocketIDMaxPages; page++ {
+			items, pages, err := fetch(new(page), new(pocketIDPerPage))
+			if err != nil {
+				yield(*new(T), err)
+				return
+			}
+			for _, item := range items {
+				if !yield(item, nil) {
+					return
+				}
+			}
+			if page >= pages {
+				return
+			}
+		}
+		yield(*new(T), &ProviderError{Message: fmt.Sprintf("pocket id lists more than %d pages of %s", pocketIDMaxPages, what)})
+	}
+}
+
+// pocketIDByID is every item of a Pocket ID listing of what, by its id.
+func pocketIDByID[T any](what string, id func(T) string, fetch func(page, limit *int) ([]T, int, error)) (map[string]T, error) {
+	byID := map[string]T{}
+	for item, err := range pocketIDPaged(what, fetch) {
+		if err != nil {
+			return nil, err
+		}
+		byID[id(item)] = item
+	}
+	return byID, nil
+}
 
 func (r *Registry) admitPocketID() {
 	act(r, runtime.ResourceKindPocketIDAPI, "reconcile", r.pocketIDReconcile)
@@ -137,23 +174,22 @@ func (r *Registry) pocketIDToken(ctx context.Context, key pocketIDManagerKey, ma
 
 // pocketIDFind is the one API whose resource is HQ's, or none.
 func pocketIDFind(ctx context.Context, client *pocketidapi.ClientWithResponses, resource string) (*pocketidapi.APIResponseDto, error) {
-	found, err := json200(client.GETApiAdminApisWithResponse(ctx, &pocketidapi.GETApiAdminApisParams{Search: &resource, PaginationLimit: new(pocketIDPerPage)}))
-	if err != nil {
-		return nil, err
-	}
-	var matched []pocketidapi.APIResponseDto
-	for _, api := range deref(found.Data) {
-		if api.Resource == resource {
-			matched = append(matched, api)
+	var matched *pocketidapi.APIResponseDto
+	for api, err := range pocketIDPaged("APIs", func(page, limit *int) ([]pocketidapi.APIResponseDto, int, error) {
+		found, err := json200(client.GETApiAdminApisWithResponse(ctx, &pocketidapi.GETApiAdminApisParams{Search: &resource, PaginationPage: page, PaginationLimit: limit}))
+		return deref(found.Data), found.Pagination.TotalPages, err
+	}) {
+		switch {
+		case err != nil:
+			return nil, err
+		case api.Resource != resource:
+			continue
+		case matched != nil:
+			return nil, &ProviderError{Message: "pocket id holds more than one API whose resource is " + resource}
 		}
+		matched = new(api)
 	}
-	switch len(matched) {
-	case 0:
-		return nil, nil
-	case 1:
-		return &matched[0], nil
-	}
-	return nil, &ProviderError{Message: "pocket id holds more than one API whose resource is " + resource}
+	return matched, nil
 }
 
 // pocketIDListed is whether the API lists exactly the declared permissions, each as declared.
@@ -189,24 +225,6 @@ func pocketIDPermissions(spec PocketIDAPISpec) []pocketidapi.APIPermissionInputD
 		written = append(written, pocketidapi.APIPermissionInputDto{Key: key, Name: listed[key].Name, Description: description})
 	}
 	return written
-}
-
-// pocketIDClients is every client's grant on the API, by client id.
-func pocketIDClients(ctx context.Context, client *pocketidapi.ClientWithResponses, api string) (map[string]pocketidapi.APIClientAccessDto, error) {
-	held := map[string]pocketidapi.APIClientAccessDto{}
-	for page := 1; page <= pocketIDMaxPages; page++ {
-		found, err := json200(client.GETApiAdminApisIDClientsWithResponse(ctx, api, &pocketidapi.GETApiAdminApisIDClientsParams{PaginationPage: new(page), PaginationLimit: new(pocketIDPerPage)}))
-		if err != nil {
-			return nil, err
-		}
-		for _, access := range deref(found.Data) {
-			held[access.Client.ID] = access
-		}
-		if page >= found.Pagination.TotalPages {
-			return held, nil
-		}
-	}
-	return nil, &ProviderError{Message: fmt.Sprintf("pocket id lists more than %d pages of clients", pocketIDMaxPages)}
 }
 
 // pocketIDGrant is what one client is to hold on the API: as declared, never
@@ -422,7 +440,11 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 			api = &written
 		}
 	}
-	held, err := pocketIDClients(ctx, client, api.ID)
+	// Every client's grant on the API, by client id.
+	held, err := pocketIDByID("clients", func(access pocketidapi.APIClientAccessDto) string { return access.Client.ID }, func(page, limit *int) ([]pocketidapi.APIClientAccessDto, int, error) {
+		found, err := json200(client.GETApiAdminApisIDClientsWithResponse(ctx, api.ID, &pocketidapi.GETApiAdminApisIDClientsParams{PaginationPage: page, PaginationLimit: limit}))
+		return deref(found.Data), found.Pagination.TotalPages, err
+	})
 	if err != nil {
 		return Result{}, err
 	}

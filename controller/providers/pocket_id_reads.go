@@ -5,7 +5,6 @@ import (
 	"crypto"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -36,24 +35,6 @@ type pocketIDReading struct {
 	agents          []pocketIDClient
 	policy          pocketIDPolicy
 	settings        []runtime.PocketIDAPIStatusPocketIDSetting
-}
-
-// pocketIDAllClients is every client Pocket ID lists, by its id.
-func pocketIDAllClients(ctx context.Context, client *pocketidapi.ClientWithResponses) (map[string]pocketidapi.ClientWithAllowedGroupsDto, error) {
-	found := map[string]pocketidapi.ClientWithAllowedGroupsDto{}
-	for page := 1; page <= pocketIDMaxPages; page++ {
-		listed, err := json200(client.GETApiAdminClientsWithResponse(ctx, &pocketidapi.GETApiAdminClientsParams{PaginationPage: new(page), PaginationLimit: new(pocketIDPerPage)}))
-		if err != nil {
-			return nil, err
-		}
-		for _, each := range deref(listed.Data) {
-			found[each.ID] = each
-		}
-		if page >= listed.Pagination.TotalPages {
-			return found, nil
-		}
-	}
-	return nil, &ProviderError{Message: fmt.Sprintf("pocket id lists more than %d pages of clients", pocketIDMaxPages)}
 }
 
 // pocketIDThumbprint is a pinned key's RFC 7638 thumbprint, as HQ names its
@@ -155,18 +136,12 @@ func (p pocketIDPolicies) of(ctx context.Context, id string) (pocketIDPolicy, er
 
 // pocketIDDefault is the policy Pocket ID marks default, by its id.
 func pocketIDDefault(ctx context.Context, client *pocketidapi.ClientWithResponses) (string, error) {
-	for page := 1; page <= pocketIDMaxPages; page++ {
-		listed, err := json200(client.GETApiAdminClaimMappingPoliciesWithResponse(ctx, &pocketidapi.GETApiAdminClaimMappingPoliciesParams{PaginationPage: new(page), PaginationLimit: new(pocketIDPerPage)}))
-		if err != nil {
-			return "", err
-		}
-		for _, policy := range deref(listed.Data) {
-			if policy.IsDefault {
-				return policy.ID, nil
-			}
-		}
-		if page >= listed.Pagination.TotalPages {
-			break
+	for policy, err := range pocketIDPaged("claim-mapping policies", func(page, limit *int) ([]pocketidapi.ClaimMappingPolicyMetadataDto, int, error) {
+		listed, err := json200(client.GETApiAdminClaimMappingPoliciesWithResponse(ctx, &pocketidapi.GETApiAdminClaimMappingPoliciesParams{PaginationPage: page, PaginationLimit: limit}))
+		return deref(listed.Data), listed.Pagination.TotalPages, err
+	}) {
+		if err != nil || policy.IsDefault {
+			return policy.ID, err
 		}
 	}
 	return "", &ProviderError{Message: "pocket id marks no claim-mapping policy default"}
@@ -191,7 +166,10 @@ func pocketIDSettings(settings []pocketidapi.AppConfigVariableDto, reads runtime
 // read per page of clients, one of the policy list, one of the default
 // policy, and one of each other policy an agent holds.
 func pocketIDRead(ctx context.Context, client *pocketidapi.ClientWithResponses, spec PocketIDAPISpec, held map[string]pocketidapi.APIClientAccessDto, device string, settings []pocketidapi.AppConfigVariableDto, last PocketIDAPIStatus) (pocketIDReading, error) {
-	listed, err := pocketIDAllClients(ctx, client)
+	listed, err := pocketIDByID("clients", func(each pocketidapi.ClientWithAllowedGroupsDto) string { return each.ID }, func(page, limit *int) ([]pocketidapi.ClientWithAllowedGroupsDto, int, error) {
+		found, err := json200(client.GETApiAdminClientsWithResponse(ctx, &pocketidapi.GETApiAdminClientsParams{PaginationPage: page, PaginationLimit: limit}))
+		return deref(found.Data), found.Pagination.TotalPages, err
+	})
 	if err != nil {
 		return pocketIDReading{}, err
 	}
