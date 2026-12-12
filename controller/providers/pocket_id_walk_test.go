@@ -172,7 +172,7 @@ func step(t *testing.T, started time.Time, format string, args ...any) {
 // hq runs a snippet of HQ's Python with the walk's settings and what env adds.
 func hq(t *testing.T, issuer, code string, env ...string) string {
 	t.Helper()
-	python := exec.CommandContext(t.Context(), "uv", "run", "python", "manage.py", "shell", "-v", "0", "-c", code)
+	python := exec.CommandContext(t.Context(), "uv", "run", "--quiet", "python", "manage.py", "shell", "-v", "0", "-c", code)
 	python.Dir = filepath.Join("..", "..")
 	python.Env = append(os.Environ(), append([]string{
 		"SEVERINO_SITE_HOST=hq.example.com", "SEVERINO_OIDC_ISSUER=" + issuer, "SEVERINO_OIDC_CLIENT_ID=" + walkSignIn,
