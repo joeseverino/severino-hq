@@ -498,6 +498,11 @@ def _checks_running(owner: AbstractBaseUser) -> None:
     update_steps.checks_running()
 
 
+def _source_update(owner: AbstractBaseUser) -> None:
+    _updates(owner)
+    example_estate.work.source_update()
+
+
 def _checks_failed(owner: AbstractBaseUser) -> None:
     _updates(owner)
     update_steps.checks_failed()
@@ -632,6 +637,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-checks-running": _on_estate(_checks_running),
     # The open app update's checks failed, with nothing that says why.
     "app-update-checks-failed": _on_estate(_checks_failed),
+    # An open update of the sources the built app's image is built from, checks passing.
+    "app-update-source": _on_estate(_source_update),
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(_updates_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.

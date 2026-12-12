@@ -193,9 +193,12 @@ def _approve(state: UpdateState) -> Read:
         )
     if state.approval.login:
         return _login_refused(state)
-    if state.kind == UpdateKind.OPEN and not state.approval.held:
-        return Read(Standing(IDLE, state.approval.said, word="Yours now"), yours=True)
-    return Read(Standing(IDLE), yours=True)
+    if state.kind != UpdateKind.OPEN:
+        return Read(Standing(IDLE), yours=True)
+    if held := state.approval.held:
+        run = state.approval.run
+        return Read(Standing(IDLE, held, word=state.approval.clears, url=run.url if run else ""), yours=True)
+    return Read(Standing(IDLE, state.approval.said, word="Yours now"), yours=True)
 
 
 def _preview(state: UpdateState) -> Read:
@@ -351,6 +354,7 @@ def _subjects() -> dict[str, UpdateState]:
 
 # The example estate's containers, by the step each seed leaves its update at.
 _UPDATED, _MERGED, _HELD = "docker-host-01:home-automation", "docker-host-01:immich", "docker-host-01:jellyfin"
+_BUILT = "docker-host-01:thumbnailer"
 
 PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
 CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening)
@@ -380,6 +384,8 @@ UPDATE = SequenceSpec(
         "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE),
         "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE),
+        # A change to the sources its host builds its image from is approved as a pin's is.
+        "source-to-approve": Example("app-update-source", _BUILT, APPROVE, IDLE, APPROVE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED, APPROVE),
         # Its machine refused the login the preview plays as, so it is refused before it is asked.
