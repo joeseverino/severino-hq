@@ -197,6 +197,8 @@
 /* Its title, what it says beyond its mark and its press share a line, and
    wrap whole where the room ends. */
 .step-list .step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+/* A link standing in the head beside the press is a flex item, so its line is set a target tall (`--target-min`) to be hit through a target's height. */
+.step-list .step-head > a[href] { line-height: var(--target-min); }
 .step-list li:is(.is-done, .is-later) { color: var(--muted); }
 .step-list li.is-done .band-icon { background: var(--surface-2); color: var(--muted); }
 .step-list a { font-weight: 600; }
