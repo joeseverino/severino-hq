@@ -16,8 +16,7 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged, run_ended
 from .app_update_deployments import deployed, run_started
-from .app_update_open import OPEN as OPEN_PRESS
-from .app_update_propose import proposed
+from .app_update_open import OPEN as OPEN_PRESS, proposed
 from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers.running import Container, containers

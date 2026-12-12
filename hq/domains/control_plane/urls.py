@@ -1,8 +1,7 @@
 from django.urls import path
 
 from hq.platform.application.app_update_approval import APPLY, APPROVE
-from hq.platform.application.app_update_open import OPEN
-from hq.platform.application.app_update_propose import OPEN_FIX
+from hq.platform.application.app_update_open import OPEN, OPEN_FIX
 from hq.platform.application.approvals import APPROVE as APPROVE_HELD, REJECT as REJECT_HELD
 from hq.platform.application.resource_capabilities import CREATE_CAPABILITY, UPDATE_CAPABILITY
 

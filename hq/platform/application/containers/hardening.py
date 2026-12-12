@@ -499,13 +499,13 @@ def _open_fix(item: Container, check: Check) -> tuple[Does, ...]:
     """The press that opens the change meeting ``check`` as a pull request on
     the repository holding the container's Compose file, where one does."""
 
-    from ..app_update_propose import LABEL, OPEN_FIX
+    from ..app_update_open import FIX_LABEL, OPEN_FIX
     from ..app_updates import managed_by
 
     if not item.hardening.covers(check.id) or managed_by(item) is None:
         return ()
     url = reverse("control_plane:container_fix_open", kwargs={"address": item.address, "check": check.id})
-    return (Does(OPEN_FIX, item.address, intent=LABEL, url=url, method="POST"),)
+    return (Does(OPEN_FIX, item.address, intent=FIX_LABEL, url=url, method="POST"),)
 
 
 def _intended(item: Container, check: Check) -> Does:

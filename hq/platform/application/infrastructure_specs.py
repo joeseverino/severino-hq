@@ -15,7 +15,6 @@ from . import (
     app_update_approval,
     app_update_open,
     cloudflare_fixes,
-    app_update_propose,
     infrastructure,
     resource_context,
     resource_operations as operations,
@@ -367,7 +366,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         *app_update_open.capabilities(),
         *zone_fixes.capabilities(),
         *cloudflare_fixes.capabilities(),
-        *app_update_propose.capabilities(),
     )
 
 
