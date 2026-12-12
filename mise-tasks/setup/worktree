@@ -1,0 +1,21 @@
+#!/bin/sh
+#MISE description="In a worktree made with plain git worktree add: copy from the main checkout what .worktreeinclude names, keeping any file already here, then sync this branch's locked environment"
+#MISE hide=true
+set -eu
+
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+if [ "$common" = "$(git rev-parse --path-format=absolute --git-dir)" ]; then
+    echo "setup:worktree is for a linked worktree; this is the main checkout." >&2
+    exit 1
+fi
+main=$(dirname "$common")
+# .worktreeinclude read as remote-host.sh's worktree() reads it.
+sed -n 's|/$||; /^[^#]/p' .worktreeinclude | while IFS= read -r kept; do
+    if [ -e "$kept" ]; then
+        echo "Keeping $kept."
+    elif [ -e "$main/$kept" ]; then
+        cp -R "$main/$kept" "$kept"
+        echo "Copied $kept from $main."
+    fi
+done
+uv sync --locked --inexact

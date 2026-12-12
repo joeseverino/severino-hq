@@ -81,6 +81,32 @@ class CiRecordTests(SimpleTestCase):
             again = ran.recorded(self.head, self.root)
         self.assertEqual(again.record.tests, {"example.tests.test_page"})
 
+    def test_another_worktree_downloading_leaves_the_last_record_available(self):
+        self.kept_by_ci(self.trees[1], 41)
+        ran.recorded(self.head, self.root)
+        self.kept_by_ci(self.trees[0], 42)
+        download = ran.fetch
+
+        def alongside(tree, path, root):
+            with mock.patch.object(ran, "fetch", side_effect=AssertionError("duplicate download")):
+                other = ran.recorded(self.head, self.root)
+            self.assertIn(self.trees[1][:9], other.said)
+            return download(tree, path, root)
+
+        with mock.patch.object(ran, "fetch", side_effect=alongside):
+            found = ran.recorded(self.head, self.root)
+        self.assertIn(self.trees[0][:9], found.said)
+
+    def test_a_remote_run_reads_only_the_record_sent_even_with_another_landing_branch(self):
+        self.kept_by_ci(self.trees[0], 42)
+        ran.recorded(self.head, self.root)
+        with mock.patch.object(ran, "fork", side_effect=AssertionError("used remote branches")):
+            found = ran.recorded(self.head, self.root, sent=self.trees[0])
+            self.assertEqual(found.record.tests, {"example.tests.test_page"})
+            for missing in ("", self.trees[1], "../other"):
+                with self.subTest(missing=missing):
+                    self.assertIsNone(ran.recorded(self.head, self.root, sent=missing).record)
+
     def test_without_github_or_a_kept_record_the_line_says_why_and_the_source_answers(self):
         self.kept_by_ci(self.trees[0], 42)
         with mock.patch.dict(os.environ, {"FAKE_GH_DOWN": "1"}):

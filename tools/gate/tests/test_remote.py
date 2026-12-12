@@ -22,9 +22,9 @@ class RunThereTests(SimpleTestCase):
         self.assertEqual(remote.words(spec, {"perf": "true"}), ["--perf"])
         self.assertEqual(remote.words(spec, {}), [])
 
-    def test_an_argument_holding_a_space_arrives_whole(self):
-        typed = ["--operation", "POST /api/v2/capabilities/example.write/", "api/docs"]
-        sent = remote.Sent("tree", "commit", "head", typed, "example-run", None, "", [])
+    def asked_there(self, task: str, sent: remote.Sent) -> list[str]:
+        """The words the shell on the second machine runs for ``task`` sent as ``sent``."""
+
         started = mock.Mock(stdout=io.BytesIO(b""), stdin=None)
         started.wait.return_value = 0
         with (
@@ -34,13 +34,26 @@ class RunThereTests(SimpleTestCase):
             mock.patch("sys.stderr", io.StringIO()),
             self.assertRaises(remote.RefError),
         ):
-            remote.run_there("dev:look", "example-host", "/srv/example", {}, lambda where: None)
+            remote.run_there(task, "example-host", "/srv/example", {}, lambda where: None)
 
         (command,) = popen.call_args.args
         host = command.index("example-host")
         # ssh joins the words after the host with spaces, and the shell there splits that line again.
-        there = shlex.split(" ".join(command[host + 1 :]))
-        self.assertEqual(there[-len(typed) :], typed)
+        return shlex.split(" ".join(command[host + 1 :]))
+
+    def test_an_argument_holding_a_space_arrives_whole(self):
+        typed = ["--operation", "POST /api/v2/capabilities/example.write/", "api/docs"]
+        sent = remote.Sent("tree", "commit", "head", typed, "example-run", None, "", [])
+        self.assertEqual(self.asked_there("dev:look", sent)[-len(typed) :], typed)
+
+    def test_a_fast_run_there_is_handed_the_record_the_sender_chose_or_none(self):
+        """The runner reads only the record named to it, so one the sender did not choose is never read there."""
+
+        for record in ("a" * 40, ""):
+            with self.subTest(record=record):
+                sent = remote.Sent("tree", "commit", "head", [], "example-run", None, "", [], record)
+                handed = [word for word in self.asked_there("fast", sent) if word.startswith("HQ_GATE_RECORD=")]
+                self.assertEqual(handed, [f"HQ_GATE_RECORD={record}"])
 
 
 class HostHalfTests(SimpleTestCase):

@@ -89,6 +89,9 @@ navigation group says what it is for once, in the host or one manifest. Every
 page is reached: one whose address names no record is a navigation item or
 names the page it opens from in its `page_trail` (`hq.E120`).
 
+A navigation entry is named by the static `page_title` of the first route
+matching its name; where that view has none, the declared label stands.
+
 Every extension view needs a session wherever it is mounted. A native or machine
 client uses the versioned [API](API.md), derived from the same command and query
 services as the web and MCP. Identifiers, idempotency keys, pagination and
