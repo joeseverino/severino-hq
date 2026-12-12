@@ -19,7 +19,7 @@ from django.db.models import F
 from django.test import override_settings
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
-from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD
+from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID
 from hq.platform.application import (
     agent_access,
     agent_admission,
@@ -52,7 +52,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.tokens import granted as token_grant, token_principal
-from hq.platform.core import bindings
+from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, OwnDevice, PersonRole
@@ -474,18 +474,79 @@ EXAMPLE_PUBLIC_KEY = json.dumps(
 )
 
 
+# The sign-in key's id where no key file or TPM holds one here.
+EXAMPLE_SIGN_IN_KEY_ID = "s1GnInK3yThumbpr1ntExAmPlE0123456789abcdefgh"
+
+
 # The manager key's command on the host when the TPM no longer loads it.
 EXAMPLE_RENEW = "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --renew controller"
 
 
-def pocket_id_manager(state: Literal["unregistered", "registered", "refused", "unusable"]) -> None:
+type PocketIDState = Literal["unregistered", "registered", "refused", "unusable", "unset", "drifted"]
+
+# Pocket ID's settings as a new install has them (backend/internal/appconfig
+# at v3.0.0), as its API gives each.
+_POCKET_ID_SETTINGS = (
+    ("allowUserSignups", "disabled"),
+    ("emailLoginCodes", "disabled"),
+    ("emailLoginCodesForAdmins", "false"),
+    ("webauthnUserVerification", "required"),
+    ("webauthnAttestation", "none"),
+    ("webauthnAllowSyncedPasskeys", "true"),
+)
+# A key HQ does not sign with, as a thumbprint, and a secret's first characters.
+EXAMPLE_OTHER_KEY = "x0Y1z2A3b4C5d6E7f8G9h0I1j2K3l4M5n6O7p8Q9r0S"
+EXAMPLE_SECRET = "pk_7Fq2"
+
+
+def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
+    """What an apply read of Pocket ID: every client and policy right
+    (registered), each never right (unset), or each read right before and
+    wrong now (drifted)."""
+
+    sign_in = sign_in_key.standing().key_id or EXAMPLE_SIGN_IN_KEY_ID
+    right, drifted = state == "registered", state == "drifted"
+
+    def client(client_id: str, key: str) -> dict:
+        return {
+            "client": client_id,
+            "found": True,
+            "keys": [key] if right else sorted([key, EXAMPLE_OTHER_KEY]),
+            "replay": right,
+            "secrets": [] if right else [EXAMPLE_SECRET],
+            "device_code": not right,
+            "held_keys": [] if state == "unset" else [key],
+            "held_replay": state != "unset",
+            "held_alone": state != "unset",
+        }
+
+    missing = [] if right else ["groups", "email", "email_verified"]
+    return {
+        "read": True,
+        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in),
+        "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID),
+        "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": state != "unset"},
+        "agents": [
+            {"client": agent, "found": True, "device_code": True, "restricted": right, "groups": ["admins"] if right else []}
+            for agent in sorted(grants)
+        ],
+        "settings": [
+            {"key": key, "value": "open" if drifted and key == "allowUserSignups" else value}
+            for key, value in _POCKET_ID_SETTINGS
+        ],
+    }
+
+
+def pocket_id_manager(state: PocketIDState) -> None:
     """HQ's API in Pocket ID as the controller last reported it: its key made
     and the manager client not registered yet, registered and applied with the
-    host's TPM holding the key, that key taken before and refused now, or that
-    key no longer loaded by the TPM."""
+    host's TPM holding the key and every reading right, that key taken before
+    and refused now, that key no longer loaded by the TPM, registered with
+    nothing in Pocket ID set yet, or registered with each thing it held
+    before changed."""
 
     record = ManagedResource.objects.get(key=API_RECORD)
-    registered = state == "registered"
+    registered = state in {"registered", "unset", "drifted"}
     said = {
         "refused": "Pocket ID took HQ's manager key before and refuses it now. Register it again with the values on "
         "the Connections page.",
@@ -498,7 +559,7 @@ def pocket_id_manager(state: Literal["unregistered", "registered", "refused", "u
         else {
             "type": READY,
             "status": True,
-            "reason": state.capitalize(),
+            "reason": "Registered" if registered else state.capitalize(),
             "message": "" if registered else "HQ's manager client is not registered in Pocket ID yet.",
         }
     )
@@ -508,7 +569,7 @@ def pocket_id_manager(state: Literal["unregistered", "registered", "refused", "u
         "granted": sorted(record.spec["grants"]) if registered else [],
         "key_id": EXAMPLE_KEY_ID if state != "unusable" else "",
         "public_key": EXAMPLE_PUBLIC_KEY if state != "unusable" else "",
-        "registered": state in {"registered", "refused"},
+        "registered": state != "unregistered" and state != "unusable",
         "refused": state == "refused",
         "documents": registered,
         "allowlisted": [DOCUMENT] if registered else [],
@@ -518,6 +579,7 @@ def pocket_id_manager(state: Literal["unregistered", "registered", "refused", "u
         if state == "unusable"
         else "",
         "key_command": EXAMPLE_RENEW if state == "unusable" else "",
+        **(_pocket_id_reading(state, record.spec["grants"]) if registered else {}),
     }
     ManagedResource.objects.filter(pk=record.pk).update(
         last_observed_at=now(), observed_generation=record.generation, status=status, conditions=[condition]

@@ -773,7 +773,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     agents work only once the default policy puts `groups`, `email` and
     `email_verified` in access tokens ([Setting up a
     client](API.md#setting-up-a-client)): HQ refuses a person's token with
-    no `groups` claim with a 401.
+    no `groups` claim with a 401. The Connections page reads the policy and
+    says which claims it leaves out.
   - The limits on one agent are HQ's: its rules, its block and the approval
     of each device it calls from, all kept per person who signed it in
     (`security.agent_subject`). Every Claude Code is one client, so two
@@ -1254,10 +1255,15 @@ nothing leaked.
 - [ ] If SSO is enabled, the HQ OIDC client's Logout Callback URL is
       `https://hq.example.com/accounts/login/?signed_out=1`, so signing out
       returns to HQ rather than stopping on Pocket ID.
-- [ ] If SSO is enabled, `SEVERINO_OIDC_ROLE_GROUPS=admins=operator`, and
-      the HQ OIDC client holds the key `manage.py sign_in_key` prints (or
-      `hq-host sign --provision web`, where the TPM holds it) as its
-      federated credential, with replay protection on, and no secret.
+- [ ] If SSO is enabled, `SEVERINO_OIDC_ROLE_GROUPS=admins=operator`.
+- [ ] Each setup step the Connections page's Pocket ID card lists is done.
+      HQ reads it there at each apply of its API, and at least twice a day:
+      HQ's sign-in and manager clients each pin HQ's key alone with replay
+      protection on and hold no secret, and the default claim-mapping policy
+      puts `groups`, `email` and `email_verified` in access tokens. One that
+      read right and stops is a finding. The card also shows each client's
+      Allowed User Groups and device code, and the sign-up, login code and
+      passkey settings, for the operator to judge.
 - [ ] The Pocket ID HQ client has PKCE enabled; HQ uses S256 in addition to
       confidential-client authentication.
 - [ ] Documentation index records carrying secrets are flagged

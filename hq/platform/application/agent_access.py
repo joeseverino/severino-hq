@@ -387,6 +387,7 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
         {
             "issuer": settings.OIDC_ISSUER,
             "origin": sign_in_key.issuer(),
+            "sign_in": settings.OIDC_RP_CLIENT_ID,
             "resource": settings.SEVERINO_API_RESOURCE,
             "permissions": permissions,
             # A permission a release took out of the catalog is no longer held.

@@ -9,6 +9,7 @@ from django.views.generic import TemplateView
 lazy from django.template.loader import render_to_string
 
 from hq.domains.control_plane.observations.host import SECRETS_UNIT
+from hq.platform.application import pocket_id_reading
 from hq.platform.application.action_links import READ_NOW_CAPABILITY, read_now_payload
 from hq.platform.application.asks import AskMixin, read_ask
 from hq.platform.application.connections.context import connections_context
@@ -74,6 +75,8 @@ class ConnectionListView(PageMixin, TemplateView):
             context["pocket_id_check"] = PageAction.command(
                 ACTION_CAPABILITY[OperationRequest.Action.RECONCILE], pocket_id.resource.key, primary=True
             )
+        if (reading := pocket_id_reading.current()) is not None:
+            context["pocket_id_reading"] = pocket_id_reading.card(reading)
         if settings.SEVERINO_OIDC_ENABLED:
             context["sign_in_key"] = sign_in()
         # Reading the vault now is starting the refresh unit.

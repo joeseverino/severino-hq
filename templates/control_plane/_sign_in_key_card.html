@@ -7,7 +7,6 @@
   {% facts %}
     {% fact "Held by" %}{{ card.standing.held_by }}{% endfact %}
     {% if card.standing.key_id %}{% fact "Key" %}<code>{{ card.standing.key_id }}</code>{% endfact %}{% endif %}
-    {% fact "Replay protection" %}On, in the federated credential that pins this key at your sign-in provider, so each assertion is spent once.{% endfact %}
   {% endfacts %}
 {% endif %}
 {% endsection %}

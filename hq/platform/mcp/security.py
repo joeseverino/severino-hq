@@ -40,7 +40,7 @@ from hq.platform.mcp.identity import set_principal
 lazy from hq.platform.application.agent_access import accepted
 lazy from hq.platform.application.agent_admission import Stopped, Unadmitted, carrying, challenge
 lazy from hq.platform.application.security import MCP_INTERFACE, Principal, agent_grantable
-lazy from hq.platform.application.tokens import ROLE_SCOPES
+lazy from hq.domains.control_plane.provider_adapters.pocket_id import ROLE_SCOPES
 lazy from hq.platform.core import bindings
 lazy from hq.platform.mcp import listen
 

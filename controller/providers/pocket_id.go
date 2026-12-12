@@ -294,13 +294,9 @@ func pocketIDPublic(held map[string]pocketidapi.APIClientAccessDto, granted []st
 }
 
 // pocketIDAllowlisted is the metadata documents Pocket ID's allowlist names
-// (CIMD_URL_ALLOWLIST, held as a JSON list of URL patterns), read from its
-// settings, which redact every secret, with the manager's config:read.
-func pocketIDAllowlisted(ctx context.Context, client *pocketidapi.ClientWithResponses) ([]string, error) {
-	settings, err := json200(client.GETApiAdminApplicationConfigurationWithResponse(ctx))
-	if err != nil {
-		return nil, err
-	}
+// (CIMD_URL_ALLOWLIST, held as a JSON list of URL patterns), from its
+// settings, which redact every secret, read with the manager's config:read.
+func pocketIDAllowlisted(settings []pocketidapi.AppConfigVariableDto) ([]string, error) {
 	for _, setting := range settings {
 		if setting.Key != "cimdUrlAllowlist" {
 			continue
@@ -309,7 +305,8 @@ func pocketIDAllowlisted(ctx context.Context, client *pocketidapi.ClientWithResp
 		if err := json.Unmarshal([]byte(setting.Value), &allowlisted); err != nil {
 			return nil, &ProviderError{Message: "pocket id's metadata document allowlist is not a list of URLs"}
 		}
-		return slices.Sorted(slices.Values(allowlisted)), nil
+		// An empty list sorts to nil, which HQ would read as no list at all.
+		return append([]string{}, slices.Sorted(slices.Values(allowlisted))...), nil
 	}
 	return []string{}, nil
 }
@@ -328,10 +325,10 @@ func pocketIDHolds(held pocketidapi.APIClientAccessDto, want pocketidapi.APIClie
 // that fixes it. Whether Pocket ID took the key is kept, so a key that
 // works again and is refused reads as refused.
 func pocketIDUnusable(applied PocketIDAPIStatus, unusable *errPocketIDSigner) Result {
-	status := PocketIDAPIStatus{
+	status := pocketIDCarried(PocketIDAPIStatus{
 		Accepted: applied.Accepted, Granted: applied.Granted, KeyID: applied.KeyID, Registered: applied.Registered,
 		Unusable: unusable.said, KeyCommand: unusable.command,
-	}
+	}, applied)
 	said := "HQ's manager key cannot be used: " + unusable.said + "."
 	return Result{Changed: status.Unusable != applied.Unusable, Status: status, Conditions: []Condition{condition(runtime.ConditionDegraded, "KeyUnusable", said)}, Message: said}
 }
@@ -360,7 +357,8 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	if err != nil {
 		return Result{}, err
 	}
-	keyed := PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: public.kid, PublicKey: string(public.jwk), HeldBy: public.heldBy}
+	// What Pocket ID was last read to hold is kept until it is read again.
+	keyed := pocketIDCarried(PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: public.kid, PublicKey: string(public.jwk), HeldBy: public.heldBy}, applied)
 	kid := public.kid
 	token, err := r.pocketIDToken(ctx, key, spec.Manager, issuer)
 	if unusable, ok := errors.AsType[*errPocketIDSigner](err); ok {
@@ -449,11 +447,20 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
 	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
 	status.Public = pocketIDPublic(held, status.Granted)
-	if status.Allowlisted, err = pocketIDAllowlisted(ctx, client); err != nil {
+	settings, err := json200(client.GETApiAdminApplicationConfigurationWithResponse(ctx))
+	if err != nil {
 		return Result{}, err
 	}
+	if status.Allowlisted, err = pocketIDAllowlisted(settings); err != nil {
+		return Result{}, err
+	}
+	reading, err := pocketIDRead(ctx, client, spec, held, ids[string(runtime.PocketIDDeviceKey)], settings, applied)
+	if err != nil {
+		return Result{}, err
+	}
+	status = reading.into(status)
 	if !apply {
-		planned := keyed
+		planned := reading.into(keyed)
 		planned.Accepted, planned.Documents, planned.Allowlisted, planned.Names, planned.Public = status.Accepted, status.Documents, status.Allowlisted, status.Names, status.Public
 		return result(len(changes) > 0, planned, "Planned", strings.Join(changes, "; "), ""), nil
 	}

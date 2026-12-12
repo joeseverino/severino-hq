@@ -84,6 +84,15 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"key": "smtpPassword", "type": "string", "value": "XXXXXXXXXX", "isPublic": false, "envOverride": false},
 			map[string]any{"key": "cimdUrlAllowlist", "type": "string", "value": string(allowlist), "isPublic": false, "envOverride": true},
 		})
+	// The reads beside each apply, which the walk holds; here they find no
+	// client and Pocket ID's own default policy.
+	case route == "GET /api/admin/clients":
+		writeJSON(w, http.StatusOK, map[string]any{"data": []any{}, "pagination": map[string]any{"currentPage": 1, "itemsPerPage": 100, "totalItems": 0, "totalPages": 1}})
+	case route == "GET /api/admin/claim-mapping-policies":
+		builtIn := map[string]any{"id": "built-in", "name": "Built-in Policy", "isDefault": true}
+		writeJSON(w, http.StatusOK, map[string]any{"data": []any{builtIn}, "pagination": map[string]any{"currentPage": 1, "itemsPerPage": 100, "totalItems": 1, "totalPages": 1}})
+	case route == "GET /api/admin/claim-mapping-policies/built-in":
+		writeJSON(w, http.StatusOK, map[string]any{"id": "built-in", "name": "Built-in Policy", "isDefault": true, "claimMappings": []any{}})
 	case route == "GET /api/admin/apis":
 		data := []any{}
 		if f.api != nil {

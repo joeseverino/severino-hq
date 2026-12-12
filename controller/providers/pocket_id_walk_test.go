@@ -34,7 +34,6 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/host/sign"
-	"github.com/joeseverino/severino-hq/controller/providers/pocketidapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
@@ -257,6 +256,8 @@ func TestPocketIDWalk(t *testing.T) {
 			"run_operation":       map[string]any{"name": "Run operation", "description": "Run an operation"},
 		},
 		"grants": grants,
+		// What HQ reads beside its API, as HQ declares it.
+		"sign_in": walkSignIn, "reads": json.RawMessage(hq(t, issuer, "from hq.domains.control_plane.provider_adapters.pocket_id import READS; print(READS.model_dump_json())")),
 	}
 
 	before, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true)
@@ -408,11 +409,7 @@ func TestPocketIDWalk(t *testing.T) {
 	}
 	step(t, started, "a plan wrote nothing, and the apply took the phone's grant back to its own_device")
 
-	managed, err := r.pocketIDToken(ctx, key, pocketIDManager, issuer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	walkReadings(t, started, admin, r.pocketIDAt(issuer, managed), credential(manager))
+	walkReadings(t, started, admin, r, changed, again.Status.(PocketIDAPIStatus), credential(manager), signIn)
 
 	reserved := maps.Clone(spec)
 	reserved["permissions"] = map[string]any{"openid": map[string]any{"name": "Openid"}}
@@ -557,98 +554,98 @@ func authorizationCode(t *testing.T, admin walkAdmin) (code, verifier string) {
 	return "", ""
 }
 
-// walkReading is what the manager's read permissions return of Pocket ID's
-// own settings: each client's credentials and restrictions, the default
-// claim-mapping policy's mappings, and the settings a reader would act on.
-type walkReading struct {
-	clients  map[string]pocketidapi.ClientWithAllowedGroupsDto
-	policy   pocketidapi.ClaimMappingPolicyDto
-	settings map[string]pocketidapi.AppConfigVariableDto
-}
-
-func readWalk(t *testing.T, client *pocketidapi.ClientWithResponses) walkReading {
+// asHeld is a status as the next apply is handed it.
+func asHeld(t *testing.T, status PocketIDAPIStatus) Object {
 	t.Helper()
-	ctx := t.Context()
-	read := walkReading{clients: map[string]pocketidapi.ClientWithAllowedGroupsDto{}, settings: map[string]pocketidapi.AppConfigVariableDto{}}
-	listed, err := json200(client.GETApiAdminClientsWithResponse(ctx, &pocketidapi.GETApiAdminClientsParams{PaginationLimit: new(pocketIDPerPage)}))
-	if err != nil {
-		t.Fatalf("the clients, with clients:read: %v", err)
-	}
-	for _, each := range deref(listed.Data) {
-		read.clients[each.ID] = each
-	}
-	policies, err := json200(client.GETApiAdminClaimMappingPoliciesWithResponse(ctx, &pocketidapi.GETApiAdminClaimMappingPoliciesParams{PaginationLimit: new(pocketIDPerPage)}))
-	if err != nil {
-		t.Fatalf("the claim-mapping policies, with claim-mapping-policies:read: %v", err)
-	}
-	for _, each := range deref(policies.Data) {
-		if each.IsDefault {
-			if read.policy, err = json200(client.GETApiAdminClaimMappingPoliciesIDWithResponse(ctx, each.ID)); err != nil {
-				t.Fatalf("the default policy: %v", err)
-			}
-		}
-	}
-	settings, err := json200(client.GETApiAdminApplicationConfigurationWithResponse(ctx))
-	if err != nil {
+	encoded, _ := json.Marshal(status)
+	held := Object{}
+	if err := json.Unmarshal(encoded, &held); err != nil {
 		t.Fatal(err)
 	}
-	for _, each := range settings {
-		read.settings[each.Key] = each
-	}
-	return read
+	return held
 }
 
-// credentialOf is a client's one federated credential: its keys and whether
-// Pocket ID spends each assertion once.
-func credentialOf(t *testing.T, client pocketidapi.ClientWithAllowedGroupsDto) (keys []any, replay bool) {
+// judged is what HQ's Python makes of a status: each thing left to set in
+// Pocket ID, as a step never taken or a finding where it held before, judged
+// against the sign-in key HQ signs with.
+func judged(t *testing.T, issuer string, status PocketIDAPIStatus, signIn string) string {
 	t.Helper()
-	identities := deref(client.Credentials.FederatedIdentities)
-	if len(identities) != 1 {
-		t.Fatalf("%s lists %d federated credentials", client.ID, len(identities))
-	}
-	return deref(identities[0].PublicKeys), deref(identities[0].ReplayProtection)
+	encoded, _ := json.Marshal(status)
+	return hq(t, issuer, judge, "WALK_STATUS="+string(encoded), "WALK_SIGN_IN_KEY="+signIn)
 }
 
-// toAccessToken is whether a policy puts claim, under scope, in access tokens.
-func toAccessToken(policy pocketidapi.ClaimMappingPolicyDto, claim, scope string) bool {
-	for _, mapping := range deref(policy.ClaimMappings) {
-		if mapping.ClaimName == claim && deref(mapping.AccessToken) && slices.Contains(deref(mapping.Scope), scope) {
-			return true
+const judge = `
+import os
+from hq.domains.control_plane.provider_adapters.pocket_id import PocketIDAPIStatus
+from hq.platform.application.pocket_id_reading import left
+status = PocketIDAPIStatus.model_validate_json(os.environ["WALK_STATUS"])
+for item in left(status, os.environ["WALK_SIGN_IN_KEY"]):
+    print(("finding: " if item.drifted else "step: ") + item.owner + ": " + item.claim)
+`
+
+// walkReadings applies HQ's API and reads what it reports of Pocket ID's own
+// settings, then stages each drift an administrator could make, each first
+// as never set up and then as a change from what HQ read right, and reads
+// what HQ's code makes of it.
+func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry, spec Object, read PocketIDAPIStatus, registered map[string]any, signIn sign.Answer) {
+	t.Helper()
+	ctx := t.Context()
+	var kid struct{ Kid string }
+	_ = json.Unmarshal(signIn.Key, &kid)
+	apply := func(held PocketIDAPIStatus) PocketIDAPIStatus {
+		t.Helper()
+		applied, err := r.runAction(ctx, runtime.ResourceKindPocketIDAPI, "reconcile", spec, asHeld(t, held), true)
+		if err != nil {
+			t.Fatal(err)
 		}
+		return applied.Status.(PocketIDAPIStatus)
 	}
-	return false
-}
-
-// walkReadings reads Pocket ID with the manager's token as it stands, then
-// with each drift staged as an administrator would make it.
-func walkReadings(t *testing.T, started time.Time, admin walkAdmin, client *pocketidapi.ClientWithResponses, registered map[string]any) {
-	t.Helper()
-	read := readWalk(t, client)
-	keys, replay := credentialOf(t, read.clients[pocketIDManager])
-	signInKeys, signInReplay := credentialOf(t, read.clients[walkSignIn])
-	if len(keys) != 1 || !replay || len(signInKeys) != 1 || !signInReplay {
-		t.Fatalf("the two clients read %d keys, replay %v; %d keys, replay %v", len(keys), replay, len(signInKeys), signInReplay)
+	if !read.Read || !slices.Equal(read.SignInClient.Keys, []string{kid.Kid}) || !slices.Equal(read.ManagerClient.Keys, []string{read.KeyID}) {
+		t.Fatalf("HQ's two clients read %+v and %+v, HQ signing with %s and %s", read.SignInClient, read.ManagerClient, kid.Kid, read.KeyID)
 	}
-	if secrets := deref(read.clients[walkSignIn].Credentials.Secrets); len(secrets) != 0 {
-		t.Errorf("the sign-in client reads %d secrets", len(secrets))
+	if !read.SignInClient.Replay || !read.ManagerClient.HeldReplay || len(read.SignInClient.Secrets) != 0 || !read.SignInClient.HeldAlone {
+		t.Errorf("HQ's sign-in client read %+v", read.SignInClient)
 	}
-	if secrets := deref(read.clients[walkAgent].Credentials.Secrets); len(secrets) != 1 || deref(secrets[0].Prefix) == "" {
-		t.Errorf("the agent's secret reads %+v", secrets)
+	if read.Policy.Name != "Built-in Policy" || len(read.Policy.Missing) != 3 || read.Policy.Held {
+		t.Errorf("the default policy read %+v", read.Policy)
 	}
-	if read.policy.ID == nil || *read.policy.ID != builtInAPI || toAccessToken(read.policy, "groups", "groups") {
-		t.Errorf("the default policy reads %+v", read.policy)
+	agents := map[string]pocketIDClient{}
+	for _, agent := range read.Agents {
+		agents[agent.Client] = agent
+	}
+	if len(agents[walkAgent].Secrets) != 1 || !agents[walkAgent].DeviceCode {
+		t.Errorf("the agent read %+v", agents[walkAgent])
 	}
 	shown := []string{}
-	for _, name := range []string{"allowUserSignups", "emailLoginCodes", "emailLoginCodesForAdmins", "webauthnUserVerification", "webauthnAttestation", "webauthnAllowSyncedPasskeys", "webauthnAuthenticatorAttachment", "deviceLoginEnabled", "autoCreateClientSecret", "cimdUrlAllowlist"} {
-		setting, ok := read.settings[name]
-		if !ok {
-			t.Fatalf("config:read lists no %s", name)
-		}
-		shown = append(shown, name+"="+setting.Value)
+	for _, setting := range read.Settings {
+		shown = append(shown, setting.Key+"="+setting.Value)
 	}
-	phone := read.clients[walkPhone]
-	step(t, started, "read with the manager's token: %d clients; the manager's and the sign-in's one key each, Replay protection on; the agent's secret by its prefix; the default policy %q, groups in no access token; a client's device code %v, group restriction %v, own policy %q; settings %s",
-		len(read.clients), read.policy.Name, phone.DeviceCodeEnabled, phone.IsGroupRestricted, phone.ClaimMappingPolicyID, strings.Join(shown, " "))
+	said := judged(t, admin.issuer, read, kid.Kid)
+	if said != "step: Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is read from" {
+		t.Errorf("HQ made of the first reading: %s", said)
+	}
+	step(t, started, "the apply read HQ's two clients each pinning HQ's key alone, Replay protection on, no secret; the default policy leaving %v out of access tokens; settings %s; HQ's code: %s",
+		read.Policy.Missing, strings.Join(shown, " "), said)
+
+	// The policy put right, then the built-in made default again.
+	mappings := []any{}
+	builtIn := admin.do("GET", "/api/admin/claim-mapping-policies/"+builtInAPI, nil, http.StatusOK)
+	for _, each := range builtIn["claimMappings"].([]any) {
+		mapping := each.(map[string]any)
+		if slices.Contains([]string{"groups", "email", "email_verified"}, mapping["claimName"].(string)) {
+			mapping["accessToken"] = true
+		}
+		mappings = append(mappings, mapping)
+	}
+	admin.do("POST", "/api/admin/claim-mapping-policies", map[string]any{"name": "Agents", "isDefault": true, "claimMappings": mappings}, http.StatusCreated)
+	right := apply(read)
+	if right.Policy.Name != "Agents" || len(right.Policy.Missing) != 0 || !right.Policy.Held {
+		t.Errorf("the copied default read %+v", right.Policy)
+	}
+	if said := judged(t, admin.issuer, right, kid.Kid); said != "" {
+		t.Errorf("HQ made of every reading right: %s", said)
+	}
+	step(t, started, "the copy of the built-in policy made default, with groups, email and email_verified in access tokens: nothing left")
 
 	stale, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	public := jose.JSONWebKey{Key: stale.Public(), Algorithm: "ES384", Use: "sig"}
@@ -661,45 +658,37 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, client *pock
 	admin.do("PUT", "/api/admin/clients/"+pocketIDManager, map[string]any{
 		"name": "Severino HQ manager", "isPublic": false, "credentials": map[string]any{"federatedIdentities": []any{drifted}},
 	}, http.StatusOK)
-	admin.do("PUT", "/api/admin/clients/"+walkPhone, map[string]any{
-		"name": walkPhone, "isPublic": true, "callbackURLs": []any{"http://127.0.0.1/callback"}, "deviceCodeEnabled": false,
-	}, http.StatusOK)
-	mappings := []any{}
-	for _, mapping := range deref(read.policy.ClaimMappings) {
-		if mapping.ClaimName == "groups" || mapping.ClaimName == "email" || mapping.ClaimName == "email_verified" {
-			mapping.AccessToken = new(true)
-		}
-		mappings = append(mappings, mapping)
-	}
-	admin.do("POST", "/api/admin/claim-mapping-policies", map[string]any{"name": "Example agents", "isDefault": true, "claimMappings": mappings}, http.StatusCreated)
+	admin.do("POST", "/api/admin/clients/"+walkSignIn+"/secrets", map[string]any{}, http.StatusCreated)
+	admin.do("PATCH", "/api/admin/claim-mapping-policies/"+builtInAPI, map[string]any{"isDefault": true}, http.StatusOK)
 	admin.do("PATCH", "/api/admin/application-configuration", map[string]any{
 		"allowUserSignups": "open", "webauthnAttestation": "l3",
 		// Pocket ID sends a login code only by mail, so it takes the code only with mail on.
 		"smtpEnabled": "true", "smtpHost": "mail.example.com", "smtpPort": "587", "smtpFrom": "id@example.com", "emailLoginCodes": "enabled",
 	}, http.StatusOK)
-
-	again := readWalk(t, client)
-	keys, replay = credentialOf(t, again.clients[pocketIDManager])
-	kids := []string{}
-	for _, each := range keys {
-		kids = append(kids, fmt.Sprint(each.(map[string]any)["kid"]))
+	wrong := apply(right)
+	if !slices.Contains(wrong.ManagerClient.Keys, public.KeyID) || wrong.ManagerClient.Replay || len(wrong.SignInClient.Secrets) != 1 {
+		t.Errorf("the drifted clients read %+v and %+v", wrong.ManagerClient, wrong.SignInClient)
 	}
-	if len(keys) != 2 || replay || !slices.Contains(kids, public.KeyID) {
-		t.Errorf("a stale key beside HQ's and Replay protection off read keys %v, replay %v", kids, replay)
+	values := map[string]string{}
+	for _, setting := range wrong.Settings {
+		values[setting.Key] = setting.Value
 	}
-	if again.clients[walkPhone].DeviceCodeEnabled {
-		t.Error("device code turned off reads on")
+	if values["allowUserSignups"] != "open" || values["emailLoginCodes"] != "enabled" || values["webauthnAttestation"] != "l3" {
+		t.Errorf("the changed settings read %v", values)
 	}
-	if deref(again.policy.ID) == builtInAPI || !toAccessToken(again.policy, "groups", "groups") || !toAccessToken(again.policy, "email", "email") || !toAccessToken(again.policy, "email_verified", "email") {
-		t.Errorf("the copied default reads %+v", again.policy)
-	}
-	for name, want := range map[string]string{"allowUserSignups": "open", "emailLoginCodes": "enabled", "webauthnAttestation": "l3"} {
-		if got := again.settings[name].Value; got != want {
-			t.Errorf("%s set to %s reads %s", name, want, got)
+	said = judged(t, admin.issuer, wrong, kid.Kid)
+	for _, want := range []string{
+		"finding: HQ's sign-in client: Holds a secret HQ does not use, where it held none before",
+		"finding: HQ's manager client: Pocket ID takes a key HQ does not sign with, where it took HQ's key alone before",
+		"finding: HQ's manager client: Replay protection is off, where it was on before",
+		"finding: Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is read from, which they carried before",
+	} {
+		if !strings.Contains(said, want) {
+			t.Errorf("HQ made of each drift %q, without %q", said, want)
 		}
 	}
-	step(t, started, "each drift staged and read: the manager's %d keys with Replay protection %v, device code %v, the default policy %q putting groups, email and email_verified in access tokens, signups %s, email login codes %s, attestation %s",
-		len(keys), replay, again.clients[walkPhone].DeviceCodeEnabled, again.policy.Name, again.settings["allowUserSignups"].Value, again.settings["emailLoginCodes"].Value, again.settings["webauthnAttestation"].Value)
+	step(t, started, "each drift staged and read (a key beside the manager's, its Replay protection off, a secret on the sign-in client, the built-in policy default again, signups open, email login codes on, attestation l3); HQ's code: %s",
+		strings.ReplaceAll(said, "\n", "; "))
 
 	admin.do("PUT", "/api/admin/clients/"+pocketIDManager, map[string]any{"name": "Severino HQ manager", "isPublic": false, "credentials": registered}, http.StatusOK)
 	admin.do("PATCH", "/api/admin/application-configuration", map[string]any{"allowUserSignups": "disabled", "emailLoginCodes": "disabled", "smtpEnabled": "false", "webauthnAttestation": "none"}, http.StatusOK)

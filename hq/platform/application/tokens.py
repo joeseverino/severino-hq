@@ -34,11 +34,6 @@ from .security import (
 # permissions. They say who signed in, never what HQ allows, so none of them
 # is ever a permission here.
 IDENTITY_SCOPES = frozenset({"openid", "profile", "email", "groups", "offline_access"})
-# Of those, the ones a person's token asks for so its claims resolve their
-# role (``roles.resolved``), listed beside HQ's permissions in what a sign-in
-# asks for (``scopes_supported``). The provider releases a claim into an
-# access token only for a scope the sign-in was granted.
-ROLE_SCOPES = ("groups", "email")
 
 # The header `typ` of each kind of token HQ verifies, compared without case, so a token
 # the provider signs for one use is refused at the other. An RFC 9068 access token names

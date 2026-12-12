@@ -13,6 +13,7 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, MANAGER_ID, MANAGER_SCOPES
 from hq.platform.core import sign_in_key
 
+from .agent_access import applied
 from .findings.steps import ByHand, Do, Why
 from .infrastructure import declared_resources
 
@@ -107,23 +108,23 @@ def registration() -> Registration | None:
     resource = next((each for each in declared_resources() if (each.kind, each.key) == (API_KIND, API_RECORD)), None)
     if resource is None:
         return None
-    status, spec = resource.status or {}, resource.spec or {}
+    status, spec = applied(resource), resource.spec or {}
     manager = str(spec.get("manager") or MANAGER_ID)
-    public_key = str(status.get("public_key") or "")
-    registered = bool(status.get("registered"))
-    refused = registered and bool(status.get("refused"))
+    refused = status.registered and status.refused
     issuer = str(spec.get("issuer") or "").rstrip("/")
     origin = str(spec.get("origin") or "")
     return Registration(
         resource=resource,
-        registered=registered,
+        registered=status.registered,
         refused=refused,
         manager=manager,
-        key_id=str(status.get("key_id") or ""),
-        held_by=str(status.get("held_by") or ""),
-        unusable=str(status.get("unusable") or ""),
-        fix=_fix(str(status.get("key_command") or "")),
-        steps=_steps(manager, origin, issuer, public_key) if public_key and (refused or not registered) else (),
+        key_id=status.key_id,
+        held_by=status.held_by,
+        unusable=status.unusable,
+        fix=_fix(status.key_command),
+        steps=_steps(manager, origin, issuer, status.public_key)
+        if status.public_key and (refused or not status.registered)
+        else (),
         last=OperationRequest.objects.filter(resource=resource, action=OperationRequest.Action.RECONCILE)
         .order_by("-created_at")
         .first(),
