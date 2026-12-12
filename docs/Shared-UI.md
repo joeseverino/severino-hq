@@ -1786,7 +1786,7 @@ event.
 
 **A row's editor opens under it.** A row edited on the page holds `{% row_editor form key
 label=... action=... verb=... field=value %}` in a cell: a link to the page with that row's
-editor open (`?edit=<key>`, the other query kept). On that page the region moves the form
+editor open (`?edit=<key>`, the other query kept), beneath the lines the cell says. On that page the region moves the form
 (`.row-editor`) into the line beneath the row and draws the row open, its toggle saying so, and
 with no script that line shows, since no toggle can open it. The view declares one form for the
 table, drawn for the open row alone. It holds the values the cell gives by field name, or what
