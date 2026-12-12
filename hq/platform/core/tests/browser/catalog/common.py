@@ -35,9 +35,9 @@ EXAMPLE_MENTIONS = (
     ),
 )
 
-# The retry key every example form carries. The catalog draws no CSRF token,
-# so an entry's form can act nowhere, and one fixed key makes each entry the
-# same markup on every run, the image's gallery with it.
+# The retry key and CSRF token every example form carries. No session issued
+# the token, so an entry's form can act nowhere, and one fixed key makes each
+# entry the same markup on every run, the image's gallery with it.
 EXAMPLE_KEY = "web:example"
 
 
@@ -83,12 +83,12 @@ def head_of(name):
 
 
 class _NoToken(CsrfTokenNode):
-    """The CSRF field of a form that may act nowhere: nothing, where Django's
-    own node, given no token, warns that one went missing."""
+    """The CSRF field of a form that may act nowhere: one no session issued,
+    where Django's own node, given no token, draws none."""
 
     @override
     def render(self, context):
-        return ""
+        return mark_safe(f'<input type="hidden" name="csrfmiddlewaretoken" value="{EXAMPLE_KEY}">')  # noqa: S308 - a fixed field
 
 
 class _Asked(Context):

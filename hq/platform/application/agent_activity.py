@@ -20,7 +20,7 @@ from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount
 
 from . import agent_devices, agent_limits, denials, roles
-from .agent_access import GrantStanding, agent_label, agent_name, client_names, grant_standing
+from .agent_access import DeclaredAPI, GrantStanding, agent_label, agent_name, client_names, declared, grant_standing
 from .agent_devices import DeviceStanding
 from .linked_accounts import TAILNET, tailnet_agreement_of
 from .refusal_codes import LATER_CODES, Code
@@ -239,12 +239,15 @@ def standings(viewer=None) -> list[AgentStanding]:
     activity = recent_activity(clients)
     devices = device_rows(identities, viewer)
     names = client_names()
+    # What HQ declares, read as ``grant_standing`` reads it, so a row's
+    # grant and what of it is in force are one reading.
+    api = DeclaredAPI(record.spec, record.status or {}) if (record := declared()) else DeclaredAPI()
     found = []
     for identity in identities:
         subject = subject_of(identity.client_id, identity.person_key)
         found.append(
             replace(
-                _standing(identity, activity.get(identity.client_id, Activity())),
+                _standing(identity, activity.get(identity.client_id, Activity()), api),
                 subject=subject,
                 name=agent_name(identity, names),
                 label=agent_label(identity, names),
@@ -387,8 +390,11 @@ def _counts(row: Mapping[str, object]) -> Activity:
     return Activity(**{name: row[name] for name in _tally()})
 
 
-def _standing(identity: AgentIdentity, activity: Activity) -> AgentStanding:
-    granted = agent_grant(identity.granted)
+def _standing(identity: AgentIdentity, activity: Activity, api: DeclaredAPI) -> AgentStanding:
+    # What its token carried, as far as HQ's declared grant lets it in: a
+    # client HQ grants nothing holds nothing, whatever its last token said.
+    allowed = api.allowed(identity.client_id, identity.person_key)
+    granted = agent_grant(identity.granted if allowed is None else allowed.intersection(identity.granted))
     person = identity.person
     if person is None:
         # A machine's own token has no person, so what keeps a person's is

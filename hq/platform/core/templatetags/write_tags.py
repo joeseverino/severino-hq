@@ -31,11 +31,13 @@ ROW_EDIT = "edit"
 
 
 def write_token(context: Context) -> SafeString:
-    key = format_html('<input type="hidden" name="{}" value="{}">', RETRY_KEY_FIELD, new_key())
-    # The CSRF node draws safe markup, or a plain empty string where no token
-    # is in context, which would make the sum plain text.
+    # A form drawn where no token is in context (an include that took
+    # `only`) would be refused on every send, so it is never drawn.
     csrf = CsrfTokenNode().render(context)
-    return mark_safe(csrf) + key if csrf else key  # noqa: S308 - the CSRF node's own escaped markup
+    if not csrf:
+        raise template.TemplateSyntaxError("write_token is drawn with no CSRF token in its context.")
+    key = format_html('<input type="hidden" name="{}" value="{}">', RETRY_KEY_FIELD, new_key())
+    return mark_safe(csrf) + key  # noqa: S308 - the CSRF node's own escaped markup
 
 
 # A control that takes a line of words or one choice; a box to tick, a set of
@@ -136,6 +138,9 @@ def row_editor(
         "form": drawn,
         "action": action,
         "verb": verb,
+        # The table draws the form apart from the page's context, so the
+        # form's write token travels with it.
+        "csrf_token": context.get("csrf_token"),
     }
 
 

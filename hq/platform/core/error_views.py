@@ -11,10 +11,15 @@ from hq.platform.application.pages import principal_opens
 from hq.platform.application.request.identity import signed_in
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.web_writes import scripted
 
 from .context_processors import site
 
 logger = logging.getLogger(__name__)
+
+# What a form sent in place from a page past its session is told, on the page
+# it was sent from.
+STALE_FORM = "Form expired. Nothing was saved. Reload the page and send it again."
 
 
 def server_error(request):
@@ -48,6 +53,9 @@ def _error_url(request, request_id: str) -> str:
 def csrf_failure(request, reason=""):
     """A form posted without a valid token: almost always a page left open
     past its session. The same page as any other refusal, saying so; the
-    reason Django gives is for the log and is not shown."""
+    reason Django gives is for the log and is not shown. A page's script,
+    which draws no page it is answered with, is told the page's words."""
 
+    if scripted(request):
+        return HttpResponseForbidden(STALE_FORM, content_type="text/plain; charset=utf-8")
     return HttpResponseForbidden(loader.get_template("403.html").render({"stale": True}, request))
