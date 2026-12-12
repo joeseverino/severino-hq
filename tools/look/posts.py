@@ -18,6 +18,7 @@ from unittest import mock
 from django.test import Client
 from django.urls import reverse
 
+from hq.platform.core.example_estate.agents import AGENT
 from hq.platform.core.example_estate.automation import DISK_REPORT
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application.capability_policy import field_name
@@ -134,13 +135,11 @@ POSTS = {
     ),
     # A save of the agents' rules naming an action HQ no longer has: why that
     # rule could not change, said over the tables.
-    "agent-policy-retired-action": Posted(
-        "agent_policy", (), lambda: {field_name("example-agent", "example.retired"): "deny"}
-    ),
+    "agent-policy-retired-action": Posted("agent_policy", (), lambda: {field_name(AGENT, "example.retired"): "deny"}),
     # A save of the agents' rules answered: the command's own sentence said
     # over the page, as every write that ran says what it did.
     "agent-policy-saved": Posted(
-        "agent_policy", (), lambda: {field_name("example-agent", "infrastructure.resource.stop"): "approve"}, status=200
+        "agent_policy", (), lambda: {field_name(AGENT, "infrastructure.resource.stop"): "approve"}, status=200
     ),
     # A machine agent granted from its row's editor: the agents page, its row
     # granting what was named.
