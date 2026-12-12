@@ -62,6 +62,12 @@ class Cloudflare(Permission):
             self.group.endswith(" Read") and f"{self.group.removesuffix(' Read')} Write ({self.level})" in granted
         )
 
+    @staticmethod
+    def reads(api: str) -> bool:
+        """Whether the group a token grants, as "<group> (<level>)", only reads."""
+
+        return api.rpartition(" (")[0].endswith(" Read")
+
     ACCESS_APPS_AND_POLICIES_READ = "Access: Apps and Policies Read", "account"
     ACCESS_SERVICE_TOKENS_READ = "Access: Service Tokens Read", "account"
     ACCOUNT_ANALYTICS_READ = "Account Analytics Read", "account"
@@ -147,7 +153,8 @@ class GitHub(Permission):
 class Tailscale(Permission):
     """Tailscale trust credential scopes. The admin console's Trust
     credentials page offers each scope's Read option as its scope ID with a
-    ``:read`` suffix, so the screen and the API share one name.
+    ``:read`` suffix and its Write option as the scope ID alone, so the screen
+    and the API share one name.
 
     https://tailscale.com/kb/1623/trust-credentials#scopes, and for
     ``services:read`` the API reference, https://tailscale.com/api.
@@ -155,6 +162,27 @@ class Tailscale(Permission):
 
     def __new__(cls, scope: str) -> Self:
         return cls._member(scope, scope)
+
+    def held(self, granted: Collection[str]) -> bool:
+        """Whether a credential granted ``granted`` holds it: its own scope or
+        ``all``, or for a Read its scope's Write or ``all:read``, since the
+        scopes table says a Write includes its Read."""
+
+        if self.api in granted or "all" in granted:
+            return True
+        written = self.api.removesuffix(":read")
+        return written != self.api and (written in granted or "all:read" in granted)
+
+    @staticmethod
+    def reads(api: str) -> bool:
+        """Whether a scope a credential is granted only reads."""
+
+        return api.endswith(":read")
+
+    # What HQ changes: a device's key expiry, a device's routes, and the policy file.
+    DEVICES_CORE = "devices:core"
+    DEVICES_ROUTES = "devices:routes"
+    POLICY_FILE = "policy_file"
 
     DEVICES_CORE_READ = "devices:core:read"
     DEVICES_POSTURE_ATTRIBUTES_READ = "devices:posture_attributes:read"

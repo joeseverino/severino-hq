@@ -80,6 +80,7 @@ var recordTypes = map[runtime.ResourceKind][]any{
 	runtime.ResourceKindTailscaleDNS:                 {TailscaleDNSRecord{}},
 	runtime.ResourceKindTailscaleSettings:            {TailscaleSettingsRecord{}},
 	runtime.ResourceKindTailscaleUser:                {TailscaleUserRecord{}},
+	runtime.ResourceKindTailscaleOAuthClient:         {runtime.TailscaleOAuthClientRecord{}},
 }
 
 // instant is how a record states a moment: UTC, to the second.

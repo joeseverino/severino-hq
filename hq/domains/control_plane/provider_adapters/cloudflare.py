@@ -16,7 +16,7 @@ from hq.platform.application.tone import Phrase, Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
-from ..credential_spec import Extender, Granted, Grants, Minter
+from ..credential_spec import Extender, Granted, Minter, listed
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
@@ -739,27 +739,6 @@ SHARED = (
 _TOKENS = "https://dash.cloudflare.com/profile/api-tokens"
 
 
-def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...] | None:
-    granted = record.get("granted")
-    if granted is None:
-        return None
-    return tuple(
-        permission for permission in asked if not (isinstance(permission, Cloudflare) and permission.held(granted))
-    )
-
-
-def _surplus(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[str, ...]:
-    """Each group the token grants, as "<group> (<level>)", that is no Read
-    and that HQ does not ask for."""
-
-    wanted = {permission.api for permission in asked}
-    return tuple(
-        name
-        for name in record.get("granted") or ()
-        if name not in wanted and not name.rpartition(" (")[0].endswith(" Read")
-    )
-
-
 def _grant(
     _records: tuple[Mapping[str, Any], ...], _registered: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
 ) -> Granted:
@@ -803,7 +782,7 @@ CONNECTIONS = {
         # cloudflare.contact_inbox declaration), and a domain's DNS records
         # and the ACME challenges a certificate order writes there.
         writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
-        grants=Grants(readings.API_TOKEN_KIND, _short, _surplus, _grant, extender=_EXTENDER),
+        grants=listed(readings.API_TOKEN_KIND, "granted", Cloudflare, grant=_grant, extender=_EXTENDER),
         gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",

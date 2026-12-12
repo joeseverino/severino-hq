@@ -39,6 +39,7 @@ _ITEM_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _NAME = re.compile(r"^[^\x00-\x1f\x7f/]{1,200}$")
 _BOOTSTRAP = re.compile(r"^op://([^\x00-\x1f\x7f/]{1,200})/([^\x00-\x1f\x7f/]{1,200})$")
 _ACCOUNT = re.compile(r"^[A-Za-z0-9]{1,64}$")
+_TAG = re.compile(r"^tag:[A-Za-z0-9-]{1,64}$")
 
 
 def store_references(raw: Any) -> dict[str, str]:
@@ -203,15 +204,19 @@ def _reference(vault: str, item: str, variable: str) -> str:
     return f"op://{vault}/{item}/{projection_field(variable)}"
 
 
-def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tuple[str, tuple[str, ...]]:
+def mint_command(
+    minter: Minter, provider: str, store: Mapping[str, str], held: Sequence[Mapping[str, Any]] = ()
+) -> tuple[str, tuple[str, ...]]:
     """The operator command, or "", and what HQ could not derive for it.
 
     A missing account or item leaves no command: guessing either would mint a
     credential for the wrong place. A missing bootstrap item leaves the command
-    reading the bootstrap from the environment, and says so.
+    reading the bootstrap from the environment, and says so, as does a
+    replacement for a credential ``held`` names no tag of.
     """
 
     blocking: list[str] = []
+    noted: list[str] = []
     arguments = list(minter.invocation)
     if minter.account_flag:
         accounts = _accounts(provider)
@@ -229,8 +234,16 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
             arguments += [flag, _reference(vault, item, variable)]
     else:
         blocking.append("The controller has not reported which 1Password item holds this token. Update the controller.")
+    if minter.tag_flag:
+        tags = sorted({str(tag) for record in held for tag in record.get("tags") or () if _TAG.match(str(tag))})
+        for tag in tags:
+            arguments += [minter.tag_flag, tag]
+        if not tags:
+            noted.append(
+                f"HQ has read no tag on the credential it replaces. Add {minter.tag_flag} with the tag its devices take."
+            )
     command, notes = _bootstrapped(minter, store, arguments)
-    return ("", (*blocking, *notes)) if blocking else (command, notes)
+    return ("", (*blocking, *noted, *notes)) if blocking else (command, (*noted, *notes))
 
 
 def extend_command(extender: Extender, store: Mapping[str, str], identifier: str) -> str:
@@ -339,7 +352,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
             return replace(fix, adds=adds, by_hand="", pages=())
     if minter is None or not (fix.refused or fix.expiring or (fix.missing and not ungranted.step)):
         return fix
-    command, gaps = mint_command(minter, row.provider, store_references(row.store))
+    command, gaps = mint_command(minter, row.provider, store_references(row.store), ungranted.records)
     # Where to create it by hand instead: the provider's own declaration says.
     return replace(fix, command=command, gaps=gaps, by_hand=kind.create)
 
@@ -366,7 +379,7 @@ def operator_steps(
     if not command and not notes:
         return (Do(by_hand, label="Grant permissions"),) if by_hand else ()
     if by_hand:
-        notes += (ended(f"Or by hand: {by_hand}" + (f", adding {', '.join(missing)}" if missing else "")),)
+        notes += (ended(f"Or by hand: {by_hand.removesuffix('.')}" + (f", adding {', '.join(missing)}" if missing else "")),)
     return (told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),)
 
 

@@ -513,6 +513,34 @@ func TestTailscaleUsersFromTheOfficialModel(t *testing.T) {
 	}
 }
 
+// The client's own key as Tailscale's API answers it (tsapi.Key): its
+// scopes are what HQ judges it by, and a refused read leaves them unread.
+func TestTailscaleOAuthClientIsReadFromItsOwnKey(t *testing.T) {
+	api := newTailnetAPI(t, map[string]tailnetAnswer{"GET /tailnet/-/keys/client-id": {body: `{
+		"id": "client-id", "keyType": "client", "description": "hq-observer", "created": "2026-01-01T00:00:00Z",
+		"expires": "0001-01-01T00:00:00Z", "invalid": false, "scopes": ["devices:core", "dns:read"], "tags": ["tag:hq"]}`}})
+	records, err := tailnetRegistry(t, api).tailscaleOAuthClient(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{runtime.TailscaleOAuthClientRecord{ConnectionRef: "example-tailnet", ID: "client-id", KeyType: "client", Scopes: []string{"devices:core", "dns:read"}, Tags: []string{"tag:hq"}}}
+	if !reflect.DeepEqual(records, want) {
+		t.Fatalf("%#v", records)
+	}
+	api.answer("GET /tailnet/-/keys/client-id", tailnetAnswer{status: http.StatusForbidden, body: `{"message":"forbidden"}`})
+	records, err = tailnetRegistry(t, api).tailscaleOAuthClient(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := records[0].(runtime.TailscaleOAuthClientRecord); got.Scopes != nil || got.ID != "client-id" {
+		t.Fatalf("a refused key read is unread, never granted nothing: %#v", got)
+	}
+	api.answer("GET /tailnet/-/keys/client-id", tailnetAnswer{status: http.StatusUnauthorized, body: `{"message":"unauthorized"}`})
+	if _, err := tailnetRegistry(t, api).tailscaleProbe(t.Context(), ""); err == nil {
+		t.Fatal("a probe the API refuses fails")
+	}
+}
+
 const apiDevices = `{"devices": [
 	{"hostname": "an-edge", "name": "an-edge.example.ts.net", "id": "1001", "nodeId": "nEDGE1CNTRL", "nodeKey": "node-key-1", "connectedToControl": true,
 	 "expires": "2027-01-01T00:00:00Z", "keyExpiryDisabled": false, "addresses": ["192.0.2.2"], "os": "linux",

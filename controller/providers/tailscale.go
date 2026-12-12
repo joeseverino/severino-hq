@@ -255,6 +255,7 @@ func (r *Registry) admitTailscale() {
 	r.reader(runtime.ResourceKindTailscaleDNS, r.tailscaleDNS)
 	r.reader(runtime.ResourceKindTailscaleSettings, r.tailscaleSettings)
 	r.reader(runtime.ResourceKindTailscaleUser, r.tailscaleUsers)
+	r.reader(runtime.ResourceKindTailscaleOAuthClient, r.tailscaleOAuthClient)
 
 	r.probe(runtime.ConnectionProviderTailscale, r.tailscaleProbe)
 }
@@ -662,7 +663,7 @@ func (r *Registry) tailnetDeviceState(name string) (TailnetDeviceStatus, error) 
 }
 
 // tailnetWriteFailed classifies a refused or unanswered device change.
-func tailnetWriteFailed(what, scope string, err error) error {
+func tailnetWriteFailed(what string, scope runtime.TailscaleScope, err error) error {
 	switch code := httpStatus(err); {
 	case code == 401 || code == 403:
 		return &ProviderError{
@@ -701,7 +702,7 @@ func (r *Registry) tailscaleDeviceReconcile(ctx context.Context, spec TailnetDev
 		return Result{}, err
 	}
 	if _, err := client.call(ctx, "POST", tailnetDevicePath(identifier, "key"), jsonBody, tsapi.DeviceKey{KeyExpiryDisabled: wanted}); err != nil {
-		return Result{}, tailnetWriteFailed("the key change for "+name, "devices:core", err)
+		return Result{}, tailnetWriteFailed("the key change for "+name, runtime.TailscaleScopeDevicesCore, err)
 	}
 	status := TailnetDeviceStatus{Name: name, Online: current.Online, KeyExpiryDisabled: wanted}
 	message := name + " has an expiry date again."
@@ -724,7 +725,7 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec TailnetDevic
 	routesPath := tailnetDevicePath(identifier, "routes")
 	raw, err := client.call(ctx, "GET", routesPath, nil, nil)
 	if err != nil {
-		return Result{}, tailnetWriteFailed("the route read for "+name, string(runtime.TailscaleScopeDevicesRoutesRead), err)
+		return Result{}, tailnetWriteFailed("the route read for "+name, runtime.TailscaleScopeDevicesRoutesRead, err)
 	}
 	current, err := decodeTailnet[tsapi.DeviceRoutes](raw, "the routes of "+name)
 	if err != nil {
@@ -755,7 +756,7 @@ func (r *Registry) tailscaleApproveRoutes(ctx context.Context, spec TailnetDevic
 	}
 	answer, err := client.call(ctx, "POST", routesPath, jsonBody, map[string][]string{"routes": advertised})
 	if err != nil {
-		return Result{}, tailnetWriteFailed("the route approval for "+name, "devices:routes", err)
+		return Result{}, tailnetWriteFailed("the route approval for "+name, runtime.TailscaleScopeDevicesRoutes, err)
 	}
 	approved, err := decodeTailnet[tsapi.DeviceRoutes](answer, "the approved routes of "+name)
 	if err != nil {
@@ -832,8 +833,57 @@ func (r *Registry) tailscaleUsers(ctx context.Context) ([]any, error) {
 	return out, nil
 }
 
+// tailnetOwnKey is the connection's own OAuth client, read through itself:
+// the key its client ID names, which Tailscale lets every scope read for the
+// key in use (https://tailscale.com/kb/1623/trust-credentials#scopes),
+// answering its key type and scopes (tsapi.Key). HQ judges the credential by
+// those scopes. A key read refused leaves them nil: not read, which HQ never
+// takes for granted nothing.
+func (r *Registry) tailnetOwnKey(ctx context.Context, ref string) (runtime.TailscaleOAuthClientRecord, error) {
+	connection, err := r.Supplied.For(runtime.ConnectionProviderTailscale, ref)
+	if err != nil {
+		return runtime.TailscaleOAuthClientRecord{}, err
+	}
+	held, err := runtime.Need(connection.OAuthClient)
+	if err != nil {
+		return runtime.TailscaleOAuthClientRecord{}, err
+	}
+	client, err := r.tailnetClient(ctx, connection.Ref)
+	if err != nil {
+		return runtime.TailscaleOAuthClientRecord{}, err
+	}
+	read := runtime.TailscaleOAuthClientRecord{ConnectionRef: connection.Ref, ID: held.ClientID}
+	raw, err := client.call(ctx, "GET", tailnet("keys/"+url.PathEscape(held.ClientID)), map[string]string{"Accept": "application/json"}, nil)
+	switch code := httpStatus(err); {
+	case code == 403 || code == 404:
+		return read, nil
+	case code != 0:
+		return runtime.TailscaleOAuthClientRecord{}, tailnetRefused("the client's own key", "", code)
+	case err != nil:
+		return runtime.TailscaleOAuthClientRecord{}, fmt.Errorf("read the client's own key: %w", err)
+	}
+	key, err := decodeTailnet[tsapi.Key](raw, "the client's own key")
+	if err != nil {
+		return runtime.TailscaleOAuthClientRecord{}, err
+	}
+	read.KeyType, read.Tags = key.KeyType, key.Tags
+	// Read, a client granted nothing is an empty list, never nil (null).
+	read.Scopes = append([]string{}, key.Scopes...)
+	return read, nil
+}
+
+func (r *Registry) tailscaleOAuthClient(ctx context.Context) ([]any, error) {
+	read, err := r.tailnetOwnKey(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	return []any{read}, nil
+}
+
+// tailscaleProbe exchanges the credential and reads its own key, which every
+// scope may, so a client the API refuses is found as it is.
 func (r *Registry) tailscaleProbe(ctx context.Context, ref string) (ProbeResult, error) {
-	if _, err := r.tailnetToken(ctx, ref); err != nil {
+	if _, err := r.tailnetOwnKey(ctx, ref); err != nil {
 		return ProbeResult{}, err
 	}
 	return ProbeResult{Detail: "OAuth credential accepted.", Reaches: []string{}}, nil

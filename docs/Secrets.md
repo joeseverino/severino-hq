@@ -497,7 +497,7 @@ from the connection item's optional `bootstrap` field, an `op://<vault>/<item>`
 reference shaped like the connection. The renderer refuses a bootstrap in the
 vault it reads, because a reader of that vault could then mint.
 
-Two tasks mint read-only credentials, both over `tools/credentials.py`. Both
+Two tasks mint scoped credentials, both over `tools/credentials.py`. Both
 take the bootstrap credential from the environment. Without `--store` they print what they would create and
 create nothing: a secret goes into 1Password and nowhere else.
 
@@ -525,14 +525,17 @@ create nothing: a secret goes into 1Password and nowhere else.
   A token without API Tokens Read is refused its own details, or answered
   without its policies, so its reading holds only its id and status from its
   verification, and HQ names that one permission missing.
-- `mise run mint:tailscale` creates an OAuth client with every scope the tailscale readings need, all `:read`. The bootstrap needs the
+- `mise run mint:tailscale` creates an OAuth client with every scope the tailscale readings need and the
+  writes its connection kind declares, tagged with each `--tag`, which Tailscale requires for
+  `devices:core`. HQ's command for a replacement passes the tags of the client it replaces. The bootstrap needs the
   `oauth_keys` scope: an API access token, or an OAuth client given as
   `TAILSCALE_BOOTSTRAP_CLIENT_ID` and `TAILSCALE_BOOTSTRAP_CLIENT_SECRET`.
 
 Both lists are `credential_permissions` in
 `hq.domains.control_plane.credential_reads`: the `requires` of every reading
 for that provider, the reads that are not readings yet, and the `writes` its
-connection kind declares (D1 Edit for the contact inbox), the same list the
+connection kind declares (D1 Edit for the contact inbox, `devices:core`,
+`devices:routes` and `policy_file` for the tailnet), the same list the
 setup card and a credential fix name. Each task is its connection kind's
 `minter`. `--permissions` and
 `--scopes` take a file of names instead.

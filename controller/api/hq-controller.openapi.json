@@ -8473,6 +8473,7 @@
           "registry.vulnerabilities",
           "tailscale.device",
           "tailscale.dns",
+          "tailscale.oauth_client",
           "tailscale.policy",
           "tailscale.settings",
           "tailscale.user",
@@ -8555,6 +8556,7 @@
           "ResourceKindRegistryVulnerabilities",
           "ResourceKindTailscaleDevice",
           "ResourceKindTailscaleDNS",
+          "ResourceKindTailscaleOAuthClient",
           "ResourceKindTailscalePolicy",
           "ResourceKindTailscaleSettings",
           "ResourceKindTailscaleUser",
@@ -9229,6 +9231,7 @@
           "r2.backup",
           "tailscale.device",
           "tailscale.dns",
+          "tailscale.oauth_client",
           "tailscale.policy",
           "tailscale.settings",
           "tailscale.user"
@@ -9286,6 +9289,7 @@
           "SweptR2Backup",
           "SweptTailscaleDevice",
           "SweptTailscaleDNS",
+          "SweptTailscaleOAuthClient",
           "SweptTailscalePolicy",
           "SweptTailscaleSettings",
           "SweptTailscaleUser"
@@ -9372,10 +9376,50 @@
         "type": "object",
         "description": "One tailscale.dns record: Tailnet DNS."
       },
+      "TailscaleOAuthClientRecord": {
+        "description": "The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key_type": {
+            "default": "",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "id",
+          "scopes"
+        ],
+        "type": "object"
+      },
       "TailscaleScope": {
         "type": "string",
-        "description": "A read scope a Tailscale credential is granted, which a refused read names.",
+        "description": "A scope a Tailscale credential is granted, which a refused read or change names.",
         "enum": [
+          "devices:core",
+          "devices:routes",
+          "policy_file",
           "devices:core:read",
           "devices:posture_attributes:read",
           "devices:routes:read",
@@ -9387,6 +9431,9 @@
           "users:read"
         ],
         "x-enum-varnames": [
+          "TailscaleScopeDevicesCore",
+          "TailscaleScopeDevicesRoutes",
+          "TailscaleScopePolicyFile",
           "TailscaleScopeDevicesCoreRead",
           "TailscaleScopeDevicesPostureAttributesRead",
           "TailscaleScopeDevicesRoutesRead",

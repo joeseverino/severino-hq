@@ -1170,6 +1170,7 @@ const (
 	ResourceKindTLSUploadedCertificate       ResourceKind = "tls.uploaded_certificate"
 	ResourceKindTailscaleDNS                 ResourceKind = "tailscale.dns"
 	ResourceKindTailscaleDevice              ResourceKind = "tailscale.device"
+	ResourceKindTailscaleOAuthClient         ResourceKind = "tailscale.oauth_client"
 	ResourceKindTailscalePolicy              ResourceKind = "tailscale.policy"
 	ResourceKindTailscaleSettings            ResourceKind = "tailscale.settings"
 	ResourceKindTailscaleUser                ResourceKind = "tailscale.user"
@@ -1331,6 +1332,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindTailscaleDNS:
 		return true
 	case ResourceKindTailscaleDevice:
+		return true
+	case ResourceKindTailscaleOAuthClient:
 		return true
 	case ResourceKindTailscalePolicy:
 		return true
@@ -1523,6 +1526,7 @@ const (
 	SweptR2Backup                     SweptKind = "r2.backup"
 	SweptTailscaleDNS                 SweptKind = "tailscale.dns"
 	SweptTailscaleDevice              SweptKind = "tailscale.device"
+	SweptTailscaleOAuthClient         SweptKind = "tailscale.oauth_client"
 	SweptTailscalePolicy              SweptKind = "tailscale.policy"
 	SweptTailscaleSettings            SweptKind = "tailscale.settings"
 	SweptTailscaleUser                SweptKind = "tailscale.user"
@@ -1635,6 +1639,8 @@ func (e SweptKind) Valid() bool {
 		return true
 	case SweptTailscaleDevice:
 		return true
+	case SweptTailscaleOAuthClient:
+		return true
 	case SweptTailscalePolicy:
 		return true
 	case SweptTailscaleSettings:
@@ -1688,11 +1694,14 @@ func (e TailnetRange) Valid() bool {
 // Defines values for TailscaleScope.
 const (
 	TailscaleScopeDNSRead                      TailscaleScope = "dns:read"
+	TailscaleScopeDevicesCore                  TailscaleScope = "devices:core"
 	TailscaleScopeDevicesCoreRead              TailscaleScope = "devices:core:read"
 	TailscaleScopeDevicesPostureAttributesRead TailscaleScope = "devices:posture_attributes:read"
+	TailscaleScopeDevicesRoutes                TailscaleScope = "devices:routes"
 	TailscaleScopeDevicesRoutesRead            TailscaleScope = "devices:routes:read"
 	TailscaleScopeFeatureSettingsRead          TailscaleScope = "feature_settings:read"
 	TailscaleScopeNetworkingSettingsRead       TailscaleScope = "networking_settings:read"
+	TailscaleScopePolicyFile                   TailscaleScope = "policy_file"
 	TailscaleScopePolicyFileRead               TailscaleScope = "policy_file:read"
 	TailscaleScopeServicesRead                 TailscaleScope = "services:read"
 	TailscaleScopeUsersRead                    TailscaleScope = "users:read"
@@ -1703,15 +1712,21 @@ func (e TailscaleScope) Valid() bool {
 	switch e {
 	case TailscaleScopeDNSRead:
 		return true
+	case TailscaleScopeDevicesCore:
+		return true
 	case TailscaleScopeDevicesCoreRead:
 		return true
 	case TailscaleScopeDevicesPostureAttributesRead:
+		return true
+	case TailscaleScopeDevicesRoutes:
 		return true
 	case TailscaleScopeDevicesRoutesRead:
 		return true
 	case TailscaleScopeFeatureSettingsRead:
 		return true
 	case TailscaleScopeNetworkingSettingsRead:
+		return true
+	case TailscaleScopePolicyFile:
 		return true
 	case TailscaleScopePolicyFileRead:
 		return true
@@ -4284,7 +4299,16 @@ type TailscaleDNSRecord struct {
 	SplitDNS         map[string][]string `json:"split_dns,omitempty"`
 }
 
-// TailscaleScope A read scope a Tailscale credential is granted, which a refused read names.
+// TailscaleOAuthClientRecord The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.
+type TailscaleOAuthClientRecord struct {
+	ConnectionRef string   `json:"connection_ref"`
+	ID            string   `json:"id"`
+	KeyType       string   `json:"key_type,omitempty"`
+	Scopes        []string `json:"scopes"`
+	Tags          []string `json:"tags,omitempty"`
+}
+
+// TailscaleScope A scope a Tailscale credential is granted, which a refused read or change names.
 type TailscaleScope string
 
 // TailscaleSettingsRecord One tailscale.settings record: Tailnet settings.

@@ -74,12 +74,15 @@ An OAuth client in the Tailscale admin console, under Settings, Trust credential
 
 Permissions, and no others:
 
+- `devices:core`
 - `devices:core:read`
 - `devices:posture_attributes:read`
+- `devices:routes`
 - `devices:routes:read`
 - `dns:read`
 - `feature_settings:read`
 - `networking_settings:read`
+- `policy_file`
 - `policy_file:read`
 - `services:read`
 - `users:read`

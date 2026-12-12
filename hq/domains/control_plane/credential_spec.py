@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .permissions import Permission
+from .permissions import Cloudflare, Permission, Tailscale
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +37,9 @@ class Minter(OperatorTask):
     stores: tuple[tuple[str, str], ...] = ()
     # The flag naming the account, when the credential is minted for one.
     account_flag: str = ""
+    # The flag naming each tag the credential gives what it makes, repeated
+    # for each tag the grant it replaces holds (its ``Grants`` records' ``tags``).
+    tag_flag: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +76,25 @@ class Grants:
     registration: str = ""
     # The task that grants what it lacks in place of the provider's step by hand.
     extender: Extender | None = None
+
+
+def listed(kind: str, field: str, table: type[Cloudflare | Tailscale], **given: Any) -> Grants:
+    """The grants of a credential whose reading lists, under ``field``, the
+    API name of each permission it is granted: None where it was not read."""
+
+    def short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...] | None:
+        granted = record.get(field)
+        if granted is None:
+            return None
+        return tuple(
+            permission for permission in asked if not (isinstance(permission, table) and permission.held(granted))
+        )
+
+    def surplus(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[str, ...]:
+        wanted = {permission.api for permission in asked}
+        return tuple(name for name in record.get(field) or () if name not in wanted and not table.reads(name))
+
+    return Grants(kind, short, surplus, **given)
 
 
 @dataclass(frozen=True, slots=True)

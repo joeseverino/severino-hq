@@ -168,6 +168,8 @@ func (c tailnetClient) writeTailnetPolicy(ctx context.Context, document tailnetP
 			return refused
 		}
 		return &ProviderError{Message: "tailscale refused the policy (400)", HTTPStatus: code}
+	case code == 401 || code == 403:
+		return tailnetWriteFailed("the policy", runtime.TailscaleScopePolicyFile, err)
 	case code != 0:
 		return &ProviderError{Message: fmt.Sprintf("tailscale refused the policy (%d)", code), Failure: runtime.StatusFailure(code), HTTPStatus: code}
 	case err != nil:

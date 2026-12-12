@@ -126,11 +126,60 @@ APP = "GitHub App"
 INSTALLATIONS = "https://github.com/settings/installations"
 ACCEPT = "the App's new permissions in its installation's settings on example."
 GRANT = "Grant permissions"
+TAILNET_STORE = {
+    "vault": "Example Vault",
+    "item": "exampleitem02",
+    "bootstrap": "op://Operator Vault/Tailscale bootstrap",
+}
+
+
+def client(*lacking: str, tags: tuple[str, ...] = (), raises: tuple[Says, ...] = ()) -> Example:
+    """A Tailscale connection whose OAuth client's own key grants every scope
+    HQ asks of it but ``lacking``, tagged ``tags``."""
+
+    scopes = [name.api for name in credential_permissions("tailscale") if name.api not in lacking]
+    key = {"connection_ref": "example-tailnet", "id": "kExample1CNTRL", "key_type": "client", "scopes": scopes}
+    return Example(
+        readings={"tailscale.oauth_client": ({**key, "tags": list(tags)},)},
+        given=lambda: connection("tailscale", "example-tailnet", store=TAILNET_STORE),
+        raises=raises,
+    )
+
+
+# The client's replacement, minted on the operator's Mac.
+MINT_CLIENT = (
+    "TAILSCALE_BOOTSTRAP_CLIENT_ID='op://Operator Vault/Tailscale bootstrap/username' "
+    "TAILSCALE_BOOTSTRAP_CLIENT_SECRET='op://Operator Vault/Tailscale bootstrap/credential' op run -- "
+    "mise run mint:tailscale --store 'op://Example Vault/exampleitem02/credential' "
+    "--store-id 'op://Example Vault/exampleitem02/username'"
+)
 
 EXAMPLES = (
     Examples(
         "credential-missing-permissions",
         fires=(
+            # Its own key lacks a write HQ makes, so a client is minted with the tag the one it replaces has.
+            client(
+                "devices:core",
+                tags=("tag:example",),
+                raises=(
+                    Raised(
+                        on("Tailscale", "Its token is missing 1 permission"),
+                        evidence=(("Missing", "devices:core"),),
+                        steps=(
+                            ByHand(
+                                "Make a new token on your Mac",
+                                f"{MINT_CLIENT} --tag tag:example",
+                                Why.TOUCH_ID,
+                                notes=(
+                                    "Or by hand: An OAuth client in the Tailscale admin console, under Settings, "
+                                    "Trust credentials, adding devices:core.",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
             connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 11 permissions"),)),
             # Its own policies lack a write HQ asks for, added to the token it has by the command.
             connected(
@@ -225,6 +274,8 @@ EXAMPLES = (
             connected(GRANTS_ALL),
             connected({ALERTS: REFUSED}),
             installed({"administration": "write"}),
+            # Its key grants every scope HQ reads and writes with.
+            client(),
         ),
     ),
     Examples(

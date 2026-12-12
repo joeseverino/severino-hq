@@ -12,6 +12,7 @@ from hq.domains.control_plane.observations.cloudflare import (
     workers_dev_address,
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
+from hq.domains.control_plane.observations.tailscale import OAUTH_CLIENT_KIND
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.providers import record_spec
 
@@ -36,6 +37,7 @@ from .names import (
     TAILNET,
     TAILNET_V4,
     TAILNET_V6,
+    TAILSCALE,
     TV_NAME,
     ZONE,
     hexed,
@@ -674,6 +676,17 @@ def tailnet():
             "status": "active",
             "created": "2024-01-08T10:00:00Z",
             "last_seen": iso(timedelta(minutes=1)),
+        },
+    )
+    # The tailnet credential's own client, granted exactly what HQ asks of it.
+    store(
+        OAUTH_CLIENT_KIND,
+        {
+            "connection_ref": TAILSCALE,
+            "id": "kExample1CNTRL",
+            "key_type": "client",
+            "scopes": [permission.api for permission in credential_permissions("tailscale")],
+            "tags": ["tag:hq"],
         },
     )
 

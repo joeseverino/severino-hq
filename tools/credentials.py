@@ -1,4 +1,4 @@
-"""Mint HQ's read-only observer credentials, and wire its GitHub App, on the operator's machine.
+"""Mint HQ's scoped credentials, and wire its GitHub App, on the operator's machine.
 
 The tasks `mint:cloudflare`, `mint:tailscale` and `wire-github-app` run it
 (docs/Secrets.md, Minting observer credentials). A secret travels in memory and
@@ -25,6 +25,7 @@ import jwt
 from hq.platform.application.http_read import UNREACHABLE
 from tools.task import Usage
 lazy from hq.domains.control_plane.credential_reads import credential_permissions
+lazy from hq.domains.control_plane.permissions import Tailscale
 lazy from hq.platform.application.entity_links import https_url
 
 # The secrets the wiring sets, as HQ's posture check names them.
@@ -540,13 +541,14 @@ def tailscale_plan(session: Session) -> Plan:
     description = usage.text("description", "hq-observer")
     if not _DESCRIPTION.match(description):
         raise UsageError("The description is at most 50 letters, digits, hyphens and spaces.")
-    written = [scope for scope in scopes if not scope.endswith(":read")]
-    if written:
-        raise Refused(f"Every scope must be a read scope: {', '.join(written)}")
     if not scopes:
         raise Refused("The scope list is empty.")
+    tags = usage.repeated("tag")
+    # Tailscale refuses a client granted devices:core without one.
+    if Tailscale.DEVICES_CORE.api in scopes and not tags:
+        raise UsageError("A client granted devices:core needs a tag: pass --tag with the tag its devices take.")
     body: dict[str, Any] = {"keyType": "client", "description": description, "scopes": list(scopes)}
-    if tags := usage.repeated("tag"):
+    if tags:
         body["tags"] = list(tags)
     return Plan(body, (f"Would create OAuth client {description} with scopes:", *(f"  {scope}" for scope in scopes)))
 
