@@ -435,13 +435,18 @@ ROOM_UNSHARED = (
   };
   // A column's share is counted here, never read from the sheet it judges:
   // the region over one more than the columns it shows, less a cell's padding.
-  const lineOf = (cell, share) => {
-    const ruler = document.createElement('span');
-    ruler.style.cssText = `position: absolute; visibility: hidden; inline-size: min(var(--row-words), ${share - padded(cell)}px)`;
-    cell.append(ruler);
-    const width = ruler.getBoundingClientRect().width;
-    ruler.remove();
-    return width;
+  // Every cell's ruler goes in at once and is read in one layout: a ruler is
+  // out of flow, so none moves another.
+  const linesOf = (cells, share) => {
+    const rulers = cells.map((cell) => {
+      const ruler = document.createElement('span');
+      ruler.style.cssText = `position: absolute; visibility: hidden; inline-size: min(var(--row-words), ${share - padded(cell)}px)`;
+      return ruler;
+    });
+    rulers.forEach((ruler, at) => cells[at].append(ruler));
+    const lines = new Map(rulers.map((ruler, at) => [cells[at], ruler.getBoundingClientRect().width]));
+    rulers.forEach((ruler) => ruler.remove());
+    return lines;
   };
   for (const table of document.querySelectorAll('main table.data-table')) {
     if (!table.checkVisibility()) continue;
@@ -465,14 +470,15 @@ ROOM_UNSHARED = (
     };
     const whole = new Map(placed(ruler).map((cell, at) => [cells[at], said(cell)]));
     ruler.remove();
+    const held = (cell) => cell.querySelector(':scope > .cell-short') || cell.closest('thead');
+    const lines = linesOf(cells.filter((cell) => whole.has(cell) && !held(cell)), share);
     const columns = new Map();
     const squeezed = [];
     for (const cell of cells) {
       const at = whole.get(cell);
       if (!at) continue;
       const r = said(cell);
-      const held = cell.querySelector(':scope > .cell-short') || cell.closest('thead');
-      const asks = held ? at.width - padded(cell) : Math.min(at.width - padded(cell), lineOf(cell, share));
+      const asks = held(cell) ? at.width - padded(cell) : Math.min(at.width - padded(cell), lines.get(cell));
       // A value that keeps its line (a state, a row's controls) needs it whole.
       const keeps = getComputedStyle(cell).whiteSpace === 'nowrap';
       const column = columns.get(cell.cellIndex) ?? {width: r.width, needs: 0, name: heads[cell.cellIndex]?.textContent.trim()};
