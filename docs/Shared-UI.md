@@ -980,10 +980,9 @@ width. Four to six of the sections that share rows (every one but the wide ones,
 into rows as a band's cells are, so none stands alone under a fuller row: four stand four across,
 two over two or one to a row, five three over two or one to a row. A row's last ones share what it
 leaves, and each stands on a row as tall as the tallest, a
-section's foot at its frame's bottom. A flow any of whose members is or holds a fold (a chart's data) or
-a table of nine rows or more shares no height: each member
-stands at its own, so opening a fold changes no other member and a partner is never stretched into
-an empty box. Every member grows into what its row leaves and none caps its
+section's foot at its frame's bottom. While a member holds an open fold (a chart's data) or a table of
+nine rows or more, its row stops sharing its height and each member stands at its own, so a partner
+is never stretched into an empty box. Every member grows into what its row leaves and none caps its
 width, so every row ends at the flow's end. It is measured against the box it sits in, so the same
 sections pair in a dialog and on a page. A part that needs more room before it shares a row sets a
 wider basis on itself (the connection panel's route), which stays its least width in a counted
