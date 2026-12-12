@@ -11,9 +11,9 @@ from typing import Annotated, Any
 from django import template
 from django.forms import BaseForm
 from django.forms.widgets import Input, Select
+from django.middleware.csrf import get_token
 from django.template import Context
-from django.template.defaulttags import CsrfTokenNode
-from django.utils.safestring import SafeString, mark_safe
+from django.utils.safestring import SafeString
 from django.utils.text import slugify
 
 from hq.platform.application.describe import Describe
@@ -22,6 +22,7 @@ from hq.platform.core.held_values import format_html
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, answers, slotted
 from hq.platform.core.templatetags.part_tags import drawn_ids
+from hq.platform.core.templatetags.value_tags import _request
 lazy from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
 
 register = template.Library()
@@ -31,13 +32,24 @@ ROW_EDIT = "edit"
 
 
 def write_token(context: Context) -> SafeString:
-    # A form drawn where no token is in context (an include that took
-    # `only`) would be refused on every send, so it is never drawn.
-    csrf = CsrfTokenNode().render(context)
-    if not csrf:
-        raise template.TemplateSyntaxError("write_token is drawn with no CSRF token in its context.")
-    key = format_html('<input type="hidden" name="{}" value="{}">', RETRY_KEY_FIELD, new_key())
-    return mark_safe(csrf) + key  # noqa: S308 - the CSRF node's own escaped markup
+    return format_html(
+        '<input type="hidden" name="csrfmiddlewaretoken" value="{}"><input type="hidden" name="{}" value="{}">',
+        csrf_token(context),
+        RETRY_KEY_FIELD,
+        new_key(),
+    )
+
+
+def csrf_token(context: Context) -> str:
+    """The CSRF token of the request a form is drawn for, read from the request
+    itself, which an ``{% include ... only %}`` keeps where it drops the
+    context's variables. A form drawn for no request could never be sent, so it
+    is never drawn."""
+
+    request = _request(context)
+    if request is None:
+        raise template.TemplateSyntaxError("A form that writes is drawn for a request, which this context has none of.")
+    return get_token(request)
 
 
 # A control that takes a line of words or one choice; a box to tick, a set of
@@ -138,9 +150,6 @@ def row_editor(
         "form": drawn,
         "action": action,
         "verb": verb,
-        # The table draws the form apart from the page's context, so the
-        # form's write token travels with it.
-        "csrf_token": context.get("csrf_token"),
     }
 
 

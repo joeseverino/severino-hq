@@ -1,12 +1,10 @@
 """What every family of the catalog draws its entries through: an entry,
 a part's ``Example``, drawn alone and on the page of its own."""
 
-from typing import override
 from unittest import mock
 
 from django.forms import BaseForm
 from django.template import Context
-from django.template.defaulttags import CsrfTokenNode
 from django.template.loader import render_to_string
 from django.test import RequestFactory, override_settings
 from django.utils.html import escape
@@ -54,7 +52,7 @@ def alone(example: Example, name: str) -> str:
     with (
         override_settings(**example.settings),
         mock.patch.object(write_tags, "new_key", return_value=EXAMPLE_KEY),
-        mock.patch.object(write_tags, "CsrfTokenNode", _NoToken),
+        mock.patch.object(write_tags, "csrf_token", return_value=EXAMPLE_KEY),
         frozen(DRAWN_AT),
         mock.patch.object(references, "referenced_by", return_value=EXAMPLE_MENTIONS),
     ):
@@ -80,15 +78,6 @@ def head_of(name):
     """The page head every page draws, titled `name`."""
 
     return render_to_string(HEAD, {"page": Page(title=name)})
-
-
-class _NoToken(CsrfTokenNode):
-    """The CSRF field of a form that may act nowhere: one no session issued,
-    where Django's own node, given no token, draws none."""
-
-    @override
-    def render(self, context):
-        return mark_safe(f'<input type="hidden" name="csrfmiddlewaretoken" value="{EXAMPLE_KEY}">')  # noqa: S308 - a fixed field
 
 
 class _Asked(Context):

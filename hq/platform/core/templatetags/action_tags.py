@@ -13,7 +13,6 @@ from urllib.parse import parse_qsl, urlsplit
 lazy from dataclasses import asdict
 
 from django import template
-from django.middleware.csrf import get_token
 from django.template import Context
 from django.template.loader import render_to_string
 from django.utils.safestring import SafeString, mark_safe
@@ -236,11 +235,9 @@ def _posting(
     if request is None:
         raise ValueError(f"{offer.label} sends fields of its own, so it is drawn for a request.")
     sent = {"next": request.get_full_path(), **dict(rest)}
-    with context.push(csrf_token=get_token(request)):
-        token = write_token(context)
     return (
         format_html('<form method="post" action="{}" class="post-form">', offer.url)
-        + token
+        + write_token(context)
         + format_html_join("", '<input type="hidden" name="{}" value="{}">', sent.items())
         + button
         + mark_safe("</form>")
