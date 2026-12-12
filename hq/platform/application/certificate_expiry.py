@@ -16,7 +16,6 @@ from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
-from .certificate_renewal import RENEW
 from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, inventory_records
@@ -255,6 +254,11 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
             *((("Serves", ", ".join(certificate.names)),) if names else ()),
         ),
     )
+
+
+# The command that renews a certificate HQ issues. Its renewals
+# (``certificate_renewal``) read it here, since that module reads this one.
+RENEW = "certificate.renew"
 
 
 def _renewed_here(finding: Finding, _node: object) -> str:

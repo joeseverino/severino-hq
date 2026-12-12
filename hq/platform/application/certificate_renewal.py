@@ -19,7 +19,7 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, cer
 
 from .answer_clock import reached
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .certificate_expiry import SERIOUS_DAYS
+from .certificate_expiry import RENEW, SERIOUS_DAYS
 from .derivations import as_of
 from .entity_links import record_name
 from .expiry import days_until, renewal_opens_at, renewal_window
@@ -32,7 +32,6 @@ lazy from .work_runs import run_url, seen_as_runs, standings
 
 # The authority HQ issues each certificate through, which renews it.
 _AUTHORITY = "acme"
-RENEW = "certificate.renew"
 
 
 @dataclass(frozen=True)
