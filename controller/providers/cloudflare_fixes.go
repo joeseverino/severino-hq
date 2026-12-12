@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -85,9 +86,7 @@ func withoutNames(app map[string]any, removed []string) (map[string]any, []strin
 		}
 	}
 	out := map[string]any{}
-	for key, value := range app {
-		out[key] = value
-	}
+	maps.Copy(out, app)
 	if destinations != nil {
 		out["destinations"] = kept
 	}
