@@ -11,9 +11,10 @@ and [Secrets](Secrets.md). This page is only the order and the commands.
 
 ### The host
 
-- Linux with systemd, Docker and `python3`. systemd must support `noswap` on
-  a tmpfs (the credential mount uses it); the setup's modules run on the
-  host's `python3`.
+- Linux with systemd 257 or later, Docker and `python3`. systemd must
+  support `noswap` on a tmpfs (the credential mount uses it) and make fully
+  locked accounts (`u!` in sysusers.d, systemd 257, which the signer's
+  accounts use); the setup's modules run on the host's `python3`.
 - `net.ipv4.ip_unprivileged_port_start` above the port you give Connect. The
   default, 1024, is fine.
 - On a tailnet. HQ answers the tailnet and loopback and refuses everything
