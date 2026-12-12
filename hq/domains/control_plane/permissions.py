@@ -6,6 +6,7 @@ of these tables, and the controller takes Tailscale's from the bridge contract
 (``TailscaleScope``).
 """
 
+from collections.abc import Collection
 from enum import StrEnum
 from typing import Any, Self
 
@@ -41,12 +42,27 @@ class Cloudflare(Permission):
     ``mint:cloudflare`` resolves.
     """
 
+    # The group as Token Details and the token's page list it, and the level
+    # (its policy's kind) it is granted at.
+    group: str
+    level: str
+
     def __new__(cls, name: str, level: str, api: str = "") -> Self:
         shown = f"{name} ({level}; API: {api})" if api else f"{name} ({level})"
-        return cls._member(shown, f"{api or name} ({level})")
+        member = cls._member(shown, f"{api or name} ({level})")
+        member.group, member.level = api or name, level
+        return member
 
-    ACCESS_APPS_READ = "Access: Apps Read", "account"
-    ACCESS_POLICIES_READ = "Access: Policies Read", "account"
+    def held(self, granted: Collection[str]) -> bool:
+        """Whether a token granted ``granted`` (API names with their level)
+        holds it: its own group, or for a Read the same group's Write at its
+        level, which Cloudflare's Write groups include."""
+
+        return self.api in granted or (
+            self.group.endswith(" Read") and f"{self.group.removesuffix(' Read')} Write ({self.level})" in granted
+        )
+
+    ACCESS_APPS_AND_POLICIES_READ = "Access: Apps and Policies Read", "account"
     ACCESS_SERVICE_TOKENS_READ = "Access: Service Tokens Read", "account"
     ACCOUNT_ANALYTICS_READ = "Account Analytics Read", "account"
     ACCOUNT_SETTINGS_READ = "Account Settings Read", "account"
@@ -61,9 +77,9 @@ class Cloudflare(Permission):
     # (https://developers.cloudflare.com/api/resources/registrar/subresources/registrations/methods/list/).
     # Neither the permissions reference nor that operation in Cloudflare's
     # OpenAPI spec (x-api-token-group) names a Registrar group, so this is the
-    # name the permission group listing has answered;
+    # name Token Details lists for a token granted it;
     # ``mint:cloudflare --list-groups`` prints the current one.
-    REGISTRAR_DOMAINS_READ = "Registrar: Domains Read", "account"
+    REGISTRAR_DOMAINS_READ = "Registrar Domains Read", "account"
     # As R2's own token page (R2, Manage API tokens) names it, scoped to one
     # bucket there; the token editor's name for it is the API one.
     R2_OBJECT_WRITE = "Object Read & Write", "bucket", "Workers R2 Storage Bucket Item Write"

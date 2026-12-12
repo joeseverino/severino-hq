@@ -17,8 +17,7 @@ A custom API token in the Cloudflare dashboard, under My Profile, API Tokens. [S
 Permissions, and no others:
 
 - `API Tokens Read (user)`
-- `Access: Apps Read (account)`
-- `Access: Policies Read (account)`
+- `Access: Apps and Policies Read (account)`
 - `Access: Service Tokens Read (account)`
 - `Account Analytics Read (account)`
 - `Account Settings Read (account)`
@@ -28,7 +27,7 @@ Permissions, and no others:
 - `DNS Write (zone)`
 - `Notifications Read (account)`
 - `Page Rules Read (zone)`
-- `Registrar: Domains Read (account)`
+- `Registrar Domains Read (account)`
 - `SSL and Certificates Read (zone)`
 - `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
 - `Workers Scripts Read (account)`

@@ -743,20 +743,33 @@ def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Pe
     granted = record.get("granted")
     if granted is None:
         return None
-    return tuple(permission for permission in asked if permission.api not in granted)
+    return tuple(
+        permission for permission in asked if not (isinstance(permission, Cloudflare) and permission.held(granted))
+    )
 
 
 def _grant(
     _records: tuple[Mapping[str, Any], ...], _registered: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
 ) -> Granted:
     """Cloudflare's step for ``missing``: a token's permissions are edited on
-    the token itself, under My Profile, API Tokens."""
+    the token itself, under My Profile, API Tokens, each group in a policy of
+    its level's kind."""
 
-    names = get_text_list([str(name) for name in missing], "and")
+    by_level: dict[str, list[str]] = {}
+    for permission in missing:
+        if isinstance(permission, Cloudflare):
+            by_level.setdefault(permission.level, []).append(permission.group)
+    names = "; ".join(
+        f"{get_text_list(groups, 'and')} in {_POLICY[level]} policy" for level, groups in by_level.items()
+    )
     return Granted(
-        f"Add {names} to the token under My Profile, API Tokens, then save.",
+        f"On the token under My Profile, API Tokens, add {names}, then save.",
         (("Open API Tokens", _TOKENS),),
     )
+
+
+# The kind of policy the token's page grants a group of each level in.
+_POLICY = {"user": "a User", "account": "an Account", "zone": "a Zone"}
 
 
 # The bootstrap token that may create and edit API tokens, held on its item as a connection holds its own.
