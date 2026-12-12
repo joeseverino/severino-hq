@@ -399,7 +399,7 @@ CHECKS = {
     "refused presses saying why": Check(
         (REASONS_UNSEEN, SELECTORS["refused_press"]),
         role=Role.GATE,
-        reader_sees="a greyed button with no word of why, and nothing to press that says it",
+        reader_sees="a grayed button with no word of why, and nothing to press that says it",
         part=ASK,
         plants=(Plant(_REASON_HEARD_ALONE, finds=('"Example approve"',)),),
         clear=tuple(
