@@ -98,6 +98,9 @@ export SEVERINO_DATABASE_PATH="$work/check.sqlite3"
 # this one exists for its processes alone.
 DJANGO_SECRET_KEY="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
 export DJANGO_SECRET_KEY
+# The settings name no key holder outside a host's own start. A check signs
+# in nowhere, so it names the file holder, which makes a key only when asked.
+export SEVERINO_CLIENT_KEY=file
 export PYTHONPATH="$hq_root"
 # The package's templates are held to the host's declarations, and each of
 # its files to the host's file rules, read from this host's tree with no
