@@ -129,7 +129,7 @@ def _held() -> dict[str, object]:
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
-        Step("Approve", Standing(IDLE, word="Waiting on run 0a1b2c3d", url="/example/runs/3/"), by=PERSON),
+        Step("Approve", Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/"), by=PERSON),
         *_waiting(*_AFTER, *_LATER),
     )
     press = PageAction("Approve example", "/example/approve/", refusal=_REASON)
