@@ -137,9 +137,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    line and is not drawn there: only its paint is cut, so nothing it holds
    is clipped out of its box, and a focus ring is drawn inside its control.
    The link grows too, a thousandth as fast, so alone on its line it takes
-   the line and beside the words a sliver of the spare width, never only its
-   max-content, which WebKit can measure a fraction of a pixel short of the
-   words it holds; only a link wider than the whole run wraps, inside it. */
+   the line and its words stand where the aside sets its words, which are
+   boxed words (`.words`). */
 .end-run {
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: var(--dot-gap);
   inline-size: auto;
@@ -149,7 +148,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
      its parts' words start at their dot, so a dot opening a line lies past
      the run's start and is clipped. */
   & > :not(:last-child) > .dot-list { display: inline-flex; max-inline-size: 100%; text-align: start; }
-  & > :last-child { flex: 1 0 auto; max-inline-size: 100%; white-space: normal; }
+  & > :last-child { flex: 1 0 auto; max-inline-size: 100%; }
 }
 .end-run > :not(:last-child)::after {
   content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-end: calc(-1 * var(--dot-gap));
@@ -272,15 +271,18 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 /* A quiet control among words: a section head's trailing "All →", an inline
    "Edit". It flows with their words, muted until a pointer is over it, its
    label on one line as any control's, moving to the next line whole. Where
-   its words can outgrow a line (a section's link onward) it takes the room
-   its line gives it and wraps inside that (below). */
+   its words can outgrow a line (a section's link onward) they are boxed
+   words (`.words`). */
 .btn.quiet { display: inline-block; max-inline-size: 100%; min-height: 0; padding: 0; background: none; color: var(--muted); font-size: var(--text-xs); line-height: inherit; }
 @media (hover: hover) { .btn.quiet:hover { background: none; color: var(--accent); } }
-/* A link onward alone beside the heading fills the aside, as it does in a run
-   (`.end-run`), since WebKit can lay words out a fraction of a pixel wider
-   than a box sized to them and break the last one off. It wraps only where
-   its words are wider than the whole line, a name at its seams. */
-.section-aside > .btn.quiet:only-child { display: block; inline-size: auto; white-space: normal; }
+/* Words each a box of their own (line_breaks.boxed_words), laid out by the
+   widths the row was sized by: held on one line while it has room, where a
+   box sized to a run of words can break its last off by a fraction of a
+   pixel (WebKit), and wrapped between them where not. A word stays whole, a
+   mark with it; a name longer than its line breaks at its seams. */
+.words { display: inline-flex; flex-wrap: wrap; column-gap: .25em; max-inline-size: 100%; }
+.words > * { min-inline-size: 0; white-space: nowrap; }
+.words .token { white-space: normal; }
 /* A button whose post is out (fragment.js) says it was taken at once, and
    until its answer comes: a band travels along its foot in its own color,
    over the background its look paints (so it comes after the looks), and

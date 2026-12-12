@@ -119,12 +119,8 @@ class SheetTests(SimpleTestCase):
 
         # A control that spans its line has nothing left to give way, so a
         # label longer than the line wraps: a flat line beneath an opened row
-        # on a phone stands its buttons one to a line across it, and a
-        # section's link onward alone beside its heading fills the aside.
-        spans_the_line = {
-            'tables.css: .data-table[data-line="flat"] .row-columns > dd .btn',
-            "page.css: .section-aside > .btn.quiet:only-child",
-        }
+        # on a phone stands its buttons one to a line across it.
+        spans_the_line = {'tables.css: .data-table[data-line="flat"] .row-columns > dd .btn'}
         wrapped = [
             f"{name}: {selector}"
             for name, selector, body in rules
