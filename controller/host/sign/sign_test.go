@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/joeseverino/severino-hq/controller/host"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 var config = &host.SignerConfig{
@@ -151,7 +152,7 @@ func verified(t *testing.T, assertion string, registered Answer) jwt.Claims {
 	}); err != nil {
 		t.Error(err)
 	}
-	if claims.Expiry.Time().Sub(claims.IssuedAt.Time()) != Lifetime || claims.ID == "" {
+	if claims.Expiry.Time().Sub(claims.IssuedAt.Time()) != runtime.AssertionLifetime || claims.ID == "" {
 		t.Errorf("the assertion stands from %v to %v with jti %q", claims.IssuedAt, claims.Expiry, claims.ID)
 	}
 	return claims

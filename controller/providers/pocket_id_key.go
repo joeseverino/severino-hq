@@ -23,6 +23,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // HQ's manager client proves itself to Pocket ID with a federated client
@@ -37,10 +38,6 @@ import (
 // pocketIDAssertionType is RFC 7523's client assertion type, the one Pocket ID
 // reads (backend/internal/oidc/federated_client_auth.go).
 const pocketIDAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
-
-// pocketIDAssertionLife is how long an assertion stands: one token request,
-// within Pocket ID's 30 seconds of leeway.
-const pocketIDAssertionLife = time.Minute
 
 // pocketIDManagerKey signs the manager's assertions.
 type pocketIDManagerKey interface {
@@ -162,7 +159,7 @@ func (f pocketIDFileKey) assertion(ctx context.Context, now time.Time) (string, 
 		Subject:  f.claims.manager,
 		Audience: jwt.Audience{f.claims.issuer},
 		IssuedAt: jwt.NewNumericDate(now),
-		Expiry:   jwt.NewNumericDate(now.Add(pocketIDAssertionLife)),
+		Expiry:   jwt.NewNumericDate(now.Add(runtime.AssertionLifetime)),
 		ID:       rand.Text(),
 	}).Serialize()
 }

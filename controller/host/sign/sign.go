@@ -31,7 +31,7 @@
 // issuer) are the host's configuration (host.SignerConfig), its times this
 // clock's and its jti fresh. A caller that could have bytes of its own signed
 // could mint an assertion that stood for years, which is the key exported in
-// all but name. Each stands for Lifetime: one token request, with Pocket ID's
+// all but name. Each stands for runtime.AssertionLifetime: one token request, with Pocket ID's
 // own leeway for the clocks, and replay protection spends its jti.
 //
 // Only --provision and --renew make a key, never a request, with the
@@ -85,9 +85,6 @@ const (
 	Assertion    = "assertion"
 	Registration = "registration"
 )
-
-// Lifetime is how long an assertion stands.
-const Lifetime = time.Minute
 
 const (
 	// requestLimit bounds one request line, its newline included.
@@ -390,7 +387,7 @@ func (s *Signer) mint(tpm transport.TPM, k key, public jose.JSONWebKey, client C
 	}
 	issuer, subject, audience := s.claims(client)
 	now := s.Now()
-	record.jti, record.expires = rand.Text(), now.Add(Lifetime)
+	record.jti, record.expires = rand.Text(), now.Add(runtime.AssertionLifetime)
 	return jwt.Signed(signer).Claims(jwt.Claims{
 		Issuer:   issuer,
 		Subject:  subject,

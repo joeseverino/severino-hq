@@ -33,7 +33,9 @@ from jwt.algorithms import ECAlgorithm
 from hq.platform.application.site import site_url
 
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
-# Long enough for one exchange; the provider allows its own skew.
+# Long enough for one exchange; the provider allows its own skew. The
+# signer and the controller read it from the bridge contract
+# (ClientAssertionSeconds).
 LIFETIME_SECONDS = 60
 # The signer loads the key and signs once; a sign-in waits no longer than this.
 SIGNER_TIMEOUT_SECONDS = 10

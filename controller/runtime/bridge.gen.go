@@ -1968,6 +1968,9 @@ type Capability struct {
 	Kind ResourceKind `json:"kind"`
 }
 
+// ClientAssertionSeconds How long a client assertion stands, from its iat to its exp.
+type ClientAssertionSeconds = int
+
 // CloudflareAccessAppAccessPolicyRecord defines model for CloudflareAccessAppAccessPolicyRecord.
 type CloudflareAccessAppAccessPolicyRecord struct {
 	ID   string `json:"id,omitempty"`
