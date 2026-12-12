@@ -52,16 +52,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/go-tpm/tpm2/transport"
+	"golang.org/x/sys/unix"
 
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -284,21 +288,65 @@ func (s *Signer) answer(client Client, record *served) (Answer, error) {
 // errUnopened is a TPM this account could not open.
 var errUnopened = errors.New("the TPM could not be opened")
 
+// unreachable is a key directory this account cannot enter, missing or shut
+// by a directory on its path, which the install's tmpfiles rule makes right.
+type unreachable struct{ account, dir string }
+
+func (u *unreachable) Error() string {
+	return fmt.Sprintf("%s cannot enter %s", u.account, u.dir)
+}
+
+// unread is why the key at path could not be read (err): its directory out of
+// this account's reach, as access(2) answers for the process's own account;
+// no key made yet; or err itself.
+func unread(path string, err error) error {
+	dir := filepath.Dir(path)
+	if unix.Access(dir, unix.X_OK) != nil {
+		return &unreachable{account: me(), dir: dir}
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return errNotProvisioned
+	}
+	return err
+}
+
+// me is this process's account by name, or by number where the account
+// database has none.
+func me() string {
+	if account, err := user.Current(); err == nil {
+		return account.Username
+	}
+	return strconv.Itoa(os.Getuid())
+}
+
 // refusal is the one fixed sentence a page is told for each kind of refusal,
 // with the command on the host that fixes it or says why; what the TPM said
 // goes to the journal alone.
 func refusal(client Client, err error) Answer {
-	switch {
-	case errors.Is(err, errNotProvisioned):
-		return Answer{Refused: fmt.Sprintf("HQ's %s key is not provisioned", client), Command: command("--provision", client)}
-	case errors.Is(err, errUnloadable):
-		return Answer{Refused: fmt.Sprintf("this host's TPM no longer loads HQ's %s key", client), Command: command("--renew", client)}
-	case errors.Is(err, errBroken):
-		return Answer{Refused: fmt.Sprintf("HQ's %s key is not one this host's TPM made to stay in it and only sign", client), Command: command("--renew", client)}
-	case errors.Is(err, errUnopened):
-		return Answer{Refused: "this host's TPM could not be opened", Command: journalOf(client)}
+	if refused, ok := known(client, err); ok {
+		return refused
 	}
 	return Answer{Refused: fmt.Sprintf("this host's TPM did not sign with HQ's %s key", client), Command: journalOf(client)}
+}
+
+// known is refusal's sentence for a kind of refusal the signer tells apart,
+// with the command that fixes it; false for any other, whose detail only the
+// journal of the run that met it holds.
+func known(client Client, err error) (Answer, bool) {
+	var shut *unreachable
+	switch {
+	case errors.As(err, &shut):
+		return Answer{Refused: fmt.Sprintf("%s, which holds HQ's %s key", shut, client), Command: "sudo " + host.HostProgram + " install"}, true
+	case errors.Is(err, errNotProvisioned):
+		return Answer{Refused: fmt.Sprintf("HQ's %s key is not provisioned", client), Command: command("--provision", client)}, true
+	case errors.Is(err, errUnloadable):
+		return Answer{Refused: fmt.Sprintf("this host's TPM no longer loads HQ's %s key", client), Command: command("--renew", client)}, true
+	case errors.Is(err, errBroken):
+		return Answer{Refused: fmt.Sprintf("HQ's %s key is not one this host's TPM made to stay in it and only sign", client), Command: command("--renew", client)}, true
+	case errors.Is(err, errUnopened):
+		return Answer{Refused: "this host's TPM could not be opened", Command: journalOf(client)}, true
+	}
+	return Answer{}, false
 }
 
 // journalOf is the host command that shows why client's signer refused.
@@ -333,13 +381,16 @@ func (s *Signer) provisioned(client Client, replace bool, out io.Writer) (Answer
 // when replace is set, and answers its registration. It is the only way a
 // key is made, reached through provisioned.
 func (s *Signer) Provision(client Client, replace bool) (Answer, error) {
-	tpm, err := s.Open()
-	if err != nil {
-		return Answer{}, fmt.Errorf("the TPM could not be opened: %w", err)
-	}
-	defer tpm.Close()
 	path := s.path(client)
 	k, err := readKey(path)
+	if shut := new(unreachable); errors.As(err, &shut) {
+		return Answer{}, refused(client, err)
+	}
+	tpm, opened := s.Open()
+	if opened != nil {
+		return Answer{}, fmt.Errorf("the TPM could not be opened: %w", opened)
+	}
+	defer tpm.Close()
 	if replace || errors.Is(err, errNotProvisioned) {
 		k, err = s.made(tpm, path, replace)
 	}
@@ -350,10 +401,17 @@ func (s *Signer) Provision(client Client, replace bool) (Answer, error) {
 	if err == nil || replace {
 		return answer, err
 	}
-	if refused := refusal(client, err); refused.Command != "" {
-		return Answer{}, fmt.Errorf("%s: run `%s`", refused.Refused, refused.Command)
+	return Answer{}, refused(client, err)
+}
+
+// refused is err as an operator at the host reads it: a known refusal's
+// sentence and the command that fixes it, else err itself, which says more
+// than any journal of a run in a terminal.
+func refused(client Client, err error) error {
+	if refused, ok := known(client, err); ok {
+		return fmt.Errorf("%s: run `%s`", refused.Refused, refused.Command)
 	}
-	return Answer{}, err
+	return err
 }
 
 // made is a new key in tpm, stored at path.
