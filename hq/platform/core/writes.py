@@ -15,7 +15,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, override
 
-from django.core.exceptions import ImproperlyConfigured, ValidationError
+from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect
 from django.urls import NoReverseMatch
@@ -29,20 +29,18 @@ from hq.platform.application.labels import SAVE_CHANGES
 from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
 from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said, scripted
-from hq.platform.core.web_refusals import refused
+from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.capabilities import capability_words, command_spec
 lazy from hq.platform.application.command_fields import for_agents
 lazy from hq.platform.application.command_forms import command_form_class, switch_field
 lazy from hq.platform.application.command_targets import record_options
 lazy from hq.platform.application.entity_links import page_of
-lazy from hq.platform.application.input_errors import django_refusal
 lazy from hq.platform.application.integration_specs import capability_schema, kept_by
 lazy from hq.platform.application.integrations import held_graph
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
-lazy from hq.platform.application.refusal_codes import Code
-lazy from hq.platform.application.refusal_status import refusal_response, refuse
+lazy from hq.platform.application.refusal_status import refusal_response
 lazy from hq.platform.application.security import safe_next, web_principal
 
 if TYPE_CHECKING:
@@ -561,8 +559,7 @@ class CommandPress(CapabilityCommandMixin, FormView):
 
     def form_invalid(self, form: BaseForm) -> HttpResponse:
         if (answer := posted_answer(self.request)) is None:
-            asked = django_refusal(self.submits, ValidationError(form.errors.as_data()))
-            answer = refuse(Code.INVALID_INPUT, asked.message, asked.details)
+            answer = form_refusal(self.submits, form)
         return self._answered(form, answer)
 
     def _refuse(self, form: BaseForm, answer: dict[str, Any]) -> HttpResponse:

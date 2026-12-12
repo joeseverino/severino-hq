@@ -177,4 +177,6 @@ if settings.SEVERINO_SCRATCH_ACCOUNT:
 if settings.SEVERINO_DEBUG_TOOLBAR:
     urlpatterns.extend(debug_toolbar_urls())
 
+handler403 = "hq.platform.core.error_views.permission_denied"
+handler404 = "hq.platform.core.error_views.page_not_found"
 handler500 = "hq.platform.core.error_views.server_error"

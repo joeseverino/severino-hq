@@ -1,6 +1,7 @@
 """Browser execution tests for the registry-driven command page."""
 
 import json
+from contextlib import nullcontext
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -301,6 +302,29 @@ class CommandViewTests(SignedInTestCase):
         self.assertContains(repeated, "Repeated field: name", status_code=400)
         self.assertFalse(Project.objects.filter(slug="strict-browser").exists())
         self.assertEqual(IdempotencyRecord.objects.count(), 0)
+
+    def test_a_press_refused_tells_the_pages_script_its_sentence(self):
+        """A press sent by a page's script, which draws no page it is answered
+        with, is told why each way a command refuses it, at the refusal's status."""
+
+        Project.objects.create(name="Taken", slug="taken")
+        reader = Principal("reader", "web", frozenset({Capability.READ}))
+        refusals = {
+            "the command refused it": (400, "/commands/project.create/", {"slug": "taken"}, None),
+            "the form refused it": (400, "/commands/project.create/", {"name": ""}, None),
+            "the account may not": (403, "/commands/project.create/", {}, reader),
+            "no such command": (404, "/commands/example.missing/", {}, None),
+            "the finding changed": (409, "/commands/project.create/?finding=example:gone", {}, None),
+        }
+        for refusal, (status, address, sent, principal) in refusals.items():
+            press = {**self._create_payload(), **sent}
+            as_principal = mock.patch("hq.platform.core.command_views.web_principal", return_value=principal)
+            with self.subTest(refusal), as_principal if principal else nullcontext():
+                response = self.client.post(address, press, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+
+                self.assertEqual(response.status_code, status)
+                self.assertTrue(response["Content-Type"].startswith("text/plain"))
+                self.assertTrue(response.content.decode().strip())
 
     def test_result_redirect_is_bound_to_an_unguessable_session_token(self):
         response = self.client.post("/commands/project.create/", self._create_payload(slug="result-token"))

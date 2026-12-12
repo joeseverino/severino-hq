@@ -28,7 +28,7 @@ from django.conf import settings
 from django.template.loader import render_to_string
 
 from hq.platform.application.pages import Page
-from hq.platform.core import source
+from hq.platform.core import error_views, source
 
 from .observations.cloudflare import ANSWERS_DATASET
 from .provider_adapters import INBOUND
@@ -178,7 +178,7 @@ def pages(**frame: object) -> dict[str, str]:
     root = {"page": head, "links": links}
     return {
         ROOT: _drawn("control_plane/inbound_worker.html", {**root, **frame}),
-        MISSING: _drawn("404.html", {"back": "Back to inbound events", **frame}),
+        MISSING: _drawn("404.html", {**error_views.MISSING, "back": "Back to inbound events", **frame}),
     }
 
 
