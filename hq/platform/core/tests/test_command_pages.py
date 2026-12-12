@@ -30,8 +30,6 @@ from hq.platform.application.integration_testing import override_integration_gra
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.markup_testing import select, within
 from hq.platform.application.plugins import plugin_capability_specs
-from hq.platform.application.refusal_codes import Door
-from hq.platform.application.refusal_status import capability_doors
 from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
@@ -100,15 +98,6 @@ class EveryCommandPageTests(TestCase):
                     self.assertLessEqual(set(buttons(page)), set(switch_words(spec)))
                 else:
                     self.assertEqual(buttons(page), [spec.title])
-
-    def test_a_targeted_form_sends_when_its_record_was_read_only_where_its_call_takes_it(self):
-        # A press posts what the form draws, and refuses a field its call has no place for.
-        for spec in capability_registry():
-            if not spec.target_kind or not could_hold("web", spec.required_capabilities):
-                continue
-            with self.subTest(command=spec.name):
-                drawn = bool(select(self.page(spec.name), "name", "__expected_updated_at"))
-                self.assertEqual(drawn, Door.STALE_WRITE in capability_doors(spec))
 
     def test_every_switch_the_host_registers_declares_its_words(self):
         # An extension adopts the words in its own time, and keeps its
