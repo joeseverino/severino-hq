@@ -308,10 +308,10 @@ def _renewal(ended: str) -> Callable[[Any], None]:
 
 def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], None]:
     """The example estate with HQ's manager client in Pocket ID not registered
-    yet, registered with every reading right, refused after Pocket ID took its
-    key, with a key the host's TPM no longer loads, registered with nothing
-    set yet, or registered with what was right changed
-    (``example_estate.agents.pocket_id_manager``)."""
+    yet, refused after Pocket ID took its key, with a key the host's TPM no
+    longer loads, registered with nothing set yet, or registered with what was
+    right changed (``example_estate.agents.pocket_id_manager``); the estate
+    itself holds it registered with every reading right."""
 
     def seed(owner: AbstractBaseUser) -> None:
         example_estate.agents.pocket_id_manager(state)
@@ -556,10 +556,9 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
-    # HQ's manager client in Pocket ID before the operator registers it, after,
-    # and with a key the host's TPM no longer loads.
+    # HQ's manager client in Pocket ID before the operator registers it, and
+    # each way a registered one goes wrong.
     "pocket-id-unregistered": _on_estate(_pocket_id("unregistered")),
-    "pocket-id-registered": _on_estate(_pocket_id("registered")),
     "pocket-id-refused": _on_estate(_pocket_id("refused")),
     "pocket-id-unusable": _on_estate(_pocket_id("unusable")),
     "pocket-id-unset": _on_estate(_pocket_id("unset")),

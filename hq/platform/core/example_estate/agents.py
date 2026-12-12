@@ -210,8 +210,8 @@ def stop_held_by_the_pause(owner):
 
 def lately(owner=None):
     """The week behind the Agents page, after the months ``history.settle``
-    dates: an over-rate assistant, an over-granted reader, a blocked runner
-    and the owner's phone.
+    dates: an over-rate assistant, an over-granted reader, a blocked runner,
+    the owner's phone and HQ's API in Pocket ID.
     """
 
     # The server was approved for the agent the day it was first seen (``history.settle``).
@@ -299,6 +299,9 @@ def lately(owner=None):
             idempotency_key=f"example-{RUNNER}",
         ).answer
     _expect(granted, granted.get("ok") is True, "granted")
+    # HQ's API in Pocket ID, which the grant declared, registered and every
+    # reading right, so the assistant reads by its document's name.
+    pocket_id_manager("registered")
 
 
 def signed_in(claims, interface):
