@@ -48,7 +48,7 @@ from .sessions import SIGN_OUT, SignOutCommand, sign_out
 from .titled import Titled
 from .ui import ended
 lazy from .capabilities import capability_registry
-lazy from .infrastructure import ManagedResourceCommand, save_sourced
+lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
 
 logger = logging.getLogger("severino.agents")
 
@@ -324,7 +324,7 @@ def catalog() -> dict[str, dict[str, str]]:
 
 
 def declared() -> ManagedResource | None:
-    return ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).first()
+    return declaration(API_KIND, API_RECORD)
 
 
 def applied(api: ManagedResource) -> PocketIDAPIStatus:
@@ -340,7 +340,7 @@ def client_names() -> Mapping[str, str]:
 
     def load() -> Mapping[str, str]:
         try:
-            record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
+            record = declared()
             return applied(record).names if record else {}
         except DatabaseError, ValidationError:
             return {}
@@ -369,7 +369,7 @@ def accepted() -> frozenset[str] | None:
     that cannot be read accepted nothing."""
 
     try:
-        record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
+        record = declared()
         if record is None:
             return None
         return frozenset(applied(record).accepted)

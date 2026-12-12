@@ -17,6 +17,7 @@ from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
 from hq.platform.application.tone import Tally
+lazy from hq.platform.application import infrastructure
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.facts import stored_snapshot
 lazy from hq.platform.application.projection import read_once
@@ -69,7 +70,7 @@ def _stored() -> ProviderInventory | None:
 
 
 def declaration() -> ManagedResource | None:
-    return ManagedResource.objects.filter(kind=DECLARATION, key=DECLARATION_KEY).first()
+    return infrastructure.declaration(DECLARATION, DECLARATION_KEY)
 
 
 def _database_of(record: dict[str, Any]) -> Database:
