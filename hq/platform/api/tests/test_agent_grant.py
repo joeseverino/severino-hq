@@ -123,7 +123,7 @@ class OneGrantTests(TestCase):
         with (
             _serving(),
             mock.patch.object(tokens.KEYS, "wanted", wanted),
-            mock.patch.object(tokens.KEYS, "read_at", changed.timestamp() - 60, create=True),
+            mock.patch.object(tokens.KEYS, "read_at", changed.timestamp() - 60),
         ):
             _mcp_principal(_token(scope="read"))
 
