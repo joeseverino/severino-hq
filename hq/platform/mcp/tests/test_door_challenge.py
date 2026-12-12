@@ -217,6 +217,22 @@ class ApplicationProxyTests(SimpleTestCase):
         served = resource_url_from_server_url(f"https://hq.example.test{mount.path}/")
         self.assertTrue(check_resource_allowed(served, "https://hq.example.test/api"))
 
+    def test_its_metadata_is_wherever_an_mcp_client_looks_without_a_challenge(self):
+        """Else the client signs in at HQ's own address, which serves no sign-in."""
+
+        from urllib.parse import urlsplit
+
+        from mcp.client.auth.utils import build_protected_resource_metadata_discovery_urls
+
+        from hq.config.asgi import application, mcp_application, mcp_metadata
+
+        (mount,) = [route for route in application.routes if getattr(route, "app", None) is mcp_application]
+        served = {route.path for route in application.routes if getattr(route, "endpoint", None) is mcp_metadata}
+        for door in (mount.path, f"{mount.path}/"):
+            for url in build_protected_resource_metadata_discovery_urls(None, f"https://hq.example.test{door}"):
+                with self.subTest(url=url):
+                    self.assertIn(urlsplit(url).path, served)
+
 
 class MetadataTests(TestCase):
     def _get(self, *, resource=RESOURCE, client="100.64.0.10", host="a-docker-host", origin=None, method="GET"):

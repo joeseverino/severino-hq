@@ -367,6 +367,16 @@ def metadata_url(resource: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, f"{WELL_KNOWN}{path}", "", ""))
 
 
+def metadata_paths(resource: str, door: str) -> tuple[str, ...]:
+    """Every path HQ answers the metadata of ``resource`` at: where RFC 9728
+    places it, then each place an MCP client looks when no challenge named it
+    (SEP-985), under the MCP door's own path, with its slash and without, and
+    at the root. A client that finds none signs in at HQ's own address."""
+
+    under = f"{WELL_KNOWN}{door.rstrip('/')}"
+    return tuple(dict.fromkeys((urlsplit(metadata_url(resource)).path, under, f"{under}/", WELL_KNOWN)))
+
+
 async def _insufficient_scope(scope: Scope, receive: Receive, send: Send, location: str, refused: Unadmitted) -> None:
     """A verified token with no grant HQ can use: the spec's step-up challenge, naming the least scope."""
 
