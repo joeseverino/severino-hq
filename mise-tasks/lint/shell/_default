@@ -3,7 +3,7 @@
 #MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 #MISE hide=true
 #MISE tags=["fast", "heavy"]
-#MISE sources=[".github/workflows/**", ".github/actions/**", "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env"]
+#MISE sources=[".github/workflows/**", ".github/actions/**", "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env", "tools/gate/shell_sources.py", "tools/task.py"]
 #MISE outputs=[]
 set -eu
 # One token: the suites' tree holds no more memory than one token, and each suite that runs heavy tasks or locks runs them in a
@@ -17,7 +17,7 @@ turn_bound=30m
 # Through a file, so a failed listing fails the gate.
 sources="$(mktemp)"
 trap 'rm -f "${sources}"' EXIT
-tools/gate/shell-sources.sh >"${sources}"
+uv run python -m tools.gate.shell_sources >"${sources}"
 # A file that does not parse in the dialect its first line names fails shellcheck.
 shellcheck -x --files-from="${sources}"
 mise run lint:shell:suites tests/shell/test-*.sh

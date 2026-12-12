@@ -15,12 +15,11 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from tests.mise_tasks import HEAVY_LOCK, locks, mise_tasks
-from tools.gate import chain, turn as gate_turn
+from tools.gate import chain, shell_sources, turn as gate_turn
 from tools.gate.chain import SENT, fast_base, record_pass
 from tools.gate.selection import python_files, selection, source_first, whole_suite
 from tools.gate.turn import ONE, in_share, weighed
@@ -43,7 +42,6 @@ TURN_BOUND = "30m"
 # a change selects it when the lister names a path it touched: as this tree has
 # it, or as the base had it once deleted.
 SHELL = "lint:shell"
-SHELL_SOURCES = Path(__file__).resolve().parent / "shell-sources.sh"
 # Said when a quick gate failed, which ends the run before any test.
 QUICK_FAILED = "[fast] a quick gate failed, so no test and no gate in the heavy turn started"
 
@@ -184,30 +182,19 @@ def mise_json(*args: str, root: Path | None = None) -> Any:
 def shell_files(paths: list[str], base: str | None = None) -> list[str]:
     """The paths the shell gate's lister names: each as this tree has it, or as ``base`` had it."""
 
-    here = [path for path in paths if (chain.ROOT / path).is_file()]
-    found = list_shell(chain.ROOT, here) if here else []
-    gone = [path for path in paths if path not in here]
-    if base is None or not gone:
-        return found
-    with tempfile.TemporaryDirectory() as folder:
-        for path in gone:
-            # A path the base lacks too is no shell file of either.
+    found = []
+    for path in paths:
+        current = chain.ROOT / path
+        if current.is_file():
+            if shell_sources.is_script(current):
+                found.append(path)
+        elif base:
             held = subprocess.run(
                 ["git", "cat-file", "blob", f"{base}:{path}"], cwd=chain.ROOT, capture_output=True, check=False
             )
-            if held.returncode == 0:
-                (Path(folder) / path).parent.mkdir(parents=True, exist_ok=True)
-                (Path(folder) / path).write_bytes(held.stdout)
-        return found + list_shell(Path(folder), gone)
-
-
-def list_shell(root: Path, paths: list[str]) -> list[str]:
-    """Those of ``paths``, under ``root``, that the shell gate's lister names."""
-
-    listed = subprocess.run(
-        ["/bin/sh", str(SHELL_SOURCES), *paths], cwd=root, check=True, capture_output=True, text=True
-    )
-    return listed.stdout.splitlines()
+            if held.returncode == 0 and shell_sources.SHELL.match(held.stdout):
+                found.append(path)
+    return found
 
 
 # fast's test run, the task that runs it after fast:source

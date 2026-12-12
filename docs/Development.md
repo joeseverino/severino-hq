@@ -545,8 +545,11 @@ race detector. The controller reads files outside its Go module, so
 `GOFLAGS=-count=1` disables test result reuse. Each quick gate declares
 `outputs = []`, so a direct `mise run` of it never skips as up to date. The
 shell gate also runs when a path the change touched is one
-`tools/gate/shell-sources.sh` names (a deleted one as the base had it), which
-no glob can say. `mise run --tag fast --affected --affected-base <ref>
+`tools/gate/shell_sources.py` recognizes by its first line (a deleted one as
+the base had it), which no glob can say. The same pass lists scripts for
+ShellCheck and checks temporary file templates and pagination of job
+listings, and a suite with a `/bin/sh` shebang runs under that shell and
+under `/bin/dash` where that is a distinct executable. `mise run --tag fast --affected --affected-base <ref>
 --affected-json` names each gate it would pick and why, running none. A lint gate that reaches the network, or whose check
 fast makes another way, is left untagged, and so is one whose input is the
 whole tree whatever changed: the `lint:drift-*` gates a Django command
