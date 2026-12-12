@@ -288,7 +288,7 @@ def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: 
     """What a credential lacks of ``asked``: what its service ``refused``
     and, granted at its provider, what its grants state it lacks
     (``ConnectionKind.grants``), or, for a grant read without its details,
-    what reading them needs, which its refusal proved missing."""
+    what reading them needs, which their absence proves missing."""
 
     grants = kind.grants if kind else None
     if grants is None:

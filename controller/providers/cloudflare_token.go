@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,9 @@ const (
 // HQ judges the credential by what they grant, as it judges a GitHub App by
 // what its installations grant. A token refused its details (one without API
 // Tokens Read) is what its verification says, with its grants nil: not read,
-// which HQ never takes for granted nothing.
+// which HQ never takes for granted nothing. So is one whose details name no
+// policy: Cloudflare creates no token without one, so an answer listing none
+// withheld them (the spec leaves policies optional).
 func (r *Registry) cloudflareToken(ctx context.Context, provider runtime.ConnectionProvider, ref string) (cloudflareTokenRead, error) {
 	held, _, _ := r.cloudflareDoer(provider, ref)
 	client := r.cloudflare(provider, ref)
@@ -55,9 +58,13 @@ func (r *Registry) cloudflareToken(ctx context.Context, provider runtime.Connect
 	if err != nil {
 		return cloudflareTokenRead{}, err
 	}
+	read.status = cmp.Or(string(token.Status), read.status)
+	if len(token.Policies) == 0 {
+		return read, nil
+	}
 	granted, err := cloudflareGranted(token.Policies)
-	// Read, a token granting nothing is an empty list, never nil (null).
-	read.status, read.granted = string(token.Status), append([]string{}, granted...)
+	// Read, a token whose policies grant HQ nothing is an empty list, never nil (null).
+	read.granted = append([]string{}, granted...)
 	return read, err
 }
 

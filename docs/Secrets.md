@@ -523,9 +523,9 @@ create nothing: a secret goes into 1Password and nowhere else.
     --token 0123456789abcdef0123456789abcdef --kind cloudflare_dns --apply
   ```
 
-  A token without API Tokens Read cannot read its own details, so its reading
-  holds only its id and status from its verification, and HQ names that one
-  permission missing.
+  A token without API Tokens Read is refused its own details, or answered
+  without its policies, so its reading holds only its id and status from its
+  verification, and HQ names that one permission missing.
 - `mise run mint:tailscale` creates an OAuth client with every scope the tailscale readings need, all `:read`. The bootstrap needs the
   `oauth_keys` scope: an API access token, or an OAuth client given as
   `TAILSCALE_BOOTSTRAP_CLIENT_ID` and `TAILSCALE_BOOTSTRAP_CLIENT_SECRET`.

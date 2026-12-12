@@ -228,7 +228,8 @@ class TokenRecord(ObservationRecord):
     connection_ref: str
     id: str
     status: str = ""
-    # None when Token Details was refused, so only its verification was read.
+    # None when Token Details was refused or named no policy, so only its
+    # verification was read.
     granted: list[str] | None
 
 
