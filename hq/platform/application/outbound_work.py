@@ -196,14 +196,16 @@ def _host() -> frozenset[str]:
 
 
 @kept
-def _readers() -> dict[str, str]:
+def readers() -> dict[str, str]:
+    """Each kind the host's own work reads, and the name of the work that reads it."""
+
     return {kind: work.name for work in host_specs("outbound") for kind in work.reads}
 
 
 def reader_of(kind: str) -> str:
     """The host's own work that reads ``kind``, by name, or ""."""
 
-    return _readers().get(kind, "")
+    return readers().get(kind, "")
 
 
 def _finds(name: str, subject: str) -> bool:

@@ -203,6 +203,46 @@ class ApplyEventsTests(TestCase):
         schedule_automatic_operations("example-controller")
         self.assertFalse(OperationRequest.objects.exists())
 
+    @override_settings(SEVERINO_CLIENT_KEY="tpm:/run/severino-hq-sign/web/sign.sock")
+    def test_a_read_no_snapshot_holds_lands_once_it_is_read(self):
+        """The reconcile's recheck of Pocket ID and the web's read of its
+        signer store no snapshot: an event that asked either is waiting until
+        the reconcile reads the resource again, or the web's read ends, and
+        read once it has."""
+
+        from hq.domains.control_plane.models import InboundEvent, ManagedResource
+        from hq.domains.jobs.models import Job, JobState
+        from hq.domains.jobs.testing import held_jobs
+        from hq.platform.core.testing import declare
+
+        from ..asks import DONE, QUEUED
+        from ..inbound_flow import LANDED, Arrived
+        from ..inbound_reads import item_of
+
+        api = declare("pocket-id-api", "pocket_id.api", last_observed_at=timezone.now() - timedelta(minutes=5))
+        with held_jobs():
+            self.apply(worker({
+                "provider": "pocket_id", "event": "CLIENT_UPDATED", "subject": "Example agent",
+                "delivery_id": "354d3e9b-1f32-4f0e-90ec-2bd7a53ac5c5", "received_at": "2026-12-12T14:08:21Z",
+            }))  # fmt: skip
+            self.apply({"source": "host", "events": [{
+                "provider": "host", "event": "sign_in_key.done", "subject": "severino-hq-sign-probe@web.service",
+                "delivery_id": "job-4036-1797085701000000000", "received_at": "2026-12-12T14:08:21Z",
+            }]})  # fmt: skip
+
+        def landed() -> dict[str, str]:
+            return {
+                event.provider: LANDED.of(Arrived.of(item_of(event))).standing.state
+                for event in InboundEvent.objects.all()
+            }
+
+        self.assertEqual(landed(), {"pocket_id": QUEUED, "host": QUEUED})
+
+        read = timezone.now() + timedelta(seconds=1)
+        ManagedResource.objects.filter(pk=api.pk).update(last_observed_at=read)
+        Job.objects.filter(kind="sign_in.read").update(state=JobState.SUCCEEDED, finished_at=read)
+        self.assertEqual(landed(), {"pocket_id": DONE, "host": DONE})
+
     def test_a_host_event_outside_the_declaration_makes_nothing_due(self):
         from hq.domains.control_plane.models import InboundEvent
 
