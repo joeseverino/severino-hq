@@ -39,7 +39,7 @@ from hq.platform.application.labels import (
     short_commit as _short_commit,
     short_run as _short_run,
 )
-from hq.platform.application.line_breaks import breakable, button_words, code_spans, held
+from hq.platform.application.line_breaks import boxed_words, breakable, button_words, code_spans, held
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
     Span,
@@ -80,6 +80,7 @@ lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
 register = template.Library()
 register.filter("breakable", breakable, is_safe=True)
+register.filter("boxed_words", boxed_words, is_safe=True)
 register.filter("button_words", button_words, is_safe=True)
 register.filter("code_spans", code_spans, is_safe=True)
 register.filter("urgencies", urgencies)
