@@ -3,7 +3,7 @@
 {% block content %}
 {% comment %}
 Every refusal of a signed-in page: an account that may not do this, in
-`error_views.DENIED`'s words, or a form whose page went stale (`stale`, from
+`pages.DENIED`'s words, or a form whose page went stale (`stale`, from
 `error_views.csrf_failure`).
 {% endcomment %}
 {% if stale %}

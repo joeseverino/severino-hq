@@ -7,7 +7,7 @@ from django.template import loader
 from django.template.context_processors import csp
 from django.urls import resolve
 
-from hq.platform.application.pages import principal_opens
+from hq.platform.application.pages import DENIED, MISSING, principal_opens
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import refusal_response, refuse
 from hq.platform.application.request.identity import signed_in
@@ -22,14 +22,6 @@ logger = logging.getLogger(__name__)
 # What a form sent in place from a page past its session is told, on the page
 # it was sent from.
 STALE_FORM = "Form expired. Nothing was saved. Reload the page and send it again."
-# Each refusal page's title and words, wherever it is drawn. They never
-# repeat the refusal's own text, which names permissions and records by their
-# identifiers.
-DENIED = {
-    "title": "Access denied",
-    "body": "Your account does not have access to this. If it should, change its permissions, then sign in again.",
-}
-MISSING = {"title": "Page not found", "body": "The link may be old, or what it pointed to was deleted."}
 
 
 def server_error(request):

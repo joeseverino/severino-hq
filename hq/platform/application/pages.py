@@ -53,6 +53,14 @@ if TYPE_CHECKING:
     from .tables import Filling
 
 PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
+# Each refusal page's title and words, wherever it is drawn. They never
+# repeat the refusal's own text, which names permissions and records by their
+# identifiers.
+DENIED = {
+    "title": "Access denied",
+    "body": "Your account does not have access to this. If it should, change its permissions, then sign in again.",
+}
+MISSING = {"title": "Page not found", "body": "The link may be old, or what it pointed to was deleted."}
 # Who a page is asked about: the person a request's session signed in.
 type User = AbstractBaseUser | AnonymousUser
 
