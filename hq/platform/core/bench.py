@@ -565,6 +565,8 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
         container = {
             "host": host,
             "name": f"app{index}",
+            "stack": f"app{index}",
+            "image": f"example-app{index}:local",
             "ports": [8000 + index],
             "state": "running",
             "connection_ref": "example-portainer",
@@ -644,10 +646,51 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
     _store("adguard.rewrite", rewrites)
     _store("caddy.route", routes)
     _store("portainer.container", containers)
+    # Each app's image is built on its machine from Compose files the one
+    # repository holds, so a machine runs several apps built there.
+    on_machine = [{"connection_ref": "example-portainer", "host": each["host"]} for each in containers]
+    _store(
+        "portainer.compose_project",
+        [
+            {**where, "name": each["name"], "config_files": [f"/opt/apps/{each['name']}/compose.yaml"]}
+            for where, each in zip(on_machine, containers, strict=True)
+        ],
+    )
+    _store(
+        "portainer.image",
+        [
+            {
+                **where,
+                "id": f"sha256:{index:064x}",
+                "tags": [each["image"]],
+                "containers": [{"container": each["name"], "reference": each["image"], "service": each["name"]}],
+            }
+            for index, (where, each) in enumerate(zip(on_machine, containers, strict=True))
+        ],
+    )
     # A repository the GitHub App reads, which the estate lays its events over.
     _store(
         "github.repository",
-        [{"connection_ref": "example-github", "repository": "example/repo-0", "default_branch": "main"}],
+        [
+            {
+                "connection_ref": "example-github",
+                "repository": "example/repo-0",
+                "default_branch": "main",
+                "compose": [f"compose/{each['name']}/compose.yaml" for each in containers],
+                "compose_images": [
+                    {
+                        "path": f"compose/{each['name']}/compose.yaml",
+                        "service": each["name"],
+                        "image": each["image"],
+                        "build": True,
+                    }
+                    for each in containers
+                ],
+                "builds": [
+                    {"app": each["name"], "commits": [f"{index:040x}"]} for index, each in enumerate(containers)
+                ],
+            }
+        ],
     )
     return sorted([*hosts, *resources], key=lambda resource: (resource.kind, resource.key))
 
