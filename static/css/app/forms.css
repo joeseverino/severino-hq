@@ -519,11 +519,33 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 /* A note says its state's word and its sentence (_ask.html): the sentence
    where the line is the row's, the word alone in a table's cell, where it is
    heard and not seen. There the sentence is the button's title, and the
-   clock is left to the open row. */
+   clock is left to the open row. A refused one's note is seen in a cell
+   too, since it never changes: its word under the button, a press of which
+   opens the sentence as a panel hanging from it, as a menu's does
+   (page.css). Anywhere else that panel, closed, is the note's words in their
+   place (base.css). */
 .ask-word { display: none; }
+.ask-note > .ask-sentence[popover] { display: inline; }
+.ask-note:has(> [popover]) { anchor-scope: --ask-word; }
+.ask-note > .ask-word[popovertarget] {
+  anchor-name: --ask-word;
+  padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit;
+  text-decoration: underline; text-underline-offset: .18em; cursor: pointer;
+}
 @container style(--cell: line) {
   .ask-note > .ask-word { display: inline; }
   :is(.ask-note > .ask-sentence, .ask-elapsed) { display: none; }
+  /* Under the button, on the side of the cell the button stands on, clear
+     of it by the room the word's hit area hangs into (page.css). */
+  .is-refused > .ask-said { display: block; margin-block-start: var(--space-2); }
+  .ask-note > .ask-sentence[popover]:not(:popover-open) { display: none; }
+  .ask-note > .ask-sentence:popover-open {
+    display: block; position-anchor: --ask-word;
+    position-area: block-end span-inline-start; position-try-fallbacks: flip-inline;
+    inset: auto; margin: var(--space-3) 0 0 var(--content-pad);
+    inline-size: max-content; max-inline-size: min(340px, calc(100vw - 32px));
+    padding: var(--space-4) var(--space-5); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; white-space: normal; text-align: start;
+  }
 }
 .ask-note:empty, .ask-elapsed:empty { display: none; }
 /* The word and the sentence again, for a row's open line alone, since

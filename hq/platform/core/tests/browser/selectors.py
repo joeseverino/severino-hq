@@ -342,6 +342,8 @@ _DECLARED = {
     "ask": _S(".ask", "partials/_ask.html", optional=True),
     # An ask's button.
     "ask_button": _S("[data-ask] [data-ask-button]", "partials/_ask.html"),
+    # A refused ask's button, which presses nothing.
+    "refused_press": _S(".ask.is-refused > [aria-disabled]", "partials/_ask.html", optional=True),
     # The button of an ask beside a page's title, which a menu holds a copy
     # of where the head has no room for it.
     "head_ask_button": _S(".page-head > .page-actions > .ask [data-ask-button]", optional=True),
