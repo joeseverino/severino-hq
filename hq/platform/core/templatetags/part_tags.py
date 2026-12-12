@@ -57,8 +57,8 @@ def _section() -> Part:
         box at the row's end, its words and then its controls, so its parts (a count, a dot, a link) wrap
         as one line of text, and it keeps to one line while the row has room for it. A long heading shares
         its row with the aside while it keeps 20rem there, its words wrapping beside it, so the aside takes
-        a line of its own only when the two cannot share one. A head under 30rem wide, where a page head
-        is phone-wide too, is laid out as Primer's PageHeader lays out a narrow one: the heading at the
+        a line of its own only when the two cannot share one. On a screen 640px wide or narrower, a
+        phone's, the head is laid out as Primer's PageHeader lays out a narrow one: the heading at the
         row's start, a control in the aside (a button, a form's, an ask, a calendar's arrows) at that row's
         end, and the aside's words after the controls, on that row while they fit there and otherwise on
         the next from its start, filling it; words with no control are one box, from the row's start when

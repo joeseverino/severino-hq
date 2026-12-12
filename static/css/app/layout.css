@@ -118,10 +118,8 @@
 
 /* What sits beside the heading takes the next line when the two do not fit.
    The row starts at the heading: a folded section's toggle mark is an item
-   of it too, and the aside reaches the row's end by growing. A head is a
-   container, so a phone-wide one lays out as a phone-wide page head does
-   (below). */
-.section-head { container: section-head / inline-size; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-6); margin-bottom: var(--space-6); }
+   of it too, and the aside reaches the row's end by growing. */
+.section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-6); margin-bottom: var(--space-6); }
 /* A closed fold's head heads nothing, so nothing is spaced below it. */
 .section-fold:not([open]) > .section-head { margin-bottom: 0; }
 /* A heading after a form, a table or a list in the same container starts a
@@ -161,15 +159,16 @@
 .section-head > .section-aside { flex: 1 1 auto; text-align: end; }
 /* A block in it (a nav of links) is as wide as what it holds, at the end. */
 :where(.section-aside > *) { inline-size: fit-content; margin-inline-start: auto; }
-/* A phone-wide head (under 30rem, where a page head is phone-wide too,
-   surfaces.css) is laid out as Primer's PageHeader lays out a narrow one: the
+/* On a phone's screen (640px, where the command center turns phone-wide
+   too, forms.css) a head is laid out as Primer's PageHeader lays out a
+   narrow one, by the screen's width, so no head's size is contained: the
    heading at the row's start and a control beside it at that row's end
    (surfaces.css), the words after them, on that row while they fit there and
    else on the next, from its start and filling it. What follows the heading
    stands after the room it leaves, so what shares its row sits at the row's
    end and what takes a row of its own starts at the row's start. The heading
    with a line under it holds what shares its row to its words' line. */
-@container section-head (width < 30rem) {
+@media (max-width: 640px) {
   .section-head > :is(h2, h3, h4, h5, h6, hgroup) { margin-inline-end: auto; }
   .section-head > :not(hgroup) { align-self: baseline; }
   .section-head > .section-aside { flex: 0 1 auto; min-inline-size: 0; text-align: start; }
