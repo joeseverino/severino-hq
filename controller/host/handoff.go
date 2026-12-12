@@ -296,9 +296,6 @@ func spool(dir string, handoff Handoff) error {
 	if err != nil {
 		return err
 	}
-	if err := ownDirectory(dir); err != nil {
-		return err
-	}
 	return atomicfile.WriteFile(filepath.Join(dir, SpoolName), data, 0o600)
 }
 

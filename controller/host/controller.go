@@ -383,9 +383,6 @@ func readOnly(source, target string) string {
 // the whole tree: issuance replaces a lineage directory and the files in it,
 // which an unprivileged process cannot do to what another account owns.
 func (c *Controller) prepareACME() error {
-	if err := os.MkdirAll(c.ACME, 0o700); err != nil {
-		return err
-	}
 	return c.ownTree(c.ACME)
 }
 

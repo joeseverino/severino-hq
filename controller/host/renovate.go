@@ -211,9 +211,6 @@ func (r *Renovator) Run(ctx context.Context) error {
 // arriving meanwhile waits for the next. What an earlier run left is removed:
 // the unit runs one at a time.
 func (r *Renovator) claim() (string, []byte, error) {
-	if err := ownDirectory(r.Spool); err != nil {
-		return "", nil, err
-	}
 	left, _ := filepath.Glob(filepath.Join(r.Spool, "run.*"))
 	for _, dir := range left {
 		os.RemoveAll(dir)

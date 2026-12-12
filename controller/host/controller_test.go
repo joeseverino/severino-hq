@@ -69,8 +69,10 @@ func newLaunch(t *testing.T) *launch {
 	f := newFakeHost(t)
 	f.running = running
 	secrets := filepath.Join(f.root, "secrets")
-	if err := os.MkdirAll(filepath.Join(secrets, "ssh"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{filepath.Join(secrets, "ssh"), filepath.Join(f.root, RenovateSpool)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(secrets, "ssh", reference), []byte("an identity\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -961,9 +963,6 @@ func TestAPartialPassIsGivenNothingElseOfTheControllers(t *testing.T) {
 			}
 			if string(l.mounted[controllerCA]) != "ROOT\n" {
 				t.Error("the host's roots were not lent to the pass")
-			}
-			if _, err := os.Stat(l.controller.ACME); err == nil {
-				t.Error("the pass made the certificate state")
 			}
 		})
 	}

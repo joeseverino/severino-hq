@@ -449,30 +449,53 @@ func (r *rehearsing) cgroupBytes(ctx context.Context, file string) int64 {
 
 // sandboxes starts each program a shipped service runs from the image's tree
 // once, as a dry run, in the sandbox the image's units and drop-ins give that
-// service, and waits for it to end: a template once for each instance the
-// release's units want, as that instance, and once as itself when they want
-// none. It is "ok" when every one exits 0, else "refused-" and the first
-// service whose dry run failed.
+// service (sandboxed), and waits for it to end. It is "ok" when every one
+// exits 0, else "refused-" and the first service whose dry run failed.
 func (r *rehearsing) sandboxes(ctx context.Context) string {
 	units := filepath.Join(r.tree, "deploy", "systemd")
-	shipped, err := Shipped(units)
+	services, err := sandboxed(units)
 	if err != nil {
 		fmt.Fprintln(r.log, err)
 		return "unread"
+	}
+	for _, service := range services {
+		args := append([]string{"--wait", "--pipe", "--collect", "--service-type=exec",
+			"--unit=" + dryRunUnit(service.name), "--property=RuntimeMaxSec=1min"}, service.properties...)
+		args = append(args, "--", filepath.Join(r.tree, "deploy", "bin", service.program), hostcore.DryRun)
+		if _, err := r.exec(ctx, "systemd-run", args...); err != nil {
+			return "refused-" + strings.TrimSuffix(service.name, ".service")
+		}
+	}
+	return "ok"
+}
+
+// sandboxedService is one service as its sandbox runs it: its name, the
+// program of the tree it runs, and its sandbox as systemd-run's properties.
+type sandboxedService struct {
+	name, program string
+	properties    []string
+}
+
+// sandboxed is each service under units that runs a program of the tree: a
+// template once for each instance the units want, as that instance, and once
+// as itself when they want none.
+func sandboxed(units string) ([]sandboxedService, error) {
+	shipped, err := Shipped(units)
+	if err != nil {
+		return nil, err
 	}
 	wanted, err := instancesNamed(units, shipped, "Wants")
 	if err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
+		return nil, err
 	}
+	var services []sandboxedService
 	for _, unit := range shipped {
 		if strings.Contains(unit, "/") || !strings.HasSuffix(unit, ".service") {
 			continue
 		}
 		assignments, err := serviceAssignments(filepath.Join(units, unit))
 		if err != nil {
-			fmt.Fprintln(r.log, err)
-			return "unread"
+			return nil, err
 		}
 		program := ""
 		for _, assignment := range assignments {
@@ -486,18 +509,12 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 		for _, name := range instancesOf(unit, wanted) {
 			properties, err := sandboxProperties(units, unit, shipped, instanceOf(name))
 			if err != nil {
-				fmt.Fprintln(r.log, err)
-				return "unread"
+				return nil, err
 			}
-			args := append([]string{"--wait", "--pipe", "--collect", "--service-type=exec",
-				"--unit=" + dryRunUnit(name), "--property=RuntimeMaxSec=1min"}, properties...)
-			args = append(args, "--", filepath.Join(r.tree, "deploy", "bin", program), hostcore.DryRun)
-			if _, err := r.exec(ctx, "systemd-run", args...); err != nil {
-				return "refused-" + strings.TrimSuffix(name, ".service")
-			}
+			services = append(services, sandboxedService{name, program, properties})
 		}
 	}
-	return "ok"
+	return services, nil
 }
 
 // instancesOf is each instance of the template unit in wanted, or unit

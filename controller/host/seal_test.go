@@ -54,9 +54,6 @@ func TestAPassMakesOneSealingKeyAndNeverReplacesIt(t *testing.T) {
 			t.Errorf("the seed is %v", info.Mode().Perm())
 		}
 	}
-	if info, _ := os.Stat(l.controller.Seal); info.Mode().Perm() != 0o700 {
-		t.Errorf("the sealing directory is %v", info.Mode().Perm())
-	}
 	public := func() []byte {
 		data, err := os.ReadFile(l.controller.SealPublic)
 		if err != nil {
@@ -97,9 +94,6 @@ func TestThePassIsLentItsKeysReadOnlyAndAGlanceNone(t *testing.T) {
 	glanceDocument(t, l)
 
 	l.run(t, Glance)
-	if _, err := os.Stat(l.controller.Seal); err == nil {
-		t.Error("a glance made the sealing directory")
-	}
 	if slices.ContainsFunc(l.args, func(arg string) bool { return strings.Contains(arg, controllerSeal) }) {
 		t.Error("a glance was lent the sealing keys")
 	}

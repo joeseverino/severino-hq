@@ -493,11 +493,6 @@ func (d *Deployer) restoreSchema(ctx context.Context, data string) error {
 // they already started. It takes the deploy lock first and returns what it
 // stopped, with the lock's release.
 func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
-	// The tmpfiles rule makes the lock's directory at boot; a deploy makes it
-	// on a host whose rule predates it.
-	if err := ownDirectory(filepath.Dir(d.Lock)); err != nil {
-		return nil, nil, err
-	}
 	release, err := Lock{Path: d.Lock, Wait: deployLockWait}.Exclusive(ctx)
 	if err != nil {
 		return nil, nil, err
