@@ -23,15 +23,18 @@ class RenewalTests(TestCase):
         return self.client.get("/api/count/", headers=headers)
 
     def test_a_background_request_is_sent_to_the_page_it_serves_and_records_nothing(self):
-        response = self.background("http://testserver/infrastructure/connections/?kind=dns")
+        # Another site's page, or none, sends it home.
+        for referer, serves in (
+            ("http://testserver/infrastructure/connections/?kind=dns", "/infrastructure/connections/?kind=dns"),
+            ("https://evil.example.net/x", "/"),
+            (None, "/"),
+        ):
+            with self.subTest(referer=referer):
+                response = self.background(referer)
 
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response["refresh_url"], "/infrastructure/connections/?kind=dns")
-        self.assertNotIn("oidc_states", self.client.session)
-
-    def test_a_background_request_from_another_site_is_sent_home(self):
-        self.assertEqual(self.background("https://evil.example.net/x")["refresh_url"], "/")
-        self.assertEqual(self.background()["refresh_url"], "/")
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(response["refresh_url"], serves)
+                self.assertNotIn("oidc_states", self.client.session)
 
     def test_a_page_the_operator_opened_renews_and_returns_to_itself(self):
         response = self.client.get("/projects/?q=hq")
