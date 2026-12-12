@@ -209,12 +209,18 @@ def recreated(name, image):
     amend(portainer.IMAGE_KIND, change=_pulled(name, image), id=digest("image-id", name))
 
 
+# The photo library's volume, which the thumbnailer reads beside it.
+_PHOTOS = {"type": "volume", "source": "immich_data", "destination": "/photos", "read_only": True}
+
+
 def _runtime(name, port):
     mounts = [{"type": "volume", "source": f"{name}_data", "destination": "/data", "read_only": False}]
     if name == SOCKET_PROXY:
         mounts.append(
             {"type": "bind", "source": "/var/run/docker.sock", "destination": "/var/run/docker.sock", "read_only": True}
         )
+    if name == BUILT:
+        mounts.append(_PHOTOS)
     on_host = name == HOST_NETWORK
     return _on_machine(
         container=name,
@@ -251,7 +257,14 @@ def _volumes():
             driver="local",
             stack=name,
             created_at=iso(timedelta(days=200)),
-            used_by=[{"container": name, "destination": "/data", "read_only": False}],
+            used_by=[
+                {"container": name, "destination": "/data", "read_only": False},
+                *(
+                    [{"container": BUILT, "destination": _PHOTOS["destination"], "read_only": True}]
+                    if name == "immich"
+                    else []
+                ),
+            ],
         )
         for name, _port, _image in CONTAINERS
     ]
