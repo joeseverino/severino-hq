@@ -154,7 +154,8 @@ TOUCHING_TEXT = (
 # sharing most of their height. A run's baseline is its glyph box's foot,
 # read from a text range, less its face's descent. The line's baseline is the
 # one most characters set in the block's own run of words stand on, or, where
-# every run is in a box of its own, the one most characters stand on.
+# every run is in a box of its own, the one most characters stand on. A run
+# with no letter or digit is a mark (an arrow, a star), centered in its box.
 WORDS_OFF_THEIR_LINE = (
     "(floating) => {"
     + DESCRIBE
@@ -179,6 +180,7 @@ WORDS_OFF_THEIR_LINE = (
     const whole = Math.round(up) + Math.round(down);
     return Math.abs(rect.height - whole) < Math.abs(rect.height - up - down) ? Math.round(down) : down;
   };
+  const WORD = /[\p{L}\p{N}]/u;
   const ATOMIC = /^inline(-block|-flex|-grid|-table)?$|^contents$|^-webkit-inline-box$/;
   const lineBox = (el) => {
     for (;;) {
@@ -228,7 +230,7 @@ WORDS_OFF_THEIR_LINE = (
       const anchor = (flat.length ? flat : line).find((run) => Math.round(run.baseline * 2) / 2 === held);
       for (const run of line) {
         const off = run.baseline - anchor.baseline;
-        if (Math.abs(off) <= 0.5) continue;
+        if (Math.abs(off) <= 0.5 || !WORD.test(run.node.data)) continue;
         found.push(`"${run.node.data.trim().slice(0, 30)}" (${describe(run.el)}) ${off > 0 ? 'below' : 'above'} the line of "${anchor.node.data.trim().slice(0, 30)}" (${describe(anchor.el)}) by ${Math.abs(off).toFixed(1)}px`);
       }
     }
