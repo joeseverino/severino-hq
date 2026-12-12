@@ -1,5 +1,7 @@
 # Each finding reviewed as no credential, by its fingerprint.
 # mise's published minisign public key, which its release signatures are checked against.
 b1ffd6111b6b293d850edfa4780eb3d59e823961:.github/actions/toolchain/install-mise.sh:generic-api-key:12
+# A made-up thumbprint in the example estate, of a key HQ does not sign with.
+bc78a108e9f13427a804204aa643f8b7f9ba411e:hq/platform/core/example_estate/agents.py:generic-api-key:498
 # A shell variable reference, the runner's own token, never a value.
 9eb33324a83f4cad3d4564ba47bc4f702c445dad:scripts/retag.sh:curl-auth-user:20

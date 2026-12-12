@@ -491,7 +491,7 @@ _POCKET_ID_SETTINGS = (
     ("webauthnAllowSyncedPasskeys", "true"),
 )
 # A key HQ does not sign with, as a thumbprint, and a secret's first characters.
-EXAMPLE_OTHER_KEY = "x0Y1z2A3b4C5d6E7f8G9h0I1j2K3l4M5n6O7p8Q9r0S"
+EXAMPLE_OTHER_THUMBPRINT = "x0Y1z2A3b4C5d6E7f8G9h0I1j2K3l4M5n6O7p8Q9r0S"
 EXAMPLE_PREFIX = "pk_7Fq2"
 
 
@@ -509,7 +509,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
         return {
             "client": client_id,
             "found": True,
-            "keys": [key] if right else sorted([key, EXAMPLE_OTHER_KEY]),
+            "keys": [key] if right else sorted([key, EXAMPLE_OTHER_THUMBPRINT]),
             "replay": right,
             "secrets": [] if right else [EXAMPLE_PREFIX],
             "device_code": not right,
@@ -523,7 +523,7 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
         "read": True,
         # Never set up, the sign-in client pins a key HQ no longer signs with.
         "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in)
-        | ({"keys": [EXAMPLE_OTHER_KEY]} if state == "unset" else {}),
+        | ({"keys": [EXAMPLE_OTHER_THUMBPRINT]} if state == "unset" else {}),
         "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID),
         "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": state != "unset"},
         "agents": [
