@@ -77,6 +77,27 @@ class OneGrantTests(TestCase):
         self.assertEqual(on_api.status_code, 200, on_api.content)
         self.assertTrue(Project.objects.filter(slug="allowed").exists())
 
+    @override_settings(SEVERINO_SITE_HOST="hq.example.test")
+    def test_a_grant_narrowed_in_hq_holds_on_the_next_call_of_a_token_minted_before_it(self):
+        from django.urls import reverse
+
+        from hq.platform.application.plugin_testing import form_keyed
+
+        operator(self.client)
+        grant = reverse("agent_grant", args=["example-automation"])
+        self.client.post(grant, form_keyed({"machine": ["read", "write_projects"]}))
+        token = _token(scope="read write_projects")
+        with _serving():
+            before = _mcp_principal(token)
+            self.client.post(grant, form_keyed({"machine": ["read"]}))
+            after = _mcp_principal(token)
+            on_api = self._write(token, "narrowed")
+
+        self.assertTrue(before.permits("write_projects"))
+        self.assertFalse(after.permits("write_projects"))
+        self.assertTrue(after.permits("read"))
+        self.assertEqual(on_api.status_code, 403)
+
     def test_a_person_signed_in_holds_their_role(self):
         user = operator()
         person = web_principal(user)

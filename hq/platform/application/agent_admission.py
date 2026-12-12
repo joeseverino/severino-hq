@@ -64,7 +64,7 @@ def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | 
         unadmitted = MISSING
     else:
         try:
-            principal = token_principal(verify(bearer), interface)
+            principal = agent_access.held_to_declaration(token_principal(verify(bearer), interface))
         except TokenError as exc:
             unadmitted = Unadmitted(exc.code, exc.reason, verified=False)
         except Ungranted as exc:

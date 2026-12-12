@@ -7,7 +7,7 @@ domain's commands, a session's sign-out among them, are declared here."""
 import logging
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal, TypedDict
 
 from django.conf import settings
@@ -46,6 +46,7 @@ from .refusal_codes import Code
 from .refusal_status import Refusal
 from .sessions import SIGN_OUT, SignOutCommand, sign_out
 from .titled import Titled
+from .tokens import Ungranted
 from .ui import ended
 lazy from .capabilities import capability_registry
 lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
@@ -408,6 +409,48 @@ def _grants() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
             return None
 
     return read_once("agent_access.grants", load)
+
+
+def held_to_declaration(principal: Principal) -> Principal:
+    """``principal`` holding no more than HQ declares its client may hold now,
+    or ``Ungranted`` when that leaves it nothing.
+
+    Pocket ID can revoke no access token, so a grant narrowed on the Agents
+    page would otherwise live in a token minted before it for the token's
+    whole life. Read on every admission, never cached. Fails closed.
+    """
+
+    allowed = _declared_grant(principal.actor, principal.person_key)
+    if allowed is None:
+        return principal
+    held = frozenset(capability for capability in principal.capabilities if str(capability) in allowed)
+    if not held:
+        raise Ungranted(replace(principal, capabilities=frozenset()))
+    return replace(principal, capabilities=held)
+
+
+def _declared_grant(client_id: str, person_key: str) -> frozenset[str] | None:
+    """What HQ's declaration lets ``client_id`` hold, for a person or as
+    itself; None while HQ declares no API at the Pocket ID that signs its
+    tokens, where the token's scope is the only grant there is. A client
+    named by a metadata document holds the ceiling every such client is
+    admitted at."""
+
+    try:
+        spec = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).values_list("spec", flat=True).first()
+    except DatabaseError:
+        logger.warning("HQ's API unreadable; refusing %s.", client_id, extra={"event": "agents.grant.unreadable"})
+        return frozenset()
+    # A declaration at another issuer says nothing of the clients this one signs for.
+    if spec is None or spec.get("issuer") != settings.OIDC_ISSUER:
+        return None
+    listed = frozenset(spec.get("permissions") or ())
+    if not REGISTERED.fullmatch(client_id):
+        return listed if person_key else frozenset()
+    grant = (spec.get("grants") or {}).get(client_id) or {}
+    if person_key:
+        return listed if grant.get("delegated") else frozenset()
+    return listed.intersection(grant.get("machine") or ())
 
 
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:

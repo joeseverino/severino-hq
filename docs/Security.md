@@ -643,9 +643,13 @@ is refused the audit log (`read_audit_log`) and the calendar
 - An agent's grant is declared once, under Grants on the Agents page
   (`agent.grant.set`, held only by a person who governs agents), and the
   controller writes it to that client's grant on HQ's Pocket ID API, the only
-  place a token takes its permissions from. Removing one fails that client's
-  next refresh, so it ends within the access token's lifetime; blocking the
-  agent on the Agents page ends it at once. What HQ still limits is the role,
+  place a token takes its permissions from. Admission holds every token to
+  what HQ declares its client may hold at that moment
+  (`agent_access.held_to_declaration`, read on every call): a client's grant
+  for a person or as itself, and for a client named by a metadata document
+  the ceiling every such client is admitted at. So a narrowed grant holds on
+  the token's next call, though Pocket ID can revoke no access token it
+  minted before, and the client's next refresh fails. What HQ still limits is the role,
   the capabilities `HELD_ONLY_AT` keeps for a person or for HQ itself, the
   person a personal setting needs (`NEEDS_A_PERSON`), the default hold and the operator's rules, approvals, the pause, a block and the
   rate limits. An agent refused a write on one surface is refused it on the

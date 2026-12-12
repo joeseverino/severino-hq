@@ -47,3 +47,22 @@ def _serving(key: rsa.RSAPrivateKey = _KEY) -> Any:
     """The identity provider's published key, held as the key thread holds it."""
 
     return patch.object(tokens.KEYS, "held", _held(key))
+
+
+def granted(client: str, *machine: str) -> None:
+    """HQ's grant of ``client`` as itself, pressed by an operator, for a test whose sweep declared HQ's API."""
+
+    from hq.platform.application.agent_access import SET_AGENT_GRANT
+    from hq.platform.application.capabilities import run_capability
+    from hq.platform.application.security import web_principal
+    from hq.platform.core.testing import operator
+
+    answer = run_capability(
+        SET_AGENT_GRANT,
+        {"machine": list(machine)},
+        principal=web_principal(operator()),
+        target=client,
+        idempotency_key=f"example-grant-{client}",
+    ).answer
+    if not answer.get("ok"):
+        raise AssertionError(answer)
