@@ -14,6 +14,7 @@ from functools import cache, partial
 from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
+from django.urls import URLResolver, get_resolver, get_urlconf
 
 from . import host_sections
 from .composed_providers import DERIVED_PROVIDERS, answered_by
@@ -29,6 +30,7 @@ from .plugins import (
     installed_integrations,
     source_cards,
 )
+from .process_caches import kept
 from .records.declaration import Records
 from .routes import reverse, routed
 lazy from . import attention
@@ -249,46 +251,41 @@ def host_specs(kind: str) -> tuple[Any, ...]:
 
 
 def domain_navigation() -> tuple[NavigationItem, ...]:
-    """Every domain's nav items, in presentation order.
+    """The active URL configuration's navigation, before the request filters it by permission."""
 
-    Sorted by ``(order, label)`` so a tie between a host section and an
-    extension resolves the same way every render rather than by registry
-    ordering, which would make the bar depend on which extensions are
-    installed.
-    """
+    declarations = tuple((domain.origin, domain.navigation) for domain in all_domains())
+    return _navigation(get_resolver(get_urlconf()), declarations)
 
-    domains = all_domains()
-    # An extension may place a host page in its own group by naming its route.
-    # Where one does, the host's own entry for that page steps aside; where
-    # none does, the page stays where the host puts it.
-    placed = {item.route for domain in domains if domain.origin == "extension" for item in domain.navigation}
-    items: list[NavigationItem] = []
-    seen: set[str] = set()
-    for item in sorted(
-        (
-            item
-            for domain in domains
-            for item in domain.navigation
-            if not (domain.origin == "host" and item.route in placed)
-        ),
+
+@kept
+def _navigation(
+    resolver: URLResolver, declarations: tuple[tuple[str, tuple[NavigationItem, ...]], ...]
+) -> tuple[NavigationItem, ...]:
+    """Static labels and placement for one resolver and set of domain declarations."""
+
+    # An extension placing a host page moves it. The first placement in
+    # presentation order wins if several extensions place the same page.
+    placed = {item.route for origin, items in declarations if origin == "extension" for item in items}
+    ordered = sorted(
+        (item for origin, items in declarations for item in items if origin != "host" or item.route not in placed),
         key=lambda item: (item.order, item.label),
-    ):
-        # Two extensions placing the one page: the first in order keeps it.
-        if item.route in seen:
-            continue
-        seen.add(item.route)
-        items.append(replace(item, label=page_title(item.route) or item.label))
-    return tuple(items)
+    )
+    entries: dict[str, NavigationItem] = {}
+    for item in ordered:
+        entries.setdefault(item.route, item)
 
-
-@cache
-def page_title(route: str) -> str:
-    """What the page at ``route`` is titled, when its view says so before it
-    draws: an entry is called what its page is, and names itself only for a
-    page titled by what it shows (a zone, the greeting)."""
-
-    views = (getattr(view.pattern.callback, "view_class", None) for view in routed() if view.name == route)
-    return getattr(next(views, None), "page_title", "")
+    # Resolve the first match even when it has no static title. A later
+    # route of the same name must never supply its title instead.
+    pending = set(entries)
+    for view in routed(resolver):
+        name = view.name
+        if name in pending:
+            pending.remove(name)
+            if title := getattr(getattr(view.pattern.callback, "view_class", None), "page_title", ""):
+                entries[name] = replace(entries[name], label=title)
+            if not pending:
+                break
+    return tuple(entries.values())
 
 
 @derivation("attention.queue", reads=QUEUE_READS, vary=composed_variant)
