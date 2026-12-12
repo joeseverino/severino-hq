@@ -360,7 +360,7 @@ STATES = (
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
         raises=(Raised(MOVED, presses=(APPLY,), look_into=LookInto(revision="abc")),),
     ),
-    # Renovate holds its branch, or has not seen the release: one press has it open the pull request.
+    # Renovate holds its branch, or has opened nothing for it: one press has it open the pull request.
     # Where HQ can't match the repository's files to what runs, it says so.
     update(
         compose=["compose/app/compose.yaml"],

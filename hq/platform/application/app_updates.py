@@ -518,7 +518,7 @@ class UpdateState:
         return UPDATE.lines(self.flow)
 
 
-UNOPENED = "Renovate has not seen the release yet."
+UNOPENED = "Renovate has opened nothing for it."
 
 
 def update_state(item: Container) -> UpdateState:

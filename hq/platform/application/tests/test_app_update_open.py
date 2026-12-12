@@ -82,6 +82,18 @@ class OpenUpdateTests(TestCase):
         self.assertTrue(answer["ok"], answer)
         self.assertEqual(plan()["owners"], [{"owner": "example", "repositories": ["example/alpha"], "branches": []}])
 
+    def test_a_release_its_repository_s_rules_hold_back_is_refused_and_asks_no_run(self):
+        at = timezone.now().isoformat()
+        looked = {"repository": "example/alpha", "file": FILES[0], "image": "ghcr.io/example/app", "current": "v1.2.0"}
+        record = {"owner": "example", "repositories": ["example/alpha"], "outcome": "ok", "exit_code": 0}
+        stored(KIND, {**record, "started_at": at, "pins": [{**looked, "offers": []}]})
+
+        answer = self.press()
+
+        self.assertFalse(answer["ok"], answer)
+        self.assertIn("does not take", answer["error"]["details"]["why"])
+        self.assertFalse([read for read in forced_reads() if read.kind == KIND])
+
     def container_page(self):
         return self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
 

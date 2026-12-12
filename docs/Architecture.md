@@ -1882,10 +1882,15 @@ not run (the repository record's `compose_images`) is Apply, which queues the
 playbook at that head on the machines the app runs on (`app_update.apply`, through
 `apply_of`). A branch Renovate holds with no pull request (a branch of the last
 dependency run's report, `dependency_updates.Branch`), or a release Renovate
-has not seen, is Create PR (`app_update.open`, `app_update_open.py`): it asks a
+has opened nothing for, is Create PR (`app_update.open`, `app_update_open.py`): it asks a
 dependency run of that one repository, naming the held branch as Renovate's
 `checkedBranches`, and its card follows the run's outcome, which names the
-pull request the run opened. A repository that holds the app's directory but
+pull request the run opened. Where the last finished run settles that another
+would end the same, the update offers no press and raises nothing: Renovate
+looked up the pin that runs and its repository's rules offer nothing newer, or
+it read the repository's Compose files and not the one the container runs
+from (`dependency_updates.Looked`). A run before HQ kept its pins settles
+nothing, nor does a release its publisher dates after the run began. A repository that holds the app's directory but
 not the file the container runs from says so, and a container no repository
 holds keeps the upgrade plan's steps by hand. While something holds the press
 back, the card draws it unusable with that reason and the finding names the
