@@ -316,8 +316,9 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
         # Read after its apply, the container runs what the pull request pins.
         (image,) = (each["after"] for app in update["apps"] for each in app["images"])
         docker.recreated(UPDATED_APP, image)
+        _opened_by_last_run(update)
     # GitHub's events make the read that holds the merge long before an apply ends.
-    if failed or ended in (BEHIND, BESIDE_STALE):
+    if ended != APPLYING:
         _merged_on_main(update, merged)
     if ended == BESIDE_STALE:
         _stale_pull()
@@ -344,8 +345,6 @@ def _approval(owner, ended: str, *, paired: bool) -> None:
     # Ended as the controller's report ends it.
     with doors.controller("report"):
         release_anchor(merge)
-    if ended == APPLIED:
-        _opened_by_last_run(update)
 
 
 # How the Create PR of the app Renovate holds stands, by the seed that leaves it so.
