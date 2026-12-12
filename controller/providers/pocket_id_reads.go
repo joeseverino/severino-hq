@@ -81,7 +81,7 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 	}
 	slices.Sort(read.Keys)
 	for _, secret := range deref(found.Credentials.Secrets) {
-		read.Secrets = append(read.Secrets, deref(secret.Prefix))
+		read.Secrets = append(read.Secrets, runtime.PocketIDAPIStatusPocketIDSecret{Prefix: deref(secret.Prefix), Created: deref(secret.CreatedAt)})
 	}
 	for _, group := range deref(found.AllowedUserGroups) {
 		read.Groups = append(read.Groups, group.Name)

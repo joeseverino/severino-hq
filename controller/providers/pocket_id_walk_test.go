@@ -673,7 +673,8 @@ func walkReadings(t *testing.T, started time.Time, admin walkAdmin, r *Registry,
 		"smtpEnabled": "true", "smtpHost": "mail.example.com", "smtpPort": "587", "smtpFrom": "id@example.com", "emailLoginCodes": "enabled",
 	}, http.StatusOK)
 	wrong := apply(right)
-	if !slices.Contains(wrong.ManagerClient.Keys, public.KeyID) || wrong.ManagerClient.Replay || len(wrong.SignInClient.Secrets) != 1 {
+	if !slices.Contains(wrong.ManagerClient.Keys, public.KeyID) || wrong.ManagerClient.Replay || len(wrong.SignInClient.Secrets) != 1 ||
+		wrong.SignInClient.Secrets[0].Prefix == "" || wrong.SignInClient.Secrets[0].Created == "" {
 		t.Errorf("the drifted clients read %+v and %+v", wrong.ManagerClient, wrong.SignInClient)
 	}
 	values := map[string]string{}

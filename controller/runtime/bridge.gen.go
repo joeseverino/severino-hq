@@ -3736,8 +3736,8 @@ type PocketIDAPIStatusPocketIDClient struct {
 	// Restricted Whether only members of its allowed groups may sign in.
 	Restricted bool `json:"restricted"`
 
-	// Secrets The first characters of each of its secrets.
-	Secrets []string `json:"secrets"`
+	// Secrets Each of its secrets, never the secret itself.
+	Secrets []PocketIDAPIStatusPocketIDSecret `json:"secrets"`
 }
 
 // PocketIDAPIStatusPocketIDPolicy A claim-mapping policy as an apply read it: which of an agent's role
@@ -3752,6 +3752,16 @@ type PocketIDAPIStatusPocketIDPolicy struct {
 
 	// Name The policy's name in Pocket ID; empty for a client on the default.
 	Name string `json:"name"`
+}
+
+// PocketIDAPIStatusPocketIDSecret One of a client's secrets as Pocket ID's Client secrets list tells it
+// apart: its first characters, and when it was made.
+type PocketIDAPIStatusPocketIDSecret struct {
+	// Created When Pocket ID made it, as its API gives it.
+	Created string `json:"created"`
+
+	// Prefix Its first characters; empty for one Pocket ID carried over from before it kept them.
+	Prefix string `json:"prefix"`
 }
 
 // PocketIDAPIStatusPocketIDSetting One of Pocket ID's settings HQ shows, as an apply read it.

@@ -493,9 +493,12 @@ _POCKET_ID_SETTINGS = (
     ("webauthnAttestation", "none"),
     ("webauthnAllowSyncedPasskeys", "true"),
 )
-# A key HQ does not sign with, as a thumbprint, and a secret's first characters.
+# A key HQ does not sign with, as a thumbprint; a secret as Pocket ID lists
+# it, its first four characters (model.ClientSecretPrefixLength at v3.0.0);
+# and one it carried over from before it kept them, with none.
 EXAMPLE_OTHER_THUMBPRINT = "x0Y1z2A3b4C5d6E7f8G9h0I1j2K3l4M5n6O7p8Q9r0S"
-EXAMPLE_PREFIX = "pk_7Fq2"
+EXAMPLE_SECRET = {"prefix": "7Fq2", "created": "2026-02-11T16:04:52.118Z"}
+EXAMPLE_CARRIED_SECRET = {"prefix": "", "created": "2025-03-04T09:30:00Z"}
 
 
 def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
@@ -508,13 +511,13 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
     sign_in = json.loads(sign_in_key.registration()["Public key"])["kid"]
     right, drifted = state == "registered", state == "drifted"
 
-    def client(client_id: str, key: str) -> dict:
+    def client(client_id: str, key: str, secret: dict) -> dict:
         return {
             "client": client_id,
             "found": True,
             "keys": [key] if right else sorted([key, EXAMPLE_OTHER_THUMBPRINT]),
             "replay": right,
-            "secrets": [] if right else [EXAMPLE_PREFIX],
+            "secrets": [] if right else [secret],
             "device_code": not right,
             "held_keys": [] if state == "unset" else [key],
             "held_replay": state != "unset",
@@ -525,9 +528,9 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
     return {
         "read": True,
         # Never set up, the sign-in client pins a key HQ no longer signs with.
-        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in)
+        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in, EXAMPLE_CARRIED_SECRET)
         | ({"keys": [EXAMPLE_OTHER_THUMBPRINT]} if state == "unset" else {}),
-        "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID),
+        "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID, EXAMPLE_SECRET),
         "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": state != "unset"},
         "agents": [
             {

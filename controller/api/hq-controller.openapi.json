@@ -7314,9 +7314,9 @@
           },
           "secrets": {
             "default": [],
-            "description": "The first characters of each of its secrets.",
+            "description": "Each of its secrets, never the secret itself.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDSecret"
             },
             "type": "array"
           },
@@ -7412,6 +7412,27 @@
           "name",
           "missing",
           "held"
+        ]
+      },
+      "PocketIDAPIStatusPocketIDSecret": {
+        "additionalProperties": false,
+        "description": "One of a client's secrets as Pocket ID's Client secrets list tells it\napart: its first characters, and when it was made.",
+        "properties": {
+          "prefix": {
+            "default": "",
+            "description": "Its first characters; empty for one Pocket ID carried over from before it kept them.",
+            "type": "string"
+          },
+          "created": {
+            "default": "",
+            "description": "When Pocket ID made it, as its API gives it.",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prefix",
+          "created"
         ]
       },
       "PocketIDAPIStatusPocketIDSetting": {

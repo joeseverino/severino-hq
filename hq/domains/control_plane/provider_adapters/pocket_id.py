@@ -251,6 +251,16 @@ class PocketIDPolicy(ProviderModel):
     held: Annotated[bool, Describe(api="Whether an apply has read it putting every role claim there.")] = False
 
 
+class PocketIDSecret(ProviderModel):
+    """One of a client's secrets as Pocket ID's Client secrets list tells it
+    apart: its first characters, and when it was made."""
+
+    prefix: Annotated[
+        str, Describe(api="Its first characters; empty for one Pocket ID carried over from before it kept them.")
+    ] = ""
+    created: Annotated[str, Describe(api="When Pocket ID made it, as its API gives it.")] = ""
+
+
 class PocketIDClient(ProviderModel):
     """One client in Pocket ID as an apply read it: how it proves itself, who
     may sign in through it and what it holds, and, for HQ's own two, what HQ
@@ -267,7 +277,7 @@ class PocketIDClient(ProviderModel):
     replay: Annotated[
         bool, Describe(api="Whether every federated credential has Replay protection on; false with none.")
     ] = False
-    secrets: Annotated[tuple[str, ...], Describe(api="The first characters of each of its secrets.")] = ()
+    secrets: Annotated[tuple[PocketIDSecret, ...], Describe(api="Each of its secrets, never the secret itself.")] = ()
     device_code: Annotated[bool, Describe(api="Whether it may sign people in with a device code.")] = False
     restricted: Annotated[bool, Describe(api="Whether only members of its allowed groups may sign in.")] = False
     groups: Annotated[tuple[str, ...], Describe(api="Its allowed groups, by name.")] = ()

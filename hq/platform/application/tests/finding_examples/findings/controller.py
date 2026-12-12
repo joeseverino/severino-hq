@@ -9,7 +9,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_R
 from hq.platform.core.testing import connection, declare
 
 from ....controller import schedule_automatic_operations
-from ....findings.steps import ByHand, Why
+from ....findings.steps import ByHand, Do, Why
 from ....refused_reports import note
 from ...inventory_records import kind_read
 from ...test_findings import observed
@@ -153,12 +153,19 @@ ROLE_CLAIMS = ["groups", "email", "email_verified"]
 
 
 def pocket_id_read(
-    *, held: bool, keys: tuple[str, ...] = (POCKET_ID_KEY,), replay: bool = True, missing=(), raises=()
+    *,
+    held: bool,
+    keys: tuple[str, ...] = (POCKET_ID_KEY,),
+    replay: bool = True,
+    missing=(),
+    sign_in_secrets=(),
+    raises=(),
 ) -> Example:
     """HQ's API declared, its last apply having read the manager client
-    pinning ``keys`` with Replay protection as ``replay`` says, and the default
-    policy leaving ``missing`` out of access tokens; ``held`` says whether an
-    apply read each of them right before."""
+    pinning ``keys`` with Replay protection as ``replay`` says, the sign-in
+    client holding ``sign_in_secrets``, and the default policy leaving
+    ``missing`` out of access tokens; ``held`` says whether an apply read each
+    of them right before."""
 
     def given() -> None:
         declare(
@@ -177,6 +184,12 @@ def pocket_id_read(
                     "held_keys": [POCKET_ID_KEY] if held else [],
                     "held_replay": held,
                     "held_alone": True,
+                },
+                "sign_in_client": {
+                    "client": "example-sign-in",
+                    "found": True,
+                    "secrets": list(sign_in_secrets),
+                    "held_alone": held,
                 },
                 "policy": {"name": BUILT_IN_POLICY, "missing": list(missing), "held": held},
             },
@@ -439,6 +452,31 @@ EXAMPLES = (
                     "HQ's manager client: Replay protection is off, where it was on before",
                     "Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is "
                     "read from, which they carried before",
+                ),
+            ),
+            # Pocket ID lists a secret it carried over from before it kept
+            # each one's first characters by the day it was made alone.
+            pocket_id_read(
+                held=True,
+                sign_in_secrets=({"prefix": "", "created": "2025-03-04T15:30:00Z"}, {"prefix": "7Fq2"}),
+                raises=pocket_id_says(
+                    Raised(
+                        "HQ's sign-in client: Holds secrets HQ does not use, where it held none before",
+                        steps=(
+                            Do(
+                                "On the client's Credentials tab, under Client secrets, delete the secret created on "
+                                "this day.",
+                                value="Mar\xa04,\xa02025",
+                                label="Delete the secret",
+                            ),
+                            Do(
+                                "On the client's Credentials tab, under Client secrets, delete the secret that starts "
+                                "with this.",
+                                value="7Fq2",
+                                label="Delete the secret",
+                            ),
+                        ),
+                    ),
                 ),
             ),
         ),
