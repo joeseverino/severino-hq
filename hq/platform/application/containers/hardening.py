@@ -17,6 +17,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.routes import reverse
 
+from ..command_routes import command_reach
 from ..findings.standard import Help
 from ..findings.steps import Do, Does
 from ..resource_capabilities import UPDATE_CAPABILITY
@@ -427,7 +428,7 @@ def _intended(item: Container, check: Check) -> Does:
     asked = (
         {"holds_docker_socket": "true"} if check.id == "no-docker-socket" else {"by_design": json.dumps({check.id: ""})}
     )
-    url = with_query(reverse("control_plane:edit", kwargs={"key": item.running.watcher}), asked)
+    url = with_query(command_reach(UPDATE_CAPABILITY, item.running.watcher)[0], asked)
     return Does(UPDATE_CAPABILITY, item.running.watcher, intent=INTENDED_INTENT, url=url)
 
 
