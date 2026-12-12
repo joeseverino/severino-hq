@@ -31,7 +31,6 @@ CLOSE = (
 )
 
 
-
 def _worker_of(finding: Finding, _node: object) -> str:
     return finding.part
 

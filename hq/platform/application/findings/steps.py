@@ -225,7 +225,6 @@ class Outside:
 
     def __post_init__(self) -> None:
         holds_something(self)
-        pickled_by_name(self.page)
 
 
 @display

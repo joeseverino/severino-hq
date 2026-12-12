@@ -13,6 +13,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.consoles import cloudflare_zone
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.routes import reverse
+lazy from hq.domains.control_plane.models import ManagedResource
 
 from ..display_words import Code
 from ..entity_links import entity_link
@@ -23,8 +24,6 @@ from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
 from .steps import Do, Outside, Runs, Yours
-lazy from hq.domains.control_plane.models import ManagedResource
-
 lazy from ..freshness import never_read
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
 lazy from ..zones import ZONE_KIND, zone_catalog

@@ -722,12 +722,10 @@ ZONE_TLS_KIND = "cloudflare.zone_tls"
 class CloudflareZoneTLSSpec(ProviderModel):
     """The TLS settings HQ holds a domain to."""
 
-    zone: Annotated[RequiredText, Describe(api="The domain, e.g. example.com.")] = Field(
-        max_length=253, title="Domain"
-    )
+    zone: Annotated[RequiredText, Describe(api="The domain, e.g. example.com.")] = Field(max_length=253, title="Domain")
     ssl: Annotated[SSLMode, Describe(api="The encryption mode HQ sets.")] = Field(title="Encryption mode")
-    min_tls_version: Annotated[TLSVersion, Describe(api="The lowest TLS version HQ sets the domain to accept.")] = Field(
-        title="Minimum TLS version"
+    min_tls_version: Annotated[TLSVersion, Describe(api="The lowest TLS version HQ sets the domain to accept.")] = (
+        Field(title="Minimum TLS version")
     )
 
 
