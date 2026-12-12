@@ -402,7 +402,7 @@ func TestEachSignerRunsAsItsCallersOwnAccountBehindItsCallersGroup(t *testing.T)
 		if most, err := strconv.Atoi(unitValue(t, filepath.Join(shippedUnits, socket), "MaxConnections")); err != nil || most < 1 || most > 8 {
 			t.Errorf("%s runs up to %d signers at once (%v)", socket, most, err)
 		}
-		if bound := unitSetting(t, "severino-hq-sign-.service.d/30-tpm.conf", "RuntimeMaxSec"); bound <= 0 || bound > time.Minute {
+		if bound := unitSetting(t, service, "RuntimeMaxSec"); bound <= 0 || bound > time.Minute {
 			t.Errorf("a signer may run for %s", bound)
 		}
 		if got := tmpfiles[dir]; !slices.Equal(got, []string{"d", dir, "0750", "root", group, "-"}) {
