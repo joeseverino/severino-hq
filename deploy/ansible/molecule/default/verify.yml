@@ -47,6 +47,28 @@
       vars:
         extra: "{{ installed.files | map(attribute='path') | map('basename') | difference(setup.shipped) }}"
 
+    - name: Find the prefix drop-in directories
+      ansible.builtin.find:
+        paths: "{{ setup.systemd_dir }}"
+        patterns: "{{ setup.prefix_drop_ins }}"
+        file_type: directory
+      register: prefixes
+
+    - name: Find the drop-ins in them
+      ansible.builtin.find:
+        paths: "{{ prefixes.files | map(attribute='path') | list }}"
+        file_type: any
+      register: prefixed
+
+    - name: Only the release's drop-ins are in the prefix directories
+      ansible.builtin.assert:
+        that: extra | length == 0
+        fail_msg: "In a prefix directory beyond the release: {{ extra }}"
+      vars:
+        extra: >-
+          {{ prefixed.files | map(attribute='path') | map('relpath', setup.systemd_dir) | list
+             | difference(setup.shipped) }}
+
     - name: Edit a unit after the setup
       ansible.builtin.lineinfile:
         path: "{{ web_unit }}"

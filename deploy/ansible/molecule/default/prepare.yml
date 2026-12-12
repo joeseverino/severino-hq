@@ -40,6 +40,22 @@
           loop_control:
             label: "{{ item.name }}"
 
+        # Drop-ins an earlier release shipped in the prefix directories, which
+        # reach every unit of HQ's: one in a directory this release ships, and
+        # one in a directory it ships nothing in.
+        - name: Make the prefix directory this release ships nothing in
+          ansible.builtin.file:
+            path: "{{ systemd_dir }}/severino-hq-.path.d"
+            state: directory
+            mode: "0755"
+
+        - name: Install drop-ins an earlier release shipped
+          ansible.builtin.copy:
+            content: "[Unit]\nOnFailure=severino-hq-job@units.read.service\n"
+            dest: "{{ systemd_dir }}/{{ item }}"
+            mode: "0644"
+          loop: [severino-hq-.service.d/10-on-failure.conf, severino-hq-.path.d/10-on-failure.conf]
+
         - name: Enable and start the path and the timer
           ansible.builtin.systemd_service:
             name: "{{ item }}"

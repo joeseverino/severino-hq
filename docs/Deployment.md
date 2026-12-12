@@ -482,7 +482,10 @@ controller pass (a timer or path whose unit is the controller's) starts last,
 once the rest is up, since a pass reads every unit's state. Adding a unit is
 adding its file. A unit a release no longer ships is stopped, disabled and removed. A
 drop-in the host adds beside a shipped one is the host's, and `verify` does not
-compare it.
+compare it. A drop-in directory named for a prefix of HQ's unit names
+(`severino-hq-.service.d` and the like) reaches every unit with that prefix, so
+it is the release's alone: a drop-in there the release does not ship is
+removed, and so is such a directory it ships nothing in.
 
 | Unit | Runs |
 | :--- | :--- |
