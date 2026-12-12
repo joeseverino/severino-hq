@@ -423,6 +423,19 @@ func TestEachSignerRunsAsItsCallersOwnAccountBehindItsCallersGroup(t *testing.T)
 		if got := tmpfiles[keys]; !slices.Equal(got, []string{"d", keys, "0700", account, account, "-"}) {
 			t.Errorf("tmpfiles makes %s %v, not %s's alone", keys, got, account)
 		}
+		// Each of HQ's directories above it is declared entered by anyone,
+		// so an install opens one a host had made shut.
+		for dir := filepath.Dir(keys); dir != filepath.Dir(StateDir); dir = filepath.Dir(dir) {
+			got := tmpfiles[dir]
+			entered := len(got) > 2 && got[0] == "d"
+			if entered {
+				mode, err := strconv.ParseUint(got[2], 8, 32)
+				entered = err == nil && mode&0o001 != 0
+			}
+			if !entered {
+				t.Errorf("tmpfiles makes %s %v, which %s may not enter", dir, got, account)
+			}
+		}
 		if got := unitValue(t, filepath.Join(shippedUnits, service), "ExecStart"); got != HostProgram+" sign --serve "+caller {
 			t.Errorf("%s runs %q", service, got)
 		}
