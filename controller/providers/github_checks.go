@@ -318,7 +318,7 @@ func summarizeChecks(runs []githubapi.CheckRun, aside map[int]bool) GitHubChecks
 // is checked by, for the rules to require.
 func (g *githubRepository) pullChecks(ctx context.Context, pulls []GitHubOpenPullRequestRecord, compose []string) ([]string, error) {
 	for i := range pulls {
-		if pulls[i].Head == "" || !strings.HasPrefix(pulls[i].Branch, githubUpdateBranch) {
+		if pulls[i].Head == "" || !isUpdateBranch(pulls[i].Branch) {
 			continue
 		}
 		if pulls[i].Checks != nil && pulls[i].Checks.State == "failure" {

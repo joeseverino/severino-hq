@@ -195,6 +195,80 @@ PULL_REQUEST = ProviderSpec(
     unobserved_reason="Each merge reports the commit it made.",
     status_type=GitHubMergeStatus,
 )
+# The branches HQ's pull requests of an app's Compose files are opened from:
+# Renovate's image updates, and HQ's own proposals of a hardening change.
+PullBranch = Literal["renovate/", "hq/harden/"]
+UPDATE_BRANCH, PROPOSAL_BRANCH = get_args(PullBranch)
+PROPOSAL_KIND = "github.proposal"
+# The action that opens one, ``OperationRequest.Action.PROPOSE``.
+PROPOSE = "propose"
+# A Compose file of one app, as the repositories HQ reads lay them out
+# (``github_compose.go``, composeApp).
+COMPOSE_FILE = r"^compose/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.ya?ml$"
+# Why GitHub or the controller would not open one: the repository is not one
+# HQ's update plan names, the App is not installed there, the file does not
+# hold the service, or the edit would leave the file as it is.
+ProposalRefusal = Literal["not_planned", "not_installed", "no_service", "unchanged"]
+
+
+class GitHubProposalSpec(ProviderModel):
+    """One edit of one service in one app's Compose file, proposed as a pull
+    request from a branch of HQ's own: one per branch, so asking again
+    answers the pull request already open."""
+
+    repository: Repository
+    path: Annotated[str, Describe(api="The Compose file it edits, from the repository's root.")] = Field(
+        pattern=COMPOSE_FILE, max_length=200, title="Compose file"
+    )
+    branch: Annotated[
+        str, Describe(api="The branch it is proposed from, under HQ's own prefix; never the default branch.")
+    ] = Field(pattern=rf"^{PROPOSAL_BRANCH}[a-z0-9][a-z0-9._-]*$", max_length=120, title="Branch")
+    service: Annotated[str, Describe(api="The service of the file it edits.")] = Field(
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", max_length=100, title="Service"
+    )
+    set: Annotated[str, Describe(api="The keys it sets under the service, as a YAML mapping; each replaces its key.")] = (
+        Field(default="", max_length=4000, title="Keys set")
+    )
+    remove: Annotated[list[str], Describe(api="The keys it removes from the service.")] = Field(
+        default_factory=list, max_length=20, title="Keys removed"
+    )
+    title: Annotated[str, Describe(api="The pull request's title, and its commit's message.")] = Field(
+        min_length=1, max_length=200, title="Title"
+    )
+    body: Annotated[str, Describe(api="The pull request's description: what the change can break.")] = Field(
+        default="", max_length=4000, title="Description"
+    )
+
+
+class GitHubProposalStatus(ProviderModel):
+    """What a proposal reports: the pull request it opened or found open, or why none."""
+
+    number: int = 0
+    head_sha: str = ""
+    url: str = ""
+    refused: ProposalRefusal | None = None
+
+
+PROPOSAL = ProviderSpec(
+    PROPOSAL_KIND,
+    "A change to one app's Compose file HQ proposes as a pull request, for you to approve.",
+    GitHubProposalSpec,
+    actions={
+        "reconcile": locked("Nothing to apply. Propose it from its finding."),
+        PROPOSE: applies(),
+    },
+    label="Proposed change",
+    name=lambda spec: f"{spec.get('repository', '')} {spec.get('branch', '')}",
+    connection_providers=(PROVIDER,),
+    identity=lambda spec: (str(spec["repository"]), str(spec["branch"])),
+    key_hint=lambda spec: f"{spec.get('repository', '')}-{spec.get('branch', '')}".replace("/", "-"),
+    console=lambda spec: f"https://github.com/{spec.get('repository', '')}/pulls",
+    console_label="Open pull requests on GitHub",
+    declaration_only=True,
+    ends_with=PROPOSE,
+    unobserved_reason="Each proposal reports the pull request it opened.",
+    status_type=GitHubProposalStatus,
+)
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run
 # runs, then how it ended, in GitHub's words for a deployment's state.
@@ -242,7 +316,7 @@ DEPLOYMENT = ProviderSpec(
     declaration_only=True,
     unobserved_reason="GitHub's deployment_status event and the repository's reading say how each stands.",
 )
-DEFINITIONS = (DEFINITION, PULL_REQUEST, DEPLOYMENT)
+DEFINITIONS = (DEFINITION, PULL_REQUEST, PROPOSAL, DEPLOYMENT)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
@@ -273,6 +347,29 @@ SHARED = (
         "What a github.pull_request merge reports: the commit it made, or why GitHub refused it.",
         mode="validation",
         refs=(("refused", "GitHubMergeRefusal"),),
+    ),
+    SharedValue(
+        "GitHubPullBranch",
+        get_args(PullBranch),
+        "The prefix of a branch HQ's app pull requests are opened from: Renovate's updates, and HQ's proposals.",
+        varnames=("GitHubPullBranchUpdate", "GitHubPullBranchProposal"),
+    ),
+    SharedValue(
+        "GitHubProposalSpec",
+        GitHubProposalSpec,
+        "A github.proposal declaration: the one Compose file edit its pull request proposes.",
+    ),
+    SharedValue(
+        "GitHubProposalRefusal",
+        get_args(ProposalRefusal),
+        "Why a proposal opened no pull request, as its status says it.",
+    ),
+    SharedValue(
+        "GitHubProposalStatus",
+        GitHubProposalStatus,
+        "What a github.proposal reports: the pull request it opened or found open, or why none.",
+        mode="validation",
+        refs=(("refused", "GitHubProposalRefusal"),),
     ),
     SharedValue(
         "GitHubDeploymentState",

@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.contract import ReadingPart
+from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
@@ -119,8 +120,9 @@ ALERT_PAGES: Mapping[ReadingPart, str] = {
     DEPENDABOT: "dependabot",
     LEAKED_CREDENTIALS: "secret-scanning",
 }
-# The branches Renovate opens its pull requests from.
-UPDATE_BRANCH = "renovate/"
+# The branches an app update's pull request is opened from: Renovate's, and
+# HQ's own proposals of a Compose change (``github.PullBranch``).
+UPDATE_BRANCHES = (UPDATE_BRANCH, PROPOSAL_BRANCH)
 # The environment whose deployments are releases, as Deploy names it.
 PRODUCTION = "production"
 
@@ -393,15 +395,15 @@ class Repository:
 
     @property
     def update_pulls(self) -> tuple[PullRequestRecord, ...]:
-        """Open pull requests Renovate opened, newest first."""
+        """Open pull requests of an app update, Renovate's or HQ's own proposal, newest first."""
 
-        return tuple(pull for pull in self.pull_requests if pull.branch.startswith(UPDATE_BRANCH))
+        return tuple(pull for pull in self.pull_requests if pull.branch.startswith(UPDATE_BRANCHES))
 
     @property
     def other_pulls(self) -> tuple[PullRequestRecord, ...]:
         """Open pull requests a person or another tool opened."""
 
-        return tuple(pull for pull in self.pull_requests if not pull.branch.startswith(UPDATE_BRANCH))
+        return tuple(pull for pull in self.pull_requests if not pull.branch.startswith(UPDATE_BRANCHES))
 
     @property
     def pull_rows(self) -> tuple[ListRow, ...]:

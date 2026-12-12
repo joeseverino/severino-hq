@@ -3776,7 +3776,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under ``renovate/``), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4053,6 +4053,125 @@
         ],
         "type": "object",
         "description": "One github.profile record: GitHub profile."
+      },
+      "GitHubProposalRefusal": {
+        "type": "string",
+        "description": "Why a proposal opened no pull request, as its status says it.",
+        "enum": [
+          "not_planned",
+          "not_installed",
+          "no_service",
+          "unchanged"
+        ],
+        "x-enum-varnames": [
+          "GitHubProposalRefusalNotPlanned",
+          "GitHubProposalRefusalNotInstalled",
+          "GitHubProposalRefusalNoService",
+          "GitHubProposalRefusalUnchanged"
+        ]
+      },
+      "GitHubProposalSpec": {
+        "additionalProperties": false,
+        "description": "A github.proposal declaration: the one Compose file edit its pull request proposes.",
+        "properties": {
+          "repository": {
+            "$ref": "#/components/schemas/GitHubProposalSpecRepository"
+          },
+          "path": {
+            "description": "The Compose file it edits, from the repository's root.",
+            "maxLength": 200,
+            "pattern": "^compose/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.ya?ml$",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch it is proposed from, under HQ's own prefix; never the default branch.",
+            "maxLength": 120,
+            "pattern": "^hq/harden/[a-z0-9][a-z0-9._-]*$",
+            "type": "string"
+          },
+          "service": {
+            "description": "The service of the file it edits.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+            "type": "string"
+          },
+          "set": {
+            "default": "",
+            "description": "The keys it sets under the service, as a YAML mapping; each replaces its key.",
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "remove": {
+            "description": "The keys it removes from the service.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "title": {
+            "description": "The pull request's title, and its commit's message.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "body": {
+            "default": "",
+            "description": "The pull request's description: what the change can break.",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "path",
+          "branch",
+          "service",
+          "set",
+          "remove",
+          "title",
+          "body"
+        ],
+        "type": "object"
+      },
+      "GitHubProposalSpecRepository": {
+        "description": "The repository, as owner/name.",
+        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+        "type": "string"
+      },
+      "GitHubProposalStatus": {
+        "additionalProperties": false,
+        "description": "What a github.proposal reports: the pull request it opened or found open, or why none.",
+        "properties": {
+          "number": {
+            "default": 0,
+            "type": "integer"
+          },
+          "head_sha": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "refused": {
+            "$ref": "#/components/schemas/GitHubProposalRefusal"
+          }
+        },
+        "type": "object"
+      },
+      "GitHubPullBranch": {
+        "type": "string",
+        "description": "The prefix of a branch HQ's app pull requests are opened from: Renovate's updates, and HQ's proposals.",
+        "enum": [
+          "renovate/",
+          "hq/harden/"
+        ],
+        "x-enum-varnames": [
+          "GitHubPullBranchUpdate",
+          "GitHubPullBranchProposal"
+        ]
       },
       "GitHubPullHeld": {
         "additionalProperties": false,
@@ -8570,6 +8689,7 @@
           "github.installation",
           "github.open_pull_request",
           "github.profile",
+          "github.proposal",
           "github.pull_request",
           "github.repository",
           "github.webhook",
@@ -8656,6 +8776,7 @@
           "ResourceKindGitHubInstallation",
           "ResourceKindGitHubOpenPullRequest",
           "ResourceKindGitHubProfile",
+          "ResourceKindGitHubProposal",
           "ResourceKindGitHubPullRequest",
           "ResourceKindGitHubRepository",
           "ResourceKindGitHubWebhook",

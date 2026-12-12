@@ -62,6 +62,7 @@ func (r *Registry) admitGitHub() {
 	r.tally(runtime.ResourceKindGitHubAllowance, r.githubAllowances)
 	act(r, runtime.ResourceKindGitHubDelivery, "reconcile", r.githubDeliveryReconcile)
 	act(r, runtime.ResourceKindGitHubPullRequest, "merge", r.githubMerge)
+	act(r, runtime.ResourceKindGitHubProposal, "propose", r.githubPropose)
 	act(r, runtime.ResourceKindGitHubDeployment, "reconcile", r.githubDeploy)
 }
 

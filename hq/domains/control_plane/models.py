@@ -604,6 +604,9 @@ class OperationRequest(TimestampedModel):
         # A pull request merged once, at the head a person approved, by the
         # controller through HQ's GitHub App (``provider_adapters.github``).
         MERGE = "merge", "Merge"
+        # A Compose file edit opened as a pull request from a branch of HQ's
+        # own, by the controller through HQ's GitHub App (``provider_adapters.github``).
+        PROPOSE = "propose", "Propose"
 
     # Declared above the model so a rule in ``Meta`` can name its values.
     State = OperationState

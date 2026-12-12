@@ -347,6 +347,48 @@ func (e GitHubMergeRefusal) Valid() bool {
 	}
 }
 
+// Defines values for GitHubProposalRefusal.
+const (
+	GitHubProposalRefusalNoService    GitHubProposalRefusal = "no_service"
+	GitHubProposalRefusalNotInstalled GitHubProposalRefusal = "not_installed"
+	GitHubProposalRefusalNotPlanned   GitHubProposalRefusal = "not_planned"
+	GitHubProposalRefusalUnchanged    GitHubProposalRefusal = "unchanged"
+)
+
+// Valid indicates whether the value is a known member of the GitHubProposalRefusal enum.
+func (e GitHubProposalRefusal) Valid() bool {
+	switch e {
+	case GitHubProposalRefusalNoService:
+		return true
+	case GitHubProposalRefusalNotInstalled:
+		return true
+	case GitHubProposalRefusalNotPlanned:
+		return true
+	case GitHubProposalRefusalUnchanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubPullBranch.
+const (
+	GitHubPullBranchProposal GitHubPullBranch = "hq/harden/"
+	GitHubPullBranchUpdate   GitHubPullBranch = "renovate/"
+)
+
+// Valid indicates whether the value is a known member of the GitHubPullBranch enum.
+func (e GitHubPullBranch) Valid() bool {
+	switch e {
+	case GitHubPullBranchProposal:
+		return true
+	case GitHubPullBranchUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubRepositoryRepositoryAccessToken.
 const (
 	GitHubRepositoryRepositoryAccessTokenRead  GitHubRepositoryRepositoryAccessToken = "read"
@@ -1181,6 +1223,7 @@ const (
 	ResourceKindGitHubInstallation           ResourceKind = "github.installation"
 	ResourceKindGitHubOpenPullRequest        ResourceKind = "github.open_pull_request"
 	ResourceKindGitHubProfile                ResourceKind = "github.profile"
+	ResourceKindGitHubProposal               ResourceKind = "github.proposal"
 	ResourceKindGitHubPullRequest            ResourceKind = "github.pull_request"
 	ResourceKindGitHubRepository             ResourceKind = "github.repository"
 	ResourceKindGitHubWebhook                ResourceKind = "github.webhook"
@@ -1303,6 +1346,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubOpenPullRequest:
 		return true
 	case ResourceKindGitHubProfile:
+		return true
+	case ResourceKindGitHubProposal:
 		return true
 	case ResourceKindGitHubPullRequest:
 		return true
@@ -2680,7 +2725,7 @@ type GitHubOpenPullRequestPullFile struct {
 	Status    string `json:"status,omitempty"`
 }
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under “renovate/“), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
 	Alerts          map[string]map[string]int       `json:"alerts,omitempty"`
 	Apps            []map[string]any                `json:"apps,omitempty"`
@@ -2743,6 +2788,52 @@ type GitHubProfileRecord struct {
 	Watched     []map[string]any `json:"watched,omitempty"`
 	Website     string           `json:"website,omitempty"`
 }
+
+// GitHubProposalRefusal Why a proposal opened no pull request, as its status says it.
+type GitHubProposalRefusal string
+
+// GitHubProposalSpec A github.proposal declaration: the one Compose file edit its pull request proposes.
+type GitHubProposalSpec struct {
+	// Body The pull request's description: what the change can break.
+	Body string `json:"body"`
+
+	// Branch The branch it is proposed from, under HQ's own prefix; never the default branch.
+	Branch string `json:"branch"`
+
+	// Path The Compose file it edits, from the repository's root.
+	Path string `json:"path"`
+
+	// Remove The keys it removes from the service.
+	Remove []string `json:"remove"`
+
+	// Repository The repository, as owner/name.
+	Repository GitHubProposalSpecRepository `json:"repository"`
+
+	// Service The service of the file it edits.
+	Service string `json:"service"`
+
+	// Set The keys it sets under the service, as a YAML mapping; each replaces its key.
+	Set string `json:"set"`
+
+	// Title The pull request's title, and its commit's message.
+	Title string `json:"title"`
+}
+
+// GitHubProposalSpecRepository The repository, as owner/name.
+type GitHubProposalSpecRepository = string
+
+// GitHubProposalStatus What a github.proposal reports: the pull request it opened or found open, or why none.
+type GitHubProposalStatus struct {
+	HeadSha string `json:"head_sha,omitempty"`
+	Number  int    `json:"number,omitempty"`
+
+	// Refused Why a proposal opened no pull request, as its status says it.
+	Refused GitHubProposalRefusal `json:"refused,omitempty"`
+	URL     string                `json:"url,omitempty"`
+}
+
+// GitHubPullBranch The prefix of a branch HQ's app pull requests are opened from: Renovate's updates, and HQ's proposals.
+type GitHubPullBranch string
 
 // GitHubPullHeld One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.
 type GitHubPullHeld struct {
