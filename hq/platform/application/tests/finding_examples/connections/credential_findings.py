@@ -76,7 +76,7 @@ TOKEN_ID = "0123456789abcdef0123456789abcdef"
 VERIFIED = READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "status": "active", "granted": None},)}
 # A token holding all HQ asks, its grants as Token Details named them: one
 # Access group for apps and policies, the registrar group without a colon, and
-# reads HQ does not ask for; and the same token with Zone Settings Write
+# reads HQ does not ask for; and the same token with Page Rules Write
 # standing for its Read, a write HQ does not use.
 GRANTS_ALL = READ | {
     TOKEN: (
@@ -86,7 +86,7 @@ GRANTS_ALL = READ | {
             "status": "active",
             "granted": [
                 "API Tokens Read (user)",
-                "Access: Apps and Policies Read (account)",
+                "Access: Apps and Policies Write (account)",
                 "Access: Service Tokens Read (account)",
                 "Account Analytics Read (account)",
                 "Account Settings Read (account)",
@@ -104,9 +104,9 @@ GRANTS_ALL = READ | {
                 "Registrar Domains Read (account)",
                 "SSL and Certificates Read (zone)",
                 "URL Scanner Read (account)",
-                "Workers Scripts Read (account)",
+                "Workers Scripts Write (account)",
                 "Zone Read (zone)",
-                "Zone Settings Read (zone)",
+                "Zone Settings Write (zone)",
             ],
         },
     )
@@ -116,8 +116,8 @@ GRANTS_A_WRITE = READ | {
         {
             **GRANTS_ALL[TOKEN][0],
             "granted": [
-                *(name for name in GRANTS_ALL[TOKEN][0]["granted"] if name != "Zone Settings Read (zone)"),
-                "Zone Settings Write (zone)",
+                *(name for name in GRANTS_ALL[TOKEN][0]["granted"] if name != "Page Rules Read (zone)"),
+                "Page Rules Write (zone)",
             ],
         },
     )
@@ -198,7 +198,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("Cloudflare API", "Its token holds 1 write HQ does not use"),
-                        evidence=(("Not used", "Zone Settings Write (zone)"),),
+                        evidence=(("Not used", "Page Rules Write (zone)"),),
                         steps=(
                             ByHand(
                                 "Remove unused writes on your Mac",
@@ -218,7 +218,7 @@ EXAMPLES = (
                         on("Cloudflare API", "Its token holds 1 write HQ does not use"),
                         steps=(
                             Do(
-                                "On the token under My Profile, API Tokens, remove Zone Settings Write from a Zone policy, then save.",
+                                "On the token under My Profile, API Tokens, remove Page Rules Write from a Zone policy, then save.",
                                 label="Remove unused writes",
                             ),
                         ),

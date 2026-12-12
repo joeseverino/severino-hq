@@ -87,7 +87,6 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 evidence=tuple(("Record", Code(name)) for name in stale),
-                fixes=(Do("Delete each record named here at the DNS provider.", label="Delete records"),),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -161,10 +160,6 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
         if not stronger:
             continue
         _rank, best, target = max(stronger, key=lambda each: each[0])
-        mode, minimum = _posture_words(target)
-        change = f"set the encryption mode to {mode}" + (
-            f" and the minimum TLS version to {minimum}" if minimum else ""
-        )
         found.append(
             Finding(
                 rule=TLS_WEAKER,
@@ -175,12 +170,6 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(
                     ("Posture", _said(mine) or never_read(ZONE_KIND).words),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
-                ),
-                fixes=(
-                    Do(
-                        ended(f"In Cloudflare's SSL/TLS settings for {name}, {change}, as on {best}"),
-                        label="Change SSL/TLS",
-                    ),
                 ),
             )
         )

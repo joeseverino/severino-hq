@@ -1,4 +1,4 @@
-from . import Example, Examples
+from . import Example, Examples, Raised
 
 WORKER = "cloudflare.worker"
 ALSO = "Worker example-site: Also reachable on workers.dev"
@@ -17,7 +17,7 @@ def worker(*domains: str, on: bool = False, previews: bool = False) -> Example:
         "previews": previews,
         "subdomain": "example-account" if on or previews else "",
     }
-    raises = (ALSO,) if domains and (on or previews) else ()
+    raises = (Raised(ALSO, presses=("infrastructure.worker.workers_dev.close",)),) if domains and (on or previews) else ()
     # The zone holding them, so the domain is a service HQ draws.
     zone = {"connection_ref": "example-cloudflare", "zone": "example.com"}
     return Example(readings={WORKER: [record], "cloudflare.zone": [zone]}, raises=raises)

@@ -67,7 +67,12 @@ EXAMPLES = (
                             ("Record", Code("_acme-challenge.example.com")),
                             ("Record", Code("_acme-challenge.www.example.com")),
                         ),
-                        steps=(Do("Delete each record named here at the DNS provider.", label="Delete records"),),
+                        steps=(
+                            Do(
+                                "Delete the left-over challenge records at the DNS provider.",
+                                label="Delete challenge records",
+                            ),
+                        ),
                     ),
                 ),
             ),
@@ -121,9 +126,8 @@ EXAMPLES = (
                         ),
                         steps=(
                             Do(
-                                "In Cloudflare's SSL/TLS settings for example.com, set the encryption mode to "
-                                "Full (strict) and the minimum TLS version to 1.2, as on example.net.",
-                                label="Change SSL/TLS",
+                                "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
+                                label="Raise TLS settings",
                             ),
                         ),
                     ),
