@@ -13,6 +13,7 @@ from dataclasses import KW_ONLY, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.testing import connection
 
@@ -55,6 +56,23 @@ class Stored:
 
 def stored(*records: Mapping[str, Any], **fields: Any) -> Stored:
     return Stored(records, fields)
+
+
+def visited(*hosts: str) -> None:
+    """Analytics counting visitors to each of ``hosts`` the day before ``AT``,
+    so each serves a site HQ knows of."""
+
+    for host in hosts:
+        site = AnalyticsSite.objects.create(site_tag=f"tag-{host}", host=host)
+        RumDaily.objects.create(
+            site=site,
+            date=AT.date() - timedelta(days=1),
+            dimension=RumDaily.Dimension.PATH,
+            value="/",
+            pageviews=250,
+            visits=200,
+            sample_interval=1,
+        )
 
 
 def managed(kind: str) -> None:

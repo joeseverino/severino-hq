@@ -451,6 +451,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot tell whether the name should still exist.",
         ),
         bars={Tone.ATTENTION: "a public name has no proxy route behind it"},
+        unserved_names=True,
     ),
     FindingRule(
         "route-to-stopped-container",
@@ -481,6 +482,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot edit Access applications or access lists.",
         ),
         bars={Tone.NEUTRAL: "an access rule names a name that no longer exists"},
+        unserved_names=True,
     ),
     FindingRule(
         "split-horizon-disagrees",
@@ -493,6 +495,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot tell which one is right.",
         ),
         bars={Tone.ATTENTION: "a name's internal and public records point at different machines"},
+        unserved_names=True,
     ),
     FindingRule(
         "published-port-unfronted",

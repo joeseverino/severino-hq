@@ -238,7 +238,12 @@ Every detector runs through `findings.rules.ran`, so a rule that raises costs on
 its own findings. Where a developer sees it (`SEVERINO_STRICT_PRINT`), the
 error raises; served, it is logged with its traceback, which Errors keeps as
 the request's server error (`display_words.refused`), and one finding of
-`check-could-not-run` stands in the rule's place, under Errors.
+`check-could-not-run` stands in the rule's place, under Errors. There too, a
+finding about a name that serves no site HQ knows of
+(`FindingEstate.unserved`: a service nothing answers at past its DNS record, a
+domain none of whose services answers, each with no visitor counted) is never
+raised, unless its rule declares `unserved_names`, as a domain's mail and
+registration rules do.
 
 A domain, host section or extension, puts an item on "Needs you" only as a
 finding of a rule raised under it (`FindingRule.domain`: a rule it declares in

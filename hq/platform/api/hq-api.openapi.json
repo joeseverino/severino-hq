@@ -33444,6 +33444,9 @@
           "actions": {
             "$ref": "#/components/schemas/TopologyRecord/properties/actions"
           },
+          "answers": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/answers"
+          },
           "applied": {
             "$ref": "#/components/schemas/TopologyRecord/properties/applied"
           },
@@ -33548,6 +33551,7 @@
           "unconfirmed_fields",
           "facts",
           "pageviews",
+          "answers",
           "visits",
           "actions",
           "read_capabilities",
@@ -33566,6 +33570,11 @@
               "$ref": "#/components/schemas/ActionLink"
             },
             "type": "array"
+          },
+          "answers": {
+            "default": false,
+            "description": "Whether something HQ knows answers at a service's name, past its DNS record; false on any other node.",
+            "type": "boolean"
           },
           "applied": {
             "anyOf": [
@@ -33753,6 +33762,7 @@
           "unconfirmed_fields",
           "facts",
           "pageviews",
+          "answers",
           "visits",
           "actions",
           "read_capabilities"

@@ -20,9 +20,6 @@ lazy from .routes import reverse
 lazy from .ui import ended
 lazy from .workflow_contracts import ActionLink
 
-# A next step said as a label is a link; said as a sentence it is advice.
-_LABEL_LENGTH = 40
-
 
 def _link(action: ActionLink | Mapping[str, Any]) -> ActionLink:
     """An item's action as the link it is, from the form an item is serialized in."""
@@ -43,7 +40,8 @@ def _next_step(item: Mapping[str, Any], actions: list[ActionLink]) -> tuple[list
     url = item.get("url") or ""
     if not said:
         return [], ""
-    if not url or len(said) > _LABEL_LENGTH or said.endswith("."):
+    # A next step said as a label is a link; said as a sentence it is advice.
+    if not url or said.endswith("."):
         return [], said
     if any(_identity(action) == ("GET", url) or action.label == said for action in actions):
         return [], ""

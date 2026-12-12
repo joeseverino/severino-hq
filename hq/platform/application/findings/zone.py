@@ -306,6 +306,7 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
         gathered=True,
+        unserved_names=True,
     ),
     FindingRule(
         CAA_REFUSES_RENEWAL,
@@ -320,6 +321,7 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.ATTENTION: "a domain's CAA records refuse the authority a certificate HQ renews there needs"},
         clears="the CAA records permit that authority",
         gathered=True,
+        unserved_names=True,
     ),
     FindingRule(
         TLS_WEAKER,
@@ -352,6 +354,7 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.ATTENTION: f"an SPF record needs more than {SPF_LOOKUP_LIMIT} DNS lookups"},
         clears=f"the SPF record needs {SPF_LOOKUP_LIMIT} lookups or fewer",
         gathered=True,
+        unserved_names=True,
     ),
     FindingRule(
         DMARC_NOT_ENFORCING,
@@ -368,5 +371,6 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},
         clears="the policy quarantines or rejects failing mail",
         gathered=True,
+        unserved_names=True,
     ),
 )

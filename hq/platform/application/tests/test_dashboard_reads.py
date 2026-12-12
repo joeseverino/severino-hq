@@ -21,8 +21,8 @@ READER = Principal("example-reader", "mcp", operator_capabilities())
 # Where a page item says what to run or where to go.
 ACTED_ON = frozenset({"url", "capability", "target", "summary", "detail", "action"})
 # What the page alone reads: the revision a person sets an item aside at, the
-# gate the queue was filtered by, and the heading items group under.
-PAGE_ONLY = frozenset({"revision", "read_capabilities", "family"})
+# gate the queue was filtered by, and the heading items group under, with what each says beneath it.
+PAGE_ONLY = frozenset({"revision", "read_capabilities", "family", "in_family"})
 # The page's parts the glance answers itself, beside its page of the queue.
 ANSWERED = frozenset({"generated_at", "upstreams", "year", "kpis", "cards", "unread", "priority", "priority_count"})
 # More than a page of the queue, raised by an extension.

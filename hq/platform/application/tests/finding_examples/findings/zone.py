@@ -3,7 +3,7 @@ from hq.platform.core.testing import declare
 from ....display_words import Code
 from ....findings.steps import Do
 from ...test_paths import record
-from .. import Example, Examples, Raised, Says, on
+from .. import Example, Examples, Raised, Says, on, visited
 
 ZONE = "cloudflare.zone"
 RECORD = "cloudflare.dns_record"
@@ -110,6 +110,8 @@ EXAMPLES = (
                     zone(ssl="full", min_tls_version="1.0"),
                     zone("example.net", ssl="strict", min_tls_version="1.2"),
                 ),
+                # A site visitors reach, whose TLS settings guard them.
+                given=lambda: visited("example.com"),
                 raises=(
                     Raised(
                         on("example.com", "Accepts weaker TLS than example.net"),

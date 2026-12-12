@@ -134,7 +134,7 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
             part=commit,
             claim=f"{counted(len(heavier), 'page')} heavier than the release before",
             subject_link=_subject(release),
-            severity=Tone.ATTENTION,
+            severity=Tone.NEUTRAL,
             gist=ended(f"On {named[0][0]}: {named[0][1]}")
             if len(heavier) == 1
             else ended(f"On {get_text_list([page for page, _grew in named], 'and')}"),
@@ -181,7 +181,9 @@ RULES: tuple[FindingRule, ...] = (
     FindingRule(
         HEAVIER,
         "Pages heavier than the release before",
-        Tone.ATTENTION,
+        # A note on the release's page: what a page costs is the developer's
+        # to change, never the operator's.
+        Tone.NEUTRAL,
         _pages_heavier,
         remedy=Yours(
             Do(
@@ -191,7 +193,7 @@ RULES: tuple[FindingRule, ...] = (
             "HQ measures what a page cost, not which change made it cost more.",
         ),
         bars={
-            Tone.ATTENTION: (
+            Tone.NEUTRAL: (
                 "a page in the live release's rehearsal makes more queries than in the release before, "
                 f"or draws over {release_measures.GROWTH} more bytes, once or per row"
             )

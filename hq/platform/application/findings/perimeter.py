@@ -5,6 +5,7 @@ from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import ended
 from .model import (
+    NAME_KINDS,
     Finding,
     FindingEstate,
     FindingRule,
@@ -24,10 +25,10 @@ def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
     a fact about the site.
     """
 
-    # Only observed targets (a live connection said it reaches them, so they
-    # answer), and only beside a measured sibling: most of what HQ reaches never
-    # carries a web beacon, but four measured names and a fifth without one is a
-    # gap someone can close.
+    # Only names (a target alone is no site HQ knows) a connection reaches,
+    # and only beside a measured sibling:
+    # most of what HQ reaches never carries a web beacon, but four measured
+    # names and a fifth without one is a gap someone can close.
     measured_peers: dict[str, bool] = {}
     reached_by: dict[str, str] = {}
     for edge in estate.topology.edges:
@@ -55,15 +56,11 @@ def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
             ),
         )
         for node in estate.nodes()
-        if node.kind in _REACHED_KINDS
+        if node.kind in NAME_KINDS
         and node.pageviews is None
         and node.id in reached_by
         and measured_peers.get(reached_by[node.id])
     )
-
-
-# Node kinds a connection reaches by name: a target, or the estate node it folded into.
-_REACHED_KINDS = frozenset({"target", "service", "zone"})
 
 
 def _perimeter_open(estate: FindingEstate) -> tuple[Finding, ...]:

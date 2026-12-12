@@ -95,5 +95,6 @@ RULES: tuple[FindingRule, ...] = (
         },
         clears=f"auto-renew is on, or the domain runs more than {WINDOW_DAYS} out",
         card=REGISTRATION_CARD,
+        unserved_names=True,
     ),
 )

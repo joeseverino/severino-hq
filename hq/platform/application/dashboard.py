@@ -33,7 +33,7 @@ from .findings.derived import finding_key
 from .findings.fold import said_beneath
 from .findings.model import PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
-from .findings.steps import WrittenStep
+from .findings.steps import Press, WrittenStep
 from .json_schemas import as_written
 from .plugins import DashboardPlace, source_overview
 from .projection import iso, projection_scope
@@ -144,6 +144,9 @@ class QueueItem(TypedDict):
     label: str
     # Its line on its subject's own page, which names the subject already (``Finding.claim``).
     claim: str
+    # Its line folded under its family's heading: what it is about alone where
+    # its claim is the family's name, which the heading says already.
+    in_family: str
     # What HQ read of this one, under its title (``Finding.gist``).
     detail: str
     count: int
@@ -223,9 +226,17 @@ def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
 def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str) -> QueueItem:
     rule = rule_for(finding.rule)
     primary = finding.primary
-    # What it leads with: the page it opens, else the first command HQ runs for it.
-    lead = primary or next(iter(finding.presses), None)
+    # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
+    url = primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else ""
+    # What it leads with: the page it opens, else the first command HQ runs
+    # for it now, else, where a page shows its steps, the first step a person
+    # takes, so its row always offers what to do.
+    lead = primary or next((press for press in finding.presses if not press.refusal), None)
+    steps = (step.label for step in finding.steps if not isinstance(step, Press))
+    action = lead.label if lead else next(steps, "") if url else ""
     pages = finding.pages
+    # A rule's findings are one kind of matter, named as the rule names itself.
+    family = rule.title if rule is not None else finding.family
     return {
         "key": item_key(source_id, finding_key(finding)),
         "revision": item_revision(finding),
@@ -233,12 +244,12 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "source": source,
         "label": finding.said,
         "claim": finding.said_here,
+        "in_family": finding.named if finding.named and finding.claim == family else finding.said,
         "detail": finding.gist,
         "count": finding.count or 1,
         "status": finding.tone,
-        "action": lead.label if lead else "",
-        # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
-        "url": primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else "",
+        "action": action,
+        "url": url,
         "steps": [as_written(step) for step in finding.steps],
         "no_help_reason": finding.no_help_reason,
         "read_now": {key: value for key, value in asdict(finding.read_now).items() if value}
@@ -250,8 +261,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "held": finding.held,
         "under_way": finding.under_way.as_json() if finding.under_way else None,
         "says_its_work": finding.says_its_work,
-        # A rule's findings are one kind of matter, named as the rule names itself.
-        "family": rule.title if rule is not None else finding.family,
+        "family": family,
         "why": finding_why(finding, rule),
         "clears": finding.clears or (rule.clears if rule is not None else ""),
         "since": iso(finding.since) or "",

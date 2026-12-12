@@ -207,6 +207,14 @@ class TopologyRecord:
         int | None,
         Describe("Pages served under this hostname over the last 7 days; null, never 0, when nothing measures it."),
     ] = None
+    # A finding about a name that serves nothing is no one's to act on
+    # (``FindingEstate.live``).
+    answers: Annotated[
+        bool,
+        Describe(
+            "Whether something HQ knows answers at a service's name, past its DNS record; false on any other node."
+        ),
+    ] = False
     visits: Annotated[
         int | None,
         Describe("Visits to this hostname over the last 7 days; null when nothing measures them."),

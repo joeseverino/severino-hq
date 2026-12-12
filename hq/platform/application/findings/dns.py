@@ -155,5 +155,6 @@ RULES: tuple[FindingRule, ...] = (
             "HQ cannot tell whether anything still needs it.",
         ),
         bars={Tone.NEUTRAL: "no device has looked up a name AdGuard answers for"},
+        unserved_names=True,
     ),
 )
