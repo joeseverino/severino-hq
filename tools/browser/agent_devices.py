@@ -42,7 +42,7 @@ class AgentDeviceBrowserTests(BrowserGate):
             client = Client()
             sign_in(client, owner)
             cls.page_path = reverse("agent_policy")
-            pk = AgentDevice.objects.get(identity__client_id=ASSISTANT, person=owner).pk
+            pk = AgentDevice.objects.get(identity__client_id=ASSISTANT, person=owner, approved_at__isnull=True).pk
             cls.device, cls.anchor = str(pk), device_anchor(pk)
             before = answered(client.get(cls.page_path, secure=True, **REQUEST))
             cls.after = {}
