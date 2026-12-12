@@ -146,6 +146,7 @@ DRAWN_WITH = (
     "widths",
     "dialog",
     "dark",
+    "device",
     "fallback_face",
     "open",
     "open_folds",
@@ -544,7 +545,19 @@ class Look(States):
         return catalog.premise_of(path) if path in self.entries else None
 
     def draw_with_script(self, scripted):
-        self.start(java_script_enabled=scripted, color_scheme="dark" if _asked().switch("dark") else "light")
+        self.start(
+            java_script_enabled=scripted, color_scheme="dark" if _asked().switch("dark") else "light", **self.device()
+        )
+
+    def device(self):
+        """``--device``'s descriptor, as Playwright declares it, but for the
+        viewport each width sets and the engine ``--engine`` names."""
+
+        if not (name := _asked().text("device")):
+            return {}
+        if name not in (devices := self.playwright.devices):
+            self.refuse(f"No device {name!r} in playwright.devices; one of: {', '.join(sorted(devices))}")
+        return {key: value for key, value in devices[name].items() if key not in ("viewport", "default_browser_type")}
 
     def test_look(self):
         rule = self.asked_for()

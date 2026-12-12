@@ -26,6 +26,7 @@
 #USAGE flag "--engine <engine>" default="webkit" help="The browser engine to draw in, installed first" {
 #USAGE   choices "webkit" "chromium" "firefox"
 #USAGE }
+#USAGE flag "--device <device>" help="As Playwright's device of that name draws, such as 'iPhone 17 Pro': its scale, touch, mobile viewport and user agent, at each width asked (playwright.devices; a name that is none is refused with those it offers)"
 #USAGE flag "--dark" help="In the dark palette"
 #USAGE flag "--fallback-face" help="With Inter withheld, in the next face of the font stack"
 #USAGE flag "--open" help="With every disclosure open; --rule runs again with one popover of each kind shown, and shoots it"
