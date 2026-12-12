@@ -49296,6 +49296,12 @@
       "summary": "Tools"
     },
     {
+      "description": "Changes held until an operator decides them, and the work each approval started.",
+      "kind": "nav",
+      "name": "hq.approvals",
+      "summary": "Approvals"
+    },
+    {
       "description": "Machines, services, domains, renewals and connections, counted as one estate.",
       "kind": "nav",
       "name": "hq.estate",
@@ -49306,12 +49312,6 @@
       "kind": "nav",
       "name": "hq.search",
       "summary": "Search"
-    },
-    {
-      "description": "Changes held until an operator approves them.",
-      "kind": "nav",
-      "name": "hq.approvals",
-      "summary": "Waiting for approval"
     }
   ]
 }
