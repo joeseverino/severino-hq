@@ -639,6 +639,11 @@
               "repository.open_pull_requests.title",
               "repository.open_pull_requests.url",
               "repository.open_pull_requests.draft",
+              "compose",
+              "compose.repository",
+              "compose.app",
+              "compose.file",
+              "compose.url",
               "runtime",
               "usage",
               "usage.memory_bytes",
@@ -9964,6 +9969,51 @@
         ],
         "type": "object"
       },
+      "ComposePart": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The app whose directory holds the file, `compose/<app>/`.",
+            "type": "string"
+          },
+          "file": {
+            "description": "The Compose file it runs from, as the repository names it from its root.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository that holds its Compose file, `owner/name`.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/RepositoryPage"
+          }
+        },
+        "required": [
+          "repository",
+          "app",
+          "file",
+          "url"
+        ],
+        "type": "object"
+      },
+      "ComposePartPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/ComposePart/properties/app"
+          },
+          "file": {
+            "$ref": "#/components/schemas/ComposePart/properties/file"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/ComposePart/properties/repository"
+          },
+          "url": {
+            "$ref": "#/components/schemas/RepositoryPage"
+          }
+        },
+        "type": "object"
+      },
       "ComposeProject": {
         "description": "The compose project it belongs to; empty for one started on its own.",
         "type": "string"
@@ -11259,12 +11309,60 @@
         ],
         "type": "object"
       },
+      "ContainerHardeningOpenRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The container and the hardening check whose fix to propose.",
+            "properties": {
+              "address": {
+                "description": "The container, as `machine:container`.",
+                "maxLength": 200,
+                "pattern": "^[^:\\s]+:[^:\\s]+$",
+                "type": "string"
+              },
+              "check": {
+                "description": "The check it fails, by its id.",
+                "maxLength": 60,
+                "pattern": "^[a-z][a-z-]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "address",
+              "check"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "ContainerRecord": {
         "additionalProperties": false,
         "description": "One running container whole: its image and standing, how it runs and what it uses.",
         "properties": {
           "address": {
             "$ref": "#/components/schemas/ContainerRow/properties/address"
+          },
+          "compose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComposePart",
+                "title": "Compose part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The repository that holds the Compose file it runs from, which a change to how it runs is made in; null when no repository HQ reads holds that file."
           },
           "compose_project": {
             "$ref": "#/components/schemas/ContainerRow/properties/compose_project"
@@ -11304,7 +11402,7 @@
                 "type": "null"
               }
             ],
-            "description": "The repository whose pipeline deploys it; null when none deploys it."
+            "description": "The repository that builds its image and whose pipeline deploys it; null when HQ reads none. The Compose file it runs from is `compose`."
           },
           "runtime": {
             "anyOf": [
@@ -11363,6 +11461,7 @@
           "standing",
           "project",
           "repository",
+          "compose",
           "runtime",
           "usage",
           "posture",
@@ -11407,6 +11506,18 @@
           "address": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/address"
           },
+          "compose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComposePartPartial",
+                "title": "Compose part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The repository that holds the Compose file it runs from, which a change to how it runs is made in; null when no repository HQ reads holds that file."
+          },
           "compose_project": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/compose_project"
           },
@@ -11444,7 +11555,7 @@
                 "type": "null"
               }
             ],
-            "description": "The repository whose pipeline deploys it; null when none deploys it."
+            "description": "The repository that builds its image and whose pipeline deploys it; null when HQ reads none. The Compose file it runs from is `compose`."
           },
           "runtime": {
             "$ref": "#/components/schemas/ContainerRecord/properties/runtime"
@@ -12966,6 +13077,19 @@
           },
           "spec": {
             "$ref": "#/components/schemas/GitHubDeploymentSpec"
+          }
+        },
+        "type": "object"
+      },
+      "DeclaredGitHubProposalSpec": {
+        "properties": {
+          "kind": {
+            "const": "github.proposal",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/GitHubProposalSpec"
           }
         },
         "type": "object"
@@ -16721,6 +16845,74 @@
         ],
         "type": "object"
       },
+      "GitHubProposalSpec": {
+        "additionalProperties": false,
+        "description": "One edit of one service in one app's Compose file, proposed as a pull\nrequest from a branch of HQ's own: one per branch, so asking again\nanswers the pull request already open.",
+        "properties": {
+          "body": {
+            "default": "",
+            "description": "The pull request's description: what the change can break.",
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch it is proposed from, under HQ's own prefix; never the default branch.",
+            "maxLength": 120,
+            "pattern": "^hq/harden/[a-z0-9][a-z0-9._-]*$",
+            "title": "Branch",
+            "type": "string"
+          },
+          "path": {
+            "description": "The Compose file it edits, from the repository's root.",
+            "maxLength": 200,
+            "pattern": "^compose/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.ya?ml$",
+            "title": "Compose file",
+            "type": "string"
+          },
+          "remove": {
+            "description": "The keys it removes from the service.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Keys removed",
+            "type": "array"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
+          },
+          "service": {
+            "description": "The service of the file it edits.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+            "title": "Service",
+            "type": "string"
+          },
+          "set": {
+            "default": "",
+            "description": "The keys it sets under the service, as a YAML mapping; each replaces its key.",
+            "maxLength": 4000,
+            "title": "Keys set",
+            "type": "string"
+          },
+          "title": {
+            "description": "The pull request's title, and its commit's message.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "path",
+          "branch",
+          "service",
+          "title"
+        ],
+        "type": "object"
+      },
       "GitHubPullRequestSpec": {
         "additionalProperties": false,
         "description": "One pull request, at the head commit a person approved merging.",
@@ -18569,6 +18761,10 @@
                 "title": "Declared git hub pull request spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredGitHubProposalSpec",
+                "title": "Declared git hub proposal spec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
                 "title": "Declared git hub deployment spec"
               },
@@ -18833,6 +19029,10 @@
               {
                 "$ref": "#/components/schemas/DeclaredGitHubPullRequestSpec",
                 "title": "Declared git hub pull request spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredGitHubProposalSpec",
+                "title": "Declared git hub proposal spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
@@ -20565,6 +20765,7 @@
           "npm.proxy_host",
           "github.delivery",
           "github.pull_request",
+          "github.proposal",
           "github.deployment",
           "portainer.container",
           "tailscale.device",
@@ -20598,6 +20799,7 @@
           "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
           "github.deployment": "Deployment",
+          "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
           "host.unit": "HQ unit",
           "machine": "Machine",
@@ -22741,7 +22943,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins` or `merge`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge` or `propose`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -29196,6 +29398,10 @@
         "title": "Repository",
         "type": "string"
       },
+      "RepositoryPage": {
+        "description": "The repository's page.",
+        "type": "string"
+      },
       "RepositoryPart": {
         "additionalProperties": false,
         "properties": {
@@ -29223,8 +29429,7 @@
             "type": "array"
           },
           "url": {
-            "description": "The repository's page.",
-            "type": "string"
+            "$ref": "#/components/schemas/RepositoryPage"
           },
           "verified": {
             "description": "Whether the checks after its last deployment confirmed production.",
@@ -29265,7 +29470,7 @@
             "type": "array"
           },
           "url": {
-            "$ref": "#/components/schemas/RepositoryPart/properties/url"
+            "$ref": "#/components/schemas/RepositoryPage"
           },
           "verified": {
             "$ref": "#/components/schemas/RepositoryPart/properties/verified"
@@ -32643,6 +32848,7 @@
           "github.installation",
           "github.open_pull_request",
           "github.profile",
+          "github.proposal",
           "github.pull_request",
           "github.repository",
           "github.webhook",
@@ -32730,6 +32936,7 @@
           "github.installation": "GitHub App installation",
           "github.open_pull_request": "Open pull request",
           "github.profile": "GitHub profile",
+          "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
           "github.repository": "GitHub repository",
           "github.webhook": "GitHub App webhook",
@@ -38053,6 +38260,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/container.hardening.open/": {
+      "post": {
+        "description": "Propose the Compose change that meets a container's hardening check as a pull request, to approve as an app update.",
+        "operationId": "containerHardeningOpenV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContainerHardeningOpenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Open fix",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "container.hardening.open",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/content.create/": {
       "post": {
         "operationId": "contentCreateV2",
@@ -42097,6 +42379,7 @@
                 "certificate.renew",
                 "contact.submission.delete",
                 "contact.submission.review",
+                "container.hardening.open",
                 "content.create",
                 "content.delete",
                 "content.update",
@@ -45937,6 +46220,7 @@
                 "npm.proxy_host",
                 "github.delivery",
                 "github.pull_request",
+                "github.proposal",
                 "github.deployment",
                 "portainer.container",
                 "tailscale.device",
@@ -45971,7 +46255,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },
