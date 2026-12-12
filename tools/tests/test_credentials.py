@@ -35,6 +35,33 @@ GROUPS = [
     {"id": "g-tokens-read", "name": "API Tokens Read", "scopes": ["com.cloudflare.api.user"]},
 ]
 USER = "com.cloudflare.api.user.user-1"
+ACCOUNT = "com.cloudflare.api.account.abc123"
+TOKEN_ID = "0123456789abcdef0123456789abcdef"
+# An existing token as Token Details answers (iam_token_base): one account
+# policy and one on the account's zones, limited to a range, expiring.
+HELD = {
+    "id": TOKEN_ID,
+    "name": "hq-observer",
+    "status": "active",
+    "issued_on": "2026-01-01T00:00:00Z",
+    "not_before": "2026-01-01T00:00:00Z",
+    "expires_on": "2027-01-01T00:00:00Z",
+    "condition": {"request_ip": {"in": ["192.0.2.0/24"], "not_in": ["192.0.2.7/32"]}},
+    "policies": [
+        {
+            "id": "p-account",
+            "effect": "allow",
+            "resources": {ACCOUNT: "*"},
+            "permission_groups": [{"id": "g-acct-settings", "name": "Account Settings Read"}],
+        },
+        {
+            "id": "p-zones",
+            "effect": "allow",
+            "resources": {ACCOUNT: {"com.cloudflare.api.account.zone.*": "*"}},
+            "permission_groups": [{"id": "g-zone-settings", "name": "Zone Settings Read"}],
+        },
+    ],
+}
 ANSWERS = {
     ("GET", f"{CF_API}/user/tokens/permission_groups"): {"success": True, "result": GROUPS},
     ("GET", f"{CF_API}/user/tokens/verify"): {"success": True, "result": {"id": "boot-1", "status": "active"}},
@@ -49,6 +76,8 @@ ANSWERS = {
         "success": True,
         "result": {"id": "tok-1", "expires_on": "2030-01-01T00:00:00Z", "value": MINTED},
     },
+    ("GET", f"{CF_API}/user/tokens/{TOKEN_ID}"): {"success": True, "result": HELD},
+    ("PUT", f"{CF_API}/user/tokens/{TOKEN_ID}"): {"success": True, "result": {"id": TOKEN_ID}},
     ("POST", f"{TS_API}/oauth/token"): {"access_token": EXCHANGED},
     ("POST", f"{TS_API}/tailnet/-/keys"): {"id": "client-1", "key": MINTED, "keyType": "client"},
 }
@@ -248,6 +277,78 @@ class CloudflareMintTests(SimpleTestCase):
 
                 self.assertIsNotNone(run.refused)
                 self.assertEqual((run.api.calls, run.commands.argv), ([], []))
+
+
+def extend(*, permissions: tuple[str, ...] = (*KNOWN, "API Tokens Read (user)"), **flags: str) -> Run:
+    with tempfile.TemporaryDirectory() as scratch:
+        listed = Path(scratch) / "permissions.txt"
+        listed.write_text("\n".join(permissions) + "\n")
+        return Run(
+            "cloudflare",
+            {"token": TOKEN_ID, "permissions": str(listed), **flags},
+            {"CLOUDFLARE_BOOTSTRAP_TOKEN": BOOTSTRAP},
+        )
+
+
+def groups_by_policy(body: dict) -> dict[str, list[str]]:
+    return {
+        policy.get("id", "new"): sorted(group["id"] for group in policy["permission_groups"])
+        for policy in body["policies"]
+    }
+
+
+@tag("source")
+class CloudflareExtendTests(SimpleTestCase):
+    def test_without_apply_it_names_what_it_would_add_and_changes_nothing(self):
+        run = extend()
+
+        self.assertIsNone(run.refused)
+        self.assertIn("API Tokens Read (user)", run.err)
+        self.assertIn("Nothing changed", run.err)
+        self.assertEqual([call for call in run.api.calls if call.method != "GET"], [])
+
+    def test_apply_adds_only_what_it_lacks_and_keeps_the_rest_of_the_token(self):
+        run = extend(apply="true")
+
+        self.assertIsNone(run.refused, run.err)
+        (put,) = [call for call in run.api.calls if call.method == "PUT"]
+        body = put.json
+        assert body is not None
+        held = {key: HELD[key] for key in ("name", "status", "not_before", "expires_on", "condition")}
+        self.assertEqual({key: body[key] for key in held}, held)
+        self.assertEqual(
+            groups_by_policy(dict(body)),
+            {
+                "p-account": ["g-acct-analytics", "g-acct-settings", "g-registrar"],
+                "p-zones": ["g-zone-settings"],
+                "new": ["g-tokens-read"],
+            },
+        )
+        (user,) = [policy for policy in body["policies"] if "id" not in policy]
+        self.assertEqual(user["resources"], {USER: "*"})
+        self.assertTrue(all(call.token == BOOTSTRAP for call in run.api.calls))
+        run.assert_secret_kept(self, BOOTSTRAP)
+        self.assertEqual(run.api.posted(), [])
+
+    def test_a_token_that_holds_every_permission_is_left_alone(self):
+        run = extend(permissions=("Account Settings Read (account)", "Zone Settings Read (zone)"), apply="true")
+
+        self.assertIsNone(run.refused)
+        self.assertEqual([call.method for call in run.api.calls if call.method != "GET"], [])
+
+    def test_a_malformed_token_id_reaches_no_address(self):
+        for token in ("../tokens", TOKEN_ID.upper(), TOKEN_ID + "0", "tok-1"):
+            with self.subTest(token=token):
+                run = extend(token=token, apply="true")
+
+                self.assertIsNotNone(run.refused)
+                self.assertFalse(any(token in call.url for call in run.api.calls))
+
+    def test_a_store_with_a_token_is_refused(self):
+        run = extend(store="op://Example Vault/item-1/credential", apply="true")
+
+        self.assertIsNotNone(run.refused)
+        self.assertEqual((run.api.posted(), run.commands.argv), ([], []))
 
 
 @tag("source")
