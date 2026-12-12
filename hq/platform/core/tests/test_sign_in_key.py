@@ -5,6 +5,8 @@ import json
 import secrets
 import socketserver
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -18,11 +20,13 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.config import sandbox
 from hq.platform.api.tests.tokens import ISSUER, _serving
 from hq.platform.core import checks, sign_in_key
 from hq.platform.core.models import AuditLog
 from hq.platform.core.oidc import SIGNER_REFUSED, SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
 from hq.platform.core.tests.test_id_token import CLIENT, NONCE, _id_token
+from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
 from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
 from hq.platform.core.tests.unix_serving import socket_directory
 
@@ -167,6 +171,32 @@ class HolderTests(SimpleTestCase):
         for chosen in ("", "tpm:", "tpm:sign.sock", "TPM:/run/example/sign.sock", "files"):
             with self.subTest(chosen=chosen), override_settings(SEVERINO_CLIENT_KEY=chosen):
                 self.assertEqual([problem.id for problem in checks.client_key_is_chosen()], ["hq.E114"])
+
+    def test_only_a_development_server_keeps_the_file_unasked(self):
+        """A server started outside development that is not told what holds
+        the key has no choice, which hq.E114 refuses, never the file."""
+
+        def chosen_under(**env: str) -> str:
+            with tempfile.TemporaryDirectory() as directory:
+                result = subprocess.run(
+                    [sys.executable, "-c", "from hq.config import settings; print(settings.SEVERINO_CLIENT_KEY)"],
+                    cwd=REPO_ROOT,
+                    env=subprocess_env(
+                        drop=("SEVERINO_CLIENT_KEY", "SEVERINO_SANDBOX", sandbox.RUN, "HQ_DEV_PROFILE"),
+                        SEVERINO_DATABASE_PATH=str(Path(directory) / "db.sqlite3"),
+                        DJANGO_SECRET_KEY="client-key-probe-0123456789abcdef0123456789abcdef",
+                        **env,
+                    ),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            return result.stdout.splitlines()[-1] if result.stdout.strip() else ""
+
+        self.assertEqual(chosen_under(), "")
+        self.assertEqual(chosen_under(HQ_DEV_PROFILE="secure"), "file")
 
 
 class HostSigner:

@@ -486,7 +486,8 @@ CACHES = {
 
 RUNNING_TESTS = sys.argv[1:2] == ["test"]
 _DATABASE_PATH = env_str("SEVERINO_DATABASE_PATH").strip()
-if RUNNING_TESTS or env_str(sandbox.RUN) or (not _DATABASE_PATH and env_bool("SEVERINO_SANDBOX")):
+_SANDBOXED = RUNNING_TESTS or bool(env_str(sandbox.RUN)) or (not _DATABASE_PATH and env_bool("SEVERINO_SANDBOX"))
+if _SANDBOXED:
     # Before the test database is named, so it and everything a test, a gate or
     # a process they start makes in the temporary directory are in the run's
     # own, with a database there when none is named (config/sandbox.py).
@@ -655,8 +656,11 @@ OIDC_RP_CLIENT_ID = env_str("SEVERINO_OIDC_CLIENT_ID")
 OIDC_RP_CLIENT_KEY_PATH = Path(_DATABASE_PATH).parent / "sign-in-key.pem"
 # What holds that key: `file`, or `tpm:` and the host signer's socket, which
 # hq-host run-web always sets from the host's configuration
-# (core.sign_in_key.holder). Unset is dev's, which keeps the file.
-SEVERINO_CLIENT_KEY = env_str("SEVERINO_CLIENT_KEY", "file")
+# (core.sign_in_key.holder). Unset keeps the file only on a development
+# server or in a sandboxed run; anywhere else it is no choice, and HQ does not
+# start (hq.E114), so a host that holds the key in its TPM is never served
+# from a file instead.
+SEVERINO_CLIENT_KEY = env_str("SEVERINO_CLIENT_KEY", "file" if _SANDBOXED or env_str("HQ_DEV_PROFILE") else "")
 # `email` on every deployment: a verified address is the one claim that
 # introduces a person to an account HQ already holds (core.oidc), and the one
 # an email allowlist matches.
