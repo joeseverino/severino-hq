@@ -272,11 +272,13 @@ def writers(
             function.calls = (function.calls - {declared}) | {DECLARED_SERVICE}
     writing = {name for name, function in functions.items() if function.writes} - RECORDS_OF_CALLERS
     writing.add(DECLARED_SERVICE)
+    # A write reached only through the chokepoint is authorized and audited
+    # there, so a function that hands its work to it writes nothing of its own.
     grew = True
     while grew:
         grew = False
         for name, function in functions.items():
-            if name not in writing and name not in RECORDS_OF_CALLERS and function.calls & writing:
+            if name not in writing and name not in RECORDS_OF_CALLERS and function.calls & (writing - CHOKEPOINTS):
                 writing.add(name)
                 grew = True
     return functions, writing
