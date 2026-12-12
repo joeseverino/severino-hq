@@ -7,9 +7,10 @@ Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Security
 User=severino-hq-signer-%i
 # Run at boot, on each install and when the key's directory changes
 # (severino-hq-sign-probe@.path): a oneshot that ends once it has proved the
-# key, so each of those starts runs it again. A failure is the operator's to
-# read in hq-host check, never one that holds a deploy, so the install queues
-# its start without waiting on it.
+# key, so each of those starts runs it again. A failure never holds a deploy:
+# the setup queues its start without waiting on it, and hq-host check prints
+# it. An operator's hq-host install waits on it, and fails with what it said,
+# but for a key not yet provisioned (exit 4), which it names as its next step.
 Type=oneshot
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host sign --probe %i
 # A host with a TPM whose keys are in files: told so in the status the probe

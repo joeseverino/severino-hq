@@ -9,7 +9,17 @@
     path: "{{ item }}"
     state: directory
     mode: "0755"
-  loop: [/var/lib/severino-hq, /etc/severino-hq, /usr/local/lib/severino-hq-drill, /etc/systemd/system/severino-hq-secrets.service.d]
+  loop: [/etc/severino-hq, /usr/local/lib/severino-hq-drill, /etc/systemd/system/severino-hq-secrets.service.d]
+
+# Shut, as a host installed before the tmpfiles rule declared it has it, so
+# the install must open it for each signer's account to reach its key.
+- name: Make HQ's state directory as an older host has it
+  ansible.builtin.file:
+    path: /var/lib/severino-hq
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
 
 - name: Open the release's image
   ansible.builtin.command:

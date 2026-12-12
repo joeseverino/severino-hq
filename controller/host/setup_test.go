@@ -129,6 +129,43 @@ func TestAnInstallSetsUpInTheVerifiedRunner(t *testing.T) {
 	f.before(t, apply[0], "systemctl start severino-hq-ring@controller.path")
 }
 
+// An install waits on each signer's probe and fails with what a failed one
+// said, its units kept: the host is installed, and its signer is not right.
+func TestAnInstallFailsWithWhatAFailedSignerProbeSaid(t *testing.T) {
+	f := synced(t)
+	f.fail = []string{"systemctl start severino-hq-sign-probe@web.service"}
+	f.failSays, f.failExit = "load the key: example-signer cannot enter /var/lib/example", 1
+	d, _ := newDeployer(f)
+
+	err := d.Install(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "severino-hq-sign-probe@web.service") || !strings.Contains(err.Error(), f.failSays) {
+		t.Fatalf("an install whose signer probe failed ends with %v", err)
+	}
+	if strings.Contains(err.Error(), "severino-hq-sign-probe@controller.service") {
+		t.Errorf("a probe that passed is told as failed: %v", err)
+	}
+}
+
+// A host that names a signer and has no key yet installs, and is told to
+// provision each: a first install makes what --provision needs, so it comes
+// before it.
+func TestAFirstInstallBeforeAnyKeyPassesAndNamesTheProvision(t *testing.T) {
+	f := synced(t)
+	f.fail = []string{"systemctl start severino-hq-sign-probe@"}
+	// The probe's exit for a key not yet made (SignProbeUnprovisioned).
+	f.failSays, f.failExit = "load the key: not provisioned: run `sudo hq-host sign --provision example`", 4
+	d, _ := newDeployer(f)
+
+	if err := d.Install(context.Background()); err != nil {
+		t.Fatalf("a first install before any key fails: %v", err)
+	}
+	for _, unit := range []string{"severino-hq-sign-probe@web.service", "severino-hq-sign-probe@controller.service"} {
+		if !strings.Contains(f.out.String(), unit+": "+f.failSays) {
+			t.Errorf("the install does not name %s's provisioning:\n%s", unit, f.out.String())
+		}
+	}
+}
+
 // A setup that fails part way puts every unit file back as it was.
 func TestAFailedSetupPutsTheUnitsBack(t *testing.T) {
 	f := synced(t)

@@ -204,6 +204,12 @@ func TestPocketIDWalk(t *testing.T) {
 		Config: config, Keys: t.TempDir(), Now: time.Now, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Open: func() (transport.TPMCloser, error) { return device, nil },
 	}
+	// Each client's directory, as the install's tmpfiles rule makes it.
+	for _, client := range sign.Clients {
+		if err := os.Mkdir(filepath.Join(signer.Keys, string(client)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	signIn, err := signer.Provision(sign.SignIn, false)
 	if err != nil {
 		t.Fatal(err)

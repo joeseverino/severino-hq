@@ -133,10 +133,13 @@ const (
 	// (SignProbePathUnit), an instance for each caller as its signer's
 	// account; `hq-host check` reads each one's last run and the status it
 	// left. It exits SignProbeInFile on a host with a TPM whose keys are in
-	// files, which its unit counts a success.
-	SignProbeUnit     = "severino-hq-sign-probe@.service"
-	SignProbePathUnit = "severino-hq-sign-probe@.path"
-	SignProbeInFile   = 3
+	// files, which its unit counts a success, and SignProbeUnprovisioned
+	// where the caller's key is not yet made, a failure whose next step is
+	// --provision, which an install names and does not fail on.
+	SignProbeUnit          = "severino-hq-sign-probe@.service"
+	SignProbePathUnit      = "severino-hq-sign-probe@.path"
+	SignProbeInFile        = 3
+	SignProbeUnprovisioned = 4
 	// ConfigCredential is the name a signer's unit hands it ConfigFile by
 	// (LoadCredential=), which its account may not open itself.
 	ConfigCredential = "host.json"

@@ -10,3 +10,6 @@ StandardOutput=socket
 # One request on the accepted connection and one answer on it. A refusal is
 # an answer too, so the service fails only when hq-host itself does.
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host sign --serve controller
+# The whole request, as TimeoutStartSec bounds the probe's run
+# (severino-hq-sign-.service.d/30-tpm.conf).
+RuntimeMaxSec=20s
