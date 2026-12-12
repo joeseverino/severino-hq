@@ -32,8 +32,10 @@ type fakeHost struct {
 	mu    sync.Mutex
 	log   []string
 	fail  []string
-	// failSays is what each failing command writes to stderr.
+	// failSays is what each failing command writes to stderr, and the status
+	// a failed unit leaves; failExit is how its main process exited.
 	failSays string
+	failExit int
 	active   []string
 	running  string
 	// source is the source label of the image HQ runs.
@@ -103,6 +105,8 @@ func (f *fakeHost) program(ctx context.Context, name string, args ...string) *ex
 			lines = append(lines, unit+" loaded active running Example runner")
 		}
 		return answer(strings.Join(lines, "\n")+"\n", 0)
+	case strings.HasPrefix(call, "systemctl show --property=ExecMainStatus,StatusText"):
+		return answer(fmt.Sprintf("ExecMainStatus=%d\nStatusText=%s\n", f.failExit, f.failSays), 0)
 	case strings.HasPrefix(call, "systemctl show -p User"):
 		return answer(f.runnerUser+"\n", 0)
 	case call == "sudo -n -l -U "+f.runnerUser:

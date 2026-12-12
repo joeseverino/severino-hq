@@ -666,7 +666,7 @@ func TestTheProbeProvesTheTPMAndEachKeyWithoutChangingAnything(t *testing.T) {
 
 	for _, client := range Clients {
 		code, said := probe(client)
-		if code != 1 || !strings.Contains(said, "not provisioned") || !strings.Contains(said, command("--provision", client)) {
+		if code != host.SignProbeUnprovisioned || !strings.Contains(said, "not provisioned") || !strings.Contains(said, command("--provision", client)) {
 			t.Fatalf("a signer with no %s key probes %d: %s", client, code, said)
 		}
 		for _, line := range []string{

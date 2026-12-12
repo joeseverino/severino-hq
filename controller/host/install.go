@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
@@ -34,7 +35,41 @@ func (d *Deployer) Install(ctx context.Context) (err error) {
 		return errors.Join(err, d.putUnits(units), d.run(context.WithoutCancel(ctx), "systemctl", "daemon-reload"))
 	}
 	fmt.Fprintln(d.Out, "Severino HQ installed, preflighted, and enabled.")
-	return nil
+	return d.probed(ctx)
+}
+
+// probed waits on each signer's probe, which the setup queued without
+// waiting, so an operator's install ends failing, with what the probe said,
+// when a signer cannot do its work. A key not yet made is the install's next
+// step, which the probe's exit (SignProbeUnprovisioned) says and its status
+// names the command of, and fails nothing: a first install comes before
+// --provision, which needs the directories it makes. A deploy never waits
+// on a probe: hq-host check prints it there.
+func (d *Deployer) probed(ctx context.Context) error {
+	var errs []error
+	for _, caller := range SignCallers {
+		unit := SignProbeOf(caller)
+		if d.run(ctx, "systemctl", "start", unit) == nil {
+			continue
+		}
+		shown, _ := d.Command(ctx, "systemctl", "show", "--property=ExecMainStatus,StatusText", "--", unit).Output()
+		value := map[string]string{}
+		for line := range strings.SplitSeq(string(shown), "\n") {
+			if key, v, ok := strings.Cut(line, "="); ok {
+				value[key] = strings.TrimSpace(v)
+			}
+		}
+		said := value["StatusText"]
+		if said == "" {
+			said = "'journalctl -u " + unit + "' says why"
+		}
+		if value["ExecMainStatus"] == strconv.Itoa(SignProbeUnprovisioned) {
+			fmt.Fprintf(d.Out, "Next: %s: %s\n", unit, said)
+			continue
+		}
+		errs = append(errs, fmt.Errorf("%s failed: %s", unit, said))
+	}
+	return errors.Join(errs...)
 }
 
 // Record writes image as the release the web unit runs.

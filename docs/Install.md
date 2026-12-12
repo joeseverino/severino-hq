@@ -334,8 +334,12 @@ the release's setup playbook in it ([Host setup](Deployment.md#host-setup)):
 the units, the drop-ins and the runner's sudo rule `host.json` decides, the
 directories the units write, the render, HQ under its unit, the controller and
 content preflights, and every timer and path, enabled and started. It prints
-that HQ is installed, preflighted and enabled; its full output is in
-`/var/log/severino-hq/setup.log`. A run that fails puts every unit file back.
+that HQ is installed, preflighted and enabled, then waits on each signer's
+probe and fails with what a failed one said, but for a key not yet
+provisioned, which it prints as the next step with its command; its full
+output is in
+`/var/log/severino-hq/setup.log`. A run whose setup fails puts every unit
+file back.
 
 **Check:** the render succeeded, HQ answers, and the host is its release:
 

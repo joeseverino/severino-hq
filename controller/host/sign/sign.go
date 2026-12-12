@@ -145,7 +145,8 @@ const usage = "usage: hq-host sign --provision|--renew|--serve|--probe web|contr
 // Main runs `hq-host sign`. --serve exits 0 once it has answered, whatever
 // the answer; --provision and --renew exit 0 with the registration printed,
 // and --probe once every step passed, or host.SignProbeInFile, each 1 with
-// why not; anything else is 2.
+// why not, the probe host.SignProbeUnprovisioned for a key not yet made;
+// anything else is 2.
 func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signer) int {
 	if len(args) != 2 || !slices.Contains(Clients, Client(args[1])) {
 		fmt.Fprintln(stderr, usage)
@@ -164,6 +165,9 @@ func Main(args []string, stdin *os.File, stdout, stderr io.Writer, signer *Signe
 		switch {
 		case err != nil:
 			fmt.Fprintf(stderr, "hq-host sign: %s\n", said)
+			if errors.Is(err, errNotProvisioned) {
+				return host.SignProbeUnprovisioned
+			}
 			return 1
 		case said != "":
 			fmt.Fprintln(stdout, said)
