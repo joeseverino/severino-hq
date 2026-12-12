@@ -9,7 +9,7 @@ which on a served page logs it and shows the value instead.
 
 import logging
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field as dataclass_field, fields
 from enum import Enum
 from functools import cache
@@ -133,16 +133,7 @@ def as_members(view: Any) -> None:
 
 
 def said_in_words(view: Any) -> None:
-    """Refuse a view model whose text a machine wrote, or a value that is not text.
-
-    A field typed ``str`` holds a str, a flag is only a field typed ``bool``
-    (or ``bool | None``, a flag that may be unknown),
-    and each str a field holds, in a tuple too, is words. A field named
-    ``label`` or ``…_label`` is a label. A field marked ``QUOTED``, or
-    ``quoted_when`` its flag is set, holds a record's own text, shown as it
-    was written, so it is not held to words, nor is ``Quoted`` text in any
-    field. A field typed by an enum holds its member (``as_members``).
-    """
+    """Check types and words as a view is built, leaving quoted record text as written."""
 
     as_members(view)
     for field in _fields_of(type(view)):
@@ -155,8 +146,11 @@ def said_in_words(view: Any) -> None:
             )
         if field.quoted is True or (field.quoted and getattr(view, field.quoted)):
             continue
-        for text in _texts(value, field.holds):
-            in_words(text, field.where, label=field.label)
+        # Most optional fields are empty. Check their types above, but
+        # never run the text patterns on an empty string or a flag.
+        if value is None or isinstance(value, bool) or (type(value) is str and not value):
+            continue
+        _check_text(value, field, field.holds)
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,15 +211,14 @@ def refused(said: str, logged: str, error: type[Exception] | Exception = ValueEr
     raise error
 
 
-def _texts(value: Any, holds: tuple[type, ...] | None = None) -> Iterator[str]:
-    """Each str in ``value``, in a tuple too, or in a run its field declares
-    beside text (a ``labels.Listed``)."""
+def _check_text(value: Any, field: _Field, holds: tuple[type, ...] | None = None) -> None:
+    """Check text directly, inside tuples and in a run explicitly declared beside text."""
 
     if isinstance(value, str):
-        yield value
-    elif isinstance(value, tuple) or (type(value) in (holds or ()) and isinstance(value, Iterable)):
+        in_words(value, field.where, label=field.label)
+    elif isinstance(value, tuple) or (holds and type(value) in holds and isinstance(value, Iterable)):
         for item in value:
-            yield from _texts(item)
+            _check_text(item, field)
 
 
 @dataclass_transform(frozen_default=True, field_specifiers=(dataclass_field,))

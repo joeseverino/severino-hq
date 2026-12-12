@@ -268,6 +268,10 @@ class Listed[T]:
     def __iter__(self) -> Iterator[T]:
         return (each for _, each in self.joined())
 
+    def __bool__(self) -> bool:
+        # Construction drops empty runs, so a presence check need not flatten them.
+        return bool(self.items)
+
     def __len__(self) -> int:
         return sum(1 for _ in self)
 
