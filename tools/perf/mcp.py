@@ -80,7 +80,7 @@ def probe(tree: Path, env: dict[str, str]) -> dict[str, Any]:
 
     with tempfile.TemporaryDirectory(prefix="audit-mcp-") as scratch:
         out = Path(scratch) / "measured.json"
-        env = env | {"SEVERINO_DATABASE_PATH": str(Path(scratch) / "db.sqlite3")}
+        env = env | {"SEVERINO_DATABASE_PATH": str(Path(scratch) / "db.sqlite3"), "SEVERINO_CLIENT_KEY": "file"}
         for argv in (
             ["manage.py", "seed", "standard", "--owner", "audit-mcp"],
             ["-m", "tools.perf.mcp_probe", str(out)],

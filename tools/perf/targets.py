@@ -436,6 +436,9 @@ class Image:
             "DJANGO_SECRET_KEY=perf-only-container-key-0123456789abcdef0123456789abcdef",
             "--env",
             "DJANGO_ALLOWED_HOSTS=127.0.0.1",
+            # A host names what holds HQ's sign-in key; a measured run signs in nowhere.
+            "--env",
+            "SEVERINO_CLIENT_KEY=file",
             "--env",
             "DJANGO_SESSION_COOKIE_SECURE=0",
             "--env",
