@@ -101,7 +101,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 	if args[0] == "drill" {
 		return drill(args[1:], stdout, stderr)
 	}
-	if euid != 0 {
+	// A unit's dry run reads the host as the unit's own account, which may be
+	// none of root's (a signer's).
+	if euid != 0 && args[0] != hostcore.DryRun {
 		fmt.Fprintln(stderr, "hq-host must run as root.")
 		return 1
 	}

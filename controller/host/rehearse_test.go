@@ -136,6 +136,9 @@ func (f *fakeHost) rehearsalLeftNothing(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.machine.Runtime, rehearsed)); err == nil {
 		t.Error("the rehearsal's scratch directory, with its copies of secrets, was left")
 	}
+	if _, err := os.Stat(filepath.Join(f.machine.Runtime, "severino-hq-release-tree")); err == nil {
+		t.Error("the release's staged tree was left")
+	}
 }
 
 // A release that fails any check of its rehearsal is refused as not deployed,
@@ -392,7 +395,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	}
 	// HQ refuses to start, its release phase first, on a value that names
 	// no holder (hq.E114); a copy keeps a file, and never reaches the signer.
-	for _, call := range []string{web, migrate} {
+	for _, call := range []string{web, migrate, plan} {
 		if !strings.Contains(call, "--env SEVERINO_CLIENT_KEY=file ") || strings.Contains(call, "/run/severino-hq-sign") {
 			t.Errorf("the rehearsal's container is not told its key is a file, or reaches the signer: %s", call)
 		}
@@ -486,7 +489,7 @@ func TestARehearsalStartsEachProgramInItsUnitsSandbox(t *testing.T) {
 	if !strings.Contains(run, "--wait") || !strings.Contains(run, "--unit=hq-rehearsal-example.service") {
 		t.Errorf("the dry run is not waited on as a unit of its own: %s", run)
 	}
-	program := filepath.Join(f.machine.Runtime, rehearsed, "tree", "deploy", "bin", "hq-secrets")
+	program := filepath.Join(f.machine.Runtime, "severino-hq-release-tree", "deploy", "bin", "hq-secrets")
 	if !strings.HasSuffix(run, " -- "+program+" dry-run") {
 		t.Errorf("the dry run is not the image's program in its dry run: %s", run)
 	}
@@ -506,6 +509,106 @@ func TestARehearsalStartsEachProgramInItsUnitsSandbox(t *testing.T) {
 		}
 	}
 	f.rehearsalLeftNothing(t)
+}
+
+// A template is dry-run as each instance the release's units want, with the
+// instance in its sandbox as systemd puts it in a unit file's, since a
+// transient unit's settings keep their specifiers as written.
+func TestATemplateIsDryRunAsEachInstanceItsReleaseWants(t *testing.T) {
+	f := newFakeHost(t)
+	if err := f.machine.Record(running); err != nil {
+		t.Fatal(err)
+	}
+	f.imageRunsFromTheTree(t)
+	for name, body := range map[string]string{
+		"severino-hq-probe@.service":                 "[Service]\nUser=example-%i\nExecStart=" + Lib + "/deploy/bin/hq-secrets %i\n",
+		"multi-user.target.d/severino-hq-probe.conf": "[Unit]\nWants=severino-hq-probe@web.service severino-hq-probe@controller.service\n",
+	} {
+		path := filepath.Join(f.image, "deploy", "systemd", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, _ := newDeployer(f)
+	f.rehearses(&rehearsal{})
+	// The instance's own account starts the program, so every directory on
+	// its way and the program itself are open to any account.
+	tree := filepath.Join(f.machine.Runtime, "severino-hq-release-tree")
+	f.on = map[string]func(){"systemd-run ": func() {
+		for _, path := range []string{tree, filepath.Join(tree, "deploy"), filepath.Join(tree, "deploy", "bin"), filepath.Join(tree, "deploy", "bin", "hq-secrets")} {
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm()&0o001 == 0 {
+				t.Errorf("%s is not open to the unit's account", path)
+			}
+		}
+	}}
+
+	if err := d.Release(context.Background(), next); err != nil {
+		t.Fatalf("%v\n%s", err, f.out.String())
+	}
+
+	for _, instance := range []string{"web", "controller"} {
+		if !slices.ContainsFunc(f.calls(), func(call string) bool {
+			return strings.HasPrefix(call, "systemd-run ") && strings.Contains(call, "--unit=hq-rehearsal-probe-"+instance+".service ") &&
+				strings.Contains(call, "--property=User=example-"+instance+" ")
+		}) {
+			t.Errorf("the template was not dry-run as its %s instance:\n%s", instance, strings.Join(f.calls(), "\n"))
+		}
+	}
+	if slices.ContainsFunc(f.calls(), func(call string) bool { return strings.Contains(call, "%i") }) {
+		t.Error("a dry run was given a specifier systemd would not put in")
+	}
+}
+
+// Before its rehearsal, a release makes the accounts its units run as and
+// each directory of its tmpfiles rule the host lacks, and leaves one the live
+// release holds as it is: so its dry runs and its web's first start find
+// them, and a release refused after leaves the live one as it ran.
+func TestAReleaseMakesWhatItsUnitsNameBeforeItsRehearsal(t *testing.T) {
+	f := newFakeHost(t)
+	if err := f.machine.Record(running); err != nil {
+		t.Fatal(err)
+	}
+	f.imageRunsFromTheTree(t)
+	held, missing := filepath.Join(f.root, "held"), filepath.Join(f.root, "missing")
+	if err := os.Mkdir(held, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rule := "# a comment\nd " + held + " 0700 root root -\nd " + missing + " 0750 root example -\n"
+	for name, body := range map[string]string{"tmpfiles/severino-hq.conf": rule, "sysusers/severino-hq.conf": "u! example - \"Example\"\n"} {
+		path := filepath.Join(f.image, "deploy", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	given := filepath.Join(f.root, "given")
+	program := f.machine.Command
+	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if name == "systemd-tmpfiles" {
+			program(ctx, name, args...)
+			return exec.CommandContext(ctx, "/bin/sh", "-c", `cat > "$1"`, "sh", given)
+		}
+		return program(ctx, name, args...)
+	}
+	d, _ := newDeployer(f)
+	f.rehearses(&rehearsal{})
+	f.fail = []string{"systemd-run "}
+
+	if err := d.Release(context.Background(), next); OutcomeOf(err) != DeployNotDeployed {
+		t.Fatalf("a release its sandbox refused ended %v:\n%s", err, f.out.String())
+	}
+
+	f.before(t, "systemd-sysusers "+filepath.Join(f.machine.Runtime, "severino-hq-release-tree", "deploy", "sysusers", "severino-hq.conf"), "systemd-run ")
+	f.before(t, "systemd-tmpfiles --create -", "systemd-run ")
+	made, _ := os.ReadFile(given)
+	if !strings.Contains(string(made), missing) || strings.Contains(string(made), held) {
+		t.Errorf("the tmpfiles rule was not given only what the host lacks: %q", made)
+	}
 }
 
 // A program its sandbox refuses fails the rehearsal, naming the service, and

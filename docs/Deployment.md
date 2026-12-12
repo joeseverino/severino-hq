@@ -575,13 +575,22 @@ nothing. `hq-host deploy`:
    says how many; `/var/log/severino-hq/extensions.log` says which.
 4. Copies the image's own `hq-host` out, so every step after the pull is the
    new release's code.
-5. Rehearses the release on a copy of production's data, touching nothing
-   live (`Rehearsal` in `controller/host/rehearse.go`, which states its
-   security properties). It renders no secrets.
+5. Makes the accounts and groups the release's sysusers rule declares, and
+   each path of its tmpfiles rule the host does not have yet, from the
+   image's tree staged under `/run`, as a package's pre-install step makes
+   its users before its files (`preinstall` in `controller/host/preinstall.go`).
+   Both only add: an account that exists is kept as it is, and so is every
+   path the live release holds, mode and owner included, until step 9's
+   setup. They stay after a refusal or a rollback, unused by the release
+   that runs.
+6. Rehearses the release on a copy of production's data, holding, syncing and
+   restarting nothing live (`Rehearsal` in `controller/host/rehearse.go`,
+   which states its security properties). It renders no secrets.
    - Each service that runs a program of the image's tree (`hq-host`,
      `hq-secrets`) starts that program once with `dry-run`, through
      `systemd-run --wait`, in the sandbox the image's own unit and drop-ins
-     give it. A dry run makes the program's reads of the host (the mount
+     give it, as its own account where it names one, and a template once as
+     each instance the release's units want. A dry run makes the program's reads of the host (the mount
      table, the renderer's tmpfs, the port floor under `/proc/sys`) and
      nothing else, so a path the sandbox hides, a system call it filters or a
      setting this systemd refuses fails the release here.
@@ -633,10 +642,12 @@ nothing. `hq-host deploy`:
    `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
    Rehearse step in HQ reads the same record. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
-   before anything below runs.
-6. Stops every active timer and path the tree ships and waits up to three
+   before anything below runs. The Molecule upgrade scenario runs steps 5 and
+   the dry runs alone (`hq-host rehearse-units`) on the host the release
+   production runs set up, before installing anything of the release.
+7. Stops every active timer and path the tree ships and waits up to three
    minutes for a controller run or secret render already in flight.
-7. Replaces the tree with the image's, applies the setup's `web` tag (the web
+8. Replaces the tree with the image's, applies the setup's `web` tag (the web
    unit, the credential mount, the renderer and every drop-in), records the
    image and restarts `severino-hq-web.service`: the old HQ stops, the new
    image's release phase migrates, and its web starts, and the restart returns
@@ -645,16 +656,16 @@ nothing. `hq-host deploy`:
    so production is down for that, the release phase and the new web's start.
    A release phase that fails or runs out of time fails the restart, and the
    rollback below puts the database back as the release phase found it.
-8. Applies the whole setup, which starts what step 6 stopped among every
+9. Applies the whole setup, which starts what step 7 stopped among every
    unit, and what starts a controller pass last: the controller preflight is
    the release's first pass against the new bridge.
 
-A failure from step 6 on puts back the previous image, tree and unit files,
+A failure from step 7 on puts back the previous image, tree and unit files,
 restarts HQ on them, then applies the previous tree's whole setup: it enables
 and starts every unit that release ships, those the failed setup disabled and
 those stopped with HQ (`PartOf=`) among them, retires each unit the failed
 release added, and starts what starts a controller pass last. When HQ does
-not come back, only what step 6 stopped is started again. A failure of that
+not come back, only what step 7 stopped is started again. A failure of that
 rollback ends the deploy with a status of its own, so its deployment says
 production's state is unknown.
 

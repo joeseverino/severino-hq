@@ -24,12 +24,13 @@ import (
 )
 
 // Rehearsal is where a release rehearses itself before anything live is
-// touched: the image's release phase migrates a copy of production's
+// held, synced or restarted: the image's release phase migrates a copy of production's
 // database and its web process boots on it, both as the web unit runs them
 // (Web, with a Copy), and the image's controller plans on copies of the host's
 // connections, identities and certificate state. Each program a unit runs
 // from the image's tree starts once in the sandbox the image gives that unit,
-// as a dry run (hostcore.DryRun).
+// as a dry run (hostcore.DryRun), after the release made the accounts and
+// directories its units name (preinstall), which only add to the host.
 //
 // Its security properties:
 //   - It runs inside `hq-host release`, so as root only through the runner's
@@ -39,7 +40,9 @@ import (
 //   - The database copy, the secret copies and the doorbell live in a
 //     root-only scratch directory on /run and in volumes of the rehearsal's
 //     own, all removed however it ends, and cleared first in case a killed
-//     rehearsal left them.
+//     rehearsal left them. The release's tree is staged beside it, root's
+//     and readable by every account as the installed tree is, since it holds
+//     only what the image ships.
 //   - The release phase and the web process have no network, no
 //     capabilities and no new privileges.
 //     It reads the live application environment, and the copy is written as
@@ -134,8 +137,9 @@ func (v verdict) result() runtime.HostRehearsalRecordResult {
 	return runtime.Pass
 }
 
-// rehearse refuses image unless it passes its rehearsal.
-func (d *Deployer) rehearse(ctx context.Context, image string) error {
+// rehearse refuses image, whose tree is staged at tree, unless it passes its
+// rehearsal.
+func (d *Deployer) rehearse(ctx context.Context, image, tree string) error {
 	data := volumeAt("/data")
 	mountpoint, err := d.mountpoint(ctx, data)
 	if err != nil {
@@ -157,7 +161,7 @@ func (d *Deployer) rehearse(ctx context.Context, image string) error {
 	}
 	defer log.Discard()
 	fmt.Fprintln(d.Out, "Rehearsing the release on a copy of production's data.")
-	r := &rehearsing{Deployer: d, image: image, data: data.Name, log: log,
+	r := &rehearsing{Deployer: d, image: image, tree: tree, data: data.Name, log: log,
 		scratch: filepath.Join(d.Runtime, rehearsalName)}
 	r.record = WalkedPages{Revision: r.revision(ctx), Image: image, Result: runtime.Running}
 	r.keep()
@@ -171,21 +175,27 @@ func (d *Deployer) rehearse(ctx context.Context, image string) error {
 			name, supplying(name, "<vault>", "<env_item>"), SecretsUnit)
 	}
 	if r.record.Result != runtime.Pass {
-		fmt.Fprintln(d.Out, "The rehearsal failed; inspect the private host log. Nothing live was touched.")
+		fmt.Fprintln(d.Out, "The rehearsal failed; inspect the private host log. Nothing live was held, synced or restarted.")
 		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
 	}
 	return nil
 }
 
-// RehearseUnits is the part of a release's rehearsal the host of the release
-// before must pass first, run alone: each program a unit of image runs from
-// its tree started once in that unit's sandbox (sandboxes). CI's upgrade
-// scenario runs it there (deploy/ansible/molecule), as a deploy would before
-// anything of the release is installed.
+// RehearseUnits is what a release does on the host of the release before
+// ahead of its rehearsal's other checks, run alone: the release's accounts
+// and directories made (preinstall), then each program a unit of image runs
+// from its tree started once in that unit's sandbox (sandboxes). CI's upgrade
+// scenario runs it there (deploy/ansible/molecule).
 func (d *Deployer) RehearseUnits(ctx context.Context, image string) error {
-	r := &rehearsing{Deployer: d, image: image, log: d.Out, scratch: filepath.Join(d.Runtime, rehearsalName)}
-	r.clear()
-	defer r.clear()
+	tree, err := d.stageTree(ctx, image)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tree)
+	if err := d.preinstall(ctx, tree); err != nil {
+		return err
+	}
+	r := &rehearsing{Deployer: d, image: image, tree: tree, log: d.Out}
 	if outcome := r.sandboxes(ctx); outcome != "ok" {
 		return fmt.Errorf("refusing %s: sandbox=%s", image, outcome)
 	}
@@ -195,8 +205,9 @@ func (d *Deployer) RehearseUnits(ctx context.Context, image string) error {
 
 type rehearsing struct {
 	*Deployer
-	image, data, scratch string
-	log                  io.Writer
+	// tree is the release's tree, staged (stageTree).
+	image, tree, data, scratch string
+	log                        io.Writer
 	// own is the run every container of the rehearsal is labeled with.
 	own ownRun
 	// ready is how long the web container took from its start to answer
@@ -438,20 +449,18 @@ func (r *rehearsing) cgroupBytes(ctx context.Context, file string) int64 {
 
 // sandboxes starts each program a shipped service runs from the image's tree
 // once, as a dry run, in the sandbox the image's units and drop-ins give that
-// service, and waits for it to end. It is "ok" when every one exits 0, else
-// "refused-" and the first service whose dry run failed.
+// service, and waits for it to end: a template once for each instance the
+// release's units want, as that instance, and once as itself when they want
+// none. It is "ok" when every one exits 0, else "refused-" and the first
+// service whose dry run failed.
 func (r *rehearsing) sandboxes(ctx context.Context) string {
-	tree := filepath.Join(r.scratch, "tree")
-	if err := os.MkdirAll(r.scratch, 0o700); err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	if err := r.extract(ctx, r.image, tree); err != nil {
-		fmt.Fprintln(r.log, err)
-		return "unread"
-	}
-	units := filepath.Join(tree, "deploy", "systemd")
+	units := filepath.Join(r.tree, "deploy", "systemd")
 	shipped, err := Shipped(units)
+	if err != nil {
+		fmt.Fprintln(r.log, err)
+		return "unread"
+	}
+	wanted, err := instancesNamed(units, shipped, "Wants")
 	if err != nil {
 		fmt.Fprintln(r.log, err)
 		return "unread"
@@ -474,19 +483,44 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 		if program == "" {
 			continue
 		}
-		properties, err := sandboxProperties(units, unit, shipped)
-		if err != nil {
-			fmt.Fprintln(r.log, err)
-			return "unread"
-		}
-		args := append([]string{"--wait", "--pipe", "--quiet", "--collect", "--service-type=exec",
-			"--unit=" + dryRunUnit(unit), "--property=RuntimeMaxSec=1min"}, properties...)
-		args = append(args, "--", filepath.Join(tree, "deploy", "bin", program), hostcore.DryRun)
-		if _, err := r.exec(ctx, "systemd-run", args...); err != nil {
-			return "refused-" + strings.TrimSuffix(unit, ".service")
+		for _, name := range instancesOf(unit, wanted) {
+			properties, err := sandboxProperties(units, unit, shipped, instanceOf(name))
+			if err != nil {
+				fmt.Fprintln(r.log, err)
+				return "unread"
+			}
+			args := append([]string{"--wait", "--pipe", "--collect", "--service-type=exec",
+				"--unit=" + dryRunUnit(name), "--property=RuntimeMaxSec=1min"}, properties...)
+			args = append(args, "--", filepath.Join(r.tree, "deploy", "bin", program), hostcore.DryRun)
+			if _, err := r.exec(ctx, "systemd-run", args...); err != nil {
+				return "refused-" + strings.TrimSuffix(name, ".service")
+			}
 		}
 	}
 	return "ok"
+}
+
+// instancesOf is each instance of the template unit in wanted, or unit
+// itself where it is no template or none is wanted.
+func instancesOf(unit string, wanted []string) []string {
+	var named []string
+	for _, name := range wanted {
+		if template(name) == unit {
+			named = append(named, name)
+		}
+	}
+	if len(named) == 0 {
+		return []string{unit}
+	}
+	return named
+}
+
+// instanceOf is the instance name starts ("web" of a@web.service), "" for a
+// unit that is no instance.
+func instanceOf(name string) string {
+	_, argument, _ := strings.Cut(name, "@")
+	instance, _, _ := strings.Cut(argument, ".")
+	return instance
 }
 
 // environment is "ok" when the live application environment sets every
@@ -497,7 +531,7 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 // start. The command, with the host's vault and item, goes to the private
 // log alone.
 func (r *rehearsing) environment() string {
-	registry, err := os.ReadFile(filepath.Join(r.scratch, "tree", filepath.FromSlash(project.RegistryFile)))
+	registry, err := os.ReadFile(filepath.Join(r.tree, filepath.FromSlash(project.RegistryFile)))
 	if err != nil {
 		fmt.Fprintln(r.log, err)
 		return "unread"
@@ -539,12 +573,17 @@ func supplying(name, vault, item string) string {
 	return "op item edit --vault " + project.Quoted(vault) + " " + project.Quoted(item) + " " + project.Quoted(name+"[password]=<value>")
 }
 
-// dryRunUnit names the transient unit a dry run of unit runs as. No shipped
-// drop-in directory's name is a prefix of it (systemd.unit(5)), so the live
-// tree's sandbox never adds to the one the release ships.
+// dryRunUnit names the transient unit a dry run of unit, or of an instance,
+// runs as. No shipped drop-in directory's name is a prefix of it
+// (systemd.unit(5)), so the live tree's sandbox never adds to the one the
+// release ships.
 func dryRunUnit(unit string) string {
 	name := strings.TrimPrefix(strings.TrimSuffix(unit, ".service"), "severino-hq-")
-	return "hq-rehearsal-" + strings.ReplaceAll(name, "@", "") + ".service"
+	template, instance, _ := strings.Cut(name, "@")
+	if instance != "" {
+		template += "-" + instance
+	}
+	return "hq-rehearsal-" + template + ".service"
 }
 
 // copyDatabase copies production's database into the rehearsal's volume,
@@ -688,7 +727,11 @@ func (r *rehearsing) plan(ctx context.Context) string {
 		"--env", "HQ_CONTROLLER_SSH_DIR="+controllerSSH,
 		"--env", "HQ_ACME_DIR="+controllerACME,
 		"--env", "HQ_CONTROLLER_IMAGE="+r.image,
-		"--env", "SEVERINO_BRIDGE_SOCKET="+BridgeSocket,
+		"--env", "SEVERINO_BRIDGE_SOCKET="+BridgeSocket)
+	// A queued operation is planned, and Pocket ID's signs with the key its
+	// holder names, refusing a value that names none.
+	args = append(args, copyKey.lend()...)
+	args = append(args,
 		"--name", rehearsalPlan, r.own.label(),
 		// No --apply: a plan reads providers and writes to none.
 		r.image)
