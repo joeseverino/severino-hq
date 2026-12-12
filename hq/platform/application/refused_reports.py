@@ -14,6 +14,8 @@ from django.utils import timezone
 from hq.domains.control_plane.models import RefusedReport
 from hq.domains.control_plane.secret_shapes import struck
 
+from .projection import read_once
+
 logger = logging.getLogger("severino.bridge")
 
 # The action the controller's readings arrive by (``bridge_actions.ACTIONS``).
@@ -54,6 +56,7 @@ def accepted(action: str, controller_id: str) -> None:
 
 
 def open_refusals() -> tuple[RefusedReport, ...]:
-    """Every refusal no accepted call has closed."""
+    """Every refusal no accepted call has closed, read once for every
+    topology and finding a page derives."""
 
-    return tuple(RefusedReport.objects.all())
+    return read_once("refused_reports.open", lambda: tuple(RefusedReport.objects.all()))
