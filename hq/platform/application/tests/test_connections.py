@@ -28,7 +28,7 @@ from ..connections.lifecycle import Lifecycle
 from ..connections.reachable import connections_for, reachable_through
 from ..derivation_testing import frozen
 from ..derivations import counting
-from ..provider_choices import container, zone
+from ..provider_choices import container
 from ..report_testing import bridged, report_connections
 from ..security import cli_principal
 from .sentinel import CONNECTION, SentinelMixin, plant_credentials
@@ -161,11 +161,6 @@ class DerivationTests(TestCase):
             [name for name, _ in reachable_through("portainer")],
             ["a-cloud-host", "a-docker-host"],
         )
-
-    def test_which_domains_can_be_declared_is_what_the_token_may_edit(self):
-        sweep(A_CLOUDFLARE_TOKEN)
-
-        self.assertEqual(zone(NameContext())["connection_ref"], (("example-cloudflare",) * 2,))
 
     def test_a_broken_connection_is_offered_last_and_says_so(self):
         """Still offered, because it is the one that already exists.
@@ -809,7 +804,7 @@ class DependsOnceTests(TestCase):
     def setUp(self):
 
         for name in ("example.com", "example.net"):
-            declare(name.replace(".", "-"), "cloudflare.zone", {"zone": name, "connection_ref": "example-cloudflare"})
+            declare(name.replace(".", "-"), "cloudflare.zone", {"zone": name})
         declare(
             "www-record",
             "cloudflare.dns_record",

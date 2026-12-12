@@ -218,7 +218,7 @@ def _unconfirmed(resource: ManagedResource, provider) -> tuple[str, ...]:
     observed = observed_spec(resource)
     if observed is None:
         return ()
-    unobservable = set(provider.unobservable_fields)
+    unobservable = provider.uncompared_fields
     # Without the empty-value clause every DNS record but an MX would assert an
     # unconfirmed ``priority`` nothing can clear, since the provider rightly
     # reads none back for a type that has none.

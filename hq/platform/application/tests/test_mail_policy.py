@@ -210,7 +210,7 @@ class MailPageTests(TestCase):
                 },
                 enabled=True,
             )
-        declare("zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "cf"}, enabled=True)
+        declare("zone", "cloudflare.zone", {"zone": "example.com"}, enabled=True)
         self.user = operator(self.client)
         self.url = reverse("zones:mail", kwargs={"zone": "example.com"})
 

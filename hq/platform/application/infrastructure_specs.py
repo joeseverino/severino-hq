@@ -6,7 +6,7 @@ from typing import Any, override
 from django.utils.text import get_text_list
 from pydantic import Field, create_model
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import REFERENCE_COLUMNS, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, spec_withheld
@@ -388,8 +388,7 @@ class ResourceSearchDefinition(SearchDefinition):
         # A field that names another record holds HQ's filing of it, so it
         # is found and never shown.
         columns = super().columns(instance)
-        filed = {name: value for name, value in _declared(instance).items() if name in _spec_fields(instance.kind)[1]}
-        return {**columns, "identifiers": "\n".join((columns["identifiers"], *search_lines(filed)))}
+        return {**columns, "identifiers": "\n".join((columns["identifiers"], *search_lines(_filed(instance))))}
 
     @override
     def body(self, instance: Any) -> str:
@@ -397,16 +396,31 @@ class ResourceSearchDefinition(SearchDefinition):
         labels it. The status says only what it adds to the spec it
         reproduces."""
 
-        titles, filed = _spec_fields(instance.kind)
+        titles, _named = _spec_fields(instance.kind)
         status = instance.status if isinstance(instance.status, dict) else {}
         spec = instance.spec if isinstance(instance.spec, dict) else {}
         fields = {**_declared(instance), **{name: value for name, value in status.items() if name not in spec}}
+        filed = _filed(instance)
         return "\n".join(
             (
                 *search_lines({name: value for name, value in fields.items() if name not in filed}, titles),
                 *search_lines(instance.conditions),
             )
         )
+
+
+def _filed(instance: Any) -> dict[str, Any]:
+    """The fields of a record that name another one: the spec's (``Names``),
+    and a reference its reading carries beside the spec (``REFERENCE_COLUMNS``),
+    such as the connection a domain was read through."""
+
+    _titles, named = _spec_fields(instance.kind)
+    spec = _declared(instance)
+    status = instance.status if isinstance(instance.status, dict) else {}
+    return {
+        **{name: value for name, value in spec.items() if name in named},
+        **{name: value for name, value in status.items() if name in REFERENCE_COLUMNS and name not in spec},
+    }
 
 
 def _declared(instance: Any) -> dict[str, Any]:

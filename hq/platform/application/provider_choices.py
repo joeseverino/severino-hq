@@ -197,12 +197,9 @@ def _declared_roles() -> dict[str, str]:
 
 
 def zone(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
-    """Which domain to take responsibility for, and through which credential."""
+    """Which domain to take responsibility for."""
 
-    return {
-        "zone": _known_zones(),
-        "connection_ref": _connections_of(ZONE_KIND),
-    }
+    return {"zone": _known_zones()}
 
 
 def _known_zones() -> tuple[tuple[str, str], ...]:

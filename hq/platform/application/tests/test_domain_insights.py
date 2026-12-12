@@ -184,7 +184,7 @@ class RecordedResponsibilityTests(TestCase):
     def test_a_domain_is_recorded_rather_than_unobserved(self):
         from hq.platform.application.infrastructure import ResourceState, resource_health
 
-        resource = declare("a-domain", "cloudflare.zone", {"zone": "example.com", "connection_ref": "a-dns-account"})
+        resource = declare("a-domain", "cloudflare.zone", {"zone": "example.com"})
 
         # Recorded, and never good: nothing checks it.
         self.assertEqual(ResourceState(resource_health(resource)["state"]).tone, "neutral")
@@ -192,7 +192,7 @@ class RecordedResponsibilityTests(TestCase):
     def test_it_does_not_reach_the_attention_queue(self):
         from hq.platform.application.attention import infrastructure
 
-        declare("a-domain", "cloudflare.zone", {"zone": "example.com", "connection_ref": "a-dns-account"})
+        declare("a-domain", "cloudflare.zone", {"zone": "example.com"})
 
         self.assertEqual(infrastructure(), ())
 

@@ -175,10 +175,6 @@ DEVICE = ProviderSpec(
     identity=_tailnet_device_identity,
     key_hint=_tailnet_device_key_hint,
     choices="hq.platform.application.provider_choices:tailnet_device",
-    # HQ's own bookkeeping: Tailscale does not hold it and no device
-    # reading echoes it back, so a declaration setting it would assert a
-    # field nothing can confirm.
-    unobservable_fields=("connection_ref",),
     # HQ did not create the device and cannot delete it: running
     # `tailscale up` on the machine is what put it there. Removal means HQ
     # stops keeping its settings, as for a watched container. Left False,
@@ -329,9 +325,6 @@ POLICY = ProviderSpec(
     identity=lambda _spec: ("tailnet",),
     key_hint=lambda _spec: "tailnet-policy",
     name=lambda _spec: "Tailnet policy",
-    # As for a device: a policy reading returns the document, not how HQ
-    # fetched it.
-    unobservable_fields=("connection_ref",),
     # One policy per tailnet, which HQ did not create and cannot delete.
     # Removal means HQ stops keeping it, as for a device.
     declaration_only=True,

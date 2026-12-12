@@ -42,14 +42,20 @@ def agent(actor: str) -> Principal:
     return Principal(actor, "mcp", EVERYTHING, granted=EVERYTHING, person_key="example")
 
 
+def sample_spec(kind: str) -> dict:
+    """The spec the kind's sample record reproduces."""
+
+    return PROVIDERS[kind].record_spec(PROVIDERS[kind].sample_record or {}) or {}
+
+
 def declared(kind: str) -> ManagedResource:
     key = fresh_key()
-    declare(key, kind, dict(PROVIDERS[kind].sample_record or {}))
+    declare(key, kind, sample_spec(kind))
     return ManagedResource.objects.get(key=key)
 
 
 def record_payload(key: str, kind: str) -> dict:
-    return {"key": key, "kind": kind, "spec": dict(PROVIDERS[kind].sample_record or {}), "enabled": True}
+    return {"key": key, "kind": kind, "spec": sample_spec(kind), "enabled": True}
 
 
 def least_payload(spec, fields: set[str]) -> dict:

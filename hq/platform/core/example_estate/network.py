@@ -142,9 +142,7 @@ def _rewrite(hostname):
 
 
 def declare_zone():
-    ManagedResource.objects.create(
-        key=ZONE_KEY, kind="cloudflare.zone", spec={"zone": ZONE, "connection_ref": CLOUDFLARE}
-    )
+    ManagedResource.objects.create(key=ZONE_KEY, kind="cloudflare.zone", spec={"zone": ZONE})
     for key, *fields in PUBLIC_RECORDS:
         spec = record_spec("cloudflare.dns_record", _record(*fields))
         ManagedResource.objects.create(key=f"{ZONE_KEY}-{key}", kind="cloudflare.dns_record", spec=spec)

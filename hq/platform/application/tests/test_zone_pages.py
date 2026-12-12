@@ -19,7 +19,7 @@ class ZonePageTests(TestCase):
         operator(self.client, "op")
 
     def test_the_index_goes_straight_to_a_managed_domain(self):
-        declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": "cf-example"}, enabled=True)
+        declare("example-com", ZONE_KIND, {"zone": "example.com"}, enabled=True)
         response = self.client.get(reverse("zones:index"))
         self.assertRedirects(response, reverse("zones:detail", kwargs={"zone": "example.com"}))
 
@@ -29,7 +29,7 @@ class ZonePageTests(TestCase):
 
     @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
     def test_a_domain_s_record_page_sends_it_to_its_zone_page(self):
-        declare("a-domain", ZONE_KIND, {"zone": "example.com", "connection_ref": "cf-example"}, enabled=True)
+        declare("a-domain", ZONE_KIND, {"zone": "example.com"}, enabled=True)
         response = self.client.get(reverse("control_plane:detail", kwargs={"key": "a-domain"}))
 
         self.assertRedirects(response, reverse("zones:detail", args=["example.com"]), fetch_redirect_response=False)
@@ -46,7 +46,7 @@ class PublicDnsOffTests(TestCase):
         ManagedResource.objects.get_or_create(
             key="example-com",
             kind=ZONE_KIND,
-            defaults={"spec": {"zone": "example.com", "connection_ref": "cf-example"}, "enabled": True},
+            defaults={"spec": {"zone": "example.com"}, "enabled": True},
         )
         # A record HQ manages, so its row carries the controls that change it.
         declare(

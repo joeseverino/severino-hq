@@ -289,22 +289,20 @@ def _by_type(record_type: DNSRecordType) -> dict[str, Any]:
 
 
 class CloudflareZoneSpec(ProviderModel):
-    """A domain HQ is responsible for, and the connection that serves it.
+    """A domain HQ is responsible for.
 
     The credential sees every zone on the account, and a parked domain looks
     like a live one to a token, so declaring a zone is how an operator makes it
-    HQ's business. No settings yet: zone posture (TLS mode, minimum version,
-    HSTS) is read through `cloudflare_api`, and declaring it is the next field
-    set here.
+    HQ's business. The connection that serves it is the one its read came
+    through, kept in its status. No settings yet: zone posture (TLS mode,
+    minimum version, HSTS) is read through `cloudflare_api`, and declaring it
+    is the next field set here.
     """
 
     zone: RequiredText = Field(
         max_length=253,
         title="Domain",
         description="The domain itself, e.g. example.com.",
-    )
-    connection_ref: Annotated[ConnectionRef, Describe(api="The connection that manages this zone.")] = Field(
-        title="Served by",
     )
 
 
@@ -528,16 +526,12 @@ def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[Readout
     `application.zone_insights` on the domain page; a readout has no database.
     """
 
-    # Blank, so the record's page fills it with the connection named, linked.
-    del spec, status
-    return (ReadoutRow("Served by", "", "", ("connection_ref",)),)
+    del spec
+    return (ReadoutRow("Served by", "", str(status.get("connection_ref", "")), ()),)
 
 
 def _zone_from_record(record: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "zone": record.get("zone", ""),
-        "connection_ref": record.get("connection_ref", ""),
-    }
+    return {"zone": record.get("zone", "")}
 
 
 def _public_dns_applies(context: NameContext) -> str:
@@ -624,6 +618,7 @@ ZONE = ProviderSpec(
     hostnames=None,
     readout=_zone_readout,
     _from_record=_zone_from_record,
+    observed_fields=("connection_ref",),
     sample_record={"zone": "example.com", "connection_ref": "example-api"},
     choices="hq.platform.application.provider_choices:zone",
     identity=_zone_identity,

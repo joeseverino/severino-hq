@@ -9,7 +9,7 @@ ZONE = "cloudflare.zone"
 
 
 def a_declared_zone() -> None:
-    declare("example-zone", ZONE, {"zone": "example.com", "connection_ref": "example-dns"})
+    declare("example-zone", ZONE, {"zone": "example.com"})
 
 
 def registered(days: int, *, auto_renew: bool = False, raises: tuple[Says, ...] = ()) -> Example:

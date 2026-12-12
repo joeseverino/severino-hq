@@ -217,7 +217,7 @@ class PublicDNSPolicyTests(TestCase):
         # reconcile is locked, so there is nothing for the switch to protect
         # against, and refusing it would stop an operator saying what HQ owns
         # while preventing no change to anything.
-        self._save(ZONE_KIND, {"zone": "example.com", "connection_ref": "cf"}, "d")
+        self._save(ZONE_KIND, {"zone": "example.com"}, "d")
         self.assertTrue(ManagedResource.objects.filter(key="d").exists())
 
     @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
@@ -298,7 +298,7 @@ class UnrepresentableRecordTests(TestCase):
 
     def setUp(self):
         managing_everything(*DNS_CONNECTIONS)
-        declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": "cf-example"}, enabled=True)
+        declare("example-com", ZONE_KIND, {"zone": "example.com"}, enabled=True)
         self.records = [
             record("example.com", "A", "203.0.113.1", rid="a1"),
             record("_sip._tcp.example.com", "SRV", "10 5 5060 sip.example.com", rid="s1"),

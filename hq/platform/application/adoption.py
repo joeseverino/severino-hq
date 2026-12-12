@@ -311,7 +311,7 @@ def keeping(live: Live, declared: dict[str, Any]) -> Live:
     """``live``, with each field no sweep can observe as ``declared`` has it."""
 
     read = live_read(live)
-    unobservable = PROVIDERS[read.kind].unobservable_fields
+    unobservable = PROVIDERS[read.kind].uncompared_fields
     kept = {field: declared[field] for field in unobservable if field in declared}
     return _live(read.kind, {**read.spec, **kept})
 

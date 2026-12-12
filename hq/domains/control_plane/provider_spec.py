@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cache
-from typing import Annotated, Any, Literal, NamedTuple, get_args
+from typing import Annotated, Any, Literal, NamedTuple, get_args, get_type_hints
 
 from django.urls import NoReverseMatch
 from pydantic import (
@@ -21,7 +21,7 @@ from pydantic import (
     model_validator,
 )
 
-from hq.platform.application.command_fields import NonEmpty, Reason, checked
+from hq.platform.application.command_fields import NonEmpty, Reason, checked, names_of
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import Listed, capfirst, dotted, field_label, plural
@@ -37,6 +37,19 @@ from .observations.contract import ReadingPart, ServiceFacet
 from .permissions import Permission
 
 logger = logging.getLogger("severino.providers")
+
+
+@cache
+def connection_fields(spec_type: type) -> frozenset[str]:
+    """The fields of ``spec_type`` that name a connection: which one HQ
+    reaches the thing through, never a fact of the thing itself."""
+
+    hints = get_type_hints(spec_type, include_extras=True)
+    return frozenset(
+        name
+        for name, hint in hints.items()
+        if (names := names_of(hint)) is not None and names.resource == "connections"
+    )
 
 
 @cache
@@ -919,6 +932,15 @@ class ProviderSpec:
         fields = self.spec_type.model_fields
         if unknown := [name for name, _ in self.change_effects if name not in fields]:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
+
+    @property
+    def uncompared_fields(self) -> frozenset[str]:
+        """The fields a read is never held to: those no sweep can report back
+        (``unobservable_fields``), and each naming the connection HQ reaches
+        the thing through, which HQ chooses, so a read through another one is
+        never a change made outside HQ."""
+
+        return frozenset(self.unobservable_fields) | connection_fields(self.spec_type)
 
     def why_not_adoptable(self) -> Sentence:
         """Why a found record of this kind is never taken on, as a refusal says it."""

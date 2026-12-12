@@ -112,7 +112,7 @@ class ManagingConnectionTests(TestCase):
     def test_a_record_naming_none_needs_every_connection_of_its_kind_to_manage(self):
         connection("cloudflare_api", "example-dns", manages=True)
         connection("cloudflare_api", "example-other", manages=False)
-        declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": "example-dns"})
+        declare("example-com", ZONE_KIND, {"zone": "example.com"})
 
         swept()
 

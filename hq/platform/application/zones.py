@@ -382,10 +382,8 @@ def _zone_catalog(pinned: frozenset[str]) -> tuple[Zone, ...]:
             Zone(
                 zone=name,
                 resource_key=owner.key if owner else "",
-                connection_ref=(
-                    str((owner.spec if owner else {}).get("connection_ref", ""))
-                    or str(seen.get(name, {}).get("connection_ref", ""))
-                ),
+                # The connection whose read listed it, the one that serves it.
+                connection_ref=str(seen.get(name, {}).get("connection_ref", "")),
                 records=tuple(sorted(by_zone.get(name, []), key=_sort_key)),
                 observed_at=record_snapshot.observed_at if record_snapshot else None,
                 reachable=record_snapshot.reachable if record_snapshot else True,

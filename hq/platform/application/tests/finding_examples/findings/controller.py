@@ -101,7 +101,7 @@ def machine(
 
 
 def zone(key: str, seen: Ago | None = NOW):
-    return held(key, "cloudflare.zone", seen=seen, spec={"zone": f"{key}.example", "connection_ref": "example-dns"})
+    return held(key, "cloudflare.zone", seen=seen, spec={"zone": f"{key}.example"})
 
 
 def dns(key: str, kind: str, priority: int | None):

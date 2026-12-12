@@ -337,7 +337,7 @@ class OneDomainListTests(TestCase):
     """The API, the estate count and the domains page list the same domains."""
 
     def setUp(self):
-        declare("example-com", "cloudflare.zone", {"zone": "example.com", "connection_ref": "cf"}, enabled=True)
+        declare("example-com", "cloudflare.zone", {"zone": "example.com"}, enabled=True)
         # A record in a zone nothing declares or sweeps.
         declare(
             "www-example-org",
@@ -374,4 +374,10 @@ class OneDomainListTests(TestCase):
         self.assertEqual(found["records"][0]["declaration"], "www-example-org")
         self.assertIn("reachable", found)
         self.assertIsInstance(found["insights"], list)
+
+    def test_a_domain_is_served_by_the_connection_that_read_it(self):
+        from ..inventory_testing import store
+
+        store("cloudflare.zone", {"zone": "example.com", "connection_ref": "cf"})
+
         self.assertEqual(get_resource("domains", "example.com", principal=READER)["connection_ref"], "cf")

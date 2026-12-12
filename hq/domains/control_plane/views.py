@@ -140,13 +140,9 @@ def _titled(row: ReadoutRow, title: str) -> bool:
     return title == value or title.endswith(f"{LEADS_TO}{value}")
 
 
-def _linked_readout(record, readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
+def _linked_readout(readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
     """The readout, with each value that names a related entity, by its name
-    or what addresses it, as its link.
-
-    A blank connection field is filled from the connections the relation graph
-    says use this declaration.
-    """
+    or what addresses it, as its link."""
 
     related = {
         said: item.entity
@@ -155,21 +151,10 @@ def _linked_readout(record, readout: tuple[ReadoutRow, ...], relationships) -> t
         for said in (item.entity.label, item.entity.identity)
         if said
     }
-    connections = tuple(
-        item.entity for group in relationships.groups for item in group.items if item.entity.kind == "connection"
-    )
-    field = PROVIDERS[record["kind"]].spec_type.model_fields.get("connection_ref")
-    connection_label = (field.title or "") if field is not None else ""
     rows = []
     for label, desired, observed, _covers in readout:
         value = str(observed or desired or "")
-        if value in related:
-            links = (related[value],)
-        elif not value and connection_label and label == connection_label:
-            links = connections
-        else:
-            links = ()
-        rows.append((label, desired, observed, links))
+        rows.append((label, desired, observed, (related[value],) if value in related else ()))
     return tuple(rows)
 
 
@@ -517,7 +502,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         readout = () if kind == CONTAINER_KIND else readout_rows(self.row)
         title = self.get_page_title()
         context["readout_rows"] = _linked_readout(
-            record, tuple(row for row in readout if not _titled(row, title)), self.relationships
+            tuple(row for row in readout if not _titled(row, title)), self.relationships
         )
         # The readout row that says where it sends traffic names the machine
         # there, in place of a line of its own saying the same.

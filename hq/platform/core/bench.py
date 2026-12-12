@@ -600,7 +600,7 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
             _resource(
                 "cloudflare.zone",
                 zone.replace(".", "-"),
-                {"zone": zone, "connection_ref": "example-cloudflare_api"},
+                {"zone": zone},
                 now,
             )
         )
