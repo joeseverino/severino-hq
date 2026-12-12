@@ -177,6 +177,22 @@ func (d *Deployer) rehearse(ctx context.Context, image string) error {
 	return nil
 }
 
+// RehearseUnits is the part of a release's rehearsal the host of the release
+// before must pass first, run alone: each program a unit of image runs from
+// its tree started once in that unit's sandbox (sandboxes). CI's upgrade
+// scenario runs it there (deploy/ansible/molecule), as a deploy would before
+// anything of the release is installed.
+func (d *Deployer) RehearseUnits(ctx context.Context, image string) error {
+	r := &rehearsing{Deployer: d, image: image, log: d.Out, scratch: filepath.Join(d.Runtime, rehearsalName)}
+	r.clear()
+	defer r.clear()
+	if outcome := r.sandboxes(ctx); outcome != "ok" {
+		return fmt.Errorf("refusing %s: sandbox=%s", image, outcome)
+	}
+	fmt.Fprintln(d.Out, "sandbox=ok")
+	return nil
+}
+
 type rehearsing struct {
 	*Deployer
 	image, data, scratch string
