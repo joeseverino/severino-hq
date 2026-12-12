@@ -1069,9 +1069,9 @@ path from the public internet. Setting it up is
   or delivery id, is refused alone, never sent. A sender that resends a
   refused request until it is taken holds every later event behind a
   refusal, so its route (`InboundSpec.resends_refused`) sends such an event
-  by its names alone, as one HQ does not take, and answers 202. GitHub,
-  Tailscale and Cloudflare send each delivery on its own, so theirs keep the
-  400. A valid sender can make HQ
+  by its names alone, as one HQ does not take, and answers 202. Pocket ID's
+  audit-log stream is such a sender. GitHub, Tailscale and Cloudflare send
+  each delivery on its own, so theirs keep the 400. A valid sender can make HQ
   re-read a source with HQ's own credentials, and show what its fact says as
   told on a page until that subject's next read (`inbound_events.told`). A
   fact changes no reading, operation, approval or gate.
@@ -1092,6 +1092,16 @@ path from the public internet. Setting it up is
   An envelope usually carries its send time, so a batch sent again would
   hash anew: a sender that names each event (`delivery_pointer`) has each
   stored under that name, in whichever envelope carries it.
+- Pocket ID's audit-log stream (`AUDIT_LOG_STREAM_*`, its JSON format) sends
+  its key verbatim in `Authorization`, signing nothing, so the Worker
+  compares it with `POCKET_ID_WEBHOOK_SECRET` as it does Cloudflare's. Its
+  events sit under `events`, each named by its own `id`. An event that
+  changes a client or a group asks HQ's reconcile of `pocket_id.api` to read
+  Pocket ID again at the controller's next pass, which no sweep would do; a
+  forged one costs that read, once per reading. A sign-in or a sign-out
+  changes nothing HQ reads and is recorded as ignored: ending HQ's own
+  sessions stays the back-channel logout's, whose signed token HQ verifies
+  itself and the Worker never forwards.
 - Cloudflare's notifications carry the destination's secret itself in
   `cf-webhook-auth`, signing nothing, so the Worker compares it with
   `CLOUDFLARE_WEBHOOK_SECRET` in constant time, over the two values' SHA-256
@@ -1108,7 +1118,7 @@ path from the public internet. Setting it up is
   three or more, for its signature or token raises
   `events-worker-refusing`, naming the secret to check.
 - Its secrets, `GITHUB_WEBHOOK_SECRET`, `TAILSCALE_WEBHOOK_SECRET`,
-  `CLOUDFLARE_WEBHOOK_SECRET` and `SOCKET_TOKEN`, live in a 1Password item of the operator's, and the
+  `CLOUDFLARE_WEBHOOK_SECRET`, `POCKET_ID_WEBHOOK_SECRET` and `SOCKET_TOKEN`, live in a 1Password item of the operator's, and the
   listener holds the same
   `SOCKET_TOKEN` as the `cloudflare_events` connection's credential. They
   are Worker secrets, set by `mise run worker:deploy --with-secrets` from the

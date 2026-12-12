@@ -70,6 +70,7 @@ lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
+lazy from .inbound_events import told_since
 lazy from .run_evidence import RUN_EVENTS, RunEvent, run_said
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
 
@@ -267,12 +268,15 @@ def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
         digest = hashlib.sha256(said.encode()).hexdigest()[:16]
         return True, "Automatic: it was changed outside HQ.", f"drift-{digest}"
     # No sweep reads it, so the reconcile is what reads it again, once per
-    # reading, and the next day again if that one failed.
+    # reading, and the next day again if that one failed: on its schedule, and
+    # once an event asks, since no sweep answers that ask.
     provider = PROVIDERS.get(resource.kind)
     if provider is not None and provider.rechecked_every:
         read_at = resource.last_observed_at
         if freshness(resource.kind, read_at).due:
             return True, "Automatic: HQ checks it again on its schedule.", f"recheck-{iso(read_at)}"
+        if read_at is not None and told_since(resource.kind, read_at):
+            return True, "Automatic: an event said it changed.", f"recheck-{iso(read_at)}"
     return False, "", ""
 
 

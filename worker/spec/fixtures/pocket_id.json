@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "source": "pocket-id",
+  "instanceId": "00000000-0000-4000-8000-0000000000aa",
+  "sentAt": "2026-12-12T14:08:20.961123Z",
+  "count": 3,
+  "events": [
+    {
+      "schemaVersion": 1,
+      "source": "pocket-id",
+      "instanceId": "00000000-0000-4000-8000-0000000000aa",
+      "id": "354d3e9b-1f32-4f0e-90ec-2bd7a53ac5c5",
+      "time": "2026-12-12T14:08:19Z",
+      "eventType": "CLIENT_SECRET_CREATED",
+      "outcome": "success",
+      "authMethod": "session",
+      "actorUserId": "00000000-0000-4000-8000-000000000201",
+      "clientIp": "192.0.2.10",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+      "attributes": {
+        "actorId": "00000000-0000-4000-8000-000000000201",
+        "actorName": "admin",
+        "actorType": "user",
+        "city": "Zurich",
+        "country": "Switzerland"
+      },
+      "metadata": {
+        "clientID": "example-agent",
+        "clientName": "Example agent",
+        "via": "session"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "source": "pocket-id",
+      "instanceId": "00000000-0000-4000-8000-0000000000aa",
+      "id": "afa6eb85-bacb-43c6-96dc-1d8fcc3f8fe1",
+      "time": "2026-12-12T14:08:19Z",
+      "eventType": "CLIENT_GROUP_REMOVED",
+      "outcome": "success",
+      "authMethod": "session",
+      "actorUserId": "00000000-0000-4000-8000-000000000201",
+      "clientIp": "192.0.2.10",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+      "attributes": {
+        "actorId": "00000000-0000-4000-8000-000000000201",
+        "actorName": "admin",
+        "actorType": "user",
+        "city": "Zurich",
+        "country": "Switzerland"
+      },
+      "metadata": {
+        "clientID": "example-agent",
+        "clientName": "Example agent",
+        "groupID": "00000000-0000-4000-8000-000000000301",
+        "groupName": "Example operators",
+        "via": "session"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "source": "pocket-id",
+      "instanceId": "00000000-0000-4000-8000-0000000000aa",
+      "id": "40076462-b5d1-4957-b607-8d424cbbaaf9",
+      "time": "2026-12-12T14:08:19Z",
+      "eventType": "SESSION_REVOKED",
+      "outcome": "success",
+      "authMethod": "session",
+      "actorUserId": "00000000-0000-4000-8000-000000000201",
+      "targetUserId": "00000000-0000-4000-8000-000000000201",
+      "clientIp": "192.0.2.10",
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+      "attributes": {
+        "actorId": "00000000-0000-4000-8000-000000000201",
+        "actorName": "admin",
+        "actorType": "user",
+        "city": "Zurich",
+        "country": "Switzerland"
+      },
+      "metadata": {
+        "device": "Safari on macOS",
+        "via": "session"
+      }
+    }
+  ]
+}

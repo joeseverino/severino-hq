@@ -715,6 +715,7 @@ const (
 	InboundProviderCloudflareAPI InboundProvider = "cloudflare_api"
 	InboundProviderGitHubApp     InboundProvider = "github_app"
 	InboundProviderHost          InboundProvider = "host"
+	InboundProviderPocketID      InboundProvider = "pocket_id"
 	InboundProviderTailscale     InboundProvider = "tailscale"
 )
 
@@ -726,6 +727,8 @@ func (e InboundProvider) Valid() bool {
 	case InboundProviderGitHubApp:
 		return true
 	case InboundProviderHost:
+		return true
+	case InboundProviderPocketID:
 		return true
 	case InboundProviderTailscale:
 		return true

@@ -53,6 +53,7 @@
       "/github",
       "/tailscale",
       "/cloudflare",
+      "/pocket-id",
       "/socket"
     ]
   },
@@ -61,6 +62,7 @@
       "GITHUB_WEBHOOK_SECRET",
       "TAILSCALE_WEBHOOK_SECRET",
       "CLOUDFLARE_WEBHOOK_SECRET",
+      "POCKET_ID_WEBHOOK_SECRET",
       "SOCKET_TOKEN"
     ]
   }

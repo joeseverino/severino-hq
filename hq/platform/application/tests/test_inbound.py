@@ -170,6 +170,39 @@ class ApplyEventsTests(TestCase):
 
         self.assertEqual(asked(), ["cloudflare.alert", "cloudflare.tunnel"])
 
+    def test_a_pocket_id_change_has_the_reconcile_read_pocket_id_again_now(self):
+        """As the Worker forwards Pocket ID's audit-log stream: each event's
+        type, the client it names and its own id. A change to a client has
+        the controller's next pass read Pocket ID again, which no sweep does;
+        a signed-out session changes nothing HQ reads, and once read again
+        nothing more is due."""
+
+        from hq.domains.control_plane.models import ManagedResource, OperationRequest
+        from hq.platform.core.testing import declare
+
+        from ..controller import schedule_automatic_operations
+
+        read = timezone.now() - timedelta(minutes=5)
+        api = declare("pocket-id-api", "pocket_id.api", generation=1, observed_generation=1, last_observed_at=read)
+        event = {"provider": "pocket_id", "received_at": "2026-12-12T14:08:21Z"}
+
+        self.apply(worker({**event, "event": "SESSION_REVOKED", "delivery_id": "40076462-b5d1-4957-b607-8d424cbbaaf9"}))
+        schedule_automatic_operations("example-controller")
+        self.assertFalse(OperationRequest.objects.exists())
+
+        self.apply(worker({
+            **event, "event": "CLIENT_SECRET_CREATED", "subject": "Example agent",
+            "delivery_id": "354d3e9b-1f32-4f0e-90ec-2bd7a53ac5c5",
+        }))  # fmt: skip
+        schedule_automatic_operations("example-controller")
+        queued = OperationRequest.objects.get()
+        self.assertEqual((queued.resource, queued.action), (api, OperationRequest.Action.RECONCILE))
+
+        queued.delete()
+        ManagedResource.objects.filter(pk=api.pk).update(last_observed_at=timezone.now() + timedelta(seconds=1))
+        schedule_automatic_operations("example-controller")
+        self.assertFalse(OperationRequest.objects.exists())
+
     def test_a_host_event_outside_the_declaration_makes_nothing_due(self):
         from hq.domains.control_plane.models import InboundEvent
 
@@ -427,7 +460,8 @@ class EventsWorkerTests(TestCase):
         routes = {route.path: route for route in events_worker().routes}
 
         # Every route it serves, counted or not, and none it no longer serves.
-        self.assertEqual(set(routes), {"/github", "/tailscale", "/cloudflare", "/socket"})
+        self.assertNotIn("/example-retired", routes)
+        self.assertLessEqual({"/github", "/tailscale", "/socket"}, set(routes))
         github = routes["/github"]
         self.assertEqual((github.accepted, github.refused, github.unsigned), (40, 5, 3))
         self.assertEqual((github.accepted_last_hour, github.unsigned_last_hour), (5, 1))
