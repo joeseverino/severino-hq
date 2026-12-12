@@ -88,15 +88,14 @@
 .section-tracks, .section-tracks > .section-body { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
 .section-tracks > .section-head { grid-column: 1 / -1; }
 .section-tracks > .section-body { row-gap: var(--space-3); }
-/* A member grown past what a card holds, by what a reader opened (a fold, a
-   chart's data) or by a table longer than a card (`data-long`, drawn_tables),
-   would stretch its partners into tall empty boxes, so while one is in a row
-   the row stops sharing its height and each member stands at its own (a
-   pair's member leaves its rows, since a subgrid always fills them). A table
-   in a closed fold draws nothing and counts for nothing. */
-:is(.two-col, .split, .section-flow, .domain-charts):has(> .section :is(details[open], .table-scroll[data-long]):not(details:not([open]) *)) > .section:not(details) {
-  display: flex;
-  align-self: start;
+/* A layout any of whose members is or holds a fold, or holds a table longer
+   than a card (`data-long`, drawn_tables), does not share its rows' height:
+   each member stands at its own, so opening a fold changes no other member,
+   and a long table never stretches its partners into tall empty boxes (a
+   pair's member leaves its rows, since a subgrid always fills them). */
+:is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) {
+  & > * { align-self: start; }
+  & > .section:not(details) { display: flex; }
 }
 
 /* Sections stacked in one column of a pair, at the pair's own gap. */
