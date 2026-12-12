@@ -498,6 +498,11 @@ def _checks_running(owner: AbstractBaseUser) -> None:
     update_steps.checks_running()
 
 
+def _approve_held(owner: AbstractBaseUser) -> None:
+    _updates(owner)
+    example_estate.automation.in_the_way(web_principal(owner))
+
+
 def _source_update(owner: AbstractBaseUser) -> None:
     _updates(owner)
     example_estate.work.source_update()
@@ -637,6 +642,8 @@ SEEDS: dict[str, Seed] = {
     "app-update-checks-running": _on_estate(_checks_running),
     # The open app update's checks failed, with nothing that says why.
     "app-update-checks-failed": _on_estate(_checks_failed),
+    # The open app update's approval held by another run working on its machine.
+    "update-approve-held": _on_estate(_approve_held),
     # An open update of the sources the built app's image is built from, checks passing.
     "app-update-source": _on_estate(_source_update),
     # Applied only by a playbook written for another machine.

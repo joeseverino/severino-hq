@@ -506,9 +506,9 @@ class ApproveUpdateTests(TestCase):
                 # Drawn unusable, saying why, rather than refused once pressed.
                 act, state = page.context["container"]["act"], page.context["container"]["state"]
                 self.assertEqual(act.refusal, state.approval.held)
-                # Its Approve step says the same, linked to the run in its way.
+                # Its Approve step says what clears it, linked to the run in its way.
                 (approve,) = [step for step in state.flow.steps if step.title == "Approve"]
-                self.assertEqual(approve.standing.note, state.approval.held)
+                self.assertEqual(approve.standing.label, state.approval.clears)
                 self.assertEqual(approve.standing.url, run_url(str(held["operation"]["id"])))
                 transaction.set_rollback(True)
 

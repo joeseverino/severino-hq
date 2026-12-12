@@ -195,9 +195,11 @@ def _approve(state: UpdateState) -> Read:
         return _login_refused(state)
     if state.kind != UpdateKind.OPEN:
         return Read(Standing(IDLE), yours=True)
-    if held := state.approval.held:
+    if state.approval.held:
+        # What clears it, in a few words, linked to the run in its way: the
+        # disabled press already says why.
         run = state.approval.run
-        return Read(Standing(IDLE, held, word=state.approval.clears, url=run.url if run else ""), yours=True)
+        return Read(Standing(IDLE, word=state.approval.clears, url=run.url if run else ""), yours=True)
     return Read(Standing(IDLE, state.approval.said, word="Yours now"), yours=True)
 
 
@@ -384,6 +386,8 @@ UPDATE = SequenceSpec(
         "checks-running": Example("app-update-checks-running", _UPDATED, CHECKS, RUNNING, APPROVE),
         "checks-failed": Example("app-update-checks-failed", _UPDATED, CHECKS, FAILED, APPROVE),
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE, APPROVE),
+        # Another run working on its machine holds the press until it ends.
+        "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _BUILT, APPROVE, IDLE, APPROVE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
