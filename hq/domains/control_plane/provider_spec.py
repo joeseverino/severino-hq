@@ -675,6 +675,9 @@ class ProviderSpec:
     # unset (``sweeps``): a sentence rather than a boolean, since "nothing can
     # reach it" and "no collector has been written yet" are different states.
     unobserved_reason: str = ""
+    # For a kind no sweep reads, the type its apply reports as its status,
+    # the one ``ManagedResource.status`` is read through (``providers.reported``).
+    status_type: type[ProviderModel] | None = None
     # For a kind no sweep reads, how often the controller's reconcile reads
     # again what it applied, where something outside HQ moves it (a
     # certificate's installs, and so what each serves). None: only HQ's own

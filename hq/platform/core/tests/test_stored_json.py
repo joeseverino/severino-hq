@@ -6,8 +6,10 @@ from django.core.management import CommandError, call_command
 from django.test import TestCase
 
 from hq.domains.control_plane.models import AdoptedCatalog, ManagedResource
+from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.core.stored_json import refusals
 
 
 def _checked() -> tuple[str, bool]:
@@ -49,3 +51,20 @@ class StoredValuesTests(TestCase):
         self.assertTrue(refused)
         (line,) = [line for line in said.splitlines() if f"/{proxy.pk}/" in line]
         self.assertIn(f"{ManagedResource._meta.label}.status", line)
+
+    def test_a_status_its_kind_s_reported_type_refuses_is_refused(self):
+        typed = {
+            kind: provider.status_type for kind, provider in PROVIDERS.items() if getattr(provider, "status_type", None)
+        }
+        self.assertTrue(typed, "No kind declares the type its apply reports.")
+        for kind, status_type in typed.items():
+            with self.subTest(kind):
+                # What an encoder that writes an empty list as null reports.
+                held = dict.fromkeys(status_type.model_fields)
+                resource = ManagedResource.objects.create(
+                    key=f"example-{kind.replace('.', '-')}", kind=kind, status=held
+                )
+
+                refused = [found for found in refusals() if found.row == str(resource.pk) and found.field == "status"]
+
+                self.assertTrue(refused)
