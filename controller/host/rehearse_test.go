@@ -359,7 +359,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		t.Errorf("the release is %q", data)
 	}
 
-	var web, plan string
+	var web, migrate, plan string
 	copied := false
 	for _, call := range f.calls() {
 		if !strings.HasPrefix(call, "docker run") || isSetup(call) {
@@ -371,6 +371,8 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		switch {
 		case strings.HasPrefix(call, "docker run -d"):
 			web = call
+		case strings.HasPrefix(call, migrateCall):
+			migrate = call
 		case strings.HasPrefix(call, planCall):
 			plan = call
 		case strings.Contains(call, "source=severino-hq_severino_data,target=/src"):
@@ -387,6 +389,13 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	}
 	if strings.Contains(web, "severino-hq_severino_data") {
 		t.Error("the rehearsal's web process was given the live database")
+	}
+	// HQ refuses to start, its release phase first, on a value that names
+	// no holder (hq.E114); a copy keeps a file, and never reaches the signer.
+	for _, call := range []string{web, migrate} {
+		if !strings.Contains(call, "--env SEVERINO_CLIENT_KEY=file ") || strings.Contains(call, "/run/severino-hq-sign") {
+			t.Errorf("the rehearsal's container is not told its key is a file, or reaches the signer: %s", call)
+		}
 	}
 	if strings.Contains(plan, "target=/data") || strings.Contains(plan, "--apply") {
 		t.Errorf("the controller was given the database or applied: %s", plan)
