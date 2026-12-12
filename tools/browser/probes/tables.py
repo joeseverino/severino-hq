@@ -725,11 +725,14 @@ PAST_THE_GUTTER = (
       const words = quoted.exec(mark.content)?.[1];
       if (!words?.trim() || mark.display === 'none') continue;
       if (el.matches('input, img, select, textarea, br, hr, iframe, svg, svg *') || !el.checkVisibility() || inScroller(el)) break;
+      // Its style written as one block: a mark computes hundreds of
+      // properties, and WebKit's setProperty is costly on each call.
       const drawn = document.createElement('span');
+      let style = '';
       for (const name of mark) {
-        if (name !== 'content') drawn.style.setProperty(name, mark.getPropertyValue(name));
+        if (name !== 'content') style += `${name}: ${mark.getPropertyValue(name)};`;
       }
-      drawn.style.setProperty('transition', 'none');
+      drawn.style.cssText = `${style} transition: none;`;
       drawn.textContent = words;
       marks.push({el, side, words, drawn});
     }
