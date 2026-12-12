@@ -376,8 +376,10 @@ CONNECTIONS = {
             " its webhook at the inbound-events Worker."
         ),
         create_url="https://github.com/settings/apps/new",
-        # What a deployment an apply makes is created with.
-        writes=(GitHub.DEPLOYMENTS_WRITE,),
+        # What the controller's own tokens write with: a deployment an apply
+        # makes and its statuses, an extension's admission check run, a
+        # comment on a pull request, and a merge (its contents and the pull request).
+        writes=(GitHub.CHECKS_WRITE, GitHub.CONTENTS_WRITE, GitHub.DEPLOYMENTS_WRITE, GitHub.PULL_REQUESTS_WRITE),
         gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
         grants=Grants(readings.INSTALLATION_KIND, _short, _surplus, _grant, registration=readings.WEBHOOK_KIND),
     ),

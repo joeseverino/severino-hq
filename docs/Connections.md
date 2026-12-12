@@ -150,6 +150,7 @@ Permissions, and no others:
 
 - `Actions: Read-only`
 - `Administration: Read-only`
+- `Checks: Read & write`
 - `Checks: Read-only`
 - `Code scanning alerts: Read-only (API: security_events)`
 - `Commit statuses: Read & write (API: statuses)`

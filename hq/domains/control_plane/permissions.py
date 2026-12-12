@@ -130,6 +130,7 @@ class GitHub(Permission):
     ACTIONS_READ = "Actions", "read"
     ADMINISTRATION_READ = "Administration", "read"
     CHECKS_READ = "Checks", "read"
+    CHECKS_WRITE = "Checks", "write"
     CODE_SCANNING_ALERTS_READ = "Code scanning alerts", "read", "security_events"
     COMMIT_STATUSES_READ = "Commit statuses", "read", "statuses"
     COMMIT_STATUSES_WRITE = "Commit statuses", "write", "statuses"
