@@ -395,10 +395,11 @@ docker exec severino-hq python manage.py sign_in_key
 It prints the Issuer, HQ's own address (`https://hq.example.com`); the
 Subject, HQ's client ID; the Audience, the provider's issuer URL; and the
 public key. Each assertion names those three and carries a one-use `jti`. In
-Pocket ID: turn on Federated client credentials (Administration, Application
-configuration, Features); on HQ's client, add a federated client credential
-with that Issuer, Subject and Audience, choose Public keys, paste the key,
-turn Replay protection on, and save. A client created Confidential also holds a secret, which nothing uses: remove
+Pocket ID: turn on Federated client credentials (Administration,
+Configuration, Features), which shows the section of a client's Credentials
+tab that holds them; on HQ's client, add a federated client credential with
+that Issuer, Subject and Audience, choose Public keys, paste the key, turn
+Replay protection on, and save. A client created Confidential also holds a secret, which nothing uses: remove
 it. Then set the `SEVERINO_OIDC_*` variables and `SEVERINO_OIDC_ENABLED=1` on
 the item; the next render restarts HQ on them.
 

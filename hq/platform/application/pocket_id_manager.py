@@ -57,11 +57,13 @@ def sign_in() -> SignIn:
 
 
 def _steps(manager: str, origin: str, issuer: str, public_key: str) -> tuple[Do, ...]:
+    # Each in the words Pocket ID v3.0.0's admin screens use. Its Features
+    # switches show or hide those screens' sections, never what its API takes.
     return (
         Do(
-            "In Pocket ID, under Administration, Application configuration, Features, turn on Federated client "
-            "credentials.",
-            label="Feature",
+            "In Pocket ID, under Administration, Configuration, Features, turn on Federated client credentials and "
+            "APIs.",
+            label="Features",
         ),
         Do(
             "Under Administration, Clients, add a client named Severino HQ manager, of type Public, and set a custom "
@@ -70,12 +72,12 @@ def _steps(manager: str, origin: str, issuer: str, public_key: str) -> tuple[Do,
             label="Client ID",
         ),
         Do(
-            "On the client's page, set its type to Confidential and save. Pocket ID makes a secret only for a client "
-            "created confidential, so this one holds none.",
+            "On the client's General tab, set its type to Confidential and save. Pocket ID makes a secret only for a "
+            "client created confidential, so this one holds none.",
             label="Confidential",
         ),
         Do(
-            "Under Credentials, Federated client credentials, add a credential with this Issuer.",
+            "On its Credentials tab, under Federated client credentials, add a credential with this Issuer.",
             value=origin,
             label="Issuer",
         ),
@@ -88,8 +90,8 @@ def _steps(manager: str, origin: str, issuer: str, public_key: str) -> tuple[Do,
             label="Public key",
         ),
         Do(
-            "Under API access, add the API Pocket ID with these permissions As itself, and save the access. Pocket ID "
-            "asks for your passkey again.",
+            "On its Access tab, under API access, add the API Pocket ID with these permissions As itself, and press "
+            "Save access. Pocket ID asks for your passkey again.",
             value=" ".join(scope.api for scope in MANAGER_SCOPES),
             label="Permissions",
         ),

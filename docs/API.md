@@ -80,10 +80,11 @@ that only the controller holds. Once, in Pocket ID:
 1. Register HQ's manager client, which proves itself with a key the
    controller holds and no secret, with the values and steps the Connections
    page shows.
-2. In **Administration → Claim mappings**, duplicate the built-in policy
-   and, in the copy, mark **Access token** on the `groups`, `email` and
-   `email_verified` mappings, leaving each released with its own scope
-   (`groups`, `email`). Make the copy the **Default policy**: a client
+2. In **Administration → Configuration → Features**, turn on **Claim
+   mappings**. Then in **Administration → Claim mappings**, duplicate the
+   built-in policy and, in the copy, mark **Access token** on the `groups`,
+   `email` and `email_verified` mappings, leaving each released with its own
+   scope (`groups`, `email`). Make the copy the **Default policy**: a client
    registered by its metadata document, as an MCP client is, takes the
    default. HQ resolves an agent's role from those claims
    ([Roles](Security.md#roles)) and refuses a person's token without
