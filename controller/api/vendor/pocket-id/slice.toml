@@ -12,7 +12,10 @@ sends = [
   "PUT_/api/admin/apis/:id/permissions",
 ]
 
-# HQ's API is found by its resource, and its clients are read page by page.
+# HQ's API is found by its resource, and its clients' grants are read page by page.
 [queries]
 "GET_/api/admin/apis" = ["search", "pagination[page]", "pagination[limit]"]
 "GET_/api/admin/apis/:id/clients" = ["pagination[page]", "pagination[limit]"]
+# Every client and every claim-mapping policy, read page by page.
+"GET_/api/admin/clients" = ["pagination[page]", "pagination[limit]"]
+"GET_/api/admin/claim-mapping-policies" = ["pagination[page]", "pagination[limit]"]
