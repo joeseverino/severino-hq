@@ -134,6 +134,12 @@ class Attribution:
         actor = self._agent(self.actor)
         return f"{actor}, {self.door}" if self.door else actor
 
+    def words_as_stored(self, client: str) -> bool:
+        """Whether ``client`` reads as the id it was verified as, never a
+        name it chose for itself."""
+
+        return self._agent(client) == client
+
     def _agent(self, client: str) -> str:
         """An agent's client as a person reads it: the name its metadata
         document gives it (``client_names``), else its client id. Only a
