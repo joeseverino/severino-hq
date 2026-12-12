@@ -133,7 +133,16 @@ def as_members(view: Any) -> None:
 
 
 def said_in_words(view: Any) -> None:
-    """Check types and words as a view is built, leaving quoted record text as written."""
+    """Refuse a view model whose text a machine wrote, or a value that is not text.
+
+    A field typed ``str`` holds a str, a flag is only a field typed ``bool``
+    (or ``bool | None``, a flag that may be unknown),
+    and each str a field holds, in a tuple too, is words. A field named
+    ``label`` or ``…_label`` is a label. A field marked ``QUOTED``, or
+    ``quoted_when`` its flag is set, holds a record's own text, shown as it
+    was written, so it is not held to words, nor is ``Quoted`` text in any
+    field. A field typed by an enum holds its member (``as_members``).
+    """
 
     as_members(view)
     for field in _fields_of(type(view)):
@@ -146,11 +155,11 @@ def said_in_words(view: Any) -> None:
             )
         if field.quoted is True or (field.quoted and getattr(view, field.quoted)):
             continue
-        # Most optional fields are empty. Check their types above, but
-        # never run the text patterns on an empty string or a flag.
+        # An empty str, a flag or None holds no words, and most optional
+        # fields hold one; its type was checked above.
         if value is None or isinstance(value, bool) or (type(value) is str and not value):
             continue
-        _check_text(value, field, field.holds)
+        _check_text(value, field)
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,12 +220,13 @@ def refused(said: str, logged: str, error: type[Exception] | Exception = ValueEr
     raise error
 
 
-def _check_text(value: Any, field: _Field, holds: tuple[type, ...] | None = None) -> None:
-    """Check text directly, inside tuples and in a run explicitly declared beside text."""
+def _check_text(value: Any, field: _Field) -> None:
+    """Hold each str in ``value`` to words, in a tuple too, or in a run its
+    field declares beside text (a ``labels.Listed``)."""
 
     if isinstance(value, str):
         in_words(value, field.where, label=field.label)
-    elif isinstance(value, tuple) or (holds and type(value) in holds and isinstance(value, Iterable)):
+    elif isinstance(value, tuple) or (type(value) in (field.holds or ()) and isinstance(value, Iterable)):
         for item in value:
             _check_text(item, field)
 
