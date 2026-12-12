@@ -748,6 +748,18 @@ def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Pe
     )
 
 
+def _surplus(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[str, ...]:
+    """Each group the token grants, as "<group> (<level>)", that is no Read
+    and that HQ does not ask for."""
+
+    wanted = {permission.api for permission in asked}
+    return tuple(
+        name
+        for name in record.get("granted") or ()
+        if name not in wanted and not name.rpartition(" (")[0].endswith(" Read")
+    )
+
+
 def _grant(
     _records: tuple[Mapping[str, Any], ...], _registered: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
 ) -> Granted:
@@ -791,7 +803,7 @@ CONNECTIONS = {
         # cloudflare.contact_inbox declaration), and a domain's DNS records
         # and the ACME challenges a certificate order writes there.
         writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
-        grants=Grants(readings.API_TOKEN_KIND, _short, _grant, extender=_EXTENDER),
+        grants=Grants(readings.API_TOKEN_KIND, _short, _surplus, _grant, extender=_EXTENDER),
         gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",

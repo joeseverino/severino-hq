@@ -114,6 +114,8 @@ class ConnectionInstance:
     scopes_known: bool = False
     # What its service refused, for one that refuses rather than lists grants.
     refused_scopes: tuple[str, ...] = ()
+    # Each write it is granted that nothing HQ does through it uses.
+    surplus_scopes: tuple[str, ...] = ()
     ability_names: tuple[str, ...] = ()
     targets: tuple[ConnectionLink, ...] = ()
     dependencies: tuple[ConnectionLink, ...] = ()

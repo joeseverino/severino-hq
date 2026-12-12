@@ -368,11 +368,11 @@ def _check_reading(instance: ConnectionInstance) -> None:
 def _check_grants(instance: ConnectionInstance) -> None:
     """The credential a connection holds and the scopes it reports granted."""
 
-    for scopes in (instance.granted_scopes, instance.refused_scopes):
+    for scopes in (instance.granted_scopes, instance.refused_scopes, instance.surplus_scopes):
         if len(scopes) != len(set(scopes)) or any(not SCOPE_NAME.fullmatch(scope) for scope in scopes):
             raise ImproperlyConfigured(f"Connection {instance.id!r} has invalid granted scopes.")
     if instance.credential_model == "none" and any(
-        (instance.granted_scopes, instance.refused_scopes, instance.scopes_known)
+        (instance.granted_scopes, instance.refused_scopes, instance.surplus_scopes, instance.scopes_known)
     ):
         raise ImproperlyConfigured(f"Connection {instance.id!r} is keyless but reports grants.")
 

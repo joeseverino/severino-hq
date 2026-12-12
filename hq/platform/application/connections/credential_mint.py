@@ -144,6 +144,8 @@ class CredentialFix:
     pages: tuple[tuple[str, str], ...] = ()
     # Whether the provider states every permission the credential holds (its grants' records).
     stated: bool = False
+    # Each write permission its grants give that HQ does not ask for, as the provider names it.
+    surplus: tuple[str, ...] = ()
 
     @property
     def expiring(self) -> bool:
@@ -275,6 +277,7 @@ class _Ungranted:
     # Whether every grant read states what it grants.
     stated: bool = False
     records: tuple[Mapping[str, Any], ...] = ()
+    surplus: tuple[str, ...] = ()
 
     @property
     def step(self) -> str:
@@ -287,9 +290,10 @@ class _Ungranted:
 
 def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: tuple[Any, ...]) -> _Ungranted:
     """What a credential lacks of ``asked``: what its service ``refused``
-    and, granted at its provider, what its grants state it lacks
+    and, where its provider states its grants, what they state it lacks
     (``ConnectionKind.grants``), or, for a grant read without its details,
-    what reading them needs, which their absence proves missing."""
+    what reading them needs, which their absence proves missing; and the
+    writes they give beyond ``asked``."""
 
     grants = kind.grants if kind else None
     if grants is None:
@@ -299,10 +303,11 @@ def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: 
     unread = tuple(name for name in OBSERVATIONS[grants.kind].requires if name in asked) if None in shorts else ()
     missing = tuple(dict.fromkeys((*refused, *unread, *(name for short in shorts for name in short or ()))))
     stated = bool(records) and None not in shorts
-    if not missing:
-        return _Ungranted(stated=stated, records=records)
+    surplus = tuple(dict.fromkeys(name for record in records for name in grants.surplus(record, asked)))
+    if not missing or grants.grant is None:
+        return _Ungranted(missing, stated=stated, records=records, surplus=surplus)
     registered = tuple(records_for_connection(grants.registration, connection_ref)) if grants.registration else ()
-    return _Ungranted(missing, grants.grant(records, registered, missing), stated, records)
+    return _Ungranted(missing, grants.grant(records, registered, missing), stated, records, surplus)
 
 
 def _fix(row: Any, sight: Any) -> CredentialFix:
@@ -321,6 +326,7 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
         by_hand=ungranted.step,
         pages=ungranted.pages,
         stated=ungranted.stated,
+        surplus=ungranted.surplus,
     )
     # A permission its provider grants on the credential it has is added
     # there, by its task where one adds it; only a credential refused or

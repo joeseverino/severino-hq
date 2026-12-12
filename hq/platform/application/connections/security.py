@@ -264,7 +264,8 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
 def _example(record: Mapping[str, Any]) -> Inputs:
     """The connections standard's subject holding the one connection ``record``
     says, or none when it is empty: its kind, what the checks of its
-    abilities found, whether it needs a key, and when it was last read."""
+    abilities found, the writes it holds that HQ does not use, whether it
+    needs a key, and when it was last read."""
 
     evidence = tuple(record.get("evidence", ()))
     held = ConnectionView(
@@ -273,6 +274,7 @@ def _example(record: Mapping[str, Any]) -> Inputs:
             kind=record.get("kind", ""),
             keyless=record.get("keyless", False),
             observed_at=record.get("observed_at"),
+            surplus_scopes=tuple(record.get("surplus", ())),
         ),
         tuple(Row(evidence=found) for found in evidence),
         lifecycle=record.get("lifecycle", Lifecycle.REACHABLE),

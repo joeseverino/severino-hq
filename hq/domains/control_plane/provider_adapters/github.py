@@ -318,6 +318,15 @@ def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Pe
     return tuple(permission for permission in asked if not _gives(granted, permission))
 
 
+def _surplus(_record: Mapping[str, Any], _asked: tuple[Permission, ...]) -> tuple[str, ...]:
+    """None: an installation grants no more than the App's registration,
+    which ``deploy/github-apps.json`` holds to what HQ's controller and its
+    pipeline ask of the one App, so its writes beyond this connection's are
+    the pipeline's."""
+
+    return ()
+
+
 def _grant(
     records: tuple[Mapping[str, Any], ...], apps: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
 ) -> Granted:
@@ -367,7 +376,7 @@ CONNECTIONS = {
         # What a deployment an apply makes is created with.
         writes=(GitHub.DEPLOYMENTS_WRITE,),
         gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
-        grants=Grants(readings.INSTALLATION_KIND, _short, _grant, registration=readings.WEBHOOK_KIND),
+        grants=Grants(readings.INSTALLATION_KIND, _short, _surplus, _grant, registration=readings.WEBHOOK_KIND),
     ),
 }
 
