@@ -318,6 +318,7 @@ func hostChecker(out io.Writer) *host.Checker {
 		Command: hostcore.Command, Out: out,
 		SignKeys: host.SignKeyDir, SignSockets: host.SignSocketDir,
 		Account: host.SystemAccount, GroupID: host.SystemGroupID,
+		HostConfig: host.ConfigFile,
 	}
 }
 

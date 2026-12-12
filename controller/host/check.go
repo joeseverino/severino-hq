@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // What a check of the deploy host exits with: the host is ready for this
@@ -46,6 +48,8 @@ type Checker struct {
 	SignKeys, SignSockets string
 	Account               func(name string) (uid uint32, groups []string, err error)
 	GroupID               func(name string) (uint32, error)
+	// HostConfig is host.json, which names what holds the web's key.
+	HostConfig string
 
 	failed, unverified bool
 }
@@ -71,6 +75,7 @@ func (c *Checker) skip(format string, args ...any) {
 func (c *Checker) Check(ctx context.Context) int {
 	c.verified(ctx)
 	c.signers(ctx)
+	c.webKey(ctx)
 	c.egress(ctx)
 	c.rootsAlone(hostRelative, "a sudo rule runs %s as root")
 	c.rootsAlone(edgeRelative, "an edge installs %s as its root receiver")
@@ -201,6 +206,48 @@ func (c *Checker) signers(ctx context.Context) {
 		default:
 			c.bad("%s has not run since this release was installed; run 'sudo systemctl start %s' there, then 'journalctl -u %s' says how it ended", unit, unit, unit)
 		}
+	}
+}
+
+// webKeyShown is the running web's key holder (ClientKeyEnv=...) and
+// "mounted" when the signer's socket directory is, as docker inspect prints
+// them: the one variable of its environment, so nothing else of it is read.
+const webKeyShown = `{{range .Config.Env}}{{if eq (index (split . "=") 0) "` + ClientKeyEnv + `"}}{{.}}{{end}}{{end}} ` +
+	`{{range .Mounts}}{{if eq .Destination "` + SignSocketTarget + `"}}mounted{{end}}{{end}}`
+
+// webKey: the running web holds its sign-in key as host.json names it now.
+// hq-host run-web decides it once, as the web starts (ClientKeyOf), so a
+// signer named or removed after the start is taken up only by a restart.
+func (c *Checker) webKey(ctx context.Context) {
+	config, err := LoadConfig(c.HostConfig)
+	if err != nil {
+		c.skip("%v, so the running web's key holder is not compared with it", err)
+		return
+	}
+	shown, err := c.output(ctx, "docker", "inspect", "--format", webKeyShown, hostcore.Container)
+	if err != nil {
+		c.skip("the running web cannot be inspected here, so its key holder is not compared with %s's", c.HostConfig)
+		return
+	}
+	held, mounted := "", false
+	for field := range strings.FieldsSeq(shown) {
+		if mode, ok := strings.CutPrefix(field, ClientKeyEnv+"="); ok {
+			held = mode
+		}
+		mounted = mounted || field == "mounted"
+	}
+	want := ClientKeyOf(config, SignWebDir)
+	switch {
+	case held == "":
+		c.skip("the running web is told no key holder: its release predates the choice, and a deploy of this one starts one that is")
+	case held == want.mode && (want.dir == "" || mounted):
+		c.ok("the running web holds its sign-in key as %s names (%s)", c.HostConfig, held)
+	default:
+		if want.dir != "" && held == want.mode {
+			held += ", without the signer's socket"
+		}
+		c.bad("the running web holds its sign-in key as %s, and %s names %s; 'sudo systemctl restart %s' there starts it so",
+			held, c.HostConfig, want.mode, hostcore.WebUnit)
 	}
 }
 

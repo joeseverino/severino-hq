@@ -386,7 +386,27 @@ sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision web
 sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision controller
 ```
 
-Each says what holds its key. On a host without a TPM, leave `signer` out and
+Each says what holds its key. Register each as below.
+
+On a host already running HQ, the order is: add `signer` to `host.json`,
+`hq-host install`, provision each key and register it, then restart the web,
+which reads what holds its key only as it starts, and check:
+
+```sh
+sudo systemctl restart severino-hq-web
+```
+
+```sh
+/usr/local/lib/severino-hq/deploy/bin/hq-host check
+```
+
+`hq-host check` fails while the running web holds its key otherwise than
+`host.json` names, with that restart. Add `signer` only once a release that
+knows it runs on the host: an earlier `hq-host` refuses a `host.json` with a
+member it does not know, so its setup, `hq-host verify` and the controller's
+grants would stop reading the file until the deploy.
+
+On a host without a TPM, leave `signer` out and
 print what to register, which makes the key file the first time:
 
 ```sh

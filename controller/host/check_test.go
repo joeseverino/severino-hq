@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // checkHost is a deploy host as the previous release left it, answering a
@@ -38,6 +40,10 @@ type checkHost struct {
 	// for a password instead.
 	tables, table string
 	nftDenied     bool
+	// web is what docker inspect shows of the running web's key holder, as
+	// webKeyShown prints it; webGone fails the inspect.
+	web     string
+	webGone bool
 }
 
 func newCheckHost(t *testing.T) *checkHost {
@@ -47,15 +53,21 @@ func newCheckHost(t *testing.T) *checkHost {
 		groups: []string{"signer", TPMGroup},
 		tables: "table inet host_filter\ntable ip filter\ntable inet " + EgressTable + "\n",
 		// nft lists with a tab per level and wraps a long set.
-		table: strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1)}
+		table: strings.Replace(EgressRules(), "100.64.0.0/10, ", "100.64.0.0/10,\n\t\t\t\t     ", 1),
+		web:   ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName) + " mounted"}
 	lib := filepath.Join(root, "lib")
+	config := filepath.Join(root, "host.json")
+	if err := os.WriteFile(config, []byte(hostJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	h.checker = &Checker{
 		Lib: lib, RootUID: uint32(os.Getuid()),
 		FreeBytes: DeployFreeBytes, Free: func(string) (uint64, error) { return h.free, nil },
 		Command: h.command, Out: &h.out,
 		SignKeys: filepath.Join(root, "keys"), SignSockets: filepath.Join(root, "sockets"),
-		Account: func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
-		GroupID: func(string) (uint32, error) { return uint32(os.Getgid()), nil },
+		Account:    func(string) (uint32, []string, error) { return uint32(os.Getuid()), h.groups, h.account },
+		GroupID:    func(string) (uint32, error) { return uint32(os.Getgid()), nil },
+		HostConfig: config,
 	}
 	for _, caller := range SignCallers {
 		h.dir(filepath.Join(root, "keys", caller), 0o700)
@@ -102,6 +114,11 @@ func (h *checkHost) command(ctx context.Context, name string, args ...string) *e
 		unit := args[len(args)-1]
 		shown := map[string]string{DriftUnit: h.drift, SignProbeOf(SignWeb): h.probe, SignProbeOf(SignController): h.probe}[unit]
 		return answer("Id="+unit+"\n"+shown, 0)
+	case strings.HasPrefix(call, "docker inspect --format "):
+		if h.webGone {
+			return answer("Error: No such object: severino-hq\n", 1)
+		}
+		return answer(h.web+"\n", 0)
 	case strings.HasPrefix(call, "sudo -n nft list") && h.nftDenied:
 		return answer("sudo: a password is required\n", 1)
 	case call == "sudo -n nft list tables":
@@ -323,4 +340,34 @@ func TestEachSignerAndWhatItsProbeSaidAreTheCheck(t *testing.T) {
 	if strings.Contains(out, SignerOf(SignWeb)) {
 		t.Errorf("a release before the signer's accounts checks them:\n%s", out)
 	}
+}
+
+// The running web holds its sign-in key as host.json names it now, or the
+// check fails with the restart that starts it so: run-web decides it once,
+// at the start, so a signer named after it is otherwise never taken up. A web
+// that cannot be inspected leaves the verdict to the rest.
+func TestTheRunningWebHoldsItsKeyAsHostJSONNamesNow(t *testing.T) {
+	h := newCheckHost(t)
+	restart := "'sudo systemctl restart " + hostcore.WebUnit + "' there starts it so"
+
+	h.check(CheckReady)
+
+	h.web = ClientKeyEnv + "=" + ClientKeyInFile
+	out := h.check(CheckFailed)
+	h.says(out, "FAIL    the running web holds its sign-in key as file, and "+h.checker.HostConfig+" names tpm:")
+	h.says(out, restart)
+
+	h.web = ClientKeyEnv + "=" + ClientKeyInTPM + filepath.Join(SignSocketTarget, SignSocketName)
+	h.says(h.check(CheckFailed), "without the signer's socket")
+
+	withoutSigner, _, _ := strings.Cut(hostJSON, ",\n  \"signer\"")
+	if err := os.WriteFile(h.checker.HostConfig, []byte(withoutSigner+"\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.says(h.check(CheckFailed), restart)
+	h.web = ClientKeyEnv + "=" + ClientKeyInFile
+	h.check(CheckReady)
+
+	h.webGone = true
+	h.says(h.check(CheckReady), "skip    the running web cannot be inspected here")
 }
