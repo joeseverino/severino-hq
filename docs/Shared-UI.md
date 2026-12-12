@@ -1817,11 +1817,15 @@ page: a `<section>` labeled by its heading. Its head stands on the page: the hea
 standing in it, the lede under it and the aside beside it. Its body follows in the frame. After
 the body comes its foot, drawn only with one: the line that says how to read it (what a figure
 means, where the numbers come from), quieter than the body. The heading's line is one control
-tall, so a control beside it adds no height and heads in one row are one height. The aside is one
-box at the row's end, so its parts (a count, a dot, a link) wrap as one line of text, and it keeps
-to one line while the row has room for it. A long heading shares its row with the aside while it
-keeps 20rem there, its words wrapping beside it, so the aside takes a line of its own only when the
-two cannot share one. The box draws that line in the count's quiet voice,
+tall, so a control beside it adds no height and heads in one row are one height. The head is laid
+out as Primer's PageHeader lays one out: the heading at the row's start, a control in the aside (a
+button, a form's, an ask, a calendar's arrows) at that row's end, and the aside's words after the
+controls, at the row's end while they fit there and otherwise on the next row from its start,
+filling it, so the words keep their place whether a control is drawn or not. Words with no control
+are one box, so their parts (a count, a dot, a link) wrap as one line of text. A long heading
+shares its row with the aside while it keeps 20rem there, its words wrapping beside it, so the
+aside takes a line of its own only when the two cannot share one. The aside draws its words in
+the count's quiet voice,
 a link in it set at the size of its link to the rest, so a page writes the words alone. What draws its own edges, cells or fill fills the frame
 with no inset and no second border, as a card's flush list group does in Bootstrap. That is a
 table's region, a band of facts, a row of metrics, a month's grid, or a list whose rows carry
