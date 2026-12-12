@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.consoles import cloudflare_zone
-from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.routes import reverse
 
@@ -24,9 +23,8 @@ from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
 from .steps import Do, Outside, Runs, Yours
-lazy from ..facts import inventory_records
 lazy from ..freshness import never_read
-lazy from ..zone_insights import TLS_MODES, caa_issuers, covering
+lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
 lazy from ..zones import ZONE_KIND, zone_catalog
 
 if TYPE_CHECKING:
@@ -47,9 +45,6 @@ MANAGED_ISSUER = "letsencrypt.org"
 # page and its Email page, and its TLS and certificates'.
 MAIL_CARD = "mail"
 SECURITY_CARD = "security"
-
-# Cloudflare's documented order of SSL modes, weakest first.
-_SSL_ORDER = ("off", "flexible", "full", "strict")
 
 
 def _zones(estate: FindingEstate) -> tuple:
@@ -137,18 +132,6 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-def _strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
-    """A readable posture as (mode rank, minimum TLS version), or None."""
-
-    if not found:
-        return None
-    mode = str(found.get("ssl", "")).lower().replace("full_strict", "strict")
-    if mode not in _SSL_ORDER:
-        return None
-    version = tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
-    return _SSL_ORDER.index(mode), version
-
-
 def _posture_words(found: dict) -> tuple[str, str]:
     """A posture's mode and minimum version, as Cloudflare's settings name them."""
 
@@ -170,20 +153,10 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
 
     if not any(node.kind == "zone" for node in estate.nodes()):
         return ()
-    postures: dict[str, dict] = {}
-    for _snapshot, record in inventory_records(ZONE_KIND):
-        if name := normalized_hostname(record.get("zone")):
-            postures[name] = dict(record.get("posture") or {})
+    postures = zone_postures()
     found = []
     for name, mine in sorted(postures.items()):
-        strength = _strength(mine)
-        if strength is None:
-            continue
-        stronger = [
-            (theirs, other, posture)
-            for other, posture in sorted(postures.items())
-            if other != name and (theirs := _strength(posture)) is not None and theirs > strength
-        ]
+        stronger = stronger_postures(name, postures)
         if not stronger:
             continue
         _rank, best, target = max(stronger, key=lambda each: each[0])

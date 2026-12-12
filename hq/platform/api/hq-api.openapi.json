@@ -3494,6 +3494,21 @@
           }
         }
       },
+      "ChallengesClearedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ChallengesClearedSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "ChangeConflict": {
         "content": {
           "application/json": {
@@ -9212,6 +9227,44 @@
         ],
         "type": "object"
       },
+      "ChallengesCleared": {
+        "additionalProperties": false,
+        "description": "The left-over challenge records whose deletion was asked for.",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/CallMessage"
+          },
+          "records": {
+            "description": "The keys of the challenge records asked to be deleted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "records",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ChallengesClearedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChallengesCleared"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChangeConflictRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -9756,8 +9809,46 @@
       },
       "CloudflareZoneSpec": {
         "additionalProperties": false,
-        "description": "A domain HQ is responsible for.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. The connection that serves it is the one its read came\nthrough, kept in its status. No settings yet: zone posture (TLS mode,\nminimum version, HSTS) is read through `cloudflare_api`, and declaring it\nis the next field set here.",
+        "description": "A domain HQ is responsible for.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. The connection that serves it is the one its read came\nthrough, kept in its status. Its TLS settings are held only where one is\nset here; an empty one is left as Cloudflare holds it.",
         "properties": {
+          "min_tls_version": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1.0",
+                  "1.1",
+                  "1.2",
+                  "1.3"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The lowest TLS version HQ sets the domain to accept; null leaves Cloudflare's.",
+            "title": "Minimum TLS version"
+          },
+          "ssl": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "flexible",
+                  "full",
+                  "strict"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The encryption mode HQ sets; null leaves Cloudflare's.",
+            "title": "Encryption mode"
+          },
           "zone": {
             "description": "The domain itself, e.g. example.com.",
             "maxLength": 253,
@@ -18052,7 +18143,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Which channel told HQ: `worker` or `host`.",
+            "description": "Which channel told HQ: `worker`, `local` or `host`.",
             "type": "string"
           },
           "subject": {
@@ -18764,6 +18855,54 @@
         },
         "required": [
           "payload"
+        ],
+        "type": "object"
+      },
+      "InfrastructureZoneChallengesDeleteRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The domain whose left-over challenge records to delete: its key.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "InfrastructureZoneTlsUpdateRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The domain whose TLS settings to raise: its key.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
         ],
         "type": "object"
       },
@@ -39991,6 +40130,156 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/infrastructure.zone.challenges.delete/": {
+      "post": {
+        "description": "Delete the ACME challenge records a domain still holds after the issuance that made them.",
+        "operationId": "infrastructureZoneChallengesDeleteV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureZoneChallengesDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ChallengesClearedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Delete left-over challenge records",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.zone.challenges.delete",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
+    "/api/v2/capabilities/infrastructure.zone.tls.update/": {
+      "post": {
+        "description": "Raise a domain's encryption mode and minimum TLS version to the strongest another domain uses.",
+        "operationId": "infrastructureZoneTlsUpdateV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureZoneTlsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResourceSavedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Raise a domain's TLS settings",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.zone.tls.update",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/lookup.address.read/": {
       "post": {
         "description": "Ask what name and which allocation a public address belongs to.",
@@ -41458,6 +41747,8 @@
                 "infrastructure.resource.uploads.allow",
                 "infrastructure.service.adopt",
                 "infrastructure.zone.adopt",
+                "infrastructure.zone.challenges.delete",
+                "infrastructure.zone.tls.update",
                 "lookup.address.read",
                 "lookup.name.read",
                 "pin.choose",
@@ -45069,7 +45360,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:worker|host)(?:,(?:worker|host))*$",
+              "pattern": "^(?:worker|local|host)(?:,(?:worker|local|host))*$",
               "title": "Source",
               "type": "string"
             },
@@ -45411,6 +45702,20 @@
                   "target": "{$response.body#/data/items/0/key}"
                 }
               },
+              "infrastructureZoneChallengesDeleteV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneChallengesDeleteV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureZoneTlsUpdateV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneTlsUpdateV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
               "listInfrastructureV2": {
                 "operationId": "listInfrastructureV2",
                 "parameters": {
@@ -45595,6 +45900,22 @@
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
                 "requestBody": {
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureZoneChallengesDeleteV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneChallengesDeleteV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureZoneTlsUpdateV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneTlsUpdateV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },

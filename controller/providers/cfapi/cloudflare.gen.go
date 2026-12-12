@@ -1724,6 +1724,9 @@ type AccessApplicationsListAccessApplicationsParams struct {
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
 
+// AccessApplicationsUpdateAnAccessApplicationJSONBody defines body for AccessApplicationsUpdateAnAccessApplication for application/json ContentType.
+type AccessApplicationsUpdateAnAccessApplicationJSONBody = any
+
 // AccessServiceTokensListServiceTokensParams defines parameters for AccessServiceTokensListServiceTokens.
 type AccessServiceTokensListServiceTokensParams struct {
 	Page    *int `form:"page,omitempty" json:"page,omitempty"`
@@ -1776,6 +1779,9 @@ type WorkerDeploymentsListDeploymentsParams struct {
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
 
+// WorkerScriptPostSubdomainJSONBody defines body for WorkerScriptPostSubdomain for application/json ContentType.
+type WorkerScriptPostSubdomainJSONBody = any
+
 // ZonesGetParams defines parameters for ZonesGet.
 type ZonesGetParams struct {
 	Page    *float32 `form:"page,omitempty" json:"page,omitempty"`
@@ -1800,6 +1806,9 @@ type ListZoneRulesetsParams struct {
 	PerPage *int    `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
 
+// ZoneSettingsEditSingleSettingJSONBody defines body for ZoneSettingsEditSingleSetting for application/json ContentType.
+type ZoneSettingsEditSingleSettingJSONBody = any
+
 // CertificatePacksListCertificatePacksParams defines parameters for CertificatePacksListCertificatePacks.
 type CertificatePacksListCertificatePacksParams struct {
 	Page    *float32                                          `form:"page,omitempty" json:"page,omitempty"`
@@ -1810,14 +1819,23 @@ type CertificatePacksListCertificatePacksParams struct {
 // CertificatePacksListCertificatePacksParamsStatus defines parameters for CertificatePacksListCertificatePacks.
 type CertificatePacksListCertificatePacksParamsStatus string
 
+// AccessApplicationsUpdateAnAccessApplicationJSONRequestBody defines body for AccessApplicationsUpdateAnAccessApplication for application/json ContentType.
+type AccessApplicationsUpdateAnAccessApplicationJSONRequestBody = AccessApplicationsUpdateAnAccessApplicationJSONBody
+
 // D1QueryDatabaseJSONRequestBody defines body for D1QueryDatabase for application/json ContentType.
 type D1QueryDatabaseJSONRequestBody = D1QueryDatabaseJSONBody
+
+// WorkerScriptPostSubdomainJSONRequestBody defines body for WorkerScriptPostSubdomain for application/json ContentType.
+type WorkerScriptPostSubdomainJSONRequestBody = WorkerScriptPostSubdomainJSONBody
 
 // DNSRecordsForAZoneCreateDNSRecordJSONRequestBody defines body for DNSRecordsForAZoneCreateDNSRecord for application/json ContentType.
 type DNSRecordsForAZoneCreateDNSRecordJSONRequestBody = DNSRecordsForAZoneCreateDNSRecordJSONBody
 
 // DNSRecordsForAZoneUpdateDNSRecordJSONRequestBody defines body for DNSRecordsForAZoneUpdateDNSRecord for application/json ContentType.
 type DNSRecordsForAZoneUpdateDNSRecordJSONRequestBody = DNSRecordsForAZoneUpdateDNSRecordJSONBody
+
+// ZoneSettingsEditSingleSettingJSONRequestBody defines body for ZoneSettingsEditSingleSetting for application/json ContentType.
+type ZoneSettingsEditSingleSettingJSONRequestBody = ZoneSettingsEditSingleSettingJSONBody
 
 // AsIamResourcesTypeObjectString returns the union data inside the IamResources as a IamResourcesTypeObjectString
 func (t IamResources) AsIamResourcesTypeObjectString() (IamResourcesTypeObjectString, error) {
@@ -2026,6 +2044,17 @@ type ClientInterface interface {
 	// AccessApplicationsListAccessApplications performs a GET /accounts/{account_id}/access/apps (the `AccessApplicationsListAccessApplications` operationId) request.
 	AccessApplicationsListAccessApplications(ctx context.Context, accountID string, params *AccessApplicationsListAccessApplicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// AccessApplicationsGetAnAccessApplication performs a GET /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsGetAnAccessApplication` operationId) request.
+	AccessApplicationsGetAnAccessApplication(ctx context.Context, accountID string, appID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AccessApplicationsUpdateAnAccessApplicationWithBody performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request,
+	// with any type of body and a specified content type.
+	AccessApplicationsUpdateAnAccessApplicationWithBody(ctx context.Context, accountID string, appID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AccessApplicationsUpdateAnAccessApplication performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request.
+	// Takes a body of the `application/json` content type.
+	AccessApplicationsUpdateAnAccessApplication(ctx context.Context, accountID string, appID string, body AccessApplicationsUpdateAnAccessApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// AccessServiceTokensListServiceTokens performs a GET /accounts/{account_id}/access/service_tokens (the `AccessServiceTokensListServiceTokens` operationId) request.
 	AccessServiceTokensListServiceTokens(ctx context.Context, accountID string, params *AccessServiceTokensListServiceTokensParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2076,6 +2105,14 @@ type ClientInterface interface {
 	// WorkerScriptGetSubdomain performs a GET /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptGetSubdomain` operationId) request.
 	WorkerScriptGetSubdomain(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// WorkerScriptPostSubdomainWithBody performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request,
+	// with any type of body and a specified content type.
+	WorkerScriptPostSubdomainWithBody(ctx context.Context, accountID string, scriptName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WorkerScriptPostSubdomain performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request.
+	// Takes a body of the `application/json` content type.
+	WorkerScriptPostSubdomain(ctx context.Context, accountID string, scriptName string, body WorkerScriptPostSubdomainJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// WorkerSubdomainGetSubdomain performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
 	WorkerSubdomainGetSubdomain(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -2125,6 +2162,14 @@ type ClientInterface interface {
 	// ZoneSettingsGetSingleSetting performs a GET /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsGetSingleSetting` operationId) request.
 	ZoneSettingsGetSingleSetting(ctx context.Context, zoneID string, settingID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ZoneSettingsEditSingleSettingWithBody performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request,
+	// with any type of body and a specified content type.
+	ZoneSettingsEditSingleSettingWithBody(ctx context.Context, zoneID string, settingID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ZoneSettingsEditSingleSetting performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ZoneSettingsEditSingleSetting(ctx context.Context, zoneID string, settingID string, body ZoneSettingsEditSingleSettingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CertificatePacksListCertificatePacks performs a GET /zones/{zone_id}/ssl/certificate_packs (the `CertificatePacksListCertificatePacks` operationId) request.
 	CertificatePacksListCertificatePacks(ctx context.Context, zoneID string, params *CertificatePacksListCertificatePacksParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
@@ -2145,6 +2190,47 @@ func (c *API) AccountsListAccounts(ctx context.Context, params *AccountsListAcco
 // AccessApplicationsListAccessApplications performs a GET /accounts/{account_id}/access/apps (the `AccessApplicationsListAccessApplications` operationId) request.
 func (c *API) AccessApplicationsListAccessApplications(ctx context.Context, accountID string, params *AccessApplicationsListAccessApplicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewAccessApplicationsListAccessApplicationsRequest(c.Server, accountID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AccessApplicationsGetAnAccessApplication performs a GET /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsGetAnAccessApplication` operationId) request.
+func (c *API) AccessApplicationsGetAnAccessApplication(ctx context.Context, accountID string, appID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAccessApplicationsGetAnAccessApplicationRequest(c.Server, accountID, appID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AccessApplicationsUpdateAnAccessApplicationWithBody performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request,
+// with any type of body and a specified content type.
+func (c *API) AccessApplicationsUpdateAnAccessApplicationWithBody(ctx context.Context, accountID string, appID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAccessApplicationsUpdateAnAccessApplicationRequestWithBody(c.Server, accountID, appID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AccessApplicationsUpdateAnAccessApplication performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *API) AccessApplicationsUpdateAnAccessApplication(ctx context.Context, accountID string, appID string, body AccessApplicationsUpdateAnAccessApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAccessApplicationsUpdateAnAccessApplicationRequest(c.Server, accountID, appID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2365,6 +2451,34 @@ func (c *API) WorkerScriptGetSubdomain(ctx context.Context, accountID string, sc
 	return c.Client.Do(req)
 }
 
+// WorkerScriptPostSubdomainWithBody performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request,
+// with any type of body and a specified content type.
+func (c *API) WorkerScriptPostSubdomainWithBody(ctx context.Context, accountID string, scriptName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWorkerScriptPostSubdomainRequestWithBody(c.Server, accountID, scriptName, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WorkerScriptPostSubdomain performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *API) WorkerScriptPostSubdomain(ctx context.Context, accountID string, scriptName string, body WorkerScriptPostSubdomainJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWorkerScriptPostSubdomainRequest(c.Server, accountID, scriptName, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // WorkerSubdomainGetSubdomain performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
 func (c *API) WorkerSubdomainGetSubdomain(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWorkerSubdomainGetSubdomainRequest(c.Server, accountID)
@@ -2564,6 +2678,34 @@ func (c *API) ZoneSettingsGetSingleSetting(ctx context.Context, zoneID string, s
 	return c.Client.Do(req)
 }
 
+// ZoneSettingsEditSingleSettingWithBody performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request,
+// with any type of body and a specified content type.
+func (c *API) ZoneSettingsEditSingleSettingWithBody(ctx context.Context, zoneID string, settingID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewZoneSettingsEditSingleSettingRequestWithBody(c.Server, zoneID, settingID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ZoneSettingsEditSingleSetting performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *API) ZoneSettingsEditSingleSetting(ctx context.Context, zoneID string, settingID string, body ZoneSettingsEditSingleSettingJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewZoneSettingsEditSingleSettingRequest(c.Server, zoneID, settingID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // CertificatePacksListCertificatePacks performs a GET /zones/{zone_id}/ssl/certificate_packs (the `CertificatePacksListCertificatePacks` operationId) request.
 func (c *API) CertificatePacksListCertificatePacks(ctx context.Context, zoneID string, params *CertificatePacksListCertificatePacksParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCertificatePacksListCertificatePacksRequest(c.Server, zoneID, params)
@@ -2712,6 +2854,101 @@ func NewAccessApplicationsListAccessApplicationsRequest(server string, accountID
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewAccessApplicationsGetAnAccessApplicationRequest constructs an http.Request for the AccessApplicationsGetAnAccessApplication method
+func NewAccessApplicationsGetAnAccessApplicationRequest(server string, accountID string, appID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "app_id", appID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/accounts/" + pathParam0 + "/access/apps/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAccessApplicationsUpdateAnAccessApplicationRequest calls the generic AccessApplicationsUpdateAnAccessApplication builder with application/json body
+func NewAccessApplicationsUpdateAnAccessApplicationRequest(server string, accountID string, appID string, body AccessApplicationsUpdateAnAccessApplicationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAccessApplicationsUpdateAnAccessApplicationRequestWithBody(server, accountID, appID, "application/json", bodyReader)
+}
+
+// NewAccessApplicationsUpdateAnAccessApplicationRequestWithBody constructs an http.Request for the AccessApplicationsUpdateAnAccessApplication method, with any body, and a specified content type
+func NewAccessApplicationsUpdateAnAccessApplicationRequestWithBody(server string, accountID string, appID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "app_id", appID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/accounts/" + pathParam0 + "/access/apps/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -3573,6 +3810,60 @@ func NewWorkerScriptGetSubdomainRequest(server string, accountID string, scriptN
 	return req, nil
 }
 
+// NewWorkerScriptPostSubdomainRequest calls the generic WorkerScriptPostSubdomain builder with application/json body
+func NewWorkerScriptPostSubdomainRequest(server string, accountID string, scriptName string, body WorkerScriptPostSubdomainJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewWorkerScriptPostSubdomainRequestWithBody(server, accountID, scriptName, "application/json", bodyReader)
+}
+
+// NewWorkerScriptPostSubdomainRequestWithBody constructs an http.Request for the WorkerScriptPostSubdomain method, with any body, and a specified content type
+func NewWorkerScriptPostSubdomainRequestWithBody(server string, accountID string, scriptName string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "script_name", scriptName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/accounts/" + pathParam0 + "/workers/scripts/" + pathParam1 + "/subdomain"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewWorkerSubdomainGetSubdomainRequest constructs an http.Request for the WorkerSubdomainGetSubdomain method
 func NewWorkerSubdomainGetSubdomainRequest(server string, accountID string) (*http.Request, error) {
 	var err error
@@ -4186,6 +4477,60 @@ func NewZoneSettingsGetSingleSettingRequest(server string, zoneID string, settin
 	return req, nil
 }
 
+// NewZoneSettingsEditSingleSettingRequest calls the generic ZoneSettingsEditSingleSetting builder with application/json body
+func NewZoneSettingsEditSingleSettingRequest(server string, zoneID string, settingID string, body ZoneSettingsEditSingleSettingJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewZoneSettingsEditSingleSettingRequestWithBody(server, zoneID, settingID, "application/json", bodyReader)
+}
+
+// NewZoneSettingsEditSingleSettingRequestWithBody constructs an http.Request for the ZoneSettingsEditSingleSetting method, with any body, and a specified content type
+func NewZoneSettingsEditSingleSettingRequestWithBody(server string, zoneID string, settingID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "zone_id", zoneID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "setting_id", settingID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/zones/" + pathParam0 + "/settings/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewCertificatePacksListCertificatePacksRequest constructs an http.Request for the CertificatePacksListCertificatePacks method
 func NewCertificatePacksListCertificatePacksRequest(server string, zoneID string, params *CertificatePacksListCertificatePacksParams) (*http.Request, error) {
 	var err error
@@ -4325,6 +4670,21 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	AccessApplicationsListAccessApplicationsWithResponse(ctx context.Context, accountID string, params *AccessApplicationsListAccessApplicationsParams, reqEditors ...RequestEditorFn) (*AccessApplicationsListAccessApplicationsReply, error)
 
+	// AccessApplicationsGetAnAccessApplicationWithResponse performs a GET /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsGetAnAccessApplication` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AccessApplicationsGetAnAccessApplicationWithResponse(ctx context.Context, accountID string, appID string, reqEditors ...RequestEditorFn) (*AccessApplicationsGetAnAccessApplicationReply, error)
+
+	// AccessApplicationsUpdateAnAccessApplicationWithBodyWithResponse performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AccessApplicationsUpdateAnAccessApplicationWithBodyWithResponse(ctx context.Context, accountID string, appID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AccessApplicationsUpdateAnAccessApplicationReply, error)
+
+	// AccessApplicationsUpdateAnAccessApplicationWithResponse performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	AccessApplicationsUpdateAnAccessApplicationWithResponse(ctx context.Context, accountID string, appID string, body AccessApplicationsUpdateAnAccessApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*AccessApplicationsUpdateAnAccessApplicationReply, error)
+
 	// AccessServiceTokensListServiceTokensWithResponse performs a GET /accounts/{account_id}/access/service_tokens (the `AccessServiceTokensListServiceTokens` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -4405,6 +4765,16 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	WorkerScriptGetSubdomainWithResponse(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*WorkerScriptGetSubdomainReply, error)
 
+	// WorkerScriptPostSubdomainWithBodyWithResponse performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	WorkerScriptPostSubdomainWithBodyWithResponse(ctx context.Context, accountID string, scriptName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WorkerScriptPostSubdomainReply, error)
+
+	// WorkerScriptPostSubdomainWithResponse performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	WorkerScriptPostSubdomainWithResponse(ctx context.Context, accountID string, scriptName string, body WorkerScriptPostSubdomainJSONRequestBody, reqEditors ...RequestEditorFn) (*WorkerScriptPostSubdomainReply, error)
+
 	// WorkerSubdomainGetSubdomainWithResponse performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -4480,6 +4850,16 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ZoneSettingsGetSingleSettingWithResponse(ctx context.Context, zoneID string, settingID string, reqEditors ...RequestEditorFn) (*ZoneSettingsGetSingleSettingReply, error)
 
+	// ZoneSettingsEditSingleSettingWithBodyWithResponse performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ZoneSettingsEditSingleSettingWithBodyWithResponse(ctx context.Context, zoneID string, settingID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ZoneSettingsEditSingleSettingReply, error)
+
+	// ZoneSettingsEditSingleSettingWithResponse performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ZoneSettingsEditSingleSettingWithResponse(ctx context.Context, zoneID string, settingID string, body ZoneSettingsEditSingleSettingJSONRequestBody, reqEditors ...RequestEditorFn) (*ZoneSettingsEditSingleSettingReply, error)
+
 	// CertificatePacksListCertificatePacksWithResponse performs a GET /zones/{zone_id}/ssl/certificate_packs (the `CertificatePacksListCertificatePacks` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -4548,6 +4928,74 @@ func (r AccessApplicationsListAccessApplicationsReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AccessApplicationsListAccessApplicationsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AccessApplicationsGetAnAccessApplicationReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r AccessApplicationsGetAnAccessApplicationReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AccessApplicationsGetAnAccessApplicationReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AccessApplicationsGetAnAccessApplicationReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AccessApplicationsGetAnAccessApplicationReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type AccessApplicationsUpdateAnAccessApplicationReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r AccessApplicationsUpdateAnAccessApplicationReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AccessApplicationsUpdateAnAccessApplicationReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AccessApplicationsUpdateAnAccessApplicationReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AccessApplicationsUpdateAnAccessApplicationReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -5064,6 +5512,40 @@ func (r WorkerScriptGetSubdomainReply) ContentType() string {
 	return ""
 }
 
+type WorkerScriptPostSubdomainReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r WorkerScriptPostSubdomainReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WorkerScriptPostSubdomainReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WorkerScriptPostSubdomainReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WorkerScriptPostSubdomainReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type WorkerSubdomainGetSubdomainReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5506,6 +5988,40 @@ func (r ZoneSettingsGetSingleSettingReply) ContentType() string {
 	return ""
 }
 
+type ZoneSettingsEditSingleSettingReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r ZoneSettingsEditSingleSettingReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ZoneSettingsEditSingleSettingReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ZoneSettingsEditSingleSettingReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ZoneSettingsEditSingleSettingReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type CertificatePacksListCertificatePacksReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5560,6 +6076,39 @@ func (c *ClientWithResponses) AccessApplicationsListAccessApplicationsWithRespon
 		return nil, err
 	}
 	return ParseAccessApplicationsListAccessApplicationsReply(rsp)
+}
+
+// AccessApplicationsGetAnAccessApplicationWithResponse performs a GET /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsGetAnAccessApplication` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AccessApplicationsGetAnAccessApplicationWithResponse(ctx context.Context, accountID string, appID string, reqEditors ...RequestEditorFn) (*AccessApplicationsGetAnAccessApplicationReply, error) {
+	rsp, err := c.AccessApplicationsGetAnAccessApplication(ctx, accountID, appID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAccessApplicationsGetAnAccessApplicationReply(rsp)
+}
+
+// AccessApplicationsUpdateAnAccessApplicationWithBodyWithResponse performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AccessApplicationsUpdateAnAccessApplicationWithBodyWithResponse(ctx context.Context, accountID string, appID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AccessApplicationsUpdateAnAccessApplicationReply, error) {
+	rsp, err := c.AccessApplicationsUpdateAnAccessApplicationWithBody(ctx, accountID, appID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAccessApplicationsUpdateAnAccessApplicationReply(rsp)
+}
+
+// AccessApplicationsUpdateAnAccessApplicationWithResponse performs a PUT /accounts/{account_id}/access/apps/{app_id} (the `AccessApplicationsUpdateAnAccessApplication` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AccessApplicationsUpdateAnAccessApplicationWithResponse(ctx context.Context, accountID string, appID string, body AccessApplicationsUpdateAnAccessApplicationJSONRequestBody, reqEditors ...RequestEditorFn) (*AccessApplicationsUpdateAnAccessApplicationReply, error) {
+	rsp, err := c.AccessApplicationsUpdateAnAccessApplication(ctx, accountID, appID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAccessApplicationsUpdateAnAccessApplicationReply(rsp)
 }
 
 // AccessServiceTokensListServiceTokensWithResponse performs a GET /accounts/{account_id}/access/service_tokens (the `AccessServiceTokensListServiceTokens` operationId) request.
@@ -5738,6 +6287,28 @@ func (c *ClientWithResponses) WorkerScriptGetSubdomainWithResponse(ctx context.C
 	return ParseWorkerScriptGetSubdomainReply(rsp)
 }
 
+// WorkerScriptPostSubdomainWithBodyWithResponse performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) WorkerScriptPostSubdomainWithBodyWithResponse(ctx context.Context, accountID string, scriptName string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*WorkerScriptPostSubdomainReply, error) {
+	rsp, err := c.WorkerScriptPostSubdomainWithBody(ctx, accountID, scriptName, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWorkerScriptPostSubdomainReply(rsp)
+}
+
+// WorkerScriptPostSubdomainWithResponse performs a POST /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptPostSubdomain` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) WorkerScriptPostSubdomainWithResponse(ctx context.Context, accountID string, scriptName string, body WorkerScriptPostSubdomainJSONRequestBody, reqEditors ...RequestEditorFn) (*WorkerScriptPostSubdomainReply, error) {
+	rsp, err := c.WorkerScriptPostSubdomain(ctx, accountID, scriptName, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWorkerScriptPostSubdomainReply(rsp)
+}
+
 // WorkerSubdomainGetSubdomainWithResponse performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -5903,6 +6474,28 @@ func (c *ClientWithResponses) ZoneSettingsGetSingleSettingWithResponse(ctx conte
 	return ParseZoneSettingsGetSingleSettingReply(rsp)
 }
 
+// ZoneSettingsEditSingleSettingWithBodyWithResponse performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ZoneSettingsEditSingleSettingWithBodyWithResponse(ctx context.Context, zoneID string, settingID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ZoneSettingsEditSingleSettingReply, error) {
+	rsp, err := c.ZoneSettingsEditSingleSettingWithBody(ctx, zoneID, settingID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseZoneSettingsEditSingleSettingReply(rsp)
+}
+
+// ZoneSettingsEditSingleSettingWithResponse performs a PATCH /zones/{zone_id}/settings/{setting_id} (the `ZoneSettingsEditSingleSetting` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ZoneSettingsEditSingleSettingWithResponse(ctx context.Context, zoneID string, settingID string, body ZoneSettingsEditSingleSettingJSONRequestBody, reqEditors ...RequestEditorFn) (*ZoneSettingsEditSingleSettingReply, error) {
+	rsp, err := c.ZoneSettingsEditSingleSetting(ctx, zoneID, settingID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseZoneSettingsEditSingleSettingReply(rsp)
+}
+
 // CertificatePacksListCertificatePacksWithResponse performs a GET /zones/{zone_id}/ssl/certificate_packs (the `CertificatePacksListCertificatePacks` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -5939,6 +6532,38 @@ func ParseAccessApplicationsListAccessApplicationsReply(rsp *http.Response) (*Ac
 	}
 
 	response := &AccessApplicationsListAccessApplicationsReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseAccessApplicationsGetAnAccessApplicationReply parses an HTTP response from a AccessApplicationsGetAnAccessApplicationWithResponse call
+func ParseAccessApplicationsGetAnAccessApplicationReply(rsp *http.Response) (*AccessApplicationsGetAnAccessApplicationReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AccessApplicationsGetAnAccessApplicationReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseAccessApplicationsUpdateAnAccessApplicationReply parses an HTTP response from a AccessApplicationsUpdateAnAccessApplicationWithResponse call
+func ParseAccessApplicationsUpdateAnAccessApplicationReply(rsp *http.Response) (*AccessApplicationsUpdateAnAccessApplicationReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AccessApplicationsUpdateAnAccessApplicationReply{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -6186,6 +6811,22 @@ func ParseWorkerScriptGetSubdomainReply(rsp *http.Response) (*WorkerScriptGetSub
 	return response, nil
 }
 
+// ParseWorkerScriptPostSubdomainReply parses an HTTP response from a WorkerScriptPostSubdomainWithResponse call
+func ParseWorkerScriptPostSubdomainReply(rsp *http.Response) (*WorkerScriptPostSubdomainReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WorkerScriptPostSubdomainReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
 // ParseWorkerSubdomainGetSubdomainReply parses an HTTP response from a WorkerSubdomainGetSubdomainWithResponse call
 func ParseWorkerSubdomainGetSubdomainReply(rsp *http.Response) (*WorkerSubdomainGetSubdomainReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6387,6 +7028,22 @@ func ParseZoneSettingsGetSingleSettingReply(rsp *http.Response) (*ZoneSettingsGe
 	}
 
 	response := &ZoneSettingsGetSingleSettingReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseZoneSettingsEditSingleSettingReply parses an HTTP response from a ZoneSettingsEditSingleSettingWithResponse call
+func ParseZoneSettingsEditSingleSettingReply(rsp *http.Response) (*ZoneSettingsEditSingleSettingReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ZoneSettingsEditSingleSettingReply{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

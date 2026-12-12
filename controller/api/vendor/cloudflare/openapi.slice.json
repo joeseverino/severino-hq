@@ -83,6 +83,68 @@
     }
    }
   },
+  "/accounts/{account_id}/access/apps/{app_id}": {
+   "get": {
+    "operationId": "access-applications-get-an-access-application",
+    "parameters": [
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "account_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Get an Access application response"
+     }
+    }
+   },
+   "put": {
+    "operationId": "access-applications-update-an-access-application",
+    "parameters": [
+     {
+      "name": "app_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "account_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Update an Access application response"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
+   }
+  },
   "/accounts/{account_id}/access/service_tokens": {
    "get": {
     "operationId": "access-service-tokens-list-service-tokens",
@@ -599,6 +661,40 @@
       "description": "Get subdomain response."
      }
     }
+   },
+   "post": {
+    "operationId": "worker-script-post-subdomain",
+    "parameters": [
+     {
+      "name": "account_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "script_name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Post subdomain response."
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
+     }
+    }
    }
   },
   "/accounts/{account_id}/workers/subdomain": {
@@ -968,6 +1064,40 @@
     "responses": {
      "200": {
       "description": "Get zone setting response"
+     }
+    }
+   },
+   "patch": {
+    "operationId": "zone-settings-edit-single-setting",
+    "parameters": [
+     {
+      "name": "zone_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "setting_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Edit zone setting response"
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {}
+      }
      }
     }
    }

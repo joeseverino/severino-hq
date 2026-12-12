@@ -32,7 +32,6 @@ from ..provider_spec import (
     SharedValue,
     SignatureScheme,
     applies,
-    locked,
     named_page,
 )
 
@@ -288,15 +287,21 @@ def _by_type(record_type: DNSRecordType) -> dict[str, Any]:
     return branch
 
 
+# Cloudflare's SSL/TLS encryption modes, weakest first, as its zone setting
+# ``ssl`` takes them (Zone Settings, Edit zone setting).
+SSLMode = Literal["off", "flexible", "full", "strict"]
+# The lowest TLS version a zone accepts, as its setting ``min_tls_version`` takes it, lowest first.
+TLSVersion = Literal["1.0", "1.1", "1.2", "1.3"]
+
+
 class CloudflareZoneSpec(ProviderModel):
     """A domain HQ is responsible for.
 
     The credential sees every zone on the account, and a parked domain looks
     like a live one to a token, so declaring a zone is how an operator makes it
     HQ's business. The connection that serves it is the one its read came
-    through, kept in its status. No settings yet: zone posture (TLS mode,
-    minimum version, HSTS) is read through `cloudflare_api`, and declaring it
-    is the next field set here.
+    through, kept in its status. Its TLS settings are held only where one is
+    set here; an empty one is left as Cloudflare holds it.
     """
 
     zone: RequiredText = Field(
@@ -304,6 +309,13 @@ class CloudflareZoneSpec(ProviderModel):
         title="Domain",
         description="The domain itself, e.g. example.com.",
     )
+    ssl: Annotated[SSLMode | None, Describe(api="The encryption mode HQ sets; null leaves Cloudflare's.")] = Field(
+        default=None, title="Encryption mode"
+    )
+    min_tls_version: Annotated[
+        TLSVersion | None,
+        Describe(api="The lowest TLS version HQ sets the domain to accept; null leaves Cloudflare's."),
+    ] = Field(default=None, title="Minimum TLS version")
 
 
 def _dns_record_answers(spec: dict[str, Any]) -> tuple[str, ...]:
@@ -606,9 +618,7 @@ ZONE = ProviderSpec(
     ZONE_KIND,
     "A domain HQ manages. HQ changes records only in domains added here.",
     CloudflareZoneSpec,
-    actions={
-        "reconcile": locked("A domain has no settings to apply."),
-    },
+    actions={"reconcile": applies()},
     label="Domain",
     stands_for=lambda _key, spec: ("zone", str(spec.get("zone", ""))),
     home=lambda resource: named_page("zones:detail", resource, "zone"),
@@ -714,6 +724,9 @@ OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
     SharedValue(
+        "CloudflareZoneSpec", CloudflareZoneSpec, "A cloudflare.zone declaration: the TLS settings its reconcile sets."
+    ),
+    SharedValue(
         "CloudflareCAAValue",
         Annotated[str, Field(pattern=_CAA_VALUE_PARTS)],
         "A CAA record's content as flags, tag and quoted value (the three groups). HQ "
@@ -789,9 +802,10 @@ CONNECTIONS = {
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
         create_url=_TOKENS,
         # Changing a contact message's status, notes or presence (the
-        # cloudflare.contact_inbox declaration), and a domain's DNS records
-        # and the ACME challenges a certificate order writes there.
-        writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
+        # cloudflare.contact_inbox declaration), a domain's DNS records and
+        # the ACME challenges a certificate order writes there, and a
+        # domain's TLS settings (its cloudflare.zone declaration).
+        writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ, Cloudflare.ZONE_SETTINGS_WRITE),
         grants=listed(readings.API_TOKEN_KIND, "granted", Cloudflare, grant=_grant, extender=_EXTENDER),
         gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(

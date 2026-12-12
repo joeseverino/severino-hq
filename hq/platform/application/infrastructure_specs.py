@@ -18,6 +18,7 @@ from . import (
     resource_context,
     resource_operations as operations,
     services,
+    zone_fixes,
 )
 from .adoption import ADOPT_SERVICE, AdoptServiceCommand, adopt_service
 from .answers.managed import ManagedResourceListed, ManagedResourceRecord, ManagedResourceRow
@@ -362,6 +363,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         *app_update_approval.capabilities(),
         *app_update_open.capabilities(),
+        *zone_fixes.capabilities(),
     )
 
 

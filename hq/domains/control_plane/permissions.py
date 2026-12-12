@@ -99,6 +99,9 @@ class Cloudflare(Permission):
     SSL_AND_CERTIFICATES_READ = "SSL and Certificates Read", "zone"
     ZONE_READ = "Zone Read", "zone"
     ZONE_SETTINGS_READ = "Zone Settings Read", "zone"
+    # Setting a domain's encryption mode and minimum TLS version: what Edit
+    # zone setting accepts (x-api-token-group of zone-settings-edit-single-setting).
+    ZONE_SETTINGS_WRITE = "Zone Settings Write", "zone"
     # Reading the token's own policies: Token Details accepts it
     # (https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/get/),
     # a permission of the user that owns the token.

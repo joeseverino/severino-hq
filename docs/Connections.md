@@ -33,6 +33,7 @@ Permissions, and no others:
 - `Workers Scripts Read (account)`
 - `Zone Read (zone)`
 - `Zone Settings Read (zone)`
+- `Zone Settings Write (zone)`
 
 Or have `mise run mint:cloudflare` issue one with exactly these.
 

@@ -21,7 +21,9 @@ output-options:
   name-normalizer: ToCamelCaseWithInitialisms
   include-operation-ids:
     - accounts-list-accounts
+    - access-applications-get-an-access-application
     - access-applications-list-access-applications
+    - access-applications-update-an-access-application
     - access-service-tokens-list-service-tokens
     - certificate-packs-list-certificate-packs
     - cloudflare-tunnel-configuration-get-configuration
@@ -45,9 +47,11 @@ output-options:
     - web-analytics-list-sites
     - worker-deployments-list-deployments
     - worker-script-get-subdomain
+    - worker-script-post-subdomain
     - worker-script-list-workers
     - worker-script-settings-get-settings
     - worker-subdomain-get-subdomain
     - workers.domains.list
+    - zone-settings-edit-single-setting
     - zone-settings-get-single-setting
     - zones-get

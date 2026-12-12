@@ -9,11 +9,12 @@ function takes a Zone and returns one insight or None, registered by name in
 
 import re
 from functools import partial
+from typing import get_args
 
 from hq.domains.control_plane.certificate_authorities import UPLOADED
-from hq.domains.control_plane.names import in_zone
+from hq.domains.control_plane.names import in_zone, normalized_hostname
 from hq.domains.control_plane.permissions import Cloudflare
-from hq.domains.control_plane.provider_adapters.cloudflare import caa_parts
+from hq.domains.control_plane.provider_adapters.cloudflare import SSLMode, caa_parts
 from hq.domains.control_plane.provider_adapters.contracts import PERMISSION_REFUSAL
 from hq.domains.control_plane.provider_adapters.tls import (
     CERTIFICATE_KIND,
@@ -28,7 +29,7 @@ from hq.platform.application.routes import reverse
 from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
 from .card_items import Badge, ListRow, RowTitle
 from .entity_links import entity_link
-from .facts import Subject, inventory_about, readings as stored_readings, refusals_about
+from .facts import Subject, inventory_about, inventory_records, readings as stored_readings, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .known_hosts import operator, registrable
 from .mail_policy import is_null_mx
@@ -348,6 +349,9 @@ def _dmarc_policy(content: str) -> str:
     }.get(match.group(1).lower(), f"DMARC p={match.group(1).lower()}")
 
 
+# Cloudflare's SSL modes, weakest first.
+SSL_MODES: tuple[str, ...] = get_args(SSLMode)
+
 # How Cloudflare's own words for a TLS mode read to somebody who did not set it.
 # "flexible" means the browser gets TLS and the origin gets plain HTTP, which is
 # worth saying in those terms rather than repeating the label.
@@ -364,6 +368,49 @@ TLS_MODES = {
         "Encrypted to the origin and its certificate checked.",
     ),
 }
+
+
+def tls_strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
+    """A readable posture as (mode rank, minimum TLS version), or None:
+    Cloudflare's documented order of modes, weakest first (``SSLMode``)."""
+
+    if not found:
+        return None
+    mode = tls_mode(found)
+    if mode not in SSL_MODES:
+        return None
+    version = tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
+    return SSL_MODES.index(mode), version
+
+
+def zone_postures() -> dict[str, dict]:
+    """Every domain's TLS posture as its last read holds it, by its name."""
+
+    postures: dict[str, dict] = {}
+    for _snapshot, record in inventory_records(ZONE_KIND):
+        if name := normalized_hostname(record.get("zone")):
+            postures[name] = dict(record.get("posture") or {})
+    return postures
+
+
+def stronger_postures(name: str, postures: dict[str, dict]) -> list[tuple[tuple[int, tuple[int, ...]], str, dict]]:
+    """The other domains whose posture is stronger than ``name``'s, each with
+    its strength, its name and its posture; none while ``name``'s is unread."""
+
+    strength = tls_strength(postures.get(name, {}))
+    if strength is None:
+        return []
+    return [
+        (theirs, other, posture)
+        for other, posture in sorted(postures.items())
+        if other != name and (theirs := tls_strength(posture)) is not None and theirs > strength
+    ]
+
+
+def tls_mode(found: dict) -> str:
+    """A posture's mode as the zone setting takes it: Cloudflare may answer strict as full_strict."""
+
+    return str(found.get("ssl", "")).lower().replace("full_strict", "strict")
 
 
 def _posture_record(zone) -> dict[str, str]:
