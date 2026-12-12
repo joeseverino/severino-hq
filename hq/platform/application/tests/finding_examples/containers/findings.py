@@ -323,6 +323,17 @@ STATES = (
             ),
         ),
     ),
+    # A hardening fix HQ proposed edits its Compose file alone: it brings nothing new.
+    update(
+        pull() | {"branch": "hq/harden/app-app-not-root"},
+        raises=(
+            Raised(
+                MOVED,
+                presses=(APPROVE,),
+                evidence=facts(PULLED, ("New vulnerabilities", "None. It changes only its Compose file.")),
+            ),
+        ),
+    ),
     # Its press held back where no playbook applies it, or where the one that does never runs where
     # it runs: what holds it back is said beside it.
     update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK),)),

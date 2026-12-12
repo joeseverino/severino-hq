@@ -16,6 +16,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
+from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH
 
 from .card_items import Answer
 from .containers.image_findings import ranked
@@ -95,6 +96,8 @@ class AppUpdate:
     title: str
     # The pull request's head commit: what an approval is of.
     head: str
+    # The branch it is from: under ``PROPOSAL_BRANCH`` for a fix HQ proposed.
+    branch: str
     app: str
     pins: tuple[Pin, ...]
     containers: tuple[Container, ...]
@@ -154,12 +157,21 @@ class AppUpdate:
         return f"fixes {len(self.fixes)}" if self.fixes else ""
 
     @property
+    def proposed(self) -> bool:
+        """Whether it is a fix HQ proposed (``app_update_open.propose_fix``):
+        an edit of its Compose file alone, moving no image."""
+
+        return self.renovates and not self.pins and self.branch.startswith(PROPOSAL_BRANCH)
+
+    @property
     def brings_said(self) -> Answer:
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
             return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
         if self.scanned:
             return Answer(Phrase("Nothing serious", Tone.GOOD))
+        if self.proposed:
+            return Answer(Phrase("None", Tone.GOOD), ("It changes only its Compose file",))
         if self.readable and not self.pins:
             return Answer(Phrase("Not checked", Tone.ATTENTION), ("It rebuilds on the host",))
         if any(pin.unlisted for pin in self.pins):
@@ -358,6 +370,7 @@ def _update(
         url=pull.url,
         title=pull.title,
         head=pull.head,
+        branch=pull.branch,
         app=str(change.get("app") or ""),
         pins=pins,
         containers=moved,
