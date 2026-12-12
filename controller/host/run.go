@@ -51,7 +51,9 @@ type WebRunner struct {
 	TailscaledUnit string
 	// TailscaleRun is the daemon's runtime directory (TailscaleRunDir on a
 	// host), given to HQ on a host with a tailnet.
-	TailscaleRun   string
+	TailscaleRun string
+	// ClientKey is what holds HQ's sign-in key (Web.ClientKey).
+	ClientKey      ClientKey
 	Stdout, Stderr io.Writer
 	Log            *slog.Logger
 }
@@ -95,6 +97,7 @@ func (r *WebRunner) Run(ctx context.Context) error {
 	if r.tailnet() {
 		web.TailscaleRun = r.TailscaleRun
 	}
+	web.ClientKey = r.ClientKey
 	// Every start migrates first, in a container of its own, as an init
 	// container runs before its pod's: a deploy's restart, a boot and the first
 	// start on an empty volume alike. A web never starts on a schema its image

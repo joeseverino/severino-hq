@@ -109,6 +109,37 @@ const (
 	// controller's container mounts it, at the same path.
 	UnitSocketDir = "/run/severino-hq-unit"
 	UnitSocket    = UnitSocketDir + "/unit.sock"
+	// SignWeb and SignController are the callers of `hq-host sign`, each
+	// with a directory of its own in SignSocketDir and in SignKeyDir.
+	SignWeb        = "web"
+	SignController = "controller"
+	// SignSocketDir holds one directory for each caller of `hq-host sign
+	// --serve`, with that caller's socket in it (severino-hq-sign-web.socket
+	// and severino-hq-sign-controller.socket), each root's, entered only by
+	// that caller's group, and mounted into that caller's container alone, at
+	// SignSocketTarget. SignKeyDir holds, in a directory per caller that its
+	// signer's account owns, the key the TPM wrapped.
+	SignSocketDir     = "/run/severino-hq-sign"
+	SignWebDir        = SignSocketDir + "/" + SignWeb
+	SignControllerDir = SignSocketDir + "/" + SignController
+	SignSocketTarget  = "/run/severino-hq-sign"
+	SignSocketName    = "sign.sock"
+	SignKeyDir        = StateDir + "/sign"
+	// TPMDevice is the kernel's resource manager for the TPM, which keeps
+	// each open's transient objects its own.
+	TPMDevice = "/dev/tpmrm0"
+	// SignProbeUnit runs `hq-host sign --probe CALLER` at boot, on each
+	// install and when the caller's key directory changes
+	// (SignProbePathUnit), an instance for each caller as its signer's
+	// account; `hq-host check` reads each one's last run and the status it
+	// left. It exits SignProbeInFile on a host with a TPM whose keys are in
+	// files, which its unit counts a success.
+	SignProbeUnit     = "severino-hq-sign-probe@.service"
+	SignProbePathUnit = "severino-hq-sign-probe@.path"
+	SignProbeInFile   = 3
+	// ConfigCredential is the name a signer's unit hands it ConfigFile by
+	// (LoadCredential=), which its account may not open itself.
+	ConfigCredential = "host.json"
 	// DeployLockDir is root's alone and mounted nowhere (Lock), and the
 	// tmpfiles rule makes the lock in it at boot, since the socket's service
 	// sees /run read-only.
@@ -217,11 +248,14 @@ func volumeAt(target string) Volume {
 	panic("no volume is declared at " + target)
 }
 
-// On the data volume: the database, and the copy of it a boot keeps before
-// changing its schema, which a release that fails puts back.
+// On the data volume: the database, the copy of it a boot keeps before
+// changing its schema, which a release that fails puts back, and the web's
+// sign-in key where a file holds it (OIDC_RP_CLIENT_KEY_PATH in
+// hq/config/settings.py).
 const (
 	Database       = "severino.sqlite3"
 	SchemaSnapshot = Database + ".before-migrate"
+	SignInKeyFile  = "sign-in-key.pem"
 )
 
 // pinned is an image reference that names its content: a repository and an

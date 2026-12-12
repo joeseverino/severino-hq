@@ -66,3 +66,22 @@ class AuditDetailPageTests(SignedInTestCase):
 
         self.assertEqual(extra["Reason"], (capfirst(Code.DENIED_BY_POLICY.said), ""))
         self.assertEqual(extra["Capability"], (capability_title(command), command_url(command)))
+
+    def test_an_agent_named_by_its_document_still_shows_the_client_it_was_verified_as(self):
+        """The Who row reads the name the agent chose for itself, so the entry
+        also says the client id HQ verified; a person's entry gains no row."""
+
+        from unittest import mock
+
+        document = "https://agent.example.com/oauth/client-metadata"
+        for actor, shown in ((document, True), ("example-person", False)):
+            with self.subTest(actor=actor):
+                row = AuditLog.objects.create(
+                    action=AuditLog.Action.DENIED,
+                    object_type="Access denied",
+                    metadata={"actor": actor, "interface": "mcp"},
+                )
+                with mock.patch("hq.platform.application.doors.client_names", return_value={document: "Example Agent"}):
+                    extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["extra"]
+
+                self.assertEqual(any(actor in value for value, _url in extra.values()), shown)

@@ -2,8 +2,8 @@
 
 Read off the facts ``topology`` puts on each connection node from
 ``credential_mint.credential_fixes``. Each carries the one approved fix: an
-operator command that mints a replacement on the operator's machine. HQ offers
-it and never runs it.
+operator command that adds what the credential lacks to it, or mints a
+replacement, on the operator's machine. HQ offers it and never runs it.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -45,6 +45,8 @@ UNSEEN = "credential-unseen"
 EXPIRES = "credential-expires"
 MINT = "credential-mint"
 MINT_NOTE = "credential-mint-note"
+# The command that adds what it is missing to the credential it has.
+ADDS = "credential-adds"
 BY_HAND = "credential-by-hand"
 # Each page its step by hand is taken on, its words then its address, in order.
 GRANT_PAGE = "credential-grant-page"
@@ -62,6 +64,8 @@ def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
         found.append((EXPIRES, fix.expires_at.isoformat()))
     if fix.command:
         found.append((MINT, fix.command))
+    if fix.adds:
+        found.append((ADDS, fix.adds))
     found += [(MINT_NOTE, gap) for gap in fix.gaps]
     if fix.by_hand:
         found.append((BY_HAND, fix.by_hand))
@@ -95,6 +99,7 @@ def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:
         fact_values(node, MINT_NOTE),
         next(iter(fact_values(node, BY_HAND)), ""),
         fact_values(node, MISSING),
+        next(iter(fact_values(node, ADDS)), ""),
     )
 
 

@@ -11,7 +11,7 @@ from django.views.generic import DetailView, TemplateView
 
 from hq.platform.application import approval_review, approvals, history
 from hq.platform.application.audit_specs import audit_rows
-from hq.platform.application.doors import door_words
+from hq.platform.application.doors import Attribution, door_words
 from hq.platform.application.entity_links import entity_link, record_label
 from hq.platform.application.labels import dotted
 from hq.platform.application.list_pages import ListPageMixin
@@ -206,13 +206,16 @@ _NAMES: Mapping[str, Kind] = {
 }
 
 
-def metadata_rows(metadata: Mapping[str, Any]) -> dict[str, tuple[str, str]]:
+def metadata_rows(metadata: Mapping[str, Any], said: Attribution) -> dict[str, tuple[str, str]]:
     """Each metadata fact the rows above leave unsaid, by its label: its value
-    in words, and the page of the thing it names where it names one."""
+    in words, and the page of the thing it names where it names one. An agent
+    the Who row names by the name it chose for itself is still said here as
+    the client id it was verified as."""
 
+    stated = _STATED_ABOVE if said.words_as_stored(str(metadata.get("actor") or "")) else _STATED_ABOVE - {"actor"}
     rows = {}
     for key, value in sorted(metadata.items()):
-        if key in _STATED_ABOVE:
+        if key in stated:
             continue
         kind = _NAMES.get(key)
         link = entity_link(kind, value) if kind is not None and isinstance(value, str) and value else None
@@ -322,7 +325,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         event = self.object
 
         metadata = event.metadata or {}
-        context["who"] = who(event)
+        context["who"] = attributed = who(event)
         context["changes"] = approval_review.ChangePreview(
             label="Changes", rows=change_rows(metadata.get("changes")), lines=(), made=True
         )
@@ -333,7 +336,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         if subject := _subject(event):
             context["about"] = (subject_words(subject, web_principal(self.request.user)), about_url(subject))
         # Everything else in the metadata, minus what those rows already say.
-        context["extra"] = metadata_rows(metadata)
+        context["extra"] = metadata_rows(metadata, attributed)
 
         approval = self.held_approval
         if approval is not None:

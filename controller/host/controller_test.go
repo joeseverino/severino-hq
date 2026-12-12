@@ -38,7 +38,7 @@ var launchVariables = []string{
 	"HQ_CONTROLLER_CA_FILE", "SEVERINO_TAILNET_STATUS", "SEVERINO_TAILNET_LOCK",
 	"SEVERINO_HOST_FIREWALL", "SEVERINO_RENDER_STATUS", "SEVERINO_HOST_UNITS", "SEVERINO_HOST_FOREIGN_UNITS", "SEVERINO_HOST_FILESYSTEMS", "SEVERINO_HOST_REBOOT",
 	"HQ_CONTROLLER_OUT", "SEVERINO_DEPENDENCY_RUN", "SEVERINO_REHEARSAL_PAGES", "SEVERINO_UNIT_SOCKET", "HQ_CONTROLLER_GRANTS",
-	"SEVERINO_CONTROLLER_DOORBELL",
+	"SEVERINO_CONTROLLER_DOORBELL", ClientKeyEnv,
 }
 
 type launch struct {
@@ -69,8 +69,10 @@ func newLaunch(t *testing.T) *launch {
 	f := newFakeHost(t)
 	f.running = running
 	secrets := filepath.Join(f.root, "secrets")
-	if err := os.MkdirAll(filepath.Join(secrets, "ssh"), 0o700); err != nil {
-		t.Fatal(err)
+	for _, dir := range []string{filepath.Join(secrets, "ssh"), filepath.Join(f.root, RenovateSpool)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(secrets, "ssh", reference), []byte("an identity\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -961,9 +963,6 @@ func TestAPartialPassIsGivenNothingElseOfTheControllers(t *testing.T) {
 			}
 			if string(l.mounted[controllerCA]) != "ROOT\n" {
 				t.Error("the host's roots were not lent to the pass")
-			}
-			if _, err := os.Stat(l.controller.ACME); err == nil {
-				t.Error("the pass made the certificate state")
 			}
 		})
 	}

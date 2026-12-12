@@ -388,10 +388,12 @@ The security properties:
 | `/run/severino-hq-secrets/` | rendered credentials, on a root-only `noswap` tmpfs (`run-severino\x2dhq\x2dsecrets.mount`) | `hq-secrets` |
 | `/run/severino-hq/` | the doorbells HQ rings: `controller-doorbell` when it queues controller work, `glance-doorbell` when someone asks for a dashboard reading, `automation-doorbell` when it queues a procedure's run | `deploy/tmpfiles/severino-hq.conf` |
 | `/run/severino-hq-unit/` | the unit socket, in a directory only the controller's account and root may enter, mounted into the controller's container alone | `deploy/tmpfiles/severino-hq.conf`, `severino-hq-unit.socket` |
+| `/run/severino-hq-sign/web/`, `/run/severino-hq-sign/controller/` | each client's signer socket, root's, mode 0750, entered only by that client's group (`severino-hq-sign-web`, `severino-hq-sign-controller`), which only that client's container is given, mounted into it alone, read-only | `deploy/tmpfiles/severino-hq.conf`, `deploy/sysusers/severino-hq.conf`, the sockets |
+| `/var/lib/severino-hq/sign/web/`, `/var/lib/severino-hq/sign/controller/` | each client's key as the TPM wrapped it, its signer account's alone, mode 0700 | `deploy/tmpfiles/severino-hq.conf`, `hq-host sign --provision` and `--renew` |
 | each grant's `path` under `/run` | a host grant's installation token, root's, mode 0400 ([Tokens on the host](#tokens-on-the-host)) | `hq-host controller` |
 | `/run/severino-hq-runs/` | root's, mode 0711: one empty file per hq-host run in flight that starts containers (a pass, a deploy, a worker, a dependency run), named by the nonce its containers carry as `severino-hq.run`, mounted read-only into a pass, which leaves those containers out of what it finds (`controller/host/runs.go`) | `deploy/tmpfiles/severino-hq.conf`, each such run |
-| `/run/severino-hq-deploy/deploy.lock` | root-only, mounted nowhere: held exclusively by a deploy while it replaces the release, shared by the unit socket while it acts on a unit the release ships | `deploy/tmpfiles/severino-hq.conf`, a deploy |
-| `/run/severino-hq-renovate/` | root-only: a validated dependency handoff waiting to run, and each run's environment files, removed when it ends | `hq-host controller`, `hq-host renovate` |
+| `/run/severino-hq-deploy/deploy.lock` | root-only, mounted nowhere: held exclusively by a deploy while it replaces the release, shared by the unit socket while it acts on a unit the release ships | `deploy/tmpfiles/severino-hq.conf` |
+| `/run/severino-hq-renovate/` | root-only: a validated dependency handoff waiting to run, and each run's environment files, removed when it ends | `deploy/tmpfiles/severino-hq.conf`, `hq-host controller`, `hq-host renovate` |
 | `/run/severino-hq-secrets/automation.*/` | one automation worker's lent connections, identities and token, the web account's, removed when it ends | `hq-host automation` |
 | `/var/lib/severino-hq/automation/` | the automation worker's journal, the web account's alone, mode 0700, a `noexec` mount of its own | `deploy/tmpfiles/severino-hq.conf`, `var-lib-severino\x2dhq-automation.mount`, the worker |
 | `/var/lib/severino-hq/renovate/dependency-run.json` | the last dependency run's outcome, given read-only to the next controller pass | `hq-host renovate` |
@@ -432,7 +434,8 @@ The host's setup is one Ansible playbook the tree carries,
 against the compose workflow's identity before they pull it. It installs the
 release's units and tmpfiles rule, renders the drop-ins and the runner's sudo
 rule `host.json` decides (the rule passes the host's `visudo` first), makes the
-directories the units write, starts the renderer and HQ, preflights the
+signer's accounts and groups (`deploy/sysusers/severino-hq.conf`, read in
+place) and the directories the units write, starts the renderer and HQ, preflights the
 controller, and enables and starts every unit that
 installs. `controller/host/setup.go` states its security properties.
 
@@ -496,6 +499,9 @@ compare it.
 | `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-unit.socket` / `severino-hq-unit@.service` | `hq-host unit --serve`, one instance per connection from the controller |
+| `severino-hq-sign-web.socket` / `severino-hq-sign-controller.socket` and their `@.service` | `hq-host sign --serve web` or `controller`, as that client's signer account, one instance per request from that client's container, whose group alone may connect ([TPM](Security.md#tpm)) |
+| `severino-hq-sign-probe@.service` | `hq-host sign --probe web` or `controller`, as that client's signer account, at boot and on each install, which `multi-user.target.d/severino-hq-sign-probe.conf` wants: where a signer is named, it proves the TPM still signs and loads that client's key without making or changing one, and fails, naming the fix, when the host has no TPM, the account may not open it, or the key is not provisioned; it tells a host with a TPM whose keys are in files so (exit 3, a success). It leaves one line as its status, which `hq-host check` prints, and the check fails on a run that failed or none since the release was installed |
+| `severino-hq-sign-probe@.path` | starts that client's probe when its key directory changes, so a `--provision` or `--renew` is proved at once; `paths.target.d/severino-hq-sign-probe.conf` wants one for each client |
 
 A unit that fails is reported to HQ by `severino-hq-events.service`, with no
 wiring of its own: systemd's `JobRemoved` names every unit's job that ended,
@@ -569,13 +575,22 @@ nothing. `hq-host deploy`:
    says how many; `/var/log/severino-hq/extensions.log` says which.
 4. Copies the image's own `hq-host` out, so every step after the pull is the
    new release's code.
-5. Rehearses the release on a copy of production's data, touching nothing
-   live (`Rehearsal` in `controller/host/rehearse.go`, which states its
-   security properties). It renders no secrets.
+5. Makes the accounts and groups the release's sysusers rule declares, and
+   each path of its tmpfiles rule the host does not have yet, from the
+   image's tree staged under `/run`, as a package's pre-install step makes
+   its users before its files (`preinstall` in `controller/host/preinstall.go`).
+   Both only add: an account that exists is kept as it is, and so is every
+   path the live release holds, mode and owner included, until step 9's
+   setup. They stay after a refusal or a rollback, unused by the release
+   that runs.
+6. Rehearses the release on a copy of production's data, holding, syncing and
+   restarting nothing live (`Rehearsal` in `controller/host/rehearse.go`,
+   which states its security properties). It renders no secrets.
    - Each service that runs a program of the image's tree (`hq-host`,
      `hq-secrets`) starts that program once with `dry-run`, through
      `systemd-run --wait`, in the sandbox the image's own unit and drop-ins
-     give it. A dry run makes the program's reads of the host (the mount
+     give it, as its own account where it names one, and a template once as
+     each instance the release's units want. A dry run makes the program's reads of the host (the mount
      table, the renderer's tmpfs, the port floor under `/proc/sys`) and
      nothing else, so a path the sandbox hides, a system call it filters or a
      setting this systemd refuses fails the release here.
@@ -627,10 +642,12 @@ nothing. `hq-host deploy`:
    `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
    Rehearse step in HQ reads the same record. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
-   before anything below runs.
-6. Stops every active timer and path the tree ships and waits up to three
+   before anything below runs. The Molecule upgrade scenario runs steps 5 and
+   the dry runs alone (`hq-host rehearse-units`) on the host the release
+   production runs set up, before installing anything of the release.
+7. Stops every active timer and path the tree ships and waits up to three
    minutes for a controller run or secret render already in flight.
-7. Replaces the tree with the image's, applies the setup's `web` tag (the web
+8. Replaces the tree with the image's, applies the setup's `web` tag (the web
    unit, the credential mount, the renderer and every drop-in), records the
    image and restarts `severino-hq-web.service`: the old HQ stops, the new
    image's release phase migrates, and its web starts, and the restart returns
@@ -639,16 +656,16 @@ nothing. `hq-host deploy`:
    so production is down for that, the release phase and the new web's start.
    A release phase that fails or runs out of time fails the restart, and the
    rollback below puts the database back as the release phase found it.
-8. Applies the whole setup, which starts what step 6 stopped among every
+9. Applies the whole setup, which starts what step 7 stopped among every
    unit, and what starts a controller pass last: the controller preflight is
    the release's first pass against the new bridge.
 
-A failure from step 6 on puts back the previous image, tree and unit files,
+A failure from step 7 on puts back the previous image, tree and unit files,
 restarts HQ on them, then applies the previous tree's whole setup: it enables
 and starts every unit that release ships, those the failed setup disabled and
 those stopped with HQ (`PartOf=`) among them, retires each unit the failed
 release added, and starts what starts a controller pass last. When HQ does
-not come back, only what step 6 stopped is started again. A failure of that
+not come back, only what step 7 stopped is started again. A failure of that
 rollback ends the deploy with a status of its own, so its deployment says
 production's state is unknown.
 
@@ -700,7 +717,9 @@ figure was taken, and two testbeds never meet on one axis or in one verdict:
 A release's snapshot is taken by the first sweep after its container has run
 an hour (`release_measures.SETTLE`): a peak and CPU since start grow with
 uptime, so every release's production figures are taken at the same one.
-Until then its page says when they are read.
+Until then its page says when they are read. A release's rehearsal is that of
+the image production runs, once it ended, so a commit deployed again keeps
+its newest deployment's.
 
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace
@@ -785,10 +804,10 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_OIDC_ENABLED` | installer | `1` signs in through the identity provider and closes the password form |
 | `SEVERINO_OIDC_ISSUER` | installer | the identity provider's issuer URL |
 | `SEVERINO_OIDC_CLIENT_ID` | installer | HQ's client at the identity provider |
-| `SEVERINO_OIDC_CLIENT_SECRET` | installer | that client's secret |
 | `SEVERINO_OIDC_ROLE_GROUPS` | installer | the identity provider's groups whose members may sign in, each with the role it gives, comma-separated: `admins=operator,family=viewer`; a person in several holds the highest ([Security](Security.md#roles)) |
 | `SEVERINO_OIDC_ALLOWED_EMAILS` | installer | addresses that may sign in, honored only when the provider marks them verified, each with an optional `=role` (`viewer` when it names none) |
 | `SEVERINO_OIDC_CREATE_USER` | installer | whether a first sign-in creates the account; on by default |
+| `SEVERINO_CLIENT_KEY` | platform | what holds the key HQ's client signs in to the identity provider with ([Security](Security.md#sign-in-key)), which `hq-host run-web` sets from `signer` in `host.json` on every start: `file`, a key in HQ's own state, or `tpm:` and the host signer's socket; unset is `file` on a development server or in a sandboxed run, and anywhere else HQ does not start (`hq.E114`) |
 | `SEVERINO_PASSWORD_LOGIN_ENABLED` | installer | break-glass: `1` reopens the password form beside SSO; follows `SEVERINO_OIDC_ENABLED` when unset |
 | `SEVERINO_API_RESOURCE` | installer | the identity provider's API audience; empty disables the machine API and MCP |
 | `SEVERINO_MCP_ALLOWED_HOSTS` | installer | the host name the proxy serves HQ at, which MCP clients connect to; empty disables MCP |

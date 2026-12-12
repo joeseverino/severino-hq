@@ -486,7 +486,8 @@ CACHES = {
 
 RUNNING_TESTS = sys.argv[1:2] == ["test"]
 _DATABASE_PATH = env_str("SEVERINO_DATABASE_PATH").strip()
-if RUNNING_TESTS or env_str(sandbox.RUN) or (not _DATABASE_PATH and env_bool("SEVERINO_SANDBOX")):
+_SANDBOXED = RUNNING_TESTS or bool(env_str(sandbox.RUN)) or (not _DATABASE_PATH and env_bool("SEVERINO_SANDBOX"))
+if _SANDBOXED:
     # Before the test database is named, so it and everything a test, a gate or
     # a process they start makes in the temporary directory are in the run's
     # own, with a database there when none is named (config/sandbox.py).
@@ -649,7 +650,17 @@ SEVERINO_OIDC_ALLOWED_EMAILS = _roles.parse(
 # Empty rejects every token: no issuer matches it.
 OIDC_ISSUER = env_str("SEVERINO_OIDC_ISSUER").rstrip("/")
 OIDC_RP_CLIENT_ID = env_str("SEVERINO_OIDC_CLIENT_ID")
-OIDC_RP_CLIENT_SECRET = env_str("SEVERINO_OIDC_CLIENT_SECRET")
+# HQ's client proves itself with a key of its own, never a secret
+# (core.sign_in_key): kept in the database's directory, which the web
+# process alone writes, and made there at first need.
+OIDC_RP_CLIENT_KEY_PATH = Path(_DATABASE_PATH).parent / "sign-in-key.pem"
+# What holds that key: `file`, or `tpm:` and the host signer's socket, which
+# hq-host run-web always sets from the host's configuration
+# (core.sign_in_key.holder). Unset keeps the file only on a development
+# server or in a sandboxed run; anywhere else it is no choice, and HQ does not
+# start (hq.E114), so a host that holds the key in its TPM is never served
+# from a file instead.
+SEVERINO_CLIENT_KEY = env_str("SEVERINO_CLIENT_KEY", "file" if _SANDBOXED or env_str("HQ_DEV_PROFILE") else "")
 # `email` on every deployment: a verified address is the one claim that
 # introduces a person to an account HQ already holds (core.oidc), and the one
 # an email allowlist matches.
@@ -693,7 +704,10 @@ OIDC_CALLBACK_CLASS = "hq.platform.core.oidc_views.HQCallbackView"
 # Empty disables the surface fail-closed, and must: without a resource to check
 # `aud` against, a token minted for any other API on the same issuer would
 # verify here on signature alone.
-SEVERINO_API_RESOURCE = env_str("SEVERINO_API_RESOURCE")
+#
+# Pocket ID stores an API's resource without a trailing slash, so it is spelled
+# that way here, the one way the declaration, its lookup and `aud` compare it.
+SEVERINO_API_RESOURCE = env_str("SEVERINO_API_RESOURCE").rstrip("/")
 # Clock skew allowance between the phone, Pocket ID and HQ. Small on purpose:
 # the tokens are short-lived, and a generous window is a longer replay window.
 SEVERINO_API_LEEWAY_SECONDS = 30

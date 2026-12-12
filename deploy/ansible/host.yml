@@ -27,11 +27,15 @@
     # paired with its state once read.
     installable: "{{ units | reject('search', '@\\.') | list }}"
     unit_file_states: "{{ installable | zip(unit_files.stdout_lines) | list }}"
-    # The units that install and the instances they want, in a fixed order its
-    # read of their states pairs with.
-    startable: >-
+    # The units that install and the instances they want: those that keep
+    # running once started, in a fixed order its read of their states pairs
+    # with, and those that run once and end (run_once), which read inactive
+    # again after every run.
+    started: >-
       {{ (unit_file_states | rejectattr('1', 'equalto', 'static') | map(attribute='0') | list + wanted)
          | unique | reject('in', pass_starters + [secrets_unit]) | list }}
+    startable: "{{ started | reject('in', run_once) | list }}"
+    runnable: "{{ started | select('in', run_once) | list }}"
   tasks:
     # Every variable comes from the file setup_vars names, through a lookup:
     # Ansible renders a template in a value given on its command line or in a
@@ -91,6 +95,15 @@
         daemon_reload: true
       changed_when: false
       tags: [web]
+
+    # The signer's accounts and the groups that may ask it, which the tmpfiles
+    # rule and the signer's units name, so they exist before either is read.
+    # They are records in the host's account database, which outlive this
+    # run, so the rule is read from the tree and installed nowhere.
+    - name: Make the accounts and groups the sysusers rule declares
+      ansible.builtin.command:
+        argv: [systemd-sysusers, "{{ tree }}/deploy/sysusers/severino-hq.conf"]
+      changed_when: false
 
     # The directories the units write, the renderer's among them.
     - name: Install the tmpfiles rule
@@ -234,6 +247,16 @@
       changed_when: true
       vars:
         stopped: "{{ startable | zip(activity.stdout_lines) | rejectattr('1', 'in', ['active', 'activating']) | map(attribute='0') | list }}"
+
+    # What runs once proves this release, so every apply runs it again: an
+    # act, which Molecule's idempotence step leaves out. Queued, since its
+    # result is its own to report (hq-host check) and never holds the setup.
+    - name: Run every unit the release's units want that runs once and ends
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'start', '--no-block'] + runnable }}"
+      when: runnable | length > 0
+      changed_when: true
+      tags: [molecule-idempotence-notest]
 
     # A run queued while host.json named no automation entry rang a doorbell
     # that started a worker that took nothing, and nothing rings it again. The

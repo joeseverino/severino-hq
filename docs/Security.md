@@ -45,8 +45,8 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | Subject | Holds |
 | --- | --- |
 | A person in the browser | their role's capabilities, as resolved at their last sign-in or renewal |
-| An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role |
-| A person's registered device | its grant, within that person's role |
+| An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role as its token's `groups` resolve it |
+| A person's registered device | its grant, within that person's role as its token's `groups` resolve it |
 | A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and set-asides |
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
 | Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
@@ -62,6 +62,36 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 - An entry naming a role HQ does not have stops HQ at start.
 - The sign-in writes the role (`roles.assign`) and audits a change, so a
   person moved to another group holds its role from their next renewal.
+- A token a person signed in resolves their role the same way
+  (`roles.resolved`), from the `groups`, `email` and `email_verified`
+  claims the provider wrote into it when it minted it (`iat`). The newer
+  of that and the role HQ keeps bounds the token, and HQ keeps it as a
+  sign-in's (`roles.keep`, audited as the agent's), so a person who
+  signs in only through agents has a current role too. A demotion
+  reaches each agent at its next token, which is at most the client's
+  access token lifetime away (60 minutes by default in Pocket ID), and
+  the browser at once; removal from every group HQ admits refuses the
+  next token, as it refuses a sign-in. A token minted before a later
+  sign-in holds what that sign-in resolved, so an old token never takes
+  a demotion back.
+- The claim lets an agent do nothing its grant does not: it only
+  narrows or widens the role that caps the grant, as the same groups
+  would at a browser sign-in. The client can read the claim, which
+  names its own person's groups. A token naming a person without a
+  `groups` claim is not accepted (401 `invalid_token`), whatever role HQ
+  kept: whether a sign-in asks for `groups` is the client's choice, so
+  holding such a token to the kept role would let a client keep a
+  demoted person's old one. The 401 makes an MCP client sign in again,
+  asking for every scope `scopes_supported` lists.
+- Pocket ID writes the claim into an access token only under a claim
+  mapping policy that marks `groups` (and `email`, `email_verified`)
+  for the access token, and only when the sign-in was granted the
+  scope the mapping is released with ([Setting up a
+  client](API.md#setting-up-a-client)). The claim lists every group
+  the person is in, each name up to 255 characters, so it grows the
+  token by about four thirds of their length; HQ's server takes a
+  request head of up to 16 KiB, so a person in more groups than that
+  holds is refused.
 - Every account that existed before roles holds `operator` until its next
   sign-in resolves it.
 - The Agents page names each agent's person, their role and when it was last
@@ -359,6 +389,155 @@ is refused the audit log (`read_audit_log`) and the calendar
   provider's signing keys from the one store HQ reads at start and hourly
   (`KEYS`), never on a request. A token naming a key not held is refused and
   asks for a read, so a sign-in it stops succeeds when the person tries again.
+- <a id="sign-in-key"></a>HQ's client proves itself at the provider's token
+  endpoint with a key (RFC 7523 `private_key_jwt`, as RFC 9700 §2.5
+  recommends for a confidential client). No client secret exists, in HQ's
+  settings, the vault or the provider. What holds the key is the host's
+  choice, `signer` in `host.json`, which `hq-host run-web` hands HQ as
+  `SEVERINO_CLIENT_KEY` on every start. A `host.json` that does not read stops
+  `run-web`, and an empty or unknown value stops HQ (`hq.E114`), so neither
+  is taken for a key file. Its properties:
+  - <a id="tpm"></a>On a host whose `host.json` names a signer, the key is
+    made in the host's TPM and never leaves it:
+    - Only `sudo hq-host sign --provision web` makes it, never a request. It
+      is ECDSA on the strongest of P-521, P-384 and P-256 the TPM lists
+      (ES384 on a TPM with P-384 and SHA-384), with FixedTPM, FixedParent,
+      SensitiveDataOrigin and sign only, no authorization value and no
+      persistent handle. Its file in `/var/lib/severino-hq/sign/<client>` holds what
+      the TPM wrapped under the TCG's storage root key, derived again from
+      the owner seed on each use, so only this TPM loads it. Each use reads
+      the key's public area back from the TPM and refuses one without those
+      attributes.
+    - `hq-host sign --serve` mints each assertion whole: issuer,
+      subject and audience from `host.json`, its times from the host's
+      clock, a fresh `jti`, 60 seconds of life (`ClientAssertionSeconds`,
+      which HQ declares once for its web, the signer and the controller), to
+      which Pocket ID adds 30 seconds of clock skew
+      (`backend/internal/oidc/federated_client_auth.go`): so where the
+      credential's replay protection is off, a captured assertion is good
+      for up to 90 seconds. The caller sends one word, so
+      no container can have bytes of its own signed, which would be the key
+      exported in all but name. Each answer is one journal line (client,
+      request, kid, jti, exp, outcome), never the assertion.
+    - Each client's signer runs as an account of its own, never root
+      (`severino-hq-signer-web`, `severino-hq-signer-controller`, from
+      `deploy/sysusers/severino-hq.conf`), which alone owns that client's key
+      directory and reaches the TPM through the `tss` group. Its services see
+      the file system read-only, keys included, with no capability; only
+      `hq-host sign --provision` and `--renew` write a key, run with sudo,
+      and each gives root up for that account before it touches the TPM or
+      a key. A flaw in the signer reaches one client's key, and neither the
+      other's nor Docker's socket, the rendered secrets or anything else root
+      owns. Only the signer's services open `/dev/tpmrm0`: that device under
+      a closed device policy. Neither container holds the device or a key.
+    - Each client has its own socket (`severino-hq-sign-web.socket`,
+      `severino-hq-sign-controller.socket`) in a directory of its own, and
+      its service serves that client's key alone. What decides who reaches
+      a socket, in order:
+      - the group: the socket (`SocketMode=0660`) and its directory
+        (`0750`) are root's and open to one group each
+        (`severino-hq-sign-web`, `severino-hq-sign-controller`), which only
+        that client's container is given (`docker run --group-add`, the
+        directory's own group). The web and the controller run as the same
+        account, so the kernel, not the account, keeps the web from the
+        manager key, and keeps the automation and Renovate containers from
+        both;
+      - the mount: only that client's container mounts the directory, and
+        read-only;
+      - the account: the signer answers only a peer the kernel names as the
+        containers' account (`SO_PEERCRED`), so another account that holds
+        the group all the same is refused.
+    - No caller can unlink a socket or bind one of its own in its place:
+      only root writes the directory. So the answer a container reads is the
+      one its own signer's service gave, and the public key the Connections
+      page shows to register, once HQ reads that the client lacks it, is the
+      TPM's, while HQ's web process itself is not compromised. A web process that is draws its own page; the
+      registration `hq-host sign --provision` prints on the host is the one
+      to trust.
+    - `hq-host sign --provision` and `--renew` first remove, as root, every
+      file that held that client's key before the TPM did (the web's
+      `sign-in-key.pem` on the data volume, the controller's seeds in its
+      certificate state), and print each one's key id, which the operator
+      removes from the client's credential at the provider. Nothing reads
+      those files once the host names a signer. A backup made before still
+      holds them, which is why their keys come off the provider.
+    - What the TPM stops: once those keys are off the provider, a copy of
+      the disk, a backup, a snapshot of the VM's disk, or anything that reads
+      files, carries no key that signs for HQ, and the TPM's key cannot be
+      exported. What it does not stop: root on the running host, or anything
+      that reaches a signer socket, has assertions signed while it holds
+      that reach, and an administrator of the hypervisor holds a virtual
+      TPM's state. Removing the public key at the provider ends a misused key
+      either way.
+    - A limit HQ does not settle: ECDSA reveals its key when one nonce signs
+      two digests, and whether a virtual TPM restored to an earlier state
+      can draw a nonce it drew before depends on how its `TPM2_Sign` draws
+      one, which HQ has not seen stated for any hypervisor. So the host's VM
+      is never reverted to a checkpoint, or cloned, with its virtual TPM's
+      state while it holds a key. The vendor's statement of how its virtual
+      TPM draws an ECDSA nonce, or signing one digest twice from one restored
+      checkpoint and comparing the two signatures' `r`, would settle it.
+    - A key the TPM refuses with `TPM_RC_INTEGRITY` or `TPM_RC_PARENT` (a
+      cleared TPM, a rebuilt VM, a file from another host) is the only one
+      HQ calls no longer loaded: the Connections page and the audit row of a
+      refused sign-in say so with the command that renews it. Any other TPM
+      error is tried again by the next request. The sign-in page itself says
+      one fixed sentence.
+    - `severino-hq-sign-probe@.service` proves, for each client as its
+      signer's account, at boot, on each install and whenever that client's
+      key directory changes (`severino-hq-sign-probe@.path`, so a
+      `--provision` or `--renew` is proved at once), that the TPM still
+      signs with a key it makes and discards and loads that client's key
+      with those attributes, from a file its account alone may read,
+      changing nothing. It leaves one line, which `hq-host check` prints
+      beside each signer's account and groups and the owner and mode of its
+      key and socket directories. The check fails where a signer is named
+      and the host has no TPM, its account may not open the device, or the
+      key is not yet provisioned, each with the command that fixes it, and
+      tells a host with a TPM that keeps its keys in files so, without
+      failing.
+    - To renew: `sudo hq-host sign --renew web` makes a new key in the old
+      one's place, which stops signing at once, and prints its
+      registration. Sign-in (or the manager's calls, for `controller`) fails
+      until its public key is in the same credential's key list, since
+      Pocket ID checks an assertion against the first federated identity
+      whose issuer matches (`backend/internal/model/client.go`); add it
+      there, then remove the old.
+  - On a host whose `host.json` names no signer, or that has none, the web
+    process makes the key the first time it needs it (a sign-in, or
+    `manage.py sign_in_key`) and keeps it in its own state, beside the
+    database (`OIDC_RP_CLIENT_KEY_PATH`, `/data/sign-in-key.pem` in the
+    image), mode 0600, owned by the account HQ runs as. It is never in the
+    image, the rendered environment, a backup or the controller's state, so
+    sign-in does not wait on the controller, and the controller's manager key
+    ([Pocket ID](#pocket-id)) is a different key, which this path never
+    reads. Root on the host can read the volume, as it can the database.
+  - That file's algorithm is ES512 (P-521), read from its curve. Pocket ID
+    verifies ML-DSA-65, but PyJWT,
+    which signs HQ's tokens, has no ML-DSA algorithm (`get_default_algorithms`
+    in `jwt/algorithms.py`), and P-521 is the strongest curve both sides
+    carry.
+  - Each assertion names HQ's own address as its issuer, HQ's client as its
+    subject and the provider's issuer as its only audience, so it is good at
+    that provider alone, for that client alone. The issuer is a URL because
+    Pocket ID trusts a federated credential's issuer by its URL, and the
+    subject is what names the client. It lives one minute and carries a random `jti`, which
+    the credential's replay protection refuses a second time. A session's
+    silent renewal is a sign-in through the same exchange.
+  - The provider pins the public half on the client, never a JWKS URL, so
+    nothing HQ serves changes what it trusts. The public key reveals nothing
+    secret, and `manage.py sign_in_key` prints it without a sign-in, with
+    the issuer, subject and audience to register beside it.
+  - A stolen key lets its holder authenticate as HQ's client at the token
+    endpoint, and no further: a code it could redeem is issued only to HQ's
+    callback and needs the PKCE verifier HQ keeps in the browser's session,
+    and nothing grants HQ's sign-in client anything on an API. It stays
+    usable until its public key is removed from the client, which ends it at
+    once.
+  - To rotate: delete the file and run `manage.py sign_in_key`, which makes
+    a new key, then replace the public key on the client. HQ reads the file
+    at each sign-in, so nothing restarts. A restore from backup makes a new
+    key the same way, since no backup holds it.
 - With SSO on, password sign-in is off. An operator with host access can turn
   it back on (`SEVERINO_PASSWORD_LOGIN_ENABLED`) as the break-glass path.
 - The `/api/mcp/` Streamable HTTP endpoint is a separate security boundary,
@@ -380,7 +559,8 @@ is refused the audit log (`read_audit_log`) and the calendar
   `/.well-known/oauth-protected-resource/api`, behind the same gate, naming the
   OIDC issuer as the authorization server and `SEVERINO_API_RESOURCE` as the
   resource a token must name, with HQ's permission keys as `scopes_supported`
-  so a native sign-in asks for them. A verified token that grants no HQ permission
+  so a native sign-in asks for them, and `groups` and `email`, whose claims say the
+  person's role ([Roles](#roles)). A verified token that grants no HQ permission
   is a 403 `insufficient_scope` naming `scope="read"`, on both doors. An
   identity scope a sign-in asks for (`openid`, `profile`, `email`, `groups`,
   `offline_access`) is never an HQ permission, so a token holding only those
@@ -501,8 +681,14 @@ is refused the audit log (`read_audit_log`) and the calendar
     the values the Connections page shows. It proves itself with a federated
     client credential (RFC 7523 `private_key_jwt`): no secret exists for it,
     in HQ, in 1Password or in Pocket ID. Its properties:
-    - The key is ML-DSA-65 (FIPS 204), generated by the controller on its
-      first apply and kept in the controller's own state
+    - Where the host's TPM holds HQ's keys ([TPM](#tpm)), the manager key
+      is made there by `sudo hq-host sign --provision controller` and
+      reached through `severino-hq-sign-controller.socket`, the only signer
+      directory a pass is lent; the controller checks that each assertion
+      names what HQ declares, and the provisioning removes the seeds it kept
+      before, printing their key ids ([TPM](#tpm)). Elsewhere the key is ML-DSA-65 (FIPS 204),
+      generated by the controller on its first apply and kept in the
+      controller's own state
       (`<ACME directory>/pocket-id/`, mode 0600, named by a digest of the
       issuer and the client), never in the image, the vault or the web
       process. Each client the controller signs for holds a key of its own.
@@ -511,9 +697,12 @@ is refused the audit log (`read_audit_log`) and the calendar
       trusts. The public key reveals nothing secret; the page shows it to be
       copied. Replacing the key is the operator's, in Pocket ID, as
       registering it was.
-    - Each assertion names the manager as issuer and subject, Pocket ID's
-      issuer as its only audience, so it is good at that Pocket ID alone,
-      lives one minute (Pocket ID allows 30 seconds of skew), and carries a
+    - Each assertion names HQ's own address as its issuer, as HQ's sign-in
+      assertion does ([sign-in key](#sign-in-key)), the manager as its
+      subject and Pocket ID's issuer as its only audience, so it is good at
+      that Pocket ID alone,
+      lives 60 seconds as the sign-in's does (Pocket ID allows 30 seconds of
+      skew), and carries a
       random `jti` that the credential's replay protection refuses a second
       time.
     - The client is created Public and then made Confidential: Pocket ID
@@ -523,8 +712,11 @@ is refused the audit log (`read_audit_log`) and the calendar
     - The client holds, As itself on Pocket ID's API, `apis:read`,
       `apis:write`, `claim-mapping-policies:read`, `clients:read`,
       `config:read` and `groups:read`, and asks each token for exactly those
-      (`PocketIDScope`). The reconcile's routes ask only `apis:read` or
-      `apis:write`; the reads are what HQ shows of Pocket ID beside them.
+      (`PocketIDScope`). The reconcile's routes ask `apis:read` or
+      `apis:write`, its metadata-document access among them, and
+      `config:read` for the allowlist of metadata documents, read from
+      settings Pocket ID answers with every secret redacted; the other reads
+      are what HQ shows of Pocket ID beside them.
       None of them decides who holds admin access (`admin-access:write`), and
       nothing grants HQ's sign-in client anything on Pocket ID's API.
     - It can grant `own_device` on HQ's API, so nothing a person or an agent
@@ -558,6 +750,53 @@ is refused the audit log (`read_audit_log`) and the calendar
   operator may, and a viewer's agent may not.
 - A held request keeps the person its token named (`requested_person_key`),
   so an approved personal write replays as that person's.
+- <a id="agents-named-by-a-metadata-document"></a>An agent named by a Client
+  ID Metadata Document (Claude Code, at
+  `https://claude.ai/oauth/claude-code-client-metadata`) signs in with no
+  client made for it. Its properties:
+  - Pocket ID admits only the documents its `CIMD_URL_ALLOWLIST` names, each
+    in canonical form, and fetches each one itself. A document is a public
+    client with PKCE and loopback or HTTPS redirects only, never on Pocket
+    ID's own host, so a code it issues reaches only the machine that asked.
+    A document whose security fields change has every consent and token
+    given to it revoked.
+  - Every such agent shares one ceiling on HQ's API: every permission but
+    `own_device`, which the reconcile selects on each apply, so a permission
+    a release adds is admitted with it. It cannot be narrower: Pocket ID
+    refuses a whole sign-in that asks for one scope the client may not have
+    (`resolveResource`), and a sign-in asks for every permission HQ
+    advertises, beside the standard scopes (`groups`, `email`) Pocket ID
+    gives any client. A narrowed ceiling would also stop each refresh, which
+    Pocket ID checks again.
+  - Pocket ID gives every such agent its default claim-mapping policy, never
+    one chosen per client (`claimmappingpolicy/custom_scope.go`). So these
+    agents work only once the default policy puts `groups`, `email` and
+    `email_verified` in access tokens ([Setting up a
+    client](API.md#setting-up-a-client)): HQ refuses a person's token with
+    no `groups` claim with a 401. The Connections page reads the policy and
+    says which claims it leaves out.
+  - The limits on one agent are HQ's: its rules, its block and the approval
+    of each device it calls from, all kept per person who signed it in
+    (`security.agent_subject`). Every Claude Code is one client, so two
+    people who sign it in are two agents, and the machines one person signs
+    it in from are that agent's devices, each approved on its own.
+  - It can get only what a delegated grant gets: no token without a person
+    (a public client has no client-credentials grant), never `own_device`
+    (HQ never selects it, and refuses it on a client named by a URL), and
+    nothing beyond its person's role. Any Pocket ID user may sign it in, but
+    a token whose person holds no role in HQ is refused.
+  - A stolen token is bounded by its access token's life (Pocket ID's
+    default, an hour), by its device where the deployment has a tailnet (a
+    call from a device its person has not approved does nothing), and by the
+    stops on the Agents page:
+    blocking the device, blocking the agent, or pausing every agent. A
+    refresh token is ended by revoking the person's consent to the client in
+    Pocket ID, and every one at once by disabling the client there.
+  - Pocket ID keeps a document for its cache life (claude.ai sends five
+    minutes). While the host answers 5xx or 429, Pocket ID keeps using the
+    document it stored, for up to 24 hours past its expiry. Any other refusal,
+    such as a 403 challenge, refuses every token request for that client,
+    refreshes included, until the document answers again.
 - So the provider administrator's grant alone never makes a device. From its
   claims, an agent's client given `own_device` in its delegated grant cannot
   be told from the person's phone. With no registration by that person it is
@@ -1016,9 +1255,15 @@ nothing leaked.
 - [ ] If SSO is enabled, the HQ OIDC client's Logout Callback URL is
       `https://hq.example.com/accounts/login/?signed_out=1`, so signing out
       returns to HQ rather than stopping on Pocket ID.
-- [ ] If SSO is enabled, `SEVERINO_OIDC_ROLE_GROUPS=admins=operator` and
-      `SEVERINO_OIDC_CLIENT_SECRET` is delivered through the rendered app
-      environment file, not the compose interpolation `.env`.
+- [ ] If SSO is enabled, `SEVERINO_OIDC_ROLE_GROUPS=admins=operator`.
+- [ ] Each setup step the Connections page's Pocket ID card lists is done.
+      HQ reads it there at each apply of its API, and at least twice a day:
+      HQ's sign-in and manager clients each pin HQ's key alone with replay
+      protection on and hold no secret, and the default claim-mapping policy
+      puts `groups`, `email` and `email_verified` in access tokens. One that
+      read right and stops is a finding. The card also shows each client's
+      Allowed User Groups and device code, and the sign-up, login code and
+      passkey settings, for the operator to judge.
 - [ ] The Pocket ID HQ client has PKCE enabled; HQ uses S256 in addition to
       confidential-client authentication.
 - [ ] Documentation index records carrying secrets are flagged

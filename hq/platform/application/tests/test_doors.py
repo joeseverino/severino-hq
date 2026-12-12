@@ -1,10 +1,12 @@
+from unittest import mock
+
 from django.test import SimpleTestCase
 
 from hq.domains.control_plane.bridge_actions import CONTROLLER
 from hq.domains.jobs.runner import SCHEDULER
 
 from ..doors import Attribution
-from ..security import CONTROLLER_INTERFACE, INTERNAL_INTERFACE, JOB_INTERFACE, internal_principal
+from ..security import CONTROLLER_INTERFACE, INTERNAL_INTERFACE, JOB_INTERFACE, MCP_INTERFACE, internal_principal
 
 
 class MachineryTests(SimpleTestCase):
@@ -16,3 +18,33 @@ class MachineryTests(SimpleTestCase):
             with self.subTest(actor):
                 self.assertEqual(inside.interface, INTERNAL_INTERFACE)
                 self.assertEqual(Attribution(inside.actor, inside.interface).asker, Attribution(actor, door).asker)
+
+
+class AgentNameTests(SimpleTestCase):
+    """An agent reads by the name its metadata document gives it, a name it
+    chose itself, so who acted is still decided by the verified ids."""
+
+    DOCUMENT = "https://agent.example.com/oauth/client-metadata"
+
+    def named(self, name, *args, **kwargs):
+        with mock.patch("hq.platform.application.doors.client_names", return_value={self.DOCUMENT: name}):
+            return Attribution(*args, **kwargs).asker
+
+    def test_an_agent_reads_by_its_documents_name_alone_and_for_a_person(self):
+        self.assertEqual(self.named("Example Agent", self.DOCUMENT, MCP_INTERFACE), "Example Agent, over MCP")
+        self.assertEqual(
+            self.named("Example Agent", "joe", MCP_INTERFACE, through=self.DOCUMENT), "joe, through Example Agent"
+        )
+
+    def test_an_agent_named_after_its_person_still_reads_as_acting_through_itself(self):
+        self.assertEqual(self.named("joe", "joe", MCP_INTERFACE, through=self.DOCUMENT), "joe, through joe")
+
+    def test_an_agent_named_like_hqs_machinery_is_not_read_as_it(self):
+        machinery = Attribution(CONTROLLER, CONTROLLER_INTERFACE).asker
+
+        self.assertNotEqual(self.named(machinery, self.DOCUMENT, MCP_INTERFACE), machinery)
+
+    def test_a_stored_sentence_keeps_the_verified_client(self):
+        self.assertEqual(
+            self.named("Example Agent", self.DOCUMENT, MCP_INTERFACE, stored=True), f"{self.DOCUMENT}, over MCP"
+        )

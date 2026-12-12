@@ -48,6 +48,9 @@ type Web struct {
 	// socket in it which tailnet device sent each agent call; without it HQ
 	// has no tailnet to place a call on, and says so.
 	TailscaleRun string
+	// ClientKey is what holds HQ's sign-in key (ClientKeyOf), live; a copy's
+	// is always a file (key).
+	ClientKey ClientKey
 	// Copy, when set, runs the containers on a copy of production rather
 	// than on it: the rehearsal's.
 	Copy *Copy
@@ -103,6 +106,21 @@ const WebSocketDir = "/run/hq-web"
 func webSocketTmpfs() string {
 	return fmt.Sprintf("%s:uid=%d,gid=%d,mode=0700", WebSocketDir, hostcore.WebUID, hostcore.WebGID)
 }
+
+// key is what holds the web's sign-in key: a copy's is copyKey, whatever
+// ClientKey says.
+func (w Web) key() ClientKey {
+	if w.Copy != nil {
+		return copyKey
+	}
+	return w.ClientKey
+}
+
+// copyKey is what holds the client key of a container that runs a release on
+// a copy (a rehearsal's web and plan, a drill): a file, by the host's own
+// choice for one with no signer, so it never reaches the signer and is told
+// a value it accepts.
+var copyKey = ClientKeyOf(Config{}, "")
 
 func (w Web) name() string {
 	if w.Copy != nil {
@@ -219,6 +237,7 @@ func (w Web) run(head ...string) []string {
 			"--env", "SEVERINO_TAILSCALED_SOCKET="+TailscaledSocket,
 		)
 	}
+	args = append(args, w.key().lend()...)
 	// No certificate authority: HQ reads none. Provider HTTPS on the private
 	// network is the controller's, which builds its bundle from the host's store.
 	return args

@@ -26,7 +26,7 @@ from hq.domains.projects.models import Project
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.application.tests.writers import keyed
 from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import ROLE_GROUPS, operator, resolving
 
 from ..capabilities import execute_capability
 from ..linked_accounts import bind_sign_in, sign_in_subject
@@ -50,7 +50,11 @@ NOWHERE_AT = ("100.64.0.99", "127.0.0.1")
 SCOPE = "read write_projects"
 
 API = override_settings(
-    OIDC_ISSUER=ISSUER, SEVERINO_API_RESOURCE=RESOURCE, SEVERINO_API_LEEWAY_SECONDS=30, OIDC_RP_SIGN_ALGO="RS256"
+    OIDC_ISSUER=ISSUER,
+    SEVERINO_API_RESOURCE=RESOURCE,
+    SEVERINO_API_LEEWAY_SECONDS=30,
+    OIDC_RP_SIGN_ALGO="RS256",
+    SEVERINO_OIDC_ROLE_GROUPS=ROLE_GROUPS,
 )
 
 
@@ -69,7 +73,9 @@ def a_tailnet(*devices, **how):
 
 
 def _token_for(scope=SCOPE, *, person=True):
-    return _token(CLIENT, sub=PERSON if person else f"client-{CLIENT}", scope=scope)
+    if not person:
+        return _token(CLIENT, sub=f"client-{CLIENT}", scope=scope)
+    return _token(CLIENT, sub=PERSON, scope=scope, **resolving())
 
 
 class Doors:

@@ -45,6 +45,7 @@ from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
+from hq.platform.core.testing import ROLE_GROUPS, resolving
 from hq.platform.core.tests.shards import runs_here
 
 from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase
@@ -102,7 +103,7 @@ def required(case) -> tuple[str, ...]:
 def bearer(scope) -> str:
     """A token an agent holds for the estate's owner, granting ``scope`` and the read every call needs."""
 
-    return _token(AGENT, sub=PERSON, scope=" ".join(sorted({"read", *scope})))
+    return _token(AGENT, sub=PERSON, scope=" ".join(sorted({"read", *scope})), **resolving())
 
 
 class Grant:
@@ -232,6 +233,7 @@ def drawn_by_name(case) -> bool:
     OIDC_RP_SIGN_ALGO="RS256",
     SEVERINO_API_RESOURCE=RESOURCE,
     SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY,
+    SEVERINO_OIDC_ROLE_GROUPS=ROLE_GROUPS,
 )
 class APIProperties(InProcessAPITestCase):
     """Each generated operation reaches middleware and the authenticated adapter.

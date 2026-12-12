@@ -8,7 +8,7 @@ from typing import Any
 
 from django.contrib.auth import get_user_model
 from django.template import Context
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
@@ -16,6 +16,7 @@ from hq.domains.control_plane.models import InboundSource, ManagedResource, Prov
 from hq.platform.application import readings, roles
 from hq.platform.application.inbound_events import CHANNEL_EVERY, channel
 from hq.platform.application.markup_testing import elements
+from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.core import held_values
@@ -49,6 +50,21 @@ OPERATOR = Principal("operator", "test", frozenset(Capability))
 NOBODY = Principal("nobody", "test", frozenset())
 MCP_READER = Principal("example-reader", "mcp", frozenset({Capability.READ}))
 AGENT = Principal("example-agent", "mcp", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
+
+
+# A test's identity provider's groups, each to the role HQ's settings give it.
+# A test whose tokens name a person holds the setting to them (``GROUPS_GIVE_ROLES``).
+ROLE_GROUPS = {"example-operators": Role.OPERATOR, "example-viewers": Role.VIEWER}
+GROUPS_GIVE_ROLES = override_settings(SEVERINO_OIDC_ROLE_GROUPS=ROLE_GROUPS)
+
+
+def resolving(role: str = Role.OPERATOR) -> dict[str, Any]:
+    """The claims of a person's token that resolve ``role`` (none for ""), as the provider reads them now."""
+
+    return {
+        "groups": [group for group, given in ROLE_GROUPS.items() if given == role],
+        "iat": int(timezone.now().timestamp()),
+    }
 
 
 def operator(client: Client | None = None, /, username: str = "operator", **fields: Any) -> Any:

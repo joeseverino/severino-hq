@@ -69,6 +69,8 @@ def _stored() -> ProviderInventory | None:
 
 
 def declaration() -> ManagedResource | None:
+    # Its own row: the contact pages read no other declaration, so the read
+    # of them all would cost them more than this one.
     return ManagedResource.objects.filter(kind=DECLARATION, key=DECLARATION_KEY).first()
 
 

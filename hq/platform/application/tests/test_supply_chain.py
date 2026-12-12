@@ -35,7 +35,11 @@ def attested(key, *, packages=("pkg:npm/a@1",), source="", revision="abc1234", u
             "revision": revision,
             "builder": "",
             "finished_at": "2026-09-20T00:00:00+00:00",
-            "materials": ["pkg:docker/alpine@3.23"],
+            "materials": [
+                "pkg:docker/docker/dockerfile@1",
+                "pkg:docker/alpine@3.23",
+                "pkg:docker/docker/buildkit-syft-scanner@stable-1",
+            ],
         }
     if unread:
         record = {"digest": key, "unread": unread}

@@ -271,18 +271,21 @@ class MetadataTests(TestCase):
         self.assertIn("read", listed)
         self.assertFalse(listed & {name for name, where in HELD_ONLY_AT.items() if "mcp" not in where})
         self.assertLessEqual(
-            listed, {item.value if isinstance(item, Capability) else item for item in operator_capabilities()}
+            listed - {"groups", "email"},
+            {item.value if isinstance(item, Capability) else item for item in operator_capabilities()},
         )
 
     def test_it_lists_every_permission_a_token_is_held_to(self):
         """A sign-in asks for what is listed, and the identity provider refuses one asking for less
-        than a refusal tells a person to grant, so the list is the agent's whole grantable set."""
+        than a refusal tells a person to grant, so the list is the agent's whole grantable set,
+        with the scopes whose claims say the person's role."""
 
         from hq.platform.application.security import agent_grant, operator_capabilities
 
         listed = set(self._get()[1]["scopes_supported"])
 
-        self.assertEqual(listed, set(agent_grant(str(name) for name in operator_capabilities())))
+        self.assertEqual(listed - {"groups", "email"}, set(agent_grant(str(name) for name in operator_capabilities())))
+        self.assertIn("groups", listed)
 
     def test_it_stands_behind_the_gates_of_mcp(self):
         for refused, expected in (

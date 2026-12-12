@@ -11,7 +11,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 
 from hq.platform.application import security, tokens
 from hq.platform.application.security import HELD_ONLY_AT, AuthorizationError, Capability, could_hold, web_principal
-from hq.platform.core.testing import AGENT, operator
+from hq.platform.core.testing import AGENT, GROUPS_GIVE_ROLES, operator, resolving
 
 from ..testing import ContractClient
 from .tokens import ISSUER, RESOURCE, _serving, _token
@@ -187,6 +187,7 @@ def _mcp_runs(principal) -> bool:
 
 
 @API
+@GROUPS_GIVE_ROLES
 class DeviceStandingTests(TestCase):
     """A person's own device, marked by the device scope, stands as the person on both doors.
 
@@ -213,7 +214,7 @@ class DeviceStandingTests(TestCase):
     def test_a_device_is_unpaused_on_both_surfaces(self):
         from hq.domains.projects.models import Project
 
-        token = _token("example-phone", scope=f"read write_projects {DEVICE}", sub=PERSON)
+        token = _token("example-phone", scope=f"read write_projects {DEVICE}", sub=PERSON, **resolving())
         with _serving():
             on_mcp = _mcp_principal(token)
             mcp_runs = _mcp_runs(on_mcp)
@@ -229,7 +230,7 @@ class DeviceStandingTests(TestCase):
     def test_a_token_without_the_scope_stays_paused(self):
         from hq.domains.projects.models import Project
 
-        token = _token("example-agent", scope="read write_projects", sub=PERSON)
+        token = _token("example-agent", scope="read write_projects", sub=PERSON, **resolving())
         with _serving():
             on_mcp = _mcp_principal(token)
             mcp_runs = _mcp_runs(on_mcp)
@@ -242,6 +243,7 @@ class DeviceStandingTests(TestCase):
 
 
 @override_settings(OIDC_ISSUER=ISSUER)
+@GROUPS_GIVE_ROLES
 class DeviceActsAsItsPersonTests(TestCase):
     """What only a person may do, a device does as that person, and the audit names the device."""
 
@@ -257,7 +259,12 @@ class DeviceActsAsItsPersonTests(TestCase):
         _own_phone(self.user)
 
     def _device(self, *capabilities):
-        claims = {"client_id": "example-phone", "sub": PERSON, "scope": " ".join((*capabilities, DEVICE))}
+        claims = {
+            "client_id": "example-phone",
+            "sub": PERSON,
+            "scope": " ".join((*capabilities, DEVICE)),
+            **resolving(),
+        }
         return tokens.token_principal(claims, "api")
 
     def test_a_device_pauses_agents_as_its_person(self):
@@ -296,11 +303,17 @@ class DeviceActsAsItsPersonTests(TestCase):
     def test_a_device_whose_person_never_signed_in_keeps_nothing_of_anyones(self):
         from hq.platform.application.security import person
 
-        claims = {"client_id": "example-phone", "sub": "example-stranger", "scope": f"pin_favorites {DEVICE}"}
+        claims = {
+            "client_id": "example-phone",
+            "sub": "example-stranger",
+            "scope": f"pin_favorites {DEVICE}",
+            **resolving(),
+        }
         with self.assertRaises(AuthorizationError):
             person(tokens.token_principal(claims, "api"))
 
 
+@GROUPS_GIVE_ROLES
 class DeviceScopeTests(TestCase):
     """The device scope is a standing, never a capability, held only by a person's registered client."""
 
@@ -313,7 +326,7 @@ class DeviceScopeTests(TestCase):
             tokens.token_principal(claims, "api")
 
     def test_a_device_holds_only_what_its_token_grants(self):
-        claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"read {DEVICE}"}
+        claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"read {DEVICE}", **resolving()}
         principal = tokens.token_principal(claims, "mcp")
 
         self.assertTrue(principal.permits(Capability.READ))
@@ -324,14 +337,14 @@ class DeviceScopeTests(TestCase):
         """A device has its person's browser authority, never narrower."""
 
         for capability in (held for held in HELD_ONLY_AT if could_hold("web", (held,))):
-            claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"{capability} {DEVICE}"}
+            claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"{capability} {DEVICE}", **resolving()}
             for surface in sorted(security.AGENT_SURFACES):
                 with self.subTest(capability=capability, surface=surface):
                     self.assertTrue(tokens.token_principal(claims, surface).permits(capability))
 
     def test_an_agent_with_the_same_grant_holds_none_of_them(self):
         for capability in HELD_ONLY_AT:
-            claims = {"client_id": "example-agent", "sub": PERSON, "scope": str(capability)}
+            claims = {"client_id": "example-agent", "sub": PERSON, "scope": str(capability), **resolving()}
             for surface in sorted(security.AGENT_SURFACES):
                 with self.subTest(capability=capability, surface=surface):
                     self.assertFalse(tokens.token_principal(claims, surface).permits(capability))
@@ -339,7 +352,12 @@ class DeviceScopeTests(TestCase):
     def test_a_client_known_only_by_its_metadata_document_is_never_a_device(self):
         """Pocket ID opens an API to such clients all at once, so none of them is anybody's."""
 
-        claims = {"client_id": "https://agent.example.com/client.json", "sub": PERSON, "scope": f"read {DEVICE}"}
+        claims = {
+            "client_id": "https://agent.example.com/client.json",
+            "sub": PERSON,
+            "scope": f"read {DEVICE}",
+            **resolving(),
+        }
         with self.assertRaises(AuthorizationError):
             tokens.token_principal(claims, "mcp")
 
@@ -352,6 +370,6 @@ class DeviceScopeTests(TestCase):
                 tokens.token_principal(claims, "api")
 
     def test_no_device_principal_is_reached_through_the_web(self):
-        claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"read {DEVICE}"}
+        claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"read {DEVICE}", **resolving()}
         with self.assertRaises(ValueError):
             tokens.token_principal(claims, "web")

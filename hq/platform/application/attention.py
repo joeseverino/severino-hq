@@ -30,7 +30,8 @@ from .security import Principal, cli_principal, internal_principal
 from .sequences import PERSON, Example, Read, SequenceSpec, StepSpec
 from .tone import Phrase, Tone
 from .ui import counted, ended
-lazy from .agent_devices import awaiting, device_anchor
+lazy from .agent_access import agent_name, client_names
+lazy from .agent_devices import awaiting, device_anchor, wants_to_act
 lazy from .answer_clock import reached
 lazy from .answers.managed import HealthPart
 lazy from .approval_review import ENDS_ON, ChangePreview, asked, ends, preview
@@ -234,12 +235,13 @@ def devices_awaiting(principal: Principal) -> tuple[Finding, ...]:
     approves or blocks it, so it is decided, never dismissed."""
 
     page = reverse("agent_policy")
+    names = client_names()
     return tuple(
         Finding(
             rule=APPROVAL,
             subject=device_anchor(device.pk),
             severity=Tone.ATTENTION,
-            claim=f"{device.identity.client_id} wants to act from {device.name or device.node_id}",
+            claim=wants_to_act(agent_name(device.identity, names), device),
             why="An agent called from a device no person has approved. " + DEVICE_HELD,
             primary=opens("Open agents", f"{page}#{device_anchor(device.pk)}"),
             since=device.first_seen,

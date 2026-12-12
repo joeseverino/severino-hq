@@ -53,10 +53,11 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
     state = update_state(item) if item is not None else None
     standing = item.standing if item is not None else standing_of(running.image, host, running.name)
     # Its band's Update, as its row and its finding say it.
-    update = update_said(item, state) if item is not None else standing.update_said
+    update = update_said(item) if item is not None else standing.update_said
     plan = state.plan if state is not None else None
-    # A move under way stands with no newer release listed: an update open, or a pin merged it does not run yet.
-    if plan is None and state is not None and state.kind not in (UpdateKind.OPEN, UpdateKind.MERGED):
+    # A move Renovate offers stands whether or not HQ can weigh it: an
+    # update open, a pin merged it does not run yet, a branch it holds.
+    if plan is None and state is not None and state.kind not in (UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD):
         state = None
     return {
         **found,
@@ -130,12 +131,12 @@ class ContainerListView(PageMixin, TemplateView):
             if standing.state != VULNERABLE and not has_update(lead):
                 continue
             state = update_state(lead)
-            group = {"standing": standing, "containers": running, "plan": state.plan}
-            if has_update(lead, state):
+            group = {"standing": standing, "containers": running, "plan": state.plan if state is not None else None}
+            if state is not None and has_update(lead):
                 act, working = state.control(back), state.working
                 # With no step to offer and no work under way, why it offers none.
                 unoffered = "" if act or working else state.unoffered
-                said = update_said(lead, state)
+                said = update_said(lead)
                 update_now.append({**group, "said": said, "act": act, "working": working, "unoffered": unoffered})
             elif standing.state == VULNERABLE and needs_you(running):
                 no_update.append(group)

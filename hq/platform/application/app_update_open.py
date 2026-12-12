@@ -1,10 +1,9 @@
 """Create PR: have Renovate open the pull request of an app's newer release.
 
-The press asks a run of the app's one repository (``request_open``). Where
-the last run's report says Renovate holds the app's branch, the run names it
-as Renovate's ``checkedBranches``, as if its box on the Dependency Dashboard
-were ticked; where it holds nothing of it, the run sees the newer release
-itself. The run's outcome says what became of the branch and the pull
+The press asks a run of the app's one repository (``request_open``), naming
+the branch the last run's report says Renovate holds it under as Renovate's
+``checkedBranches``, as if its box on the Dependency Dashboard were ticked.
+The run's outcome says what became of the branch and the pull
 request it opened, and that pull request comes back through the
 repository's reading, when the update's state moves to Approve.
 
@@ -24,10 +23,10 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import RecordNotFound
 from .security import Capability
-lazy from .app_updates import UpdateKind, app_branch, of_app, update_state
+lazy from .app_updates import UpdateKind, of_app, update_state
 lazy from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 lazy from .cadence import controller_standing
-lazy from .dependency_updates import asked_at, last_run, request_open
+lazy from .dependency_updates import Branch, asked_at, last_run, request_open
 lazy from .labels import dotted
 lazy from .refusal_status import RefusalEnvelope
 lazy from .ui import ended
@@ -47,30 +46,26 @@ class OpenUpdateCommand:
 
 @transaction.atomic
 def open_update(command: OpenUpdateCommand) -> AskedAnswer | RefusalEnvelope:
-    """Ask a run of the app's repository that opens the branch Renovate
-    holds it under, or that sees its newer release where it holds none."""
+    """Ask a run of the app's repository that opens the branch Renovate holds it under."""
 
-    states = [update_state(item) for item in of_app(command.repository, command.app)]
-    kinds = {state.kind for state in states}
+    states = [state for item in of_app(command.repository, command.app) if (state := update_state(item)) is not None]
     # Asked again while it is under way, or once Renovate opened it, it is
     # the same request: answered with where it stands, never refused.
-    opening = (UpdateKind.HELD, UpdateKind.UNOPENED)
     if under_way := next((state.pull for state in states if state.pull and state.pull.live), None):
         return Asked(under_way, message=ended(f"Already asked. {dotted(under_way.label, under_way.note)!s}")).answer()
-    if not kinds & set(opening):
-        if kinds & {UpdateKind.OPEN, UpdateKind.MERGED}:
+    held = next((state.branch for state in states if state.kind is UpdateKind.HELD and state.branch), None)
+    if held is None:
+        if {state.kind for state in states} & {UpdateKind.OPEN, UpdateKind.MERGED}:
             return Asked(Standing(DONE, OPENED), message=OPENED).answer()
         raise RecordNotFound("Renovate has no pending update for that app.")
-    branch = app_branch(command.repository, command.app)
-    return request_open(command.repository, branch.branch if branch and branch.held else "", message=ASKED)
+    return request_open(command.repository, held.branch if held.held else "", message=ASKED)
 
 
-def open_standing(repository: str, app: str) -> Standing | None:
-    """How the last Create PR of ``app`` stands, as the one fact its card says
-    it under: the run asked, running, failed, or ended having opened the
-    app's pull request, which its outcome names. None before one is asked,
-    and once the run left the app's branch held, when the update's state
-    says what Renovate waits for."""
+def open_standing(repository: str, branch: Branch) -> Standing | None:
+    """How the last Create PR of ``branch`` stands, as the one fact its card
+    says it under: the run asked, running, failed, or ended having opened
+    its pull request. None before one is asked, and once the run left the
+    branch held, when the update's state says what Renovate waits for."""
 
     if asked_at(repository) is not None:
         said = controller_standing().cannot("")
@@ -82,8 +77,7 @@ def open_standing(repository: str, app: str) -> Standing | None:
         return _opening("Renovate is running")
     if run.seen != JobState.SUCCEEDED:
         return Standing(FAILED, str(dotted(RENOVATE, run.seen.label, ASKS_AGAIN)), word="Failed")
-    branch = app_branch(repository, app)
-    if branch is None or branch.pull_request is None:
+    if branch.pull_request is None:
         return None
     return _opening(f"Renovate opened pull request #{branch.pull_request}", "HQ reads it next")
 
@@ -112,7 +106,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             OpenUpdateCommand,
             open_update,
             execution_notes=(
-                "Refuse an app Renovate neither holds nor has opened a pull request for.",
+                "Refuse an app Renovate holds no branch of and has opened no pull request for.",
                 "Ask a run of the app's repository alone.",
                 "Where Renovate holds its branch, the run opens it, as if its box on the Dependency Dashboard were ticked.",
                 "The run's outcome names the pull request it opened, which comes back with the repository's next read.",

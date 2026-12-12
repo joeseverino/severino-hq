@@ -140,6 +140,27 @@ def _builder(builder_id: str, environment: Mapping[str, Any]) -> str:
     return builder_id
 
 
+# The images BuildKit itself runs in a build, which its provenance lists among
+# the build's materials (solver/llbsolver/provenance.go, ResolveSourceMetadata)
+# beside its bases, marking none as either: its default SBOM generator
+# (frontend/attestations/parse.go) and the Dockerfile frontend a `# syntax=`
+# line names (frontend/dockerfile/docs/reference.md, "syntax").
+_BUILDKIT_TOOLS = frozenset({"docker/buildkit-syft-scanner", "docker/dockerfile", "docker/dockerfile-upstream"})
+
+
+def built_on(materials: Iterable[str]) -> tuple[str, ...]:
+    """The images a provenance's build pulled, less BuildKit's own tools, as
+    ``name:tag``, once each. A generator a build names for itself still shows."""
+
+    found = []
+    for uri in materials:
+        reference = str(uri).removeprefix("pkg:docker/").partition("?")[0]
+        name, _, tag = reference.rpartition("@")
+        if name not in _BUILDKIT_TOOLS:
+            found.append(f"{name}:{tag}" if name else reference)
+    return tuple(dict.fromkeys(found))
+
+
 def _materials(items) -> tuple[str, ...]:
     return tuple(
         str(item.get("uri", ""))

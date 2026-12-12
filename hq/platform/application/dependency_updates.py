@@ -11,16 +11,23 @@ docs/Derived-Facts.md#dependency-updates.
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from pydantic import Field
 
-from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
+from hq.domains.control_plane.observations.github import (
+    DEPENDENCY_RUN_KIND as KIND,
+    REPOSITORY,
+    DependencyRunRecord,
+    Upgrade,
+)
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 from hq.platform.application.json_schemas import MESSAGE
+lazy from hq.platform.core.audit import record_operation
 
 from .answer_clock import reached
 from .asks import AskedAnswer, asked_read
@@ -30,9 +37,12 @@ from .projection import iso, read_once
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .tone import Tone
+lazy from .app_updates import managed_by
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
+lazy from .containers.running import containers
 lazy from .facts import loaded, stored_snapshot
+lazy from .public_registry import listed_tags
 lazy from .read_requests import forced_reads
 
 if TYPE_CHECKING:
@@ -99,8 +109,8 @@ class Branch:
     result: str
     # The number of the pull request it has, None for none.
     pull_request: int | None
-    # The package files its upgrades change.
-    files: tuple[str, ...]
+    # Each image it moves, with the tag and digest it moves to.
+    upgrades: tuple[Upgrade, ...]
 
     @property
     def held(self) -> bool:
@@ -123,7 +133,8 @@ class Run:
     outcome: str
     started_at: datetime
     finished_at: datetime | None
-    # Each branch of the repository the run's report names.
+    # Each branch of the repository the report of the latest run that ended
+    # ``ok`` names: a run under way, failed or cut short leaves them standing.
     branches: tuple[Branch, ...] = ()
 
     @property
@@ -149,20 +160,24 @@ def last_run(repository: str) -> Run | None:
 
 
 def _last_runs() -> dict[str, Run]:
-    found: dict[str, Run] = {}
+    latest: dict[str, tuple[datetime, DependencyRunRecord]] = {}
+    ended: dict[str, tuple[datetime, DependencyRunRecord]] = {}
     for record in loaded(_snapshot(), DependencyRunRecord):
-        started = record.started_at
-        if started is None:
+        if (started := record.started_at) is None:
             continue
-        for name in record.repositories:
-            key = name.lower()
-            if key not in found or found[key].started_at < started:
-                branches = tuple(
-                    Branch(each.branch, each.result, each.pull_request, tuple(each.files))
-                    for each in record.branches
-                    if each.repository.lower() == key
-                )
-                found[key] = Run(record.outcome, started, record.finished_at, branches)
+        for key in (name.lower() for name in record.repositories):
+            for held in (latest, ended) if record.outcome == "ok" else (latest,):
+                if key not in held or held[key][0] < started:
+                    held[key] = (started, record)
+    found = {}
+    for key, (started, record) in latest.items():
+        report = ended[key][1].branches if key in ended else ()
+        branches = tuple(
+            Branch(each.branch, each.result, each.pull_request, tuple(each.upgrades))
+            for each in report
+            if each.repository.lower() == key
+        )
+        found[key] = Run(record.outcome, started, record.finished_at, branches)
     return found
 
 
@@ -270,6 +285,46 @@ def request_open(repository: str, branch: str, *, message: str) -> AskedAnswer |
         return refuse(Code.PRECONDITION, f"{repository} is not opted in to dependency updates.")
     at = ask(reads=(KIND,), subject=f"{key}@{branch}" if branch else key, activity=True)
     return asked_read((KIND,), at, message=message).answer()
+
+
+def ring_runs(before: Mapping[str, frozenset[str]]) -> tuple[str, ...]:
+    """Ask a run of each opted-in repository that manages a container of an
+    image the registry reading lists a tag of it did not list ``before``, so
+    Renovate looks at a release the day it is out; the repositories asked.
+    An image ``before`` holds no reading of asks nothing.
+
+    Its security properties: a change of tags asks at most one run of each
+    repository, however many of its images changed, and none of one whose run
+    is asked (``asked_at``) or running. Each is ``request_open``'s ask of one
+    repository, the read ``project.dependency_updates.run`` asks, so the run's
+    token holds that one repository. It is written in the audit log as the
+    refresh's own operation, the scheduler's for the scheduled one, with the
+    images and tags that asked it. A run changes no registry reading, so it
+    cannot ask itself again.
+    """
+
+    released = {
+        image: tuple(sorted(tags - before[image]))
+        for image, tags in listed_tags().items()
+        if image in before and tags - before[image]
+    }
+    covered = {name for names in owners().values() for name in names}
+    found: dict[str, dict[str, tuple[str, ...]]] = {}
+    for item in containers():
+        image = item.standing.image.name
+        managed = managed_by(item) if image in released else None
+        if managed is not None and (key := repository_key(managed.repository)) in covered:
+            found.setdefault(key, {})[image] = released[image]
+    asked = []
+    for repository, images in sorted(found.items()):
+        run = last_run(repository)
+        if asked_at(repository) is not None or (run is not None and run.seen == JobState.RUNNING):
+            continue
+        request_open(repository, "", message=command_spec(RUN_NOW).requested())
+        said = ", ".join(f"{image} {', '.join(tags)}" for image, tags in images.items())
+        record_operation(RUN_NOW, f"Asked Renovate in {repository} to look at {said}", metadata={"released": images})
+        asked.append(repository)
+    return tuple(asked)
 
 
 @MESSAGE

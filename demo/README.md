@@ -232,4 +232,5 @@ repository's Pages settings. `demo/` is not copied into the Docker image.
 | `demo.js` | The script the demo adds to each page. |
 | `demo-theme.js` | Runs first: the chosen theme, and the saved copy of an address with a query. |
 | `examples.py` | A page's own markup apart from the examples it draws in shadow roots, which the build never follows or saves. |
-| `check.py` | The checks above; plain unittest, no Django. |
+| `tests/` | Each estate the demo is built from settles; fast and `lint:source` run it on a checkout. |
+| `../tools/demo_check.py` | The checks above; plain unittest, no Django. |

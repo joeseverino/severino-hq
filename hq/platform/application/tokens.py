@@ -8,6 +8,7 @@ import logging
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import jwt
@@ -16,7 +17,7 @@ from jwt import PyJWK, PyJWKClient
 
 lazy from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 
-from . import own_devices
+from . import own_devices, roles
 from .linked_accounts import sign_in_subject
 from .own_devices import REGISTERED
 from .refusal_codes import Code
@@ -213,7 +214,8 @@ def decode(token: str, key: PyJWK, *, audience: str, types: frozenset[str], leew
             leeway=leeway,
             # Named rather than assumed. A token without `exp` never expires,
             # and PyJWT will happily accept one if nothing insists otherwise.
-            options={"require": ["exp", "iss", "aud"]},
+            # `iat` says when the provider read a person's groups (``_resolution``).
+            options={"require": ["exp", "iat", "iss", "aud"]},
         )
     except jwt.PyJWTError as exc:
         raise _refused(exc) from exc
@@ -275,8 +277,9 @@ def token_principal(claims: dict[str, Any], interface: str) -> Principal:
         )
     actor = str(actor).strip()
     person_key = _person_key(claims, actor)
+    resolution = _resolution(claims) if person_key else None
     if not device:
-        return agent_principal(actor, interface, permissions, person_key=person_key)
+        return agent_principal(actor, interface, permissions, person_key=person_key, resolution=resolution)
     if not is_agent(interface):
         raise ValueError(f"{interface!r} is not an interface a token reaches HQ through.")
     _require_a_persons_client(claims, person_key)
@@ -285,8 +288,24 @@ def token_principal(claims: dict[str, Any], interface: str) -> Principal:
     # Unregistered, it is an agent, its grant still naming the permission so
     # the Agents page can say what the provider gave it.
     if not own_devices.registered(actor, person_key):
-        return agent_principal(actor, interface, grant, person_key=person_key)
-    return device_principal(actor, permissions, grant, person_key=person_key)
+        return agent_principal(actor, interface, grant, person_key=person_key, resolution=resolution)
+    return device_principal(actor, permissions, grant, person_key=person_key, resolution=resolution)
+
+
+def _resolution(claims: dict[str, Any]) -> roles.Resolution:
+    """The role a person's token resolves from its groups, as the provider read them when it minted the token.
+
+    Without the claim the token is not accepted, never held to the role HQ
+    kept, since the client chooses whether to ask for it (docs/Security.md#roles).
+    """
+
+    issued = claims.get("iat")
+    if not isinstance(claims.get("groups"), list) or not isinstance(issued, int | float):
+        raise TokenError(
+            "This token carries no `groups` claim, so HQ cannot tell its person's role. "
+            "Sign the client in again, asking for the `groups` scope."
+        )
+    return roles.Resolution(roles.resolved(claims), datetime.fromtimestamp(issued, UTC))
 
 
 def _person_key(claims: dict[str, Any], actor: str) -> str:

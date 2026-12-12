@@ -141,8 +141,8 @@ def _scope(inputs) -> Reading:
     found (``connection_catalog``): a permission missing, or full account
     access where the service offers a scoped token (its setup lists
     permissions), is unmet; one HQ could not check is not read; a login whose
-    service offers nothing narrower is met, by name, so it is never read as a
-    clean pass."""
+    service offers nothing narrower is met, as the best that service allows.
+    Its connections page breaks the count down."""
 
     scoped = {setup.provider for setup in setups() if setup.permissions}
     pairs = tuple(
@@ -181,7 +181,7 @@ def _scope(inputs) -> Reading:
         )
     # Each connection counted once, by what its own row says of its
     # credential (``ConnectionView.authority``), so the parts add up to them.
-    # What was not read comes first, then what passed with a limit, then what passed.
+    # What was not read comes first, then what passed.
     by: dict[str, list] = {}
     for pair in pairs:
         by.setdefault("keyless" if pair[1].keyless_use else pair[1].authority, []).append(pair)
@@ -195,14 +195,18 @@ def _scope(inputs) -> Reading:
             detail="HQ cannot confirm these credentials are limited to what it needs.",
             counts=counts,
         )
-    if whole.names:
-        return Reading.met(
-            tallied(counts),
-            limited=True,
-            detail="These services offer nothing narrower than full account access.",
-            counts=counts,
-        )
-    return Reading.met(tallied(counts), detail="Each service confirmed the permissions HQ needs.", counts=counts)
+    keyed = len(pairs) - len(by.get("keyless", ()))
+    checked = (
+        counted(keyed, "credential checked", "credentials checked")
+        if keyed
+        else counted(len(pairs), "connection needs no key", "connections need no key")
+    )
+    detail = (
+        "These services offer nothing narrower than full account access."
+        if whole.names
+        else "Each service confirmed the permissions HQ needs."
+    )
+    return Reading.met(checked, detail=detail, counts=counts)
 
 
 def _gates_of(groups) -> tuple[str, ...]:
@@ -268,7 +272,7 @@ SCOPE = Check(
     mechanism="Each connection's permission check",
     # Changes to the connections standard's kept connection (``connections.security``).
     breaks=({"evidence": ["coarse"]}, {"evidence": ["verified", "missing"]}),
-    # A login whose service offers nothing narrower is met, though not cleanly.
+    # A login whose service offers nothing narrower is met.
     keeps=tuple(
         {"kind": provider, "evidence": ["coarse"]}
         for provider, held in CONNECTION_CREDENTIALS.items()

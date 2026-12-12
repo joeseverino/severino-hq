@@ -305,6 +305,29 @@ url = "https://github.com/github/codeql-action/releases/download/codeql-bundle-v
 url_api = "https://api.github.com/repos/github/codeql-action/releases/assets/772592996"
 provenance = "github-attestations"
 
+[[tools."github:pocket-id/pocket-id"]]
+version = "3.0.0"
+backend = "github:pocket-id/pocket-id"
+specifiers = ["3.0.0"]
+
+[tools."github:pocket-id/pocket-id"."platforms.linux-arm64"]
+checksum = "sha256:4bb4cf051533b54fc61ad77169bc7d89e5a42dc5c11dcada993cea2e44f9c28a"
+url = "https://github.com/pocket-id/pocket-id/releases/download/v3.0.0/pocket-id_linux_arm64"
+url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/862274526"
+provenance = "github-attestations"
+
+[tools."github:pocket-id/pocket-id"."platforms.linux-x64"]
+checksum = "sha256:7934564c1f2818a34024fe0d377587a36e458530718579c8c397faa5d22c2750"
+url = "https://github.com/pocket-id/pocket-id/releases/download/v3.0.0/pocket-id_linux_amd64"
+url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/862274756"
+provenance = "github-attestations"
+
+[tools."github:pocket-id/pocket-id"."platforms.macos-arm64"]
+checksum = "sha256:82c1669b8b9b528eff8e0717f4c0b4d98f17beed064b1e7a405b938f44b847c5"
+url = "https://github.com/pocket-id/pocket-id/releases/download/v3.0.0/pocket-id_darwin_arm64"
+url_api = "https://api.github.com/repos/pocket-id/pocket-id/releases/assets/862274872"
+provenance = "github-attestations"
+
 [[tools.gitleaks]]
 version = "8.30.1"
 backend = "aqua:gitleaks/gitleaks"

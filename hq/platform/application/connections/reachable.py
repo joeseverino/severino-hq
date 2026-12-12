@@ -359,6 +359,8 @@ def _controller_instances(
     for reading in readings:
         targets, dependencies = _depends(reading)
         sight = sights.get(reading.connection_ref)
+        fix = fixes.get(reading.connection_ref)
+        held = fix.held if fix else None
         instances.append(
             ConnectionInstance(
                 id=f"{reading.controller_id}:{reading.connection_ref}",
@@ -400,10 +402,13 @@ def _controller_instances(
                 # credential this is comes from the provider's own model,
                 # declared once beside the providers.
                 credential_model=connection_credential(reading.provider),
-                granted_scopes=sight.granted if sight else (),
+                # What a read through it proves it holds, and what its stated
+                # grants give, which are then the whole of what it holds.
+                granted_scopes=tuple(dict.fromkeys((*(sight.granted if sight else ()), *(held or ())))),
+                scopes_known=held is not None,
                 # What it lacks, the one judgment its row's fix says too: what
                 # its service refused and what its listed grants fall short of.
-                refused_scopes=fixes[reading.connection_ref].missing if reading.connection_ref in fixes else (),
+                refused_scopes=fix.missing if fix else (),
             )
         )
     return tuple(instances)

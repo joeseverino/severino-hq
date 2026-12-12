@@ -171,6 +171,66 @@ func TestTailscaledIsGivenReadOnlyAtItsOwnPathOnlyWhenTheHostHasIt(t *testing.T)
 	}
 }
 
+// A container is always told what holds its client key, and lent its own
+// signer directory alone, never another caller's or the TPM. One told
+// nothing is told an empty value, which it refuses, so it never takes a key
+// file for an absent answer; one whose directory is not there yet is told
+// the socket all the same, so it says the signer is away.
+func TestAContainerIsToldWhatHoldsItsKeyAndReachesOnlyItsOwnSignerSocket(t *testing.T) {
+	image := "ghcr.io/example/hq@" + digest
+	told := func(args []string) string {
+		for i, arg := range args {
+			if arg == "--env" && strings.HasPrefix(args[i+1], ClientKeyEnv+"=") {
+				return strings.TrimPrefix(args[i+1], ClientKeyEnv+"=")
+			}
+		}
+		t.Fatalf("the container is not told %s: %v", ClientKeyEnv, args)
+		return ""
+	}
+	if got := told(Web{Image: image}.Args()); got != "" {
+		t.Errorf("a web told nothing is told %q", got)
+	}
+	inFile := Web{Image: image, ClientKey: ClientKeyOf(Config{}, SignWebDir)}.Args()
+	if got := told(inFile); got != ClientKeyInFile || strings.Contains(strings.Join(inFile, " "), SignSocketTarget) {
+		t.Errorf("a host that names no signer: told %q, lent %v", got, inFile)
+	}
+
+	mine := filepath.Join(t.TempDir(), "web")
+	key := ClientKeyOf(Config{Signer: &SignerConfig{}}, mine)
+	socket := ClientKeyInTPM + SignSocketTarget + "/" + SignSocketName
+	away := Web{Image: image, ClientKey: key}.Args()
+	if got := told(away); got != socket || strings.Contains(strings.Join(away, " "), "source="+mine) {
+		t.Errorf("a signer directory not there yet: told %q, lent %v", got, away)
+	}
+	if err := os.Mkdir(mine, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	// The directory's group is the one its socket admits, so the container
+	// is given that group and no other; one root's group owns is no caller's.
+	if err := os.Chown(mine, -1, 0); err == nil {
+		if lent := strings.Join(Web{Image: image, ClientKey: key}.Args(), " "); strings.Contains(lent, "--group-add") || strings.Contains(lent, "source="+mine) {
+			t.Errorf("a directory root's group owns is lent: %s", lent)
+		}
+	}
+	group := os.Getgid()
+	if group == 0 {
+		group = 4242
+	}
+	if err := os.Chown(mine, -1, group); err != nil {
+		t.Fatal(err)
+	}
+	with := strings.Join(Web{Image: image, ClientKey: key}.Args(), " ")
+	if !strings.Contains(with, "--mount type=bind,source="+mine+",target="+SignSocketTarget+",readonly") {
+		t.Errorf("the web is not lent its signer directory: %s", with)
+	}
+	if !strings.Contains(with, fmt.Sprintf("--group-add %d ", group)) || strings.Count(with, "--group-add") != 1 {
+		t.Errorf("the web is not given its signer directory's group alone: %s", with)
+	}
+	if strings.Contains(with, SignControllerDir) || strings.Contains(with, "--device") || strings.Contains(with, TPMDevice) {
+		t.Errorf("the web reaches the manager's socket or the TPM: %s", with)
+	}
+}
+
 func TestOnlyADigestPinnedImageIsRun(t *testing.T) {
 	for _, ref := range []string{
 		"ghcr.io/example/hq@" + digest,

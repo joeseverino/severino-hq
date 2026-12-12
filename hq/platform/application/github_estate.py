@@ -11,7 +11,7 @@ default branch failing, a serious alert, an admission about to lapse.
 
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
@@ -298,9 +298,21 @@ class Repository:
     # ``github.open_pull_request`` records, as the controller listed them.
     runs: tuple[WorkflowRunRecord, ...] = ()
     pull_requests: tuple[PullRequestRecord, ...] = ()
-    # What its events told since that read, by what each is about, in the
-    # order they were said (``inbound_events.told``).
-    told: Mapping[str, tuple[Told, ...]] = field(default_factory=dict)
+
+    @property
+    def told(self) -> Mapping[str, tuple[Told, ...]]:
+        """What its events told since its read, by what each is about, in the order they were said:
+        read for every repository at once, by a page that shows it (``inbound_events.told``)."""
+
+        return read_once("github_estate.told", _told).get(self.name, {})
+
+    @property
+    def deployments(self) -> list[dict[str, Any]]:
+        """Its deployments as read, with what its events told since laid over them (``_told_over``)."""
+
+        if not (said := self.told):
+            return self.record.deployments
+        return read_once(f"github_estate.deployments:{self.name}", lambda: _told_over(self.record.deployments, said))
 
     def __getattr__(self, item: str) -> Any:
         """A field of the record, as its kind's schema reads it."""
@@ -541,7 +553,7 @@ class Repository:
     def releases(self) -> tuple[Mapping[str, Any], ...]:
         """Production's deployments the reading keeps, newest first."""
 
-        return tuple(item for item in self.record.deployments if item.get("environment") == PRODUCTION)
+        return tuple(item for item in self.deployments if item.get("environment") == PRODUCTION)
 
     @property
     def production(self) -> Mapping[str, Any] | None:
@@ -705,22 +717,22 @@ def _load() -> dict[str, Repository]:
                     _newest_first(runs.get(name, [])),
                     tuple(pulls.get(name, ())),
                 )
-    # The events are read once for every repository.
-    said = told(PROVIDER, {name: repository.record.read_at for name, repository in found.items()})
-    return {name: _told_over(repository, said.get(name, {})) for name, repository in found.items()}
+    return found
 
 
-def _told_over(repository: Repository, said: Mapping[str, tuple[Told, ...]]) -> Repository:
-    """``repository`` with what its events told since its read: each
+def _told() -> dict[str, dict[str, tuple[Told, ...]]]:
+    return told(PROVIDER, {name: repository.record.read_at for name, repository in repositories().items()})
+
+
+def _told_over(read: Sequence[Mapping[str, Any]], said: Mapping[str, tuple[Told, ...]]) -> list[dict[str, Any]]:
+    """The deployments ``read`` with what events told since: each
     deployment's status laid over the deployment it is of, or, where the read
     holds none, as a deployment of its own, newest first as GitHub lists them,
     so a deploy's own end moves what production runs as it arrives. They are
     laid in the order they were said, whatever commit each is of, so a commit
     deployed again stands over one deployed between."""
 
-    if not said:
-        return repository
-    deployments = [dict(item) for item in repository.record.deployments]
+    deployments = [dict(item) for item in read]
     statuses = [
         (each.said_at, sha, fact)
         for sha, facts in said.items()
@@ -729,7 +741,7 @@ def _told_over(repository: Repository, said: Mapping[str, tuple[Told, ...]]) -> 
     ]
     for at, sha, fact in sorted(statuses, key=lambda status: status[0]):
         _tell_deployment(deployments, sha, fact, at)
-    return replace(repository, record=repository.record.model_copy(update={"deployments": deployments}), told=said)
+    return deployments
 
 
 def _tell_deployment(deployments: list[dict[str, Any]], sha: str, fact: DeploymentStatus, at: datetime) -> None:

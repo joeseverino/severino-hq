@@ -23,7 +23,12 @@ from .test_github_estate import store
 OPEN = "app_update.open"
 PERSON = Principal("example-operator", "web", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
 FILES = ["compose/app/compose.yaml"]
-HELD = {"repository": "example/alpha", "branch": "renovate/app", "result": "pending", "files": FILES}
+HELD = {
+    "repository": "example/alpha",
+    "branch": "renovate/app",
+    "result": "pending",
+    "upgrades": [{"file": FILES[0], "image": "ghcr.io/example/app", "tag": "v1.3.0"}],
+}
 
 
 def ran(*branches, outcome="ok"):
@@ -76,11 +81,13 @@ class OpenUpdateTests(TestCase):
         )
         self.assertFalse(OperationRequest.objects.exists())
 
-    def test_a_release_renovate_holds_nothing_of_asks_a_run_of_its_repository(self):
+    def test_a_release_renovate_holds_no_branch_of_is_refused_and_asks_no_run(self):
+        ran()
+
         answer = self.press()
 
-        self.assertTrue(answer["ok"], answer)
-        self.assertEqual(plan()["owners"], [{"owner": "example", "repositories": ["example/alpha"], "branches": []}])
+        self.assertFalse(answer["ok"], answer)
+        self.assertFalse([read for read in forced_reads() if read.kind == KIND])
 
     def container_page(self):
         return self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
@@ -113,6 +120,7 @@ class OpenUpdateTests(TestCase):
 
         operator(self.client)
         declare("example-box-app", "portainer.container", {"host": "example-box", "name": "app"})
+        ran(HELD)
         address = reverse("control_plane:detail", args=["example-box-app"])
 
         part = self.client.get(address, headers={"X-Fragment": "upgrade"})

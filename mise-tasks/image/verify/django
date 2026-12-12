@@ -16,6 +16,7 @@ set -eu
 docker run --rm -i \
     --env DJANGO_SECRET_KEY=ci-only-container-key-0123456789abcdef0123456789abcdef \
     --env DJANGO_ALLOWED_HOSTS=127.0.0.1 \
+    --env SEVERINO_CLIENT_KEY=file \
     --entrypoint python "${IMAGE:-severino-hq:ci-local}" - <<'PROBE'
 import importlib
 import pkgutil

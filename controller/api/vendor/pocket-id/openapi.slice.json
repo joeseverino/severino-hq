@@ -84,6 +84,43 @@
     }
    }
   },
+  "/api/admin/apis/{id}/cimd-access": {
+   "put": {
+    "operationId": "PUT_/api/admin/apis/:id/cimd-access",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/apiResponseDto"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/apiCimdAccessUpdateDto"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
   "/api/admin/apis/{id}/clients": {
    "get": {
     "operationId": "GET_/api/admin/apis/:id/clients",
@@ -212,10 +249,489 @@
      "required": true
     }
    }
+  },
+  "/api/admin/application-configuration": {
+   "get": {
+    "operationId": "GET_/api/admin/application-configuration",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AppConfigVariableDto"
+         },
+         "type": "array"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/claim-mapping-policies": {
+   "get": {
+    "operationId": "GET_/api/admin/claim-mapping-policies",
+    "parameters": [
+     {
+      "description": "Page number for pagination",
+      "in": "query",
+      "name": "pagination[page]",
+      "schema": {
+       "default": 1,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "description": "Number of items per page",
+      "in": "query",
+      "name": "pagination[limit]",
+      "schema": {
+       "default": 20,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Paginated_claimmappingpolicy.ClaimMappingPolicyMetadataDto"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/claim-mapping-policies/{id}": {
+   "get": {
+    "operationId": "GET_/api/admin/claim-mapping-policies/:id",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClaimMappingPolicyDto"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/admin/clients": {
+   "get": {
+    "operationId": "GET_/api/admin/clients",
+    "parameters": [
+     {
+      "description": "Page number for pagination",
+      "in": "query",
+      "name": "pagination[page]",
+      "schema": {
+       "default": 1,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "description": "Number of items per page",
+      "in": "query",
+      "name": "pagination[limit]",
+      "schema": {
+       "default": 20,
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Paginated_dto.ClientWithAllowedGroupsDto"
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "components": {
   "schemas": {
+   "AppConfigVariableDto": {
+    "properties": {
+     "envOverride": {
+      "type": "boolean"
+     },
+     "isPublic": {
+      "type": "boolean"
+     },
+     "key": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "envOverride",
+     "isPublic",
+     "key",
+     "type",
+     "value"
+    ],
+    "type": "object"
+   },
+   "ClaimMappingDto": {
+    "properties": {
+     "accessToken": {
+      "type": "boolean"
+     },
+     "claimName": {
+      "maxLength": 255,
+      "type": "string"
+     },
+     "idToken": {
+      "type": "boolean"
+     },
+     "scope": {
+      "items": {
+       "maxLength": 128,
+       "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
+     },
+     "sourceType": {
+      "enum": [
+       "user_field",
+       "custom_claim",
+       "static"
+      ],
+      "type": "string"
+     },
+     "sourceValue": {
+      "maxLength": 255,
+      "type": "string"
+     },
+     "userInfo": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "claimName",
+     "sourceType",
+     "sourceValue"
+    ],
+    "type": "object"
+   },
+   "ClaimMappingPolicyDto": {
+    "properties": {
+     "claimCount": {
+      "type": "integer"
+     },
+     "claimMappings": {
+      "items": {
+       "$ref": "#/components/schemas/ClaimMappingDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "clientCount": {
+      "type": "integer"
+     },
+     "createdAt": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "isDefault": {
+      "type": "boolean"
+     },
+     "name": {
+      "maxLength": 255,
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "type": "object"
+   },
+   "ClaimMappingPolicyMetadataDto": {
+    "properties": {
+     "claimCount": {
+      "type": "integer"
+     },
+     "clientCount": {
+      "type": "integer"
+     },
+     "createdAt": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "isDefault": {
+      "type": "boolean"
+     },
+     "name": {
+      "maxLength": 255,
+      "type": "string"
+     }
+    },
+    "required": [
+     "claimCount",
+     "clientCount",
+     "createdAt",
+     "id",
+     "isDefault",
+     "name"
+    ],
+    "type": "object"
+   },
+   "ClientCredentialsDto": {
+    "properties": {
+     "federatedIdentities": {
+      "items": {
+       "$ref": "#/components/schemas/ClientFederatedIdentityDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "secrets": {
+      "items": {
+       "$ref": "#/components/schemas/ClientSecretDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
+    "type": "object"
+   },
+   "ClientFederatedIdentityDto": {
+    "properties": {
+     "audience": {
+      "type": "string"
+     },
+     "issuer": {
+      "type": "string"
+     },
+     "jwks": {
+      "type": "string"
+     },
+     "publicKeys": {
+      "items": {},
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "replayProtection": {
+      "type": "boolean"
+     },
+     "subject": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "ClientSecretDto": {
+    "properties": {
+     "createdAt": {
+      "type": "string"
+     },
+     "expiresAt": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "id": {
+      "type": "string"
+     },
+     "isActive": {
+      "type": "boolean"
+     },
+     "prefix": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "ClientWithAllowedGroupsDto": {
+    "properties": {
+     "accessTokenDurationMinutes": {
+      "type": "integer"
+     },
+     "allowedUserGroups": {
+      "items": {
+       "$ref": "#/components/schemas/UserGroupMinimalDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "backchannelLogoutURL": {
+      "type": "string"
+     },
+     "callbackURLs": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "claimMappingPolicyId": {
+      "type": "string"
+     },
+     "clientType": {
+      "type": "string"
+     },
+     "credentials": {
+      "$ref": "#/components/schemas/ClientCredentialsDto"
+     },
+     "deviceCodeEnabled": {
+      "type": "boolean"
+     },
+     "disabled": {
+      "type": "boolean"
+     },
+     "hasDarkLogo": {
+      "type": "boolean"
+     },
+     "hasLogo": {
+      "type": "boolean"
+     },
+     "id": {
+      "type": "string"
+     },
+     "isGroupRestricted": {
+      "type": "boolean"
+     },
+     "isPublic": {
+      "type": "boolean"
+     },
+     "launchURL": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "logoutCallbackURLs": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "notes": {
+      "type": "string"
+     },
+     "pkceEnabled": {
+      "type": "boolean"
+     },
+     "pkceSupported": {
+      "type": "boolean"
+     },
+     "refreshTokenDurationMinutes": {
+      "type": "integer"
+     },
+     "requiresPushedAuthorizationRequests": {
+      "type": "boolean"
+     },
+     "requiresReauthentication": {
+      "type": "boolean"
+     },
+     "skipConsent": {
+      "type": "boolean"
+     },
+     "tokenSigningAlg": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "accessTokenDurationMinutes",
+     "allowedUserGroups",
+     "backchannelLogoutURL",
+     "callbackURLs",
+     "claimMappingPolicyId",
+     "clientType",
+     "credentials",
+     "deviceCodeEnabled",
+     "disabled",
+     "hasDarkLogo",
+     "hasLogo",
+     "id",
+     "isGroupRestricted",
+     "isPublic",
+     "launchURL",
+     "logoutCallbackURLs",
+     "name",
+     "notes",
+     "pkceEnabled",
+     "refreshTokenDurationMinutes",
+     "requiresPushedAuthorizationRequests",
+     "requiresReauthentication",
+     "skipConsent",
+     "tokenSigningAlg"
+    ],
+    "type": "object"
+   },
+   "CustomClaimDto": {
+    "properties": {
+     "key": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "value"
+    ],
+    "type": "object"
+   },
    "Paginated_api.apiClientAccessDto": {
     "properties": {
      "data": {
@@ -258,6 +774,48 @@
     ],
     "type": "object"
    },
+   "Paginated_claimmappingpolicy.ClaimMappingPolicyMetadataDto": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/ClaimMappingPolicyMetadataDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/PaginationResponse"
+     }
+    },
+    "required": [
+     "data",
+     "pagination"
+    ],
+    "type": "object"
+   },
+   "Paginated_dto.ClientWithAllowedGroupsDto": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/ClientWithAllowedGroupsDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "pagination": {
+      "$ref": "#/components/schemas/PaginationResponse"
+     }
+    },
+    "required": [
+     "data",
+     "pagination"
+    ],
+    "type": "object"
+   },
    "PaginationResponse": {
     "properties": {
      "currentPage": {
@@ -279,6 +837,67 @@
      "totalItems",
      "totalPages"
     ],
+    "type": "object"
+   },
+   "UserGroupMinimalDto": {
+    "properties": {
+     "createdAt": {
+      "type": "string"
+     },
+     "customClaims": {
+      "items": {
+       "$ref": "#/components/schemas/CustomClaimDto"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "friendlyName": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "ldapId": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "userCount": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "createdAt",
+     "customClaims",
+     "friendlyName",
+     "id",
+     "ldapId",
+     "name",
+     "userCount"
+    ],
+    "type": "object"
+   },
+   "apiCimdAccessUpdateDto": {
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "permissionIds": {
+      "items": {
+       "type": "string"
+      },
+      "type": [
+       "array",
+       "null"
+      ]
+     }
+    },
     "type": "object"
    },
    "apiClientAccessDto": {

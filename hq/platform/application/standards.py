@@ -70,9 +70,6 @@ class Reading:
     evidence: str = ""
     # Why an unavailable check could not be read, in words.
     unread: str = ""
-    # Met, with a limit the reader should see: a login whose service offers
-    # nothing narrower is the best it can be, not a clean pass.
-    limited: bool = False
     # What would let HQ read an unavailable check, and where that is done.
     fix: str = ""
     fix_url: str = ""
@@ -95,14 +92,11 @@ class Reading:
         cls,
         evidence: str | Listed[str] = "",
         *,
-        limited: bool = False,
         detail: str = "",
         rules: tuple[str, ...] = (),
         counts: tuple[Counted, ...] = (),
     ) -> Self:
-        return cls(
-            standing=Standing.MET, evidence=_read(evidence), limited=limited, detail=detail, rules=rules, counts=counts
-        )
+        return cls(standing=Standing.MET, evidence=_read(evidence), detail=detail, rules=rules, counts=counts)
 
     @classmethod
     def unmet(
@@ -278,7 +272,7 @@ class CheckResult:
     @property
     def tone(self) -> str:
         if self.met:
-            return Tone.NEUTRAL if self.reading.limited else Tone.GOOD
+            return Tone.GOOD
         if self.state == Standing.UNMET and self.enforced:
             return Tone.SERIOUS if self.check.serious else Tone.ATTENTION
         return Tone.NEUTRAL

@@ -183,6 +183,14 @@ macos-arm64 = { asset_pattern = "codeql-bundle-osx64.tar.zst" }
 macos-x64 = { asset_pattern = "codeql-bundle-osx64.tar.zst" }
 linux-x64 = { asset_pattern = "codeql-bundle-linux64.tar.zst" }
 
+# The Pocket ID release test:pocket-id walks HQ's sign-in and manager clients
+# against, so Renovate's move to a new release is proved before production
+# takes it. Lazy: only that walk runs it.
+[tools."github:pocket-id/pocket-id"]
+version = "3.0.0"
+lazy = true
+lazy_bins = ["pocket-id"]
+
 # ------------------------------------------------------------- templates
 # A gate never opens the developer's database: each Django gate extends one of
 # these, which name none and ask for a sandbox, so each process the gate runs
@@ -286,6 +294,7 @@ raw = true
 usage = '''
 flag "--fresh" help="Delete its database and migrate a new one"
 flag "--plan" help="Print what it would run under, without secrets, and exit"
+flag "--sign-in-key" help="Print the Issuer, Subject, Audience and public key its sign-in client registers at the identity provider, and exit"
 '''
 run = "tools/dev/dev.sh"
 
@@ -302,7 +311,6 @@ SEVERINO_OIDC_CLIENT_ID = { required = true }
 DJANGO_TIME_ZONE = { required = true }
 HQ_DEV_OP = { required = true }
 HQ_DEV_SECRET_REF = { required = true }
-HQ_DEV_OIDC_SECRET_REF = { required = true }
 HQ_DEV_PROFILE = "secure"
 DJANGO_DEBUG = "0"
 DJANGO_BEHIND_TLS_PROXY = "1"

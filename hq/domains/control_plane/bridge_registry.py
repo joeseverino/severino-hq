@@ -23,6 +23,7 @@ lazy from hq.platform.application.cadence import swept
 lazy from hq.platform.application.inbound_events import CHANNEL_EVERY, INBOUND_PROVIDER
 lazy from hq.platform.application.sweep import READING_PART
 lazy from hq.platform.application.sweep_verdict import SweepStep
+lazy from hq.platform.core.sign_in_key import LIFETIME_SECONDS
 
 from . import connection_shapes, provider_spec
 from .bridge_names import FAILURE_CLASS, REFUSAL, Enumeration
@@ -265,10 +266,24 @@ def _heartbeat() -> dict[str, dict[str, Any]]:
     }
 
 
+def _assertion() -> dict[str, dict[str, Any]]:
+    """How long a client assertion HQ signs stands, its web's, the host
+    signer's and the controller's alike: one declaration for all three."""
+
+    return {
+        "ClientAssertionSeconds": {
+            "type": "integer",
+            "default": LIFETIME_SECONDS,
+            "description": "How long a client assertion stands, from its iat to its exp.",
+        }
+    }
+
+
 def _declared() -> Iterable[dict[str, dict[str, Any]]]:
     enumerations = _enumerations()
     yield enumerations
     yield _heartbeat()
+    yield _assertion()
     for module in (provider_spec, connection_shapes, *ADMITTED):
         for value in getattr(module, "SHARED", ()):
             yield _shared(value)

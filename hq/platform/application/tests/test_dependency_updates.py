@@ -235,3 +235,55 @@ class LastRunTests(TestCase):
             dependency_updates.last_run("example/tool")
 
         self.assertEqual(len(twice), len(once))
+
+
+class RingTests(TestCase):
+    """A tag the registry reading lists anew asks the run of the repository that manages its image."""
+
+    def setUp(self):
+        from .test_app_updates import arranged
+
+        opted_in("alpha", "https://github.com/example/alpha")
+        arranged()
+
+    def ring(self, before):
+        from hq.domains.jobs.runner import SCHEDULER
+        from hq.platform.core import bindings
+
+        from ..security import internal_principal
+
+        with bindings.audit_operation(operation="registry.refresh", principal=internal_principal(SCHEDULER)):
+            return dependency_updates.ring_runs(before)
+
+    def asks(self):
+        from ..read_requests import forced_reads
+
+        return [read.subject for read in forced_reads() if read.kind == KIND]
+
+    def test_a_new_tag_asks_one_run_of_its_repository_and_none_more_while_that_one_is_asked(self):
+        before = {"ghcr.io/example/app": frozenset({"v1.2.0"}), "docker.io/example/kuma": frozenset({"1"})}
+
+        self.assertEqual(self.ring(before), ("example/alpha",))
+        self.assertEqual(self.ring(before), ())
+        self.assertEqual(self.asks(), ["example/alpha"])
+
+    def test_a_repository_whose_run_is_under_way_is_not_asked(self):
+        record = {"owner": "example", "repositories": ["example/alpha"], "outcome": "handed_off", "exit_code": None}
+        ProviderInventory.objects.create(kind=KIND, records=[{**record, "started_at": timezone.now().isoformat()}])
+
+        self.assertEqual(self.ring({"ghcr.io/example/app": frozenset({"v1.2.0"})}), ())
+        self.assertEqual(self.asks(), [])
+
+    def test_an_image_read_for_the_first_time_asks_nothing(self):
+        self.assertEqual(self.ring({}), ())
+        self.assertEqual(self.asks(), [])
+
+    def test_the_ask_is_hq_s_own_and_names_the_tag_that_asked_it(self):
+        from hq.domains.jobs.runner import SCHEDULER
+        from hq.platform.core.models import AuditLog
+
+        self.ring({"ghcr.io/example/app": frozenset({"v1.2.0"})})
+
+        (row,) = AuditLog.objects.filter(object_type=dependency_updates.RUN_NOW)
+        self.assertEqual(row.metadata["actor"], SCHEDULER)
+        self.assertEqual(row.metadata["released"], {"ghcr.io/example/app": ["v1.2.1"]})

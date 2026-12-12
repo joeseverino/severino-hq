@@ -1,17 +1,27 @@
 package providers
 
 import (
+	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/mldsa"
+	crand "crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	jose "github.com/go-jose/go-jose/v4"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -21,7 +31,11 @@ import (
 // problemDto), and its token endpoint, which takes the manager's client
 // assertion only as backend/internal/oidc/federated_client_auth.go verifies
 // one: for the client registered by that id, signed by a key it pins, issued
-// and subject the client, for Pocket ID, unexpired and never replayed.
+// by the URL its federated credential names (its form takes no other) and
+// subject the client, for Pocket ID, unexpired and never replayed. It stands
+// in only for what the walk against the real release (pocket_id_walk_test.go)
+// cannot stage: a controller's own key file, a signer that refuses, and
+// clients made from metadata documents.
 type pocketIDFake struct {
 	mu     sync.Mutex
 	issuer string
@@ -29,13 +43,18 @@ type pocketIDFake struct {
 	token  map[string]string
 	api    map[string]any
 	// pinned is the public keys the operator registered on the manager client.
-	pinned   []map[string]any
-	jtis     map[string]bool
-	clients  map[string]map[string]any
-	refusing bool
+	pinned  []map[string]any
+	jtis    map[string]bool
+	clients map[string]map[string]any
+	// allowlist is CIMD_URL_ALLOWLIST, the metadata documents Pocket ID admits.
+	allowlist []string
 }
 
-const pocketIDManager = "severino-hq-manager"
+const (
+	pocketIDManager = "severino-hq-manager"
+	// pocketIDOrigin is HQ's address, the Issuer its manager's credential names.
+	pocketIDOrigin = "https://hq.example.com"
+)
 
 func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -60,6 +79,21 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"access_token": "issued", "token_type": "Bearer", "expires_in": 3600})
+	case route == "GET /api/admin/application-configuration":
+		allowlist, _ := json.Marshal(f.allowlist)
+		writeJSON(w, http.StatusOK, []any{
+			map[string]any{"key": "smtpPassword", "type": "string", "value": "XXXXXXXXXX", "isPublic": false, "envOverride": false},
+			map[string]any{"key": "cimdUrlAllowlist", "type": "string", "value": string(allowlist), "isPublic": false, "envOverride": true},
+		})
+	// The reads beside each apply, which the walk holds; here they find no
+	// client and Pocket ID's own default policy.
+	case route == "GET /api/admin/clients":
+		writeJSON(w, http.StatusOK, map[string]any{"data": []any{}, "pagination": map[string]any{"currentPage": 1, "itemsPerPage": 100, "totalItems": 0, "totalPages": 1}})
+	case route == "GET /api/admin/claim-mapping-policies":
+		builtIn := map[string]any{"id": "built-in", "name": "Built-in Policy", "isDefault": true}
+		writeJSON(w, http.StatusOK, map[string]any{"data": []any{builtIn}, "pagination": map[string]any{"currentPage": 1, "itemsPerPage": 100, "totalItems": 1, "totalPages": 1}})
+	case route == "GET /api/admin/claim-mapping-policies/built-in":
+		writeJSON(w, http.StatusOK, map[string]any{"id": "built-in", "name": "Built-in Policy", "isDefault": true, "claimMappings": []any{}})
 	case route == "GET /api/admin/apis":
 		data := []any{}
 		if f.api != nil {
@@ -69,26 +103,37 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case route == "POST /api/admin/apis":
 		var made map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&made)
-		f.api = map[string]any{"id": "hq", "name": made["name"], "resource": made["resource"], "permissions": []any{}}
+		// Stored without a trailing slash (backend/internal/api/service.go, Create).
+		f.api = map[string]any{"id": "hq", "name": made["name"], "resource": strings.TrimRight(made["resource"].(string), "/"), "permissions": []any{}}
 		writeJSON(w, http.StatusCreated, f.api)
 	case route == "PUT /api/admin/apis/hq/permissions":
-		if f.refusing {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"title": "Bad Request", "status": 400, "detail": "Invalid permissions", "code": "validation_failed",
-				"errors": []any{map[string]any{"field": "permissions[0].key", "code": "reserved", "message": "is reserved"}},
-			})
-			return
-		}
 		var body struct {
 			Permissions []map[string]any `json:"permissions"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		// A kept key keeps its metadata-document standing; a new one has none.
+		admitted := map[string]any{}
+		for _, permission := range asList(f.api["permissions"]) {
+			admitted[permission.(map[string]any)["id"].(string)] = permission.(map[string]any)["allowedForCimdClients"]
+		}
 		listed := []any{}
 		for _, permission := range body.Permissions {
 			permission["id"] = "id-" + permission["key"].(string)
+			permission["allowedForCimdClients"] = admitted[permission["id"].(string)] == true
 			listed = append(listed, permission)
 		}
 		f.api["permissions"] = listed
+		writeJSON(w, http.StatusOK, f.api)
+	case route == "PUT /api/admin/apis/hq/cimd-access":
+		var body struct {
+			Enabled       bool     `json:"enabled"`
+			PermissionIDs []string `json:"permissionIds"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, permission := range asList(f.api["permissions"]) {
+			permission.(map[string]any)["allowedForCimdClients"] = slices.Contains(body.PermissionIDs, permission.(map[string]any)["id"].(string))
+		}
+		f.api["allowCimdClients"] = body.Enabled
 		writeJSON(w, http.StatusOK, f.api)
 	case route == "GET /api/admin/apis/hq/clients":
 		data := []any{}
@@ -100,7 +145,16 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(r.URL.Path, "/api/admin/apis/hq/clients/")
 		var grant map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&grant)
-		grant["client"] = map[string]any{"id": id, "name": id, "clientType": "public"}
+		client, _ := f.clients[id]["client"].(map[string]any)
+		if client == nil {
+			client = map[string]any{"id": id, "name": id, "clientType": "oidc", "isPublic": false}
+		}
+		// A public client cannot use client credentials, so its grant As itself
+		// is dropped (backend/internal/api/service.go, ChangeAPIClientAccess).
+		if client["isPublic"] == true {
+			grant["clientAccess"], grant["clientPermissionIds"] = false, []any{}
+		}
+		grant["client"] = client
 		f.clients[id] = grant
 		writeJSON(w, http.StatusOK, grant)
 	default:
@@ -109,7 +163,8 @@ func (f *pocketIDFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // verifies checks a client assertion with crypto/mldsa itself, against the
-// ML-DSA-65 keys the manager client pins, as RFC 9964 encodes them.
+// ML-DSA-65 keys the manager client pins, as RFC 9964 encodes them: the
+// controller's own key file's. The walk holds the TPM's EC keys.
 func (f *pocketIDFake) verifies(clientID, assertion string) bool {
 	parts := strings.Split(assertion, ".")
 	if clientID != pocketIDManager || len(parts) != 3 {
@@ -124,7 +179,7 @@ func (f *pocketIDFake) verifies(clientID, assertion string) bool {
 		Expiry   int64  `json:"exp"`
 		ID       string `json:"jti"`
 	}
-	if json.Unmarshal(payload, &claims) != nil || claims.Issuer != pocketIDManager || claims.Subject != pocketIDManager ||
+	if json.Unmarshal(payload, &claims) != nil || claims.Issuer != pocketIDOrigin || claims.Subject != pocketIDManager ||
 		!audienceIs(claims.Audience, f.issuer) || time.Unix(claims.Expiry, 0).Before(time.Now()) || f.jtis[claims.ID] {
 		return false
 	}
@@ -174,7 +229,7 @@ func newPocketID(t *testing.T) (*Registry, *pocketIDFake, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(runtime.Environment{ACMEDir: t.TempDir()}, supplied(), client), fake, server.URL
+	return New(runtime.Environment{ACMEDir: t.TempDir(), ClientKey: "file"}, supplied(), client), fake, server.URL
 }
 
 // registered is a controller whose key the operator registered: its first
@@ -182,7 +237,7 @@ func newPocketID(t *testing.T) (*Registry, *pocketIDFake, string) {
 func registered(t *testing.T) (*Registry, *pocketIDFake, string) {
 	t.Helper()
 	r, fake, issuer := newPocketID(t)
-	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
+	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,35 +245,34 @@ func registered(t *testing.T) (*Registry, *pocketIDFake, string) {
 	return r, fake, issuer
 }
 
-func pocketIDSpec(issuer string, grants map[string]any) Object {
+func pocketIDSpec(issuer string) Object {
 	return Object{
-		"manager": pocketIDManager, "issuer": issuer, "resource": "https://hq.example.com/api/v2/", "name": "Severino HQ",
+		"manager": pocketIDManager, "origin": pocketIDOrigin, "issuer": issuer, "resource": "https://hq.example.com/api", "name": "Severino HQ",
 		"device":      map[string]any{"name": "Own device", "description": "Marks a client as a person's own device"},
 		"permissions": map[string]any{"view_infrastructure": map[string]any{"name": "View infrastructure", "description": "List hosts"}},
-		"grants":      grants,
 	}
 }
 
 // Before the operator registers it, the first apply makes the key, reports
-// its public half and that Pocket ID refuses it, and writes nothing; a plan
+// its public half as a step not yet taken, never a fault, and writes nothing; a plan
 // makes no key. Once registered, the same key signs, and a second key never
 // appears.
 func TestPocketIDKeyIsMadeOnceAndWaitsForRegistration(t *testing.T) {
 	r, fake, issuer := newPocketID(t)
-	plan, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, false)
+	plan, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, false)
 	if err != nil || plan.Status.(PocketIDAPIStatus).KeyID != "" {
 		t.Fatalf("a plan made a key: %v %+v", err, plan)
 	}
-	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
+	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	status := first.Status.(PocketIDAPIStatus)
-	if status.Registered || status.KeyID == "" || len(first.Conditions) != 1 || first.Conditions[0].Type != runtime.ConditionDegraded || len(fake.writes) != 0 {
+	if status.Registered || status.KeyID == "" || len(first.Conditions) != 1 || first.Conditions[0].Type != runtime.ConditionReady || len(fake.writes) != 0 {
 		t.Fatalf("unregistered apply %+v wrote %v", first, fake.writes)
 	}
 	fake.pin(t, status.PublicKey)
-	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), Object{"key_id": status.KeyID}, true)
+	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), Object{"key_id": status.KeyID}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +281,96 @@ func TestPocketIDKeyIsMadeOnceAndWaitsForRegistration(t *testing.T) {
 	}
 	if fake.token["client_id"] != pocketIDManager || fake.token["client_secret"] != "" {
 		t.Errorf("token request %v", fake.token)
+	}
+}
+
+// tpmSigner is root's `hq-host sign --serve controller` as the controller
+// reaches it: one request word on a Unix socket, one line of JSON back: the
+// registration of a P-384 key, as the production TPM holds, for
+// whatever subject the host's configuration names.
+type tpmSigner struct {
+	mu       sync.Mutex
+	public   jose.JSONWebKey
+	subject  string
+	refused  string
+	listener net.Listener
+}
+
+func newTPMSigner(t *testing.T, issuer string) (*tpmSigner, string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "signer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	key, err := ecdsa.GenerateKey(elliptic.P384(), crand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &tpmSigner{subject: pocketIDManager}
+	s.public = jose.JSONWebKey{Key: key.Public(), KeyID: "example-kid", Algorithm: string(jose.ES384), Use: "sig"}
+	path := filepath.Join(dir, "sign.sock")
+	s.listener, err = new(net.ListenConfig).Listen(t.Context(), "unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.listener.Close() })
+	go func() {
+		for {
+			conn, err := s.listener.Accept()
+			if err != nil {
+				return
+			}
+			// Each request reads the registration first, which is all these cases reach.
+			_, _ = bufio.NewReader(conn).ReadString('\n')
+			s.mu.Lock()
+			answer := s.answer(issuer)
+			s.mu.Unlock()
+			_ = json.NewEncoder(conn).Encode(answer)
+			conn.Close()
+		}
+	}()
+	return s, path
+}
+
+func (s *tpmSigner) answer(issuer string) map[string]any {
+	if s.refused != "" {
+		return map[string]any{"refused": s.refused, "command": "hq-host sign --renew controller"}
+	}
+	encoded, _ := s.public.MarshalJSON()
+	return map[string]any{"issuer": pocketIDOrigin, "subject": s.subject, "audience": issuer, "key": json.RawMessage(encoded), "held_by": "TPM 2.0 MSFT"}
+}
+
+// A key the host's signer cannot use, or one it signs for another client
+// with, leaves Pocket ID as it was and says the command on the host that
+// fixes it; a controller told nothing of its key signs nothing. The walk
+// (pocket_id_walk_test.go) holds the signer's assertions Pocket ID takes.
+func TestAManagerKeyTheHostsSignerCannotUseIsSaidWithItsFix(t *testing.T) {
+	r, fake, issuer := newPocketID(t)
+	signer, socket := newTPMSigner(t, issuer)
+	r.Env.ClientKey = "tpm:" + socket
+
+	signer.mu.Lock()
+	signer.subject = "example-sign-in"
+	signer.mu.Unlock()
+	if other, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true); err != nil ||
+		!strings.Contains(other.Status.(PocketIDAPIStatus).Unusable, "example-sign-in") {
+		t.Errorf("a signer signing as another client: %+v, %v", other, err)
+	}
+	signer.mu.Lock()
+	signer.refused = "this host's TPM no longer loads HQ's controller key"
+	signer.mu.Unlock()
+	unusable, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held := unusable.Status.(PocketIDAPIStatus); held.KeyCommand != "hq-host sign --renew controller" || held.Registered || unusable.Conditions[0].Type != runtime.ConditionDegraded || len(fake.writes) != 0 {
+		t.Errorf("a key the TPM no longer loads: %+v", unusable)
+	}
+
+	r.Env.ClientKey = ""
+	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true); err == nil {
+		t.Error("a controller told nothing of its key signed")
 	}
 }
 
@@ -247,106 +391,87 @@ func TestPocketIDKeyIsPerClient(t *testing.T) {
 	}
 }
 
-func grantOf(f *pocketIDFake, id string) (delegated, machine []string) {
-	held := f.clients[id]
-	for _, field := range []struct {
-		name string
-		into *[]string
-	}{{"userDelegatedPermissionIds", &delegated}, {"clientPermissionIds", &machine}} {
-		for _, each := range asList(held[field.name]) {
-			*field.into = append(*field.into, each.(string))
-		}
-		slices.Sort(*field.into)
-	}
-	return delegated, machine
-}
-
 func asList(value any) []any {
 	list, _ := value.([]any)
 	return list
 }
 
-// Applied to a Pocket ID with no API of HQ's, the reconcile makes it, lists
-// the declared permissions, grants each declared client and reports what
-// Pocket ID accepted. The token is asked for Pocket ID's own API with the
-// scopes the manager holds, as the manager, with no secret.
-func TestPocketIDReconcileMakesTheAPIAndGrants(t *testing.T) {
-	r, fake, issuer := registered(t)
-	agent := map[string]any{"agent": map[string]any{"delegated": true, "machine": []any{"view_infrastructure"}}}
+// admittedForDocuments is what Pocket ID lets every metadata-document client
+// ask for, by permission id, and whether it admits them at all.
+func admittedForDocuments(f *pocketIDFake) ([]string, bool) {
+	admitted := []string{}
+	for _, permission := range asList(f.api["permissions"]) {
+		if permission.(map[string]any)["allowedForCimdClients"] == true {
+			admitted = append(admitted, permission.(map[string]any)["id"].(string))
+		}
+	}
+	slices.Sort(admitted)
+	return admitted, f.api["allowCimdClients"] == true
+}
 
-	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, agent), nil, true)
+// Agents named by a Client ID Metadata Document may ask for every permission
+// but own_device, one a release adds included in the apply that lists it, so
+// a sign-in asking for what HQ advertises is never refused; the documents
+// Pocket ID's allowlist names, and the name each agent made from one gives
+// itself, are reported beside it.
+func TestPocketIDAdmitsMetadataDocumentAgentsAtEveryPermissionButTheDevice(t *testing.T) {
+	r, fake, issuer := registered(t)
+	document := "https://claude.example.com/oauth/client-metadata"
+	fake.allowlist = []string{document}
+	// The client Pocket ID made from the document at its first sign-in, as
+	// its API's client list shows one (apiClientAccessDto, v3.0.0).
+	fake.clients[document] = map[string]any{
+		"client":            map[string]any{"id": document, "name": "Example Agent", "clientType": "cimd", "isPublic": true},
+		"cimdGrantedAccess": true, "userDelegatedAccess": false, "clientAccess": false,
+	}
+	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer), nil, true)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if fake.token["grant_type"] != "client_credentials" || fake.token["resource"] != issuer+"/api" || fake.token["scope"] != string(runtime.PocketIDManagerScopes) || fake.token["client_secret"] != "" {
-		t.Errorf("token request %v", fake.token)
 	}
 	status := result.Status.(PocketIDAPIStatus)
-	if !result.Changed || !slices.Equal(status.Accepted, []string{"own_device", "view_infrastructure"}) || !slices.Equal(status.Granted, []string{"agent"}) {
-		t.Fatalf("result %+v", result)
+	if admitted, on := admittedForDocuments(fake); !on || !slices.Equal(admitted, []string{"id-view_infrastructure"}) || !status.Documents {
+		t.Fatalf("metadata-document agents admitted %v (%v), reported %v", admitted, on, status.Documents)
 	}
-	delegated, machine := grantOf(fake, "agent")
-	if !slices.Equal(delegated, []string{"id-view_infrastructure"}) || !slices.Equal(machine, []string{"id-view_infrastructure"}) {
-		t.Errorf("agent granted %v as people, %v as itself", delegated, machine)
+	if !slices.Equal(status.Allowlisted, fake.allowlist) {
+		t.Errorf("reported the allowlist as %v", status.Allowlisted)
 	}
-	if fake.clients["phone"]["userDelegatedAccess"] != true {
-		t.Error("a device HQ never granted lost its standing")
+	if !maps.Equal(status.Names, map[string]string{document: "Example Agent"}) {
+		t.Errorf("named the document agents %v", status.Names)
+	}
+	spec := pocketIDSpec(issuer)
+	spec["permissions"].(map[string]any)["manage_dns"] = map[string]any{"name": "Manage dns"}
+	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if admitted, _ := admittedForDocuments(fake); !slices.Equal(admitted, []string{"id-manage_dns", "id-view_infrastructure"}) {
+		t.Errorf("after a release, metadata-document agents may ask for %v", admitted)
 	}
 }
 
-// Applying what already holds writes nothing; a plan never writes, and says
-// what applying would change.
-func TestPocketIDReconcileIsIdempotentAndPlansWithoutWriting(t *testing.T) {
-	r, fake, issuer := registered(t)
-	spec := pocketIDSpec(issuer, map[string]any{"agent": map[string]any{"delegated": true}})
-	first, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, nil, true)
-	if err != nil {
-		t.Fatal(err)
+// A Pocket ID listing is read to its last page, no further than its reader
+// takes it, and refused when longer than HQ reads.
+func TestPocketIDListingIsReadPageByPage(t *testing.T) {
+	read := 0
+	listing := func(pages int) func(page, limit *int) ([]string, int, error) {
+		return func(page, _ *int) ([]string, int, error) {
+			read++
+			return []string{strconv.Itoa(*page)}, pages, nil
+		}
 	}
-	applied := Object{"granted": []any{"agent"}, "key_id": first.Status.(PocketIDAPIStatus).KeyID, "registered": true}
-	writes := len(fake.writes)
-	again, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, applied, true)
-	if err != nil || again.Changed || len(fake.writes) != writes {
-		t.Fatalf("a second apply wrote: %v %+v %v", err, again, fake.writes[writes:])
+	if all, err := pocketIDByID("items", strings.Clone, listing(3)); err != nil || len(all) != 3 {
+		t.Errorf("a listing of three pages read as %v, %v", all, err)
 	}
-	spec["grants"] = map[string]any{"agent": map[string]any{"machine": []any{"view_infrastructure"}}}
-	plan, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", spec, Object{"granted": []any{"agent"}}, false)
-	if err != nil || !plan.Changed || len(fake.writes) != writes {
-		t.Fatalf("a plan wrote or saw nothing to do: %v %+v", err, plan)
+	read = 0
+	for _, err := range pocketIDPaged("items", listing(3)) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		break
 	}
-}
-
-// A client the last apply granted and the declaration no longer names keeps
-// only own_device, which an administrator gave; HQ never takes it away.
-func TestPocketIDReconcileRevokesAClientNoLongerDeclared(t *testing.T) {
-	r, fake, issuer := registered(t)
-	phone := map[string]any{"phone": map[string]any{"delegated": true}}
-	if _, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, phone), nil, true); err != nil {
-		t.Fatal(err)
+	if read != 1 {
+		t.Errorf("a reader that took the first item had %d pages read", read)
 	}
-	if delegated, _ := grantOf(fake, "phone"); !slices.Equal(delegated, []string{"id-own_device", "id-view_infrastructure"}) {
-		t.Fatalf("phone granted %v", delegated)
-	}
-	result, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), Object{"granted": []any{"phone"}}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if delegated, machine := grantOf(fake, "phone"); !slices.Equal(delegated, []string{"id-own_device"}) || len(machine) != 0 {
-		t.Errorf("revoked phone still holds %v and %v", delegated, machine)
-	}
-	if granted := result.Status.(PocketIDAPIStatus).Granted; len(granted) != 0 {
-		t.Errorf("granted %v", granted)
-	}
-}
-
-// A refusal reaches the operator in Pocket ID's own RFC 9457 words, each
-// refused field named.
-func TestPocketIDRefusalSaysPocketIDsWords(t *testing.T) {
-	r, fake, issuer := registered(t)
-	fake.refusing = true
-
-	_, err := r.runAction(t.Context(), runtime.ResourceKindPocketIDAPI, "reconcile", pocketIDSpec(issuer, nil), nil, true)
-	if err == nil || !strings.Contains(err.Error(), "Invalid permissions; permissions[0].key is reserved (validation_failed)") {
-		t.Fatalf("refusal %v", err)
+	if _, err := pocketIDByID("items", strings.Clone, listing(pocketIDMaxPages+1)); err == nil {
+		t.Error("a listing longer than HQ reads was taken")
 	}
 }

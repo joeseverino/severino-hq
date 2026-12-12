@@ -15,9 +15,15 @@ lazy from django.utils.http import url_has_allowed_host_and_scheme
 
 lazy from hq.platform.application import roles, tokens
 lazy from hq.platform.application.avatars import SESSION_KEY, remember_avatar
-lazy from hq.platform.application.linked_accounts import SIGN_IN, bind_sign_in, record_claimed_accounts, sign_in_subject
+lazy from hq.platform.application.linked_accounts import (
+    SIGN_IN,
+    bind_sign_in,
+    record_claimed_accounts,
+    sign_in_subject,
+    verified_email,
+)
 lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
-lazy from hq.platform.core import outbound_allowed
+lazy from hq.platform.core import outbound_allowed, sign_in_key
 lazy from hq.platform.core.attribution import signing_in
 lazy from hq.platform.core.audit import record_event
 lazy from hq.platform.core.models import AuditLog
@@ -31,6 +37,9 @@ TAILSCALE_PRINCIPAL_CLAIM = "tailscale_principal"
 TAILSCALE_PRINCIPAL_SESSION_KEY = "oidc_tailscale_principal"
 # Why the last sign-in did not finish, for the page it lands on.
 SSO_FAILURE_SESSION_KEY = "oidc_failure"
+# What the sign-in page says when the host's signer gives no assertion: the
+# page is anyone's, so why is the audit row's and the log's alone.
+SIGNER_REFUSED = "HQ could not sign its sign-in. An operator can read why in HQ's audit log."
 # When this session's person signed in. A session is renewed with the
 # provider every few minutes and each renewal is a login to Django, so the
 # account's last login says only that the session is alive.
@@ -59,23 +68,15 @@ def _tailscale_principal(payload) -> str:
     return value if value and len(value) <= 254 else ""
 
 
-def _verified_email(claims) -> str:
-    """The address the provider stands behind, or "": an unverified one is the person's own say-so."""
-
-    email = claims.get("email")
-    if not isinstance(email, str) or claims.get("email_verified") is not True:
-        return ""
-    return email.strip().lower()
-
-
-def _refuse(request, reason: str) -> None:
+def _refuse(request, reason: str, detail: str = "") -> None:
     """Audit a refused sign-in and keep its reason for the page it lands on.
 
     Every refusal comes through here, since the login page reads a sign-in
-    with no reason as one the person cancelled.
+    with no reason as one the person cancelled. ``detail`` is what only an
+    operator reads, in the audit row: the page is anyone's.
     """
 
-    record_event(action=AuditLog.Action.DENIED, type_label="Sign-in", message=reason)
+    record_event(action=AuditLog.Action.DENIED, type_label="Sign-in", message=detail or reason)
     request.session[SSO_FAILURE_SESSION_KEY] = reason
 
 
@@ -98,21 +99,46 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         The library raises only once it has a request to read the code from.
         """
 
+        detail = ""
         try:
             with outbound_allowed.allowed("oidc"):
                 return super().authenticate(request, **kwargs)
         except requests.RequestException as exc:
             status = exc.response.status_code if exc.response is not None else None
             reason = (
-                "Pocket ID refused HQ's client credentials. HQ's client secret must match the one Pocket ID issued."
+                "Pocket ID refused HQ's sign-in key. Register the public key `manage.py sign_in_key` prints "
+                "as the client's federated credential."
                 if status in (400, 401)
                 else "HQ could not reach Pocket ID to finish signing in."
             )
             logger.warning(reason, extra={"event": "auth.sso.exchange_failed", "status": status})
         except tokens.TokenError:
             reason = "HQ could not verify the sign-in Pocket ID sent. Sign in again."
-        _refuse(request, reason)
+        except sign_in_key.SignerError as exc:
+            reason, detail = SIGNER_REFUSED, f"{exc} {exc.command}".strip()
+            logger.warning(detail, extra={"event": "auth.sso.signer_failed"})
+        _refuse(request, reason, detail)
         return None
+
+    @staticmethod
+    @override
+    def get_settings(attr, *args):
+        # The library's constructor reads a client secret, which HQ never holds.
+        if attr == "OIDC_RP_CLIENT_SECRET":
+            return None
+        return OIDCAuthenticationBackend.get_settings(attr, *args)
+
+    @override
+    def get_token(self, payload):
+        """The code exchange, the client proven by a signed assertion (RFC 7523) in place of a secret.
+
+        A session's silent renewal is a sign-in through the same callback, so it
+        reaches the token endpoint only through here too.
+        """
+
+        proven = {name: value for name, value in payload.items() if name != "client_secret"}
+        proven |= {"client_assertion_type": sign_in_key.ASSERTION_TYPE, "client_assertion": sign_in_key.assertion()}
+        return super().get_token(proven)
 
     @override
     def retrieve_matching_jwk(self, token):
@@ -204,7 +230,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             reason = "Sign-in is closed until HQ's settings name the emails or groups allowed in."
             _refuse(self.request, reason)
             raise PermissionDenied(reason)
-        self._role = resolved_role(claims)
+        self._role = roles.resolved(claims)
         if not self._role:
             _refuse(
                 self.request, "Your account is in no group HQ admits. An operator can add you to one, then sign in."
@@ -245,14 +271,14 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         bound = self.UserModel.objects.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key)
         if bound.exists():
             return bound
-        email = _verified_email(claims)
+        email = verified_email(claims)
         if not email:
             return self.UserModel.objects.none()
         return self.UserModel.objects.exclude(linked_accounts__provider=SIGN_IN).filter(email__iexact=email)
 
     @override
     def create_user(self, claims):
-        email = _verified_email(claims)
+        email = verified_email(claims)
         username = claims.get("preferred_username", "").strip() or email.split("@", 1)[0] or claims.get("sub", "")
         username = self._unique_username(username)
 
@@ -270,7 +296,7 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
     def update_user(self, user, claims):
         changed = []
         mappings = {
-            "email": _verified_email(claims),
+            "email": verified_email(claims),
             "first_name": claims.get("given_name", "")[:150],
             "last_name": claims.get("family_name", "")[:150],
         }
@@ -291,26 +317,6 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
             candidate = f"{base[:140]}-{suffix}"
             suffix += 1
         return candidate
-
-
-def resolved_role(claims) -> str:
-    """The highest role the person's groups and verified address are given, or "" for none.
-
-    A group HQ's settings do not name, and a `groups` claim that is missing or
-    not a list, give nothing.
-    """
-
-    groups = claims.get("groups")
-    named = settings.SEVERINO_OIDC_ROLE_GROUPS
-    held = (
-        [named[group] for group in groups if isinstance(group, str) and group in named]
-        if isinstance(groups, list)
-        else []
-    )
-    email = _verified_email(claims)
-    if email in settings.SEVERINO_OIDC_ALLOWED_EMAILS:
-        held.append(settings.SEVERINO_OIDC_ALLOWED_EMAILS[email])
-    return roles.highest(held)
 
 
 class HQSessionRefresh(SessionRefresh):

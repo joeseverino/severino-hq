@@ -118,7 +118,7 @@ func TestAValidHandoffPlacesTheTokenForRootAlone(t *testing.T) {
 	if entries, _ := os.ReadDir(filepath.Dir(grant.Path)); len(entries) != 1 {
 		t.Errorf("the token's directory holds %v", entries)
 	}
-	if _, err := os.Lstat(l.spool()); err == nil {
+	if _, err := os.Lstat(filepath.Join(l.spool(), SpoolName)); err == nil {
 		t.Error("a placed grant reached the dependency run's spool")
 	}
 	if stderr.Len() != 0 {
@@ -168,7 +168,7 @@ func TestAHandoffItsGrantDoesNotAdmitIsDropped(t *testing.T) {
 			if _, err := os.Lstat(grant.Path); err == nil {
 				t.Error("a token was placed")
 			}
-			if _, err := os.Lstat(l.spool()); err == nil {
+			if _, err := os.Lstat(filepath.Join(l.spool(), SpoolName)); err == nil {
 				t.Error("a hand-off was spooled")
 			}
 			if !strings.Contains(stderr.String(), "refused") || strings.Contains(stderr.String(), exampleToken) {

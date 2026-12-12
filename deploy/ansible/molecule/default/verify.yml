@@ -5,10 +5,15 @@
     setup: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/setup.json') | from_json }}"
     web_unit: "{{ setup.systemd_dir }}/{{ setup.web_unit }}"
   tasks:
-    - name: Its timers and socket run
+    - name: Its timers and sockets run
       ansible.builtin.command:
         argv: [systemctl, is-active, --quiet, "{{ item }}"]
-      loop: [severino-hq-secrets.timer, severino-hq-controller.timer, severino-hq-unit.socket]
+      loop:
+        - severino-hq-secrets.timer
+        - severino-hq-controller.timer
+        - severino-hq-unit.socket
+        - severino-hq-sign-web.socket
+        - severino-hq-sign-controller.socket
       changed_when: false
 
     - name: Read the deploy rule
@@ -64,3 +69,65 @@
         fail_msg: "{{ verified.stdout }}{{ verified.stderr }}"
       vars:
         written: ["{{ setup.systemd_dir }}", "{{ setup.tmpfiles_dir }}", "{{ setup.sudoers_dir }}"]
+
+    # Each probe ran as its signer's account, which the sysusers rule made,
+    # under the signer's sandbox, and passed: a host with neither a TPM nor a
+    # signer has nothing to prove, and one with a TPM is told its keys are in
+    # files.
+    - name: Read how each signer's probe ended
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=Result, --value, "severino-hq-sign-probe@{{ item }}.service"]
+      loop: [web, controller]
+      register: probes
+      changed_when: false
+
+    - name: Each signer's probe ran as its account and passed
+      ansible.builtin.assert:
+        that: probes.results | map(attribute='stdout') | list == ['success', 'success']
+        fail_msg: "{{ probes.results | map(attribute='stdout') | list }}"
+
+    - name: Read host.json
+      ansible.builtin.slurp:
+        src: /etc/severino-hq/host.json
+      register: configured
+
+    - name: Make a directory for a copy of it that names a signer
+      ansible.builtin.tempfile:
+        state: directory
+      register: credentials
+
+    - name: Name a signer in the copy, which the signer reads as its credential
+      ansible.builtin.copy:
+        content: "{{ configured.content | b64decode | from_json | combine({'signer': signer}) | to_json }}"
+        dest: "{{ credentials.path }}/host.json"
+        mode: "0644"
+      vars:
+        signer:
+          origin: https://hq.example.com
+          issuer: https://id.example.com
+          sign_in: example-sign-in
+          manager: example-manager
+
+    - name: Provision the web's key as root, as an operator does
+      ansible.builtin.command:
+        argv: ["{{ setup.host_program }}", sign, --provision, web]
+      environment:
+        CREDENTIALS_DIRECTORY: "{{ credentials.path }}"
+      register: provisioned
+      changed_when: false
+      failed_when: false
+
+    # --provision gives root up for the web signer's account and reads back
+    # the groups the process then holds, its group database's (tss among
+    # them), before it reaches the TPM: so a host with no TPM ends at opening
+    # it, which only a run that became the account reaches, and one with a
+    # TPM makes the key as that account.
+    - name: Provisioning gave root up for the signer's account and its groups
+      ansible.builtin.assert:
+        that: provisioned.rc == 0 or 'the TPM could not be opened' in provisioned.stderr
+        fail_msg: "{{ provisioned.stdout }}{{ provisioned.stderr }}"
+
+    - name: Remove the copy
+      ansible.builtin.file:
+        path: "{{ credentials.path }}"
+        state: absent

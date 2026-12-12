@@ -4,14 +4,17 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"regexp"
+	"strings"
 )
 
 // Config is everything about one host that the repository does not hold:
 // which vault and items HQ's secrets come from, how the renderer reaches the
 // Connect server on this machine, and which runner deploys. It lives at
-// /etc/severino-hq/host.json; deploy/host.example.json shows its shape.
+// ConfigFile; deploy/host.example.json shows its shape.
 type Config struct {
 	Vault   string        `json:"vault"`
 	EnvItem string        `json:"env_item"`
@@ -23,6 +26,21 @@ type Config struct {
 	// Automation is where the automation worker's procedures come from;
 	// a host without it runs no worker.
 	Automation *AutomationConfig `json:"automation,omitempty"`
+	// Signer is set on a host whose TPM holds HQ's client keys for Pocket
+	// ID (package sign); a host without it keeps the sign-in key in HQ's
+	// own state.
+	Signer *SignerConfig `json:"signer,omitempty"`
+}
+
+// SignerConfig is what every assertion the TPM's keys sign names, so no
+// caller chooses any of it: HQ's address as issuer, Pocket ID's issuer as
+// audience, and each key's client as subject.
+type SignerConfig struct {
+	Origin string `json:"origin"`
+	Issuer string `json:"issuer"`
+	// SignIn is HQ's browser sign-in client, Manager its manager client.
+	SignIn  string `json:"sign_in"`
+	Manager string `json:"manager"`
 }
 
 // ConnectConfig is the local 1Password Connect server the renderer reads.
@@ -48,6 +66,27 @@ var (
 	credNamed  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 	plainValue = regexp.MustCompile(`^[^"\\\n\r%$]+$`)
 )
+
+// ConfigFile is where the host's configuration lives.
+const ConfigFile = "/etc/severino-hq/host.json"
+
+// LoadConfig is the configuration at path, or none when there is no file.
+// A file there that does not read is an error, so what a host chose (its
+// signer among it) is never taken for an absent choice.
+func LoadConfig(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Config{}, nil
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	config, err := ReadConfig(data)
+	if err != nil {
+		return Config{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return config, nil
+}
 
 // ReadConfig reads and checks the host's configuration. A field it does
 // not know, a value systemd or sudo would read as something else, or a
@@ -82,5 +121,34 @@ func ReadConfig(data []byte) (Config, error) {
 	if err := checkAutomation(config.Automation, config.Grants); err != nil {
 		return Config{}, err
 	}
+	if err := checkSigner(config.Signer); err != nil {
+		return Config{}, err
+	}
 	return config, nil
+}
+
+// checkSigner refuses an origin that is not an https address alone, an
+// issuer that is not an https address without a trailing slash (as HQ's
+// settings read it), and a client that is not one plain value.
+func checkSigner(signer *SignerConfig) error {
+	if signer == nil {
+		return nil
+	}
+	for name, value := range map[string]string{"signer.origin": signer.Origin, "signer.issuer": signer.Issuer} {
+		address, err := url.Parse(value)
+		if err != nil || address.Scheme != "https" || address.Host == "" || address.User != nil || address.RawQuery != "" ||
+			address.Fragment != "" || address.String() != value || strings.HasSuffix(value, "/") ||
+			(name == "signer.origin" && address.Path != "") {
+			return fmt.Errorf("%s must be an https address with no trailing slash", name)
+		}
+	}
+	for name, value := range map[string]string{"signer.sign_in": signer.SignIn, "signer.manager": signer.Manager} {
+		if !plainValue.MatchString(value) {
+			return fmt.Errorf("%s must be set, on one line, without quotes, backslashes, %% or $", name)
+		}
+	}
+	if signer.SignIn == signer.Manager {
+		return errors.New("signer.sign_in and signer.manager must be two clients: the web would sign as the manager")
+	}
+	return nil
 }

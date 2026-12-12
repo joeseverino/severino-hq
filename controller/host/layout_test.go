@@ -258,6 +258,67 @@ func TestTheControllerUnitMayWriteWhatAPassPrepares(t *testing.T) {
 	}
 }
 
+// sandboxPaths are the [Service] keys whose paths systemd sets up a
+// service's namespace or start on, so one that does not exist refuses the
+// start (status 226/NAMESPACE, or 200/CHDIR) unless it is prefixed with "-"
+// (systemd.exec(5)).
+var sandboxPaths = []string{"ReadWritePaths", "ReadOnlyPaths", "InaccessiblePaths", "ExecPaths", "NoExecPaths",
+	"BindPaths", "BindReadOnlyPaths", "WorkingDirectory", "RootDirectory"}
+
+// Every directory a service's sandbox names is there before any of HQ's
+// units starts, on a host that has just booted as on one the release before
+// set up, since a deploy's rehearsal starts each service in its sandbox
+// there: the tmpfiles rule declares it (and so each directory above it),
+// which the setup and every release's preinstall apply; a shipped mount
+// unit mounts it; or it is in the tree the unit's own program is synced
+// with. A path that may be absent is prefixed with "-".
+func TestEverySandboxNamesOnlyDirectoriesThatAreMadeBeforeItStarts(t *testing.T) {
+	made := map[string]bool{}
+	for _, rule := range deployLines(t, "tmpfiles/severino-hq.conf") {
+		if len(rule) > 1 {
+			for dir := filepath.Clean(rule[1]); dir != "/"; dir = filepath.Dir(dir) {
+				made[dir] = true
+			}
+		}
+	}
+	shipped, err := Shipped(shippedUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range shipped {
+		if strings.HasSuffix(name, ".mount") {
+			made[unitValue(t, filepath.Join(shippedUnits, name), "Where")] = true
+		}
+	}
+	services, err := sandboxed(shippedUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, service := range services {
+		named := map[string][]string{}
+		for _, property := range service.properties {
+			key, value, _ := strings.Cut(strings.TrimPrefix(property, "--property="), "=")
+			if !slices.Contains(sandboxPaths, key) {
+				continue
+			}
+			if value == "" {
+				delete(named, key)
+			}
+			named[key] = append(named[key], strings.Fields(value)...)
+		}
+		for key, paths := range named {
+			for _, path := range paths {
+				path, _, _ = strings.Cut(strings.TrimPrefix(path, "+"), ":")
+				if strings.HasPrefix(path, "-") || path == "~" || made[path] || path == Lib || strings.HasPrefix(path, Lib+"/") {
+					continue
+				}
+				t.Errorf("%s's %s names %s, which nothing makes before it starts: declare it in deploy/tmpfiles/severino-hq.conf, or prefix it with - where it may be absent",
+					service.name, key, path)
+			}
+		}
+	}
+}
+
 func TestTheUnitSocketIsWhereTheLayoutSays(t *testing.T) {
 	systemd := filepath.Join("..", "..", "deploy", "systemd")
 	if got := unitValue(t, filepath.Join(systemd, "severino-hq-unit.socket"), "ListenStream"); got != UnitSocket {
@@ -277,6 +338,150 @@ func TestTheUnitSocketIsWhereTheLayoutSays(t *testing.T) {
 	want := fmt.Sprintf("d %s 0700 %d %d -", UnitSocketDir, hostcore.WebUID, hostcore.WebGID)
 	if !slices.Contains(strings.Split(string(rules), "\n"), want) {
 		t.Errorf("no tmpfiles rule %q makes the socket's directory the controller's alone", want)
+	}
+}
+
+// deployLines is each line of a file under deploy/ that holds a rule, its
+// fields split as tmpfiles.d(5) and sysusers.d(5) split them.
+func deployLines(t *testing.T, name string) [][]string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "deploy", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules [][]string
+	for line := range strings.Lines(string(data)) {
+		if fields := strings.Fields(line); len(fields) > 0 && !strings.HasPrefix(fields[0], "#") {
+			rules = append(rules, fields)
+		}
+	}
+	return rules
+}
+
+// Each caller's signer is an account of its own, never root, that owns that
+// caller's key directory alone and reaches the TPM through tss; its socket
+// and the socket's directory are root's, entered by the caller's group
+// alone, which sysusers declares and lend gives the caller's container. The
+// service widens the shared sandbox by the TPM's resource manager and
+// nothing more, and sees its key read-only.
+func TestEachSignerRunsAsItsCallersOwnAccountBehindItsCallersGroup(t *testing.T) {
+	tmpfiles := map[string][]string{}
+	for _, rule := range deployLines(t, "tmpfiles/severino-hq.conf") {
+		if len(rule) > 1 {
+			tmpfiles[rule[1]] = rule
+		}
+	}
+	sysusers := map[string]bool{}
+	for _, rule := range deployLines(t, "sysusers/severino-hq.conf") {
+		sysusers[strings.Join(rule[:min(3, len(rule))], " ")] = true
+	}
+	wanted := strings.Fields(unitValue(t, filepath.Join(shippedUnits, "multi-user.target.d", "severino-hq-sign-probe.conf"), "Wants"))
+	var services []string
+	for _, caller := range SignCallers {
+		dir := filepath.Join(SignSocketDir, caller)
+		socket, service := "severino-hq-sign-"+caller+".socket", "severino-hq-sign-"+caller+"@.service"
+		services = append(services, service, SignProbeUnit)
+		if got := unitValue(t, filepath.Join(shippedUnits, socket), "ListenStream"); got != filepath.Join(dir, SignSocketName) {
+			t.Errorf("%s listens on %s, not in %s", socket, got, dir)
+		}
+		// The kernel admits the caller's group alone, to the socket and to
+		// the directory that holds it, both root's.
+		group := unitValue(t, filepath.Join(shippedUnits, socket), "SocketGroup")
+		if group != SignGroupOf(caller) || !sysusers["g "+group+" -"] {
+			t.Errorf("%s admits group %q, which sysusers does not declare", socket, group)
+		}
+		for key, want := range map[string]string{
+			"SocketUser": "root", "SocketMode": "0660", "DirectoryMode": "0750",
+			"TriggerLimitIntervalSec": "0", "PollLimitIntervalSec": "2s", "PollLimitBurst": "20",
+		} {
+			if got := unitValue(t, filepath.Join(shippedUnits, socket), key); got != want {
+				t.Errorf("%s sets %s=%q, not %q", socket, key, got, want)
+			}
+		}
+		// A caller holds few signers at once, each for a bounded time.
+		if most, err := strconv.Atoi(unitValue(t, filepath.Join(shippedUnits, socket), "MaxConnections")); err != nil || most < 1 || most > 8 {
+			t.Errorf("%s runs up to %d signers at once (%v)", socket, most, err)
+		}
+		if bound := unitSetting(t, "severino-hq-sign-.service.d/30-tpm.conf", "RuntimeMaxSec"); bound <= 0 || bound > time.Minute {
+			t.Errorf("a signer may run for %s", bound)
+		}
+		if got := tmpfiles[dir]; !slices.Equal(got, []string{"d", dir, "0750", "root", group, "-"}) {
+			t.Errorf("tmpfiles makes %s %v, not root's entered by %s alone", dir, got, group)
+		}
+		// The signer's account owns the caller's key alone, and is tss's.
+		account := unitValue(t, filepath.Join(shippedUnits, service), "User")
+		if account != SignerOf(caller) {
+			t.Errorf("%s runs as %q, not %s", service, account, SignerOf(caller))
+		}
+		if probe := strings.ReplaceAll(unitValue(t, filepath.Join(shippedUnits, SignProbeUnit), "User"), "%i", caller); probe != account {
+			t.Errorf("%s probes %s's key as %q, not as %s", SignProbeUnit, caller, probe, account)
+		}
+		if !sysusers["u! "+account+" -"] || !sysusers["m "+account+" "+TPMGroup] {
+			t.Errorf("sysusers does not declare %s, locked and in tss", account)
+		}
+		keys := filepath.Join(SignKeyDir, caller)
+		if got := tmpfiles[keys]; !slices.Equal(got, []string{"d", keys, "0700", account, account, "-"}) {
+			t.Errorf("tmpfiles makes %s %v, not %s's alone", keys, got, account)
+		}
+		if got := unitValue(t, filepath.Join(shippedUnits, service), "ExecStart"); got != HostProgram+" sign --serve "+caller {
+			t.Errorf("%s runs %q", service, got)
+		}
+		for _, key := range []string{"StandardInput", "StandardOutput"} {
+			if got, _ := effective(t, shippedUnits, service, key); got != "socket" {
+				t.Errorf("%s sets %s=%q, not its connection", service, key, got)
+			}
+		}
+		if !slices.Contains(wanted, SignProbeOf(caller)) {
+			t.Errorf("nothing starts %s at boot", SignProbeOf(caller))
+		}
+	}
+	// The probe runs on every host, at boot and whenever a key's directory
+	// changes, under the signer's own sandbox, so what it proves is what a
+	// request can reach; a host with a TPM and its keys in files is told so
+	// by a run its unit counts a success.
+	probe := filepath.Join(shippedUnits, SignProbeUnit)
+	for key, want := range map[string]string{
+		"ExecStart": HostProgram + " sign --probe %i", "ConditionPathExists": "",
+		"SuccessExitStatus": strconv.Itoa(SignProbeInFile),
+	} {
+		if got := unitValue(t, probe, key); got != want {
+			t.Errorf("%s sets %s=%q, not %q", SignProbeUnit, key, got, want)
+		}
+	}
+	watched := strings.Fields(unitValue(t, filepath.Join(shippedUnits, "paths.target.d", "severino-hq-sign-probe.conf"), "Wants"))
+	watcher := filepath.Join(shippedUnits, SignProbePathUnit)
+	for key, want := range map[string]string{"PathChanged": SignKeyDir + "/%i", "Unit": strings.Replace(SignProbeUnit, "@.", "@%i.", 1)} {
+		if got := unitValue(t, watcher, key); got != want {
+			t.Errorf("%s sets %s=%q, not %q", SignProbePathUnit, key, got, want)
+		}
+	}
+	for _, caller := range SignCallers {
+		if path := strings.Replace(SignProbePathUnit, "@.", "@"+caller+".", 1); !slices.Contains(watched, path) {
+			t.Errorf("nothing watches %s's key directory: paths.target wants %v", caller, watched)
+		}
+	}
+	if got, _ := effective(t, shippedUnits, SignProbeUnit, "StandardInput"); got == "socket" {
+		t.Errorf("%s reads a socket it is never handed, which systemd refuses to start", SignProbeUnit)
+	}
+	for _, service := range services {
+		setting := func(key string) (string, []string) { return effective(t, shippedUnits, service, key) }
+		if _, allowed := setting("DeviceAllow"); !slices.Equal(allowed, []string{TPMDevice, "rw"}) {
+			t.Errorf("%s may open %v", service, allowed)
+		}
+		for key, want := range map[string]string{
+			"DevicePolicy": "closed", "PrivateDevices": "no", "StandardError": "journal", "NoNewPrivileges": "yes",
+			"PrivateNetwork": "yes", "ProtectSystem": "strict", "LoadCredential": ConfigCredential + ":" + ConfigFile,
+		} {
+			if got, _ := setting(key); got != want {
+				t.Errorf("%s sets %s=%q, not %q", service, key, got, want)
+			}
+		}
+		// Nothing a signer runs may write a key, or hold a capability.
+		for _, key := range []string{"CapabilityBoundingSet", "AmbientCapabilities", "ReadWritePaths", "StateDirectory", "SupplementaryGroups"} {
+			if _, held := setting(key); len(held) != 0 {
+				t.Errorf("%s sets %s %v", service, key, held)
+			}
+		}
 	}
 }
 

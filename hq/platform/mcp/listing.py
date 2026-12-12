@@ -11,7 +11,6 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin
 
 from asgiref.sync import async_to_sync
 from django.conf import settings
@@ -20,6 +19,7 @@ from mcp import Client, types
 from hq.platform.application.labels import restates
 from hq.platform.application.security import DEVICE_INTERFACE, Principal, operator_capabilities
 
+from . import address
 from .identity import set_principal
 from .security import metadata_url
 from .server import mcp
@@ -107,7 +107,7 @@ def endpoint() -> Endpoint | None:
         return None
     protocol, instructions, offers = _ask()
     return Endpoint(
-        url=urljoin(resource.rstrip("/") + "/", "mcp/"),
+        url=address(),
         sign_in=metadata_url(resource),
         protocol=protocol,
         instructions=instructions,

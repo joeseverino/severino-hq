@@ -10,7 +10,7 @@ from django.test import TestCase
 
 from hq.domains.projects.models import Project
 from hq.platform.application.role_choices import Role
-from hq.platform.core.testing import operator
+from hq.platform.core.testing import GROUPS_GIVE_ROLES, operator, resolving
 
 from .. import roles
 from ..capabilities import execute_capability
@@ -22,9 +22,10 @@ SCOPE = "read write_projects"
 
 
 def _signed_in(subject: str):
-    return token_principal({"client_id": CLIENT, "sub": subject, "scope": SCOPE}, "mcp")
+    return token_principal({"client_id": CLIENT, "sub": subject, "scope": SCOPE, **resolving()}, "mcp")
 
 
+@GROUPS_GIVE_ROLES
 class OneSubjectPerAgentAndPersonTests(TestCase):
     def test_bens_retry_of_annas_key_runs_as_ben_rather_than_replaying_annas_answer(self):
         for username, subject in (("anna", "example-anna-subject"), ("ben", "example-ben-subject")):

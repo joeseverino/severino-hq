@@ -1727,6 +1727,41 @@
         ],
         "type": "object"
       },
+      "ClientAssertionSeconds": {
+        "type": "integer",
+        "default": 60,
+        "description": "How long a client assertion stands, from its iat to its exp."
+      },
+      "CloudflareAPITokenRecord": {
+        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "granted": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection_ref",
+          "id",
+          "granted"
+        ],
+        "type": "object"
+      },
       "CloudflareAccessAppAccessPolicyRecord": {
         "properties": {
           "id": {
@@ -2031,6 +2066,36 @@
         ],
         "type": "object",
         "description": "One cloudflare.d1_database record: D1 database."
+      },
+      "CloudflareDNSTokenRecord": {
+        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          },
+          "granted": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection_ref",
+          "id",
+          "granted"
+        ],
+        "type": "object"
       },
       "CloudflareEdgeCertificateRecord": {
         "properties": {
@@ -3011,10 +3076,10 @@
             ],
             "default": null
           },
-          "files": {
+          "upgrades": {
             "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/GitHubDependencyRunUpgrade"
             },
             "maxItems": 20,
             "type": "array"
@@ -3079,6 +3144,38 @@
           "owner",
           "outcome",
           "exit_code"
+        ],
+        "type": "object"
+      },
+      "GitHubDependencyRunUpgrade": {
+        "description": "One dependency a branch moves, as the run's report says Renovate would\nmove it (``controller/host/renovate.go`` readReport).",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "image": {
+            "pattern": "^[a-z0-9][a-z0-9._/:-]{0,254}$",
+            "type": "string"
+          },
+          "tag": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$|^$",
+            "type": "string"
+          },
+          "digest": {
+            "default": "",
+            "pattern": "^(sha256:[0-9a-f]{64})?$",
+            "type": "string"
+          },
+          "update_type": {
+            "default": "",
+            "pattern": "^([a-zA-Z]{1,39})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "image"
         ],
         "type": "object"
       },
@@ -6822,11 +6919,25 @@
             "pattern": "^[A-Za-z0-9._-]+$",
             "type": "string"
           },
+          "sign_in": {
+            "default": "",
+            "description": "The client people sign in to HQ through, whose credential HQ reads and never writes.",
+            "maxLength": 128,
+            "pattern": "^(?:[A-Za-z0-9._-]+)?$",
+            "type": "string"
+          },
           "issuer": {
             "description": "The Pocket ID HQ signs in through, by its issuer.",
             "maxLength": 350,
             "minLength": 1,
             "pattern": "^https://",
+            "type": "string"
+          },
+          "origin": {
+            "default": "",
+            "description": "HQ's own address, the issuer each of the manager client's assertions names.",
+            "maxLength": 350,
+            "pattern": "^(https://.+)?$",
             "type": "string"
           },
           "resource": {
@@ -6850,6 +6961,29 @@
               "description": "Marks a client as its owner's own device, which stands as them"
             },
             "description": "The own_device permission, listed beside the rest, which no grant HQ writes gives or takes."
+          },
+          "reads": {
+            "$ref": "#/components/schemas/PocketIDAPISpecPocketIDReads",
+            "default": {
+              "claims": [
+                "groups",
+                "email",
+                "email_verified"
+              ],
+              "scopes": [
+                "groups",
+                "email"
+              ],
+              "settings": [
+                "allowUserSignups",
+                "emailLoginCodes",
+                "emailLoginCodesForAdmins",
+                "webauthnUserVerification",
+                "webauthnAttestation",
+                "webauthnAllowSyncedPasskeys"
+              ]
+            },
+            "description": "What each apply reads of Pocket ID's own settings beside HQ's API."
           },
           "permissions": {
             "additionalProperties": {
@@ -6883,10 +7017,13 @@
         },
         "required": [
           "manager",
+          "sign_in",
           "issuer",
+          "origin",
           "resource",
           "name",
           "device",
+          "reads",
           "permissions",
           "grants"
         ],
@@ -6946,6 +7083,56 @@
         ],
         "type": "object"
       },
+      "PocketIDAPISpecPocketIDReads": {
+        "additionalProperties": false,
+        "description": "What an apply checks Pocket ID's policies for and which settings it reads.",
+        "properties": {
+          "claims": {
+            "default": [
+              "groups",
+              "email",
+              "email_verified"
+            ],
+            "description": "The claims an agent carries its operator's role in, in its access token.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scopes": {
+            "default": [
+              "groups",
+              "email"
+            ],
+            "description": "The standard scopes an agent's sign-in asks for so Pocket ID releases them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settings": {
+            "default": [
+              "allowUserSignups",
+              "emailLoginCodes",
+              "emailLoginCodesForAdmins",
+              "webauthnUserVerification",
+              "webauthnAttestation",
+              "webauthnAllowSyncedPasskeys"
+            ],
+            "description": "Pocket ID's settings HQ shows, by their API names.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object",
+        "required": [
+          "claims",
+          "scopes",
+          "settings"
+        ]
+      },
       "PocketIDAPIStatus": {
         "additionalProperties": false,
         "description": "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
@@ -6966,6 +7153,35 @@
             },
             "type": "array"
           },
+          "public": {
+            "default": [],
+            "description": "The clients HQ granted that Pocket ID holds as public, which act only on behalf of people.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "documents": {
+            "default": false,
+            "description": "Whether Pocket ID admits agents named by a Client ID Metadata Document, at every permission but own_device.",
+            "type": "boolean"
+          },
+          "allowlisted": {
+            "default": [],
+            "description": "The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The name each agent named by a metadata document gives itself there, by its client id.",
+            "maxProperties": 200,
+            "type": "object"
+          },
           "key_id": {
             "default": "",
             "description": "The RFC 7638 thumbprint of the key the manager client signs with.",
@@ -6978,17 +7194,249 @@
           },
           "registered": {
             "default": false,
-            "description": "Whether Pocket ID took the manager client's signed assertion.",
+            "description": "Whether Pocket ID has taken an assertion the manager client signed with this key.",
             "type": "boolean"
+          },
+          "refused": {
+            "default": false,
+            "description": "Whether Pocket ID refuses that key now, having taken it before; false until it took it.",
+            "type": "boolean"
+          },
+          "held_by": {
+            "default": "",
+            "description": "What holds that key: the host's TPM, by its maker, or the controller's key file.",
+            "type": "string"
+          },
+          "unusable": {
+            "default": "",
+            "description": "Why the host's signer cannot use the manager's key, when it cannot; empty when it can.",
+            "type": "string"
+          },
+          "key_command": {
+            "default": "",
+            "description": "The command on the host that makes the manager's key usable again, when it is not.",
+            "type": "string"
+          },
+          "read": {
+            "default": false,
+            "description": "Whether an apply has read Pocket ID's clients, policies and settings.",
+            "type": "boolean"
+          },
+          "sign_in_client": {
+            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDClient",
+            "description": "HQ's sign-in client, as the last read found it."
+          },
+          "manager_client": {
+            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDClient",
+            "description": "HQ's manager client, as the last read found it."
+          },
+          "agents": {
+            "default": [],
+            "description": "Each client HQ granted that Pocket ID lists, as the last read found it.",
+            "items": {
+              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDClient"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDPolicy",
+            "description": "Pocket ID's default claim-mapping policy."
+          },
+          "settings": {
+            "default": [],
+            "description": "The settings HQ shows, as Pocket ID gives them.",
+            "items": {
+              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDSetting"
+            },
+            "type": "array"
           }
         },
         "type": "object",
         "required": [
           "accepted",
           "granted",
+          "public",
+          "documents",
+          "allowlisted",
+          "names",
           "key_id",
           "public_key",
-          "registered"
+          "registered",
+          "refused",
+          "held_by",
+          "unusable",
+          "key_command",
+          "read",
+          "sign_in_client",
+          "manager_client",
+          "agents",
+          "policy",
+          "settings"
+        ]
+      },
+      "PocketIDAPIStatusPocketIDClient": {
+        "additionalProperties": false,
+        "description": "One client in Pocket ID as an apply read it: how it proves itself, who\nmay sign in through it and what it holds, and, for HQ's own two, what HQ\nhas read right on it before.",
+        "properties": {
+          "client": {
+            "default": "",
+            "description": "Its client id.",
+            "type": "string"
+          },
+          "found": {
+            "default": false,
+            "description": "Whether Pocket ID lists it.",
+            "type": "boolean"
+          },
+          "keys": {
+            "default": [],
+            "description": "The RFC 7638 thumbprint of each public key its federated credentials pin.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "addresses": {
+            "default": [],
+            "description": "Each key set address a federated credential names in place of keys.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "replay": {
+            "default": false,
+            "description": "Whether every federated credential has Replay protection on; false with none.",
+            "type": "boolean"
+          },
+          "secrets": {
+            "default": [],
+            "description": "The first characters of each of its secrets.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "device_code": {
+            "default": false,
+            "description": "Whether it may sign people in with a device code.",
+            "type": "boolean"
+          },
+          "restricted": {
+            "default": false,
+            "description": "Whether only members of its allowed groups may sign in.",
+            "type": "boolean"
+          },
+          "groups": {
+            "default": [],
+            "description": "Its allowed groups, by name.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "own_device": {
+            "default": false,
+            "description": "Whether it holds own_device on HQ's API.",
+            "type": "boolean"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDPolicy",
+            "description": "Its own claim-mapping policy, where it has one; else no name."
+          },
+          "held_keys": {
+            "default": [],
+            "description": "The one key its credentials pinned the last time they pinned one alone.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "held_replay": {
+            "default": false,
+            "description": "Whether an apply has read Replay protection on before.",
+            "type": "boolean"
+          },
+          "held_alone": {
+            "default": false,
+            "description": "Whether an apply has read it holding no secret before.",
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "client",
+          "found",
+          "keys",
+          "addresses",
+          "replay",
+          "secrets",
+          "device_code",
+          "restricted",
+          "groups",
+          "own_device",
+          "policy",
+          "held_keys",
+          "held_replay",
+          "held_alone"
+        ]
+      },
+      "PocketIDAPIStatusPocketIDPolicy": {
+        "additionalProperties": false,
+        "description": "A claim-mapping policy as an apply read it: which of an agent's role\nclaims it keeps out of access tokens, and whether HQ has read it keeping\nnone out before.",
+        "properties": {
+          "name": {
+            "default": "",
+            "description": "The policy's name in Pocket ID; empty for a client on the default.",
+            "type": "string"
+          },
+          "missing": {
+            "default": [],
+            "description": "The role claims it does not put in an agent's access token under the scopes an agent asks for.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "held": {
+            "default": false,
+            "description": "Whether an apply has read it putting every role claim there.",
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "missing",
+          "held"
+        ]
+      },
+      "PocketIDAPIStatusPocketIDSetting": {
+        "additionalProperties": false,
+        "description": "One of Pocket ID's settings HQ shows, as an apply read it.",
+        "properties": {
+          "key": {
+            "default": "",
+            "description": "The setting, by the name Pocket ID's API gives it.",
+            "type": "string"
+          },
+          "value": {
+            "default": "",
+            "description": "Its value, as Pocket ID's API gives it.",
+            "type": "string"
+          },
+          "environment": {
+            "default": false,
+            "description": "Whether Pocket ID's environment sets it, so its screens cannot change it.",
+            "type": "boolean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "value",
+          "environment"
         ]
       },
       "PocketIDDevice": {
@@ -7938,10 +8386,12 @@
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
+          "cloudflare.api_token",
           "cloudflare.contact_inbox",
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
+          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -8019,10 +8469,12 @@
           "ResourceKindCloudflareAccessApp",
           "ResourceKindCloudflareAccessServiceToken",
           "ResourceKindCloudflareAlert",
+          "ResourceKindCloudflareAPIToken",
           "ResourceKindCloudflareContactInbox",
           "ResourceKindCloudflareContactSubmission",
           "ResourceKindCloudflareD1Database",
           "ResourceKindCloudflareDNSRecord",
+          "ResourceKindCloudflareDNSToken",
           "ResourceKindCloudflareEdgeCertificate",
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
@@ -8710,9 +9162,11 @@
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
+          "cloudflare.api_token",
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
+          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -8766,9 +9220,11 @@
           "SweptCloudflareAccessApp",
           "SweptCloudflareAccessServiceToken",
           "SweptCloudflareAlert",
+          "SweptCloudflareAPIToken",
           "SweptCloudflareContactSubmission",
           "SweptCloudflareD1Database",
           "SweptCloudflareDNSRecord",
+          "SweptCloudflareDNSToken",
           "SweptCloudflareEdgeCertificate",
           "SweptCloudflareRedirect",
           "SweptCloudflareTunnel",

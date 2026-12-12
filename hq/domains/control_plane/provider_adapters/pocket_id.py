@@ -6,10 +6,22 @@ declares. The controller writes both as HQ's manager client, which the
 operator registers in Pocket ID once by hand with the controller's public key,
 and which proves itself with an assertion signed by that key, never a secret
 (docs/Security.md#pocket-id).
+
+Each apply also reads, with the manager's read permissions, every client's
+credentials and restrictions, the claim-mapping policies and the settings
+``READS`` names, and reports them in its status. They are not an
+``OBSERVATIONS`` reading: the manager's token is the reconcile's alone, and no
+connection a person makes reaches Pocket ID. What those reads expose to HQ is
+public halves and names: a client's public keys, its secrets' first
+characters (never a secret), its groups, its policy's mappings, and settings
+Pocket ID answers with every secret redacted. A reading never grants
+anything: HQ admits a person by its own role groups and a token by its own
+checks, and what it reads here only says what to set in Pocket ID.
 """
 
 import re
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
 from typing import Annotated, Any, Self
 
 from pydantic import Field, model_validator
@@ -52,6 +64,29 @@ SCOPE_TOKEN = r"^[\x21\x23-\x5B\x5D-\x7E]+$"  # noqa: S105 - a pattern of scope 
 # per client. It is a standing, never a capability, so it grants nothing on
 # its own (docs/Security.md#agents).
 DEVICE_SCOPE = "own_device"
+# The claims a person's agent carries its role in (``roles.resolved``,
+# ``linked_accounts.verified_email``), and the standard scopes its sign-in
+# asks for beside HQ's permissions so Pocket ID releases them: it writes a
+# claim into a token only under a mapping naming a scope the sign-in was
+# granted (backend/internal/oidc/claims_service.go, isScopeMatching, at v3.0.0).
+ROLE_CLAIMS = ("groups", "email", "email_verified")
+ROLE_SCOPES = ("groups", "email")
+# The settings of Pocket ID's own that HQ reads and shows, by the name its
+# API gives each: who may make an account, and what signs a person in.
+SETTINGS = (
+    "allowUserSignups",
+    "emailLoginCodes",
+    "emailLoginCodesForAdmins",
+    "webauthnUserVerification",
+    "webauthnAttestation",
+    "webauthnAllowSyncedPasskeys",
+)
+# What Pocket ID names its own policy, which it rewrites at every start and
+# lets no one edit (backend/internal/claimmappingpolicy/bootstrap.go at v3.0.0).
+BUILT_IN_POLICY = "Built-in Policy"
+# Pocket ID's clients and settings move without HQ, so an apply reads them
+# again twice a day.
+RECHECKED_EVERY = timedelta(hours=12)
 # What the API is called where Pocket ID lists it, when HQ makes it.
 API_NAME = "Severino HQ"
 # More than HQ's catalog holds, so a list Pocket ID would take whole is never cut.
@@ -107,6 +142,23 @@ DEVICE = PocketIDPermission(
 )
 
 
+class PocketIDReads(ProviderModel):
+    """What an apply checks Pocket ID's policies for and which settings it reads."""
+
+    claims: Annotated[
+        tuple[str, ...], Describe(api="The claims an agent carries its operator's role in, in its access token.")
+    ] = Field(default=ROLE_CLAIMS, title="Role claims")
+    scopes: Annotated[
+        tuple[str, ...], Describe(api="The standard scopes an agent's sign-in asks for so Pocket ID releases them.")
+    ] = Field(default=ROLE_SCOPES, title="Role scopes")
+    settings: Annotated[tuple[str, ...], Describe(api="Pocket ID's settings HQ shows, by their API names.")] = Field(
+        default=SETTINGS, title="Settings"
+    )
+
+
+READS = PocketIDReads()
+
+
 class PocketIDGrant(ProviderModel):
     """What one agent's client may ask HQ's API for."""
 
@@ -124,11 +176,21 @@ class PocketIDAPISpec(ProviderModel):
     manager: Annotated[
         ClientID, Describe(api="The client HQ's controller writes it as, registered in Pocket ID by hand.")
     ] = Field(default=MANAGER_ID, title="Manager client")
+    sign_in: Annotated[
+        str,
+        Field(max_length=128, pattern=f"^(?:{REGISTERED_CLIENT_ID[1:-1]})?$"),
+        Describe(api="The client people sign in to HQ through, whose credential HQ reads and never writes."),
+    ] = Field(default="", title="Sign-in client")
     issuer: Annotated[
         RequiredText,
         Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
         Describe(api="The Pocket ID HQ signs in through, by its issuer."),
     ] = Field(title="Pocket ID")
+    origin: Annotated[
+        str,
+        Field(max_length=RESOURCE_LIMIT, pattern=r"^(https://.+)?$"),
+        Describe(api="HQ's own address, the issuer each of the manager client's assertions names."),
+    ] = Field(default="", title="HQ")
     resource: Annotated[
         RequiredText,
         Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
@@ -143,6 +205,9 @@ class PocketIDAPISpec(ProviderModel):
         PocketIDPermission,
         Describe(api="The own_device permission, listed beside the rest, which no grant HQ writes gives or takes."),
     ] = Field(default=DEVICE, title="Device permission")
+    reads: Annotated[
+        PocketIDReads, Describe(api="What each apply reads of Pocket ID's own settings beside HQ's API.")
+    ] = Field(default=READS, title="Reads")
     permissions: Annotated[
         dict[PermissionKey, PocketIDPermission], Describe(api="Every other permission the API lists, by its key.")
     ] = Field(max_length=PERMISSIONS_LIMIT, title="Permissions")
@@ -159,16 +224,126 @@ class PocketIDAPISpec(ProviderModel):
         return self
 
 
+class PocketIDPolicy(ProviderModel):
+    """A claim-mapping policy as an apply read it: which of an agent's role
+    claims it keeps out of access tokens, and whether HQ has read it keeping
+    none out before."""
+
+    name: Annotated[str, Describe(api="The policy's name in Pocket ID; empty for a client on the default.")] = ""
+    missing: Annotated[
+        tuple[str, ...],
+        Describe(api="The role claims it does not put in an agent's access token under the scopes an agent asks for."),
+    ] = ()
+    held: Annotated[bool, Describe(api="Whether an apply has read it putting every role claim there.")] = False
+
+
+class PocketIDClient(ProviderModel):
+    """One client in Pocket ID as an apply read it: how it proves itself, who
+    may sign in through it and what it holds, and, for HQ's own two, what HQ
+    has read right on it before."""
+
+    client: Annotated[str, Describe(api="Its client id.")] = ""
+    found: Annotated[bool, Describe(api="Whether Pocket ID lists it.")] = False
+    keys: Annotated[
+        tuple[str, ...], Describe(api="The RFC 7638 thumbprint of each public key its federated credentials pin.")
+    ] = ()
+    addresses: Annotated[
+        tuple[str, ...], Describe(api="Each key set address a federated credential names in place of keys.")
+    ] = ()
+    replay: Annotated[
+        bool, Describe(api="Whether every federated credential has Replay protection on; false with none.")
+    ] = False
+    secrets: Annotated[tuple[str, ...], Describe(api="The first characters of each of its secrets.")] = ()
+    device_code: Annotated[bool, Describe(api="Whether it may sign people in with a device code.")] = False
+    restricted: Annotated[bool, Describe(api="Whether only members of its allowed groups may sign in.")] = False
+    groups: Annotated[tuple[str, ...], Describe(api="Its allowed groups, by name.")] = ()
+    own_device: Annotated[bool, Describe(api="Whether it holds own_device on HQ's API.")] = False
+    policy: Annotated[PocketIDPolicy, Describe(api="Its own claim-mapping policy, where it has one; else no name.")] = (
+        Field(default_factory=PocketIDPolicy)
+    )
+    held_keys: Annotated[
+        tuple[str, ...], Describe(api="The one key its credentials pinned the last time they pinned one alone.")
+    ] = ()
+    held_replay: Annotated[bool, Describe(api="Whether an apply has read Replay protection on before.")] = False
+    held_alone: Annotated[bool, Describe(api="Whether an apply has read it holding no secret before.")] = False
+
+
+class PocketIDSetting(ProviderModel):
+    """One of Pocket ID's settings HQ shows, as an apply read it."""
+
+    key: Annotated[str, Describe(api="The setting, by the name Pocket ID's API gives it.")] = ""
+    value: Annotated[str, Describe(api="Its value, as Pocket ID's API gives it.")] = ""
+    environment: Annotated[
+        bool, Describe(api="Whether Pocket ID's environment sets it, so its screens cannot change it.")
+    ] = False
+
+
 class PocketIDAPIStatus(ProviderModel):
-    """What the last apply left in Pocket ID, and the key HQ's manager client signs with."""
+    """What the last apply left in Pocket ID, the key HQ's manager client signs
+    with, and what it read of Pocket ID's own settings.
+
+    A ``held`` field is carried from one apply to the next, as ``registered``
+    is: once an apply reads a thing right it stays true, so a thing read wrong
+    after it was right reads apart from one never set up.
+    """
 
     accepted: Annotated[tuple[str, ...], Describe(api="The permission keys Pocket ID lists for the API.")] = ()
     granted: Annotated[tuple[str, ...], Describe(api="The clients HQ granted, by client id.")] = ()
+    public: Annotated[
+        tuple[str, ...],
+        Describe(api="The clients HQ granted that Pocket ID holds as public, which act only on behalf of people."),
+    ] = ()
+    documents: Annotated[
+        bool,
+        Describe(
+            api="Whether Pocket ID admits agents named by a Client ID Metadata Document, "
+            "at every permission but own_device."
+        ),
+    ] = False
+    allowlisted: Annotated[
+        tuple[str, ...],
+        Describe(api="The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them."),
+    ] = ()
+    names: Annotated[
+        dict[str, str],
+        Describe(api="The name each agent named by a metadata document gives itself there, by its client id."),
+    ] = Field(default_factory=dict, max_length=GRANTS_LIMIT)
     key_id: Annotated[str, Describe(api="The RFC 7638 thumbprint of the key the manager client signs with.")] = ""
     public_key: Annotated[
         str, Describe(api="That key's public half, as the JWK the manager client's federated credential pins.")
     ] = ""
-    registered: Annotated[bool, Describe(api="Whether Pocket ID took the manager client's signed assertion.")] = False
+    registered: Annotated[
+        bool, Describe(api="Whether Pocket ID has taken an assertion the manager client signed with this key.")
+    ] = False
+    refused: Annotated[
+        bool, Describe(api="Whether Pocket ID refuses that key now, having taken it before; false until it took it.")
+    ] = False
+    held_by: Annotated[
+        str, Describe(api="What holds that key: the host's TPM, by its maker, or the controller's key file.")
+    ] = ""
+    unusable: Annotated[
+        str, Describe(api="Why the host's signer cannot use the manager's key, when it cannot; empty when it can.")
+    ] = ""
+    key_command: Annotated[
+        str, Describe(api="The command on the host that makes the manager's key usable again, when it is not.")
+    ] = ""
+    read: Annotated[bool, Describe(api="Whether an apply has read Pocket ID's clients, policies and settings.")] = False
+    sign_in_client: Annotated[PocketIDClient, Describe(api="HQ's sign-in client, as the last read found it.")] = Field(
+        default_factory=PocketIDClient
+    )
+    manager_client: Annotated[PocketIDClient, Describe(api="HQ's manager client, as the last read found it.")] = Field(
+        default_factory=PocketIDClient
+    )
+    agents: Annotated[
+        tuple[PocketIDClient, ...],
+        Describe(api="Each client HQ granted that Pocket ID lists, as the last read found it."),
+    ] = Field(default=(), max_length=GRANTS_LIMIT)
+    policy: Annotated[PocketIDPolicy, Describe(api="Pocket ID's default claim-mapping policy.")] = Field(
+        default_factory=PocketIDPolicy
+    )
+    settings: Annotated[
+        tuple[PocketIDSetting, ...], Describe(api="The settings HQ shows, as Pocket ID gives them.")
+    ] = ()
 
 
 def in_words(key: str) -> str:
@@ -211,6 +386,7 @@ def _readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[ReadoutRow, 
             "Permissions", str(len(spec.get("permissions") or ()) + 1), _count(status, "accepted"), ("permissions",)
         ),
         ReadoutRow("Agents granted", _count(spec, "grants"), _count(status, "granted"), ("grants",)),
+        ReadoutRow("Metadata documents", "", _count(status, "allowlisted")),
         ReadoutRow("Key", "", str(status.get("key_id") or "")),
     )
 
@@ -232,6 +408,7 @@ API = ProviderSpec(
     sourced=lambda _resource: True,
     unobserved_reason="Each apply reports the permissions Pocket ID accepted and the agents it granted.",
     removal_gap="HQ keeps its API in Pocket ID while it signs in through Pocket ID.",
+    rechecked_every=RECHECKED_EVERY,
 )
 
 DEFINITIONS = (API,)

@@ -176,7 +176,8 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 	return nil
 }
 
-// Release is the second half, run from the image being deployed. It
+// Release is the second half, run from the image being deployed. It makes
+// the accounts and directories the release's units name (preinstall) and
 // rehearses the release on a copy of production's data (Rehearsal), then
 // replaces the root-owned tree with the image's and installs the image's web
 // unit before restarting HQ, so HQ comes up as the new release defines it;
@@ -193,12 +194,20 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 		return fmt.Errorf("no release is recorded to roll back to: %w", err)
 	}
 	// Before anything live is held: a release refused here leaves production
-	// exactly as it was.
+	// running as it was, with only what preinstall adds beside it.
 	runner, err := d.pullRunner(ctx, image)
 	if err != nil {
 		return err
 	}
-	if err := d.rehearse(ctx, image); err != nil {
+	tree, err := d.stageTree(ctx, image)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tree)
+	if err := d.preinstall(ctx, tree); err != nil {
+		return err
+	}
+	if err := d.rehearse(ctx, image, tree); err != nil {
 		return err
 	}
 	held, release, err := d.hold(ctx)
@@ -484,11 +493,6 @@ func (d *Deployer) restoreSchema(ctx context.Context, data string) error {
 // they already started. It takes the deploy lock first and returns what it
 // stopped, with the lock's release.
 func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
-	// The tmpfiles rule makes the lock's directory at boot; a deploy makes it
-	// on a host whose rule predates it.
-	if err := ownDirectory(filepath.Dir(d.Lock)); err != nil {
-		return nil, nil, err
-	}
 	release, err := Lock{Path: d.Lock, Wait: deployLockWait}.Exclusive(ctx)
 	if err != nil {
 		return nil, nil, err

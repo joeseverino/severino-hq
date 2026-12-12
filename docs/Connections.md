@@ -16,6 +16,7 @@ A custom API token in the Cloudflare dashboard, under My Profile, API Tokens, li
 
 Permissions, and no others:
 
+- `API Tokens Read (user)`
 - `DNS Write (zone)`
 - `Zone Read (zone)`
 
@@ -108,6 +109,7 @@ A custom API token in the Cloudflare dashboard, under My Profile, API Tokens. [S
 
 Permissions, and no others:
 
+- `API Tokens Read (user)`
 - `Access: Apps Read (account)`
 - `Access: Policies Read (account)`
 - `Access: Service Tokens Read (account)`

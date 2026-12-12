@@ -7,10 +7,14 @@ once, and one about a template is a shape refused as it loads
 (``hq.platform.core.hand_drawn``).
 """
 
+from contextlib import suppress
+
 from django.conf import settings
 from django.core import checks
+from django.core.exceptions import ImproperlyConfigured
 
 lazy from hq.platform.application.pages import unreached_pages
+lazy from hq.platform.core import sign_in_key
 
 
 @checks.register(checks.Tags.security, deploy=True)
@@ -34,7 +38,35 @@ def deployment_identity_is_set(app_configs=None, **kwargs):
                 id="hq.W112",
             )
         )
+    # Where the host's TPM holds the key, no file is ever made; a choice that
+    # does not read is client_key_is_chosen's.
+    with suppress(ImproperlyConfigured):
+        if (
+            settings.SEVERINO_OIDC_ENABLED
+            and isinstance(sign_in_key.holder(), sign_in_key.KeyFile)
+            and not settings.OIDC_RP_CLIENT_KEY_PATH.exists()
+        ):
+            problems.append(
+                checks.Warning(
+                    "HQ has no sign-in key yet, so the identity provider refuses every sign-in.",
+                    hint="Run `manage.py sign_in_key` and add the public key it prints to HQ's client at the identity "
+                    "provider as a federated credential (docs/Install.md#single-sign-on).",
+                    id="hq.W113",
+                )
+            )
     return problems
+
+
+@checks.register(checks.Tags.security)
+def client_key_is_chosen(app_configs=None, **kwargs):
+    """What holds the sign-in key reads as the host's choice, or HQ does not
+    start: the migration before the web runs these checks."""
+
+    try:
+        sign_in_key.holder()
+    except ImproperlyConfigured as exc:
+        return [checks.Error(str(exc), id="hq.E114")]
+    return []
 
 
 @checks.register(checks.Tags.security, deploy=True)

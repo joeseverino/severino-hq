@@ -108,7 +108,7 @@ func TestAValidHandoffIsSpooledForRootAlone(t *testing.T) {
 	if err != nil || len(handoff.Runs) != 1 || handoff.Runs[0].Token != secret.New(exampleToken) || !slices.Equal(handoff.Runs[0].Repositories, []string{"example/app", "example/site"}) {
 		t.Errorf("spooled %s (%v)", data, err)
 	}
-	for path, want := range map[string]os.FileMode{l.spool(): 0o700, filepath.Join(l.spool(), SpoolName): 0o600} {
+	for path, want := range map[string]os.FileMode{filepath.Join(l.spool(), SpoolName): 0o600} {
 		if info, _ := os.Lstat(path); info.Mode().Perm() != want {
 			t.Errorf("%s is %v", path, info.Mode())
 		}
@@ -240,7 +240,7 @@ func TestAPassThatLeavesNoHandoffSpoolsNothing(t *testing.T) {
 
 	l.run(t, Apply)
 
-	if _, err := os.Lstat(l.spool()); err == nil || stderr.Len() != 0 {
+	if _, err := os.Lstat(filepath.Join(l.spool(), SpoolName)); err == nil || stderr.Len() != 0 {
 		t.Errorf("spooled or said %q with nothing handed off", stderr.String())
 	}
 }

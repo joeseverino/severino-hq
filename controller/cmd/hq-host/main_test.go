@@ -59,6 +59,16 @@ func TestEdgeReceiverIsParsedAsAnyAccount(t *testing.T) {
 	}
 }
 
+// A unit that runs as an account of its own, a signer's, is dry-run as that
+// account by a deploy's rehearsal, so dry-run is read before the root check.
+func TestADryRunIsParsedAsAnyAccount(t *testing.T) {
+	var stderr strings.Builder
+	code := run(context.Background(), []string{"dry-run", "extra"}, func(string) string { return "" }, 1000, strings.NewReader(""), io.Discard, &stderr)
+	if code != 2 || strings.Contains(stderr.String(), "must run as root") {
+		t.Errorf("exited %d with %q", code, stderr.String())
+	}
+}
+
 // CI's lint:units verifies from this list, as a runner's own account: each
 // unit install verifies, by its path, and none of their drop-ins.
 func TestVerifiedListsTheUnitsInstallVerifiesAsAnyAccount(t *testing.T) {

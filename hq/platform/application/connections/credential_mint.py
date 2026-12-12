@@ -9,7 +9,7 @@ a replacement into the connection's 1Password item, built from references only
 
 import re
 import shlex
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cache
@@ -21,7 +21,7 @@ from django.utils import timezone
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, projections
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.credential_spec import Granted, Minter
+lazy from hq.domains.control_plane.credential_spec import Extender, Granted, Minter, OperatorTask
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..findings.steps import ByHand, Do, Why, told
@@ -135,11 +135,15 @@ class CredentialFix:
     permissions: tuple[str, ...] = ()
     # The operator command, or "" when a part of it is not known yet.
     command: str = ""
+    # The operator command that adds what it is missing to the credential it has.
+    adds: str = ""
     # What HQ could not derive, each as a sentence.
     gaps: tuple[str, ...] = ()
     by_hand: str = ""
     # The provider's pages its step by hand is taken on, each its words and address.
     pages: tuple[tuple[str, str], ...] = ()
+    # Whether the provider states every permission the credential holds (its grants' records).
+    stated: bool = False
 
     @property
     def expiring(self) -> bool:
@@ -152,6 +156,13 @@ class CredentialFix:
     @property
     def needed(self) -> bool:
         return bool(self.missing or self.refused or self.expiring)
+
+    @property
+    def held(self) -> tuple[str, ...] | None:
+        """Each permission it is issued with that its provider states it holds,
+        or None where nothing states them."""
+
+        return tuple(name for name in self.permissions if name not in self.missing) if self.stated else None
 
     @property
     def expiry(self) -> str:
@@ -199,7 +210,6 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
     """
 
     blocking: list[str] = []
-    notes: list[str] = []
     arguments = list(minter.invocation)
     if minter.account_flag:
         accounts = _accounts(provider)
@@ -217,57 +227,110 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
             arguments += [flag, _reference(vault, item, variable)]
     else:
         blocking.append("The controller has not reported which 1Password item holds this token. Update the controller.")
-    prefix: list[str] = []
+    command, notes = _bootstrapped(minter, store, arguments)
+    return ("", (*blocking, *notes)) if blocking else (command, notes)
+
+
+def extend_command(
+    extender: Extender, provider: str, store: Mapping[str, str], identifier: str
+) -> tuple[str, tuple[str, ...]]:
+    """The operator command that grants a credential what it lacks in place, and
+    what HQ could not derive for it; "" for an id HQ would not put in a command."""
+
+    if not _ITEM_ID.match(identifier):
+        return "", ()
+    flags = (extender.id_flag, identifier, extender.kind_flag, provider, extender.act_flag)
+    return _bootstrapped(extender, store, [*extender.invocation, *flags])
+
+
+def _bootstrapped(
+    task: OperatorTask, store: Mapping[str, str], arguments: Sequence[str]
+) -> tuple[str, tuple[str, ...]]:
+    """``arguments`` as one command reading ``task``'s bootstrap through ``op
+    run`` from the item the store names, or from the environment, said in a note."""
+
     bootstrap = _BOOTSTRAP.match(store.get("bootstrap", ""))
+    words = " ".join(shlex.quote(part) for part in arguments)
     if bootstrap:
         prefix = [
             f"{name}={shlex.quote(_reference(bootstrap[1], bootstrap[2], variable))}"
-            for name, variable in minter.bootstrap
-        ] + ["op", "run", "--"]
-    else:
-        names = " and ".join(name for name, _ in minter.bootstrap)
-        notes.append(
-            f"The connection's 1Password item has no bootstrap field. Set {names} "
-            "first, or add a bootstrap field to it with the 1Password reference of the item that holds them."
-        )
-    if blocking:
-        return "", tuple(blocking + notes)
-    return " ".join([*prefix, *(shlex.quote(part) for part in arguments)]), tuple(notes)
+            for name, variable in task.bootstrap
+        ]
+        return " ".join([*prefix, "op", "run", "--", words]), ()
+    names = " and ".join(name for name, _ in task.bootstrap)
+    note = (
+        f"The connection's 1Password item has no bootstrap field. Set {names} "
+        "first, or add a bootstrap field to it with the 1Password reference of the item that holds them."
+    )
+    return words, (note,)
 
 
-def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...]) -> tuple[tuple[str, ...], Granted]:
-    """What a credential granted at its provider lacks of ``asked``, by what
-    its grants state (``ConnectionKind.grants``), and the provider's step
-    that grants it, with the pages it is taken on."""
+@dataclass(frozen=True, slots=True)
+class _Ungranted:
+    """What a credential lacks, the provider's step that grants it, and the grants read."""
+
+    missing: tuple[Any, ...] = ()
+    granted: Granted | None = None
+    # Whether every grant read states what it grants.
+    stated: bool = False
+    records: tuple[Mapping[str, Any], ...] = ()
+
+    @property
+    def step(self) -> str:
+        return self.granted.step if self.granted else ""
+
+    @property
+    def pages(self) -> tuple[tuple[str, str], ...]:
+        return self.granted.pages if self.granted else ()
+
+
+def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: tuple[Any, ...]) -> _Ungranted:
+    """What a credential lacks of ``asked``: what its service ``refused``
+    and, granted at its provider, what its grants state it lacks
+    (``ConnectionKind.grants``), or, for a grant read without its details,
+    what reading them needs, which its refusal proved missing."""
 
     grants = kind.grants if kind else None
     if grants is None:
-        return (), Granted("")
+        return _Ungranted(refused)
     records = tuple(records_for_connection(grants.kind, connection_ref))
-    missing = tuple(dict.fromkeys(name for record in records for name in grants.short(record, asked)))
+    shorts = [grants.short(record, asked) for record in records]
+    unread = tuple(name for name in OBSERVATIONS[grants.kind].requires if name in asked) if None in shorts else ()
+    missing = tuple(dict.fromkeys((*refused, *unread, *(name for short in shorts for name in short or ()))))
+    stated = bool(records) and None not in shorts
     if not missing:
-        return (), Granted("")
+        return _Ungranted(stated=stated, records=records)
     registered = tuple(records_for_connection(grants.registration, connection_ref)) if grants.registration else ()
-    return missing, grants.grant(records, registered, missing)
+    return _Ungranted(missing, grants.grant(records, registered, missing), stated, records)
 
 
 def _fix(row: Any, sight: Any) -> CredentialFix:
     kind = CONNECTION_KINDS.get(row.provider)
     minter = kind.minter if kind else None
     permissions = credential_permissions(row.provider)
-    ungranted, granted = _ungranted(kind, row.connection_ref, permissions)
+    ungranted = _ungranted(kind, row.connection_ref, permissions, sight.missing if sight else ())
     fix = CredentialFix(
         connection_ref=row.connection_ref,
         provider=row.provider,
-        missing=tuple(dict.fromkeys((*(sight.missing if sight else ()), *ungranted))),
+        missing=ungranted.missing,
         unseen=sight.unseen if sight else (),
         refused=sight.credential_refusal if sight else "",
         expires_at=row.expires_at,
         permissions=permissions,
-        by_hand=granted.step,
-        pages=granted.pages,
+        by_hand=ungranted.step,
+        pages=ungranted.pages,
+        stated=ungranted.stated,
     )
-    if minter is None or not fix.needed:
+    # A permission its provider grants on the credential it has is added
+    # there, by its task where one adds it; only a credential refused or
+    # expiring is minted anew.
+    extender = kind.grants.extender if kind and kind.grants else None
+    ids = {str(record.get("id") or "") for record in ungranted.records}
+    if extender and fix.missing and not (fix.refused or fix.expiring) and len(ids) == 1:
+        adds, gaps = extend_command(extender, row.provider, store_references(row.store), ids.pop())
+        if adds:
+            return replace(fix, adds=adds, gaps=gaps, by_hand="", pages=())
+    if minter is None or not (fix.refused or fix.expiring or (fix.missing and not ungranted.step)):
         return fix
     command, gaps = mint_command(minter, row.provider, store_references(row.store))
     # Where to create it by hand instead: the provider's own declaration says.
@@ -285,11 +348,14 @@ def credential_fixes() -> dict[str, CredentialFix]:
 
 
 def operator_steps(
-    command: str, notes: tuple[str, ...], by_hand: str, missing: tuple[str, ...]
+    command: str, notes: tuple[str, ...], by_hand: str, missing: tuple[str, ...], adds: str = ""
 ) -> tuple[ByHand | Do, ...]:
-    """The mint step for one credential, the step by hand alone for one no
-    task mints, or none when there is nothing to offer."""
+    """The step that adds what one credential lacks to it, else its mint
+    step, the step by hand alone for one no task mints, or none when there is
+    nothing to offer."""
 
+    if adds:
+        return (told("Add what it is missing on your Mac", adds, Why.TOUCH_ID, notes),)
     if not command and not notes:
         return (Do(by_hand, label="Grant what it is missing"),) if by_hand else ()
     if by_hand:
@@ -302,4 +368,4 @@ def fix_steps(fix: Any) -> tuple[ByHand | Do, ...]:
 
     if fix is None or not fix.needed:
         return ()
-    return operator_steps(fix.command, fix.gaps, fix.by_hand, fix.missing)
+    return operator_steps(fix.command, fix.gaps, fix.by_hand, fix.missing, fix.adds)

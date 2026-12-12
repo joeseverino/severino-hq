@@ -27,6 +27,7 @@ from .doors import Attribution
 from .linked_accounts import SIGN_IN
 from .security import AGENT_SURFACES, Principal, agent_subject, subject_parts
 from .ui import counted
+lazy from . import roles
 lazy from .tailnet import Device
 
 logger = logging.getLogger("severino.agents")
@@ -81,6 +82,11 @@ def observe(principal: Principal | None, device: Device | None = None) -> None:
     try:
         with _as_its_caller(principal):
             row, person = _observe(principal)
+            # What the token's groups resolved is the person's role, as a
+            # sign-in's is, so a person who signs in only through agents has
+            # theirs kept current too.
+            if person is not None and principal.resolution is not None:
+                roles.keep(person, principal.resolution)
             # A person's own client needs no device of its own, and a token whose
             # person HQ cannot find has no person to approve one.
             if device is not None and principal.interface in AGENT_SURFACES and (person or not principal.person_key):
@@ -124,7 +130,7 @@ def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
         )
         say_on_save(
             first,
-            f"First seen: {Attribution(str(first), principal.interface).asker}, "
+            f"First seen: {Attribution(str(first), principal.interface, stored=True).asker}, "
             f"granted {counted(len(granted), 'permission')}",
         )
         try:
@@ -169,7 +175,11 @@ def _person(person_key: str):
     if not person_key:
         return None
     users = get_user_model()
-    return users._default_manager.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=person_key).first()
+    return (
+        users._default_manager.select_related("person_role")
+        .filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=person_key)
+        .first()
+    )
 
 
 def _grant_change(actor: str, granted: list[str], held: list[str]) -> str:

@@ -70,8 +70,12 @@ var notSandbox = []string{
 // [Service] assignment of the unit's file and each drop-in that reaches it,
 // in the order systemd reads them. A transient unit applies them in that
 // order as a unit file does, an empty one resetting a list, so systemd itself
-// resolves what the unit ends with.
-func sandboxProperties(dir, unit string, shipped []string) ([]string, error) {
+// resolves what the unit ends with. systemd keeps a transient unit's
+// specifiers as written (src/core/dbus-util.c, UNIT_ESCAPE_SPECIFIERS), so
+// a template's instance (%i, %I) is put in here, as systemd puts it in when
+// it reads the unit's file.
+func sandboxProperties(dir, unit string, shipped []string, instance string) ([]string, error) {
+	named := strings.NewReplacer("%i", instance, "%I", instance)
 	var properties []string
 	for _, name := range append([]string{unit}, dropInsOf(unit, shipped)...) {
 		assignments, err := serviceAssignments(filepath.Join(dir, name))
@@ -81,7 +85,7 @@ func sandboxProperties(dir, unit string, shipped []string) ([]string, error) {
 		for _, assignment := range assignments {
 			key, _, _ := strings.Cut(assignment, "=")
 			if !slices.Contains(notSandbox, key) {
-				properties = append(properties, "--property="+assignment)
+				properties = append(properties, "--property="+named.Replace(assignment))
 			}
 		}
 	}

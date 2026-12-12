@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -65,11 +66,18 @@ func NewSocketBridge(path string) (*SocketBridge, error) {
 // send is one generated request method, bound to its parameters.
 type send func(ctx context.Context, contentType string, body io.Reader) (*http.Response, error)
 
+// EncodePayload is a payload as HQ receives it: in encoding/json's shape,
+// except that an empty list or map is [] or {}, never null, since HQ's models
+// take a list or a map where a status or record declares one and refuse null.
+func EncodePayload(payload any) ([]byte, error) {
+	return jsonv2.Marshal(payload, json.DefaultOptionsV1(), jsonv2.FormatNilSliceAsNull(false), jsonv2.FormatNilMapAsNull(false))
+}
+
 // call runs one action under the bridge's deadline and decodes its answer.
 func call(ctx context.Context, b *SocketBridge, payload, result any, request send) error {
 	var body io.Reader
 	if payload != nil {
-		encoded, err := json.Marshal(payload)
+		encoded, err := EncodePayload(payload)
 		if err != nil {
 			return fmt.Errorf("encode bridge payload: %w", err)
 		}

@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, override
 
@@ -30,6 +30,7 @@ from django.http import QueryDict
 from django.test import Client, override_settings
 from django.test.utils import setup_databases, teardown_databases
 from django.urls import URLPattern
+from django.utils import timezone
 from jwt.algorithms import RSAAlgorithm
 
 from hq.domains.projects.services import REFRESH
@@ -350,7 +351,7 @@ def _machine_client() -> Iterator[dict[str, str]]:
     """
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    now = datetime.now(tz=UTC)
+    now = timezone.now()
     claims = {
         "iss": BENCH_ISSUER,
         "aud": BENCH_RESOURCE,

@@ -306,12 +306,15 @@ def _renewal(ended: str) -> Callable[[Any], None]:
     return seed
 
 
-def _pocket_id(registered: bool) -> Callable[[Any], None]:
-    """The example estate with HQ's manager client in Pocket ID unregistered or
-    registered (``example_estate.agents.pocket_id_manager``)."""
+def _pocket_id(state: example_estate.agents.PocketIDState) -> Callable[[Any], None]:
+    """The example estate with HQ's manager client in Pocket ID not registered
+    yet, refused after Pocket ID took its key, with a key the host's TPM no
+    longer loads, registered with nothing set yet, or registered with what was
+    right changed (``example_estate.agents.pocket_id_manager``); the estate
+    itself holds it registered with every reading right."""
 
     def seed(owner: AbstractBaseUser) -> None:
-        example_estate.agents.pocket_id_manager(registered)
+        example_estate.agents.pocket_id_manager(state)
 
     return seed
 
@@ -334,6 +337,13 @@ def _short_named(owner: AbstractBaseUser) -> None:
     spelled as one of its own names."""
 
     example_estate.network.short_named()
+
+
+def _tokens_short(owner: AbstractBaseUser) -> None:
+    """The example estate with both Cloudflare tokens short of a permission,
+    so the finding and the connections page draw the command that adds it."""
+
+    example_estate.network.tokens_short()
 
 
 def _loopback_granted(owner: AbstractBaseUser) -> None:
@@ -553,11 +563,17 @@ SEEDS: dict[str, Seed] = {
     "readings-aged": _on_estate(_readings_aged),
     "posture-short": _on_estate(_posture_short),
     "connection-aged": _on_estate(_connection_aged),
-    # HQ's manager client in Pocket ID before the operator registers it, and after.
-    **{f"pocket-id-{state}": _on_estate(_pocket_id(state == "registered")) for state in ("unregistered", "registered")},
+    # HQ's manager client in Pocket ID before the operator registers it, and
+    # each way a registered one goes wrong.
+    "pocket-id-unregistered": _on_estate(_pocket_id("unregistered")),
+    "pocket-id-refused": _on_estate(_pocket_id("refused")),
+    "pocket-id-unusable": _on_estate(_pocket_id("unusable")),
+    "pocket-id-unset": _on_estate(_pocket_id("unset")),
+    "pocket-id-drifted": _on_estate(_pocket_id("drifted")),
     "events-unread": _on_estate(_events_unread),
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
+    "tokens-short": _on_estate(_tokens_short),
     "retired": _on_estate(_retired),
     # The certificate before its renewal window opens, inside a week of expiry with its renewal not run, and past it.
     **{

@@ -42,12 +42,16 @@ var (
 	githubRunBranch     = api.MustPattern("GitHubDependencyRunBranch", "properties", "branch")
 	githubRunResult     = api.MustPattern("GitHubDependencyRunBranch", "properties", "result")
 	githubRunBranches   = api.MustLimit("GitHubDependencyRunRecord", "properties", "branches", "maxItems")
-	githubRunFiles      = api.MustLimit("GitHubDependencyRunBranch", "properties", "files", "maxItems")
+	githubRunUpgrades   = api.MustLimit("GitHubDependencyRunBranch", "properties", "upgrades", "maxItems")
+	githubRunImageMoved = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "image")
+	githubRunTag        = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "tag")
+	githubRunDigest     = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "digest")
+	githubRunUpdateType = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "update_type")
 )
 
 // GitHubDependencyRunRecord is one owner's run: handed off, or as root
-// reported it, with each branch its report names. ExitCode is null until the
-// run has finished.
+// reported it, with each branch and Compose pin its report names. ExitCode
+// is null until the run has finished.
 type GitHubDependencyRunRecord struct {
 	Owner        string              `json:"owner"`
 	Repositories []string            `json:"repositories"`
@@ -240,9 +244,14 @@ func reportedBranches(run host.OwnerRun) bool {
 	}
 	for _, branch := range run.Branches {
 		ours := slices.ContainsFunc(run.Repositories, func(name string) bool { return strings.EqualFold(name, branch.Repository) })
-		shaped := githubRunBranch.MatchString(branch.Branch) && githubRunResult.MatchString(branch.Result) && branch.Files != nil && len(branch.Files) <= githubRunFiles
+		shaped := githubRunBranch.MatchString(branch.Branch) && githubRunResult.MatchString(branch.Result) && branch.Upgrades != nil && len(branch.Upgrades) <= githubRunUpgrades
 		if !ours || !shaped || (branch.PullRequest != nil && *branch.PullRequest < 1) {
 			return false
+		}
+		for _, upgrade := range branch.Upgrades {
+			if !githubRunImageMoved.MatchString(upgrade.Image) || !githubRunTag.MatchString(upgrade.Tag) || !githubRunDigest.MatchString(upgrade.Digest) || !githubRunUpdateType.MatchString(upgrade.UpdateType) {
+				return false
+			}
 		}
 	}
 	return true

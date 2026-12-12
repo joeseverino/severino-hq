@@ -66,6 +66,13 @@
     - name: Bring the host to where a deploy's setup finds it
       when: previous | length > 0
       block:
+        # A deploy rehearses the release before installing anything of it, so
+        # its units' sandboxes meet the host the release before set up.
+        - name: Start each program of the release's units in its sandbox, as its rehearsal does
+          ansible.builtin.command:
+            argv: ["{{ host_program }}", rehearse-units, "{{ lookup('ansible.builtin.env', 'HQ_IMAGE') }}"]
+          changed_when: true
+
         - name: Restart HQ on it, as a deploy does before its setup
           ansible.builtin.systemd_service:
             name: severino-hq-web.service

@@ -5,8 +5,6 @@ Description=Start a Severino HQ dependency run when the controller hands one off
 
 [Path]
 PathExistsGlob=/run/severino-hq-renovate/handoff.json
-MakeDirectory=yes
-DirectoryMode=0700
 Unit=severino-hq-renovate.service
 
 [Install]

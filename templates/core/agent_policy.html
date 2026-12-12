@@ -69,11 +69,10 @@ this links to it only for how a provider's permission list is written.
 {% endcomment %}
 {% section "Setup" fold=True id="setup" open=setup_open %}
   {% steps %}
-    {% step icon="card" %}<strong>Public client</strong> {% muted %}Register one public client per agent, with PKCE.{% endmuted %}{% endstep %}
-    {% step icon="shield" %}<strong>Who signs in</strong> {% muted %}Set the user groups allowed to sign it in.{% endmuted %}{% endstep %}
-    {% step icon="lock" %}<strong>Permissions</strong> {% muted %}Grant it under Grants, then narrow each agent with the rules below. {% entity client_setup|outside label="Client setup" %}{% endmuted %}{% endstep %}
-    {% step icon="clock" %}<strong>Token life</strong> {% muted %}Set its access token life to about an hour.{% endmuted %}{% endstep %}
+    {% step icon="card" %}<strong>Metadata document</strong> {% muted %}Add the agent's document to your sign-in's allowlist (<code>CIMD_URL_ALLOWLIST</code>). An agent with none gets a public client with PKCE, granted under Grants.{% endmuted %}{% endstep %}
+    {% if mcp_address %}{% with add="claude mcp add --transport http hq "|add:mcp_address %}{% step icon="link" %}<strong>Claude Code</strong>{% command text=add %}{% endstep %}{% endwith %}{% endif %}
     {% step icon="laptop" %}<strong>First sign-in</strong> {% muted %}Sign it in once in a browser, then approve each device it calls from.{% endmuted %}{% endstep %}
+    {% step icon="lock" %}<strong>Permissions</strong> {% muted %}Narrow each agent with the rules below. {% entity client_setup|outside label="Client setup" %}{% endmuted %}{% endstep %}
     {% step icon="server" %}<strong>Unattended agents</strong> {% muted %}Sign it in with a federated client assertion, granted only what its work needs.{% endmuted %}{% endstep %}
   {% endsteps %}
 {% endsection %}

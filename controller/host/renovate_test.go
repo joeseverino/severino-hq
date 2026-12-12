@@ -59,6 +59,9 @@ func newRenovation(t *testing.T) *renovation {
 	if err := os.WriteFile(filepath.Join(lib, "deploy", "renovate", "config.json"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(root, "spool"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	v := &renovation{docker: "exit 0", network: renovateNetworkJSON, loaded: filepath.Join(root, "loaded.nft")}
 	v.r = &Renovator{
 		Machine:    &Machine{Lib: lib, LogDir: filepath.Join(root, "log"), Runs: filepath.Join(root, "runs")},
@@ -224,39 +227,65 @@ func TestEachOwnerRunsWithItsOwnTokenAndNothingIsLeft(t *testing.T) {
 	}
 }
 
-// Open PR's run names one repository and has Renovate open its branches as
-// if their boxes were ticked; the report the run writes, as Renovate 45
-// writes one (testdata/renovate-report-45.json), gives the outcome each
-// branch of that repository: its result and its pull request. A branch of a
-// repository the run was not given, or one that is not a branch's shape, is
-// left out.
-func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
-	v := newRenovation(t)
-	report, err := filepath.Abs(filepath.Join("testdata", "renovate-report-45.json"))
+// writeReport is the recorded report (testdata/renovate-report-45.json: a
+// lookup Renovate 45.30.1 ran, with the branches a full run keeps of its
+// updates) with each of more's branches added to example/app's, and the fake
+// container that writes it where its mount puts it, as Renovate writes
+// RENOVATE_REPORT_PATH.
+func (v *renovation) writeReport(t *testing.T, more ...string) {
+	t.Helper()
+	recorded, err := os.ReadFile(filepath.Join("testdata", "renovate-report-45.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fake container writes the report where its mount puts it, as
-	// Renovate writes RENOVATE_REPORT_PATH.
+	report := string(recorded)
+	for _, branch := range more {
+		report = strings.Replace(report, `"branches": [`, `"branches": [`+branch+",", 1)
+	}
+	path := filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(path, []byte(report), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	v.docker = `for arg in "$@"; do case "$arg" in type=bind,source=*,target=/run/renovate/report) dir=${arg#type=bind,source=}; dir=${dir%%,*};; esac; done; cp "$REPORT" "$dir/report.json"`
-	v.dockerEnv = []string{"REPORT=" + report}
+	v.dockerEnv = []string{"REPORT=" + path}
+}
+
+// Open PR's run names one repository and has Renovate open its branches as
+// if their boxes were ticked; the report the run writes gives the outcome
+// each branch of that repository: its result, its pull request, and each
+// image it moves with the tag and digest it moves to. A branch that is not a
+// branch's shape, or an upgrade that moves no image or none HQ can hold, is
+// left out.
+func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
+	v := newRenovation(t)
+	v.writeReport(t,
+		`{"branchName":"renovate/../escape","result":"pr-created","prNo":9,"upgrades":[]}`,
+		`{"branchName":"renovate/odd","result":"Not A Result","prNo":null,"upgrades":[]}`,
+		`{"branchName":"renovate/mixed","result":"needs-approval","prNo":null,"upgrades":[`+
+			`{"datasource":"github-tags","depName":"actions/checkout","newValue":"v5","packageFile":".github/workflows/ci.yml","updateType":"major"},`+
+			`{"datasource":"docker","depName":"${IMAGE}","newValue":"2","packageFile":"apps/db/compose.yaml","updateType":"major"},`+
+			`{"datasource":"docker","depName":"example/cache","newValue":"7","packageFile":"apps/db/compose.yaml","updateType":"major"}]}`)
 	run := exampleRun("example")
-	run.Branches = []string{"renovate/example-app-2.x"}
+	run.Branches = []string{"renovate/postgres-16.x"}
 	v.spool(t, run)
 
 	if err := v.r.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 
-	if v.envs[0] != "RENOVATE_TOKEN="+exampleToken+"\nRENOVATE_REPOSITORIES=example/app\nRENOVATE_CHECKED_BRANCHES=[\"renovate/example-app-2.x\"]\n" {
+	if v.envs[0] != "RENOVATE_TOKEN="+exampleToken+"\nRENOVATE_REPOSITORIES=example/app\nRENOVATE_CHECKED_BRANCHES=[\"renovate/postgres-16.x\"]\n" {
 		t.Errorf("environment %q", v.envs[0])
 	}
 	got, _ := json.Marshal(v.outcome(t).Runs[0].Branches)
-	want := `[{"repository":"example/app","branch":"renovate/example-app-2.x","result":"pr-created","pull_request":52,"files":["compose/example/compose.yml"]},` +
-		`{"repository":"example/app","branch":"renovate/example-worker-5.x","result":"pending","pull_request":null,"files":["compose/example/compose.yml","compose/web/compose.yaml"]},` +
-		`{"repository":"example/app","branch":"renovate/example-cache-7.x","result":"needs-approval","pull_request":null,"files":["compose/example/compose.yml"]}]`
+	want := `[{"repository":"example/app","branch":"renovate/mixed","result":"needs-approval","pull_request":null,"upgrades":[{"file":"apps/db/compose.yaml","image":"example/cache","tag":"7","digest":"","update_type":"major"}]},` +
+		`{"repository":"example/app","branch":"renovate/postgres-16.x","result":"pr-created","pull_request":52,"upgrades":[{"file":"apps/db/compose.yaml","image":"postgres","tag":"16.16","digest":"sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a","update_type":"minor"}]},` +
+		`{"repository":"example/app","branch":"renovate/postgres-19.x","result":"not-scheduled","pull_request":null,"upgrades":[{"file":"apps/db/compose.yaml","image":"postgres","tag":"19.0","digest":"sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e","update_type":"major"}]}]`
 	if string(got) != want {
 		t.Errorf("branches\n%s\nwant\n%s", got, want)
+	}
+	// The one upgrade out of shape is left out alone, and the log says which field.
+	if log, err := os.ReadFile(filepath.Join(v.r.LogDir, "renovate.log")); err != nil || !strings.Contains(string(log), "an upgrade of renovate/mixed in example/app is left out: its image is not one HQ holds") {
+		t.Errorf("log %q", log)
 	}
 	v.nothingLeft(t)
 }

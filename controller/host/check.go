@@ -6,11 +6,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // What a check of the deploy host exits with: the host is ready for this
@@ -38,6 +41,15 @@ type Checker struct {
 	Free      func(path string) (uint64, error)
 	Command   func(ctx context.Context, name string, args ...string) *exec.Cmd
 	Out       io.Writer
+	// SignKeys and SignSockets hold a directory per signer's caller
+	// (SignKeyDir, SignSocketDir). Account is an account's uid and the
+	// names of its groups, and GroupID a group's gid, from the host's
+	// databases (SystemAccount, SystemGroupID).
+	SignKeys, SignSockets string
+	Account               func(name string) (uid uint32, groups []string, err error)
+	GroupID               func(name string) (uint32, error)
+	// HostConfig is host.json, which names what holds the web's key.
+	HostConfig string
 
 	failed, unverified bool
 }
@@ -62,6 +74,8 @@ func (c *Checker) skip(format string, args ...any) {
 // Check runs every check and returns the exit it adds up to.
 func (c *Checker) Check(ctx context.Context) int {
 	c.verified(ctx)
+	c.signers(ctx)
+	c.webKey(ctx)
 	c.egress(ctx)
 	c.rootsAlone(hostRelative, "a sudo rule runs %s as root")
 	c.rootsAlone(edgeRelative, "an edge installs %s as its root receiver")
@@ -114,7 +128,7 @@ func (c *Checker) verified(ctx context.Context) {
 		c.unknown("hq-host verify needs a password here, and when this release was installed cannot be read")
 		return
 	}
-	switch c.lastVerify(ctx, installed.ModTime().Unix()) {
+	switch outcome, _ := c.lastRun(ctx, DriftUnit, installed.ModTime().Unix()); outcome {
 	case "success":
 		c.ok("the host is the release it runs, the runner's sudo rules with it (%s, since this release was installed)", DriftUnit)
 	case "failure":
@@ -124,19 +138,28 @@ func (c *Checker) verified(ctx context.Context) {
 	}
 }
 
-// lastVerify is how the drift unit's last run ended, when it started after
-// since and has finished: "success", "failure", or "" for no such run.
-func (c *Checker) lastVerify(ctx context.Context, since int64) string {
+// lastRun is how unit's last run ended, when it started after since and has
+// finished: "success" as systemd counts it, "failure", "skipped" when its
+// condition kept it from running, "missing" when the host has no such unit,
+// or "" for no such run; and the status it left (STATUS=), which systemd
+// keeps until it next starts.
+func (c *Checker) lastRun(ctx context.Context, unit string, since int64) (outcome, said string) {
 	shown, err := c.output(ctx, "systemctl", "show", "--timestamp=unix",
-		"--property=Id,ActiveState,Result,ExecMainStatus,ExecMainStartTimestamp,ExecMainExitTimestamp", "--", DriftUnit)
+		"--property=Id,LoadState,ConditionResult,ActiveState,Result,StatusText,ExecMainStartTimestamp,ExecMainExitTimestamp", "--", unit)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	value := map[string]string{}
 	for line := range strings.SplitSeq(shown, "\n") {
 		if key, v, ok := strings.Cut(line, "="); ok {
 			value[key] = v
 		}
+	}
+	switch {
+	case value["LoadState"] == "not-found":
+		return "missing", ""
+	case value["ConditionResult"] == "no":
+		return "skipped", ""
 	}
 	instant := func(key string) (int64, bool) {
 		seconds, err := strconv.ParseInt(strings.TrimPrefix(value[key], "@"), 10, 64)
@@ -145,12 +168,128 @@ func (c *Checker) lastVerify(ctx context.Context, since int64) string {
 	started, ok := instant("ExecMainStartTimestamp")
 	exited, done := instant("ExecMainExitTimestamp")
 	if !ok || !done || started <= since || exited < started || value["ActiveState"] == "activating" {
-		return ""
+		return "", ""
 	}
-	if value["Result"] == "success" && value["ExecMainStatus"] == "0" {
-		return "success"
+	if value["Result"] == "success" {
+		return "success", value["StatusText"]
 	}
-	return "failure"
+	return "failure", value["StatusText"]
+}
+
+// signers: each caller's signer account, its key's directory and its
+// socket's directory are as the release's install made them, and its probe
+// has run since and says what holds its key, or why not and the command that
+// fixes it. A provision or renew changes the key's directory, which starts
+// the probe again (SignProbePathUnit). A host whose release predates the
+// probe gets all of it with this deploy.
+func (c *Checker) signers(ctx context.Context) {
+	installed, err := os.Stat(filepath.Join(c.Lib, ".source"))
+	if err != nil {
+		return
+	}
+	for _, caller := range SignCallers {
+		unit := SignProbeOf(caller)
+		outcome, said := c.lastRun(ctx, unit, installed.ModTime().Unix())
+		if outcome == "missing" {
+			c.skip("%s is not installed yet; this release installs it, and %s's signer with it", unit, caller)
+			continue
+		}
+		c.signer(caller)
+		switch {
+		case outcome == "success" && said != "":
+			c.ok("%s: %s", unit, said)
+		case outcome == "success":
+		case outcome == "failure" && said != "":
+			c.bad("%s: %s", unit, said)
+		case outcome == "failure":
+			c.bad("%s failed before it could say why; 'journalctl -u %s' there says how it ended", unit, unit)
+		default:
+			c.bad("%s has not run since this release was installed; run 'sudo systemctl start %s' there, then 'journalctl -u %s' says how it ended", unit, unit, unit)
+		}
+	}
+}
+
+// webKeyShown is the running web's key holder (ClientKeyEnv=...) and
+// "mounted" when the signer's socket directory is, as docker inspect prints
+// them: the one variable of its environment, so nothing else of it is read.
+const webKeyShown = `{{range .Config.Env}}{{if eq (index (split . "=") 0) "` + ClientKeyEnv + `"}}{{.}}{{end}}{{end}} ` +
+	`{{range .Mounts}}{{if eq .Destination "` + SignSocketTarget + `"}}mounted{{end}}{{end}}`
+
+// webKey: the running web holds its sign-in key as host.json names it now.
+// hq-host run-web decides it once, as the web starts (ClientKeyOf), so a
+// signer named or removed after the start is taken up only by a restart.
+func (c *Checker) webKey(ctx context.Context) {
+	config, err := LoadConfig(c.HostConfig)
+	if err != nil {
+		c.skip("%v, so the running web's key holder is not compared with it", err)
+		return
+	}
+	shown, err := c.output(ctx, "docker", "inspect", "--format", webKeyShown, hostcore.Container)
+	if err != nil {
+		c.skip("the running web cannot be inspected here, so its key holder is not compared with %s's", c.HostConfig)
+		return
+	}
+	held, mounted := "", false
+	for field := range strings.FieldsSeq(shown) {
+		if mode, ok := strings.CutPrefix(field, ClientKeyEnv+"="); ok {
+			held = mode
+		}
+		mounted = mounted || field == "mounted"
+	}
+	want := ClientKeyOf(config, SignWebDir)
+	switch {
+	case held == "":
+		c.skip("the running web is told no key holder: its release predates the choice, and a deploy of this one starts one that is")
+	case held == want.mode && (want.dir == "" || mounted):
+		c.ok("the running web holds its sign-in key as %s names (%s)", c.HostConfig, held)
+	default:
+		if want.dir != "" && held == want.mode {
+			held += ", without the signer's socket"
+		}
+		c.bad("the running web holds its sign-in key as %s, and %s names %s; 'sudo systemctl restart %s' there starts it so",
+			held, c.HostConfig, want.mode, hostcore.WebUnit)
+	}
+}
+
+// signer: caller's signer account is in the TPM's group, owns its key's
+// directory alone, and the socket's directory is root's, entered by
+// caller's group alone.
+func (c *Checker) signer(caller string) {
+	account, group := SignerOf(caller), SignGroupOf(caller)
+	install := fmt.Sprintf("'sudo %s install' makes it", HostProgram)
+	uid, groups, err := c.Account(account)
+	if err != nil {
+		c.bad("%s's signer account %s cannot be read (%v); %s", caller, account, err, install)
+		return
+	}
+	if !slices.Contains(groups, TPMGroup) {
+		c.bad("%s is in %s and not %s, so it cannot open %s; %s", account, strings.Join(groups, ", "), TPMGroup, TPMDevice, install)
+	} else {
+		c.ok("%s is in %s", account, strings.Join(groups, ", "))
+	}
+	c.held(filepath.Join(c.SignKeys, caller), uid, -1, 0o700, account+"'s alone", install)
+	gid, err := c.GroupID(group)
+	if err != nil {
+		c.bad("the group %s cannot be read (%v); %s", group, err, install)
+		return
+	}
+	c.held(filepath.Join(c.SignSockets, caller), c.RootUID, int64(gid), 0o750, "root's, entered by "+group+" alone", install)
+}
+
+// held: path is a directory owner owns, of group where it is not -1, with
+// mode exactly; what says so.
+func (c *Checker) held(path string, owner uint32, group int64, mode os.FileMode, what, fix string) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		c.bad("%s cannot be read (%v); %s", path, err, fix)
+		return
+	}
+	stat := info.Sys().(*syscall.Stat_t)
+	if !info.IsDir() || stat.Uid != owner || (group >= 0 && int64(stat.Gid) != group) || info.Mode().Perm() != mode {
+		c.bad("%s is %s, owner %d, group %d, and not %s (%04o); %s", path, info.Mode(), stat.Uid, stat.Gid, what, mode, fix)
+		return
+	}
+	c.ok("%s is %s (%04o)", path, what, mode)
 }
 
 // egress: the Renovate container's egress table, where loaded, is the one
@@ -219,4 +358,40 @@ func (c *Checker) room() {
 	default:
 		c.ok("%d MiB free on /", free>>20)
 	}
+}
+
+// SystemAccount is name's uid and the names of its groups, from the host's
+// account and group databases.
+func SystemAccount(name string) (uint32, []string, error) {
+	account, err := user.Lookup(name)
+	if err != nil {
+		return 0, nil, err
+	}
+	uid, err := strconv.ParseUint(account.Uid, 10, 32)
+	if err != nil {
+		return 0, nil, err
+	}
+	gids, err := account.GroupIds()
+	if err != nil {
+		return 0, nil, err
+	}
+	names := make([]string, 0, len(gids))
+	for _, gid := range gids {
+		named, err := user.LookupGroupId(gid)
+		if err != nil {
+			return 0, nil, err
+		}
+		names = append(names, named.Name)
+	}
+	return uint32(uid), names, nil
+}
+
+// SystemGroupID is name's gid, from the host's group database.
+func SystemGroupID(name string) (uint32, error) {
+	group, err := user.LookupGroup(name)
+	if err != nil {
+		return 0, err
+	}
+	gid, err := strconv.ParseUint(group.Gid, 10, 32)
+	return uint32(gid), err
 }

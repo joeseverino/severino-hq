@@ -6,6 +6,7 @@ domain's commands, a session's sign-out among them, are declared here."""
 
 import logging
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -28,6 +29,7 @@ from hq.platform.application.security import (
     subject_of,
 )
 from hq.platform.core.models import AgentAccess, AgentIdentity
+lazy from hq.platform.core import sign_in_key
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from . import agent_devices
@@ -38,6 +40,7 @@ from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .own_devices import SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
+from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import Refusal
@@ -45,7 +48,7 @@ from .sessions import SIGN_OUT, SignOutCommand, sign_out
 from .titled import Titled
 from .ui import ended
 lazy from .capabilities import capability_registry
-lazy from .infrastructure import ManagedResourceCommand, save_sourced
+lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
 
 logger = logging.getLogger("severino.agents")
 
@@ -321,7 +324,43 @@ def catalog() -> dict[str, dict[str, str]]:
 
 
 def declared() -> ManagedResource | None:
-    return ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).first()
+    return declaration(API_KIND, API_RECORD)
+
+
+def applied(api: ManagedResource) -> PocketIDAPIStatus:
+    """What the last apply left in Pocket ID, as the controller reported it."""
+
+    return PocketIDAPIStatus.model_validate(api.status or {})
+
+
+def client_names() -> Mapping[str, str]:
+    """The name each agent named by a metadata document gives itself, by its
+    client id, as the last apply found them; none where it cannot be read.
+    Read once however many agents a page names."""
+
+    def load() -> Mapping[str, str]:
+        try:
+            record = declared()
+            return applied(record).names if record else {}
+        except DatabaseError, ValidationError:
+            return {}
+
+    return read_once("agent_access.client_names", load)
+
+
+def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:
+    """What a person reads an agent as: the name its metadata document gives
+    it, where its client is named by one (``client_names``), else its client
+    id."""
+
+    return names.get(identity.client_id, identity.client_id)
+
+
+def agent_label(identity: AgentIdentity, names: Mapping[str, str]) -> str:
+    """An agent as a person reads it among others: its name, and the person it acts for."""
+
+    name = agent_name(identity, names)
+    return name if identity.person is None else f"{name} for {identity.person.get_username()}"
 
 
 def accepted() -> frozenset[str] | None:
@@ -330,10 +369,10 @@ def accepted() -> frozenset[str] | None:
     that cannot be read accepted nothing."""
 
     try:
-        record = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).only("status").first()
+        record = declared()
         if record is None:
             return None
-        return frozenset(PocketIDAPIStatus.model_validate(record.status or {}).accepted)
+        return frozenset(applied(record).accepted)
     except DatabaseError, ValidationError:
         return frozenset()
 
@@ -352,6 +391,8 @@ def declare(*, principal: Principal, grants: dict[str, dict[str, Any]] | None = 
         API_KIND,
         {
             "issuer": settings.OIDC_ISSUER,
+            "origin": sign_in_key.issuer(),
+            "sign_in": settings.OIDC_RP_CLIENT_ID,
             "resource": settings.SEVERINO_API_RESOURCE,
             "permissions": permissions,
             # A permission a release took out of the catalog is no longer held.

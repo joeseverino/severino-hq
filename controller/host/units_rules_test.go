@@ -186,10 +186,6 @@ func hqHostSubcommand(exec string) string {
 	return ""
 }
 
-func systemdTrue(value string) bool {
-	return slices.Contains([]string{"1", "yes", "y", "true", "t", "on"}, strings.ToLower(value))
-}
-
 func TestOnlyTheseFilesRunSudo(t *testing.T) {
 	root := ".."
 	found := map[string]bool{}
@@ -314,5 +310,44 @@ func TestShippedLeavesOutTemplatesAndStrays(t *testing.T) {
 	}
 	if want := []string{"a.service", "a.service.d/10-x.conf", "a.timer", "b.path"}; !slices.Equal(shipped, want) {
 		t.Errorf("shipped %v, want %v", shipped, want)
+	}
+}
+
+// The setup keeps running what stays up once started, and runs again what
+// ends once it has run: a unit that ends by design is never one it finds
+// stopped on every apply. Its unit and drop-ins say which, as systemd reads
+// them.
+func TestTheSetupRunsWhatEndsByDesignAndKeepsTheRest(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"probe@.service":                 "[Service]\nType=oneshot\n",
+		"probe@.service.d/10-x.conf":     "[Service]\nUser=example\n",
+		"render.service":                 "[Service]\nType=oneshot\n",
+		"mark.service":                   "[Service]\nType=oneshot\nRemainAfterExit=yes\n",
+		"held.service":                   "[Service]\nType=oneshot\n",
+		"held.service.d/10-remain.conf":  "[Service]\nRemainAfterExit=true\n",
+		"serve.service":                  "[Service]\nType=exec\n",
+		"watch.path":                     "[Path]\nPathExists=/run/example\n",
+		"paths.target.d/10-example.conf": "[Unit]\nWants=probe@web.service\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shipped, err := Shipped(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	once, err := runOnce(dir, shipped, append(slices.Clone(shipped), "probe@web.service"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"render.service", "probe@web.service"}; !slices.Equal(once, want) {
+		t.Errorf("runs %v once, want %v", once, want)
 	}
 }

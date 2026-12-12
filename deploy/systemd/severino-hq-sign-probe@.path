@@ -1,0 +1,11 @@
+[Unit]
+Description=Probe Severino HQ's %i key when its directory changes
+
+# hq-host sign --provision and --renew write the key here as the signer's
+# account, after giving up root, so they can start no unit: a change here
+# starts the probe, whose status hq-host check prints, so a key just made is
+# proved without anyone starting it by hand. Each instance is a signer, which
+# paths.target.d/severino-hq-sign-probe.conf names.
+[Path]
+PathChanged=/var/lib/severino-hq/sign/%i
+Unit=severino-hq-sign-probe@%i.service

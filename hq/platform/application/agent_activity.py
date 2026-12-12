@@ -20,6 +20,7 @@ from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog
 
 from . import agent_devices, agent_limits, denials, roles
+from .agent_access import agent_label, agent_name, client_names
 from .agent_devices import DeviceStanding
 from .refusal_codes import LATER_CODES, Code
 from .security import (
@@ -42,13 +43,6 @@ SHOWN = 5
 CLIENT_SETUP = source.in_repository("docs/API.md#setting-up-a-client")
 
 DENIED = Q(action=AuditLog.Action.DENIED)
-
-
-def agent_name(identity: AgentIdentity) -> str:
-    """What a person reads an agent as. The app's own name is the identity
-    provider's, which HQ holds no key to read, so it is the client id."""
-
-    return identity.client_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,14 +107,11 @@ class DevicePrompt:
 
     agent: str
     device: DeviceRow
-    # Whom it acts for: the reader, or nobody for a machine's own token.
-    for_you: bool
+    record: AgentDevice
 
     @property
     def text(self) -> str:
-        owner = f"owned by {self.device.owner}" if self.device.owner else "a tagged device"
-        acts = "wants to act for you from" if self.for_you else "wants to act from"
-        return f"{self.agent} {acts} {self.device.name}, {owner}"
+        return agent_devices.wants_to_act(self.agent, self.record)
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +161,9 @@ class AgentStanding:
     activity: Activity
     # The unit HQ answers for (``security.agent_subject``): what a block names.
     subject: str = ""
-    # The row as a person reads it: its client, and the person it acts for.
+    # What a person reads it as (``agent_name``), and the row as they read it:
+    # that, and the person it acts for.
+    name: str = ""
     label: str = ""
     # Granted, but beyond what its person's role holds.
     beyond_role: tuple[str, ...] = ()
@@ -209,6 +202,7 @@ def standings(viewer=None) -> list[AgentStanding]:
     clients = sorted({identity.client_id for identity in identities})
     activity = recent_activity(clients)
     devices = device_rows(identities, viewer)
+    names = client_names()
     found = []
     for identity in identities:
         subject = subject_of(identity.client_id, identity.person_key)
@@ -216,7 +210,8 @@ def standings(viewer=None) -> list[AgentStanding]:
             replace(
                 _standing(identity, activity.get(identity.client_id, Activity())),
                 subject=subject,
-                label=str(identity),
+                name=agent_name(identity, names),
+                label=agent_label(identity, names),
                 devices=devices.get(identity.pk, ()),
                 streams=Streams.of(subject),
             )
@@ -228,7 +223,7 @@ def prompts(found: list[AgentStanding]) -> list[DevicePrompt]:
     """Each device in ``found`` awaiting the approval of the person they were read for."""
 
     return [
-        DevicePrompt(agent_name(standing.identity), device, for_you=device.record.person_id is not None)
+        DevicePrompt(standing.name, device, device.record)
         for standing in found
         for device in standing.devices
         if device.standing is DeviceStanding.AWAITING and device.yours and device.record is not None

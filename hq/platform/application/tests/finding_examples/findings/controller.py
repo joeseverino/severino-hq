@@ -5,6 +5,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, BUILT_IN_POLICY
 from hq.platform.core.testing import connection, declare
 
 from ....controller import schedule_automatic_operations
@@ -144,6 +145,48 @@ def emptied(restarted: str, opens: str, command: str) -> tuple[Raised]:
     label = f"Restart {restarted} example-host, so {opens} the Docker socket again"
     run = ByHand(label, f"ssh example-host \"sudo sh -c '{command}'\"", Why.CHANNEL, "example-host")
     return (Raised(EMPTY, presses=(REFRESH,), steps=(run,)),)
+
+
+POCKET_ID_KEY = "k3yHQs1gnsW1thN0wExampleThumbprint0123456789"
+POCKET_ID_OTHER = "0ldK3yLeftRegisteredExampleThumbprint012345"
+ROLE_CLAIMS = ["groups", "email", "email_verified"]
+
+
+def pocket_id_read(
+    *, held: bool, keys: tuple[str, ...] = (POCKET_ID_KEY,), replay: bool = True, missing=(), raises=()
+) -> Example:
+    """HQ's API declared, its last apply having read the manager client
+    pinning ``keys`` with Replay protection as ``replay`` says, and the default
+    policy leaving ``missing`` out of access tokens; ``held`` says whether an
+    apply read each of them right before."""
+
+    def given() -> None:
+        declare(
+            API_RECORD,
+            API_KIND,
+            {"issuer": "https://id.example.com", "resource": "https://hq.example.com/api", "permissions": {}},
+            status={
+                "registered": True,
+                "key_id": POCKET_ID_KEY,
+                "read": True,
+                "manager_client": {
+                    "client": "severino-hq-manager",
+                    "found": True,
+                    "keys": list(keys),
+                    "replay": replay,
+                    "held_keys": [POCKET_ID_KEY] if held else [],
+                    "held_replay": held,
+                    "held_alone": True,
+                },
+                "policy": {"name": BUILT_IN_POLICY, "missing": list(missing), "held": held},
+            },
+        )
+
+    return Example(given=given, raises=raises)
+
+
+def pocket_id_says(*lines: Says) -> tuple[Says, ...]:
+    return lines
 
 
 EXAMPLES = (
@@ -381,5 +424,29 @@ EXAMPLES = (
             replace(OUT_OF_DATE, raises=offering(on("example-wildcard", "Could not be checked"))),
         ),
         quiet=(HEALTHY,),
+    ),
+    Examples(
+        "pocket-id-drifted",
+        fires=(
+            pocket_id_read(
+                held=True,
+                keys=(POCKET_ID_KEY, POCKET_ID_OTHER),
+                replay=False,
+                missing=ROLE_CLAIMS,
+                raises=pocket_id_says(
+                    "HQ's manager client: Pocket ID takes a key HQ does not sign with, where it took HQ's key alone "
+                    "before",
+                    "HQ's manager client: Replay protection is off, where it was on before",
+                    "Pocket ID's default claim-mapping policy: Agents' access tokens lack the claims their role is "
+                    "read from, which they carried before",
+                ),
+            ),
+        ),
+        quiet=(
+            # Never read right: a setup step, never a finding.
+            pocket_id_read(held=False, keys=(POCKET_ID_KEY, POCKET_ID_OTHER), replay=False, missing=ROLE_CLAIMS),
+            # Right now.
+            pocket_id_read(held=True),
+        ),
     ),
 )

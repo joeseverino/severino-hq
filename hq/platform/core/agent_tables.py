@@ -1,7 +1,7 @@
 """The Agents page's tables: the devices waiting for approval, each agent,
 each agent's devices, the reader's own apps, and what the MCP endpoint offers."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -9,6 +9,7 @@ from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Agent
 from hq.platform.application.agent_devices import DeviceStanding
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
+from hq.platform.application.own_devices import REGISTERED
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
 from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
 
@@ -48,8 +49,11 @@ def _agent(standing: AgentStanding, actions: Any) -> Row:
     blocked = Listed(Cell.toned(DeviceStanding.BLOCKED, "attention") if identity.blocked_at else None, join="spaced")
     if identity.blocked_at:
         data["blocked"] = ""
+    # An agent named by a metadata document reads as the name it gives
+    # itself, and its open line says the document's address.
+    named = standing.name != identity.client_id
     name = Cell(
-        quoted=f"`{identity.client_id}`",
+        **({"text": standing.name} if named else {"quoted": f"`{identity.client_id}`"}),
         header=True,
         parts=blocked,
         lines=_dotted(_about(standing)),
@@ -94,6 +98,8 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
 
     identity = standing.identity
     lines = []
+    if standing.name != identity.client_id:
+        lines.append(Cell("Metadata document", parts=Listed(_code(identity.client_id), join="spaced")))
     if identity.blocked_at:
         lines.append(Cell(_by(f"Blocked {when(identity.blocked_at)}", identity.blocked_by)))
     if person := identity.person:
@@ -125,6 +131,11 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
         lines.append(Cell(said, parts=_codes(standing.beyond_role)))
     if standing.missing:
         lines.append(Cell("Not granted:", parts=_codes(standing.missing), data={"missing": ""}))
+        # A metadata document's agents hold every permission HQ writes to
+        # Pocket ID for them, so only a sign-in made before is short of one.
+        if not REGISTERED.fullmatch(identity.client_id):
+            lines.append(Cell("Sign it in again.", data={"missing": ""}))
+            return (Below("", tuple(lines)),)
         grant = Listed(
             _code(identity.client_id),
             Cell("in your sign-in service, then sign it in again."),
@@ -253,9 +264,10 @@ def own_devices(found: Sequence[tuple[Any, Any]]) -> DataTable:
     return DataTable("Your apps", columns, rows, region={"empty": "None registered."})
 
 
-def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]]) -> DataTable:
+def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]], public: Collection[str]) -> DataTable:
     """What each agent's client may ask HQ's API for in Pocket ID, as Pocket
-    ID's own screen splits it, each removable from its row."""
+    ID's own screen splits it, each removable from its row. A ``public``
+    client cannot use client credentials, so it acts only for a person."""
 
     columns = (
         TableColumn("Client", kind="identifier"),
@@ -267,7 +279,7 @@ def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]]) -> DataTable:
             (
                 replace(_code(client_id), header=True),
                 Cell("Every permission" if grant["delegated"] else ""),
-                Cell(parts=_codes(grant["machine"])) if grant["machine"] else Cell(""),
+                _as_itself(grant["machine"], public=client_id in public),
             ),
             actions=actions,
             data={"grant": client_id},
@@ -275,6 +287,12 @@ def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]]) -> DataTable:
         for client_id, grant, actions in found
     )
     return DataTable("Grants", columns, rows, region={"empty": "No agent granted."})
+
+
+def _as_itself(machine: Sequence[str], *, public: bool) -> Cell:
+    if public:
+        return Cell("Only on behalf of people")
+    return Cell(parts=_codes(machine)) if machine else Cell("")
 
 
 def offers(endpoint: Any) -> DataTable:

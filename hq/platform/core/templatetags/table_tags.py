@@ -12,6 +12,7 @@ from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
+from hq.platform.application.line_breaks import breakable
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, check_drop, column_kind
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, answers, slotted
@@ -105,6 +106,9 @@ def table_heading(
     classes += ["select-column"] if select_all else []
     return {
         "label": label,
+        # Drawn as a cell's words are, so a name in it (an agent's client, an
+        # address) wraps at its seams.
+        "words": breakable(label),
         "kind": kind,
         "css": " ".join(classes),
         "drop": drop,

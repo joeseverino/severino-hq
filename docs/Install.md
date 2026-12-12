@@ -11,9 +11,10 @@ and [Secrets](Secrets.md). This page is only the order and the commands.
 
 ### The host
 
-- Linux with systemd, Docker and `python3`. systemd must support `noswap` on
-  a tmpfs (the credential mount uses it); the setup's modules run on the
-  host's `python3`.
+- Linux with systemd 257 or later, Docker and `python3`. systemd must
+  support `noswap` on a tmpfs (the credential mount uses it) and make fully
+  locked accounts (`u!` in sysusers.d, systemd 257, which the signer's
+  accounts use); the setup's modules run on the host's `python3`.
 - `net.ipv4.ip_unprivileged_port_start` above the port you give Connect. The
   default, 1024, is fine.
 - On a tailnet. HQ answers the tailnet and loopback and refuses everything
@@ -368,8 +369,63 @@ Open HQ through your proxy from a device on the tailnet, such as
 
 **Check:** you reach the dashboard, and the audit log records the sign-in.
 
-To move to single sign-on later, set the `SEVERINO_OIDC_*` variables and
-`SEVERINO_OIDC_ENABLED=1` on the item; the next render restarts HQ on them.
+### Single sign-on
+
+HQ's client proves itself at the identity provider's token endpoint with a key
+of its own (`private_key_jwt`, [Security](Security.md#sign-in-key)), so it has
+no client secret. On a host with a TPM, the TPM holds it: add `signer` to
+`host.json` (`deploy/host.example.json` shows it: HQ's address, the
+provider's issuer, and the sign-in and manager client IDs), install again,
+then make each key and print what to register:
+
+```sh
+sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision web
+```
+
+```sh
+sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --provision controller
+```
+
+Each says what holds its key. Register each as below.
+
+On a host already running HQ, the order is: add `signer` to `host.json`,
+`hq-host install`, provision each key and register it, then restart the web,
+which reads what holds its key only as it starts, and check:
+
+```sh
+sudo systemctl restart severino-hq-web
+```
+
+```sh
+/usr/local/lib/severino-hq/deploy/bin/hq-host check
+```
+
+`hq-host check` fails while the running web holds its key otherwise than
+`host.json` names, with that restart. Add `signer` only once a release that
+knows it runs on the host: an earlier `hq-host` refuses a `host.json` with a
+member it does not know, so its setup, `hq-host verify` and the controller's
+grants would stop reading the file until the deploy.
+
+On a host without a TPM, leave `signer` out and
+print what to register, which makes the key file the first time:
+
+```sh
+docker exec severino-hq python manage.py sign_in_key
+```
+
+It prints the Issuer, HQ's own address (`https://hq.example.com`); the
+Subject, HQ's client ID; the Audience, the provider's issuer URL; and the
+public key. Each assertion names those three and carries a one-use `jti`. In
+Pocket ID: turn on Federated client credentials (Administration,
+Configuration, Features), which shows the section of a client's Credentials
+tab that holds them; on HQ's client, add a federated client credential with
+that Issuer, Subject and Audience, choose Public keys, paste the key, turn
+Replay protection on, and save. A client created Confidential also holds a secret, which nothing uses: remove
+it. Then set the `SEVERINO_OIDC_*` variables and `SEVERINO_OIDC_ENABLED=1` on
+the item; the next render restarts HQ on them.
+
+**Check:** you sign in through the identity provider. A key it refuses lands
+on the sign-in page saying so.
 
 ### Your GitHub account
 

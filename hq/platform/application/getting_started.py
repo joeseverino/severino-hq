@@ -8,13 +8,18 @@ already asks for it.
 
 from dataclasses import dataclass
 
+lazy from django.utils.text import slugify
+
 from .projection import read_once
 from .routes import reverse
 from .security import Principal
 lazy from . import cadence
 lazy from .connections.catalog import connection_added
+lazy from .findings.controller import pocket_id_reading
 lazy from .glance import dashboard_machines
 lazy from .machines import machine_catalog
+lazy from .pocket_id_manager import registration
+lazy from .ui import ended
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +47,7 @@ def remaining(principal: Principal) -> tuple[SetupStep, ...]:
 
 def _steps(principal: Principal) -> tuple[SetupStep, ...]:
     machines = bool(machine_catalog())
+    manager = registration()
     found = (
         SetupStep(
             "controller",
@@ -69,5 +75,39 @@ def _steps(principal: Principal) -> tuple[SetupStep, ...]:
         )
         if machines
         else None,
+        SetupStep(
+            "pocket-id-manager",
+            "Register HQ's manager client in Pocket ID",
+            "HQ then writes its API there: a permission for each command and each agent's grant.",
+            reverse("control_plane:connections") + "#pocket-id",
+            manager.registered,
+            icon="lock",
+        )
+        if manager and manager.key_id
+        else None,
+        *_pocket_id_steps(),
     )
     return tuple(step for step in found if step is not None)
+
+
+def _pocket_id_steps() -> tuple[SetupStep, ...]:
+    """A step for each of HQ's clients and policies in Pocket ID with
+    something HQ has never read right on it, done once nothing is left; what
+    was right before and is wrong now is a finding instead."""
+
+    reading = pocket_id_reading()
+    if reading is None or not reading.status.read:
+        return ()
+    owners = dict.fromkeys(item.owner for item in reading.left)
+    url = reverse("control_plane:connections") + "#pocket-id-reading"
+    return tuple(
+        SetupStep(
+            f"pocket-id-{slugify(owner)}",
+            f"Set up {owner} in Pocket ID",
+            " ".join(ended(item.claim) for item in reading.left if item.owner == owner and not item.drifted),
+            url,
+            done=not any(item.owner == owner and not item.drifted for item in reading.left),
+            icon="lock",
+        )
+        for owner in owners
+    )

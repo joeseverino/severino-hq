@@ -656,7 +656,6 @@
               "posture.checks.id",
               "posture.checks.label",
               "posture.checks.state",
-              "posture.checks.limited",
               "posture.checks.serious",
               "posture.checks.detail",
               "posture.checks.evidence",
@@ -1258,7 +1257,6 @@
               "layers.id",
               "layers.label",
               "layers.state",
-              "layers.limited",
               "layers.serious",
               "layers.detail",
               "layers.evidence",
@@ -1834,7 +1832,6 @@
               "routes.hops.layers.id",
               "routes.hops.layers.label",
               "routes.hops.layers.state",
-              "routes.hops.layers.limited",
               "routes.hops.layers.serious",
               "routes.hops.layers.detail",
               "routes.hops.layers.evidence",
@@ -2888,7 +2885,6 @@
               "path.routes.hops.layers.id",
               "path.routes.hops.layers.label",
               "path.routes.hops.layers.state",
-              "path.routes.hops.layers.limited",
               "path.routes.hops.layers.serious",
               "path.routes.hops.layers.detail",
               "path.routes.hops.layers.evidence",
@@ -9413,10 +9409,6 @@
             "description": "What is true when it is met, in words.",
             "type": "string"
           },
-          "limited": {
-            "description": "Met, with a limit the reader should see.",
-            "type": "boolean"
-          },
           "mechanism": {
             "description": "What enforces it; empty for none.",
             "type": "string"
@@ -9457,7 +9449,6 @@
           "id",
           "label",
           "state",
-          "limited",
           "serious",
           "detail",
           "evidence",
@@ -9492,9 +9483,6 @@
           },
           "label": {
             "$ref": "#/components/schemas/CheckPart/properties/label"
-          },
-          "limited": {
-            "$ref": "#/components/schemas/CheckPart/properties/limited"
           },
           "mechanism": {
             "$ref": "#/components/schemas/CheckPart/properties/mechanism"
@@ -32281,10 +32269,12 @@
           "cloudflare.access_app",
           "cloudflare.access_service_token",
           "cloudflare.alert",
+          "cloudflare.api_token",
           "cloudflare.contact_inbox",
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
+          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -32363,10 +32353,12 @@
           "cloudflare.access_app": "Access application",
           "cloudflare.access_service_token": "Access service token",
           "cloudflare.alert": "Cloudflare alert",
+          "cloudflare.api_token": "Cloudflare API token",
           "cloudflare.contact_inbox": "Contact inbox",
           "cloudflare.contact_submission": "Contact message",
           "cloudflare.d1_database": "D1 database",
           "cloudflare.dns_record": "Public DNS record",
+          "cloudflare.dns_token": "Cloudflare DNS token",
           "cloudflare.edge_certificate": "Edge certificate",
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
@@ -46608,6 +46600,8 @@
                 "adguard.client",
                 "adguard.query_summary",
                 "adguard.dns",
+                "cloudflare.api_token",
+                "cloudflare.dns_token",
                 "cloudflare.d1_database",
                 "cloudflare.worker",
                 "cloudflare.alert",
@@ -47044,6 +47038,7 @@
               "enum": [
                 "adguard",
                 "cloudflare_api",
+                "cloudflare_dns",
                 "github",
                 "github_app",
                 "host",
@@ -49296,6 +49291,12 @@
       "summary": "Tools"
     },
     {
+      "description": "Changes held until an operator decides them, and the work each approval started.",
+      "kind": "nav",
+      "name": "hq.approvals",
+      "summary": "Approvals"
+    },
+    {
       "description": "Machines, services, domains, renewals and connections, counted as one estate.",
       "kind": "nav",
       "name": "hq.estate",
@@ -49306,12 +49307,6 @@
       "kind": "nav",
       "name": "hq.search",
       "summary": "Search"
-    },
-    {
-      "description": "Changes held until an operator approves them.",
-      "kind": "nav",
-      "name": "hq.approvals",
-      "summary": "Waiting for approval"
     }
   ]
 }

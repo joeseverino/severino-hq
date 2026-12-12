@@ -11,6 +11,7 @@ import json
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
+from typing import Literal
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -18,7 +19,7 @@ from django.db.models import F
 from django.test import override_settings
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
-from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD
+from hq.domains.control_plane.provider_adapters.pocket_id import API_RECORD, BUILT_IN_POLICY, MANAGER_ID
 from hq.platform.application import (
     agent_access,
     agent_admission,
@@ -46,11 +47,12 @@ from hq.platform.application.security import (
     Capability,
     PolicyDenied,
     agent_grantable,
+    agent_principal,
     agent_subject,
     web_principal,
 )
-from hq.platform.application.tokens import token_principal
-from hq.platform.core import bindings
+from hq.platform.application.tokens import granted as token_grant, token_principal
+from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, OwnDevice, PersonRole
@@ -76,8 +78,13 @@ REWRITE = "immich-dns"
 
 # The owner's subject at the identity provider, which a token they signed in names.
 PERSON = "example-owner-subject"
-# An assistant the owner signed in, reading HQ over MCP for them.
-ASSISTANT = "laptop-assistant"
+# A coding agent's Client ID Metadata Document, as Pocket ID's allowlist names
+# it, and the name the document gives it.
+DOCUMENT = "https://agent.example.com/oauth/client-metadata"
+DOCUMENT_NAME = "Example Agent"
+# An assistant the owner signed in, reading HQ over MCP for them: a client
+# named by its metadata document, which Pocket ID admits with no grant of HQ's.
+ASSISTANT = DOCUMENT
 # The one permission HQ offers that its last sign-in did not carry, as one a
 # release added since would be.
 NOT_CARRIED = Capability.LOOK_UP_PUBLIC_RECORDS
@@ -203,8 +210,8 @@ def stop_held_by_the_pause(owner):
 
 def lately(owner=None):
     """The week behind the Agents page, after the months ``history.settle``
-    dates: an over-rate assistant, an over-granted reader, a blocked runner
-    and the owner's phone.
+    dates: an over-rate assistant, an over-granted reader, a blocked runner,
+    the owner's phone and HQ's API in Pocket ID.
     """
 
     # The server was approved for the agent the day it was first seen (``history.settle``).
@@ -219,7 +226,7 @@ def lately(owner=None):
     if owner is not None:
         # From the owner's laptop, which they have not approved for it yet.
         with _on(first_seen), _first_call(MCP_INTERFACE):
-            _observe_from(token_principal(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
+            _observe_from(signed_in(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
         AgentDevice.objects.filter(identity__client_id=ASSISTANT).update(
             first_seen=first_seen, last_seen=now() - timedelta(minutes=12)
         )
@@ -230,8 +237,8 @@ def lately(owner=None):
         joined = now() - timedelta(days=JOINED)
         _viewer(joined)
         with _on(joined), _first_call(MCP_INTERFACE):
-            _observe_from(token_principal(READER_CLAIMS, MCP_INTERFACE), PHONE_NAME)
-            _observe_from(token_principal(assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME)
+            _observe_from(signed_in(READER_CLAIMS, MCP_INTERFACE), PHONE_NAME)
+            _observe_from(signed_in(assistant_claims(VIEWER_PERSON, VIEWER_ASSISTANT), MCP_INTERFACE), PHONE_NAME)
         AgentIdentity.objects.filter(person__username=VIEWER_USERNAME).update(first_seen=joined)
         AgentDevice.objects.filter(identity__client_id__in=(READER, VIEWER_ASSISTANT)).update(
             first_seen=joined, last_seen=now() - timedelta(hours=3)
@@ -246,11 +253,11 @@ def lately(owner=None):
     if owner is not None:
         # Stopped at its admission: the tailnet placed it on no device.
         unplaced = agent_access.unplaced(Code.DEVICE_UNKNOWN)
-        stopped = agent_admission.Stopped(token_principal(assistant_claims(), MCP_INTERFACE), unplaced)
+        stopped = agent_admission.Stopped(signed_in(assistant_claims(), MCP_INTERFACE), unplaced)
         with _on(now() - timedelta(minutes=30)), doors.mcp():
             refused = agent_admission.refused(stopped, source=UNPLACED_AT)
         _expect(refused, refused is not None, "refused")
-        _listen(token_principal(assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
+        _listen(signed_in(assistant_claims(), MCP_INTERFACE), settings.SEVERINO_AGENT_STREAMS_AT_ONCE)
     if owner is not None:
         # Pressed in the browser, whose form sends a retry key.
         with _on(blocked_at), doors.page("agent_block"):
@@ -277,20 +284,33 @@ def lately(owner=None):
         ).answer
     _expect(registered, registered["ok"], "done")
     OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
-    # The assistant asks on its person's behalf, and the runner reads as itself.
-    for client, grant in ((ASSISTANT, {"delegated": True}), (RUNNER, {"machine": ["read", "sync_documentation"]})):
-        with (
-            override_settings(OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api"),
-            doors.page("agent_grant"),
-        ):
-            granted = run_capability(
-                SET_AGENT_GRANT,
-                grant,
-                principal=web_principal(owner),
-                target=client,
-                idempotency_key=f"example-{client}",
-            ).answer
-        _expect(granted, granted.get("ok") is True, "granted")
+    # The runner reads as itself.
+    with (
+        override_settings(
+            OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
+        ),
+        doors.page("agent_grant"),
+    ):
+        granted = run_capability(
+            SET_AGENT_GRANT,
+            {"machine": ["read", "sync_documentation"]},
+            principal=web_principal(owner),
+            target=RUNNER,
+            idempotency_key=f"example-{RUNNER}",
+        ).answer
+    _expect(granted, granted.get("ok") is True, "granted")
+    # HQ's API in Pocket ID, which the grant declared, registered and every
+    # reading right, so the assistant reads by its document's name.
+    pocket_id_manager("registered")
+
+
+def signed_in(claims, interface):
+    """The agent ``claims`` name, held to the role HQ keeps for the person who
+    signed it in: the estate has no identity provider whose groups its tokens
+    could carry."""
+
+    person_key = sign_in_subject(settings.OIDC_ISSUER, claims["sub"])
+    return agent_principal(claims["client_id"], interface, token_grant(claims), person_key=person_key)
 
 
 def assistant_claims(person=PERSON, client=ASSISTANT):
@@ -457,25 +477,118 @@ EXAMPLE_PUBLIC_KEY = json.dumps(
 )
 
 
-def pocket_id_manager(registered: bool) -> None:
+# The manager key's command on the host when the TPM no longer loads it.
+EXAMPLE_RENEW = "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --renew controller"
+
+
+type PocketIDState = Literal["unregistered", "registered", "refused", "unusable", "unset", "drifted"]
+
+# Pocket ID's settings as a new install has them (backend/internal/appconfig
+# at v3.0.0), as its API gives each.
+_POCKET_ID_SETTINGS = (
+    ("allowUserSignups", "disabled"),
+    ("emailLoginCodes", "disabled"),
+    ("emailLoginCodesForAdmins", "false"),
+    ("webauthnUserVerification", "required"),
+    ("webauthnAttestation", "none"),
+    ("webauthnAllowSyncedPasskeys", "true"),
+)
+# A key HQ does not sign with, as a thumbprint, and a secret's first characters.
+EXAMPLE_OTHER_THUMBPRINT = "x0Y1z2A3b4C5d6E7f8G9h0I1j2K3l4M5n6O7p8Q9r0S"
+EXAMPLE_PREFIX = "pk_7Fq2"
+
+
+def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
+    """What an apply read of Pocket ID: every client and policy right
+    (registered), each never right (unset), or each read right before and
+    wrong now (drifted)."""
+
+    # The key HQ signs in with, made as ``manage.py sign_in_key`` makes it,
+    # so the reading is judged against it as on a running HQ.
+    sign_in = json.loads(sign_in_key.registration()["Public key"])["kid"]
+    right, drifted = state == "registered", state == "drifted"
+
+    def client(client_id: str, key: str) -> dict:
+        return {
+            "client": client_id,
+            "found": True,
+            "keys": [key] if right else sorted([key, EXAMPLE_OTHER_THUMBPRINT]),
+            "replay": right,
+            "secrets": [] if right else [EXAMPLE_PREFIX],
+            "device_code": not right,
+            "held_keys": [] if state == "unset" else [key],
+            "held_replay": state != "unset",
+            "held_alone": state != "unset",
+        }
+
+    missing = [] if right else ["groups", "email", "email_verified"]
+    return {
+        "read": True,
+        # Never set up, the sign-in client pins a key HQ no longer signs with.
+        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in)
+        | ({"keys": [EXAMPLE_OTHER_THUMBPRINT]} if state == "unset" else {}),
+        "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID),
+        "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": state != "unset"},
+        "agents": [
+            {
+                "client": agent,
+                "found": True,
+                "device_code": True,
+                "restricted": right,
+                "groups": ["admins"] if right else [],
+            }
+            for agent in sorted(grants)
+        ],
+        "settings": [
+            {"key": key, "value": "open" if drifted and key == "allowUserSignups" else value}
+            for key, value in _POCKET_ID_SETTINGS
+        ],
+    }
+
+
+def pocket_id_manager(state: PocketIDState) -> None:
     """HQ's API in Pocket ID as the controller last reported it: its key made
-    and Pocket ID refusing it until the operator registers the manager client,
-    or registered and applied."""
+    and the manager client not registered yet, registered and applied with the
+    host's TPM holding the key and every reading right, that key taken before
+    and refused now, that key no longer loaded by the TPM, registered with
+    nothing in Pocket ID set yet, or registered with each thing it held
+    before changed."""
 
     record = ManagedResource.objects.get(key=API_RECORD)
-    said = "Pocket ID does not take HQ's key. Register HQ's manager client with the values on the Connections page."
+    registered = state in {"registered", "unset", "drifted"}
+    said = {
+        "refused": "Pocket ID took HQ's manager key before and refuses it now. Register it again with the values on "
+        "the Connections page.",
+        "unusable": "HQ's manager key cannot be used: the host's TPM signer refused: this host's TPM no longer "
+        "loads HQ's controller key.",
+    }
     condition = (
-        {"type": READY, "status": True, "reason": "Reconciled", "message": ""}
-        if registered
-        else {"type": DEGRADED, "status": True, "reason": "Unregistered", "message": said}
+        {"type": DEGRADED, "status": True, "reason": state.capitalize(), "message": said[state]}
+        if state in said
+        else {
+            "type": READY,
+            "status": True,
+            "reason": "Registered" if registered else state.capitalize(),
+            "message": "" if registered else "HQ's manager client is not registered in Pocket ID yet.",
+        }
     )
     accepted = sorted([*record.spec["permissions"], "own_device"]) if registered else []
     status = {
         "accepted": accepted,
         "granted": sorted(record.spec["grants"]) if registered else [],
-        "key_id": EXAMPLE_KEY_ID,
-        "public_key": EXAMPLE_PUBLIC_KEY,
-        "registered": registered,
+        "key_id": EXAMPLE_KEY_ID if state != "unusable" else "",
+        "public_key": EXAMPLE_PUBLIC_KEY if state != "unusable" else "",
+        "registered": state not in {"unregistered", "unusable"},
+        "refused": state == "refused",
+        "documents": registered,
+        "allowlisted": [DOCUMENT] if registered else [],
+        "names": {DOCUMENT: DOCUMENT_NAME} if registered else {},
+        "held_by": "TPM 2.0 STM" if state != "unusable" else "",
+        "unusable": "the host's TPM signer refused: this host's TPM no longer loads HQ's controller key"
+        if state == "unusable"
+        else "",
+        "key_command": EXAMPLE_RENEW if state == "unusable" else "",
+        **(_pocket_id_reading(state, record.spec["grants"]) if registered else {}),
     }
     ManagedResource.objects.filter(pk=record.pk).update(
         last_observed_at=now(), observed_generation=record.generation, status=status, conditions=[condition]

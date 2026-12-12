@@ -62,6 +62,7 @@ type setupVars struct {
 	Verified       []string `json:"verified"`
 	Wanted         []string `json:"wanted"`
 	PassStarters   []string `json:"pass_starters"`
+	RunOnce        []string `json:"run_once"`
 	UnitPatterns   []string `json:"unit_patterns"`
 	SecretsUnit    string   `json:"secrets_unit"`
 	WebUnit        string   `json:"web_unit"`
@@ -110,13 +111,17 @@ func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	once, err := runOnce(units, shipped, append(slices.Clone(shipped), wanted...))
+	if err != nil {
+		return nil, err
+	}
 	patterns := make([]string, len(unitSuffixes))
 	for i, suffix := range unitSuffixes {
 		patterns[i] = "severino-hq*" + suffix
 	}
 	return json.Marshal(setupVars{
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
-		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, UnitPatterns: patterns,
+		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, RunOnce: once, UnitPatterns: patterns,
 		SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, AutomationUnit: AutomationUnit,
 		HostProgram: HostProgram, Container: hostcore.Container,
 		Host: hostVars{

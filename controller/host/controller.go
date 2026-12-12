@@ -49,6 +49,9 @@ type Controller struct {
 	// UnitSocket is root's socket for a container's unit (UnitSocket on a
 	// host); its directory is lent to the pass when it is there.
 	UnitSocket string
+	// ClientKey is what holds HQ's manager key; its socket's directory, when
+	// the TPM holds it, is the only one of the signer's the pass is lent.
+	ClientKey ClientKey
 	// Grants is every token a pass may hand root, and where each goes
 	// (Grants of the host configuration on a host).
 	Grants []Grant
@@ -266,6 +269,7 @@ func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
 		}
 		args = append(args, grants...)
 		args = append(args, c.unitSocket()...)
+		args = append(args, c.ClientKey.lend()...)
 	}
 	args = append(args,
 		"--mount", "type=volume,source="+volumeAt(filepath.Dir(bridge)).Name+",target="+filepath.Dir(bridge)+",readonly",
@@ -379,9 +383,6 @@ func readOnly(source, target string) string {
 // the whole tree: issuance replaces a lineage directory and the files in it,
 // which an unprivileged process cannot do to what another account owns.
 func (c *Controller) prepareACME() error {
-	if err := os.MkdirAll(c.ACME, 0o700); err != nil {
-		return err
-	}
 	return c.ownTree(c.ACME)
 }
 

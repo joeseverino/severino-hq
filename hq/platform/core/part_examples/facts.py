@@ -742,6 +742,25 @@ FACTS_STATES = {
         },
         premise=(_ONE_LINE, ".fact:nth-child(even) > .fact-value"),
     ),
+    # Labels longer than their column in a list held narrow, as a sign-in
+    # service's clients are drawn: an identifier that wraps beside a value of
+    # several lines, between two shorter ones, and words that wrap beside a
+    # value of one line. Each label stands in its own row, clear of the fact
+    # above it.
+    "list-labels": Example(
+        '<div style="max-inline-size: 300px">{% facts %}'
+        "{% for client, said in clients %}{% fact client %}{% listed said %}{% endfact %}{% endfor %}"
+        '{% fact "Example setting read from its environment" value="On" %}'
+        '{% fact "Example kind" value="Client" %}'
+        "{% endfacts %}</div>",
+        lambda: {
+            "clients": (
+                ("example-client", dotted("1 example key", "Replay protection on", "No secret", "Any user")),
+                ("example-client-manager", dotted("1 example key", "Replay protection on", "No secret", "Any user")),
+                ("example-runner", dotted("No secret", "Device code on", "Groups admins")),
+            ),
+        },
+    ),
     # Short facts in a section across the page, one with its detail under
     # its value, as a proposal's commit is drawn: the pairs go across the
     # frame rather than down its start, in columns every row shares. Then

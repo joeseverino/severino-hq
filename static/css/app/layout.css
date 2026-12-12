@@ -88,15 +88,14 @@
 .section-tracks, .section-tracks > .section-body { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
 .section-tracks > .section-head { grid-column: 1 / -1; }
 .section-tracks > .section-body { row-gap: var(--space-3); }
-/* A member grown past what a card holds, by what a reader opened (a fold, a
-   chart's data) or by a table longer than a card (`data-long`, drawn_tables),
-   would stretch its partners into tall empty boxes, so while one is in a row
-   the row stops sharing its height and each member stands at its own (a
-   pair's member leaves its rows, since a subgrid always fills them). A table
-   in a closed fold draws nothing and counts for nothing. */
-:is(.two-col, .split, .section-flow, .domain-charts):has(> .section :is(details[open], .table-scroll[data-long]):not(details:not([open]) *)) > .section:not(details) {
-  display: flex;
-  align-self: start;
+/* A layout any of whose members is or holds a fold, or holds a table longer
+   than a card (`data-long`, drawn_tables), does not share its rows' height:
+   each member stands at its own, so opening a fold changes no other member,
+   and a long table never stretches its partners into tall empty boxes (a
+   pair's member leaves its rows, since a subgrid always fills them). */
+:is(.two-col, .split, .section-flow, .domain-charts):has(> details, > .section :is(details, .table-scroll[data-long])) {
+  & > * { align-self: start; }
+  & > .section:not(details) { display: flex; }
 }
 
 /* Sections stacked in one column of a pair, at the pair's own gap. */
@@ -144,23 +143,22 @@
 .section-head > hgroup { flex: 9 1 auto; min-width: 0; margin: 0; }
 .section-lede { contain: inline-size; margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.45; }
 /* The heading's count, and the line about the section at the head's end (a
-   count with its unit, a window, a source), are one quiet voice. Wrapped, the
-   line's lines are as even as its words allow, so none is left with one. */
-.section-head :is(.count, .section-aside) { font-size: var(--text-2xs); color: var(--muted-2); font-weight: 500; font-variant-numeric: tabular-nums; text-wrap: balance; }
+   count with its unit, a window, a source), are one quiet voice. */
+.section-head :is(.count, .section-aside) { font-size: var(--text-2xs); color: var(--muted-2); font-weight: 500; font-variant-numeric: tabular-nums; }
 /* A link in that line is set at the size of its link to the rest
    (`.btn.quiet`), which tells it from the words beside it (WCAG 1.4.1)
    with no underline, so it reads the same alone or among them. A link with
    a class of its own is a control and sizes itself. */
 :where(.section-aside) a:where(:not([class]), .external-link) { font-size: var(--text-xs); }
 /* What sits beside the heading is one box, so its parts (a count, a dot, a
-   link) wrap as one line of text. It sits at the row's end, and under the
-   heading at the end too, as a page head's actions do. It takes the row's
-   spare width, its words set at its end, because WebKit's max-content for a
-   line of inline boxes can fall a fraction of a pixel short of the width that
-   line lays out at, which would wrap it at its own width. */
+   link) wrap as one line of text. It sits at the row's end. It takes the
+   row's spare width, its words set at its end, because WebKit's max-content
+   for a line of inline boxes can fall a fraction of a pixel short of the
+   width that line lays out at, which would wrap it at its own width. */
 .section-head > .section-aside { flex: 1 1 auto; text-align: end; }
 /* A block in it (a nav of links) is as wide as what it holds, at the end. */
 :where(.section-aside > *) { inline-size: fit-content; margin-inline-start: auto; }
+/* On a phone's screen a head is laid out by the screen's width (surfaces.css). */
 /* A bare figure counting what a heading heads stands in that heading (a
    section's, a summary's, a group row's, a tab's), after the words it
    counts: a quiet figure, never louder than they are. */

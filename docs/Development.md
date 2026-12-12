@@ -133,6 +133,7 @@ database it opens; `tools/dev/dev.sh` refuses what env cannot express.
 | `dev:scratch --no-reload` | one that only needs to answer: one process instead of three |
 | `dev:scratch --runner` | one with the automation worker beside it, to walk Playbooks end to end ([The automation worker beside a development server](#the-automation-worker-beside-a-development-server)) |
 | `dev` | the long-lived server behind a TLS proxy, configured by the gitignored `dev.local.toml` (copy `tools/dev/dev.local.example.toml`), with the automation worker always beside it |
+| `dev --sign-in-key` | prints the Issuer, Subject, Audience and public key `dev`'s sign-in client registers at the identity provider ([Single sign-on](Install.md#single-sign-on)), its key kept beside `dev`'s database |
 
 Every one collects versioned assets and runs Uvicorn with reload on the
 production ASGI path, through `tools/dev/serve.py`, which answers a loopback

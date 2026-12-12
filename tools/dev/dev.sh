@@ -107,6 +107,12 @@ if [ "${usage_plan:-false}" = true ]; then
     exit 0
 fi
 
+if [ "${usage_sign_in_key:-false}" = true ]; then
+    # The key beside this database, made there first if there is none. The
+    # command signs no session, so the signing key is a placeholder.
+    DJANGO_SECRET_KEY=unused-by-sign-in-key exec uv run python manage.py sign_in_key
+fi
+
 if [ "$profile" = secure ] \
     && [ "$(git rev-parse --path-format=absolute --git-dir)" != "$(git rev-parse --path-format=absolute --git-common-dir)" ]; then
     die "The proxied server runs from the main checkout, never a linked worktree. Use mise run dev:scratch."
@@ -132,9 +138,7 @@ if [ "$profile" = secure ]; then
     # HQ_DEV_OP is the reading command with its arguments, such as `op`.
     # shellcheck disable=SC2086
     DJANGO_SECRET_KEY=$($HQ_DEV_OP read "${HQ_DEV_SECRET_REF:?}")
-    # shellcheck disable=SC2086
-    SEVERINO_OIDC_CLIENT_SECRET=$($HQ_DEV_OP read "${HQ_DEV_OIDC_SECRET_REF:?}")
-    export DJANGO_SECRET_KEY SEVERINO_OIDC_CLIENT_SECRET
+    export DJANGO_SECRET_KEY
 elif [ ! -f "$state/secret.env" ]; then
     # A throwaway key in the file the scratch tasks load, so a session
     # `mise run dev:session` mints validates here. Worth nothing past this database.

@@ -1076,6 +1076,7 @@ const (
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
 	ResourceKindCalendarFeed                 ResourceKind = "calendar.feed"
 	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
+	ResourceKindCloudflareAPIToken           ResourceKind = "cloudflare.api_token"
 	ResourceKindCloudflareAccessApp          ResourceKind = "cloudflare.access_app"
 	ResourceKindCloudflareAccessServiceToken ResourceKind = "cloudflare.access_service_token"
 	ResourceKindCloudflareAlert              ResourceKind = "cloudflare.alert"
@@ -1083,6 +1084,7 @@ const (
 	ResourceKindCloudflareContactSubmission  ResourceKind = "cloudflare.contact_submission"
 	ResourceKindCloudflareD1Database         ResourceKind = "cloudflare.d1_database"
 	ResourceKindCloudflareDNSRecord          ResourceKind = "cloudflare.dns_record"
+	ResourceKindCloudflareDNSToken           ResourceKind = "cloudflare.dns_token"
 	ResourceKindCloudflareEdgeCertificate    ResourceKind = "cloudflare.edge_certificate"
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
@@ -1170,6 +1172,8 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindCalendarSubscription:
 		return true
+	case ResourceKindCloudflareAPIToken:
+		return true
 	case ResourceKindCloudflareAccessApp:
 		return true
 	case ResourceKindCloudflareAccessServiceToken:
@@ -1183,6 +1187,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareD1Database:
 		return true
 	case ResourceKindCloudflareDNSRecord:
+		return true
+	case ResourceKindCloudflareDNSToken:
 		return true
 	case ResourceKindCloudflareEdgeCertificate:
 		return true
@@ -1447,12 +1453,14 @@ const (
 	SweptAdGuardRewrite               SweptKind = "adguard.rewrite"
 	SweptCaddyRoute                   SweptKind = "caddy.route"
 	SweptCalendarFeed                 SweptKind = "calendar.feed"
+	SweptCloudflareAPIToken           SweptKind = "cloudflare.api_token"
 	SweptCloudflareAccessApp          SweptKind = "cloudflare.access_app"
 	SweptCloudflareAccessServiceToken SweptKind = "cloudflare.access_service_token"
 	SweptCloudflareAlert              SweptKind = "cloudflare.alert"
 	SweptCloudflareContactSubmission  SweptKind = "cloudflare.contact_submission"
 	SweptCloudflareD1Database         SweptKind = "cloudflare.d1_database"
 	SweptCloudflareDNSRecord          SweptKind = "cloudflare.dns_record"
+	SweptCloudflareDNSToken           SweptKind = "cloudflare.dns_token"
 	SweptCloudflareEdgeCertificate    SweptKind = "cloudflare.edge_certificate"
 	SweptCloudflareRedirect           SweptKind = "cloudflare.redirect"
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
@@ -1512,6 +1520,8 @@ func (e SweptKind) Valid() bool {
 		return true
 	case SweptCalendarFeed:
 		return true
+	case SweptCloudflareAPIToken:
+		return true
 	case SweptCloudflareAccessApp:
 		return true
 	case SweptCloudflareAccessServiceToken:
@@ -1523,6 +1533,8 @@ func (e SweptKind) Valid() bool {
 	case SweptCloudflareD1Database:
 		return true
 	case SweptCloudflareDNSRecord:
+		return true
+	case SweptCloudflareDNSToken:
 		return true
 	case SweptCloudflareEdgeCertificate:
 		return true
@@ -1968,6 +1980,17 @@ type Capability struct {
 	Kind ResourceKind `json:"kind"`
 }
 
+// ClientAssertionSeconds How long a client assertion stands, from its iat to its exp.
+type ClientAssertionSeconds = int
+
+// CloudflareAPITokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
+type CloudflareAPITokenRecord struct {
+	ConnectionRef string   `json:"connection_ref"`
+	Granted       []string `json:"granted"`
+	ID            string   `json:"id"`
+	Status        string   `json:"status,omitempty"`
+}
+
 // CloudflareAccessAppAccessPolicyRecord defines model for CloudflareAccessAppAccessPolicyRecord.
 type CloudflareAccessAppAccessPolicyRecord struct {
 	ID   string `json:"id,omitempty"`
@@ -2052,6 +2075,14 @@ type CloudflareD1DatabaseRecord struct {
 	Name          string `json:"name"`
 	UUID          string `json:"uuid"`
 	Version       string `json:"version,omitempty"`
+}
+
+// CloudflareDNSTokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
+type CloudflareDNSTokenRecord struct {
+	ConnectionRef string   `json:"connection_ref"`
+	Granted       []string `json:"granted"`
+	ID            string   `json:"id"`
+	Status        string   `json:"status,omitempty"`
 }
 
 // CloudflareEdgeCertificateRecord One cloudflare.edge_certificate record: Edge certificate.
@@ -2362,11 +2393,11 @@ type GitHubDeliverySpec struct {
 // GitHubDependencyRunBranch One branch as the run's report says Renovate left it
 // (“controller/host/renovate.go“ readReport).
 type GitHubDependencyRunBranch struct {
-	Branch      string   `json:"branch"`
-	Files       []string `json:"files,omitempty"`
-	PullRequest int      `json:"pull_request,omitempty"`
-	Repository  string   `json:"repository"`
-	Result      string   `json:"result"`
+	Branch      string                       `json:"branch"`
+	PullRequest int                          `json:"pull_request,omitempty"`
+	Repository  string                       `json:"repository"`
+	Result      string                       `json:"result"`
+	Upgrades    []GitHubDependencyRunUpgrade `json:"upgrades,omitempty"`
 }
 
 // GitHubDependencyRunRecord One account's update run: what root reported of it, never its log.
@@ -2378,6 +2409,16 @@ type GitHubDependencyRunRecord struct {
 	Owner        string                      `json:"owner"`
 	Repositories []string                    `json:"repositories,omitempty"`
 	StartedAt    string                      `json:"started_at,omitempty"`
+}
+
+// GitHubDependencyRunUpgrade One dependency a branch moves, as the run's report says Renovate would
+// move it (“controller/host/renovate.go“ readReport).
+type GitHubDependencyRunUpgrade struct {
+	Digest     string `json:"digest,omitempty"`
+	File       string `json:"file"`
+	Image      string `json:"image"`
+	Tag        string `json:"tag,omitempty"`
+	UpdateType string `json:"update_type,omitempty"`
 }
 
 // GitHubDeploymentSpec A github.deployment declaration: the deployment an apply makes, and the state its status is to say.
@@ -3543,11 +3584,20 @@ type PocketIDAPISpec struct {
 	// Name What Pocket ID calls the API, when HQ makes it.
 	Name string `json:"name"`
 
+	// Origin HQ's own address, the issuer each of the manager client's assertions names.
+	Origin string `json:"origin"`
+
 	// Permissions Every other permission the API lists, by its key.
 	Permissions map[string]PocketIDAPISpecPocketIDPermission `json:"permissions"`
 
+	// Reads What each apply reads of Pocket ID's own settings beside HQ's API.
+	Reads PocketIDAPISpecPocketIDReads `json:"reads"`
+
 	// Resource HQ's API there, by its resource: the audience HQ checks each token for.
 	Resource string `json:"resource"`
+
+	// SignIn The client people sign in to HQ through, whose credential HQ reads and never writes.
+	SignIn string `json:"sign_in"`
 }
 
 // PocketIDAPISpecPocketIDGrant What one agent's client may ask HQ's API for.
@@ -3568,22 +3618,149 @@ type PocketIDAPISpecPocketIDPermission struct {
 	Name string `json:"name"`
 }
 
+// PocketIDAPISpecPocketIDReads What an apply checks Pocket ID's policies for and which settings it reads.
+type PocketIDAPISpecPocketIDReads struct {
+	// Claims The claims an agent carries its operator's role in, in its access token.
+	Claims []string `json:"claims"`
+
+	// Scopes The standard scopes an agent's sign-in asks for so Pocket ID releases them.
+	Scopes []string `json:"scopes"`
+
+	// Settings Pocket ID's settings HQ shows, by their API names.
+	Settings []string `json:"settings"`
+}
+
 // PocketIDAPIStatus What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.
 type PocketIDAPIStatus struct {
 	// Accepted The permission keys Pocket ID lists for the API.
 	Accepted []string `json:"accepted"`
 
+	// Agents Each client HQ granted that Pocket ID lists, as the last read found it.
+	Agents []PocketIDAPIStatusPocketIDClient `json:"agents"`
+
+	// Allowlisted The metadata documents Pocket ID's allowlist names, each a URL or a pattern of them.
+	Allowlisted []string `json:"allowlisted"`
+
+	// Documents Whether Pocket ID admits agents named by a Client ID Metadata Document, at every permission but own_device.
+	Documents bool `json:"documents"`
+
 	// Granted The clients HQ granted, by client id.
 	Granted []string `json:"granted"`
+
+	// HeldBy What holds that key: the host's TPM, by its maker, or the controller's key file.
+	HeldBy string `json:"held_by"`
+
+	// KeyCommand The command on the host that makes the manager's key usable again, when it is not.
+	KeyCommand string `json:"key_command"`
 
 	// KeyID The RFC 7638 thumbprint of the key the manager client signs with.
 	KeyID string `json:"key_id"`
 
+	// ManagerClient HQ's manager client, as the last read found it.
+	ManagerClient PocketIDAPIStatusPocketIDClient `json:"manager_client"`
+
+	// Names The name each agent named by a metadata document gives itself there, by its client id.
+	Names map[string]string `json:"names"`
+
+	// Policy Pocket ID's default claim-mapping policy.
+	Policy PocketIDAPIStatusPocketIDPolicy `json:"policy"`
+
+	// Public The clients HQ granted that Pocket ID holds as public, which act only on behalf of people.
+	Public []string `json:"public"`
+
 	// PublicKey That key's public half, as the JWK the manager client's federated credential pins.
 	PublicKey string `json:"public_key"`
 
-	// Registered Whether Pocket ID took the manager client's signed assertion.
+	// Read Whether an apply has read Pocket ID's clients, policies and settings.
+	Read bool `json:"read"`
+
+	// Refused Whether Pocket ID refuses that key now, having taken it before; false until it took it.
+	Refused bool `json:"refused"`
+
+	// Registered Whether Pocket ID has taken an assertion the manager client signed with this key.
 	Registered bool `json:"registered"`
+
+	// Settings The settings HQ shows, as Pocket ID gives them.
+	Settings []PocketIDAPIStatusPocketIDSetting `json:"settings"`
+
+	// SignInClient HQ's sign-in client, as the last read found it.
+	SignInClient PocketIDAPIStatusPocketIDClient `json:"sign_in_client"`
+
+	// Unusable Why the host's signer cannot use the manager's key, when it cannot; empty when it can.
+	Unusable string `json:"unusable"`
+}
+
+// PocketIDAPIStatusPocketIDClient One client in Pocket ID as an apply read it: how it proves itself, who
+// may sign in through it and what it holds, and, for HQ's own two, what HQ
+// has read right on it before.
+type PocketIDAPIStatusPocketIDClient struct {
+	// Addresses Each key set address a federated credential names in place of keys.
+	Addresses []string `json:"addresses"`
+
+	// Client Its client id.
+	Client string `json:"client"`
+
+	// DeviceCode Whether it may sign people in with a device code.
+	DeviceCode bool `json:"device_code"`
+
+	// Found Whether Pocket ID lists it.
+	Found bool `json:"found"`
+
+	// Groups Its allowed groups, by name.
+	Groups []string `json:"groups"`
+
+	// HeldAlone Whether an apply has read it holding no secret before.
+	HeldAlone bool `json:"held_alone"`
+
+	// HeldKeys The one key its credentials pinned the last time they pinned one alone.
+	HeldKeys []string `json:"held_keys"`
+
+	// HeldReplay Whether an apply has read Replay protection on before.
+	HeldReplay bool `json:"held_replay"`
+
+	// Keys The RFC 7638 thumbprint of each public key its federated credentials pin.
+	Keys []string `json:"keys"`
+
+	// OwnDevice Whether it holds own_device on HQ's API.
+	OwnDevice bool `json:"own_device"`
+
+	// Policy Its own claim-mapping policy, where it has one; else no name.
+	Policy PocketIDAPIStatusPocketIDPolicy `json:"policy"`
+
+	// Replay Whether every federated credential has Replay protection on; false with none.
+	Replay bool `json:"replay"`
+
+	// Restricted Whether only members of its allowed groups may sign in.
+	Restricted bool `json:"restricted"`
+
+	// Secrets The first characters of each of its secrets.
+	Secrets []string `json:"secrets"`
+}
+
+// PocketIDAPIStatusPocketIDPolicy A claim-mapping policy as an apply read it: which of an agent's role
+// claims it keeps out of access tokens, and whether HQ has read it keeping
+// none out before.
+type PocketIDAPIStatusPocketIDPolicy struct {
+	// Held Whether an apply has read it putting every role claim there.
+	Held bool `json:"held"`
+
+	// Missing The role claims it does not put in an agent's access token under the scopes an agent asks for.
+	Missing []string `json:"missing"`
+
+	// Name The policy's name in Pocket ID; empty for a client on the default.
+	Name string `json:"name"`
+}
+
+// PocketIDAPIStatusPocketIDSetting One of Pocket ID's settings HQ shows, as an apply read it.
+type PocketIDAPIStatusPocketIDSetting struct {
+	// Environment Whether Pocket ID's environment sets it, so its screens cannot change it.
+	Environment bool `json:"environment"`
+
+	// Key The setting, by the name Pocket ID's API gives it.
+	Key string `json:"key"`
+
+	// Value Its value, as Pocket ID's API gives it.
+	Value string `json:"value"`
 }
 
 // PocketIDDevice The key of the permission that marks a client as its owner's own device.

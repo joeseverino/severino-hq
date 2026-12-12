@@ -50,7 +50,7 @@ def _login_refused(state: UpdateState) -> Read:
 
 # The kinds of update HQ moves through its steps; the rest a person moves by
 # hand. One merged already has its pull request's steps behind it.
-_MOVED = frozenset({UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD, UpdateKind.UNOPENED})
+_MOVED = frozenset({UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD})
 _OPENING = _MOVED - {UpdateKind.MERGED}
 
 
@@ -346,7 +346,7 @@ def _subjects() -> dict[str, UpdateState]:
     """Each container whose update HQ moves through its steps, by its address, ``machine:container``."""
 
     states = ((item.address, update_state(item)) for item in containers())
-    return {address: state for address, state in states if _moved(state)}
+    return {address: state for address, state in states if state is not None and _moved(state)}
 
 
 # The example estate's containers, by the step each seed leaves its update at.
@@ -392,7 +392,6 @@ UPDATE = SequenceSpec(
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED, APPLY),
         # A commit merged since that leaves the app alone keeps its failed apply on its card.
         "not-applied-merged-since": Example("update-not-applied-merged-since", _UPDATED, APPLY, FAILED, APPLY),
-        "applied": Example("update-applied", _UPDATED),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
         "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY),

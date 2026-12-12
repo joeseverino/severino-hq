@@ -53,7 +53,7 @@ lazy from hq.platform.application.hq_context import hq_context
 lazy from hq.platform.application.posture import estate_posture, guide as posture_guide
 lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.visit_refresh import worth_asking
-lazy from hq.platform.mcp import listing
+lazy from hq.platform.mcp import address as mcp_address, listing
 
 from . import agent_tables, design_gallery
 from .models import AuditLog
@@ -368,23 +368,33 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         context["recent_days"] = agent_activity.RECENT.days
         # Each client's latest events, drawn as the audit log draws its rows,
         # once however many people signed it in: an audit row names the client.
-        by_client = {standing.identity.client_id: standing.activity for standing in standings}
+        by_client = {standing.identity.client_id: standing for standing in standings}
         context["agent_entries"] = tuple(
-            history.HistoryGroup(tuple(history.entries(list(activity.latest))), client)
-            for client, activity in by_client.items()
-            if activity.latest
+            history.HistoryGroup(tuple(history.entries(list(standing.activity.latest))), standing.name)
+            for standing in by_client.values()
+            if standing.activity.latest
         )
-        context["refused_count"] = sum(activity.refused for activity in by_client.values())
+        context["refused_count"] = sum(standing.activity.refused for standing in by_client.values())
         context["client_setup"] = agent_activity.CLIENT_SETUP
+        context["mcp_address"] = mcp_address()
         context["placement"] = agent_devices.placement_posture()
         own = [(device, own_device_actions(device, here)) for device in devices_of(self.request.user)]
         context["devices"] = agent_tables.own_devices(own)
         context["access_action"] = access_action(agent_access.agents_paused())
-        # What each agent may ask HQ's API for, once HQ manages that API.
+        # What each agent may ask HQ's API for, once HQ manages that API: each
+        # granted client, then each metadata document Pocket ID admits, whose
+        # agents share one grant no row of HQ's removes.
         if api := agent_access.declared():
             held = (api.spec.get("grants") or {}).items()
+            applied = agent_access.applied(api)
+            shared = {"delegated": applied.documents, "machine": ()}
             context["grants"] = agent_tables.grants(
-                [(client, grant, grant_actions(client, here)) for client, grant in held]
+                [
+                    *((client, grant, grant_actions(client, here)) for client, grant in held),
+                    *((document, shared, ()) for document in applied.allowlisted),
+                ],
+                # An agent named by a metadata document is a public client.
+                public={*applied.public, *applied.allowlisted},
             )
             context["grants_api"] = entity_link(api.kind, api.key, label=record_name(api.kind, api.spec, api.key))
             if runs_here(SET_AGENT_GRANT):

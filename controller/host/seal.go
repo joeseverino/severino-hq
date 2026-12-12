@@ -28,9 +28,6 @@ import (
 //
 // Run as often as a pass is, it changes nothing once both are in place.
 func (m *Machine) prepareSeal() error {
-	if err := os.MkdirAll(m.Seal, 0o700); err != nil {
-		return err
-	}
 	seeds, err := filepath.Glob(filepath.Join(m.Seal, "*.seed"))
 	if err != nil {
 		return err
@@ -91,9 +88,6 @@ func (m *Machine) publishSealKey(key sealing.Key) error {
 	if have, err := os.ReadFile(m.SealPublic); err == nil && bytes.Equal(have, want) {
 		return nil
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(m.SealPublic), 0o755); err != nil {
 		return err
 	}
 	return atomicfile.WriteFile(m.SealPublic, want, 0o644)

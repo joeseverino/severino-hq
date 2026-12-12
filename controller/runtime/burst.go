@@ -14,6 +14,11 @@ const BurstWindow = 100 * time.Millisecond
 // nothing happens: HQ's declaration, which holds a channel's silence to it.
 var InboundHeartbeat = time.Duration(api.MustLimit("InboundHeartbeatSeconds", "default")) * time.Second
 
+// AssertionLifetime is how long a client assertion HQ signs stands, from its
+// iat to its exp: HQ's declaration (core.sign_in_key), which the host's
+// signer and the controller's own key sign to as HQ's web does.
+var AssertionLifetime = time.Duration(api.MustLimit("ClientAssertionSeconds", "default")) * time.Second
+
 // Burst is what a reader tells HQ next: the events it heard close together,
 // as one batch, or that it is still listening. The first event opens a
 // window of Window, and the batch is due when the window ends or it holds

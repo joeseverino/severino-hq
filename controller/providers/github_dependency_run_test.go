@@ -227,7 +227,7 @@ func TestAPlanSpanningTwoOwnersInOneTokenIsRefused(t *testing.T) {
 
 const dependencyResult = `{"version":1,"started_at":"2030-01-02T03:00:00Z","finished_at":"2030-01-02T03:20:00Z",
 "runs":[{"owner":"example","repositories":["example/app"],"exit_code":0,"outcome":"ok",
-"branches":[{"repository":"example/app","branch":"renovate/example-app-2.x","result":"pr-created","pull_request":52,"files":["compose/example/compose.yml"]}]},
+"branches":[{"repository":"example/app","branch":"renovate/example-app-2.x","result":"pr-created","pull_request":52,"upgrades":[{"file":"compose/example/compose.yml","image":"example/app","tag":"2.0.1","digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","update_type":"major"}]}]},
 {"owner":"example-org","repositories":["example-org/site"],"exit_code":1,"outcome":"failed","branches":[]}]}`
 
 func writeResult(t *testing.T, text string) string {
@@ -259,8 +259,9 @@ func TestTheRunResultIsReadOnceItIsNews(t *testing.T) {
 	if ok.ExitCode == nil || *ok.ExitCode != 0 {
 		t.Fatalf("a run that exited 0 says so: %+v", ok)
 	}
-	if len(ok.Branches) != 1 || ok.Branches[0].Result != "pr-created" || ok.Branches[0].PullRequest == nil || *ok.Branches[0].PullRequest != 52 {
-		t.Fatalf("each branch the run's report names, with its pull request: %+v", ok.Branches)
+	if len(ok.Branches) != 1 || ok.Branches[0].Result != "pr-created" || ok.Branches[0].PullRequest == nil || *ok.Branches[0].PullRequest != 52 ||
+		len(ok.Branches[0].Upgrades) != 1 || ok.Branches[0].Upgrades[0].Tag != "2.0.1" {
+		t.Fatalf("each branch the run's report names, with its pull request and what it moves: %+v", ok.Branches)
 	}
 	if h.minted() != 0 {
 		t.Fatal("a run that is not due mints nothing")
@@ -300,6 +301,8 @@ func TestAMalformedRunResultIsRefused(t *testing.T) {
 		"foreign branch": strings.Replace(dependencyResult, `{"repository":"example/app"`, `{"repository":"example-org/site"`, 1),
 		"bad result":     strings.Replace(dependencyResult, `"pr-created"`, `"PR Created!"`, 1),
 		"no pr number":   strings.Replace(dependencyResult, `"pull_request":52`, `"pull_request":0`, 1),
+		"bad digest":     strings.Replace(dependencyResult, `"digest":"sha256:0123`, `"digest":"sha256:Z123`, 1),
+		"bad move":       strings.Replace(dependencyResult, `"image":"example/app"`, `"image":"${REGISTRY}/app"`, 1),
 	} {
 		h := newDependencyRunHarness(t, runtime.DependencyUpdatesPlan{}, runtime.Environment{DependencyRun: writeResult(t, text)})
 		_, err := h.read(t)

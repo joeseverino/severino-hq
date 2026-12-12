@@ -1874,18 +1874,24 @@ worker's claim.
 Every update of a running image has one state, `app_updates.update_state`,
 which the finding and the container page both draw: its words ("<container>
 has an update, <move>", the move from the pull request's pin, else the default
-branch's, else the registry's latest), its one action, and the reason there is
+branch's, else the held branch's), its one action, and the reason there is
 none. A pull request open is Approve, through `approval_of`: the standing of
 the newest preview or merge at the head once one is asked, the reason the
 press would be refused now, or the sentence saying what the press does. A pin the default branch's head holds that the container does
 not run (the repository record's `compose_images`) is Apply, which queues the
 playbook at that head on the machines the app runs on (`app_update.apply`, through
-`apply_of`). A branch Renovate holds with no pull request (a branch of the last
-dependency run's report, `dependency_updates.Branch`), or a release Renovate
-has not seen, is Create PR (`app_update.open`, `app_update_open.py`): it asks a
-dependency run of that one repository, naming the held branch as Renovate's
+`apply_of`). A branch Renovate holds with no pull request for the image the
+container runs (an upgrade of a branch of the last dependency run that ended
+`ok`, `app_updates.held_of`), its target that upgrade's tag and digest, is
+Create PR (`app_update.open`, `app_update_open.py`): it asks a dependency run
+of that one repository, naming the held branch as Renovate's
 `checkedBranches`, and its card follows the run's outcome, which names the
-pull request the run opened. A repository that holds the app's directory but
+pull request the run opened. For a container a repository manages, nothing
+else is an update: a release Renovate's rules hold back has no state, raises
+nothing and counts nowhere. Where Renovate offers more than one, the card
+takes the lowest version (`app_updates.first_step`). The registry's reading
+vets that target, and a change of its tags asks the managing repository's run
+(`dependency_updates.ring_runs`). A repository that holds the app's directory but
 not the file the container runs from says so, and a container no repository
 holds keeps the upgrade plan's steps by hand. While something holds the press
 back, the card draws it unusable with that reason and the finding names the

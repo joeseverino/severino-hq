@@ -1,1 +1,111 @@
-{"problems":[],"repositories":{"example/app":{"problems":[{"name":"renovate","level":40,"msg":"Package lookup failures"}],"branches":[{"baseBranch":"main","branchName":"renovate/example-app-2.x","prNo":52,"prTitle":"Update example/app Docker tag to v2","result":"pr-created","upgrades":[{"datasource":"docker","depName":"example/app","currentVersion":"1.4.0","currentValue":"1.4.0","newValue":"2.0.1","newVersion":"2.0.1","newDigest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","packageFile":"compose/example/compose.yml","updateType":"major","packageName":"example/app"}]},{"baseBranch":"main","branchName":"renovate/example-worker-5.x","prNo":null,"prTitle":"Update example/worker Docker tag to v5","result":"pending","prBlockedBy":"AwaitingTests","upgrades":[{"datasource":"docker","depName":"example/worker","displayPending":"5.0.0","currentVersion":"4.2.0","currentValue":"4.2.0","newValue":"5.0.0","newVersion":"5.0.0","packageFile":"compose/example/compose.yml","updateType":"major","packageName":"example/worker"},{"datasource":"docker","depName":"example/worker","currentVersion":"4.2.0","currentValue":"4.2.0","newValue":"5.0.0","newVersion":"5.0.0","packageFile":"compose/web/compose.yaml","updateType":"major","packageName":"example/worker"}]},{"baseBranch":"main","branchName":"renovate/example-cache-7.x","prNo":null,"prTitle":"Update example/cache Docker tag to v7","result":"needs-approval","upgrades":[{"datasource":"docker","depName":"example/cache","currentValue":"6","newValue":"7","packageFile":"compose/example/compose.yml","updateType":"major","packageName":"example/cache"}]},{"baseBranch":"main","branchName":"renovate/../escape","result":"pr-created","prNo":9,"upgrades":[]},{"baseBranch":"main","branchName":"renovate/odd","result":"Not A Result","prNo":null,"upgrades":[]}],"packageFiles":{"docker-compose":[{"packageFile":"compose/example/compose.yml","deps":[{"depName":"example/app","currentValue":"1.4.0","datasource":"docker","updates":[]}]}]},"platform":"github","defaultBranch":"main","dependencyDashboardIssue":3,"status":"activated"},"example/other":{"problems":[],"branches":[{"baseBranch":"main","branchName":"renovate/other-1.x","prNo":4,"result":"already-existed","upgrades":[]}],"packageFiles":{}}}}
+{
+ "problems": [],
+ "repositories": {
+  "example/app": {
+   "problems": [],
+   "branches": [
+    {
+     "baseBranch": "main",
+     "branchName": "renovate/postgres-16.x",
+     "prNo": 52,
+     "prTitle": "Update postgres Docker tag to v16.16",
+     "result": "pr-created",
+     "upgrades": [
+      {
+       "datasource": "docker",
+       "depName": "postgres",
+       "packageName": "postgres",
+       "currentVersion": "16.4",
+       "currentValue": "16.4",
+       "currentDigest": "sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412",
+       "newValue": "16.16",
+       "newVersion": "16.16",
+       "newDigest": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+       "packageFile": "apps/db/compose.yaml",
+       "updateType": "minor"
+      }
+     ]
+    },
+    {
+     "baseBranch": "main",
+     "branchName": "renovate/postgres-19.x",
+     "prNo": null,
+     "prTitle": "Update postgres Docker tag to v19",
+     "result": "not-scheduled",
+     "upgrades": [
+      {
+       "datasource": "docker",
+       "depName": "postgres",
+       "packageName": "postgres",
+       "currentVersion": "16.4",
+       "currentValue": "16.4",
+       "currentDigest": "sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412",
+       "newValue": "19.0",
+       "newVersion": "19.0",
+       "newDigest": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+       "packageFile": "apps/db/compose.yaml",
+       "updateType": "major"
+      }
+     ]
+    }
+   ],
+   "packageFiles": {
+    "docker-compose": [
+     {
+      "packageFile": "apps/db/compose.yaml",
+      "deps": [
+       {
+        "depName": "postgres",
+        "packageName": "postgres",
+        "currentValue": "16.4",
+        "currentDigest": "sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412",
+        "datasource": "docker",
+        "updates": [
+         {
+          "bucket": "non-major",
+          "newVersion": "16.16",
+          "newValue": "16.16",
+          "newDigest": "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+          "updateType": "minor",
+          "releaseTimestamp": "2026-11-26T22:07:47.340Z",
+          "branchName": "renovate/postgres-16.x"
+         },
+         {
+          "bucket": "major",
+          "newVersion": "19.0",
+          "newValue": "19.0",
+          "newDigest": "sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+          "updateType": "major",
+          "releaseTimestamp": "2026-11-26T13:08:24.548Z",
+          "branchName": "renovate/postgres-19.x"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "packageFile": "apps/portainer/compose.yaml",
+      "deps": [
+       {
+        "depName": "portainer/portainer-ce",
+        "packageName": "portainer/portainer-ce",
+        "currentValue": "2.45.5",
+        "currentDigest": "sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a",
+        "datasource": "docker",
+        "updates": []
+       },
+       {
+        "depName": "portainer/agent",
+        "packageName": "portainer/agent",
+        "currentValue": "2.45.5",
+        "currentDigest": "sha256:e6415d010372784d42693789b3d5f4931aa7d5edf9fa2fd3490755fedb0325da",
+        "datasource": "docker",
+        "updates": []
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

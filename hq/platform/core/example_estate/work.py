@@ -89,7 +89,7 @@ FAILING = "homelab"
 # and the app its open update moves to the newer release.
 APPS = "homelab"
 UPDATED_APP = "home-automation"
-_APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation is left short below
+_APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation lacks a repository below
 # The app whose update the apps repository holds open beside it once each app
 # stands in a state of its own: the DNS server every name resolves through.
 RESOLVER_APP = "adguard"
@@ -124,7 +124,10 @@ def _declared(name: str) -> dict[str, str]:
     base, at, rest = name.partition("@")
     instance, _, kind = rest.rpartition(".")
     found: dict[str, str] = {}
-    for line in (unit_timers.SYSTEMD / (f"{base}@.{kind}" if at else name)).read_text().splitlines():
+    # A drop-in is read at its own path, a template's drop-in included.
+    for line in (
+        (unit_timers.SYSTEMD / (f"{base}@.{kind}" if at and "/" not in name else name)).read_text().splitlines()
+    ):
         key, sep, value = line.partition("=")
         if sep and not key.startswith("#"):
             found.setdefault(key.strip(), value.strip().replace("%i", instance))
@@ -370,8 +373,7 @@ def repositories():
             "spent": 37,
         },
     )
-    # The App's installation, left without the apps repository its updates
-    # need, and without the deployments write HQ asks of it.
+    # The App's installation, left without the apps repository its updates need.
     store(
         INSTALLATION_KIND,
         {
@@ -381,10 +383,11 @@ def repositories():
             "app": "severino-hq",
             "url": "https://github.com/settings/installations/41",
             "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
-            "permissions": {**granting(credential_permissions("github_app")), "deployments": "read"},
+            "permissions": granting(credential_permissions("github_app")),
         },
     )
-    # This morning's update run of the opted-in repositories, finished cleanly.
+    # This morning's update run of the opted-in repositories, finished
+    # cleanly, one app's branch held until its release is old enough.
     started = timedelta(hours=5)
     store(
         DEPENDENCY_RUN_KIND,
@@ -396,6 +399,7 @@ def repositories():
             "exit_code": 0,
             "started_at": iso(started),
             "finished_at": iso(started - timedelta(minutes=6)),
+            "branches": [held_branch()],
         },
         age=started,
     )
@@ -962,9 +966,9 @@ def worker_image_missing() -> None:
 # file HQ can't match; and the app it no longer holds, moved by hand.
 MERGED_APP, HELD_APP, UNMATCHED_APP, UNHELD_APP = "immich", "jellyfin", "nginx-proxy-manager", "portainer"
 # Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
-# ``__init__``): the installation left short, and the release Renovate has yet to open.
+# ``__init__``): the repository the installation leaves out, and the release
+# Renovate has yet to open.
 LEFT_ON_PURPOSE = (
-    ("credential-missing-permissions", _APP),
     (UNREACHED_RULE, _APP, f"example/{APPS}"),
     (IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), HELD_APP),
 )
@@ -1071,17 +1075,23 @@ def update_states(newer: dict[str, str]) -> None:
     open update, the newer releases ``newer`` names out."""
 
     amend(REPOSITORY_KIND, change=lambda record: _states(record, newer), repository=f"example/{APPS}")
-    # The morning's run left one app's branch held until its release is old enough.
-    held_back = {
+    named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
+    amend(PULL_REQUEST_KIND, named | resolver_update(newer))
+
+
+def held_branch() -> dict:
+    """Renovate's branch of the held app, waiting with no pull request, its
+    image moved to the release ``NEWER`` names."""
+
+    image = next(ImageRef.parse(image) for name, _port, image in CONTAINERS if name == HELD_APP)
+    upgrade = {"file": f"compose/{HELD_APP}/compose.yaml", "image": image.name, "tag": NEWER[HELD_APP]}
+    return {
         "repository": f"example/{APPS}",
         "branch": f"renovate/{HELD_APP}",
         "result": "pending",
         "pull_request": None,
-        "files": [f"compose/{HELD_APP}/compose.yaml"],
+        "upgrades": [{**upgrade, "update_type": "patch"}],
     }
-    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back]})
-    named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
-    amend(PULL_REQUEST_KIND, named | resolver_update(newer))
 
 
 def resolver_update(newer: dict[str, str]) -> dict:

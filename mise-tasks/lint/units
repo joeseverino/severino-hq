@@ -30,6 +30,9 @@ bar() {
         severino-hq-renovate.service) echo 14 ;;
         severino-hq-script-drift.service) echo 9 ;;
         severino-hq-secrets.service) echo 19 ;;
+        severino-hq-sign-controller@.service) echo 9 ;;
+        severino-hq-sign-probe@.service) echo 9 ;;
+        severino-hq-sign-web@.service) echo 9 ;;
         severino-hq-unit@.service) echo 7 ;;
         severino-hq-web.service) echo 7 ;;
         *) return 1 ;;

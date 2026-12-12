@@ -139,12 +139,19 @@ def declared_resources() -> tuple[ManagedResource, ...]:
     return read_once("infrastructure.declared_resources", lambda: tuple(ManagedResource.objects.all()))
 
 
+def declaration(kind: str, key: str) -> ManagedResource | None:
+    """The declaration of ``kind`` by ``key``, found in the one read of them
+    all, so a page that names several sends no statement for each."""
+
+    return next((each for each in declared_resources() if (each.kind, each.key) == (kind, key)), None)
+
+
 def enabled_resources() -> tuple[ManagedResource, ...]:
-    """Every enabled declaration, read once per projection and shared."""
+    """Every enabled declaration, from the one read of them all."""
 
     return read_once(
         "infrastructure.enabled_resources",
-        lambda: tuple(ManagedResource.objects.filter(enabled=True)),
+        lambda: tuple(resource for resource in declared_resources() if resource.enabled),
     )
 
 

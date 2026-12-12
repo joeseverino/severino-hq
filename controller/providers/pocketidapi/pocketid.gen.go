@@ -14,6 +14,131 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ClaimMappingDtoSourceType.
+const (
+	CustomClaim ClaimMappingDtoSourceType = "custom_claim"
+	Static      ClaimMappingDtoSourceType = "static"
+	UserField   ClaimMappingDtoSourceType = "user_field"
+)
+
+// Valid indicates whether the value is a known member of the ClaimMappingDtoSourceType enum.
+func (e ClaimMappingDtoSourceType) Valid() bool {
+	switch e {
+	case CustomClaim:
+		return true
+	case Static:
+		return true
+	case UserField:
+		return true
+	default:
+		return false
+	}
+}
+
+// AppConfigVariableDto defines model for AppConfigVariableDto.
+type AppConfigVariableDto struct {
+	EnvOverride bool   `json:"envOverride"`
+	IsPublic    bool   `json:"isPublic"`
+	Key         string `json:"key"`
+	Type        string `json:"type"`
+	Value       string `json:"value"`
+}
+
+// ClaimMappingDto defines model for ClaimMappingDto.
+type ClaimMappingDto struct {
+	AccessToken *bool                     `json:"accessToken,omitempty"`
+	ClaimName   string                    `json:"claimName"`
+	IDToken     *bool                     `json:"idToken,omitempty"`
+	Scope       *[]string                 `json:"scope,omitempty"`
+	SourceType  ClaimMappingDtoSourceType `json:"sourceType"`
+	SourceValue string                    `json:"sourceValue"`
+	UserInfo    *bool                     `json:"userInfo,omitempty"`
+}
+
+// ClaimMappingDtoSourceType defines model for ClaimMappingDto.SourceType.
+type ClaimMappingDtoSourceType string
+
+// ClaimMappingPolicyDto defines model for ClaimMappingPolicyDto.
+type ClaimMappingPolicyDto struct {
+	ClaimCount    *int               `json:"claimCount,omitempty"`
+	ClaimMappings *[]ClaimMappingDto `json:"claimMappings"`
+	ClientCount   *int               `json:"clientCount,omitempty"`
+	CreatedAt     *string            `json:"createdAt,omitempty"`
+	ID            *string            `json:"id,omitempty"`
+	IsDefault     *bool              `json:"isDefault,omitempty"`
+	Name          string             `json:"name"`
+}
+
+// ClaimMappingPolicyMetadataDto defines model for ClaimMappingPolicyMetadataDto.
+type ClaimMappingPolicyMetadataDto struct {
+	ClaimCount  int    `json:"claimCount"`
+	ClientCount int    `json:"clientCount"`
+	CreatedAt   string `json:"createdAt"`
+	ID          string `json:"id"`
+	IsDefault   bool   `json:"isDefault"`
+	Name        string `json:"name"`
+}
+
+// ClientCredentialsDto defines model for ClientCredentialsDto.
+type ClientCredentialsDto struct {
+	FederatedIdentities *[]ClientFederatedIdentityDto `json:"federatedIdentities"`
+	Secrets             *[]ClientSecretDto            `json:"secrets"`
+}
+
+// ClientFederatedIdentityDto defines model for ClientFederatedIdentityDto.
+type ClientFederatedIdentityDto struct {
+	Audience         *string `json:"audience,omitempty"`
+	Issuer           *string `json:"issuer,omitempty"`
+	Jwks             *string `json:"jwks,omitempty"`
+	PublicKeys       *[]any  `json:"publicKeys"`
+	ReplayProtection *bool   `json:"replayProtection,omitempty"`
+	Subject          *string `json:"subject,omitempty"`
+}
+
+// ClientSecretDto defines model for ClientSecretDto.
+type ClientSecretDto struct {
+	CreatedAt *string `json:"createdAt,omitempty"`
+	ExpiresAt *string `json:"expiresAt"`
+	ID        *string `json:"id,omitempty"`
+	IsActive  *bool   `json:"isActive,omitempty"`
+	Prefix    *string `json:"prefix,omitempty"`
+}
+
+// ClientWithAllowedGroupsDto defines model for ClientWithAllowedGroupsDto.
+type ClientWithAllowedGroupsDto struct {
+	AccessTokenDurationMinutes          int                    `json:"accessTokenDurationMinutes"`
+	AllowedUserGroups                   *[]UserGroupMinimalDto `json:"allowedUserGroups"`
+	BackchannelLogoutURL                string                 `json:"backchannelLogoutURL"`
+	CallbackURLs                        *[]string              `json:"callbackURLs"`
+	ClaimMappingPolicyID                string                 `json:"claimMappingPolicyId"`
+	ClientType                          string                 `json:"clientType"`
+	Credentials                         ClientCredentialsDto   `json:"credentials"`
+	DeviceCodeEnabled                   bool                   `json:"deviceCodeEnabled"`
+	Disabled                            bool                   `json:"disabled"`
+	HasDarkLogo                         bool                   `json:"hasDarkLogo"`
+	HasLogo                             bool                   `json:"hasLogo"`
+	ID                                  string                 `json:"id"`
+	IsGroupRestricted                   bool                   `json:"isGroupRestricted"`
+	IsPublic                            bool                   `json:"isPublic"`
+	LaunchURL                           *string                `json:"launchURL"`
+	LogoutCallbackURLs                  *[]string              `json:"logoutCallbackURLs"`
+	Name                                string                 `json:"name"`
+	Notes                               string                 `json:"notes"`
+	PkceEnabled                         bool                   `json:"pkceEnabled"`
+	PkceSupported                       *bool                  `json:"pkceSupported,omitempty"`
+	RefreshTokenDurationMinutes         int                    `json:"refreshTokenDurationMinutes"`
+	RequiresPushedAuthorizationRequests bool                   `json:"requiresPushedAuthorizationRequests"`
+	RequiresReauthentication            bool                   `json:"requiresReauthentication"`
+	SkipConsent                         bool                   `json:"skipConsent"`
+	TokenSigningAlg                     string                 `json:"tokenSigningAlg"`
+}
+
+// CustomClaimDto defines model for CustomClaimDto.
+type CustomClaimDto struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
 // PaginatedAPIAPIClientAccessDto defines model for Paginated_api.apiClientAccessDto.
 type PaginatedAPIAPIClientAccessDto struct {
 	Data       *[]APIClientAccessDto `json:"data"`
@@ -26,12 +151,41 @@ type PaginatedAPIAPIResponseDto struct {
 	Pagination PaginationResponse `json:"pagination"`
 }
 
+// PaginatedClaimmappingpolicyClaimMappingPolicyMetadataDto defines model for Paginated_claimmappingpolicy.ClaimMappingPolicyMetadataDto.
+type PaginatedClaimmappingpolicyClaimMappingPolicyMetadataDto struct {
+	Data       *[]ClaimMappingPolicyMetadataDto `json:"data"`
+	Pagination PaginationResponse               `json:"pagination"`
+}
+
+// PaginatedDtoClientWithAllowedGroupsDto defines model for Paginated_dto.ClientWithAllowedGroupsDto.
+type PaginatedDtoClientWithAllowedGroupsDto struct {
+	Data       *[]ClientWithAllowedGroupsDto `json:"data"`
+	Pagination PaginationResponse            `json:"pagination"`
+}
+
 // PaginationResponse defines model for PaginationResponse.
 type PaginationResponse struct {
 	CurrentPage  int `json:"currentPage"`
 	ItemsPerPage int `json:"itemsPerPage"`
 	TotalItems   int `json:"totalItems"`
 	TotalPages   int `json:"totalPages"`
+}
+
+// UserGroupMinimalDto defines model for UserGroupMinimalDto.
+type UserGroupMinimalDto struct {
+	CreatedAt    string            `json:"createdAt"`
+	CustomClaims *[]CustomClaimDto `json:"customClaims"`
+	FriendlyName string            `json:"friendlyName"`
+	ID           string            `json:"id"`
+	LdapID       *string           `json:"ldapId"`
+	Name         string            `json:"name"`
+	UserCount    int               `json:"userCount"`
+}
+
+// APICimdAccessUpdateDto defines model for apiCimdAccessUpdateDto.
+type APICimdAccessUpdateDto struct {
+	Enabled       *bool     `json:"enabled,omitempty"`
+	PermissionIds *[]string `json:"permissionIds"`
 }
 
 // APIClientAccessDto defines model for apiClientAccessDto.
@@ -132,8 +286,29 @@ type GETApiAdminApisIDClientsParams struct {
 	PaginationLimit *int `form:"pagination[limit],omitempty" json:"pagination[limit],omitempty"`
 }
 
+// GETApiAdminClaimMappingPoliciesParams defines parameters for GETApiAdminClaimMappingPolicies.
+type GETApiAdminClaimMappingPoliciesParams struct {
+	// PaginationPage Page number for pagination
+	PaginationPage *int `form:"pagination[page],omitempty" json:"pagination[page],omitempty"`
+
+	// PaginationLimit Number of items per page
+	PaginationLimit *int `form:"pagination[limit],omitempty" json:"pagination[limit],omitempty"`
+}
+
+// GETApiAdminClientsParams defines parameters for GETApiAdminClients.
+type GETApiAdminClientsParams struct {
+	// PaginationPage Page number for pagination
+	PaginationPage *int `form:"pagination[page],omitempty" json:"pagination[page],omitempty"`
+
+	// PaginationLimit Number of items per page
+	PaginationLimit *int `form:"pagination[limit],omitempty" json:"pagination[limit],omitempty"`
+}
+
 // POSTApiAdminApisJSONRequestBody defines body for POSTApiAdminApis for application/json ContentType.
 type POSTApiAdminApisJSONRequestBody = APICreateDto
+
+// PUTApiAdminApisIDCimdAccessJSONRequestBody defines body for PUTApiAdminApisIDCimdAccess for application/json ContentType.
+type PUTApiAdminApisIDCimdAccessJSONRequestBody = APICimdAccessUpdateDto
 
 // PUTApiAdminApisIDClientsClientIDJSONRequestBody defines body for PUTApiAdminApisIDClientsClientID for application/json ContentType.
 type PUTApiAdminApisIDClientsClientIDJSONRequestBody = APIClientGrantUpdateDto
@@ -226,6 +401,14 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	POSTApiAdminApis(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PUTApiAdminApisIDCimdAccessWithBody performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+	// with any type of body and a specified content type.
+	PUTApiAdminApisIDCimdAccessWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PUTApiAdminApisIDCimdAccess performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+	// Takes a body of the `application/json` content type.
+	PUTApiAdminApisIDCimdAccess(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GETApiAdminApisIDClients performs a GET /api/admin/apis/{id}/clients (the `GETApiAdminApisIDClients` operationId) request.
 	GETApiAdminApisIDClients(ctx context.Context, id string, params *GETApiAdminApisIDClientsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -244,6 +427,18 @@ type ClientInterface interface {
 	// PUTApiAdminApisIDPermissions performs a PUT /api/admin/apis/{id}/permissions (the `PUTApiAdminApisIDPermissions` operationId) request.
 	// Takes a body of the `application/json` content type.
 	PUTApiAdminApisIDPermissions(ctx context.Context, id string, body PUTApiAdminApisIDPermissionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GETApiAdminApplicationConfiguration performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+	GETApiAdminApplicationConfiguration(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GETApiAdminClaimMappingPolicies performs a GET /api/admin/claim-mapping-policies (the `GETApiAdminClaimMappingPolicies` operationId) request.
+	GETApiAdminClaimMappingPolicies(ctx context.Context, params *GETApiAdminClaimMappingPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GETApiAdminClaimMappingPoliciesID performs a GET /api/admin/claim-mapping-policies/{id} (the `GETApiAdminClaimMappingPoliciesID` operationId) request.
+	GETApiAdminClaimMappingPoliciesID(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GETApiAdminClients performs a GET /api/admin/clients (the `GETApiAdminClients` operationId) request.
+	GETApiAdminClients(ctx context.Context, params *GETApiAdminClientsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GETApiAdminApis performs a GET /api/admin/apis (the `GETApiAdminApis` operationId) request.
@@ -277,6 +472,34 @@ func (c *API) POSTApiAdminApisWithBody(ctx context.Context, contentType string, 
 // Takes a body of the `application/json` content type.
 func (c *API) POSTApiAdminApis(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPOSTApiAdminApisRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PUTApiAdminApisIDCimdAccessWithBody performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+// with any type of body and a specified content type.
+func (c *API) PUTApiAdminApisIDCimdAccessWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPUTApiAdminApisIDCimdAccessRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PUTApiAdminApisIDCimdAccess performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *API) PUTApiAdminApisIDCimdAccess(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPUTApiAdminApisIDCimdAccessRequest(c.Server, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -346,6 +569,58 @@ func (c *API) PUTApiAdminApisIDPermissionsWithBody(ctx context.Context, id strin
 // Takes a body of the `application/json` content type.
 func (c *API) PUTApiAdminApisIDPermissions(ctx context.Context, id string, body PUTApiAdminApisIDPermissionsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPUTApiAdminApisIDPermissionsRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GETApiAdminApplicationConfiguration performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+func (c *API) GETApiAdminApplicationConfiguration(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGETApiAdminApplicationConfigurationRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GETApiAdminClaimMappingPolicies performs a GET /api/admin/claim-mapping-policies (the `GETApiAdminClaimMappingPolicies` operationId) request.
+func (c *API) GETApiAdminClaimMappingPolicies(ctx context.Context, params *GETApiAdminClaimMappingPoliciesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGETApiAdminClaimMappingPoliciesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GETApiAdminClaimMappingPoliciesID performs a GET /api/admin/claim-mapping-policies/{id} (the `GETApiAdminClaimMappingPoliciesID` operationId) request.
+func (c *API) GETApiAdminClaimMappingPoliciesID(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGETApiAdminClaimMappingPoliciesIDRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GETApiAdminClients performs a GET /api/admin/clients (the `GETApiAdminClients` operationId) request.
+func (c *API) GETApiAdminClients(ctx context.Context, params *GETApiAdminClientsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGETApiAdminClientsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -465,6 +740,53 @@ func NewPOSTApiAdminApisRequestWithBody(server string, contentType string, body 
 	}
 
 	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPUTApiAdminApisIDCimdAccessRequest calls the generic PUTApiAdminApisIDCimdAccess builder with application/json body
+func NewPUTApiAdminApisIDCimdAccessRequest(server string, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPUTApiAdminApisIDCimdAccessRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewPUTApiAdminApisIDCimdAccessRequestWithBody constructs an http.Request for the PUTApiAdminApisIDCimdAccess method, with any body, and a specified content type
+func NewPUTApiAdminApisIDCimdAccessRequestWithBody(server string, id string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/apis/" + pathParam0 + "/cimd-access"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -648,6 +970,199 @@ func NewPUTApiAdminApisIDPermissionsRequestWithBody(server string, id string, co
 	return req, nil
 }
 
+// NewGETApiAdminApplicationConfigurationRequest constructs an http.Request for the GETApiAdminApplicationConfiguration method
+func NewGETApiAdminApplicationConfigurationRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/application-configuration"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGETApiAdminClaimMappingPoliciesRequest constructs an http.Request for the GETApiAdminClaimMappingPolicies method
+func NewGETApiAdminClaimMappingPoliciesRequest(server string, params *GETApiAdminClaimMappingPoliciesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/claim-mapping-policies"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PaginationPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pagination[page]", *params.PaginationPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PaginationLimit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pagination[limit]", *params.PaginationLimit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGETApiAdminClaimMappingPoliciesIDRequest constructs an http.Request for the GETApiAdminClaimMappingPoliciesID method
+func NewGETApiAdminClaimMappingPoliciesIDRequest(server string, id string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/claim-mapping-policies/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGETApiAdminClientsRequest constructs an http.Request for the GETApiAdminClients method
+func NewGETApiAdminClientsRequest(server string, params *GETApiAdminClientsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/api/admin/clients"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PaginationPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pagination[page]", *params.PaginationPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PaginationLimit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "pagination[limit]", *params.PaginationLimit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *API) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -707,6 +1222,16 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	POSTApiAdminApisWithResponse(ctx context.Context, body POSTApiAdminApisJSONRequestBody, reqEditors ...RequestEditorFn) (*POSTApiAdminApisReply, error)
 
+	// PUTApiAdminApisIDCimdAccessWithBodyWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	PUTApiAdminApisIDCimdAccessWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error)
+
+	// PUTApiAdminApisIDCimdAccessWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	PUTApiAdminApisIDCimdAccessWithResponse(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error)
+
 	// GETApiAdminApisIDClientsWithResponse performs a GET /api/admin/apis/{id}/clients (the `GETApiAdminApisIDClients` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -731,6 +1256,26 @@ type ClientWithResponsesInterface interface {
 	// PUTApiAdminApisIDPermissionsWithResponse performs a PUT /api/admin/apis/{id}/permissions (the `PUTApiAdminApisIDPermissions` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	PUTApiAdminApisIDPermissionsWithResponse(ctx context.Context, id string, body PUTApiAdminApisIDPermissionsJSONRequestBody, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDPermissionsReply, error)
+
+	// GETApiAdminApplicationConfigurationWithResponse performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GETApiAdminApplicationConfigurationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GETApiAdminApplicationConfigurationReply, error)
+
+	// GETApiAdminClaimMappingPoliciesWithResponse performs a GET /api/admin/claim-mapping-policies (the `GETApiAdminClaimMappingPolicies` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GETApiAdminClaimMappingPoliciesWithResponse(ctx context.Context, params *GETApiAdminClaimMappingPoliciesParams, reqEditors ...RequestEditorFn) (*GETApiAdminClaimMappingPoliciesReply, error)
+
+	// GETApiAdminClaimMappingPoliciesIDWithResponse performs a GET /api/admin/claim-mapping-policies/{id} (the `GETApiAdminClaimMappingPoliciesID` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GETApiAdminClaimMappingPoliciesIDWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GETApiAdminClaimMappingPoliciesIDReply, error)
+
+	// GETApiAdminClientsWithResponse performs a GET /api/admin/clients (the `GETApiAdminClients` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GETApiAdminClientsWithResponse(ctx context.Context, params *GETApiAdminClientsParams, reqEditors ...RequestEditorFn) (*GETApiAdminClientsReply, error)
 }
 
 type GETApiAdminApisReply struct {
@@ -809,6 +1354,47 @@ func (r POSTApiAdminApisReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r POSTApiAdminApisReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PUTApiAdminApisIDCimdAccessReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *APIResponseDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PUTApiAdminApisIDCimdAccessReply) GetJSON200() *APIResponseDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r PUTApiAdminApisIDCimdAccessReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PUTApiAdminApisIDCimdAccessReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PUTApiAdminApisIDCimdAccessReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PUTApiAdminApisIDCimdAccessReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -938,6 +1524,170 @@ func (r PUTApiAdminApisIDPermissionsReply) ContentType() string {
 	return ""
 }
 
+type GETApiAdminApplicationConfigurationReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]AppConfigVariableDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GETApiAdminApplicationConfigurationReply) GetJSON200() *[]AppConfigVariableDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GETApiAdminApplicationConfigurationReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GETApiAdminApplicationConfigurationReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GETApiAdminApplicationConfigurationReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GETApiAdminApplicationConfigurationReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GETApiAdminClaimMappingPoliciesReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PaginatedClaimmappingpolicyClaimMappingPolicyMetadataDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GETApiAdminClaimMappingPoliciesReply) GetJSON200() *PaginatedClaimmappingpolicyClaimMappingPolicyMetadataDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GETApiAdminClaimMappingPoliciesReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GETApiAdminClaimMappingPoliciesReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GETApiAdminClaimMappingPoliciesReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GETApiAdminClaimMappingPoliciesReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GETApiAdminClaimMappingPoliciesIDReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClaimMappingPolicyDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GETApiAdminClaimMappingPoliciesIDReply) GetJSON200() *ClaimMappingPolicyDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GETApiAdminClaimMappingPoliciesIDReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GETApiAdminClaimMappingPoliciesIDReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GETApiAdminClaimMappingPoliciesIDReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GETApiAdminClaimMappingPoliciesIDReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GETApiAdminClientsReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *PaginatedDtoClientWithAllowedGroupsDto
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GETApiAdminClientsReply) GetJSON200() *PaginatedDtoClientWithAllowedGroupsDto {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GETApiAdminClientsReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GETApiAdminClientsReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GETApiAdminClientsReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GETApiAdminClientsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GETApiAdminApisWithResponse performs a GET /api/admin/apis (the `GETApiAdminApis` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -969,6 +1719,28 @@ func (c *ClientWithResponses) POSTApiAdminApisWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParsePOSTApiAdminApisReply(rsp)
+}
+
+// PUTApiAdminApisIDCimdAccessWithBodyWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PUTApiAdminApisIDCimdAccessWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error) {
+	rsp, err := c.PUTApiAdminApisIDCimdAccessWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePUTApiAdminApisIDCimdAccessReply(rsp)
+}
+
+// PUTApiAdminApisIDCimdAccessWithResponse performs a PUT /api/admin/apis/{id}/cimd-access (the `PUTApiAdminApisIDCimdAccess` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) PUTApiAdminApisIDCimdAccessWithResponse(ctx context.Context, id string, body PUTApiAdminApisIDCimdAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*PUTApiAdminApisIDCimdAccessReply, error) {
+	rsp, err := c.PUTApiAdminApisIDCimdAccess(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePUTApiAdminApisIDCimdAccessReply(rsp)
 }
 
 // GETApiAdminApisIDClientsWithResponse performs a GET /api/admin/apis/{id}/clients (the `GETApiAdminApisIDClients` operationId) request.
@@ -1026,6 +1798,50 @@ func (c *ClientWithResponses) PUTApiAdminApisIDPermissionsWithResponse(ctx conte
 	return ParsePUTApiAdminApisIDPermissionsReply(rsp)
 }
 
+// GETApiAdminApplicationConfigurationWithResponse performs a GET /api/admin/application-configuration (the `GETApiAdminApplicationConfiguration` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GETApiAdminApplicationConfigurationWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GETApiAdminApplicationConfigurationReply, error) {
+	rsp, err := c.GETApiAdminApplicationConfiguration(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGETApiAdminApplicationConfigurationReply(rsp)
+}
+
+// GETApiAdminClaimMappingPoliciesWithResponse performs a GET /api/admin/claim-mapping-policies (the `GETApiAdminClaimMappingPolicies` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GETApiAdminClaimMappingPoliciesWithResponse(ctx context.Context, params *GETApiAdminClaimMappingPoliciesParams, reqEditors ...RequestEditorFn) (*GETApiAdminClaimMappingPoliciesReply, error) {
+	rsp, err := c.GETApiAdminClaimMappingPolicies(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGETApiAdminClaimMappingPoliciesReply(rsp)
+}
+
+// GETApiAdminClaimMappingPoliciesIDWithResponse performs a GET /api/admin/claim-mapping-policies/{id} (the `GETApiAdminClaimMappingPoliciesID` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GETApiAdminClaimMappingPoliciesIDWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GETApiAdminClaimMappingPoliciesIDReply, error) {
+	rsp, err := c.GETApiAdminClaimMappingPoliciesID(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGETApiAdminClaimMappingPoliciesIDReply(rsp)
+}
+
+// GETApiAdminClientsWithResponse performs a GET /api/admin/clients (the `GETApiAdminClients` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GETApiAdminClientsWithResponse(ctx context.Context, params *GETApiAdminClientsParams, reqEditors ...RequestEditorFn) (*GETApiAdminClientsReply, error) {
+	rsp, err := c.GETApiAdminClients(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGETApiAdminClientsReply(rsp)
+}
+
 // ParseGETApiAdminApisReply parses an HTTP response from a GETApiAdminApisWithResponse call
 func ParseGETApiAdminApisReply(rsp *http.Response) (*GETApiAdminApisReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -1072,6 +1888,32 @@ func ParsePOSTApiAdminApisReply(rsp *http.Response) (*POSTApiAdminApisReply, err
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePUTApiAdminApisIDCimdAccessReply parses an HTTP response from a PUTApiAdminApisIDCimdAccessWithResponse call
+func ParsePUTApiAdminApisIDCimdAccessReply(rsp *http.Response) (*PUTApiAdminApisIDCimdAccessReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PUTApiAdminApisIDCimdAccessReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest APIResponseDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 
@@ -1146,6 +1988,110 @@ func ParsePUTApiAdminApisIDPermissionsReply(rsp *http.Response) (*PUTApiAdminApi
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest APIResponseDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGETApiAdminApplicationConfigurationReply parses an HTTP response from a GETApiAdminApplicationConfigurationWithResponse call
+func ParseGETApiAdminApplicationConfigurationReply(rsp *http.Response) (*GETApiAdminApplicationConfigurationReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GETApiAdminApplicationConfigurationReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []AppConfigVariableDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGETApiAdminClaimMappingPoliciesReply parses an HTTP response from a GETApiAdminClaimMappingPoliciesWithResponse call
+func ParseGETApiAdminClaimMappingPoliciesReply(rsp *http.Response) (*GETApiAdminClaimMappingPoliciesReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GETApiAdminClaimMappingPoliciesReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PaginatedClaimmappingpolicyClaimMappingPolicyMetadataDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGETApiAdminClaimMappingPoliciesIDReply parses an HTTP response from a GETApiAdminClaimMappingPoliciesIDWithResponse call
+func ParseGETApiAdminClaimMappingPoliciesIDReply(rsp *http.Response) (*GETApiAdminClaimMappingPoliciesIDReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GETApiAdminClaimMappingPoliciesIDReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClaimMappingPolicyDto
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGETApiAdminClientsReply parses an HTTP response from a GETApiAdminClientsWithResponse call
+func ParseGETApiAdminClientsReply(rsp *http.Response) (*GETApiAdminClientsReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GETApiAdminClientsReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PaginatedDtoClientWithAllowedGroupsDto
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

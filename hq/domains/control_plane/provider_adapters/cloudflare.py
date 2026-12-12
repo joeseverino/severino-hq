@@ -1,6 +1,7 @@
 """Public DNS: the record-type registry, Cloudflare records and the zones they live in."""
 
 import re
+from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass
 from typing import Annotated, Any, Literal, get_args, override
 
@@ -15,11 +16,11 @@ from hq.platform.application.tone import Phrase, Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
-from ..credential_spec import Minter
+from ..credential_spec import Extender, Granted, Grants, Minter
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
-from ..permissions import Cloudflare
+from ..permissions import Cloudflare, Permission
 from ..provider_spec import (
     ConnectionKind,
     InboundSpec,
@@ -733,6 +734,39 @@ SHARED = (
     ),
 )
 
+
+# Where a Cloudflare token is created and its permissions edited.
+_TOKENS = "https://dash.cloudflare.com/profile/api-tokens"
+
+
+def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...] | None:
+    granted = record.get("granted")
+    if granted is None:
+        return None
+    return tuple(permission for permission in asked if permission.api not in granted)
+
+
+def _grant(
+    _records: tuple[Mapping[str, Any], ...], _registered: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
+) -> Granted:
+    """Cloudflare's step for ``missing``: a token's permissions are edited on
+    the token itself, under My Profile, API Tokens."""
+
+    names = get_text_list([str(name) for name in missing], "and")
+    return Granted(
+        f"Add {names} to the token under My Profile, API Tokens, then save.",
+        (("Open API Tokens", _TOKENS),),
+    )
+
+
+# The bootstrap token that may create and edit API tokens, held on its item as a connection holds its own.
+_BOOTSTRAP = (("CLOUDFLARE_BOOTSTRAP_TOKEN", "API_TOKEN"),)
+# Adds to a connection's token, by its id, what its kind asks and it lacks.
+_EXTENDER = Extender(
+    task="mint:cloudflare", bootstrap=_BOOTSTRAP, id_flag="--token", kind_flag="--kind", act_flag="--apply"
+)
+
+
 # The connection this provider's credential arrives through, beside its kinds:
 # admitting the module admits both.
 CONNECTIONS = {
@@ -741,15 +775,16 @@ CONNECTIONS = {
         "scoped",
         API_TOKEN,
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
-        create_url="https://dash.cloudflare.com/profile/api-tokens",
+        create_url=_TOKENS,
         # Changing a contact message's status, notes or presence: the
         # cloudflare.contact_inbox declaration.
         writes=(Cloudflare.D1_EDIT,),
+        grants=Grants(readings.API_TOKEN_KIND, _short, _grant, extender=_EXTENDER),
         gives="Your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",
             stores=(("--store", "API_TOKEN"),),
-            bootstrap=(("CLOUDFLARE_BOOTSTRAP_TOKEN", "API_TOKEN"),),
+            bootstrap=_BOOTSTRAP,
             account_flag="--account",
         ),
         observes=(
@@ -770,8 +805,9 @@ CONNECTIONS = {
         "scoped",
         API_TOKEN,
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens, limited to your zones.",
-        create_url="https://dash.cloudflare.com/profile/api-tokens",
+        create_url=_TOKENS,
         writes=(Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
+        grants=Grants(readings.DNS_TOKEN_KIND, _short, _grant, extender=_EXTENDER),
         gives="Your domains and their public DNS records.",
     ),
     # The host's listener alone is lent it (hq-host controller --events): the

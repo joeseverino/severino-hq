@@ -1,7 +1,7 @@
 #!/bin/sh
-#MISE description="Mint a read-only Cloudflare token for the cloudflare_api connection (docs/Secrets.md)"
+#MISE description="Mint a read-only Cloudflare token for the cloudflare_api connection, or add what a connection's token lacks (docs/Secrets.md)"
 #MISE hide=true
-#USAGE flag "--account <id>" required_unless="--list-groups" help="Cloudflare account the token reads"
+#USAGE flag "--account <id>" help="Cloudflare account the new token reads"
 #USAGE flag "--name <name>" default="hq-observer" help="Token name"
 #USAGE flag "--days <n>" default="90" help="Days until expiry"
 #USAGE flag "--expires <date>" help="Expiry as YYYY-MM-DD; overrides --days"
@@ -9,8 +9,13 @@
 #USAGE flag "--permissions <file>" help="Permission list file (default: what the readings need)"
 #USAGE flag "--list-groups" help="Print permission group names and scopes, then exit"
 #USAGE flag "--store <ref>" help="Create the token and store it at op://<vault>/<item>/<field>"
+#USAGE flag "--token <id>" help="Add to this existing token, by its id, the permissions it lacks"
+#USAGE flag "--kind <kind>" default="cloudflare_api" help="The connection kind whose permissions --token adds" {
+#USAGE   choices "cloudflare_api" "cloudflare_dns"
+#USAGE }
+#USAGE flag "--apply" help="With --token, update the token; without it, print what would change"
 
 # The bootstrap token comes from the environment, never a flag:
-# CLOUDFLARE_BOOTSTRAP_TOKEN may create API tokens (API Tokens Edit, API Tokens Write in the API);
+# CLOUDFLARE_BOOTSTRAP_TOKEN may create and edit API tokens (API Tokens Edit, API Tokens Write in the API);
 # CLOUDFLARE_API_BASE overrides https://api.cloudflare.com/client/v4.
 exec uv run --quiet python -m tools.credentials mint cloudflare

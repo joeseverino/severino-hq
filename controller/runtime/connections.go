@@ -1,10 +1,13 @@
 package runtime
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -35,7 +38,9 @@ type Environment struct {
 	CAFile string `env:"HQ_CONTROLLER_CA_FILE"`
 	// SSHDir holds the identities, signing keys and known hosts connections name.
 	SSHDir string `env:"HQ_CONTROLLER_SSH_DIR"`
-	// ACMEDir is the certificate lineage directory.
+	// ACMEDir is the certificate lineage directory, and the one directory of
+	// its own a pass may write that outlives it: a key file of the manager's
+	// is kept there too (PocketIDKeyFiles).
 	ACMEDir                string `env:"HQ_ACME_DIR"`
 	ACMEPropagationSeconds string `env:"ACME_PROPAGATION_SECONDS"`
 	// SealKeyDir holds the private keys HQ's web seals to (NewOpener),
@@ -73,6 +78,10 @@ type Environment struct {
 	// machine the controller runs on: the one way a run asks a container's
 	// systemd unit to stop, start or restart.
 	UnitSocket string `env:"SEVERINO_UNIT_SOCKET"`
+	// ClientKey is what holds HQ's manager key for Pocket ID, as the host's
+	// configuration chose it (host.ClientKey): `file`, or `tpm:` and the
+	// socket of root's `hq-host sign --serve controller`.
+	ClientKey string `env:"SEVERINO_CLIENT_KEY"`
 	// DependencyRun is root's result of the last dependency update run, given
 	// read-only.
 	DependencyRun string `env:"SEVERINO_DEPENDENCY_RUN"`
@@ -93,6 +102,18 @@ type Environment struct {
 	// inherited is what a child process may inherit (childEnvironment).
 	inherited map[string]string
 }
+
+// PocketIDKeyFile is where, in acme (ACMEDir), the manager's key file for
+// one client of one Pocket ID is kept, named by digest so no part of an
+// address or an id becomes a path; PocketIDKeyFiles matches every one, which
+// the host's signer removes once the TPM holds the manager's key.
+func PocketIDKeyFile(acme, issuer, client string) string {
+	digest := sha256.Sum256([]byte(issuer + "\x00" + client))
+	return filepath.Join(acme, "pocket-id", hex.EncodeToString(digest[:8])+".seed")
+}
+
+// PocketIDKeyFiles is the pattern PocketIDKeyFile's paths in acme match.
+func PocketIDKeyFiles(acme string) string { return filepath.Join(acme, "pocket-id", "*.seed") }
 
 // ControllerID is control_plane.providers.controller_id: HQ_CONTROLLER_ID, or
 // the machine's own name.

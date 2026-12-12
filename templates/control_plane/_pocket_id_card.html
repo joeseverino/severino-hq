@@ -1,9 +1,16 @@
-{% comment %}HQ's manager client in Pocket ID on the Connections page (`pocket_id_manager.Registration`): the values the operator registers by hand until Pocket ID takes the manager's assertion, then the client and its key, and the last check. `check` applies HQ's API there, which is the check.{% endcomment %}
+{% comment %}HQ's manager client in Pocket ID on the Connections page (`pocket_id_manager.Registration`): the values the operator registers by hand until Pocket ID takes the manager's assertion, then the client, its key and what holds it, and the last check; a key Pocket ID took before and refuses now, the same values again; a key the host's signer cannot use says why and the command that fixes it. `check` applies HQ's API there, which is the check.{% endcomment %}
 {% section "Manager client" id="pocket-id" %}
-{% if card.registered %}
+{% if card.unusable %}
+  {% notice tone="error" title="HQ's manager key cannot be used" %}<p>{{ card.unusable }}</p>{% endnotice %}
+  {% if card.fix %}{% include "partials/_operator_steps.html" with steps=card.fix %}{% endif %}
+{% elif card.refused %}
+  {% notice tone="error" title="Your sign-in refuses HQ's manager key, which it took before" %}{% endnotice %}
+  {% include "partials/_operator_steps.html" with steps=card.steps %}
+{% elif card.registered %}
   {% facts %}
     {% fact "Client" %}<code>{{ card.manager }}</code>{% endfact %}
     {% fact "Key" %}<code>{{ card.key_id }}</code>{% endfact %}
+    {% if card.held_by %}{% fact "Held by" %}{{ card.held_by }}{% endfact %}{% endif %}
   {% endfacts %}
 {% elif card.steps %}
   {% include "partials/_operator_steps.html" with steps=card.steps %}

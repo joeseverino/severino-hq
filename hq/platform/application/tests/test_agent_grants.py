@@ -19,7 +19,11 @@ from hq.platform.core.tests.test_agent_page import _submit
 from hq.platform.mcp.security import token_scopes
 
 AGENT = "example-agent"
-SITE = override_settings(OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE="https://hq.example.com/api/v2/")
+SITE = override_settings(
+    OIDC_ISSUER="https://id.example.com",
+    SEVERINO_API_RESOURCE="https://hq.example.com/api/v2/",
+    SEVERINO_SITE_HOST="hq.example.com",
+)
 UPDATE = "infrastructure.resource.update"
 
 
@@ -34,6 +38,8 @@ class DeclareTests(TestCase):
         self.assertTrue(_declared())
         record = agent_access.declared()
         self.assertEqual(set(record.spec["permissions"]), agent_grantable())
+        # The manager's assertions name HQ by its address, the only Issuer Pocket ID's form takes.
+        self.assertEqual(record.spec["origin"], "https://hq.example.com")
         _declared()
         self.assertEqual(agent_access.declared().generation, record.generation)
 
