@@ -30,6 +30,7 @@ lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
+from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
 from .resource_operations import ACTION_CAPABILITY, REFUSED as REFUSAL, THEN, OperationAsked, queue_carried
@@ -694,17 +695,27 @@ def applied_at(machine: str, app: str) -> str:
     run that succeeded there whose ``apps.pull`` reading has the app
     released, or "" where none has."""
 
-    host = normalized_hostname(machine)
+    released = read_once("app_update_approval.released", _released)
+    return released.get((normalized_hostname(machine), app), "")
+
+
+def _released() -> dict[tuple[str, str], str]:
+    """The revision each machine last released each app at, by the machine's
+    name and the app: read once, since a page asks it of every app it draws."""
+
     runs = OperationRequest.objects.filter(
         action=OperationRequest.Action.RUN,
         state=OperationRequest.State.SUCCEEDED,
-        **{f"result__stated__readings__{host}__has_key": PULLED},
+        result__stated__has_key="readings",
     ).order_by("-created_at")
+    found: dict[tuple[str, str], str] = {}
     for run in runs.only("input", "result").iterator():
-        pulled = (_read(AppRelease, each) for each in run.result["stated"]["readings"][host][PULLED] or ())
-        if any(each is not None and (each.project, each.result) == (app, RELEASED) for each in pulled):
-            return str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
-    return ""
+        revision = str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
+        for host, readings in (run.result["stated"]["readings"] or {}).items():
+            for each in (readings or {}).get(PULLED) or ():
+                if (release := _read(AppRelease, each)) is not None and release.result == RELEASED:
+                    found.setdefault((host, release.project), revision)
+    return found
 
 
 def approval_of(update: AppUpdate, identity: str = "") -> Approval:
