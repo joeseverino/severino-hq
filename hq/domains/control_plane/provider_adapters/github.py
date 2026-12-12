@@ -226,9 +226,9 @@ class GitHubProposalSpec(ProviderModel):
     service: Annotated[str, Describe(api="The service of the file it edits.")] = Field(
         pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", max_length=100, title="Service"
     )
-    set: Annotated[str, Describe(api="The keys it sets under the service, as a YAML mapping; each replaces its key.")] = (
-        Field(default="", max_length=4000, title="Keys set")
-    )
+    set: Annotated[
+        str, Describe(api="The keys it sets under the service, as a YAML mapping; each replaces its key.")
+    ] = Field(default="", max_length=4000, title="Keys set")
     remove: Annotated[list[str], Describe(api="The keys it removes from the service.")] = Field(
         default_factory=list, max_length=20, title="Keys removed"
     )

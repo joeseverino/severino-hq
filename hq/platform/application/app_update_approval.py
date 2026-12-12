@@ -39,7 +39,7 @@ from .security import Capability
 from .tone import Tone
 from .ui import counted, ended
 from .workflow_contracts import ActionLink
-lazy from . import app_update_deployments as deployments, app_update_propose as proposing, cadence
+lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import Approval, AppUpdate, app_updates, merged_of, target_at_head, update_state
@@ -509,8 +509,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb="Apply",
             wants="apply an app update",
         ),
-        # The proposal of a compose-only change is approved and applied as this update is.
-        *proposing.capabilities(),
     )
 
 

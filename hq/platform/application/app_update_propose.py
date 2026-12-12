@@ -23,13 +23,13 @@ from pydantic import Field
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, PROPOSAL_KIND
+lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
-lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from . import cadence
 lazy from .app_update_flow import UPDATE as SEQUENCE
 lazy from .app_updates import managed_by
@@ -52,9 +52,7 @@ class ProposeFixCommand:
     address: Annotated[
         str, Field(pattern=r"^[^:\s]+:[^:\s]+$", max_length=200), Describe("The container, as `machine:container`.")
     ]
-    check: Annotated[
-        str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("The check it fails, by its id.")
-    ]
+    check: Annotated[str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("The check it fails, by its id.")]
 
 
 def proposal_of(item: Any, check_id: str) -> dict[str, Any]:

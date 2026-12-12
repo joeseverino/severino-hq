@@ -372,8 +372,7 @@ def _health(container, runtime, unmet):
     yield Change(
         ("health-checked",),
         "healthcheck",
-        (f'image: "{flavored}"\n' if flavored else "")
-        + "healthcheck:\n"
+        (f'image: "{flavored}"\n' if flavored else "") + "healthcheck:\n"
         f'  test: ["CMD-SHELL", "wget -q --spider {url} || exit 1"]\n'
         "  interval: 30s\n  timeout: 5s\n  retries: 3",
         f"{asks} Runs its image's {flavor.removeprefix('-')} flavor of the same release, which has wget."
@@ -430,8 +429,7 @@ def _user(container, runtime, unmet):
             ("not-root",),
             "image",
             f'image: "{_flavored(container, rootless)}"',
-            f"Runs its image's {rootless.removeprefix('-')} flavor of the same release, as uid 1000. "
-            + caution,
+            f"Runs its image's {rootless.removeprefix('-')} flavor of the same release, as uid 1000. " + caution,
         )
         return
     yaml = f'user: "{user}"'
@@ -494,7 +492,20 @@ def help_for(item: Container, check: Check) -> Help:
 
     remedies = (_intended(item, check),) if item.running.watcher else (_adopt(item, "Adopt container"),)
     step = item.hardening.step(check)
-    return Help(fixes=(*remedies, *((step,) if step else ())))
+    return Help(fixes=(*remedies, *_open_fix(item, check), *((step,) if step else ())))
+
+
+def _open_fix(item: Container, check: Check) -> tuple[Does, ...]:
+    """The press that opens the change meeting ``check`` as a pull request on
+    the repository holding the container's Compose file, where one does."""
+
+    from ..app_update_propose import LABEL, OPEN_FIX
+    from ..app_updates import managed_by
+
+    if not item.hardening.covers(check.id) or managed_by(item) is None:
+        return ()
+    url = reverse("control_plane:container_fix_open", kwargs={"address": item.address, "check": check.id})
+    return (Does(OPEN_FIX, item.address, intent=LABEL, url=url, method="POST"),)
 
 
 def _intended(item: Container, check: Check) -> Does:

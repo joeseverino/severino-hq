@@ -98,7 +98,10 @@ class EditTests(TestCase):
         distroless = {"provenance": {"materials": ["pkg:docker/example/base-distroless@latest"]}}
         unchecked = {**EXAMPLES.kept, "healthcheck": False, "port_bindings": []}
         proxy = example(
-            unchecked, image=ImageRef("quay.io", "oauth2-proxy/oauth2-proxy", "v7.6.0"), tag="v7.6.0", attested=distroless
+            unchecked,
+            image=ImageRef("quay.io", "oauth2-proxy/oauth2-proxy", "v7.6.0"),
+            tag="v7.6.0",
+            attested=distroless,
         )
         agent = example(unchecked, image=ImageRef("docker.io", "portainer/agent", "2.20.0"), attested=distroless)
 

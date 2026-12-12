@@ -4,15 +4,32 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ('control_plane', '0103_an_event_may_come_from_the_host_s_own_worker'),
+        ("control_plane", "0103_an_event_may_come_from_the_host_s_own_worker"),
     ]
 
     operations = [
         migrations.AlterField(
-            model_name='operationrequest',
-            name='action',
-            field=models.CharField(choices=[('reconcile', "Apply HQ's config"), ('renew', 'Renew certificate'), ('delete', 'Remove'), ('restart', 'Restart'), ('start', 'Start'), ('stop', 'Stop'), ('reset-failed', 'Clear failure'), ('enable', 'Enable'), ('approve-routes', 'Approve routes'), ('run', 'Run'), ('scan', 'Scan playbooks'), ('try-logins', 'Check logins'), ('merge', 'Merge'), ('propose', 'Propose')], max_length=20),
+            model_name="operationrequest",
+            name="action",
+            field=models.CharField(
+                choices=[
+                    ("reconcile", "Apply HQ's config"),
+                    ("renew", "Renew certificate"),
+                    ("delete", "Remove"),
+                    ("restart", "Restart"),
+                    ("start", "Start"),
+                    ("stop", "Stop"),
+                    ("reset-failed", "Clear failure"),
+                    ("enable", "Enable"),
+                    ("approve-routes", "Approve routes"),
+                    ("run", "Run"),
+                    ("scan", "Scan playbooks"),
+                    ("try-logins", "Check logins"),
+                    ("merge", "Merge"),
+                    ("propose", "Propose"),
+                ],
+                max_length=20,
+            ),
         ),
     ]

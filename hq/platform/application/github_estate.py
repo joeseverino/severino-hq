@@ -18,7 +18,6 @@ from typing import Any, NamedTuple
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.contract import ReadingPart
-from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
@@ -36,6 +35,7 @@ from hq.domains.control_plane.observations.github import (
     RepositoryRecord,
     WorkflowRunRecord,
 )
+from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, UPDATE_BRANCH
 from hq.platform.application.labels import capfirst, dotted, short_commit
 
 from . import asks, deploy_outcomes, release_timeline

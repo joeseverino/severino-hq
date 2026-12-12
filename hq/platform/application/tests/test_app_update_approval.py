@@ -912,6 +912,21 @@ class ProposedFixTests(TestCase):
         self.assertFalse(self.propose(key="example-propose-2")["ok"])
         self.assertFalse(self.proposals().exists())
 
+    def test_the_finding_offers_open_fix_only_where_a_repository_holds_the_compose_file(self):
+        from ..containers.hardening import help_for
+        from ..containers.running import containers
+        from ..findings.steps import Does
+
+        def offered():
+            item = next(each for each in containers() if each.address == f"{APP}:app")
+            (check,) = (result.check for result in item.posture.results if result.check.id == "not-root")
+            return [fix.url for fix in help_for(item, check).fixes if isinstance(fix, Does)]
+
+        url = reverse("control_plane:container_fix_open", kwargs={"address": f"{APP}:app", "check": "not-root"})
+        self.assertIn(url, offered())
+        self.arrange(compose=())
+        self.assertNotIn(url, offered())
+
     def test_the_pull_request_it_opens_is_approved_and_applied_as_an_update(self):
         self.arrange(pull(moves=()) | {"branch": PROPOSED, "title": "Runs as a user other than root: app"})
 
