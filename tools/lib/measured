@@ -79,17 +79,25 @@ exec perl -e '
     my $marks = eval { File::Temp::tempdir("hq-marks.XXXXXX", TMPDIR => 1, CLEANUP => 1) };
     $bound = 0 unless defined $marks;
     $ENV{HQ_TEST_MARKS} = $marks if defined $marks;
+    # Where the lines go: the stderr the command has (below).
+    my $report = \*STDERR;
     my $pid = fork // do { warn "heavy: not measured: fork: $!\n"; exec { $ARGV[0] } @ARGV; exit 127 };
     if (!$pid) { exec { $ARGV[0] } @ARGV; warn "heavy: $ARGV[0]: $!\n"; POSIX::_exit(127) }
-    # A stop reaches the command too, by its group or from here; the line
-    # still comes once it ends.
-    $SIG{$_} = sub { kill $_[0], $pid } for qw(HUP INT TERM);
+    # A stop reaches the command too, by its group or from here, and each
+    # test process that left a mark, which dumps its stacks as it goes
+    # (stalls.py); the line names the test each was in, and the usual line
+    # still comes once the command ends.
+    $SIG{$_} = sub {
+        my @read = grep { kill 0, $_->[0] } marks_read();
+        printf $report "heavy: stopped by SIG%s in %s\n", $_[0], join "; ", map { "$_->[1] (pid $_->[0])" } @read
+            if @read;
+        kill $_[0], $pid, map { $_->[0] } @read;
+    } for qw(HUP INT TERM);
     # A child that ends cuts a pause short, so the line comes as the command ends.
     $SIG{CHLD} = sub { };
 
     # A process that ends between ps and footprint is no news, so the samples
     # say nothing and the line goes to the stderr the command has.
-    my $report = \*STDERR;
     if (open my $saved, ">&", \*STDERR) { $report = $saved; open STDERR, ">", "/dev/null" }
     # Written at once, so a stop is said before the stacks it asks for.
     select((select($report), $| = 1)[0]);
