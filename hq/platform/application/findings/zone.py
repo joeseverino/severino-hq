@@ -22,10 +22,11 @@ from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
+from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS
 from .steps import Do, Outside, Runs, Yours
 lazy from ..freshness import never_read
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
-lazy from ..zones import ZONE_KIND, zone_catalog
+lazy from ..zones import ZONE_KIND, find_zone, zone_catalog
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyNode
@@ -258,6 +259,13 @@ def _tls_settings(finding: Finding, node: TopologyNode | None) -> ActionLink:
     return opens("Open its SSL/TLS settings", cloudflare_zone(_zone_named(finding, node), "ssl-tls"))
 
 
+def _declared_zone(finding: Finding, node: TopologyNode | None) -> str:
+    """The domain's declaration, which HQ's fixes to it change; "" while undeclared."""
+
+    zone = find_zone(_zone_named(finding, node))
+    return zone.resource_key if zone else ""
+
+
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -265,10 +273,15 @@ RULES: tuple[FindingRule, ...] = (
         "Left-over ACME challenges",
         Tone.ATTENTION,
         _left_over,
-        remedy=Outside(
-            Do("Delete the left-over challenge records at the DNS provider.", label="Delete challenge records"),
-            "HQ removes a challenge record only in the issuance that made it, and these outlived theirs.",
-            _dns_records,
+        remedy=Runs(
+            CLEAR_CHALLENGES,
+            target_of=_declared_zone,
+            intent="Delete challenge records",
+            otherwise=Outside(
+                Do("Delete the left-over challenge records at the DNS provider.", label="Delete challenge records"),
+                "HQ deletes records only in a domain it is responsible for.",
+                _dns_records,
+            ),
         ),
         bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
@@ -295,13 +308,18 @@ RULES: tuple[FindingRule, ...] = (
         "Weaker encryption than elsewhere",
         Tone.ATTENTION,
         _weaker,
-        remedy=Outside(
-            Do(
-                "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
-                label="Raise TLS settings",
+        remedy=Runs(
+            RAISE_TLS,
+            target_of=_declared_zone,
+            intent="Raise TLS settings",
+            otherwise=Outside(
+                Do(
+                    "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
+                    label="Raise TLS settings",
+                ),
+                "HQ sets TLS only on a domain it is responsible for.",
+                _tls_settings,
             ),
-            "HQ's Cloudflare credentials read a domain's TLS settings and hold no permission to change them.",
-            _tls_settings,
         ),
         card=SECURITY_CARD,
         bars={Tone.ATTENTION: "another domain uses stronger TLS settings"},

@@ -95,7 +95,7 @@ def close_workers_dev(
     return _declared(WORKERS_DEV_KIND, {"account_id": worker.account_id, "worker": worker.name}, command, consented)
 
 
-def _naming(name: str) -> list[dict]:
+def access_apps_naming(name: str) -> list[dict]:
     """The Access applications HQ reads that name ``name``."""
 
     return [
@@ -113,7 +113,7 @@ def _name_measured(_command: OperationCommand, target: object = None) -> Approva
     """What a held removal is measured against: the applications naming it, as read."""
 
     name = normalized_hostname(str(target))
-    naming = _naming(name)
+    naming = access_apps_naming(name)
     if not naming:
         return None
     return ApprovalSubject(ACCESS_APP_KIND, name, {"apps": sorted(str(record.get("id", "")) for record in naming)})
@@ -130,7 +130,7 @@ def remove_access_name(
     name = normalized_hostname(current_slug)
     if name in {normalized_hostname(routed) for routed in routed_names()}:
         raise PolicyError("Something answers at that name, so its Access applications keep it.")
-    naming = _naming(name)
+    naming = access_apps_naming(name)
     if not naming:
         raise RecordNotFound("No Access application HQ reads names that name.")
     answers = []

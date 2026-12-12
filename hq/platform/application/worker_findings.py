@@ -13,7 +13,8 @@ from hq.domains.control_plane.observations.cloudflare import (
 )
 
 from .findings.model import Finding, FindingEstate, FindingRule
-from .findings.steps import Do, Yours
+from .cloudflare_fixes import CLOSE_WORKERS_DEV
+from .findings.steps import Do, Runs, Yours
 from .references import Kind
 from .tone import Tone
 from .ui import ended
@@ -88,7 +89,12 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _on_workers_dev,
         gathered=True,
-        remedy=Yours(Do(CLOSE, label="Turn off workers.dev"), "HQ's Cloudflare access to Workers is read-only."),
+        remedy=Runs(
+            CLOSE_WORKERS_DEV,
+            target_of=lambda finding, _node: finding.part,
+            intent="Turn off workers.dev",
+            otherwise=Yours(Do(CLOSE, label="Turn off workers.dev"), "Closing it is held for an operator who may."),
+        ),
         bars={
             Tone.ATTENTION: "a Worker with a custom domain is also reachable at its workers.dev address or Preview URLs"
         },
