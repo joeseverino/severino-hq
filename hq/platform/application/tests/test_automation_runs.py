@@ -562,7 +562,9 @@ class PreviewPageTests(RunTestCase):
 
         self.assertEqual(page.status_code, 400)
         (confirmation,) = [
-            field for field in within(page.content.decode(), "data-command-form") if field.attrs.get("name") == "__confirm_effect"
+            field
+            for field in within(page.content.decode(), "data-command-form")
+            if field.attrs.get("name") == "__confirm_effect"
         ]
         self.assertNotIn("required", confirmation.attrs)
         (button,) = [found for found in select(page.content.decode(), "type", "submit") if "btn" in found.classes]
