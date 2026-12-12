@@ -643,6 +643,16 @@ def standing_of(reference: str, host: str = "", container: str = "") -> ImageSta
 
 def _standing(reference: str, host: str, container: str) -> ImageStanding:
     image = ImageRef.parse(reference)
+    pulled = _pulled().get((host, container), {})
+    if _built_here(host, container, pulled):
+        return ImageStanding(
+            image=ImageRef("", image.short, image.tag) if image else ImageRef("", str(reference)[:19]),
+            tag=image.tag if image else "",
+            pinned=False,
+            image_id=str(pulled.get("id", "") or ""),
+            built=moment(str(pulled.get("created_at", "") or "")),
+            built_here=True,
+        )
     if image is None:
         # A container left running an image whose name was removed reports
         # only its id. Still listed, and saying why nothing can be looked up.
@@ -651,16 +661,6 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
             tag="",
             pinned=False,
             unread="It runs an image by id only, so there is no name to look it up by.",
-        )
-    pulled = _pulled().get((host, container), {})
-    if _built_here(host, container, pulled):
-        return ImageStanding(
-            image=ImageRef("", image.short, image.tag),
-            tag=image.tag,
-            pinned=False,
-            image_id=str(pulled.get("id", "") or ""),
-            built=moment(str(pulled.get("created_at", "") or "")),
-            built_here=True,
         )
     tag = image.tag or _pulled_as(image, pulled, "tags", "tag")
     published = _published().get(image.name)
@@ -701,10 +701,11 @@ def _standing(reference: str, host: str, container: str) -> ImageStanding:
 
 
 def _built_here(host: str, container: str, pulled: Mapping[str, Any]) -> bool:
-    """Whether ``container`` runs an image built on its machine: a copy no
-    registry digest names, of a service its Compose files build."""
+    """Whether ``container`` runs an image built on its machine: a service its
+    Compose files build. A repository digest on the copy proves no pull, since
+    Docker's containerd image store gives a local build one of its own."""
 
-    if not pulled or pulled.get("digests"):
+    if not pulled:
         return False
     user = next((each for each in pulled.get("containers") or () if each.get("container") == container), {})
     stack = stacks().get((host, container), "")
