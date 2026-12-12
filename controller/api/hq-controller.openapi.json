@@ -3038,7 +3038,8 @@
             "type": "string"
           },
           "image": {
-            "pattern": "^[a-z0-9][a-z0-9._/:-]{0,254}$",
+            "default": "",
+            "pattern": "^[a-z0-9][a-z0-9._/:-]{0,254}$|^$",
             "type": "string"
           },
           "current": {
@@ -3063,8 +3064,7 @@
         },
         "required": [
           "repository",
-          "file",
-          "image"
+          "file"
         ],
         "type": "object"
       },

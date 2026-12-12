@@ -260,9 +260,9 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 		t.Errorf("branches\n%s\nwant\n%s", got, want)
 	}
 	// Each Compose pin as Renovate's lookup left it: what it offers past its
-	// rules, nothing for one they hold back, and why it skipped one. A pin
-	// of another manager, a file above the repository or an image a
-	// variable names is left out.
+	// rules, nothing for one they hold back, and why it skipped one. An image
+	// a variable names says only that the file was read; another manager's
+	// pin is left out.
 	got, _ = json.Marshal(v.outcome(t).Runs[0].Pins)
 	pin := `{"repository":"example/app","file":"compose/example/compose.yml","image":"example/%s","current":"%s","offers":[%s],"skipped":"%s"}`
 	want = "[" + strings.Join([]string{
@@ -271,9 +271,37 @@ func TestARunsOutcomeCarriesEachBranchItsReportNames(t *testing.T) {
 		fmt.Sprintf(pin, "cache", "6", `"7"`, ""),
 		fmt.Sprintf(pin, "agent", "2.45.5", "", ""),
 		fmt.Sprintf(pin, "pinned", "", "", "ignored"),
+		`{"repository":"example/app","file":"compose/example/compose.yml","image":"","current":"","offers":[],"skipped":""}`,
 	}, ",") + "]"
 	if string(got) != want {
 		t.Errorf("pins\n%s\nwant\n%s", got, want)
+	}
+	v.nothingLeft(t)
+}
+
+// A pin left out would read as a file Renovate does not read, so a report
+// with a Compose file HQ cannot hold keeps no pin at all.
+func TestAReportHQCannotKeepWholeKeepsNoPin(t *testing.T) {
+	v := newRenovation(t)
+	recorded, err := os.ReadFile(filepath.Join("testdata", "renovate-report-45.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := `{"packageFile":"../outside/compose.yml","deps":[{"depName":"example/app","currentValue":"1.0.0","updates":[]}]},`
+	report := filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(report, []byte(strings.Replace(string(recorded), `"docker-compose":[`, `"docker-compose":[`+outside, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	v.docker = `for arg in "$@"; do case "$arg" in type=bind,source=*,target=/run/renovate/report) dir=${arg#type=bind,source=}; dir=${dir%%,*};; esac; done; cp "$REPORT" "$dir/report.json"`
+	v.dockerEnv = []string{"REPORT=" + report}
+	v.spool(t, exampleRun("example"))
+
+	if err := v.r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if run := v.outcome(t).Runs[0]; len(run.Pins) != 0 || len(run.Branches) == 0 {
+		t.Errorf("kept %+v", run)
 	}
 	v.nothingLeft(t)
 }

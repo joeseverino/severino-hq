@@ -325,7 +325,7 @@ func (r *Renovator) prepare(env, reports string, run HandoffRun) error {
 // untrusted: a regular file with one name, bounded, and only what fits each
 // field's shape is kept.
 func readReport(reports string, repositories []string, log io.Writer) ([]BranchReport, []PinReport) {
-	found, pins := []BranchReport{}, []PinReport{}
+	found, pins, cut := []BranchReport{}, []PinReport{}, false
 	root, err := os.OpenRoot(reports)
 	if err != nil {
 		return found, pins
@@ -366,25 +366,50 @@ func readReport(reports string, repositories []string, log io.Writer) ([]BranchR
 			}
 			for _, file := range each.PackageFiles[composeManager] {
 				if !fileShape.MatchString(file.PackageFile) || strings.Contains(file.PackageFile, "..") {
+					cut = true
 					continue
 				}
 				for _, dep := range file.Deps {
-					if len(pins) == pinsKept || !imageShape.MatchString(dep.DepName) || !currentShape.MatchString(dep.CurrentValue) || !skippedShape.MatchString(dep.SkipReason) {
-						continue
-					}
-					pin := PinReport{Repository: repository, File: file.PackageFile, Image: dep.DepName, Current: dep.CurrentValue, Offers: []string{}, Skipped: dep.SkipReason}
-					for _, update := range dep.Updates {
-						offer := update.NewValue
-						if len(pin.Offers) < offersKept && offer != dep.CurrentValue && offerShape.MatchString(offer) && !slices.Contains(pin.Offers, offer) {
-							pin.Offers = append(pin.Offers, offer)
-						}
-					}
-					pins = append(pins, pin)
+					pins = append(pins, readPin(repository, file.PackageFile, dep.DepName, dep.CurrentValue, dep.SkipReason, dep.Updates))
 				}
 			}
 		}
 	}
+	// A pin left out would read as a file Renovate does not read, so a
+	// report HQ cannot keep whole keeps none, as one past reportLimit does.
+	if cut || len(pins) > pinsKept {
+		pins = []PinReport{}
+	}
 	return found, pins
+}
+
+// readPin is one dependency of a Compose file as the record holds it. One
+// whose image, tag, skip reason or any offer does not fit its shape is kept
+// as the file alone, so it still says Renovate read the file and says
+// nothing of an image.
+func readPin(repository, file, image, current, skipped string, updates []struct {
+	NewValue string `json:"newValue"`
+}) PinReport {
+	pin := PinReport{Repository: repository, File: file, Offers: []string{}}
+	if !imageShape.MatchString(image) || !currentShape.MatchString(current) || !skippedShape.MatchString(skipped) {
+		return pin
+	}
+	offers := []string{}
+	for _, update := range updates {
+		offer := update.NewValue
+		if offer == current || slices.Contains(offers, offer) {
+			continue
+		}
+		if !offerShape.MatchString(offer) {
+			return pin
+		}
+		// Past the cap an offer is still an offer: what is kept is never empty.
+		if len(offers) < offersKept {
+			offers = append(offers, offer)
+		}
+	}
+	pin.Image, pin.Current, pin.Offers, pin.Skipped = image, current, offers, skipped
+	return pin
 }
 
 func (r *Renovator) configPath() string {

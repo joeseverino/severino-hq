@@ -494,7 +494,9 @@ class Pin(ObservationRecord):
 
     repository: str = Field(pattern=REPOSITORY)
     file: str
-    image: str = Field(pattern=IMAGE)
+    # The image it pins, "" where the report names one HQ cannot hold whole:
+    # the file was read, and nothing is said of the image.
+    image: str = Field(default="", pattern=f"{IMAGE}|^$")
     # The tag the file pins, "" where it pins a digest alone.
     current: str = Field(default="", pattern=f"{TAG}|^$")
     # Each newer tag Renovate offers for it, past its rules: none where they take none.

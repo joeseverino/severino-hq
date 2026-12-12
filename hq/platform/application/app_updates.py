@@ -386,8 +386,9 @@ class UpdateKind(StrEnum):
     HELD = "held"
     # Its repository holds it, and Renovate has opened nothing for the release.
     UNOPENED = "unopened"
-    # Renovate's last run looked up the pin that runs, and its repository's
-    # rules let it offer no newer release.
+    # Renovate's last run settled that no run opens it: its repository's
+    # rules offer nothing newer for the pin that runs, or it does not read
+    # the Compose file.
     DECLINED = "declined"
     # A repository holds its app, but not the Compose file it runs from.
     UNMATCHED = "unmatched"
@@ -589,8 +590,7 @@ def _standing(item: Container) -> UpdateState:
         words = ended(f"Renovate is holding its branch {held.until}")
         held_by = Approval(said=said)
         return UpdateState(UpdateKind.HELD, latest, words, action, held_by, pull=pull, managed=managed, plan=plan)
-    if plan is not None and _declined(item, managed, plan):
-        words = ended(f"Renovate in {managed.repository} does not take {plan.target_tag}")
+    if held is None and plan is not None and (words := _settled(item, managed, plan)):
         repository = opens("Open its repository", managed.url)
         return UpdateState(UpdateKind.DECLINED, latest, words, managed=managed, plan=plan, step=repository)
     said = "Asks Renovate to run."
@@ -599,27 +599,33 @@ def _standing(item: Container) -> UpdateState:
     return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
 
 
-def _declined(item: Container, managed: Managed, plan: Plan) -> bool:
-    """Whether Renovate's last finished run looked up the pin ``item`` runs
-    and offers no newer tag for it, with ``plan``'s release out before that
-    run began, where its publisher says when it was. A run before HQ kept
-    what Renovate offers knows nothing of it."""
+def _settled(item: Container, managed: Managed, plan: Plan) -> str:
+    """Why Renovate's last finished run, which opened no branch of the app,
+    would open none again, "" where another run might: it does not read the
+    Compose file ``item`` runs from, or it looked up the pin ``item`` runs
+    and offers no newer tag, ``plan``'s release out before that run began
+    where its publisher says when. A run before HQ kept its pins knows nothing."""
 
     run = last_run(managed.repository)
-    if run is None or run.seen != JobState.SUCCEEDED:
-        return False
+    if run is None or run.seen != JobState.SUCCEEDED or not run.pins:
+        return ""
+    tails = set(map(_tail, item.compose_files))
+    read = [each for each in run.pins if _tail(each.file) in tails]
+    if not read:
+        held = next((path for path in repositories()[managed.repository].compose if _tail(path) in tails), "")
+        return ended(f"Renovate in {managed.repository} does not read {held}") if held else ""
     published = (plan.release or {}).get("published")
     if published is not None and published > run.started_at:
-        return False
-    tails = set(map(_tail, item.compose_files))
-    return any(
-        _tail(each.file) in tails
+        return ""
+    declined = any(
+        each.image
         and (image := ImageRef.parse(f"{each.image}:{each.current}")) is not None
         and image.name == item.standing.image.name
         and each.current == item.standing.tag
         and not each.offers
-        for each in run.pins
+        for each in read
     )
+    return ended(f"Renovate in {managed.repository} does not take {plan.target_tag}") if declined else ""
 
 
 def _planned(item: Container, plan: Plan | None) -> ActionLink | None:

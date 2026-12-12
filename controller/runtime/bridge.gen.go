@@ -2374,7 +2374,7 @@ type GitHubDependencyRunBranch struct {
 type GitHubDependencyRunPin struct {
 	Current    string   `json:"current,omitempty"`
 	File       string   `json:"file"`
-	Image      string   `json:"image"`
+	Image      string   `json:"image,omitempty"`
 	Offers     []string `json:"offers,omitempty"`
 	Repository string   `json:"repository"`
 	Skipped    string   `json:"skipped,omitempty"`

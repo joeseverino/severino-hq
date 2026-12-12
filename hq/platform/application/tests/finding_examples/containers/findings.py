@@ -153,6 +153,13 @@ def update(
     return Example(given=given, raises=(*raises, KUMA))
 
 
+def looked(file: str) -> dict:
+    """app's pin as a dependency run looked it up in ``file``, offering nothing newer."""
+
+    image = {"image": "ghcr.io/example/app", "current": "v1.2.0", "offers": []}
+    return {"repository": "example/alpha", "file": file, **image}
+
+
 # What holds an update back where no adopted playbook applies it, as the approval refuses it.
 NO_PLAYBOOK = "No adopted playbook applies app updates. Adopt one on Playbooks."
 
@@ -369,20 +376,10 @@ STATES = (
         raises=(Raised(MOVED, presses=(OPEN_PR,)),),
     ),
     update(compose=["compose/app/compose.yaml"], raises=(Raised(MOVED, presses=(OPEN_PR,)),)),
-    # Renovate looked up the pin that runs and its repository's rules offer nothing newer: nothing to ask.
-    update(
-        compose=["compose/app/compose.yaml"],
-        pins=[
-            {
-                "repository": "example/alpha",
-                "file": "compose/app/compose.yaml",
-                "image": "ghcr.io/example/app",
-                "current": "v1.2.0",
-                "offers": [],
-            }
-        ],
-        raises=(),
-    ),
+    # Renovate looked up the pin that runs and its repository's rules offer nothing newer, or it does
+    # not read the app's Compose file: another run would end the same, so nothing is asked.
+    update(compose=["compose/app/compose.yaml"], pins=[looked("compose/app/compose.yaml")], raises=()),
+    update(compose=["compose/app/compose.yaml"], pins=[looked("compose/other/compose.yaml")], raises=()),
     update(
         compose=["compose/app/docker-compose.yml"],
         raises=(

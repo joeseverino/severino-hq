@@ -68,6 +68,7 @@ from .names import (
     NEWER,
     OWNER_NAME,
     SOURCES,
+    UNREAD,
     UPDATER,
     back,
     digest,
@@ -1083,21 +1084,28 @@ def update_states(newer: dict[str, str]) -> None:
         "pull_request": None,
         "files": [f"compose/{HELD_APP}/compose.yaml"],
     }
-    # And looked up the pin of the app whose newer release its rules hold back, offering nothing.
-    declined = [
-        {
-            "repository": f"example/{APPS}",
-            "file": f"compose/{name}/compose.yaml",
-            "image": ref.name,
-            "current": ref.tag,
-            "offers": [],
-        }
-        for name, _port, image in CONTAINERS
-        if name in DECLINED and (ref := ImageRef.parse(image)) is not None
-    ]
-    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back], "pins": declined})
+    amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back], "pins": _pins(newer)})
     named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
     amend(PULL_REQUEST_KIND, named | resolver_update(newer))
+
+
+def _pins(newer: dict[str, str]) -> list[dict]:
+    """Each Compose pin of the apps repository as the morning's run looked it
+    up: offering the release ``newer`` names, nothing where its rules hold it
+    back (``DECLINED``), and none of a file it does not read (``UNREAD``)."""
+
+    read = [name for name in HELD_APPS if name not in (BUILT, UNHELD_APP, *UNREAD)]
+    images = {name: ImageRef.parse(image) for name, _port, image in CONTAINERS}
+    return [
+        {
+            "repository": f"example/{APPS}",
+            "file": f"compose/{name}/{'docker-compose.yml' if name == UNMATCHED_APP else 'compose.yaml'}",
+            "image": images[name].name,
+            "current": images[name].tag,
+            "offers": [newer[name]] if name in newer and name not in DECLINED else [],
+        }
+        for name in read
+    ]
 
 
 def resolver_update(newer: dict[str, str]) -> dict:

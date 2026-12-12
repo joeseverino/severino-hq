@@ -31,6 +31,7 @@ from .names import (
     PORTAINER,
     SOCKET_PROXY,
     SOURCES,
+    UNREAD,
     container_id,
     digest,
     hexed,
@@ -361,10 +362,10 @@ BETWEEN = {"adguard": "v0.107.56"}
 
 
 def updates_out():
-    """The registries with a newer release of each app in ``UPDATES`` and
-    ``DECLINED``, and of each in ``BETWEEN`` one before it."""
+    """The registries with a newer release of each app in ``UPDATES``,
+    ``DECLINED`` and ``UNREAD``, and of each in ``BETWEEN`` one before it."""
 
-    _registries({**UPDATES, **DECLINED}, between=BETWEEN)
+    _registries({**UPDATES, **DECLINED, **UNREAD}, between=BETWEEN)
 
 
 def applied_out():
