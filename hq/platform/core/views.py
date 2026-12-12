@@ -12,7 +12,6 @@ from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.views.generic import FormView, TemplateView, View
 
-import hq.platform.mcp as mcp_endpoint
 from hq.domains.contacts import inbox
 from hq.platform.application import (
     agent_access,
@@ -54,7 +53,7 @@ lazy from hq.platform.application.hq_context import hq_context
 lazy from hq.platform.application.posture import estate_posture, guide as posture_guide
 lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.visit_refresh import worth_asking
-lazy from hq.platform.mcp import listing
+lazy from hq.platform.mcp import address as mcp_address, listing
 
 from . import agent_tables, design_gallery
 from .models import AuditLog
@@ -377,7 +376,7 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         )
         context["refused_count"] = sum(activity.refused for activity in by_client.values())
         context["client_setup"] = agent_activity.CLIENT_SETUP
-        context["mcp_address"] = mcp_endpoint.address()
+        context["mcp_address"] = mcp_address()
         context["placement"] = agent_devices.placement_posture()
         own = [(device, own_device_actions(device, here)) for device in devices_of(self.request.user)]
         context["devices"] = agent_tables.own_devices(own)
