@@ -50,7 +50,8 @@ a pull request's Composition job, on the composed image its merge then
 promotes ([Deployment](docs/Deployment.md#checked-once)). Run here, it loads
 the set the gitignored `mise.local.toml` names. A worktree Claude Code makes gets a copy of that
 file through `.worktreeinclude`, so it composes the extensions' main
-checkouts. To compose an extension worktree instead, set
+checkouts, and `mise run setup:worktree` copies it into one made with plain
+`git worktree add`. To compose an extension worktree instead, set
 [one variable on the command line](docs/Development.md#the-extension-set).
 
 A test that reads the repository's files carries `@tag("source")`, since no

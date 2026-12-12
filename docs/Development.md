@@ -768,6 +768,9 @@ mise writes the file and keeps every other value in it, and
 
 A worktree Claude Code makes gets a copy of the file, and of mypy's cache,
 through `.worktreeinclude`, so it composes the extensions' main checkouts.
+One made with plain `git worktree add` has neither: `mise run setup:worktree`
+there copies from the main checkout each path `.worktreeinclude` names, keeping
+any the worktree already has, and syncs the branch's locked environment.
 A value of either variable already in the environment wins. So an extension
 worktree is composed by naming its sources on the command line, one `src` per
 package, joined by `:`, and another set by naming its manifests:
