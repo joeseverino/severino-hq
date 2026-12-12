@@ -21,6 +21,7 @@ from django.db import transaction
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, WORKERS_DEV_KIND
+lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
 
 from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
@@ -95,17 +96,14 @@ def close_workers_dev(
     return _declared(WORKERS_DEV_KIND, {"account_id": worker.account_id, "worker": worker.name}, command, consented)
 
 
-def access_apps_naming(name: str) -> list[dict]:
-    """The Access applications HQ reads that name ``name``."""
+def _naming(name: str) -> list[dict]:
+    """The Access applications HQ reads that name ``name``, by the names its reading gives them."""
 
+    names = OBSERVATIONS[ACCESS_APP_KIND].hostnames
     return [
         record
         for _read, record in inventory_records(ACCESS_APP_KIND)
-        if name
-        in {
-            normalized_hostname(host)
-            for host in (str(record.get("domain", "")).split("/", 1)[0], *(record.get("destinations") or ()))
-        }
+        if name in {normalized_hostname(host) for host in names(record)}
     ]
 
 
@@ -113,7 +111,7 @@ def _name_measured(_command: OperationCommand, target: object = None) -> Approva
     """What a held removal is measured against: the applications naming it, as read."""
 
     name = normalized_hostname(str(target))
-    naming = access_apps_naming(name)
+    naming = _naming(name)
     if not naming:
         return None
     return ApprovalSubject(ACCESS_APP_KIND, name, {"apps": sorted(str(record.get("id", "")) for record in naming)})
@@ -130,7 +128,7 @@ def remove_access_name(
     name = normalized_hostname(current_slug)
     if name in {normalized_hostname(routed) for routed in routed_names()}:
         raise PolicyError("Something answers at that name, so its Access applications keep it.")
-    naming = access_apps_naming(name)
+    naming = _naming(name)
     if not naming:
         raise RecordNotFound("No Access application HQ reads names that name.")
     answers = []
