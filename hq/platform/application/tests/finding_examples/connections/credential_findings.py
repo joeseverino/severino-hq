@@ -25,14 +25,14 @@ STORE = {"vault": "Example Vault", "item": "exampleitem01", "bootstrap": "op://O
 
 
 def connected(
-    readings=READ, raises: tuple[Says, ...] = (), expires_in: int | None = None, kind: str = "cloudflare_api"
+    readings=READ, raises: tuple[Says, ...] = (), expires_in: int | None = None, store: dict[str, str] = STORE
 ) -> Example:
-    """A Cloudflare connection whose token is kept in an item HQ can mint into."""
+    """A Cloudflare connection whose token is kept in ``store``, by default an item HQ can mint into."""
 
     expires = {} if expires_in is None else {"expires_at": AT + timedelta(days=expires_in)}
     return Example(
         readings=readings,
-        given=lambda: connection(kind, "example-api", store=STORE, **expires),
+        given=lambda: connection("cloudflare_api", "example-api", store=store, **expires),
         raises=raises,
     )
 
@@ -140,6 +140,23 @@ EXAMPLES = (
                         on("Cloudflare API", "Its token is missing 1 permission"),
                         evidence=(("Missing", "D1 Edit (account; API: D1 Write)"),),
                         steps=(ADDS,),
+                    ),
+                ),
+            ),
+            # Kept in an item naming no bootstrap, so the task could not run: the token's page grants it.
+            connected(
+                held("DNS Write (zone)"),
+                store={"vault": "Example Vault", "item": "exampleitem01"},
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        steps=(
+                            Do(
+                                "On the token under My Profile, API Tokens, add DNS Write in a Zone policy, then save.",
+                                label=GRANT,
+                            ),
+                        ),
+                        primary=TOKENS,
                     ),
                 ),
             ),
