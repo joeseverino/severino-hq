@@ -502,10 +502,12 @@ def _access(subject) -> Cell:
 
 
 def _met(posture) -> Cell:
-    """How many checks a repository meets of those read, over what each it falls short of finds."""
+    """How many checks a repository passes of those read, as its badge counts
+    them (a check failed by design passes), over each it does not meet."""
 
-    short = tuple(Cell(result.check.unmet, muted=True) for result in posture.short)
-    return replace(Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=short, sort=str(posture.met))
+    passes = posture.met + len(posture.intended)
+    unmet = tuple(Cell(result.check.unmet, muted=True) for result in posture.unmet)
+    return replace(Cell.toned(f"{passes} of {posture.measured}", posture.tone), lines=unmet, sort=str(passes))
 
 
 _POSTURE_COLUMNS = (

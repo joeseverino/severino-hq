@@ -308,19 +308,11 @@ class Measurement:
         return tuple(result for result in self.results if result.state == Standing.UNMET)
 
     @property
-    def short(self) -> tuple[CheckResult, ...]:
-        """The checks read and not met, on purpose or not: what ``met`` of
-        ``measured`` falls short by."""
-
-        return tuple(result for result in self.results if result.state not in (Standing.MET, Standing.UNAVAILABLE))
-
-    @property
     def tone(self) -> Tone:
-        """The tone of ``met`` of ``measured``: good only when nothing falls
-        short, else the tone of its worst shortfall, so a count under its total
-        never reads as one at it."""
+        """Good when every check read passes, a check failed by design among
+        them, else the tone of its worst unmet check."""
 
-        return Tone.worst(result.tone for result in self.short)
+        return Tone.worst(result.tone for result in self.unmet)
 
     @property
     def count_line(self) -> str:
