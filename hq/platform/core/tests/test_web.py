@@ -24,7 +24,7 @@ from hq.platform.application.markup_testing import elements, hrefs
 from hq.platform.application.request import context as request_context
 from hq.platform.core.audit import record_event
 from hq.platform.core.log_lines import LineFormatter
-from hq.platform.core.oidc import TAILSCALE_PRINCIPAL_SESSION_KEY, HQOIDCAuthenticationBackend
+from hq.platform.core.oidc import HQOIDCAuthenticationBackend
 from hq.platform.core.testing import operator
 
 User = get_user_model()
@@ -287,39 +287,17 @@ class SecurityBoundaryTests(TestCase):
 
 class OIDCBackendTests(TestCase):
     @patch("mozilla_django_oidc.auth.OIDCAuthenticationBackend.get_or_create_user")
-    def test_verified_id_token_principal_is_bound_to_the_session(self, get_user):
-        get_user.return_value = User(username="operator")
+    def test_a_sign_in_links_the_tailnet_login_it_signs_and_one_signing_none_forgets_it(self, get_user):
+        user = operator()
+        get_user.return_value = user
         backend = HQOIDCAuthenticationBackend()
         backend.request = type("Request", (), {"session": {}})()
 
-        backend.get_or_create_user(
-            "access-token",
-            "id-token",
-            {"tailscale_principal": " operator@passkey "},
-        )
+        backend.get_or_create_user("access-token", "id-token", {"tailscale_principal": " operator@passkey "})
+        self.assertEqual(user.linked_accounts.get(provider="tailscale").login, "operator@passkey")
 
-        self.assertEqual(
-            backend.request.session[TAILSCALE_PRINCIPAL_SESSION_KEY],
-            "operator@passkey",
-        )
-
-    @patch("mozilla_django_oidc.auth.OIDCAuthenticationBackend.get_or_create_user")
-    def test_invalid_principal_claim_removes_a_stale_session_link(self, get_user):
-        get_user.return_value = User(username="operator")
-        backend = HQOIDCAuthenticationBackend()
-        backend.request = type(
-            "Request",
-            (),
-            {"session": {TAILSCALE_PRINCIPAL_SESSION_KEY: "stale@passkey"}},
-        )()
-
-        backend.get_or_create_user(
-            "access-token",
-            "id-token",
-            {"tailscale_principal": ["operator@passkey"]},
-        )
-
-        self.assertNotIn(TAILSCALE_PRINCIPAL_SESSION_KEY, backend.request.session)
+        backend.get_or_create_user("access-token", "id-token", {"tailscale_principal": ["operator@passkey"]})
+        self.assertFalse(user.linked_accounts.filter(provider="tailscale").exists())
 
     @patch("mozilla_django_oidc.auth.OIDCAuthenticationBackend.get_or_create_user")
     def test_a_sign_in_links_the_github_account_it_claims(self, get_user):

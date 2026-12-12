@@ -43,7 +43,18 @@ _DJANGO_REASONS = {
     "unique": "is already taken",
     "unique_together": "is already taken",
     Code.NOT_FOUND: "names nothing HQ has",
+    "unknown_field": "is not a known field",
+    "repeated_field": "is sent more than once",
 }
+# What a form says of a posted field it has no place for, by its code.
+_POSTED = {"unknown_field": "Unknown field: %(field)s.", "repeated_field": "Repeated field: %(field)s."}
+
+
+def posted_field_error(code: str, name: str) -> DjangoValidationError:
+    """A form's error about the posted field ``name`` (``unknown_field`` or
+    ``repeated_field``), which a refusal names though the form has no field of it."""
+
+    return DjangoValidationError(_POSTED[code], code=code, params={"field": name})
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,8 +94,9 @@ def django_refusal(subject: str, exc: DjangoValidationError) -> InputRefusal:
     grouped = exc.error_dict.items() if hasattr(exc, "error_dict") else [(NON_FIELD_ERRORS, exc.error_list)]
     details: dict[str, list[str]] = {}
     problems = []
-    for field, errors in grouped:
+    for grouped_under, errors in grouped:
         for error in errors:
+            field = error.params["field"] if error.code in _POSTED and error.params else grouped_under
             details.setdefault(field, []).append(error.code or "invalid")
             where = "" if field == NON_FIELD_ERRORS else field
             problems.append((where, _django_reason(error)))

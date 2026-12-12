@@ -356,8 +356,8 @@ class AgentDevice(models.Model):
     """A tailnet device one agent's client has called HQ from, for one person.
 
     Keyed by Tailscale's stable id, which no rename or re-authentication
-    changes. A call from it does nothing until the person approves it, which is
-    what links their HQ person to the device's tailnet owner.
+    changes. A call from it does nothing until it is approved: by its person,
+    or at once where its tailnet owner is that person (``agent_devices.observe``).
     """
 
     identity = models.ForeignKey(AgentIdentity, on_delete=models.CASCADE, related_name="devices")

@@ -14,14 +14,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.conf import settings
+from django.db.models import Max
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations import read_together
+lazy from hq.domains.jobs.models import Job
 lazy from hq.platform.core.attribution import continuing
 lazy from hq.platform.core.audit import say_on_delete
 
-lazy from . import entity_links
+lazy from . import entity_links, outbound_work
 lazy from .answer_clock import reached
 lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
@@ -117,7 +119,7 @@ class ReadMoments:
         probed: dict[str, datetime] = {}
         for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
             probed[ref] = max(observed_at, probed.get(ref, observed_at))
-        return cls(kinds_tried(), probed, step_tried(SweepStep.CONNECTIONS))
+        return cls({**_read_elsewhere(), **kinds_tried()}, probed, step_tried(SweepStep.CONNECTIONS))
 
     def answered(self, asked: datetime, kinds: tuple[str, ...] | None, connection_ref: str = "") -> bool:
         """Whether a read of ``kinds`` (None: every kind a sweep reads), and
@@ -130,6 +132,20 @@ class ReadMoments:
             swept_at = [at for kind, at in self.read.items() if every_sweep(kind)]
             return bool(swept_at) and min(swept_at) > asked
         return all(self.read.get(kind, asked) > asked for kind in kinds)
+
+
+def _read_elsewhere() -> dict[str, datetime]:
+    """When each kind HQ's own work reads, which no snapshot holds, was last
+    read: when that work last ended."""
+
+    readers = outbound_work.readers()
+    ended = dict(
+        Job.objects.filter(kind__in=set(readers.values()), finished_at__isnull=False)
+        .values("kind")
+        .annotate(at=Max("finished_at"))
+        .values_list("kind", "at")
+    )
+    return {kind: ended[name] for kind, name in readers.items() if name in ended}
 
 
 def asked_at(kind: str) -> datetime | None:

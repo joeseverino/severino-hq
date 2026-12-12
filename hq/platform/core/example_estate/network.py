@@ -9,7 +9,6 @@ from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations.cloudflare import (
     ACCESS_APP_KIND,
     API_TOKEN_KIND,
-    DNS_TOKEN_KIND,
     workers_dev_address,
 )
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
@@ -20,7 +19,6 @@ from .docker import BY_TAG
 from .names import (
     ADGUARD,
     CLOUDFLARE,
-    DNS,
     GITHUB_LOGIN,
     HQ,
     LAN,
@@ -142,7 +140,9 @@ def _rewrite(hostname):
 
 
 def declare_zone():
-    ManagedResource.objects.create(key=ZONE_KEY, kind="cloudflare.zone", spec={"zone": ZONE, "connection_ref": DNS})
+    ManagedResource.objects.create(
+        key=ZONE_KEY, kind="cloudflare.zone", spec={"zone": ZONE, "connection_ref": CLOUDFLARE}
+    )
     for key, *fields in PUBLIC_RECORDS:
         spec = record_spec("cloudflare.dns_record", _record(*fields))
         ManagedResource.objects.create(key=f"{ZONE_KEY}-{key}", kind="cloudflare.dns_record", spec=spec)
@@ -158,7 +158,7 @@ def _record(name, kind, content, priority, proxied):
         "ttl": 1 if proxied else 3600,
         "proxied": proxied,
         "priority": priority,
-        "connection_ref": DNS,
+        "connection_ref": CLOUDFLARE,
     }
 
 
@@ -171,7 +171,7 @@ def zone():
         "cloudflare.zone",
         {
             "zone": ZONE,
-            "connection_ref": DNS,
+            "connection_ref": CLOUDFLARE,
             "posture": {"ssl": "strict", "min_tls_version": "1.2", "always_use_https": "on"},
             "registration": {"registrar": "Cloudflare, Inc.", "expires_at": expires, "auto_renew": True},
         },
@@ -349,15 +349,16 @@ def zone():
             "sent": iso(timedelta(minutes=9)),
         },
     )
-    # Each Cloudflare credential's own token, granted exactly what HQ asks of it.
-    for kind, ref, provider in (
-        (API_TOKEN_KIND, CLOUDFLARE, "cloudflare_api"),
-        (DNS_TOKEN_KIND, DNS, "cloudflare_dns"),
-    ):
-        granted = [permission.api for permission in credential_permissions(provider)]
-        store(
-            kind, {"connection_ref": ref, "id": hexed("token", ref, length=32), "status": "active", "granted": granted}
-        )
+    # The Cloudflare credential's own token, granted exactly what HQ asks of it.
+    store(
+        API_TOKEN_KIND,
+        {
+            "connection_ref": CLOUDFLARE,
+            "id": hexed("token", CLOUDFLARE, length=32),
+            "status": "active",
+            "granted": [permission.api for permission in credential_permissions("cloudflare_api")],
+        },
+    )
     # The rest of the account: nothing on D1, service tokens or tunnels.
     for kind in (
         "cloudflare.d1_database",
@@ -411,7 +412,7 @@ def neglected():
         "cloudflare.zone",
         {
             "zone": ZONE,
-            "connection_ref": DNS,
+            "connection_ref": CLOUDFLARE,
             "posture": {"ssl": "full", "min_tls_version": "1.0"},
             "registration": {
                 "registrar": "Cloudflare, Inc.",
@@ -419,7 +420,7 @@ def neglected():
                 "auto_renew": False,
             },
         },
-        {"zone": NEIGHBOR, "connection_ref": DNS, "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
+        {"zone": NEIGHBOR, "connection_ref": CLOUDFLARE, "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
     )
     return ManagedResource.objects.filter(key__in=[f"{ZONE_KEY}-{key}" for key, *_ in NEGLECTED])
 
@@ -501,22 +502,21 @@ def short_named():
     amend("adguard.query_summary", looked_up)
 
 
-def tokens_short():
-    """Both Cloudflare tokens short of a permission, each kept in an item with
-    a bootstrap and far from expiry, so each is extended rather than minted
-    anew: the account's without API Tokens Read, so its reading holds only its
-    verification, and the DNS one without DNS Write."""
+def token_short(*, unread: bool = False):
+    """The Cloudflare token short of a permission, kept in an item with a
+    bootstrap and far from expiry, so it is extended rather than minted anew:
+    without DNS Write, or, ``unread``, without API Tokens Read, so its reading
+    holds only its verification."""
 
-    amend(API_TOKEN_KIND, change={"granted": None}, connection_ref=CLOUDFLARE)
     lacking = Cloudflare.DNS_WRITE.api
-    amend(
-        DNS_TOKEN_KIND,
-        change=lambda token: {**token, "granted": sorted(set(token["granted"]) - {lacking})},
-        connection_ref=DNS,
+    change = (
+        {"granted": None} if unread else (lambda token: {**token, "granted": sorted(set(token["granted"]) - {lacking})})
     )
-    for ref in (CLOUDFLARE, DNS):
-        store = {"vault": "Example Vault", "item": hexed("item", ref, length=26), "bootstrap": BOOTSTRAP_ITEM}
-        ProviderConnection.objects.filter(connection_ref=ref).update(store=store, expires_at=now() + timedelta(days=90))
+    amend(API_TOKEN_KIND, change=change, connection_ref=CLOUDFLARE)
+    store = {"vault": "Example Vault", "item": hexed("item", CLOUDFLARE, length=26), "bootstrap": BOOTSTRAP_ITEM}
+    ProviderConnection.objects.filter(connection_ref=CLOUDFLARE).update(
+        store=store, expires_at=now() + timedelta(days=90)
+    )
 
 
 # The 1Password item holding the token that may edit the others, as docs/Secrets.md names it.

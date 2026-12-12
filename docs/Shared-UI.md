@@ -549,7 +549,10 @@ each say a moment is a date (`date-col`, which `DataTable` writes), never ranked
 declared. A column of a row's choices (a field it fills in in each row, or the words standing
 where one cannot be, as the agent rules draw a column per agent) stands each choice on a line of
 its own beneath the row's name, named by its column (`data-field`), so the row keeps every one
-however many columns there are. A heading of kind `status` that declares a
+however many columns there are. A table of three such columns or more is in a narrow box
+sooner, below the width they ask (`table_layout.FIELD_ROOM`, `data-narrow-below`), so its
+choices stand on their own lines before they run past its region.
+A heading of kind `status` that declares a
 rank is one of a row's secondary checks: it leaves at that rank, whatever its cells hold, and no
 later than the table's last ranked column, so a row's own state is declared with no rank and its
 checks with one. In a narrow box a pill is as wide as its words up to its column's share, wraps
@@ -1786,7 +1789,7 @@ event.
 
 **A row's editor opens under it.** A row edited on the page holds `{% row_editor form key
 label=... action=... verb=... field=value %}` in a cell: a link to the page with that row's
-editor open (`?edit=<key>`, the other query kept). On that page the region moves the form
+editor open (`?edit=<key>`, the other query kept), beneath the lines the cell says. On that page the region moves the form
 (`.row-editor`) into the line beneath the row and draws the row open, its toggle saying so, and
 with no script that line shows, since no toggle can open it. The view declares one form for the
 table, drawn for the open row alone. It holds the values the cell gives by field name, or what

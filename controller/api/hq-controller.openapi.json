@@ -1733,7 +1733,7 @@
         "description": "How long a client assertion stands, from its iat to its exp."
       },
       "CloudflareAPITokenRecord": {
-        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
+        "description": "The connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -2066,36 +2066,6 @@
         ],
         "type": "object",
         "description": "One cloudflare.d1_database record: D1 database."
-      },
-      "CloudflareDNSTokenRecord": {
-        "description": "A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level (\"Zone Read (zone)\"). Its value is never kept.",
-        "properties": {
-          "connection_ref": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "status": {
-            "default": "",
-            "type": "string"
-          },
-          "granted": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "connection_ref",
-          "id",
-          "granted"
-        ],
-        "type": "object"
       },
       "CloudflareEdgeCertificateRecord": {
         "properties": {
@@ -2581,7 +2551,6 @@
           "acme",
           "adguard",
           "cloudflare_api",
-          "cloudflare_dns",
           "cloudflare_events",
           "github_app",
           "npm",
@@ -2595,7 +2564,6 @@
           "ConnectionProviderACME",
           "ConnectionProviderAdGuard",
           "ConnectionProviderCloudflareAPI",
-          "ConnectionProviderCloudflareDNS",
           "ConnectionProviderCloudflareEvents",
           "ConnectionProviderGitHubApp",
           "ConnectionProviderNPM",
@@ -5308,12 +5276,16 @@
           "unit.job",
           "dependency_run",
           "own_run",
+          "sign_in_key",
+          "manager_key",
           "docker.container"
         ],
         "x-enum-varnames": [
           "HostEventUnitJob",
           "HostEventDependencyRun",
           "HostEventOwnRun",
+          "HostEventSignInKey",
+          "HostEventManagerKey",
           "HostEventDockerContainer"
         ]
       },
@@ -6930,7 +6902,7 @@
             "description": "The Pocket ID HQ signs in through, by its issuer.",
             "maxLength": 350,
             "minLength": 1,
-            "pattern": "^https://",
+            "pattern": "^https://.*[^/]$",
             "type": "string"
           },
           "origin": {
@@ -6944,7 +6916,7 @@
             "description": "HQ's API there, by its resource: the audience HQ checks each token for.",
             "maxLength": 350,
             "minLength": 1,
-            "pattern": "^https://",
+            "pattern": "^https://.*[^/]$",
             "type": "string"
           },
           "name": {
@@ -7013,6 +6985,11 @@
               "pattern": "^[A-Za-z0-9._-]+$"
             },
             "type": "object"
+          },
+          "signing": {
+            "$ref": "#/components/schemas/PocketIDAPISpecSigningAlgorithm",
+            "default": "ES384",
+            "description": "The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."
           }
         },
         "required": [
@@ -7025,7 +7002,8 @@
           "device",
           "reads",
           "permissions",
-          "grants"
+          "grants",
+          "signing"
         ],
         "type": "object"
       },
@@ -7133,6 +7111,15 @@
           "settings"
         ]
       },
+      "PocketIDAPISpecSigningAlgorithm": {
+        "enum": [
+          "RS256",
+          "PS256",
+          "ES256",
+          "ES384"
+        ],
+        "type": "string"
+      },
       "PocketIDAPIStatus": {
         "additionalProperties": false,
         "description": "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
@@ -7212,6 +7199,21 @@
             "description": "Why the host's signer cannot use the manager's key, when it cannot; empty when it can.",
             "type": "string"
           },
+          "signing": {
+            "default": "",
+            "description": "The algorithm Pocket ID signs the API's access tokens with, as the last apply read it; empty for its default key.",
+            "type": "string"
+          },
+          "signed_before": {
+            "default": "",
+            "description": "The algorithm it signed them with before an apply changed it; empty for its default key.",
+            "type": "string"
+          },
+          "signing_since": {
+            "default": "",
+            "description": "When an apply changed it, as an RFC 3339 instant; empty while none has.",
+            "type": "string"
+          },
           "key_command": {
             "default": "",
             "description": "The command on the host that makes the manager's key usable again, when it is not.",
@@ -7266,6 +7268,9 @@
           "refused",
           "held_by",
           "unusable",
+          "signing",
+          "signed_before",
+          "signing_since",
           "key_command",
           "read",
           "sign_in_client",
@@ -7312,9 +7317,9 @@
           },
           "secrets": {
             "default": [],
-            "description": "The first characters of each of its secrets.",
+            "description": "Each of its secrets, never the secret itself.",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/PocketIDAPIStatusPocketIDSecret"
             },
             "type": "array"
           },
@@ -7410,6 +7415,27 @@
           "name",
           "missing",
           "held"
+        ]
+      },
+      "PocketIDAPIStatusPocketIDSecret": {
+        "additionalProperties": false,
+        "description": "One of a client's secrets as Pocket ID's Client secrets list tells it\napart: its first characters, and when it was made.",
+        "properties": {
+          "prefix": {
+            "default": "",
+            "description": "Its first characters; empty for one Pocket ID carried over from before it kept them.",
+            "type": "string"
+          },
+          "created": {
+            "default": "",
+            "description": "When Pocket ID made it, as its API gives it.",
+            "type": "string"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prefix",
+          "created"
         ]
       },
       "PocketIDAPIStatusPocketIDSetting": {
@@ -8391,7 +8417,6 @@
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
-          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -8474,7 +8499,6 @@
           "ResourceKindCloudflareContactSubmission",
           "ResourceKindCloudflareD1Database",
           "ResourceKindCloudflareDNSRecord",
-          "ResourceKindCloudflareDNSToken",
           "ResourceKindCloudflareEdgeCertificate",
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
@@ -9166,7 +9190,6 @@
           "cloudflare.contact_submission",
           "cloudflare.d1_database",
           "cloudflare.dns_record",
-          "cloudflare.dns_token",
           "cloudflare.edge_certificate",
           "cloudflare.redirect",
           "cloudflare.tunnel",
@@ -9224,7 +9247,6 @@
           "SweptCloudflareContactSubmission",
           "SweptCloudflareD1Database",
           "SweptCloudflareDNSRecord",
-          "SweptCloudflareDNSToken",
           "SweptCloudflareEdgeCertificate",
           "SweptCloudflareRedirect",
           "SweptCloudflareTunnel",

@@ -214,16 +214,6 @@
       "ttl": 1
     }
   ],
-  "cloudflare.dns_token": [
-    {
-      "connection_ref": "example",
-      "granted": [
-        "example"
-      ],
-      "id": "example",
-      "status": "example"
-    }
-  ],
   "cloudflare.edge_certificate": [
     {
       "connection_ref": "example",

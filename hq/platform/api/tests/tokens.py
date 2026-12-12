@@ -38,6 +38,12 @@ def _token(client: str = "example-automation", *, key: rsa.RSAPrivateKey = _KEY,
     return jwt.encode(claims, key, algorithm="RS256", headers={"kid": KID, "typ": "at+jwt"})
 
 
+def verified(token: str) -> dict[str, Any]:
+    """The claims ``tokens.verify`` reads of ``token``, signed as this provider signs: RS256."""
+
+    return tokens.verify(token, lambda _issued: ("RS256",))
+
+
 def _held(key: rsa.RSAPrivateKey) -> dict[str, jwt.PyJWK]:
     jwk = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
     return {KID: jwt.PyJWK({**jwk, "kid": KID, "use": "sig", "alg": "RS256"})}
@@ -47,3 +53,22 @@ def _serving(key: rsa.RSAPrivateKey = _KEY) -> Any:
     """The identity provider's published key, held as the key thread holds it."""
 
     return patch.object(tokens.KEYS, "held", _held(key))
+
+
+def granted(client: str, *machine: str) -> None:
+    """HQ's grant of ``client`` as itself, pressed by an operator, for a test whose sweep declared HQ's API."""
+
+    from hq.platform.application.agent_access import SET_AGENT_GRANT
+    from hq.platform.application.capabilities import run_capability
+    from hq.platform.application.security import web_principal
+    from hq.platform.core.testing import operator
+
+    answer = run_capability(
+        SET_AGENT_GRANT,
+        {"machine": list(machine)},
+        principal=web_principal(operator()),
+        target=client,
+        idempotency_key=f"example-grant-{client}",
+    ).answer
+    if not answer.get("ok"):
+        raise AssertionError(answer)

@@ -38,7 +38,7 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 			},
 		}),
 	})
-	records, err := r.cloudflareAPIToken(t.Context())
+	records, err := r.cloudflareTokens(t.Context())
 	if err != nil || len(records) != 1 {
 		t.Fatalf("%v %+v", err, records)
 	}
@@ -47,34 +47,48 @@ func TestATokenGrantsWhatItsPoliciesAllowAtTheirLevel(t *testing.T) {
 	if record.ConnectionRef != "example-api" || record.ID != "tok-1" || record.Status != "active" || !slices.Equal(record.Granted, want) {
 		t.Errorf("%+v", record)
 	}
-	dns, err := r.cloudflareDNSToken(t.Context())
-	if err != nil || len(dns) != 1 || dns[0].(runtime.CloudflareDNSTokenRecord).ConnectionRef != "example-dns" {
-		t.Fatalf("%v %+v", err, dns)
-	}
 }
 
-// A token without API Tokens Read is refused its details, yet still verifies:
-// it is its id and status with its grants not read (null), never an empty
-// grant; one granting nothing that HQ did read is an empty list.
+// A token whose details HQ did not get, refused them (one without API Tokens
+// Read) or answered without a policy, still verifies: it is its id and status
+// with its grants not read (null), never an empty grant; one whose policies
+// grant nothing HQ asks of is an empty list.
 func TestATokenThatCannotReadItselfIsItsVerificationAlone(t *testing.T) {
+	// Token Details as the spec's result lists it, with no policies, which it leaves optional.
+	withheld := answer(map[string]any{
+		"id":           "tok-1",
+		"name":         "hq",
+		"status":       "active",
+		"issued_on":    "2026-11-02T15:04:05Z",
+		"modified_on":  "2026-12-01T09:00:00Z",
+		"last_used_on": "2026-12-12T14:20:00Z",
+		"condition":    map[string]any{"request_ip": map[string]any{"in": []any{"192.0.2.0/24"}}},
+	})
+	for name, details := range map[string]http.HandlerFunc{
+		"refused":  refusing(http.StatusForbidden, 9109, "Unauthorized to access requested resource"),
+		"withheld": withheld,
+	} {
+		r, _ := newCloudflare(t, map[string]http.HandlerFunc{
+			"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
+			"GET /user/tokens/tok-1":  details,
+		})
+		records, err := r.cloudflareTokens(t.Context())
+		if err != nil || len(records) != 1 {
+			t.Fatalf("%s: %v %+v", name, err, records)
+		}
+		encoded, _ := json.Marshal(records[0])
+		if want := `{"connection_ref":"example-api","granted":null,"id":"tok-1","status":"active"}`; string(encoded) != want {
+			t.Errorf("%s: %s, want %s", name, encoded, want)
+		}
+	}
 	r, _ := newCloudflare(t, map[string]http.HandlerFunc{
 		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
-		"GET /user/tokens/tok-1":  refusing(http.StatusForbidden, 9109, "Unauthorized to access requested resource"),
+		"GET /user/tokens/tok-1": answer(map[string]any{"id": "tok-1", "status": "active", "policies": []any{
+			tokenPolicy("allow", map[string]any{"com.cloudflare.edge.r2.bucket.acct_default_example": "*"}, "Workers R2 Storage Bucket Item Read"),
+		}}),
 	})
-	records, err := r.cloudflareAPIToken(t.Context())
-	if err != nil || len(records) != 1 {
-		t.Fatalf("%v %+v", err, records)
-	}
-	encoded, _ := json.Marshal(records[0])
-	if want := `{"connection_ref":"example-api","granted":null,"id":"tok-1","status":"active"}`; string(encoded) != want {
-		t.Errorf("%s, want %s", encoded, want)
-	}
-	r, _ = newCloudflare(t, map[string]http.HandlerFunc{
-		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
-		"GET /user/tokens/tok-1":  answer(map[string]any{"id": "tok-1", "status": "active", "policies": []any{}}),
-	})
-	records, err = r.cloudflareAPIToken(t.Context())
-	if encoded, _ = json.Marshal(records); err != nil || !strings.Contains(string(encoded), `"granted":[]`) {
+	records, err := r.cloudflareTokens(t.Context())
+	if encoded, _ := json.Marshal(records); err != nil || !strings.Contains(string(encoded), `"granted":[]`) {
 		t.Errorf("%v %s", err, encoded)
 	}
 }
@@ -85,7 +99,7 @@ func TestATokenWhoseDetailsFailOtherwiseIsNotRead(t *testing.T) {
 		"GET /user/tokens/verify": answer(map[string]any{"id": "tok-1", "status": "active"}),
 		"GET /user/tokens/tok-1":  refusing(http.StatusInternalServerError, 10000, "Internal error"),
 	})
-	if _, err := r.cloudflareAPIToken(t.Context()); err == nil {
+	if _, err := r.cloudflareTokens(t.Context()); err == nil {
 		t.Fatal("a failed Token Details read as a token")
 	}
 }

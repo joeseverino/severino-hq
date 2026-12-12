@@ -1423,12 +1423,12 @@ certificate authority, kept 0600 under `account/` in the ACME state. Without
 one, it registers a new P-256 key with the ACME connection's email.
 
 Each name is proved with a `_acme-challenge` TXT record created through the
-`cloudflare_dns` connection, in the zone that connection lists. The records
+`cloudflare_api` connection, in the zone that connection lists. The records
 are given `ACME_PROPAGATION_SECONDS` (default 30) to propagate, one wait for
 the whole order in place of lego's own check, since a resolver on a
 split-horizon network does not answer as the public one does. They are removed
-once the order ends, whether it succeeded or not. The DNS token is never
-written to disk.
+once the order ends, whether it succeeded or not. The Cloudflare token is
+never written to disk.
 
 The certificate gets a fresh P-256 key, and is saved only after it is checked
 against its names and key. `fullchain.pem` and `privkey.pem` are written beside
@@ -1599,7 +1599,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `recovery` | How to recover from a partial run | A cancel or a failure cannot undo what was applied. |
 | `retry` | `never`, `observe_first` or `safe` | After an uncertain failure, whether the run may repeat, or must be observed first. |
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
-| `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. |
+| `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`run_evidence.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. A read that asks for no input and names a reading only a run takes (`read_by` `run`) is run by HQ itself on that reading's clock, on every machine it reaches, as the scheduled `automation.reads` job: the playbook keeps no schedule of its own. |
 | `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the manifest names.

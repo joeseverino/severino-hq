@@ -84,6 +84,84 @@
     }
    }
   },
+  "/api/admin/apis/{id}": {
+   "patch": {
+    "operationId": "PATCH_/api/admin/apis/:id",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/apiResponseDto"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "properties": {
+         "accessTokenSigningAlg": {
+          "enum": [
+           "RS256",
+           "PS256",
+           "ES256",
+           "ES384",
+           "ML-DSA-65",
+           "ML-DSA-87"
+          ],
+          "type": "string"
+         },
+         "name": {
+          "maxLength": 50,
+          "minLength": 1,
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      },
+      "application/merge-patch+json": {
+       "schema": {
+        "properties": {
+         "accessTokenSigningAlg": {
+          "enum": [
+           "RS256",
+           "PS256",
+           "ES256",
+           "ES384",
+           "ML-DSA-65",
+           "ML-DSA-87"
+          ],
+          "type": "string"
+         },
+         "name": {
+          "maxLength": 50,
+          "minLength": 1,
+          "type": "string"
+         }
+        },
+        "type": "object"
+       }
+      }
+     },
+     "required": true
+    }
+   }
+  },
   "/api/admin/apis/{id}/cimd-access": {
    "put": {
     "operationId": "PUT_/api/admin/apis/:id/cimd-access",

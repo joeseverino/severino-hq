@@ -23,7 +23,8 @@ from .command_targets import CommandTargetOption
 from .contracts import Effect
 from .describe import meanings
 from .forms import ListField, ReadAt, UploadField, mark
-from .integration_specs import IDEMPOTENCY_FIELD, capability_schema, command_schema
+from .input_errors import posted_field_error
+from .integration_specs import IDEMPOTENCY_FIELD, STALE_WRITE_KEYWORD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label
 from .references import keeping_held, leave_off_unoffered
@@ -324,7 +325,7 @@ CONFIRMATION = "__confirm_effect"
 class CapabilityCommandForm(forms.Form):
     """Presentation from JSON Schema; execution still validates canonically."""
 
-    submission_errors: tuple[str, ...] = ()
+    submission_errors: tuple[forms.ValidationError, ...] = ()
 
     payload_names: tuple[str, ...] = ()
     payload_schema: ClassVar[dict[str, Any]] = {}
@@ -393,15 +394,15 @@ class CapabilityCommandForm(forms.Form):
             and not (name in self.fields and getattr(self.fields[name].widget, "allow_multiple_selected", False))
         )
         self.submission_errors = (
-            *(ended(f"Unknown field: {name}") for name in unknown),
-            *(ended(f"Repeated field: {name}") for name in repeated),
+            *(posted_field_error("unknown_field", name) for name in unknown),
+            *(posted_field_error("repeated_field", name) for name in repeated),
         )
 
     @override
     def clean(self):
         cleaned = super().clean()
-        for message in self.submission_errors:
-            self.add_error(None, message)
+        for error in self.submission_errors:
+            self.add_error(None, error)
         if self.errors:
             return cleaned
         self.command_payload = {}
@@ -619,6 +620,9 @@ def _command_page_controls(
         else:
             empty_label = "Choose one…" if target_options else NOTHING_TO_CHOOSE
             target = forms.ChoiceField(choices=(("", empty_label), *grouped_choices(target_options)), **options)
-        # Filled from the record a chosen target loads.
-        controls = {"__target": target, **controls, "__expected_updated_at": ReadAt()}
+        controls = {"__target": target, **controls}
+        if STALE_WRITE_KEYWORD in spec.takes:
+            # Filled from the record a chosen target loads, for a command
+            # that refuses a write over a change made since.
+            controls["__expected_updated_at"] = ReadAt()
     return {**controls, "next": forms.CharField(required=False, widget=forms.HiddenInput())}

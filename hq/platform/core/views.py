@@ -29,9 +29,10 @@ from hq.platform.application.capabilities import command_spec
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_center import command_center
 from hq.platform.application.command_forms import command_form_class
+from hq.platform.application.command_targets import CommandTargetOption
 from hq.platform.application.demo import SET_DEMO
 from hq.platform.application.denials import COALESCE_WINDOW, LABEL as DENIAL_LABEL
-from hq.platform.application.entity_links import entity_link, record_name
+from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import capfirst
 from hq.platform.application.lookup import AGAIN, FIRST, LOOK_UP_ADDRESS, stored_address
 from hq.platform.application.moments import Span, moment
@@ -42,7 +43,8 @@ from hq.platform.application.references import Kind
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.routes import reverse
 from hq.platform.application.search import global_search
-from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.security import agent_grantable, safe_next, web_principal
+from hq.platform.application.tables import RowEditor
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import scripted
@@ -229,8 +231,38 @@ def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[Pa
     if standing.identity.blocked_at:
         return _offered(_set(SET_AGENT_BLOCK, "off", target, "blocked", "0", primary=True))
     return _offered(
+        _grant(standing, here),
         _set(SET_AGENT_BLOCK, "on", target, "blocked", "1"),
         _set(REMOVE_AGENT, "", target),
+    )
+
+
+def _grant(standing: agent_activity.AgentStanding, here: str) -> PageAction | None:
+    """Granting a person's agent its client's grant on their behalf, where HQ
+    grants it none. A machine's grant names its permissions, so its row's
+    editor holds it (``grant_editor``)."""
+
+    if standing.grant != "none" or not standing.identity.person_key:
+        return None
+    sends = {"delegated": "true", "next": here}
+    return PageAction.post(SET_AGENT_GRANT, standing.identity.client_id, sends=sends, primary=True)
+
+
+def grant_editor(standing: agent_activity.AgentStanding, form: Any) -> RowEditor | None:
+    """The permissions a machine's agent holds as itself, chosen on its row,
+    while HQ manages its API in Pocket ID and the agent is not blocked."""
+
+    identity = standing.identity
+    if identity.person_key or identity.blocked_at or not standing.grant or form is None:
+        return None
+    client = identity.client_id
+    return RowEditor(
+        form,
+        client,
+        label=command_spec(SET_AGENT_GRANT).words(""),
+        action=reverse("agent_grant", args=[client]),
+        verb=command_spec(SET_AGENT_GRANT).words(""),
+        initial={"machine": list(agent_access.machine_grant(client))},
     )
 
 
@@ -264,23 +296,19 @@ def own_device_actions(device, here: str) -> tuple[PageAction, ...]:
     return _offered(_set(SET_OWN_DEVICE, "off", target, "registered", "false"))
 
 
-def grant_actions(client_id: str, here: str) -> tuple[PageAction, ...]:
-    """Removing one agent's grant on HQ's API, from its row."""
-
-    target = {"__target": client_id, "next": here}
-    return _offered(_set(SET_AGENT_GRANT, "off", target, "delegated", "false"))
-
-
 def grant_form(*args, **kwargs):
-    """The grant command's own form: the client is its target."""
+    """The form a machine agent's row editor draws: the permissions it holds as itself."""
 
-    return command_form_class(command_spec(SET_AGENT_GRANT))(*args, auto_id="grant-%s", **kwargs)
+    held = tuple(CommandTargetOption(key, key) for key in sorted(agent_grantable()))
+    spec = command_spec(SET_AGENT_GRANT)
+    return command_form_class(spec, fields=("machine",), record_choices={"machine": held})(*args, **kwargs)
 
 
 class AgentGrantView(CommandPress):
-    """Declare what one agent's client may ask HQ's API for."""
+    """Declare what one agent's client, which its address names, may ask HQ's API for."""
 
     submits = SET_AGENT_GRANT
+    target_argument = "client_id"
     success_url_name = "agent_policy"
 
 
@@ -354,7 +382,10 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         context["standings"] = standings = agent_activity.standings(self.request.user)
         # Each row with what may be done to it, which returns to this view.
         here = self.request.get_full_path()
-        context["agents"] = agent_tables.agents([(standing, agent_actions(standing, here)) for standing in standings])
+        form = grant_form() if runs_here(SET_AGENT_GRANT) else None
+        context["agents"] = agent_tables.agents(
+            [(standing, agent_actions(standing, here), grant_editor(standing, form)) for standing in standings]
+        )
         prompts = [(prompt, device_actions(prompt.device, here)) for prompt in agent_activity.prompts(standings)]
         context["prompts"] = agent_tables.prompts(prompts) if prompts else None
         # The steps for adding an agent start open until one has connected.
@@ -381,25 +412,6 @@ class AgentPolicyView(PageMixin, CapabilityCommandMixin, FormView):
         own = [(device, own_device_actions(device, here)) for device in devices_of(self.request.user)]
         context["devices"] = agent_tables.own_devices(own)
         context["access_action"] = access_action(agent_access.agents_paused())
-        # What each agent may ask HQ's API for, once HQ manages that API: each
-        # granted client, then each metadata document Pocket ID admits, whose
-        # agents share one grant no row of HQ's removes.
-        if api := agent_access.declared():
-            held = (api.spec.get("grants") or {}).items()
-            applied = agent_access.applied(api)
-            shared = {"delegated": applied.documents, "machine": ()}
-            context["grants"] = agent_tables.grants(
-                [
-                    *((client, grant, grant_actions(client, here)) for client, grant in held),
-                    *((document, shared, ()) for document in applied.allowlisted),
-                ],
-                # An agent named by a metadata document is a public client.
-                public={*applied.public, *applied.allowlisted},
-            )
-            context["grants_api"] = entity_link(api.kind, api.key, label=record_name(api.kind, api.spec, api.key))
-            if runs_here(SET_AGENT_GRANT):
-                context["grant_form"] = grant_form(initial={"next": here})
-                context["grant_verb"] = command_spec(SET_AGENT_GRANT).words("on")
         if runs_here(SET_OWN_DEVICE):
             context["device_form"] = own_device_form(initial={"next": here})
             context["device_choices"] = (("true", command_spec(SET_OWN_DEVICE).words("on")),)

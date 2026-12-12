@@ -179,7 +179,7 @@ class ProviderConnection(TimestampedModel):
     provider = models.CharField(max_length=64, blank=True)
     endpoint = models.CharField(max_length=500, blank=True)
     # What the credential can act on (the machines behind a Portainer, the zones a
-    # DNS token may edit), which nothing else in HQ can know: every menu that asks
+    # Cloudflare token may edit), which nothing else in HQ can know: every menu that asks
     # "which machine" or "which domain" offers this.
     reaches = models.JSONField(default=list, blank=True)
     reachable = models.BooleanField(default=True)

@@ -7,7 +7,7 @@ domain's commands, a session's sign-out among them, are declared here."""
 import logging
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal, TypedDict
 
 from django.conf import settings
@@ -17,7 +17,13 @@ from django.utils import timezone
 from pydantic import Field, ValidationError
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
-from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, PocketIDAPIStatus, listed
+from hq.domains.control_plane.provider_adapters.pocket_id import (
+    API_KIND,
+    API_RECORD,
+    DEFAULT_SIGNING,
+    PocketIDAPIStatus,
+    listed,
+)
 from hq.domains.control_plane.providers import reported, validate_spec
 from hq.platform.application.security import (
     AGENT_SURFACES,
@@ -39,13 +45,15 @@ from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
-from .own_devices import SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
+from .moments import moment
+from .own_devices import REGISTERED, SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
 from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import Refusal
 from .sessions import SIGN_OUT, SignOutCommand, sign_out
 from .titled import Titled
+from .tokens import Ungranted
 from .ui import ended
 lazy from .capabilities import capability_registry
 lazy from .infrastructure import ManagedResourceCommand, declaration, save_sourced
@@ -283,7 +291,7 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current_
     """Remove one agent HQ has seen, by its subject, with its devices and its own rules. People only.
 
     Removal grants nothing: a client that signs in again is a new identity
-    whose calls wait for approval again. It never lifts a block, which only a
+    whose devices are judged again. It never lifts a block, which only a
     person's allow ends. The audit log and held changes stay.
     """
 
@@ -298,7 +306,20 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current_
         devices = row.devices.count()
         say_on_delete(row, f"Removed {row}")
         row.delete()
+        _withdraw(row.client_id, principal=principal)
     return {"ok": True, "client_id": row.client_id, "subject": current_key, "devices": devices, "rules": rules}
+
+
+def _withdraw(client_id: str, *, principal: Principal) -> None:
+    """Take ``client_id``'s grant out of HQ's API once no agent of it is
+    left, so nothing in Pocket ID outlives the last row that shows it."""
+
+    if AgentIdentity.objects.filter(client_id=client_id).exists():
+        return
+    current = declared()
+    grants = {**(current.spec.get("grants") or {} if current else {})}
+    if grants.pop(client_id, None) is not None:
+        declare(principal=principal, grants=grants)
 
 
 SET_AGENT_GRANT = "agent.grant.set"
@@ -346,6 +367,147 @@ def client_names() -> Mapping[str, str]:
             return {}
 
     return read_once("agent_access.client_names", load)
+
+
+type GrantStanding = Literal["granted", "granting", "none", ""]
+
+
+def grant_standing(identity: AgentIdentity) -> GrantStanding:
+    """Whether HQ grants ``identity``'s client what its kind of token asks
+    for: a person's agent on their behalf, a machine's as itself. Granted
+    once Pocket ID holds it, granting while HQ declared it and Pocket ID has
+    not, none while HQ declares nothing for it, and "" while HQ manages no API
+    there to know. A metadata document's agents share the grant Pocket ID
+    gives every document."""
+
+    found = _grants()
+    if found is None:
+        return ""
+    held, granted, documents = found
+    client = identity.client_id
+    if not REGISTERED.fullmatch(client):
+        return "granted" if documents and identity.person_key else "none"
+    grant = held.get(client) or {}
+    if not (grant.get("delegated") if identity.person_key else grant.get("machine")):
+        return "none"
+    return "granted" if client in granted else "granting"
+
+
+def machine_grant(client_id: str) -> tuple[str, ...]:
+    """The permissions HQ declares ``client_id`` holds as itself."""
+
+    found = _grants()
+    return tuple((found[0].get(client_id) or {}).get("machine") or ()) if found else ()
+
+
+def _grants() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
+    """The grants HQ declares by client, the clients Pocket ID holds a grant
+    for, and whether it admits metadata documents; None while HQ manages no
+    API there. Read once however many agents a page names."""
+
+    def load() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
+        try:
+            record = declared()
+            if record is None:
+                return None
+            status = applied(record)
+            return record.spec.get("grants") or {}, frozenset(status.granted), status.documents
+        except DatabaseError, ValidationError:
+            return None
+
+    return read_once("agent_access.grants", load)
+
+
+@dataclass(frozen=True, slots=True)
+class DeclaredAPI:
+    """HQ's API in Pocket ID as one admission reads it, once: what HQ declares
+    (``spec``, None while it declares no API at the issuer that signs its
+    tokens) and what the last apply found there (``status``). One that could
+    not be read admits nothing."""
+
+    spec: Mapping[str, Any] | None = None
+    status: Mapping[str, Any] = field(default_factory=dict)
+    unread: bool = False
+
+    def signed_with(self, issued: float | None) -> tuple[str, ...]:
+        """The algorithm Pocket ID signed HQ's API's tokens with at ``issued``.
+
+        A token issued before an apply changed it was signed with the one
+        before, and lives no longer than its lifetime; near the change, by
+        the clock skew HQ allows, either. So no token is refused across the
+        switch, and none is verified by an algorithm Pocket ID was not
+        signing with when it was issued.
+        """
+
+        if self.unread:
+            return ()
+        now = str(self.status.get("signing") or DEFAULT_SIGNING)
+        before = str(self.status.get("signed_before") or DEFAULT_SIGNING)
+        since = self.switched
+        if since is None or issued is None:
+            return (now,)
+        skew = settings.SEVERINO_API_LEEWAY_SECONDS
+        if issued >= since + skew:
+            return (now,)
+        if issued < since - skew:
+            return (before,)
+        return tuple(dict.fromkeys((now, before)))
+
+    @property
+    def switched(self) -> float | None:
+        """When an apply last changed the algorithm, as a POSIX time; None while none has."""
+
+        since = moment(self.status.get("signing_since"))
+        return since.timestamp() if since is not None else None
+
+    def held(self, principal: Principal) -> Principal:
+        """``principal`` holding no more than HQ declares its client may hold
+        now, or ``Ungranted`` when that leaves it nothing.
+
+        Pocket ID can revoke no access token, so a grant narrowed on the
+        Agents page would otherwise live in a token minted before it for the
+        token's whole life.
+        """
+
+        allowed = self._grant(principal.actor, principal.person_key)
+        if allowed is None:
+            return principal
+        held = frozenset(capability for capability in principal.capabilities if str(capability) in allowed)
+        if not held:
+            raise Ungranted(replace(principal, capabilities=frozenset()))
+        return replace(principal, capabilities=held)
+
+    def _grant(self, client_id: str, person_key: str) -> frozenset[str] | None:
+        """What the declaration lets ``client_id`` hold, for a person or as
+        itself; None while there is none, where the token's scope is the only
+        grant there is. A client named by a metadata document holds the
+        ceiling every such client is admitted at."""
+
+        if self.unread:
+            return frozenset()
+        if self.spec is None:
+            return None
+        listed = frozenset(self.spec.get("permissions") or ())
+        if not REGISTERED.fullmatch(client_id):
+            return listed if person_key else frozenset()
+        grant = (self.spec.get("grants") or {}).get(client_id) or {}
+        if person_key:
+            return listed if grant.get("delegated") else frozenset()
+        return listed.intersection(grant.get("machine") or ())
+
+
+def declared_api() -> DeclaredAPI:
+    """HQ's API in Pocket ID as it stands, read on every admission, never cached. Fails closed."""
+
+    try:
+        found = ManagedResource.objects.filter(key=API_RECORD, kind=API_KIND).values_list("spec", "status").first()
+    except DatabaseError:
+        logger.warning("HQ's API unreadable; refusing tokens.", extra={"event": "agents.grant.unreadable"})
+        return DeclaredAPI(unread=True)
+    # A declaration at another issuer says nothing of the tokens this one signs.
+    if found is None or found[0].get("issuer") != settings.OIDC_ISSUER:
+        return DeclaredAPI()
+    return DeclaredAPI(found[0], found[1] or {})
 
 
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:
@@ -490,7 +652,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             REMOVE_AGENT,
-            "Remove one agent HQ has seen, with its devices and its own rules, so it is listed no more.",
+            "Remove one agent HQ has seen, with its devices, its own rules and its client's last grant, so it is listed no more.",
             Effect.DESTRUCTIVE,
             Capability.GOVERN_AGENTS,
             AgentRemoveCommand,
@@ -502,6 +664,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Refuse a client HQ has never seen.",
                 "Refuse a blocked agent, so removing it never lifts its block.",
                 "Keeps its audit log and requests. A client that signs in again becomes a new agent.",
+                "Withdraw its client's grant on HQ's API once no agent of that client is left.",
             ),
             label="Remove an agent",
             verb="Remove",
@@ -582,7 +745,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Set the grant rather than add to it, so asking twice changes nothing; neither removes it.",
             ),
             label="Grant an agent",
-            variants=(("on", "Grant"), ("off", "Remove")),
+            verb="Grant",
             reached_from="agent_policy",
         ),
         CapabilitySpec(

@@ -109,13 +109,17 @@ the first to go stale when an extension adds a capability. So the list is
 written from the catalog, never typed. HQ keeps no admin key: Pocket ID's admin
 keys carry no scopes, so one could do anything.
 
-An agent's grant is set on the Agents page, under **Grants**: on behalf of
-people, every permission but `own_device`, or as itself, the permissions named.
-A public client, as every agent named by a metadata document is, cannot use
-client credentials, so it acts only for a person and HQ asks nothing as
-itself for it.
-Removing it there takes it back in Pocket ID. HQ never gives `own_device`, and
-keeps it on a client where an administrator gave it.
+An agent's grant is set on its row on the Agents page, which says whether its
+tokens are let in. A person's agent HQ grants nothing is listed once its first
+token is refused, and its **Grant** press gives it every permission but
+`own_device` on behalf of people. A machine's agent chooses the permissions it
+holds as itself in its row's editor. A public client, as every agent named by
+a metadata document is, cannot use client credentials, so it acts only for a
+person and HQ asks nothing as itself for it.
+Removing the last agent of a client takes its grant back in Pocket ID. HQ
+never gives `own_device`, and keeps it on a client where an administrator gave
+it. A registered client holds only what HQ declares for it: a grant given
+only in Pocket ID lets no token in.
 
 An agent named by a Client ID Metadata Document, as Claude Code is, needs no
 client: add its document to Pocket ID's `CIMD_URL_ALLOWLIST`, and the
@@ -671,7 +675,7 @@ reading (`adguard.client`) its read from `readings`. `details.field` is the
 argument to send (`Idempotency-Key` on the API, `payload.idempotency_key` over
 MCP, `target`). `details.scope` is the
 permission an `insufficient_scope` refusal needed: the token lacks it and its
-person holds it. Granting it to the client in the identity provider and signing
+person holds it. Granting it to the client on HQ's Agents page and signing
 in again gets the call through. The 403's `WWW-Authenticate` repeats it as
 `scope` (RFC 6750 section 3.1). A permission the person's role lacks, or one no
 token can hold, stays `forbidden`. Branch on the status; the code says which

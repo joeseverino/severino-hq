@@ -83,25 +83,28 @@ def _list_insert() -> tuple[dict[str, str], dict[str, str]]:
 _LIST_INSERT = _list_insert()
 
 
-def _policy() -> dict[str, DataTable]:
-    """Agents' rules as the Agents page draws them for one agent: a row per
-    action, its rule in every state a rule can be in, and a cell past the
-    agent's grant. The catalog draws without script, which drops no column,
-    so one agent's column is the table that fits every width."""
+def _policy(agents: int = 1) -> dict[str, DataTable]:
+    """Agents' rules as the Agents page draws them for ``agents`` agents: a
+    row per action, its rule in every state a rule can be in, and a cell past
+    the agents' grant."""
 
     options = (("", "Default"), *Rule.choices)
-    column = Column("example-agent", "example-agent", "MCP", AgentIdentity(client_id="example-agent"))
+    names = ("example-agent", *(f"example-agent-{each}" for each in range(2, agents + 1)))
+    columns = tuple(Column(name, name, "MCP", AgentIdentity(client_id=name)) for name in names)
 
     def row(name: str, label: str, effect: Effect, default: str, rule: str | None, unavailable: str = "") -> Row:
-        cell = PolicyCell(
-            f"example-agent-{name}",
-            column.label,
-            rule,
-            options,
-            unavailable=unavailable,
-            label=f"{label}, for {column.label}",
+        cells = tuple(
+            PolicyCell(
+                f"{column.label}-{name}",
+                column.label,
+                rule,
+                options,
+                unavailable=unavailable,
+                label=f"{label}, for {column.label}",
+            )
+            for column in columns
         )
-        return Row(name, label, effect, default, (cell,))
+        return Row(name, label, effect, default, cells)
 
     groups = (
         Group(
@@ -130,7 +133,7 @@ def _policy() -> dict[str, DataTable]:
             (row("example.read", "Read an example host", Effect.READ, "On", None, "Not granted"),),
         ),
     )
-    return {"table": capability_policy.table("Example rules", (column,), groups, settable=True)}
+    return {"table": capability_policy.table("Example rules", columns, groups, settable=True)}
 
 
 def _approval(
@@ -215,8 +218,10 @@ class _ExampleDistance(forms.Form):
 
 
 # A table whose rows each open an editor under them (`Cell(editor=)`).
-def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
-    """A section holding a table named ``name`` whose rows ``first`` and ``second`` each open an editor, drawn at ``address``."""
+def _edited_rows(name: str, first: str, second: str, address: str, *, said: bool = False) -> Example:
+    """A section holding a table named ``name`` whose rows ``first`` and
+    ``second`` each open an editor, drawn at ``address``; with ``said``, the
+    editor's way in beneath lines its cell says."""
 
     def context() -> dict[str, DataTable]:
         form = _ExampleDistance()
@@ -225,7 +230,8 @@ def _edited_rows(name: str, first: str, second: str, address: str) -> Example:
             editor = tables.RowEditor(
                 form, key, "Correct distance", "/example/distance/", "Save distance", {"distance_miles": miles}
             )
-            return (key, Cell(miles), Cell(editor=editor))
+            lines = (Cell.toned("Checked", "good"), Cell(f"{miles} by the watch", muted=True)) if said else ()
+            return (key, Cell(miles), Cell(editor=editor, lines=lines))
 
         columns = ("Run", TableColumn("Miles", kind="numeric"), TableColumn("Distance check", kind="control"))
         return {"table": table(name, columns, row(first, "3.10"), row(second, "5.00"))}
@@ -284,6 +290,8 @@ SELECT = Example(
 # Agents' rules (capability_policy.table), each setting a toned select:
 # every state a rule can be in, and a cell past an agent's grant.
 POLICY_TABLE = Example("{% data_table table %}", _policy)
+# A column per agent, more than a tablet's width holds side by side.
+POLICY_TABLE_STATES = {"agents": Example("{% data_table table %}", lambda: _policy(agents=8))}
 
 
 # A credential that lacks permissions: the one approved fix, as a
@@ -815,6 +823,8 @@ ROW_EDITOR_STATES = {
     # first row's form in the line beneath it.
     "states": _edited_rows("Example runs to correct", "example-01", "example-02", "/example/runs/"),
     "open": _edited_rows("Example runs corrected", "example-11", "example-12", "/example/runs/?edit=example-11"),
+    # The way in beneath what its cell says of the row.
+    "beneath": _edited_rows("Example runs checked", "example-21", "example-22", "/example/runs/", said=True),
 }
 
 

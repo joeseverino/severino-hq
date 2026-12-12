@@ -4,7 +4,7 @@ from django.test import SimpleTestCase, override_settings
 
 from hq.platform.application import tokens
 
-from .tokens import _KEY, ISSUER, KID, RESOURCE, _serving, _token
+from .tokens import _KEY, ISSUER, KID, RESOURCE, _serving, _token, verified
 
 
 def _typed(typ, **claims):
@@ -24,23 +24,23 @@ class AccessTokenTypeTests(SimpleTestCase):
     def test_an_access_token_verifies_by_either_spelling_of_its_type(self):
         for typ in ("at+jwt", "application/at+jwt", "AT+JWT"):
             with self.subTest(typ=typ), _serving():
-                self.assertEqual(tokens.verify(_typed(typ))["client_id"], "example-automation")
+                self.assertEqual(verified(_typed(typ))["client_id"], "example-automation")
 
     def test_any_other_token_the_provider_signs_is_refused(self):
         """An ID token is signed by the same key, and its audience could be made to match."""
 
         for typ in (None, "JWT", "id_token+jwt", "logout+jwt"):
             with self.subTest(typ=typ), _serving(), self.assertRaises(tokens.TokenError):
-                tokens.verify(_typed(typ))
+                verified(_typed(typ))
 
     def test_an_audience_list_holding_the_resource_verifies(self):
         """The provider adds its own issuer beside the resource when an identity scope was granted."""
 
         with _serving():
-            claims = tokens.verify(_token(aud=[RESOURCE, ISSUER]))
+            claims = verified(_token(aud=[RESOURCE, ISSUER]))
 
         self.assertEqual(claims["client_id"], "example-automation")
 
     def test_an_audience_list_without_the_resource_is_refused(self):
         with _serving(), self.assertRaises(tokens.TokenError):
-            tokens.verify(_token(aud=[ISSUER, "https://elsewhere.example.test"]))
+            verified(_token(aud=[ISSUER, "https://elsewhere.example.test"]))

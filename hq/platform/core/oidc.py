@@ -1,6 +1,7 @@
 """Pocket ID / OIDC authentication integration."""
 
 import logging
+import time
 from typing import Any, override
 lazy from urllib.parse import urlsplit, urlunsplit
 
@@ -10,6 +11,7 @@ from django.contrib.auth import BACKEND_SESSION_KEY, get_user_model
 from django.core.exceptions import PermissionDenied
 from mozilla_django_oidc.auth import OIDCAuthenticationBackend
 from mozilla_django_oidc.middleware import SessionRefresh
+lazy from django.http import HttpResponse, JsonResponse
 lazy from django.utils import timezone
 lazy from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -23,7 +25,7 @@ lazy from hq.platform.application.linked_accounts import (
     verified_email,
 )
 lazy from hq.platform.application.sessions import PROVIDER_SESSION_KEY
-lazy from hq.platform.core import outbound_allowed, sign_in_key
+lazy from hq.platform.core import outbound_allowed, sign_in_key, speculation
 lazy from hq.platform.core.attribution import signing_in
 lazy from hq.platform.core.audit import record_event
 lazy from hq.platform.core.models import AuditLog
@@ -33,8 +35,6 @@ from .write_bounds import Bound
 logger = logging.getLogger("severino.auth")
 
 
-TAILSCALE_PRINCIPAL_CLAIM = "tailscale_principal"
-TAILSCALE_PRINCIPAL_SESSION_KEY = "oidc_tailscale_principal"
 # Why the last sign-in did not finish, for the page it lands on.
 SSO_FAILURE_SESSION_KEY = "oidc_failure"
 # What the sign-in page says when the host's signer gives no assertion: the
@@ -58,14 +58,6 @@ def sso_only() -> bool:
 
     backends = tuple(settings.AUTHENTICATION_BACKENDS)
     return bool(backends) and not any(name.endswith("ModelBackend") for name in backends)
-
-
-def _tailscale_principal(payload) -> str:
-    value = payload.get(TAILSCALE_PRINCIPAL_CLAIM)
-    if not isinstance(value, str):
-        return ""
-    value = value.strip()
-    return value if value and len(value) <= 254 else ""
 
 
 def _refuse(request, reason: str, detail: str = "") -> None:
@@ -160,7 +152,9 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         """
 
         client_id = settings.OIDC_RP_CLIENT_ID
-        payload = tokens.decode(token, key, audience=client_id, types=tokens.ID_TOKEN_TYPES)
+        payload = tokens.decode(
+            token, key, algorithms=(settings.OIDC_RP_SIGN_ALGO,), audience=client_id, types=tokens.ID_TOKEN_TYPES
+        )
         if payload.get("type") != "id-token":
             logger.warning("Rejected a token that is not an ID token.", extra={"event": "api.token.rejected"})
             raise tokens.TokenError("The token is not an ID token.")
@@ -193,11 +187,6 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
         session.setdefault(SIGNED_IN_SESSION_KEY, timezone.now().isoformat())
         # A renewal may land in another provider session, whose logout must then reach this one.
         session[PROVIDER_SESSION_KEY] = str(payload.get("sid") or "")
-        principal = _tailscale_principal(payload)
-        if principal:
-            session[TAILSCALE_PRINCIPAL_SESSION_KEY] = principal
-        else:
-            session.pop(TAILSCALE_PRINCIPAL_SESSION_KEY, None)
         return user
 
     def _remember_picture(self, user) -> None:
@@ -320,13 +309,15 @@ class HQOIDCAuthenticationBackend(OIDCAuthenticationBackend):
 
 
 class HQSessionRefresh(SessionRefresh):
-    """Renews an aging session, and returns the operator to the page they were on.
+    """Renews an aging session from the page a person opened, and from nothing else.
 
-    The provider sends a renewed session back to the address of the request
-    that asked for renewal. For a background request (a poll, a deferred panel)
-    that address is a JSON endpoint or a probe, so the operator would land on
-    it. A background request names the page it serves in its Referer; renewal
-    returns there, or to the dashboard when there is no same-site page.
+    A renewal keeps its state in the session, which Django writes whole, so of
+    renewals started side by side only the last to answer keeps its state and
+    the others' callbacks find none. Only a page navigation renews, then: a
+    background request that finds renewal due is pointed at the page it serves
+    (its Referer, else the dashboard) and writes nothing, the page renews once
+    however many of its requests asked (`hqFetch`), and a prefetch never
+    renews. The provider returns to the page that renewed.
     """
 
     # Probes answer without a session, so renewing one through them means nothing.
@@ -344,10 +335,19 @@ class HQSessionRefresh(SessionRefresh):
         backend = request.session.get(BACKEND_SESSION_KEY)
         if backend and backend not in settings.AUTHENTICATION_BACKENDS:
             request.session.flush()
-        response = super().process_request(request)
-        if response is not None and request.headers.get("x-requested-with") == "XMLHttpRequest":
-            request.session["oidc_login_next"] = _page_behind(request)
-        return response
+        if not self.is_refreshable_url(request) or request.session.get("oidc_id_token_expiration", 0) > time.time():
+            return None
+        if request.headers.get("x-requested-with") == "XMLHttpRequest":
+            page = _page_behind(request)
+            response = JsonResponse({"refresh_url": page}, status=403)
+            response["refresh_url"] = page
+            return response
+        try:
+            speculation.refuse("it renews the session")
+        except speculation.Speculative:
+            # Never sent: the refusal is recorded, and speculation answers it.
+            return HttpResponse(status=503)
+        return super().process_request(request)
 
 
 def _page_behind(request) -> str:

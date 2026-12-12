@@ -231,16 +231,17 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
     return ("", (*blocking, *notes)) if blocking else (command, notes)
 
 
-def extend_command(
-    extender: Extender, provider: str, store: Mapping[str, str], identifier: str
-) -> tuple[str, tuple[str, ...]]:
-    """The operator command that grants a credential what it lacks in place, and
-    what HQ could not derive for it; "" for an id HQ would not put in a command."""
+def extend_command(extender: Extender, store: Mapping[str, str], identifier: str) -> str:
+    """The operator command that grants a credential what it lacks in place;
+    "" for an id HQ would not put in a command, or where the item names no
+    bootstrap it could read, so the provider's own step stands instead."""
 
     if not _ITEM_ID.match(identifier):
-        return "", ()
-    flags = (extender.id_flag, identifier, extender.kind_flag, provider, extender.act_flag)
-    return _bootstrapped(extender, store, [*extender.invocation, *flags])
+        return ""
+    command, notes = _bootstrapped(
+        extender, store, [*extender.invocation, extender.id_flag, identifier, extender.act_flag]
+    )
+    return "" if notes else command
 
 
 def _bootstrapped(
@@ -288,7 +289,7 @@ def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...], refused: 
     """What a credential lacks of ``asked``: what its service ``refused``
     and, granted at its provider, what its grants state it lacks
     (``ConnectionKind.grants``), or, for a grant read without its details,
-    what reading them needs, which its refusal proved missing."""
+    what reading them needs, which their absence proves missing."""
 
     grants = kind.grants if kind else None
     if grants is None:
@@ -327,9 +328,9 @@ def _fix(row: Any, sight: Any) -> CredentialFix:
     extender = kind.grants.extender if kind and kind.grants else None
     ids = {str(record.get("id") or "") for record in ungranted.records}
     if extender and fix.missing and not (fix.refused or fix.expiring) and len(ids) == 1:
-        adds, gaps = extend_command(extender, row.provider, store_references(row.store), ids.pop())
+        adds = extend_command(extender, store_references(row.store), ids.pop())
         if adds:
-            return replace(fix, adds=adds, gaps=gaps, by_hand="", pages=())
+            return replace(fix, adds=adds, by_hand="", pages=())
     if minter is None or not (fix.refused or fix.expiring or (fix.missing and not ungranted.step)):
         return fix
     command, gaps = mint_command(minter, row.provider, store_references(row.store))

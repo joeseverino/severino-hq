@@ -29,7 +29,8 @@ or on the device's row below, the same form.
 {% endif %}
 
 {% comment %}
-Each agent HQ has seen, a row each: what it is, what of its grant HQ lets it
+Each agent HQ has seen, a row each: what it is, whether its tokens are let in
+and the one press that lets them in where HQ can, what of its grant HQ lets it
 use, what it did over the window, and in its detail the update streams it
 holds open now (none says nothing, and a full set is warned of in its row),
 and its own block beside the pause above. Removing it is offered only while
@@ -69,28 +70,13 @@ this links to it only for how a provider's permission list is written.
 {% endcomment %}
 {% section "Setup" fold=True id="setup" open=setup_open %}
   {% steps %}
-    {% step icon="card" %}<strong>Metadata document</strong> {% muted %}Add the agent's document to your sign-in's allowlist (<code>CIMD_URL_ALLOWLIST</code>). An agent with none gets a public client with PKCE, granted under Grants.{% endmuted %}{% endstep %}
+    {% step icon="card" %}<strong>Metadata document</strong> {% muted %}Add the agent's document to your sign-in's allowlist (<code>CIMD_URL_ALLOWLIST</code>). An agent with none gets a public client with PKCE, granted from its row.{% endmuted %}{% endstep %}
     {% if mcp_address %}{% with add="claude mcp add --transport http hq "|add:mcp_address %}{% step icon="link" %}<strong>Claude Code</strong>{% command text=add %}{% endstep %}{% endwith %}{% endif %}
-    {% step icon="laptop" %}<strong>First sign-in</strong> {% muted %}Sign it in once in a browser, then approve each device it calls from.{% endmuted %}{% endstep %}
+    {% step icon="laptop" %}<strong>First sign-in</strong> {% muted %}Sign it in once in a browser. A device you own on the tailnet is let in at once; any other waits for your approval.{% endmuted %}{% endstep %}
     {% step icon="lock" %}<strong>Permissions</strong> {% muted %}Narrow each agent with the rules below. {% entity client_setup|outside label="Client setup" %}{% endmuted %}{% endstep %}
     {% step icon="server" %}<strong>Unattended agents</strong> {% muted %}Sign it in with a federated client assertion, granted only what its work needs.{% endmuted %}{% endstep %}
   {% endsteps %}
 {% endsection %}
-
-{% comment %}
-What each agent's client may ask HQ's API for, which HQ writes to Pocket ID
-through its own connection, shown once HQ manages that API there.
-{% endcomment %}
-{% if grants %}
-{% url 'agent_grant' as grant_url %}
-{% section "Grants" counts=grants.rows id="agent-grants" %}
-  {% data_table grants %}
-  {% if grant_form %}
-    {% include "partials/_form.html" with form=grant_form action=grant_url fields="core/_command_fields.html" verb=grant_verb %}
-  {% endif %}
-{% aside %}{% entity grants_api %}
-{% endsection %}
-{% endif %}
 
 {% comment %}
 The tailnet devices each agent called from, a group per agent that has any: the devices it

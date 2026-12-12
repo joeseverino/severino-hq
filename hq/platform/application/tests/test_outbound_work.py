@@ -652,14 +652,14 @@ class HostCadenceTests(TestCase):
         )
 
     def test_work_that_takes_readings_is_done_as_often_as_its_most_often_read_reading(self):
-        # Each kind read a clock of its own, none of them a day.
-        read = sorted({kind for work in host_work.outbound() for kind in work.reads})
+        # Each reading read a clock of its own, none of them a day.
+        read = sorted({kind for work in host_work.outbound() for kind in work.reads if kind in host_work.OBSERVATIONS})
         clocked = dict(host_work.OBSERVATIONS) | {
             kind: replace(host_work.OBSERVATIONS[kind], every=timedelta(hours=index + 2))
             for index, kind in enumerate(read)
         }
         with mock.patch.object(host_work, "OBSERVATIONS", clocked):
-            reading = [work for work in host_work.outbound() if work.reads]
+            reading = [work for work in host_work.outbound() if work.reads and set(work.reads) <= set(clocked)]
 
         self.assertTrue(reading)
         for work in reading:

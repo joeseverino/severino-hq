@@ -24,9 +24,8 @@ ACCESS_SERVICE_TOKEN_KIND = "cloudflare.access_service_token"  # noqa: S105 - a 
 TUNNEL_KIND = "cloudflare.tunnel"
 EDGE_CERTIFICATE_KIND = "cloudflare.edge_certificate"
 ALERT_KIND = "cloudflare.alert"
-# Each credential's own token, read through it (``TokenRecord``).
+# The credential's own token, read through it (``TokenRecord``).
 API_TOKEN_KIND = "cloudflare.api_token"  # noqa: S105 - a reading's kind, never a token
-DNS_TOKEN_KIND = "cloudflare.dns_token"  # noqa: S105 - a reading's kind, never a token
 
 
 def _present(*values: Any) -> tuple[str, ...]:
@@ -220,7 +219,7 @@ class AlertRecord(ObservationRecord):
 
 
 class TokenRecord(ObservationRecord):
-    """A connection's own token, as Token Details answers for the id its
+    """The connection's own token, as Token Details answers for the id its
     verification gives: each permission its allow policies grant and no deny
     policy takes back, as the API names it with its level ("Zone Read
     (zone)"). Its value is never kept."""
@@ -228,7 +227,8 @@ class TokenRecord(ObservationRecord):
     connection_ref: str
     id: str
     status: str = ""
-    # None when Token Details was refused, so only its verification was read.
+    # None when Token Details was refused or named no policy, so only its
+    # verification was read.
     granted: list[str] | None
 
 
@@ -353,20 +353,14 @@ def _origin_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 OBSERVATIONS: tuple[ObservationSpec, ...] = (
-    *(
-        ObservationSpec(
-            kind,
-            provider,
-            label,
-            TokenRecord,
-            requires=(Cloudflare.API_TOKENS_READ,),
-            title=lambda record: str(record.get("id", "")),
-            relation="Token of",
-        )
-        for kind, provider, label in (
-            (API_TOKEN_KIND, "cloudflare_api", "Cloudflare API token"),
-            (DNS_TOKEN_KIND, "cloudflare_dns", "Cloudflare DNS token"),
-        )
+    ObservationSpec(
+        API_TOKEN_KIND,
+        "cloudflare_api",
+        "Cloudflare API token",
+        TokenRecord,
+        requires=(Cloudflare.API_TOKENS_READ,),
+        title=lambda record: str(record.get("id", "")),
+        relation="Token of",
     ),
     ObservationSpec(
         "cloudflare.d1_database",
@@ -429,7 +423,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "Access application",
         AccessAppRecord,
         short_label="Cloudflare Access",
-        requires=(Cloudflare.ACCESS_APPS_READ, Cloudflare.ACCESS_POLICIES_READ),
+        requires=(Cloudflare.ACCESS_APPS_AND_POLICIES_READ,),
         hostnames=lambda record: _present(
             record.get("domain", "").split("/", 1)[0],
             record.get("destinations") or (),
@@ -446,8 +440,8 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         "cloudflare_api",
         "Access service token",
         AccessServiceTokenRecord,
-        requires=(Cloudflare.ACCESS_SERVICE_TOKENS_READ, Cloudflare.ACCESS_APPS_READ),
-        parts=(ReadingPart("apps", "Applications admitting it", (Cloudflare.ACCESS_APPS_READ,)),),
+        requires=(Cloudflare.ACCESS_SERVICE_TOKENS_READ, Cloudflare.ACCESS_APPS_AND_POLICIES_READ),
+        parts=(ReadingPart("apps", "Applications admitting it", (Cloudflare.ACCESS_APPS_AND_POLICIES_READ,)),),
         title=lambda record: str(record.get("name", "")),
         relation="Let in by service token",
         expires=lambda record: str(record.get("expires_at", "")),

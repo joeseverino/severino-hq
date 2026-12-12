@@ -518,7 +518,8 @@ def _safe(*drawn: str) -> SafeString:
 
 def _whole(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     """A cell whole: its fold's toggle, then its field, its row's way into
-    its editor or its value, held in its box, and its row's toggle last."""
+    its editor beneath any lines it holds, or its value, held in its box, and
+    its row's toggle last."""
 
     value, editor = cell.cell, cell.editor
     if value.field:
@@ -526,6 +527,8 @@ def _whole(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     elif editor:
         said = {name: editor[name] for name in ("open", "slug", "label", "open_url", "close_url")}
         inside = drawing.included("partials/_row_editor.html#way_in", **said)
+        if value.lines:
+            inside = _safe(_block(value.lines, cell, drawing), inside)
     else:
         inside = _content(cell, drawing)
     if cell.box == "cell-state":

@@ -49,9 +49,10 @@ from hq.platform.application.security import (
     agent_grantable,
     agent_principal,
     agent_subject,
+    device_principal,
     web_principal,
 )
-from hq.platform.application.tokens import granted as token_grant, token_principal
+from hq.platform.application.tokens import Ungranted, granted as token_grant, token_principal
 from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
@@ -108,6 +109,11 @@ RUNNER = "docs-runner"
 RUNNER_CLAIMS = {"client_id": RUNNER, "sub": f"client-{RUNNER}", "scope": "read sync_documentation"}
 # The owner's phone, registered as their own device.
 PHONE = "owner-phone"
+PHONE_CLAIMS = {"client_id": PHONE, "sub": PERSON, "scope": "own_device read"}
+# A coding agent the owner signed in through a client of its own that HQ
+# grants nothing yet, so its token carried no permission and was refused.
+UNGRANTED = "coding-agent"
+UNGRANTED_CLAIMS = {"client_id": UNGRANTED, "sub": PERSON, "scope": "openid profile"}
 # What the agent's update stream watches.
 WATCHED = "hq://projects/hq"
 # How many days ago the assistant and the runner first called, and the phone was registered.
@@ -224,11 +230,16 @@ def lately(owner=None):
             linked_accounts.bind_sign_in(owner, sign_in_subject(settings.OIDC_ISSUER, PERSON))
         LinkedAccount.objects.filter(user=owner, provider=linked_accounts.SIGN_IN).update(updated_at=first_seen)
     if owner is not None:
-        # From the owner's laptop, which they have not approved for it yet.
+        # From the owner's laptop, approved at its first call: its tailnet owner
+        # is them. From the server, a tagged device, it waits for them.
         with _on(first_seen), _first_call(MCP_INTERFACE):
             _observe_from(signed_in(assistant_claims(), MCP_INTERFACE), LAPTOP_NAME)
+            _observe_from(signed_in(assistant_claims(), MCP_INTERFACE), MACHINE)
         AgentDevice.objects.filter(identity__client_id=ASSISTANT).update(
             first_seen=first_seen, last_seen=now() - timedelta(minutes=12)
+        )
+        AgentDevice.objects.filter(identity__client_id=ASSISTANT, approved_at__isnull=False).update(
+            approved_at=F("first_seen")
         )
     with _on(first_seen), _first_call(API_INTERFACE):
         agent_registry.observe(token_principal(RUNNER_CLAIMS, API_INTERFACE))
@@ -284,24 +295,47 @@ def lately(owner=None):
         ).answer
     _expect(registered, registered["ok"], "done")
     OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
-    # The runner reads as itself.
+    # The phone's first call, as the owner's own app.
+    phone = token_grant(PHONE_CLAIMS)
+    person_key = sign_in_subject(settings.OIDC_ISSUER, PERSON)
+    with _on(registered_at), _first_call(MCP_INTERFACE):
+        agent_registry.observe(device_principal(PHONE, phone - {"own_device"}, phone, person_key=person_key))
+    AgentIdentity.objects.filter(client_id=PHONE).update(first_seen=registered_at, last_seen=registered_at)
+    # The runner and the agent read as themselves, and the viewer's agents
+    # on their behalf.
+    _grant(owner, RUNNER, {"machine": ["read", "sync_documentation"]})
+    _grant(owner, AGENT, {"machine": sorted(token_grant(CLAIMS))})
+    for client in (READER, VIEWER_ASSISTANT):
+        _grant(owner, client, {"delegated": True})
+    # HQ's API in Pocket ID, which the grants declared, registered and every
+    # reading right, so the assistant reads by its document's name.
+    pocket_id_manager("registered")
+    # The phone granted since, which Pocket ID has not taken yet.
+    _grant(owner, PHONE, {"delegated": True})
+    # The coding agent refused at admission an hour ago: its client is granted nothing.
+    refused_at = now() - timedelta(hours=1)
+    with _on(refused_at), doors.mcp():
+        try:
+            token_principal(UNGRANTED_CLAIMS, MCP_INTERFACE)
+        except Ungranted as refused:
+            agent_registry.observe_ungranted(refused.principal)
+    listed = AgentIdentity.objects.filter(client_id=UNGRANTED).update(first_seen=refused_at, last_seen=refused_at)
+    _expect(UNGRANTED, listed, "listed")
+
+
+def _grant(owner, client, grant):
+    """The owner's grant of ``client`` on HQ's API, pressed on its row."""
+
     with (
         override_settings(
             OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
         ),
-        doors.page("agent_grant"),
+        doors.page("agent_grant", client_id=client),
     ):
         granted = run_capability(
-            SET_AGENT_GRANT,
-            {"machine": ["read", "sync_documentation"]},
-            principal=web_principal(owner),
-            target=RUNNER,
-            idempotency_key=f"example-{RUNNER}",
+            SET_AGENT_GRANT, grant, principal=web_principal(owner), target=client, idempotency_key=f"example-{client}"
         ).answer
     _expect(granted, granted.get("ok") is True, "granted")
-    # HQ's API in Pocket ID, which the grant declared, registered and every
-    # reading right, so the assistant reads by its document's name.
-    pocket_id_manager("registered")
 
 
 def signed_in(claims, interface):
@@ -493,9 +527,12 @@ _POCKET_ID_SETTINGS = (
     ("webauthnAttestation", "none"),
     ("webauthnAllowSyncedPasskeys", "true"),
 )
-# A key HQ does not sign with, as a thumbprint, and a secret's first characters.
+# A key HQ does not sign with, as a thumbprint; a secret as Pocket ID lists
+# it, its first four characters (model.ClientSecretPrefixLength at v3.0.0);
+# and one it carried over from before it kept them, with none.
 EXAMPLE_OTHER_THUMBPRINT = "x0Y1z2A3b4C5d6E7f8G9h0I1j2K3l4M5n6O7p8Q9r0S"
-EXAMPLE_PREFIX = "pk_7Fq2"
+EXAMPLE_SECRET = {"prefix": "7Fq2", "created": "2026-02-11T16:04:52.118Z"}
+EXAMPLE_CARRIED_SECRET = {"prefix": "", "created": "2025-03-04T09:30:00Z"}
 
 
 def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
@@ -508,13 +545,13 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
     sign_in = json.loads(sign_in_key.registration()["Public key"])["kid"]
     right, drifted = state == "registered", state == "drifted"
 
-    def client(client_id: str, key: str) -> dict:
+    def client(client_id: str, key: str, secret: dict) -> dict:
         return {
             "client": client_id,
             "found": True,
             "keys": [key] if right else sorted([key, EXAMPLE_OTHER_THUMBPRINT]),
             "replay": right,
-            "secrets": [] if right else [EXAMPLE_PREFIX],
+            "secrets": [] if right else [secret],
             "device_code": not right,
             "held_keys": [] if state == "unset" else [key],
             "held_replay": state != "unset",
@@ -525,9 +562,9 @@ def _pocket_id_reading(state: PocketIDState, grants: dict) -> dict:
     return {
         "read": True,
         # Never set up, the sign-in client pins a key HQ no longer signs with.
-        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in)
+        "sign_in_client": client(settings.OIDC_RP_CLIENT_ID or "severino-hq", sign_in, EXAMPLE_CARRIED_SECRET)
         | ({"keys": [EXAMPLE_OTHER_THUMBPRINT]} if state == "unset" else {}),
-        "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID),
+        "manager_client": client(MANAGER_ID, EXAMPLE_KEY_ID, EXAMPLE_SECRET),
         "policy": {"name": "Agents" if right else BUILT_IN_POLICY, "missing": missing, "held": state != "unset"},
         "agents": [
             {

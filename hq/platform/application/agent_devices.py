@@ -1,8 +1,10 @@
 """The tailnet devices an agent calls HQ from (docs/Security.md#agents).
 
-The tailnet proves the device, so a call does nothing from a device until a
-person approves it for that client. HQ never infers one namespace from the
-other. With a tailnet, a call it cannot place is refused.
+The tailnet proves the device, so a call does nothing from a device until it
+is approved for that client: by its person, or at once where its tailnet
+owner is that person by the rule a browser's session is held to
+(``linked_accounts.tailnet_agreement``). With a tailnet, a call it cannot
+place is refused.
 """
 
 import contextlib
@@ -19,6 +21,7 @@ lazy from hq.platform.core.audit import say_on_save
 
 from . import tailnet, tailscaled
 from .command_fields import Describe
+from .linked_accounts import TAILNET, linked_login, tailnet_agreement_of
 from .record_errors import RecordNotFound
 from .refusal_codes import Code
 from .security import AGENT_SURFACES, AuthorizationError, Capability, Principal, person, person_of
@@ -75,7 +78,10 @@ def place(address: str) -> Placement:
 def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
     """Record ``identity``'s call from ``device`` for ``person``; its first is audited.
 
-    A device first seen waits for approval: its row is what the person approves.
+    A device first seen is approved at once when its tailnet owner is the
+    person the call is for, and otherwise waits for approval: its row is what
+    the person approves. A device whose owner changes is judged again, so an
+    approval never outlives the login it was given under.
     """
 
     now = timezone.now()
@@ -90,7 +96,8 @@ def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
             owner=device.user,
             last_seen=now,
         )
-        say_on_save(row, f"First seen: {identity.client_id} from {device.label}, awaiting approval")
+        said = _judged(row, now)
+        say_on_save(row, f"First seen: {identity.client_id} from {device.label}, {said}")
         with contextlib.suppress(IntegrityError), transaction.atomic():
             row.save()
         return
@@ -100,7 +107,23 @@ def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
         for field in changed:
             setattr(row, field, seen[field])
         row.last_seen = now
+        if "owner" in changed and row.blocked_at is None:
+            said = _judged(row, now)
+            say_on_save(row, f"{identity.client_id} from {device.label}, now owned by {device.user or 'a tag'}, {said}")
+            changed += ["approved_at", "approved_by"]
         row.save(update_fields=[*changed, "last_seen"])
+
+
+def _judged(row: AgentDevice, now) -> str:
+    """``row`` approved for its person where its tailnet owner is them, else
+    awaiting approval, and what the audit log says of it."""
+
+    person = row.person
+    if person is not None and tailnet_agreement_of(row.owner, person, linked_login(person, TAILNET)):
+        row.approved_at, row.approved_by = now, person
+        return f"approved: its tailnet owner {row.owner} is {person.get_username()}"
+    row.approved_at, row.approved_by = None, None
+    return "awaiting approval"
 
 
 class DeviceStanding(TonedChoices):

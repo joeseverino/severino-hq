@@ -8,7 +8,7 @@ behind it (a sweep of what they star) knows whose account to read.
 import hashlib
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from django.db import IntegrityError, transaction
@@ -18,6 +18,13 @@ from hq.platform.core.models import LinkedAccount
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 GITHUB = "github"
+# The tailnet login a person's provider signs as theirs, where their tailnet
+# and their sign-in name them differently (docs/Security.md).
+TAILNET = "tailscale"
+TAILNET_CLAIM = "tailscale_principal"
+# How a tailnet login is a person, as each page says it.
+EXACT = "exact principal"
+SIGNED = "SSO-signed principal link"
 # The identity provider's own subject for the person: the one claim that names
 # them and never changes. Kept as a digest of issuer and subject, which fits the
 # column whatever length the provider's subjects are.
@@ -40,6 +47,40 @@ def claimed_github_login(payload: Mapping[str, Any]) -> str:
     return value if _GITHUB_LOGIN.match(value) else ""
 
 
+def claimed_tailnet_login(payload: Mapping[str, Any]) -> str:
+    """The ``tailscale_principal`` claim, when it is one login that fits; else ""."""
+
+    value = payload.get(TAILNET_CLAIM)
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    return value if len(value) <= LinkedAccount._meta.get_field("login").max_length else ""
+
+
+def tailnet_agreement(owner: str, *, names: Iterable[str], signed: str) -> str:
+    """How the tailnet login ``owner`` is the person ``names`` and ``signed``
+    describe: ``EXACT`` when it is one of their names, ``SIGNED`` when their
+    provider signed it as theirs, "" when neither.
+
+    The one rule for whether a device's tailnet owner and a sign-in are one
+    person, for a browser's session and an agent's token alike. Equal without
+    case, or not at all: a similar name never counts.
+    """
+
+    login = owner.strip().casefold()
+    if not login:
+        return ""
+    if login in {name.strip().casefold() for name in names if name.strip()}:
+        return EXACT
+    return SIGNED if login == signed.strip().casefold() else ""
+
+
+def tailnet_agreement_of(owner: str, user, signed: str) -> str:
+    """``tailnet_agreement`` for ``user``, whose provider last signed ``signed`` as their tailnet login."""
+
+    return tailnet_agreement(owner, names=(user.get_username(), user.email), signed=signed)
+
+
 def verified_email(claims: Mapping[str, Any]) -> str:
     """The address the provider stands behind, or "": an unverified one is the person's own say-so."""
 
@@ -55,6 +96,7 @@ def record_claimed_accounts(user, payload: Mapping[str, Any]) -> None:
     if user.pk is None:
         return
     _record(user, GITHUB, claimed_github_login(payload))
+    _record(user, TAILNET, claimed_tailnet_login(payload))
 
 
 def _record(user, provider: str, login: str) -> None:

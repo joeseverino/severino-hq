@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 lazy from django.utils.text import get_text_list
+lazy from django.utils.timezone import localdate
 
 from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
@@ -16,6 +17,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
     PocketIDAPIStatus,
     PocketIDClient,
     PocketIDPolicy,
+    PocketIDSecret,
 )
 from hq.domains.control_plane.providers import PROVIDERS, unswept
 from hq.platform.core import sign_in_key
@@ -28,7 +30,7 @@ from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import capfirst, field_label, lower_first, plural, say
-from ..moments import Span, length, when
+from ..moments import Span, length, when, when_exact
 from ..projection import read_once
 from ..reading_facts import refusals
 from ..references import Kind
@@ -850,6 +852,24 @@ def _pocket_id_replay(client: PocketIDClient, owner: str) -> Iterator[PocketIDLe
     )
 
 
+def _delete_secret(secret: PocketIDSecret) -> Iterator[Do]:
+    # Pocket ID's Client secrets list shows each secret's first characters and
+    # the day it was made; one carried over from before it kept the first
+    # characters shows the day alone.
+    if secret.prefix:
+        yield Do(
+            "On the client's Credentials tab, under Client secrets, delete the secret that starts with this.",
+            value=secret.prefix,
+            label="Delete the secret",
+        )
+    elif (created := moment(secret.created)) is not None:
+        yield Do(
+            "On the client's Credentials tab, under Client secrets, delete the secret created on this day.",
+            value=when_exact(localdate(created)),
+            label="Delete the secret",
+        )
+
+
 def _pocket_id_secrets(client: PocketIDClient, owner: str) -> Iterator[PocketIDLeft]:
     if not client.secrets:
         return
@@ -857,14 +877,7 @@ def _pocket_id_secrets(client: PocketIDClient, owner: str) -> Iterator[PocketIDL
     yield PocketIDLeft(
         owner,
         f"{claim}, where it held none before" if client.held_alone else claim,
-        tuple(
-            Do(
-                "On the client's Credentials tab, under Client secrets, delete the secret that starts with this.",
-                value=prefix,
-                label="Delete the secret",
-            )
-            for prefix in client.secrets
-        ),
+        tuple(step for secret in client.secrets for step in _delete_secret(secret)),
         client.held_alone,
     )
 
@@ -896,6 +909,12 @@ def _pocket_id_claims(policy: PocketIDPolicy, owner: str) -> Iterator[PocketIDLe
     yield PocketIDLeft(owner, f"{claim}, which they carried before" if policy.held else claim, steps, policy.held)
 
 
+def pocket_id_roles(status: PocketIDAPIStatus) -> tuple[tuple[str, PocketIDClient], ...]:
+    """HQ's two clients in Pocket ID, each by its role."""
+
+    return ((POCKET_ID_SIGN_IN, status.sign_in_client), (POCKET_ID_MANAGER, status.manager_client))
+
+
 def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> tuple[PocketIDLeft, ...]:
     """Everything left to set in Pocket ID, by its owner: HQ's sign-in client
     (held to ``sign_in``, the key HQ signs in with now), its manager client,
@@ -904,10 +923,12 @@ def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> 
     if not status.read:
         return ()
     found: list[PocketIDLeft] = []
-    for client, owner, key_id, public_key in (
-        (status.sign_in_client, POCKET_ID_SIGN_IN, sign_in.key_id, sign_in.public_key),
-        (status.manager_client, POCKET_ID_MANAGER, status.key_id, status.public_key),
-    ):
+    keys = {
+        POCKET_ID_SIGN_IN: (sign_in.key_id, sign_in.public_key),
+        POCKET_ID_MANAGER: (status.key_id, status.public_key),
+    }
+    for owner, client in pocket_id_roles(status):
+        key_id, public_key = keys[owner]
         if client.found:
             found += [
                 *_pocket_id_keys(client, owner, key_id, public_key),

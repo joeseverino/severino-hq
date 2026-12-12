@@ -54,6 +54,18 @@ COUNTED = 10
 # How many spare shares at most a table keeps for its columns of states
 # (`data-spares`), one rule each in tables.css.
 SPARES = 4
+# The width of its region, in rem, below which a table is in a narrow box
+# (tables.css).
+NARROW = 36
+# The room a column of a row's choices asks, in rem: a select's longest
+# choice, its chevron and a cell's padding. A table of such columns is in a
+# narrow box while its region is narrower than this for each of them and two
+# more, the row's name and what stands beside it (the first of
+# `NARROW_BELOW` that holds them, one rule each in tables.css, else the
+# widest), so its choices stand on lines of their own however many columns
+# there are.
+FIELD_ROOM = 8.5
+NARROW_BELOW = (40, 48, 56, 64, 72, 80)
 # How many columns at most a table draws, its row's controls among them: the
 # tracks of its grid (tables.css) after a row's tick-box, which leads.
 TRACKS = 16
@@ -183,6 +195,9 @@ def lay_out(rows: list[RowFacts], *, sorts: bool = True) -> TableFacts:
     # beneath the row's name (tables.css): its share is counted over neither.
     wide = {at for at, cell in enumerate(heads[-1] if heads else []) if "wide-only" in cell.classes}
     fielded = _fielded(heads[-1] if heads else [], kinds, named, records)
+    if fielded and (asks := FIELD_ROOM * (len(set(fielded) - empty) + 2)) > NARROW:
+        below = next((width for width in NARROW_BELOW if width >= asks), NARROW_BELOW[-1])
+        table.marks.append(f' data-narrow-below="{below}"')
     drops = _drops(heads[-1] if heads else [])
     # The columns no heading's rank takes away: what a row is (a cell said
     # by its pills alone; a pill beside a value is a note on it), what it

@@ -243,8 +243,7 @@ class PendingIsNotAFaultTests(TestCase):
 class TLSPostureInsightTests(TestCase):
     """A domain's TLS posture, read through the credential that can see it.
 
-    The DNS token holds records and nothing else; `cloudflare_api` carries the
-    account surface.
+    `cloudflare_api` carries the records and the account surface.
     """
 
     def _zone(self, posture=None, refused_parts=()):

@@ -25,14 +25,14 @@ STORE = {"vault": "Example Vault", "item": "exampleitem01", "bootstrap": "op://O
 
 
 def connected(
-    readings=READ, raises: tuple[Says, ...] = (), expires_in: int | None = None, kind: str = "cloudflare_api"
+    readings=READ, raises: tuple[Says, ...] = (), expires_in: int | None = None, store: dict[str, str] = STORE
 ) -> Example:
-    """A Cloudflare connection whose token is kept in an item HQ can mint into."""
+    """A Cloudflare connection whose token is kept in ``store``, by default an item HQ can mint into."""
 
     expires = {} if expires_in is None else {"expires_at": AT + timedelta(days=expires_in)}
     return Example(
         readings=readings,
-        given=lambda: connection(kind, "example-api", store=STORE, **expires),
+        given=lambda: connection("cloudflare_api", "example-api", store=store, **expires),
         raises=raises,
     )
 
@@ -64,27 +64,61 @@ def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example
     return Example(given=given, raises=raises)
 
 
-def held(*lacking: str, kind: str = "cloudflare_api", token: str = TOKEN) -> dict:
+def held(*lacking: str) -> dict:
     """The Cloudflare token's own reading: every permission HQ asks of it but ``lacking``."""
 
-    granted = [name.api for name in credential_permissions(kind) if name.api not in lacking]
-    return READ | {token: ({"connection_ref": "example-api", "id": TOKEN_ID, "granted": granted},)}
+    granted = [name.api for name in credential_permissions("cloudflare_api") if name.api not in lacking]
+    return READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "granted": granted},)}
 
 
 TOKEN_ID = "0123456789abcdef0123456789abcdef"
 # Its verification alone: Token Details refused it, so its grants were not read.
 VERIFIED = READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "status": "active", "granted": None},)}
+# A token holding all HQ asks, its grants as Token Details named them: one
+# Access group for apps and policies, the registrar group without a colon, and
+# Zone Settings Write standing for its Read.
+GRANTS_ALL = READ | {
+    TOKEN: (
+        {
+            "connection_ref": "example-api",
+            "id": TOKEN_ID,
+            "status": "active",
+            "granted": [
+                "API Tokens Read (user)",
+                "Access: Apps and Policies Read (account)",
+                "Access: Service Tokens Read (account)",
+                "Account Analytics Read (account)",
+                "Account Settings Read (account)",
+                "Analytics Read (zone)",
+                "Billing Read (account)",
+                "Cloudflare Tunnel Read (account)",
+                "D1 Read (account)",
+                "D1 Write (account)",
+                "DNS Read (zone)",
+                "DNS Write (zone)",
+                "Dynamic URL Redirects Read (zone)",
+                "Notifications Read (account)",
+                "Page Rules Read (zone)",
+                "Pages Read (account)",
+                "Registrar Domains Read (account)",
+                "SSL and Certificates Read (zone)",
+                "URL Scanner Read (account)",
+                "Workers Scripts Read (account)",
+                "Zone Read (zone)",
+                "Zone Settings Write (zone)",
+            ],
+        },
+    )
+}
 BOOTSTRAP = "CLOUDFLARE_BOOTSTRAP_TOKEN='op://Operator Vault/Cloudflare bootstrap/credential' op run --"
 
 
-def adds(kind: str) -> ByHand:
-    """The step that adds what the token lacks to it, on the operator's Mac."""
-
-    return ByHand(
-        "Add what it is missing on your Mac",
-        f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --kind {kind} --apply",
-        Why.TOUCH_ID,
-    )
+# The step that adds what the token lacks to it, on the operator's Mac.
+ADDS = ByHand(
+    "Add what it is missing on your Mac",
+    f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
+    Why.TOUCH_ID,
+)
 
 
 TOKENS = ("Open API Tokens", "https://dash.cloudflare.com/profile/api-tokens")
@@ -97,7 +131,7 @@ EXAMPLES = (
     Examples(
         "credential-missing-permissions",
         fires=(
-            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 12 permissions"),)),
+            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 11 permissions"),)),
             # Its own policies lack a write HQ asks for, added to the token it has by the command.
             connected(
                 held("D1 Write (account)"),
@@ -105,15 +139,25 @@ EXAMPLES = (
                     Raised(
                         on("Cloudflare API", "Its token is missing 1 permission"),
                         evidence=(("Missing", "D1 Edit (account; API: D1 Write)"),),
-                        steps=(adds("cloudflare_api"),),
+                        steps=(ADDS,),
                     ),
                 ),
             ),
+            # Kept in an item naming no bootstrap, so the task could not run: the token's page grants it.
             connected(
-                held("DNS Write (zone)", kind="cloudflare_dns", token="cloudflare.dns_token"),
-                kind="cloudflare_dns",
+                held("DNS Write (zone)"),
+                store={"vault": "Example Vault", "item": "exampleitem01"},
                 raises=(
-                    Raised(on("Cloudflare DNS", "Its token is missing 1 permission"), steps=(adds("cloudflare_dns"),)),
+                    Raised(
+                        on("Cloudflare API", "Its token is missing 1 permission"),
+                        steps=(
+                            Do(
+                                "On the token under My Profile, API Tokens, add DNS Write in a Zone policy, then save.",
+                                label=GRANT,
+                            ),
+                        ),
+                        primary=TOKENS,
+                    ),
                 ),
             ),
             # Its verification alone was read, which proves only that it cannot read its own policies.
@@ -123,7 +167,7 @@ EXAMPLES = (
                     Raised(
                         on("Cloudflare API", "Its token is missing 1 permission"),
                         evidence=(("Missing", "API Tokens Read (user)"),),
-                        steps=(adds("cloudflare_api"),),
+                        steps=(ADDS,),
                     ),
                 ),
             ),
@@ -135,7 +179,7 @@ EXAMPLES = (
                         on("Cloudflare API", "Its token is missing 1 permission"),
                         steps=(
                             Do(
-                                "Add API Tokens Read (user) to the token under My Profile, API Tokens, then save.",
+                                "On the token under My Profile, API Tokens, add API Tokens Read in a User policy, then save.",
                                 label=GRANT,
                             ),
                         ),
@@ -175,7 +219,13 @@ EXAMPLES = (
             ),
         ),
         # Refused outright is a credential refused, said by connection-not-answering.
-        quiet=(connected(), connected(held()), connected({ALERTS: REFUSED}), installed({"administration": "write"})),
+        quiet=(
+            connected(),
+            connected(held()),
+            connected(GRANTS_ALL),
+            connected({ALERTS: REFUSED}),
+            installed({"administration": "write"}),
+        ),
     ),
     Examples(
         "credential-expiring",

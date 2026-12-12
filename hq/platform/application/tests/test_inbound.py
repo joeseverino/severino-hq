@@ -170,6 +170,34 @@ class ApplyEventsTests(TestCase):
 
         self.assertEqual(asked(), ["cloudflare.alert", "cloudflare.tunnel"])
 
+    @override_settings(SEVERINO_CLIENT_KEY="tpm:/run/severino-hq-sign/web/sign.sock")
+    def test_a_read_no_snapshot_holds_lands_once_it_is_read(self):
+        """The web's read of its signer stores no snapshot: an event that
+        asked it is waiting until the web's read ends, and read once it has."""
+
+        from hq.domains.control_plane.models import InboundEvent
+        from hq.domains.jobs.models import Job, JobState
+        from hq.domains.jobs.testing import held_jobs
+
+        from ..asks import DONE, QUEUED
+        from ..inbound_flow import LANDED, Arrived
+        from ..inbound_reads import item_of
+
+        with held_jobs():
+            self.apply({"source": "host", "events": [{
+                "provider": "host", "event": "sign_in_key.done", "subject": "severino-hq-sign-probe@web.service",
+                "delivery_id": "job-4036-1797085701000000000", "received_at": "2026-12-12T14:08:21Z",
+            }]})  # fmt: skip
+
+        def landed() -> str:
+            return LANDED.of(Arrived.of(item_of(InboundEvent.objects.get()))).standing.state
+
+        self.assertEqual(landed(), QUEUED)
+
+        read = timezone.now() + timedelta(seconds=1)
+        Job.objects.filter(kind="sign_in.read").update(state=JobState.SUCCEEDED, finished_at=read)
+        self.assertEqual(landed(), DONE)
+
     def test_a_host_event_outside_the_declaration_makes_nothing_due(self):
         from hq.domains.control_plane.models import InboundEvent
 

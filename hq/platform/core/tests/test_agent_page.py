@@ -217,6 +217,27 @@ class DeviceTests(TestCase):
         _submit(self.client, page, "data-device", "example-phone")
         self.assertEqual(list(OwnDevice.objects.values_list("client_id", flat=True)), ["example-tablet"])
 
+    def test_a_device_is_registered_by_its_form_posted_as_the_page_draws_it(self):
+        action = reverse("own_device")
+        drawn = {
+            element.attrs["name"]: element.attrs.get("value", "")
+            for element in within(self.client.get(reverse("agent_policy")), "action", action)
+            if element.tag in {"input", "button"} and element.attrs.get("name")
+        }
+
+        self.client.post(action, {**drawn, "__target": "example-phone"})
+
+        self.assertEqual(list(OwnDevice.objects.values_list("client_id", flat=True)), ["example-phone"])
+
+    def test_a_press_refuses_a_field_it_has_no_place_for_by_its_name(self):
+        posted = {"__target": "example-phone", "registered": "true", "example_extra": "x"}
+
+        answer = self.client.post(reverse("own_device"), posted, follow=True)
+
+        (said,) = [str(message) for message in answer.context["messages"]]
+        self.assertIn("example_extra", said)
+        self.assertFalse(OwnDevice.objects.exists())
+
 
 # Written out, so the module imports at a base without them.
 LAPTOP, LAPTOP_ID, LAPTOP_OWNER = "example-laptop", "nLAPTOP7CNTRL", "op@example.com"

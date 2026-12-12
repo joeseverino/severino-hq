@@ -115,6 +115,12 @@ func jobArrival(signal *dbus.Signal, heard time.Time) (runtime.InboundArrival, b
 		// The dependency run's end is its outcome, which HQ reads at once
 		// rather than comparing two readings' times.
 		event = runtime.HostEventDependencyRun
+	case host.SignProbeOf(host.SignWeb):
+		// A key's probe ends once a key provisioned or renewed is proved
+		// (severino-hq-sign-probe@.path), so HQ reads again the key it shows.
+		event = runtime.HostEventSignInKey
+	case host.SignProbeOf(host.SignController):
+		event = runtime.HostEventManagerKey
 	}
 	heard = heard.UTC().Truncate(time.Microsecond)
 	return runtime.InboundArrival{

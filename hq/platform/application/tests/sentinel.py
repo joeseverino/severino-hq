@@ -28,7 +28,7 @@ def plant_credentials() -> None:
         [
             {
                 "connection_ref": CONNECTION,
-                "provider": "cloudflare_dns",
+                "provider": "cloudflare_api",
                 "reaches": ["example.com"],
                 "store": {
                     "vault": "Example Vault",

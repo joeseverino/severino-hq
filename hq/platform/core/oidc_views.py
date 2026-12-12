@@ -3,6 +3,7 @@
 from typing import override
 
 from django.contrib import auth
+from django.http import HttpResponseRedirect
 from mozilla_django_oidc.views import OIDCAuthenticationCallbackView
 
 from hq.platform.application.request.identity import signed_in
@@ -18,6 +19,16 @@ class HQCallbackView(OIDCAuthenticationCallbackView):
     does not verify), until it expires. Ended here, so a refusal takes effect
     at the renewal that met it.
     """
+
+    @override
+    def get(self, request):
+        # An answer to a sign-in this session holds no state for: one already
+        # answered, or one a side-by-side write dropped. Nothing in it is used;
+        # the page it was for asks again, renewing or signing in as it needs.
+        state = request.GET.get("state")
+        if "code" in request.GET and state not in request.session.get("oidc_states", {}):
+            return HttpResponseRedirect(self.success_url)
+        return super().get(request)
 
     @override
     def login_failure(self):

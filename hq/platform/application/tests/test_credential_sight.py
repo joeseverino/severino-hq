@@ -242,7 +242,7 @@ class PerConnectionSightTests(TestCase):
             self.assertEqual(states["host.perimeter"], UNREADABLE)
 
     def test_more_connections_cost_no_more_queries(self):
-        connections = (("ssh", "edge"), ("ssh", "shared-host"), ("cloudflare_dns", "dns"))
+        connections = (("ssh", "edge"), ("ssh", "shared-host"), ("cloudflare_api", "dns"))
 
         def arrange(count):
             ProviderConnection.objects.all().delete()

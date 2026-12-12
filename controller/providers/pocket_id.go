@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/providers/pocketidapi"
@@ -359,8 +360,7 @@ func pocketIDUnusable(applied PocketIDAPIStatus, unusable *errPocketIDSigner) Re
 // registers; until Pocket ID takes it, it writes nothing and says so. A key
 // the host's signer cannot use is reported with the command that fixes it.
 func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, applied PocketIDAPIStatus, apply bool) (Result, error) {
-	issuer := strings.TrimRight(spec.Issuer, "/")
-	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: spec.Origin, manager: spec.Manager, issuer: issuer}, apply)
+	key, err := r.pocketIDManagerKeyOf(pocketIDClaims{origin: spec.Origin, manager: spec.Manager, issuer: spec.Issuer}, apply)
 	if err != nil {
 		return Result{}, err
 	}
@@ -377,7 +377,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	// What Pocket ID was last read to hold is kept until it is read again.
 	keyed := pocketIDCarried(PocketIDAPIStatus{Accepted: applied.Accepted, Granted: applied.Granted, KeyID: public.kid, PublicKey: string(public.jwk), HeldBy: public.heldBy}, applied)
 	kid := public.kid
-	token, err := r.pocketIDToken(ctx, key, spec.Manager, issuer)
+	token, err := r.pocketIDToken(ctx, key, spec.Manager, spec.Issuer)
 	if unusable, ok := errors.AsType[*errPocketIDSigner](err); ok {
 		return pocketIDUnusable(applied, unusable), nil
 	}
@@ -394,7 +394,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 	if err != nil {
 		return Result{}, err
 	}
-	client := r.pocketIDAt(issuer, token)
+	client := r.pocketIDAt(spec.Issuer, token)
 	took := !applied.Registered || applied.KeyID != kid || applied.Refused
 	keyed.Registered = true
 	applied = keyed
@@ -413,6 +413,23 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 			return Result{}, err
 		}
 		api = &made
+	}
+	// The algorithm Pocket ID signs the API's access tokens with, as declared.
+	// HQ verifies a token by the one Pocket ID signed with when it was issued,
+	// so the change records the one before and when it moved.
+	if signing := string(spec.Signing); api.AccessTokenSigningAlg != signing {
+		changes = append(changes, "signs its tokens with "+signing)
+		if !apply {
+			return result(true, applied, "Planned", "Pocket ID signs HQ's API's tokens with another algorithm; applying sets "+signing+".", ""), nil
+		}
+		before, since := api.AccessTokenSigningAlg, time.Now().UTC().Format(time.RFC3339)
+		alg := pocketidapi.PATCHApiAdminApisIDJSONBodyAccessTokenSigningAlg(signing)
+		written, err := json200(client.PATCHApiAdminApisIDWithResponse(ctx, api.ID, pocketidapi.PATCHApiAdminApisIDJSONRequestBody{AccessTokenSigningAlg: &alg}))
+		if err != nil {
+			return Result{}, err
+		}
+		api = &written
+		keyed.SignedBefore, keyed.SigningSince = before, since
 	}
 	permissions := pocketIDPermissions(spec)
 	if !pocketIDListed(api, permissions) {
@@ -465,6 +482,7 @@ func (r *Registry) pocketIDReconcile(ctx context.Context, spec PocketIDAPISpec, 
 		}
 	}
 	status := keyed
+	status.Signing = api.AccessTokenSigningAlg
 	status.Accepted, status.Granted = slices.Sorted(maps.Keys(ids)), slices.Sorted(maps.Keys(spec.Grants))
 	status.Documents, status.Names = pocketIDDocumentsAdmitted(api, pocketIDAgentPermissions(ids)), pocketIDDocumentNames(held)
 	status.Public = pocketIDPublic(held, status.Granted)

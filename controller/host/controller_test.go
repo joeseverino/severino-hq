@@ -78,7 +78,7 @@ func newLaunch(t *testing.T) *launch {
 		t.Fatal(err)
 	}
 	document, err := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{
-		{Ref: reference, Provider: "cloudflare_dns", Store: connections.Store{Vault: "Example", Item: "example"},
+		{Ref: reference, Provider: "cloudflare_api", Store: connections.Store{Vault: "Example", Item: "example"},
 			APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New(sentinel)}},
 	}}.Encode()
 	if err != nil {
@@ -726,7 +726,7 @@ func glanceDocument(t *testing.T, l *launch) {
 			APIToken: &connections.APIToken{URL: "https://portainer.example.com", APIToken: secret.New("portainer-token")}},
 		{Ref: "example-ssh", Provider: "ssh", Store: store,
 			SSHTransport: &connections.SSHTransport{Host: "192.0.2.10", User: "example", HostKey: "key", Identity: "example-ssh", Port: "22"}},
-		{Ref: "example-dns", Provider: "cloudflare_dns", Store: store,
+		{Ref: "example-dns", Provider: "cloudflare_api", Store: store,
 			APIToken: &connections.APIToken{URL: "https://api.example.com", APIToken: secret.New(sentinel)}},
 		{Ref: "example-events", Provider: string(runtime.ConnectionProviderCloudflareEvents), Store: store,
 			APIToken: &connections.APIToken{URL: "wss://events.example.com/socket", APIToken: secret.New("socket-token")}},

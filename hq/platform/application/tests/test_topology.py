@@ -17,7 +17,7 @@ class DerivedTopologyTests(SentinelMixin, TestCase):
             "example-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "example-cloudflare"}
         )
         connection(
-            "cloudflare_dns",
+            "cloudflare_api",
             "example-cloudflare",
             endpoint="https://api.example.test/client/v4",
             reaches=["example.com"],

@@ -63,7 +63,7 @@ from hq.platform.core.example_estate import (
     work,
 )
 from hq.platform.core.example_estate.agents import ASSISTANT
-from hq.platform.core.example_estate.names import EDGE, HQ, LAPTOP_NAME, MACHINE, SERVICES, iso, stamp
+from hq.platform.core.example_estate.names import EDGE, HQ, MACHINE, SERVICES, iso, stamp
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
 from hq.platform.core.models import AgentDevice
 
@@ -80,7 +80,7 @@ def settle(owner) -> list[str]:
 
     person = web_principal(owner)
     _decide_held(person)
-    _approve_laptop(person)
+    _approve_server(person)
     # A later scan read the commit adopted, so no scan stands failed or unadoptable.
     automation.rescanned()
     _finish_waiting()
@@ -108,17 +108,17 @@ def _decide_held(person) -> None:
         _refused(answer)
 
 
-def _approve_laptop(person) -> None:
-    """The owner's laptop approved for the assistant that calls from it."""
+def _approve_server(person) -> None:
+    """The server, a tagged device, approved for the owner's assistant that calls from it."""
 
-    device = AgentDevice.objects.get(identity__client_id=ASSISTANT, name=LAPTOP_NAME)
+    device = AgentDevice.objects.get(identity__client_id=ASSISTANT, name=MACHINE)
     with doors.page("agent_device_approval"):
         answer = run_capability(
             APPROVE_AGENT_DEVICE,
             {"approved": True},
             principal=person,
             target=str(device.pk),
-            idempotency_key="demo-approve-laptop",
+            idempotency_key="demo-approve-server",
         ).answer
     _refused(answer)
 

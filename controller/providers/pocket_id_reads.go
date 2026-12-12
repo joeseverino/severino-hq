@@ -81,7 +81,7 @@ func pocketIDClientRead(id string, listed map[string]pocketidapi.ClientWithAllow
 	}
 	slices.Sort(read.Keys)
 	for _, secret := range deref(found.Credentials.Secrets) {
-		read.Secrets = append(read.Secrets, deref(secret.Prefix))
+		read.Secrets = append(read.Secrets, runtime.PocketIDAPIStatusPocketIDSecret{Prefix: deref(secret.Prefix), Created: deref(secret.CreatedAt)})
 	}
 	for _, group := range deref(found.AllowedUserGroups) {
 		read.Groups = append(read.Groups, group.Name)
@@ -231,5 +231,8 @@ func pocketIDCarried(status, last PocketIDAPIStatus) PocketIDAPIStatus {
 	status.Read = last.Read
 	status.SignInClient, status.ManagerClient, status.Agents = last.SignInClient, last.ManagerClient, last.Agents
 	status.Policy, status.Settings = last.Policy, last.Settings
+	// What HQ verifies the API's tokens by stays known through an apply that
+	// reaches no further than the manager's key.
+	status.Signing, status.SignedBefore, status.SigningSince = last.Signing, last.SignedBefore, last.SigningSince
 	return status
 }

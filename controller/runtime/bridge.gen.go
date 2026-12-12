@@ -112,7 +112,6 @@ const (
 	ConnectionProviderACME             ConnectionProvider = "acme"
 	ConnectionProviderAdGuard          ConnectionProvider = "adguard"
 	ConnectionProviderCloudflareAPI    ConnectionProvider = "cloudflare_api"
-	ConnectionProviderCloudflareDNS    ConnectionProvider = "cloudflare_dns"
 	ConnectionProviderCloudflareEvents ConnectionProvider = "cloudflare_events"
 	ConnectionProviderGitHubApp        ConnectionProvider = "github_app"
 	ConnectionProviderNPM              ConnectionProvider = "npm"
@@ -131,8 +130,6 @@ func (e ConnectionProvider) Valid() bool {
 	case ConnectionProviderAdGuard:
 		return true
 	case ConnectionProviderCloudflareAPI:
-		return true
-	case ConnectionProviderCloudflareDNS:
 		return true
 	case ConnectionProviderCloudflareEvents:
 		return true
@@ -522,7 +519,9 @@ func (e GlancePanelID) Valid() bool {
 const (
 	HostEventDependencyRun   HostEvent = "dependency_run"
 	HostEventDockerContainer HostEvent = "docker.container"
+	HostEventManagerKey      HostEvent = "manager_key"
 	HostEventOwnRun          HostEvent = "own_run"
+	HostEventSignInKey       HostEvent = "sign_in_key"
 	HostEventUnitJob         HostEvent = "unit.job"
 )
 
@@ -533,7 +532,11 @@ func (e HostEvent) Valid() bool {
 		return true
 	case HostEventDockerContainer:
 		return true
+	case HostEventManagerKey:
+		return true
 	case HostEventOwnRun:
+		return true
+	case HostEventSignInKey:
 		return true
 	case HostEventUnitJob:
 		return true
@@ -788,6 +791,30 @@ func (e PassMode) Valid() bool {
 	case PassModeApply:
 		return true
 	case PassModePlan:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PocketIDAPISpecSigningAlgorithm.
+const (
+	ES256 PocketIDAPISpecSigningAlgorithm = "ES256"
+	ES384 PocketIDAPISpecSigningAlgorithm = "ES384"
+	PS256 PocketIDAPISpecSigningAlgorithm = "PS256"
+	RS256 PocketIDAPISpecSigningAlgorithm = "RS256"
+)
+
+// Valid indicates whether the value is a known member of the PocketIDAPISpecSigningAlgorithm enum.
+func (e PocketIDAPISpecSigningAlgorithm) Valid() bool {
+	switch e {
+	case ES256:
+		return true
+	case ES384:
+		return true
+	case PS256:
+		return true
+	case RS256:
 		return true
 	default:
 		return false
@@ -1084,7 +1111,6 @@ const (
 	ResourceKindCloudflareContactSubmission  ResourceKind = "cloudflare.contact_submission"
 	ResourceKindCloudflareD1Database         ResourceKind = "cloudflare.d1_database"
 	ResourceKindCloudflareDNSRecord          ResourceKind = "cloudflare.dns_record"
-	ResourceKindCloudflareDNSToken           ResourceKind = "cloudflare.dns_token"
 	ResourceKindCloudflareEdgeCertificate    ResourceKind = "cloudflare.edge_certificate"
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
@@ -1187,8 +1213,6 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareD1Database:
 		return true
 	case ResourceKindCloudflareDNSRecord:
-		return true
-	case ResourceKindCloudflareDNSToken:
 		return true
 	case ResourceKindCloudflareEdgeCertificate:
 		return true
@@ -1460,7 +1484,6 @@ const (
 	SweptCloudflareContactSubmission  SweptKind = "cloudflare.contact_submission"
 	SweptCloudflareD1Database         SweptKind = "cloudflare.d1_database"
 	SweptCloudflareDNSRecord          SweptKind = "cloudflare.dns_record"
-	SweptCloudflareDNSToken           SweptKind = "cloudflare.dns_token"
 	SweptCloudflareEdgeCertificate    SweptKind = "cloudflare.edge_certificate"
 	SweptCloudflareRedirect           SweptKind = "cloudflare.redirect"
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
@@ -1533,8 +1556,6 @@ func (e SweptKind) Valid() bool {
 	case SweptCloudflareD1Database:
 		return true
 	case SweptCloudflareDNSRecord:
-		return true
-	case SweptCloudflareDNSToken:
 		return true
 	case SweptCloudflareEdgeCertificate:
 		return true
@@ -1983,7 +2004,7 @@ type Capability struct {
 // ClientAssertionSeconds How long a client assertion stands, from its iat to its exp.
 type ClientAssertionSeconds = int
 
-// CloudflareAPITokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
+// CloudflareAPITokenRecord The connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
 type CloudflareAPITokenRecord struct {
 	ConnectionRef string   `json:"connection_ref"`
 	Granted       []string `json:"granted"`
@@ -2075,14 +2096,6 @@ type CloudflareD1DatabaseRecord struct {
 	Name          string `json:"name"`
 	UUID          string `json:"uuid"`
 	Version       string `json:"version,omitempty"`
-}
-
-// CloudflareDNSTokenRecord A connection's own token, as Token Details answers for the id its verification gives: each permission its allow policies grant and no deny policy takes back, as the API names it with its level ("Zone Read (zone)"). Its value is never kept.
-type CloudflareDNSTokenRecord struct {
-	ConnectionRef string   `json:"connection_ref"`
-	Granted       []string `json:"granted"`
-	ID            string   `json:"id"`
-	Status        string   `json:"status,omitempty"`
 }
 
 // CloudflareEdgeCertificateRecord One cloudflare.edge_certificate record: Edge certificate.
@@ -3598,6 +3611,9 @@ type PocketIDAPISpec struct {
 
 	// SignIn The client people sign in to HQ through, whose credential HQ reads and never writes.
 	SignIn string `json:"sign_in"`
+
+	// Signing The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by.
+	Signing PocketIDAPISpecSigningAlgorithm `json:"signing"`
 }
 
 // PocketIDAPISpecPocketIDGrant What one agent's client may ask HQ's API for.
@@ -3629,6 +3645,9 @@ type PocketIDAPISpecPocketIDReads struct {
 	// Settings Pocket ID's settings HQ shows, by their API names.
 	Settings []string `json:"settings"`
 }
+
+// PocketIDAPISpecSigningAlgorithm defines model for PocketIDAPISpecSigningAlgorithm.
+type PocketIDAPISpecSigningAlgorithm string
 
 // PocketIDAPIStatus What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.
 type PocketIDAPIStatus struct {
@@ -3686,6 +3705,15 @@ type PocketIDAPIStatus struct {
 	// SignInClient HQ's sign-in client, as the last read found it.
 	SignInClient PocketIDAPIStatusPocketIDClient `json:"sign_in_client"`
 
+	// SignedBefore The algorithm it signed them with before an apply changed it; empty for its default key.
+	SignedBefore string `json:"signed_before"`
+
+	// Signing The algorithm Pocket ID signs the API's access tokens with, as the last apply read it; empty for its default key.
+	Signing string `json:"signing"`
+
+	// SigningSince When an apply changed it, as an RFC 3339 instant; empty while none has.
+	SigningSince string `json:"signing_since"`
+
 	// Unusable Why the host's signer cannot use the manager's key, when it cannot; empty when it can.
 	Unusable string `json:"unusable"`
 }
@@ -3733,8 +3761,8 @@ type PocketIDAPIStatusPocketIDClient struct {
 	// Restricted Whether only members of its allowed groups may sign in.
 	Restricted bool `json:"restricted"`
 
-	// Secrets The first characters of each of its secrets.
-	Secrets []string `json:"secrets"`
+	// Secrets Each of its secrets, never the secret itself.
+	Secrets []PocketIDAPIStatusPocketIDSecret `json:"secrets"`
 }
 
 // PocketIDAPIStatusPocketIDPolicy A claim-mapping policy as an apply read it: which of an agent's role
@@ -3749,6 +3777,16 @@ type PocketIDAPIStatusPocketIDPolicy struct {
 
 	// Name The policy's name in Pocket ID; empty for a client on the default.
 	Name string `json:"name"`
+}
+
+// PocketIDAPIStatusPocketIDSecret One of a client's secrets as Pocket ID's Client secrets list tells it
+// apart: its first characters, and when it was made.
+type PocketIDAPIStatusPocketIDSecret struct {
+	// Created When Pocket ID made it, as its API gives it.
+	Created string `json:"created"`
+
+	// Prefix Its first characters; empty for one Pocket ID carried over from before it kept them.
+	Prefix string `json:"prefix"`
 }
 
 // PocketIDAPIStatusPocketIDSetting One of Pocket ID's settings HQ shows, as an apply read it.

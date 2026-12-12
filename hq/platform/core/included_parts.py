@@ -248,6 +248,7 @@ POLICY_SETTING = Part(
     chosen words in that tone, and past the agent's grant the reason, muted, on one line.
     """,
     example=tags.POLICY_TABLE,
+    states=tags.POLICY_TABLE_STATES,
 )
 
 CHANGE = Part(

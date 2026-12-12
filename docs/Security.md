@@ -184,9 +184,11 @@ is refused the audit log (`read_audit_log`) and the calendar
 - Identity systems may issue unrelated names for one person. Pocket ID can
   assert the association in its signed ID token: add a user custom claim named
   `tailscale_principal` with a string value such as `"operator@passkey"`.
-  HQ binds that claim to the resulting OIDC session and compares it with the
-  requesting device's Tailnet owner. HQ accepts exact equality or that signed
-  association; it does not infer identity from similar usernames.
+  HQ keeps that claim on the person at each sign-in (`LinkedAccount`,
+  provider `tailscale`) and compares it with the requesting device's Tailnet
+  owner, for a single sign-on session and for an agent's device alike
+  (`linked_accounts.tailnet_agreement`). HQ accepts exact equality or that
+  signed association; it does not infer identity from similar usernames.
 - The connection inspector joins the live request to cached Nginx Proxy Manager
   and Tailscale observations. It distinguishes the node serving HQ from the
   node whose daemon made the Tailnet observation, and calls the path an
@@ -335,7 +337,12 @@ is refused the audit log (`read_audit_log`) and the calendar
   provider session that expires ends HQ's, since the provider sends no logout
   for either. A renewal HQ refuses (no admitted group, a token that does not
   verify) ends the session at once (`HQCallbackView`), rather than leaving it
-  to its 12-hour expiry.
+  to its 12-hour expiry. Only a page a person opens renews (`HQSessionRefresh`):
+  a background request is sent to its page and a prefetch is refused, so
+  side-by-side renewals cannot overwrite each other's state in a session
+  Django writes whole. An answer whose state the session does not hold uses
+  nothing in it and returns to the page it was for, which renews or signs in
+  again.
 - Pocket ID's back-channel logout (`/oidc/backchannel-logout/`) ends a
   person's HQ sessions the moment Pocket ID ends theirs. HQ checks the logout
   token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
@@ -384,11 +391,23 @@ is refused the audit log (`read_audit_log`) and the calendar
   `hq/platform/application/tokens.py`), the browser's ID token and an agent's
   access token alike. It checks the algorithm, the issuer, the audience (HQ's
   client for an ID token, `SEVERINO_API_RESOURCE` for an access token), `exp`, `iss` and `aud`
-  required, and the header `typ` of that kind of token. An ID token for
+  required, and the header `typ` of that kind of token. Each kind has its
+  own algorithm, as Pocket ID signs them: an ID token the sign-in client's
+  (`OIDC_RP_SIGN_ALGO`), and an access token its API's, which HQ declares
+  (`signing` on `pocket_id.api`, ES384) and the controller writes. An access
+  token is verified by the algorithm the last apply read Pocket ID signing
+  with when the token was issued, the one before for a token issued before
+  the apply changed it, so no token is refused across a change and none is
+  taken by an algorithm Pocket ID was not using. ES384 is P-384, which
+  Pocket ID's form ranks above ES256; its ML-DSA algorithms are out, since
+  PyJWT has none. An ID token for
   several parties is accepted only when HQ's client is its `azp`. Both read the
   provider's signing keys from the one store HQ reads at start and hourly
   (`KEYS`), never on a request. A token naming a key not held is refused and
   asks for a read, so a sign-in it stops succeeds when the person tries again.
+  Pocket ID publishes a key only once it signs with it, so the first agent
+  call after an apply changed the API's algorithm asks for a read too,
+  ahead of the first token signed with the new key.
 - <a id="sign-in-key"></a>HQ's client proves itself at the provider's token
   endpoint with a key (RFC 7523 `private_key_jwt`, as RFC 9700 §2.5
   recommends for a confidential client). No client secret exists, in HQ's
@@ -487,6 +506,14 @@ is refused the audit log (`read_audit_log`) and the calendar
       starts and keeps that answer, and each sign-in corrects it from what
       the signer said, a refusal or the key id its assertion names. A page
       the web serves before it has read the signer says so.
+    - A key provisioned or renewed is shown at once. Its probe's end
+      (below) reaches HQ through the host's event reader as an event naming
+      only the probe's unit and how it ended: the web's reads its signer
+      again on a job of its own, and the controller's makes due the
+      reconcile that reports the manager's key, which the controller's next
+      pass asks of its own signer. Neither event carries a key, and nothing
+      but each client's own signer reads one; a forged event costs one
+      read.
     - `severino-hq-sign-probe@.service` proves, for each client as its
       signer's account, at boot, on each install and whenever that client's
       key directory changes (`severino-hq-sign-probe@.path`, so a
@@ -510,9 +537,7 @@ is refused the audit log (`read_audit_log`) and the calendar
       until its public key is in the same credential's key list, since
       Pocket ID checks an assertion against the first federated identity
       whose issuer matches (`backend/internal/model/client.go`); add it
-      there, then remove the old. For `web`, restart the web
-      (`sudo systemctl restart severino-hq-web`) so the Connections page
-      reads the new key's public half.
+      there, then remove the old.
   - On a host whose `host.json` names no signer, or that has none, the web
     process makes the key the first time it needs it (a sign-in, or
     `manage.py sign_in_key`) and keeps it in its own state, beside the
@@ -632,9 +657,15 @@ is refused the audit log (`read_audit_log`) and the calendar
 - An agent's grant is declared once, under Grants on the Agents page
   (`agent.grant.set`, held only by a person who governs agents), and the
   controller writes it to that client's grant on HQ's Pocket ID API, the only
-  place a token takes its permissions from. Removing one fails that client's
-  next refresh, so it ends within the access token's lifetime; blocking the
-  agent on the Agents page ends it at once. What HQ still limits is the role,
+  place a token takes its permissions from. Admission holds every token to
+  what HQ declares its client may hold at that moment
+  (`agent_access.DeclaredAPI.held`, read on every call): a client's grant
+  for a person or as itself, and for a client named by a metadata document
+  the ceiling every such client is admitted at. So a narrowed grant holds on
+  the token's next call, though Pocket ID can revoke no access token it
+  minted before, and the client's next refresh fails. A registered client
+  HQ declares nothing for holds nothing, whatever Pocket ID grants it.
+  What HQ still limits is the role,
   the capabilities `HELD_ONLY_AT` keeps for a person or for HQ itself, the
   person a personal setting needs (`NEEDS_A_PERSON`), the default hold and the operator's rules, approvals, the pause, a block and the
   rate limits. An agent refused a write on one surface is refused it on the
@@ -789,7 +820,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     of each device it calls from, all kept per person who signed it in
     (`security.agent_subject`). Every Claude Code is one client, so two
     people who sign it in are two agents, and the machines one person signs
-    it in from are that agent's devices, each approved on its own.
+    it in from are that agent's devices, each approved on its own or at
+    once where its tailnet owner is that person.
   - It can get only what a delegated grant gets: no token without a person
     (a public client has no client-credentials grant), never `own_device`
     (HQ never selects it, and refuses it on a client named by a URL), and
@@ -797,7 +829,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     a token whose person holds no role in HQ is refused.
   - A stolen token is bounded by its access token's life (Pocket ID's
     default, an hour), by its device where the deployment has a tailnet (a
-    call from a device its person has not approved does nothing), and by the
+    call does nothing from a device its person has not approved and whose
+    tailnet owner is not that person), and by the
     stops on the Agents page:
     blocking the device, blocking the agent, or pausing every agent. A
     refresh token is ended by revoking the person's consent to the client in
@@ -846,12 +879,28 @@ is refused the audit log (`read_audit_log`) and the calendar
   deleted in the sign-in service (`agent.remove`, held as the block is). Its
   record, its devices and its own rules go; the audit log and the changes it
   asked for stay. Removal grants nothing: a client that signs in again is a
-  new agent, its first call from each device waits for approval, and its
+  new agent, each device it calls from is judged again, and its
   grant is what its next token carries. A blocked agent is not removed, so
   only allowing it lifts a block.
 - Every agent call is placed on the tailnet device it came from
   (`agent_devices.place`), and does nothing from a device until that device
   is approved for that client and person. Its properties:
+  - A device first seen for a person is approved at once, as that person,
+    when its tailnet owner is them by the rule a single sign-on session is
+    held to: their HQ username or address exactly, or the
+    `tailscale_principal` Pocket ID signed for them. Everything else waits
+    for its approval: a machine agent's device, a tagged one, another
+    login's, and a node shared in from another tailnet. A withdrawal or a
+    block stays as set, and a device whose owner changes is judged again,
+    so an approval never outlives the login it was given under. The audit
+    log says which way each was approved, and its row on the Agents page
+    says its tailnet owner is its person.
+  - So a stolen token runs only from a device the token's person's own
+    tailnet login owns. Getting one is signing in to the tailnet as that
+    person and, with tailnet lock, a signature from one of their signing
+    devices: the custody the token was taken from. What the per-device
+    approval alone stopped, a token moved to another device of the same
+    person's, is the one case it no longer holds.
   - The device is the one tailscaled names for the caller's address, asked
     per request over the daemon's local API socket
     (`hq.platform.application.tailscaled`, `GET /localapi/v0/whois?addr=`),
@@ -900,9 +949,9 @@ is refused the audit log (`read_audit_log`) and the calendar
   - Only a person approves or blocks a device (`agent.device_approval.set`,
     `agent.device_block.set`, under `govern_agents`, held only at
     `INTERACTIVE_INTERFACES`), so no token approves its own. A device an agent
-    called from for a person is approved by that person alone: the approval
-    is what links their HQ person to the device's tailnet owner, which HQ
-    never infers. A machine agent's device is approved by whoever governs
+    called from for a person is approved by that person alone, or by the
+    agreement above, which only their provider's signature or their own
+    names make. A machine agent's device is approved by whoever governs
     agents.
   - The deployment has a tailnet when the host named the socket
     (`tailscaled.socket_path`), never when the socket happens to be there, so
@@ -945,6 +994,13 @@ is refused the audit log (`read_audit_log`) and the calendar
   `agent_access.py` answers a code and a reason, so a new brake reaches both
   doors in its own words. So a person's own device runs while the agents
   beside it are refused.
+- A verified token that carries no HQ permission (`tokens.Ungranted`) is
+  refused as `insufficient_scope`, and `admit` records the agent it names,
+  holding nothing, with that refusal counted against it a window at a time,
+  so the Agents page lists it beside the press that grants it. Only a token
+  Pocket ID signed for HQ's API reaches this, so the agents it can add are
+  bounded by Pocket ID's clients times its people, and a listed agent holds
+  nothing until a person grants it.
 - Capability policy at `/agents/` sets, per agent and capability, whether a
   call is on, asks a person first, or is off. The identity provider's grant is
   the ceiling, changed rarely and only with a new sign-in; a rule narrows it at

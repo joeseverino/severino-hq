@@ -22,7 +22,7 @@ checks, and what it reads here only says what to set in Pocket ID.
 import re
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -54,6 +54,10 @@ MANAGER_SCOPES = (
 # What Pocket ID v3.0.0 takes for a permission (backend/internal/api/dto.go,
 # apiPermissionInputDto) and for an API's resource (apiCreateDto).
 KEY_LIMIT, NAME_LIMIT, DESCRIPTION_LIMIT, RESOURCE_LIMIT = 128, 50, 200, 350
+# An issuer or resource as Pocket ID compares it: it stores a resource without
+# a trailing slash (backend/internal/api/service.go, Create) and names itself
+# without one, so a declaration that ends in one would never find its match.
+ADDRESS = r"^https://.*[^/]$"
 # The keys Pocket ID keeps for its identity layer (backend/internal/api/service.go,
 # isPermissionKeyReserved), compared without case.
 RESERVED = frozenset({"openid", "profile", "email", "email_verified", "groups", "offline_access"})
@@ -87,6 +91,16 @@ BUILT_IN_POLICY = "Built-in Policy"
 # Pocket ID's clients and settings move without HQ, so an apply reads them
 # again twice a day.
 RECHECKED_EVERY = timedelta(hours=12)
+# What Pocket ID v3.0.0 signs an API's access tokens with
+# (backend/internal/api/dto.go, apiUpdateDto) that PyJWT can verify: it has
+# no ML-DSA.
+type SigningAlgorithm = Literal["RS256", "PS256", "ES256", "ES384"]
+# P-384, which Pocket ID's own form calls the stronger curve beside ES256, at
+# a fraction of an RSA signature's size.
+SIGNING: SigningAlgorithm = "ES384"
+# What Pocket ID signs with for an API that names no algorithm: the key it
+# makes at its first start (backend/internal/signingkey/key.go, Load).
+DEFAULT_SIGNING = "RS256"
 # What the API is called where Pocket ID lists it, when HQ makes it.
 API_NAME = "Severino HQ"
 # More than HQ's catalog holds, so a list Pocket ID would take whole is never cut.
@@ -183,7 +197,7 @@ class PocketIDAPISpec(ProviderModel):
     ] = Field(default="", title="Sign-in client")
     issuer: Annotated[
         RequiredText,
-        Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
+        Field(max_length=RESOURCE_LIMIT, pattern=ADDRESS),
         Describe(api="The Pocket ID HQ signs in through, by its issuer."),
     ] = Field(title="Pocket ID")
     origin: Annotated[
@@ -193,7 +207,7 @@ class PocketIDAPISpec(ProviderModel):
     ] = Field(default="", title="HQ")
     resource: Annotated[
         RequiredText,
-        Field(max_length=RESOURCE_LIMIT, pattern=r"^https://"),
+        Field(max_length=RESOURCE_LIMIT, pattern=ADDRESS),
         Describe(api="HQ's API there, by its resource: the audience HQ checks each token for."),
     ] = Field(title="Resource")
     name: Annotated[str, Describe(api="What Pocket ID calls the API, when HQ makes it.")] = Field(
@@ -214,6 +228,10 @@ class PocketIDAPISpec(ProviderModel):
     grants: Annotated[
         dict[ClientID, PocketIDGrant], Describe(api="What each agent's client may ask for, by its client id.")
     ] = Field(default_factory=dict, max_length=GRANTS_LIMIT, title="Grants")
+    signing: Annotated[
+        SigningAlgorithm,
+        Describe(api="The algorithm Pocket ID signs the API's access tokens with, and the one HQ verifies them by."),
+    ] = Field(default=SIGNING, title="Access token signing")
 
     @model_validator(mode="after")
     @checked
@@ -237,6 +255,16 @@ class PocketIDPolicy(ProviderModel):
     held: Annotated[bool, Describe(api="Whether an apply has read it putting every role claim there.")] = False
 
 
+class PocketIDSecret(ProviderModel):
+    """One of a client's secrets as Pocket ID's Client secrets list tells it
+    apart: its first characters, and when it was made."""
+
+    prefix: Annotated[
+        str, Describe(api="Its first characters; empty for one Pocket ID carried over from before it kept them.")
+    ] = ""
+    created: Annotated[str, Describe(api="When Pocket ID made it, as its API gives it.")] = ""
+
+
 class PocketIDClient(ProviderModel):
     """One client in Pocket ID as an apply read it: how it proves itself, who
     may sign in through it and what it holds, and, for HQ's own two, what HQ
@@ -253,7 +281,7 @@ class PocketIDClient(ProviderModel):
     replay: Annotated[
         bool, Describe(api="Whether every federated credential has Replay protection on; false with none.")
     ] = False
-    secrets: Annotated[tuple[str, ...], Describe(api="The first characters of each of its secrets.")] = ()
+    secrets: Annotated[tuple[PocketIDSecret, ...], Describe(api="Each of its secrets, never the secret itself.")] = ()
     device_code: Annotated[bool, Describe(api="Whether it may sign people in with a device code.")] = False
     restricted: Annotated[bool, Describe(api="Whether only members of its allowed groups may sign in.")] = False
     groups: Annotated[tuple[str, ...], Describe(api="Its allowed groups, by name.")] = ()
@@ -323,6 +351,18 @@ class PocketIDAPIStatus(ProviderModel):
     ] = ""
     unusable: Annotated[
         str, Describe(api="Why the host's signer cannot use the manager's key, when it cannot; empty when it can.")
+    ] = ""
+    signing: Annotated[
+        str,
+        Describe(
+            api="The algorithm Pocket ID signs the API's access tokens with, as the last apply read it; empty for its default key."
+        ),
+    ] = ""
+    signed_before: Annotated[
+        str, Describe(api="The algorithm it signed them with before an apply changed it; empty for its default key.")
+    ] = ""
+    signing_since: Annotated[
+        str, Describe(api="When an apply changed it, as an RFC 3339 instant; empty while none has.")
     ] = ""
     key_command: Annotated[
         str, Describe(api="The command on the host that makes the manager's key usable again, when it is not.")

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -366,6 +367,42 @@ class ConnectionsPageTests(KeyedTestCase, TestCase):
         sign_in_key.assertion()
 
         self.assertIn("example-renewed-kid", self.sign_in_card())
+
+    def test_a_key_provisioned_or_renewed_is_shown_once_the_host_proves_it(self):
+        """A key ``hq-host sign`` writes starts its probe, whose end the
+        host's event reader tells HQ: the web reads its signer again, and the
+        controller's next pass reads the manager's key, with no sign-in,
+        apply or recheck."""
+
+        from hq.domains.control_plane.models import ManagedResource, OperationRequest
+        from hq.domains.jobs.testing import held_jobs
+        from hq.platform.application import cadence
+        from hq.platform.application.controller import schedule_automatic_operations
+        from hq.platform.application.report_testing import bridged
+
+        sign_in_key.read()
+        ManagedResource.objects.filter(key=API_RECORD).update(last_observed_at=timezone.now() - timedelta(minutes=5))
+        self.signer.jwk = {**self.signer.jwk, "kid": "example-renewed-kid"}
+
+        # As severino-hq-events.service tells of each probe's job ending.
+        probed = {"provider": "host", "received_at": "2026-12-12T14:08:21Z"}
+        with (
+            held_jobs() as jobs,
+            patch.object(cadence, "_ring", return_value=True),
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            bridged("events", {"source": "host", "events": [
+                {**probed, "event": "sign_in_key.done", "subject": "severino-hq-sign-probe@web.service",
+                 "delivery_id": "job-4036-1797085701000000000"},
+                {**probed, "event": "manager_key.done", "subject": "severino-hq-sign-probe@controller.service",
+                 "delivery_id": "job-4037-1797085701000000000"},
+            ]})  # fmt: skip
+        jobs.run()
+
+        self.assertIn("example-renewed-kid", self.sign_in_card())
+        schedule_automatic_operations("example-controller")
+        queued = OperationRequest.objects.get()
+        self.assertEqual((queued.resource.key, queued.action), (API_RECORD, OperationRequest.Action.RECONCILE))
 
     def test_a_sign_in_the_signer_refuses_shows_its_command_on_the_page(self):
         sign_in_key.read()

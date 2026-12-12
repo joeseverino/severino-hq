@@ -22,7 +22,7 @@ from hq.platform.core.testing import connection, declare
 
 from .. import views
 from ..testing import ContractClient
-from .tokens import _KEY, ISSUER, KID, OTHER_KEY, RESOURCE, _held, _serving, _token
+from .tokens import _KEY, ISSUER, KID, OTHER_KEY, RESOURCE, _held, _serving, _token, granted, verified
 
 
 @override_settings(
@@ -46,7 +46,7 @@ class TokenVerificationTests(SimpleTestCase):
         ):
             with tokens.keeping_keys():
                 pass
-            self.assertEqual(tokens.verify(_token())["client_id"], "example-automation")
+            self.assertEqual(verified(_token())["client_id"], "example-automation")
         self.assertEqual(len(reader), 1)
         self.assertIsNot(reader[0], threading.current_thread())
 
@@ -292,7 +292,7 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertIn("status", projects["operations"]["list"]["filters"])
 
     def test_connections_expose_abilities_and_safe_cached_state(self):
-        connection("cloudflare_dns", "api-cloudflare", controller_id="controller", reaches=["example.com"])
+        connection("cloudflare_api", "api-cloudflare", controller_id="controller", reaches=["example.com"])
         headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
         with _serving():
             response = self.client.get("/api/v2/connections/", **headers)
@@ -331,7 +331,7 @@ class TransportTests(SentinelMixin, TestCase):
 
     def test_topology_exposes_safe_nodes_edges_and_canonical_actions(self):
         declare("api-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "api-cloudflare"})
-        connection("cloudflare_dns", "api-cloudflare", controller_id="api-controller", reaches=["example.com"])
+        connection("cloudflare_api", "api-cloudflare", controller_id="api-controller", reaches=["example.com"])
         with _serving(), host_only():
             response = self.client.get(
                 "/api/v2/topology/?focus=resource%3Aapi-zone&direction=inbound&depth=2",
@@ -362,6 +362,7 @@ class TransportTests(SentinelMixin, TestCase):
 
     def test_no_read_serves_a_credential_a_controller_reported(self):
         plant_credentials()
+        granted("example-automation", "read")
         headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
         with _serving():
             listed = self.client.get("/api/v2/resources/", **headers).json()["data"]["resources"]
@@ -421,6 +422,7 @@ class TransportTests(SentinelMixin, TestCase):
 
     def test_a_field_path_reaches_into_each_record_a_reading_holds(self):
         plant_credentials()
+        granted("example-automation", "read")
         headers = {"HTTP_AUTHORIZATION": f"Bearer {_token(scope='read')}"}
         with _serving():
             response = self.client.get(

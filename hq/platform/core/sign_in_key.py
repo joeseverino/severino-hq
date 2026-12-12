@@ -106,7 +106,8 @@ class HostTPM:
         return _read(self) if _read.holds(self) else Standing(held_by=self.held_by, unusable=NOT_READ)
 
     def read(self) -> Standing:
-        return _read(self)
+        _read.hold(read := _asked(self), self)
+        return read
 
     def registration(self) -> dict[str, str]:
         answer = _ask(self, "registration")
@@ -291,8 +292,9 @@ def standing() -> Standing:
 
 def read() -> Standing:
     """``standing``, read again and kept for the process: the host's signer
-    loads the key in the TPM before it answers, so the web reads it as it
-    starts (``asgi.lifespan``), before it serves a request."""
+    loads the key in the TPM before it answers, so the web reads it outside
+    any request, as it starts (``asgi.lifespan``) and once the host proves a
+    key it provisioned or renewed (``host_work``)."""
 
     return holder().read()
 

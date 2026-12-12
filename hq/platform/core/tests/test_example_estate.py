@@ -237,6 +237,17 @@ class ExampleEstateTests(TestCase):
         self.assertTrue(pending.preview.unchanged, "a playbook that stays is named")
         self.assertFalse([held for held in approvals.pending(principal=cli_principal()) if held.capability == ADOPT])
 
+    def test_every_reading_only_a_run_takes_has_a_playbook_hq_runs_to_take_it(self):
+        from hq.platform.application.automation_adoption import catch_up
+        from hq.platform.application.automation_runs import readers
+
+        catch_up()
+
+        for kind, spec in OBSERVATIONS.items():
+            if spec.read_by == "run":
+                with self.subTest(kind=kind):
+                    self.assertTrue(readers(kind), "a read whose sidecar names it, asking for no input")
+
     def test_each_held_request_s_card_links_the_record_it_acts_on_by_name(self):
         client = Client()
         sign_in(client, self.user)

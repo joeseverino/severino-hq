@@ -22,9 +22,10 @@ from hq.platform.core.attribution import bound
 from hq.platform.core.models import AgentIdentity, AgentSignIn
 lazy from hq.platform.core.audit import say_on_save
 
-from . import agent_devices
+from . import agent_devices, denials
 from .doors import Attribution
 from .linked_accounts import SIGN_IN
+from .refusal_codes import Code
 from .security import AGENT_SURFACES, Principal, agent_subject, subject_parts
 from .ui import counted
 lazy from . import roles
@@ -79,6 +80,22 @@ def observe(principal: Principal | None, device: Device | None = None) -> None:
     # Only token principals carry a grant; the operator and the CLI do not.
     if principal is None or not principal.granted:
         return
+    _record(principal, device)
+
+
+def observe_ungranted(principal: Principal, *, source: str = "") -> None:
+    """Record the agent a verified token names that carries nothing HQ uses
+    (``tokens.Ungranted``), and its refusal, counted a window at a time, so
+    the Agents page lists it, what was refused, and its grant's press."""
+
+    _record(principal, None)
+    with _as_its_caller(principal):
+        denials.record_limited(
+            interface=principal.interface, reason=Code.INSUFFICIENT_SCOPE, actor=principal.actor, source=source
+        )
+
+
+def _record(principal: Principal, device: Device | None) -> None:
     try:
         with _as_its_caller(principal):
             row, person = _observe(principal)

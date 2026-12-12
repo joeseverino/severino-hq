@@ -66,7 +66,7 @@ lazy from .automation_runs import (
     applying,
     capability_name,
     operation_registry,
-    queue_preview,
+    queue_own,
     resource_key,
 )
 lazy from .automation_workers import machines_cell
@@ -749,9 +749,9 @@ def preview_heads(*, principal: Principal) -> None:
             continue
         parameters = manifest.input_type.model_validate({REVISION: head}).model_dump(mode="json")
         bound = {"operation": manifest.id, "revision": manifest.revision, "parameters": parameters}
-        queue_preview(
+        queue_own(
             manifest,
-            {**bound, "hosts": list(manifest.hosts)},
+            {**bound, "hosts": list(manifest.hosts), CHECK: True},
             principal=principal,
             once=f"{manifest.id}:check:{head}",
         )

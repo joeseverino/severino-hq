@@ -205,7 +205,7 @@ func (r *Registry) cloudflareRedirects(ctx context.Context) ([]any, error) {
 	}{{runtime.PartRules, r.cloudflareRedirectRules}, {runtime.PartPageRules, r.cloudflarePageRedirects}}
 	found := []any{}
 	for _, ref := range r.cloudflareAPIRefs() {
-		zones, err := r.cloudflareAPIZones(ctx, ref)
+		zones, err := r.cloudflareZones(ctx, ref)
 		if err != nil {
 			return nil, err
 		}

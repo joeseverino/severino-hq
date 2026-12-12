@@ -137,7 +137,7 @@ PROCEDURES = (
             "timeout_seconds": 60,
             "retry": "safe",
             "recovery": ["Nothing changes, so nothing needs recovering."],
-            "readings": ["host.filesystem"],
+            "readings": ["host.filesystem", "host.health"],
             "inputs": {"mount": {"pattern": "^/[A-Za-z0-9/_.-]*$", "max_length": 200}},
         },
         title="Report a mount's use",

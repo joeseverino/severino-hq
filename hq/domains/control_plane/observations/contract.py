@@ -157,7 +157,7 @@ class ObservationSpec:
     at: Callable[[Mapping[str, Any]], str] = _blank
     issuer: Callable[[Mapping[str, Any]], str] = _blank
     read_by: Reader = "controller"
-    # How often HQ reads it itself, or a run is expected to state it; for a controller's, a clock of its own,
+    # How often HQ reads it itself, or runs the playbooks that state it; for a controller's, a clock of its own,
     # slower than the sweep's, for a reading whose provider rations calls: read
     # when it is this old or somebody asks, and carried by every sweep between.
     # None for a controller's reads on every sweep.

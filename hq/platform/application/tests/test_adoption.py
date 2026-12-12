@@ -48,7 +48,7 @@ class ObservingConnectionTests(TestCase):
     """A connection that only observes adopts nothing."""
 
     def setUp(self):
-        connection("cloudflare_dns", "example-dns", manages=False)
+        connection("cloudflare_api", "example-dns", manages=False)
 
     def test_a_sweep_adopts_no_zone_and_no_record(self):
         result = swept()
@@ -92,7 +92,7 @@ class ObservingConnectionTests(TestCase):
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class ManagingConnectionTests(TestCase):
     def test_a_managing_connection_adopts_the_zone_and_its_records(self):
-        connection("cloudflare_dns", "example-dns", manages=True)
+        connection("cloudflare_api", "example-dns", manages=True)
 
         swept()
 
@@ -102,16 +102,16 @@ class ManagingConnectionTests(TestCase):
         )
 
     def test_a_record_follows_the_connection_it_names(self):
-        connection("cloudflare_dns", "example-dns", manages=False)
-        connection("cloudflare_dns", "example-other", manages=True)
+        connection("cloudflare_api", "example-dns", manages=False)
+        connection("cloudflare_api", "example-other", manages=True)
 
         swept()
 
         self.assertFalse(ManagedResource.objects.filter(kind=ZONE_KIND).exists())
 
     def test_a_record_naming_none_needs_every_connection_of_its_kind_to_manage(self):
-        connection("cloudflare_dns", "example-dns", manages=True)
-        connection("cloudflare_dns", "example-other", manages=False)
+        connection("cloudflare_api", "example-dns", manages=True)
+        connection("cloudflare_api", "example-other", manages=False)
         declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": "example-dns"})
 
         swept()
@@ -123,8 +123,8 @@ class RecordedConnectionTests(TestCase):
     def test_a_connection_manages_only_when_it_says_so(self):
         report_connections(
             [
-                {"connection_ref": "example-a", "provider": "cloudflare_dns", "manages": True},
-                {"connection_ref": "example-b", "provider": "cloudflare_dns", "manages": False},
+                {"connection_ref": "example-a", "provider": "cloudflare_api", "manages": True},
+                {"connection_ref": "example-b", "provider": "cloudflare_api", "manages": False},
             ]
         )
 
@@ -139,7 +139,7 @@ class StopManagingSticksTests(TestCase):
     """Forgetting a domain is not undone by the next sweep."""
 
     def setUp(self):
-        connection("cloudflare_dns", "example-dns", manages=True)
+        connection("cloudflare_api", "example-dns", manages=True)
         swept()
         self.user = operator(self.client)
 

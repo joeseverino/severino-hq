@@ -77,6 +77,58 @@ class OneGrantTests(TestCase):
         self.assertEqual(on_api.status_code, 200, on_api.content)
         self.assertTrue(Project.objects.filter(slug="allowed").exists())
 
+    @override_settings(SEVERINO_SITE_HOST="hq.example.test")
+    def test_a_grant_narrowed_in_hq_holds_on_the_next_call_of_a_token_minted_before_it(self):
+        from django.urls import reverse
+
+        from hq.platform.application.plugin_testing import form_keyed
+
+        operator(self.client)
+        grant = reverse("agent_grant", args=["example-automation"])
+        self.client.post(grant, form_keyed({"machine": ["read", "write_projects"]}))
+        token = _token(scope="read write_projects")
+        with _serving():
+            before = _mcp_principal(token)
+            self.client.post(grant, form_keyed({"machine": ["read"]}))
+            after = _mcp_principal(token)
+            on_api = self._write(token, "narrowed")
+
+        self.assertTrue(before.permits("write_projects"))
+        self.assertFalse(after.permits("write_projects"))
+        self.assertTrue(after.permits("read"))
+        self.assertEqual(on_api.status_code, 403)
+
+    @override_settings(SEVERINO_SITE_HOST="hq.example.test")
+    def test_a_call_after_pocket_id_changes_its_signing_key_asks_for_the_new_key(self):
+        """Pocket ID publishes a key only once it signs with it, so HQ reads
+        its keys on the first call it learns of the change, ahead of the
+        first token signed with the new one."""
+
+        import threading
+        from unittest import mock
+
+        from django.urls import reverse
+        from django.utils import timezone
+
+        from hq.domains.control_plane.models import ManagedResource
+        from hq.platform.application.plugin_testing import form_keyed
+
+        operator(self.client)
+        self.client.post(reverse("agent_grant", args=["example-automation"]), form_keyed({"machine": ["read"]}))
+        changed = timezone.now()
+        ManagedResource.objects.filter(key="pocket-id-api").update(
+            status={"signing": "ES384", "signing_since": changed.isoformat()}
+        )
+        wanted = threading.Event()
+        with (
+            _serving(),
+            mock.patch.object(tokens.KEYS, "wanted", wanted),
+            mock.patch.object(tokens.KEYS, "read_at", changed.timestamp() - 60),
+        ):
+            _mcp_principal(_token(scope="read"))
+
+        self.assertTrue(wanted.is_set())
+
     def test_a_person_signed_in_holds_their_role(self):
         user = operator()
         person = web_principal(user)
