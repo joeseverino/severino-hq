@@ -193,6 +193,7 @@ PULL_REQUEST = ProviderSpec(
     declaration_only=True,
     ends_with=MERGE,
     unobserved_reason="Each merge reports the commit it made.",
+    status_type=GitHubMergeStatus,
 )
 DEPLOYMENT_KIND = "github.deployment"
 # What HQ asks a deployment to say of its apply: under way while the run

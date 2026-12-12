@@ -23,6 +23,7 @@ from .provider_spec import (
     SERVICE_FACETS,
     ControllerCapabilityRegistry,
     ControllerProviderCapability,
+    ProviderModel,
     ProviderResolutionContext,
     ProviderSpec,
     ReadoutRow,
@@ -166,6 +167,26 @@ def observed_spec(resource: Any) -> dict[str, Any] | None:
     if unknown := sorted(set(spec) - set(getattr(provider.spec_type, "model_fields", ()))):
         raise ValueError(f"A {resource.kind} observation holds {', '.join(unknown)}, which its spec does not.")
     return spec
+
+
+def reported[S: ProviderModel](resource: Any, status_type: type[S]) -> S:
+    """What ``resource``'s last apply reported, read through the type its kind
+    declares (``ProviderSpec.status_type``): a ValueError for a status that
+    type refuses, a TypeError for a reader that names another."""
+
+    if PROVIDERS[resource.kind].status_type is not status_type:
+        raise TypeError(f"A {resource.kind} status is not a {status_type.__name__}.")
+    return status_type.model_validate(resource.status)
+
+
+def stored_status(resource: Any) -> ProviderModel | dict[str, Any] | None:
+    """``ManagedResource.status`` read through its kind's shape: what its apply
+    reported (``reported``), else what its sweep observed (``observed_spec``)."""
+
+    provider = PROVIDERS.get(resource.kind)
+    if provider is not None and provider.status_type is not None:
+        return reported(resource, provider.status_type)
+    return observed_spec(resource)
 
 
 def read_record[T](kind: str, record: Mapping[str, Any], read: Callable[[dict[str, Any]], T]) -> T | None:

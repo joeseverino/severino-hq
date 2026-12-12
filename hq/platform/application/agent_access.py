@@ -18,7 +18,7 @@ from pydantic import Field, ValidationError
 
 from hq.domains.control_plane.models import CapabilityRule, ManagedResource
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, PocketIDAPIStatus, listed
-from hq.domains.control_plane.providers import validate_spec
+from hq.domains.control_plane.providers import reported, validate_spec
 from hq.platform.application.security import (
     AGENT_SURFACES,
     DEVICE_INTERFACE,
@@ -330,7 +330,7 @@ def declared() -> ManagedResource | None:
 def applied(api: ManagedResource) -> PocketIDAPIStatus:
     """What the last apply left in Pocket ID, as the controller reported it."""
 
-    return PocketIDAPIStatus.model_validate(api.status or {})
+    return reported(api, PocketIDAPIStatus)
 
 
 def client_names() -> Mapping[str, str]:

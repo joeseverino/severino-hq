@@ -88,7 +88,7 @@ class ManagedResource(TimestampedModel):
     # What its kind's one observer last saw (``observed_by_sweep``): for a
     # swept kind, what its sweep keeps of the live record
     # (``providers.observation``); for any other, its reconcile's report.
-    status = StoredJSONField(default=dict, blank=True, load="hq.domains.control_plane.providers.observed_spec")
+    status = StoredJSONField(default=dict, blank=True, load="hq.domains.control_plane.providers.stored_status")
     conditions = models.JSONField(default=list, blank=True)
     last_observed_at = models.DateTimeField(null=True, blank=True)
     # What this declaration points at, derived by the database from ``spec``

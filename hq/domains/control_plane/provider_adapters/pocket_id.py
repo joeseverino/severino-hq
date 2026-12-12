@@ -407,6 +407,7 @@ API = ProviderSpec(
     # HQ writes it from its catalog and the Agents page's grants.
     sourced=lambda _resource: True,
     unobserved_reason="Each apply reports the permissions Pocket ID accepted and the agents it granted.",
+    status_type=PocketIDAPIStatus,
     removal_gap="HQ keeps its API in Pocket ID while it signs in through Pocket ID.",
     rechecked_every=RECHECKED_EVERY,
 )
