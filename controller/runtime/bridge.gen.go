@@ -1159,6 +1159,7 @@ const (
 	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
 	ResourceKindCloudflareAPIToken           ResourceKind = "cloudflare.api_token"
 	ResourceKindCloudflareAccessApp          ResourceKind = "cloudflare.access_app"
+	ResourceKindCloudflareAccessNames        ResourceKind = "cloudflare.access_names"
 	ResourceKindCloudflareAccessServiceToken ResourceKind = "cloudflare.access_service_token"
 	ResourceKindCloudflareAlert              ResourceKind = "cloudflare.alert"
 	ResourceKindCloudflareContactInbox       ResourceKind = "cloudflare.contact_inbox"
@@ -1169,6 +1170,7 @@ const (
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
 	ResourceKindCloudflareWorker             ResourceKind = "cloudflare.worker"
+	ResourceKindCloudflareWorkersDev         ResourceKind = "cloudflare.workers_dev"
 	ResourceKindCloudflareZone               ResourceKind = "cloudflare.zone"
 	ResourceKindDNSReverse                   ResourceKind = "dns.reverse"
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
@@ -1257,6 +1259,8 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindCloudflareAccessApp:
 		return true
+	case ResourceKindCloudflareAccessNames:
+		return true
 	case ResourceKindCloudflareAccessServiceToken:
 		return true
 	case ResourceKindCloudflareAlert:
@@ -1276,6 +1280,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareTunnel:
 		return true
 	case ResourceKindCloudflareWorker:
+		return true
+	case ResourceKindCloudflareWorkersDev:
 		return true
 	case ResourceKindCloudflareZone:
 		return true
@@ -2100,6 +2106,24 @@ type CloudflareAccessAppRecord struct {
 	Type            string                                  `json:"type,omitempty"`
 }
 
+// CloudflareAccessNamesSpec A cloudflare.access_names declaration: the names kept off an Access application.
+type CloudflareAccessNamesSpec struct {
+	// AccountID The Cloudflare account the application is in.
+	AccountID string `json:"account_id"`
+
+	// AppID The Access application's ID.
+	AppID string `json:"app_id"`
+
+	// Removed The hostnames taken off its destinations.
+	Removed []string `json:"removed"`
+}
+
+// CloudflareAccessNamesStatus What a cloudflare.access_names apply leaves.
+type CloudflareAccessNamesStatus struct {
+	// Names The hostnames its destinations name after the apply.
+	Names []string `json:"names,omitempty"`
+}
+
 // CloudflareAccessServiceTokenAccessAppRef defines model for CloudflareAccessServiceTokenAccessAppRef.
 type CloudflareAccessServiceTokenAccessAppRef struct {
 	ID   string `json:"id,omitempty"`
@@ -2275,6 +2299,24 @@ type CloudflareWorkerWorkerVersionRecord struct {
 	Number     int     `json:"number,omitempty"`
 	Percentage float32 `json:"percentage,omitempty"`
 	Tag        string  `json:"tag,omitempty"`
+}
+
+// CloudflareWorkersDevSpec A cloudflare.workers_dev declaration: the Worker kept off workers.dev.
+type CloudflareWorkersDevSpec struct {
+	// AccountID The Cloudflare account the Worker runs in.
+	AccountID string `json:"account_id"`
+
+	// Worker The Worker's script name.
+	Worker string `json:"worker"`
+}
+
+// CloudflareWorkersDevStatus What a cloudflare.workers_dev apply leaves.
+type CloudflareWorkersDevStatus struct {
+	// Enabled Whether it answers at its workers.dev address.
+	Enabled bool `json:"enabled,omitempty"`
+
+	// PreviewsEnabled Whether its versions answer at Preview URLs.
+	PreviewsEnabled bool `json:"previews_enabled,omitempty"`
 }
 
 // CloudflareZoneSpec A cloudflare.zone declaration: the TLS settings its reconcile sets.

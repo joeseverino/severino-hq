@@ -24,6 +24,8 @@ func (r *Registry) admitCloudflare() {
 	act(r, runtime.ResourceKindCloudflareDNSRecord, "delete", r.cloudflareRecordDelete)
 	act(r, runtime.ResourceKindCloudflareContactInbox, "reconcile", r.contactInboxReconcile)
 	act(r, runtime.ResourceKindCloudflareZone, "reconcile", r.cloudflareZoneReconcile)
+	act(r, runtime.ResourceKindCloudflareWorkersDev, "reconcile", r.cloudflareWorkersDevClose)
+	act(r, runtime.ResourceKindCloudflareAccessNames, "reconcile", r.cloudflareAccessNamesRemove)
 	r.reader(runtime.ResourceKindCloudflareZone, r.cloudflareZoneInventory)
 	r.reader(runtime.ResourceKindCloudflareDNSRecord, r.cloudflareRecordInventory)
 	r.reader(runtime.ResourceKindCloudflareD1Database, r.cloudflareD1Databases)

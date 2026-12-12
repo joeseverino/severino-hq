@@ -18,6 +18,7 @@ Permissions, and no others:
 
 - `API Tokens Read (user)`
 - `Access: Apps and Policies Read (account)`
+- `Access: Apps and Policies Write (account)`
 - `Access: Service Tokens Read (account)`
 - `Account Analytics Read (account)`
 - `Account Settings Read (account)`
@@ -31,6 +32,7 @@ Permissions, and no others:
 - `SSL and Certificates Read (zone)`
 - `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
 - `Workers Scripts Read (account)`
+- `Workers Scripts Write (account)`
 - `Zone Read (zone)`
 - `Zone Settings Read (zone)`
 - `Zone Settings Write (zone)`

@@ -4441,6 +4441,21 @@
           }
         }
       },
+      "ResourceSavedOperationAskedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceSavedOperationAskedSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "ResourceSavedSuccess": {
         "content": {
           "application/json": {
@@ -9570,6 +9585,44 @@
         "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\\.[0-9]{1,6})?)?$",
         "type": "string"
       },
+      "CloudflareAccessNamesSpec": {
+        "additionalProperties": false,
+        "description": "Names HQ keeps off one Access application, each one nothing answers at.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the application is in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The Access application's ID.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Application",
+            "type": "string"
+          },
+          "removed": {
+            "description": "The hostnames taken off its destinations.",
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Names removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "app_id",
+          "removed"
+        ],
+        "type": "object"
+      },
       "CloudflareDNSRecordSpec": {
         "additionalProperties": false,
         "anyOf": [
@@ -9804,6 +9857,31 @@
           "name",
           "record_type",
           "content"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkersDevSpec": {
+        "additionalProperties": false,
+        "description": "A Worker HQ keeps off its workers.dev address and Preview URLs, so it\nanswers only at its custom domains.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the Worker runs in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "worker": {
+            "description": "The Worker's script name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "worker"
         ],
         "type": "object"
       },
@@ -12798,6 +12876,19 @@
         },
         "type": "object"
       },
+      "DeclaredCloudflareAccessNamesSpec": {
+        "properties": {
+          "kind": {
+            "const": "cloudflare.access_names",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CloudflareAccessNamesSpec"
+          }
+        },
+        "type": "object"
+      },
       "DeclaredCloudflareDNSRecordSpec": {
         "properties": {
           "kind": {
@@ -12807,6 +12898,19 @@
           },
           "spec": {
             "$ref": "#/components/schemas/CloudflareDNSRecordSpec"
+          }
+        },
+        "type": "object"
+      },
+      "DeclaredCloudflareWorkersDevSpec": {
+        "properties": {
+          "kind": {
+            "const": "cloudflare.workers_dev",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CloudflareWorkersDevSpec"
           }
         },
         "type": "object"
@@ -18257,6 +18361,30 @@
         ],
         "type": "object"
       },
+      "InfrastructureAccessNameRemoveRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The hostname to take off its Access applications: its slug.",
+            "examples": [
+              "example-slug"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
       "InfrastructureControllerRefreshRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
@@ -18471,6 +18599,14 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareZoneSpec",
                 "title": "Declared cloudflare zone spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareWorkersDevSpec",
+                "title": "Declared cloudflare workers dev spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
+                "title": "Declared cloudflare access names spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredHostUnitSpec",
@@ -18727,6 +18863,14 @@
                 "title": "Declared cloudflare zone spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredCloudflareWorkersDevSpec",
+                "title": "Declared cloudflare workers dev spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
+                "title": "Declared cloudflare access names spec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredHostUnitSpec",
                 "title": "Declared host unit spec"
               }
@@ -18823,6 +18967,30 @@
         },
         "required": [
           "payload"
+        ],
+        "type": "object"
+      },
+      "InfrastructureWorkerWorkersDevCloseRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The Worker, by its script name: its slug.",
+            "examples": [
+              "example-slug"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
         ],
         "type": "object"
       },
@@ -20385,6 +20553,8 @@
           "adguard.rewrite",
           "cloudflare.dns_record",
           "cloudflare.zone",
+          "cloudflare.workers_dev",
+          "cloudflare.access_names",
           "automation.operation",
           "automation.source",
           "pocket_id.api",
@@ -20396,7 +20566,9 @@
           "automation.operation": "Playbook",
           "automation.source": "Playbook repository",
           "caddy.route": "Caddy route",
+          "cloudflare.access_names": "Access application names",
           "cloudflare.dns_record": "Public DNS record",
+          "cloudflare.workers_dev": "Worker off workers.dev",
           "cloudflare.zone": "Domain",
           "github.delivery": "HQ deploys",
           "github.deployment": "Deployment",
@@ -29423,6 +29595,33 @@
         ],
         "type": "object"
       },
+      "ResourceSavedOperationAskedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceSaved",
+                "title": "Resource saved"
+              },
+              {
+                "$ref": "#/components/schemas/OperationAsked",
+                "title": "Operation asked"
+              }
+            ],
+            "description": "The operation's result, in its response schema."
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "ResourceSavedSuccess": {
         "additionalProperties": false,
         "properties": {
@@ -32395,6 +32594,7 @@
           "calendar.feed",
           "calendar.subscription",
           "cloudflare.access_app",
+          "cloudflare.access_names",
           "cloudflare.access_service_token",
           "cloudflare.alert",
           "cloudflare.api_token",
@@ -32406,6 +32606,7 @@
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
+          "cloudflare.workers_dev",
           "cloudflare.zone",
           "dns.reverse",
           "github.allowance",
@@ -32479,6 +32680,7 @@
           "calendar.feed": "Calendar feed",
           "calendar.subscription": "Subscribed calendar",
           "cloudflare.access_app": "Access application",
+          "cloudflare.access_names": "Access application names",
           "cloudflare.access_service_token": "Access service token",
           "cloudflare.alert": "Cloudflare alert",
           "cloudflare.api_token": "Cloudflare API token",
@@ -32490,6 +32692,7 @@
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
           "cloudflare.worker": "Worker",
+          "cloudflare.workers_dev": "Worker off workers.dev",
           "cloudflare.zone": "Domain",
           "dns.reverse": "Reverse DNS",
           "github.allowance": "GitHub hourly allowance",
@@ -39010,6 +39213,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/infrastructure.access_name.remove/": {
+      "post": {
+        "description": "Take a name nothing answers at off every Cloudflare Access application that names it.",
+        "operationId": "infrastructureAccessNameRemoveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureAccessNameRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Remove a name from Access applications",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.access_name.remove",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/infrastructure.controller.refresh/": {
       "post": {
         "operationId": "infrastructureControllerRefreshV2",
@@ -40053,6 +40331,81 @@
         ],
         "x-hq-capability": "infrastructure.service.adopt",
         "x-hq-effect": "remote_write"
+      }
+    },
+    "/api/v2/capabilities/infrastructure.worker.workers_dev.close/": {
+      "post": {
+        "description": "Turn off a Worker's workers.dev address and Preview URLs, so it answers only at its custom domains.",
+        "operationId": "infrastructureWorkerWorkersDevCloseV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureWorkerWorkersDevCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Turn off a Worker's workers.dev address",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.worker.workers_dev.close",
+        "x-hq-effect": "infrastructure_change"
       }
     },
     "/api/v2/capabilities/infrastructure.zone.adopt/": {
@@ -41732,6 +42085,7 @@
                 "expense.update",
                 "github.profile.read",
                 "hq.import",
+                "infrastructure.access_name.remove",
                 "infrastructure.controller.refresh",
                 "infrastructure.resource.accept_observed",
                 "infrastructure.resource.adopt",
@@ -41746,6 +42100,7 @@
                 "infrastructure.resource.update",
                 "infrastructure.resource.uploads.allow",
                 "infrastructure.service.adopt",
+                "infrastructure.worker.workers_dev.close",
                 "infrastructure.zone.adopt",
                 "infrastructure.zone.challenges.delete",
                 "infrastructure.zone.tls.update",
@@ -45567,6 +45922,8 @@
                 "cloudflare.dns_record",
                 "cloudflare.zone",
                 "cloudflare.contact_inbox",
+                "cloudflare.workers_dev",
+                "cloudflare.access_names",
                 "automation.operation",
                 "automation.source",
                 "calendar.subscription",
@@ -45585,7 +45942,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },
@@ -45635,6 +45992,12 @@
                 "operationId": "getInfrastructureV2",
                 "parameters": {
                   "path.identifier": "$response.body#/data/items/0/key"
+                }
+              },
+              "infrastructureAccessNameRemoveV2": {
+                "operationId": "infrastructureAccessNameRemoveV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
                 }
               },
               "infrastructureResourceAcceptObservedV2": {
@@ -45698,6 +46061,12 @@
               },
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureWorkerWorkersDevCloseV2": {
+                "operationId": "infrastructureWorkerWorkersDevCloseV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
                 }
@@ -45837,6 +46206,12 @@
                   "target": "{$response.body#/data/key}"
                 }
               },
+              "infrastructureAccessNameRemoveV2": {
+                "operationId": "infrastructureAccessNameRemoveV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/key}"
+                }
+              },
               "infrastructureResourceAcceptObservedV2": {
                 "operationId": "infrastructureResourceAcceptObservedV2",
                 "requestBody": {
@@ -45899,6 +46274,12 @@
               },
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureWorkerWorkersDevCloseV2": {
+                "operationId": "infrastructureWorkerWorkersDevCloseV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"
                 }

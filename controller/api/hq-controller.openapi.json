@@ -1825,6 +1825,56 @@
         "type": "object",
         "description": "One cloudflare.access_app record: Access application."
       },
+      "CloudflareAccessNamesSpec": {
+        "additionalProperties": false,
+        "description": "A cloudflare.access_names declaration: the names kept off an Access application.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the application is in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The Access application's ID.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "removed": {
+            "description": "The hostnames taken off its destinations.",
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "app_id",
+          "removed"
+        ],
+        "type": "object"
+      },
+      "CloudflareAccessNamesStatus": {
+        "additionalProperties": false,
+        "description": "What a cloudflare.access_names apply leaves.",
+        "properties": {
+          "names": {
+            "default": [],
+            "description": "The hostnames its destinations name after the apply.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "CloudflareAccessServiceTokenAccessAppRef": {
         "properties": {
           "id": {
@@ -2481,6 +2531,46 @@
         "required": [
           "id"
         ],
+        "type": "object"
+      },
+      "CloudflareWorkersDevSpec": {
+        "additionalProperties": false,
+        "description": "A cloudflare.workers_dev declaration: the Worker kept off workers.dev.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the Worker runs in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "worker": {
+            "description": "The Worker's script name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "worker"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkersDevStatus": {
+        "additionalProperties": false,
+        "description": "What a cloudflare.workers_dev apply leaves.",
+        "properties": {
+          "enabled": {
+            "default": false,
+            "description": "Whether it answers at its workers.dev address.",
+            "type": "boolean"
+          },
+          "previews_enabled": {
+            "default": false,
+            "description": "Whether its versions answer at Preview URLs.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "CloudflareZoneSpec": {
@@ -8465,6 +8555,7 @@
           "calendar.feed",
           "calendar.subscription",
           "cloudflare.access_app",
+          "cloudflare.access_names",
           "cloudflare.access_service_token",
           "cloudflare.alert",
           "cloudflare.api_token",
@@ -8476,6 +8567,7 @@
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
+          "cloudflare.workers_dev",
           "cloudflare.zone",
           "dns.reverse",
           "github.allowance",
@@ -8548,6 +8640,7 @@
           "ResourceKindCalendarFeed",
           "ResourceKindCalendarSubscription",
           "ResourceKindCloudflareAccessApp",
+          "ResourceKindCloudflareAccessNames",
           "ResourceKindCloudflareAccessServiceToken",
           "ResourceKindCloudflareAlert",
           "ResourceKindCloudflareAPIToken",
@@ -8559,6 +8652,7 @@
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
           "ResourceKindCloudflareWorker",
+          "ResourceKindCloudflareWorkersDev",
           "ResourceKindCloudflareZone",
           "ResourceKindDNSReverse",
           "ResourceKindGitHubAllowance",

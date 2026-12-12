@@ -69,6 +69,9 @@ class Cloudflare(Permission):
         return api.rpartition(" (")[0].endswith(" Read")
 
     ACCESS_APPS_AND_POLICIES_READ = "Access: Apps and Policies Read", "account"
+    # Removing a name nothing answers at from an Access application: what
+    # update an Access application accepts (x-api-token-group).
+    ACCESS_APPS_AND_POLICIES_WRITE = "Access: Apps and Policies Write", "account"
     ACCESS_SERVICE_TOKENS_READ = "Access: Service Tokens Read", "account"
     ACCOUNT_ANALYTICS_READ = "Account Analytics Read", "account"
     ACCOUNT_SETTINGS_READ = "Account Settings Read", "account"
@@ -93,6 +96,9 @@ class Cloudflare(Permission):
     # both operations accept (x-api-token-group), the read-only one that
     # opens no live logs.
     WORKERS_SCRIPTS_READ = "Workers Scripts Read", "account"
+    # Turning a Worker's workers.dev address and Preview URLs off: what Post
+    # Worker subdomain accepts (x-api-token-group).
+    WORKERS_SCRIPTS_WRITE = "Workers Scripts Write", "account"
     DNS_WRITE = "DNS Write", "zone"
     PAGE_RULES_READ = "Page Rules Read", "zone"
     SINGLE_REDIRECT_READ = "Single Redirect Read", "zone", "Dynamic URL Redirects Read"

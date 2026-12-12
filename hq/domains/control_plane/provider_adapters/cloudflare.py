@@ -719,10 +719,112 @@ CONTACT_INBOX = ProviderSpec(
     withheld=True,
 )
 
-DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX)
+WORKERS_DEV_KIND = "cloudflare.workers_dev"
+
+
+class CloudflareWorkersDevSpec(ProviderModel):
+    """A Worker HQ keeps off its workers.dev address and Preview URLs, so it
+    answers only at its custom domains."""
+
+    account_id: Annotated[RequiredText, Describe(api="The Cloudflare account the Worker runs in.")] = Field(
+        max_length=64, title="Account"
+    )
+    worker: Annotated[RequiredText, Describe(api="The Worker's script name.")] = Field(max_length=255, title="Worker")
+
+
+class CloudflareWorkersDevStatus(ProviderModel):
+    """Whether the Worker answers at its workers.dev address and at Preview URLs, as its apply left it."""
+
+    enabled: Annotated[bool, Describe(api="Whether it answers at its workers.dev address.")] = False
+    previews_enabled: Annotated[bool, Describe(api="Whether its versions answer at Preview URLs.")] = False
+
+
+WORKERS_DEV = ProviderSpec(
+    WORKERS_DEV_KIND,
+    "A Worker HQ keeps off workers.dev, so it answers only at its custom domains.",
+    CloudflareWorkersDevSpec,
+    actions={"reconcile": applies(automatic=True)},
+    label="Worker off workers.dev",
+    connection_providers=("cloudflare_api",),
+    public_effect=True,
+    hostnames=None,
+    identity=lambda spec: (str(spec["account_id"]), str(spec["worker"])),
+    key_hint=lambda spec: f"{spec.get('worker', '')}-workers-dev",
+    name=lambda spec: f"{spec.get('worker', '')} off workers.dev",
+    # Forgetting it leaves the Worker as it is; nothing reopens it.
+    declaration_only=True,
+    unobserved_reason="Its apply reads the Worker's workers.dev address and Preview URLs.",
+    status_type=CloudflareWorkersDevStatus,
+)
+
+ACCESS_NAMES_KIND = "cloudflare.access_names"
+
+
+class CloudflareAccessNamesSpec(ProviderModel):
+    """Names HQ keeps off one Access application, each one nothing answers at."""
+
+    account_id: Annotated[RequiredText, Describe(api="The Cloudflare account the application is in.")] = Field(
+        max_length=64, title="Account"
+    )
+    app_id: Annotated[RequiredText, Describe(api="The Access application's ID.")] = Field(
+        max_length=64, title="Application"
+    )
+    removed: Annotated[
+        tuple[Annotated[RequiredText, Field(max_length=253)], ...],
+        Describe(api="The hostnames taken off its destinations."),
+    ] = Field(min_length=1, max_length=50, title="Names removed")
+
+
+class CloudflareAccessNamesStatus(ProviderModel):
+    """The names the application's destinations hold, as its apply left them."""
+
+    names: Annotated[tuple[str, ...], Describe(api="The hostnames its destinations name after the apply.")] = ()
+
+
+ACCESS_NAMES = ProviderSpec(
+    ACCESS_NAMES_KIND,
+    "Names HQ keeps off a Cloudflare Access application, each one nothing answers at.",
+    CloudflareAccessNamesSpec,
+    actions={"reconcile": applies(automatic=True)},
+    label="Access application names",
+    connection_providers=("cloudflare_api",),
+    # Its application is what stands in front of a name.
+    requires_approval=True,
+    hostnames=None,
+    identity=lambda spec: (str(spec["account_id"]), str(spec["app_id"])),
+    key_hint=lambda spec: f"access-{spec.get('app_id', '')}"[:60],
+    name=lambda spec: f"Names off Access application {spec.get('app_id', '')}",
+    declaration_only=True,
+    unobserved_reason="Its apply reads the application's destinations.",
+    status_type=CloudflareAccessNamesStatus,
+)
+
+DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX, WORKERS_DEV, ACCESS_NAMES)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
+    SharedValue(
+        "CloudflareWorkersDevSpec",
+        CloudflareWorkersDevSpec,
+        "A cloudflare.workers_dev declaration: the Worker kept off workers.dev.",
+    ),
+    SharedValue(
+        "CloudflareWorkersDevStatus",
+        CloudflareWorkersDevStatus,
+        "What a cloudflare.workers_dev apply leaves.",
+        mode="validation",
+    ),
+    SharedValue(
+        "CloudflareAccessNamesSpec",
+        CloudflareAccessNamesSpec,
+        "A cloudflare.access_names declaration: the names kept off an Access application.",
+    ),
+    SharedValue(
+        "CloudflareAccessNamesStatus",
+        CloudflareAccessNamesStatus,
+        "What a cloudflare.access_names apply leaves.",
+        mode="validation",
+    ),
     SharedValue(
         "CloudflareZoneSpec", CloudflareZoneSpec, "A cloudflare.zone declaration: the TLS settings its reconcile sets."
     ),
@@ -804,8 +906,17 @@ CONNECTIONS = {
         # Changing a contact message's status, notes or presence (the
         # cloudflare.contact_inbox declaration), a domain's DNS records and
         # the ACME challenges a certificate order writes there, and a
-        # domain's TLS settings (its cloudflare.zone declaration).
-        writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ, Cloudflare.ZONE_SETTINGS_WRITE),
+        # domain's TLS settings (its cloudflare.zone declaration), a Worker's
+        # workers.dev switches (cloudflare.workers_dev) and the names on an
+        # Access application (cloudflare.access_names).
+        writes=(
+            Cloudflare.ACCESS_APPS_AND_POLICIES_WRITE,
+            Cloudflare.D1_EDIT,
+            Cloudflare.DNS_WRITE,
+            Cloudflare.WORKERS_SCRIPTS_WRITE,
+            Cloudflare.ZONE_READ,
+            Cloudflare.ZONE_SETTINGS_WRITE,
+        ),
         grants=listed(readings.API_TOKEN_KIND, "granted", Cloudflare, grant=_grant, extender=_EXTENDER),
         gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
