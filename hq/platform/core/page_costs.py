@@ -22,6 +22,7 @@ lazy from django.contrib.auth import get_user_model
 lazy from django.db import connection
 lazy from django.test import Client
 
+lazy from hq.platform.application.derivations import counting
 lazy from hq.platform.application.pages import listed_routes
 lazy from hq.platform.application.plugins import installed_plugins
 lazy from hq.platform.application.request.identity import signed_in
@@ -37,6 +38,8 @@ SIGNED_OUT = "the walk was answered signed out"
 _VOID = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 )
+# The most times a page is asked before its cost is measured (``_warm``).
+WARM_ASKS = 3
 # A table body's rows that are no record: a group's heading, and the line held beneath an open row.
 _NOT_RECORDS = frozenset({"row-group", "row-detail"})
 # A group's heading is drawn once for many records, so its markup is the page's, not a record's.
@@ -81,9 +84,9 @@ class _SignedOut(Exception):
 
 
 def cost(client: Client, page: str) -> dict[str, int]:
-    """What ``page`` costs, asked once first so what a first request caches is not its cost."""
+    """What ``page`` costs once what a first request derives is stored (``_warm``)."""
 
-    _answer(client, page)
+    _warm(client, page)
     with sending() as sent:
         response = _answer(client, page)
         body = response.getvalue()
@@ -132,6 +135,21 @@ def repeated(sent: Counter[str]) -> int:
     """Every repeat ``sending`` counted."""
 
     return repeats(sent).total()
+
+
+def _warm(client: Client, page: str) -> None:
+    """Ask ``page`` until a request derives nothing, or no less than the one
+    before it, at most ``WARM_ASKS`` times. A request stores what it derived
+    only while the write lock is free (``derivations._keep``), and a walk beside
+    a live process that holds it would otherwise measure the page cold."""
+
+    last = None
+    for _ in range(WARM_ASKS):
+        with counting() as (ran, _served):
+            _answer(client, page)
+        if not ran or (last is not None and ran.total() >= last):
+            return
+        last = ran.total()
 
 
 def _answer(client: Client, page: str):
