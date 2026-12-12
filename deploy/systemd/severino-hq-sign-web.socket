@@ -17,6 +17,14 @@ DirectoryMode=0750
 RemoveOnStop=yes
 # Sign-ins arrive one a person; this bounds the signers running at once.
 MaxConnections=4
+# A connection refused past MaxConnections= still counts toward the trigger
+# limit, which is enforced before an activation is enqueued, and a hit leaves
+# the socket failed until it is restarted (systemd.socket(5)): so a flood
+# from a caller would end every request after it. The trigger limit is off,
+# and the poll limit, which only slows a flood for its window, bounds it.
+TriggerLimitIntervalSec=0
+PollLimitIntervalSec=2s
+PollLimitBurst=20
 
 [Install]
 WantedBy=sockets.target

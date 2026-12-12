@@ -329,10 +329,20 @@ func TestEachSignerRunsAsItsCallersOwnAccountBehindItsCallersGroup(t *testing.T)
 		if !sysusers["g "+group+" -"] {
 			t.Errorf("%s admits group %q, which sysusers does not declare", socket, group)
 		}
-		for key, want := range map[string]string{"SocketUser": "root", "SocketMode": "0660", "DirectoryMode": "0750"} {
+		for key, want := range map[string]string{
+			"SocketUser": "root", "SocketMode": "0660", "DirectoryMode": "0750",
+			"TriggerLimitIntervalSec": "0", "PollLimitIntervalSec": "2s", "PollLimitBurst": "20",
+		} {
 			if got := unitValue(t, filepath.Join(shippedUnits, socket), key); got != want {
 				t.Errorf("%s sets %s=%q, not %q", socket, key, got, want)
 			}
+		}
+		// A caller holds few signers at once, each for a bounded time.
+		if most, err := strconv.Atoi(unitValue(t, filepath.Join(shippedUnits, socket), "MaxConnections")); err != nil || most < 1 || most > 8 {
+			t.Errorf("%s runs up to %d signers at once (%v)", socket, most, err)
+		}
+		if bound := unitSetting(t, "severino-hq-sign-.service.d/30-tpm.conf", "RuntimeMaxSec"); bound <= 0 || bound > time.Minute {
+			t.Errorf("a signer may run for %s", bound)
 		}
 		if got := tmpfiles[dir]; !slices.Equal(got, []string{"d", dir, "0750", "root", group, "-"}) {
 			t.Errorf("tmpfiles makes %s %v, not root's entered by %s alone", dir, got, group)
