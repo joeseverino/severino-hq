@@ -909,6 +909,12 @@ def _pocket_id_claims(policy: PocketIDPolicy, owner: str) -> Iterator[PocketIDLe
     yield PocketIDLeft(owner, f"{claim}, which they carried before" if policy.held else claim, steps, policy.held)
 
 
+def pocket_id_roles(status: PocketIDAPIStatus) -> tuple[tuple[str, PocketIDClient], ...]:
+    """HQ's two clients in Pocket ID, each by its role."""
+
+    return ((POCKET_ID_SIGN_IN, status.sign_in_client), (POCKET_ID_MANAGER, status.manager_client))
+
+
 def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> tuple[PocketIDLeft, ...]:
     """Everything left to set in Pocket ID, by its owner: HQ's sign-in client
     (held to ``sign_in``, the key HQ signs in with now), its manager client,
@@ -917,10 +923,12 @@ def pocket_id_left(status: PocketIDAPIStatus, sign_in: sign_in_key.Standing) -> 
     if not status.read:
         return ()
     found: list[PocketIDLeft] = []
-    for client, owner, key_id, public_key in (
-        (status.sign_in_client, POCKET_ID_SIGN_IN, sign_in.key_id, sign_in.public_key),
-        (status.manager_client, POCKET_ID_MANAGER, status.key_id, status.public_key),
-    ):
+    keys = {
+        POCKET_ID_SIGN_IN: (sign_in.key_id, sign_in.public_key),
+        POCKET_ID_MANAGER: (status.key_id, status.public_key),
+    }
+    for owner, client in pocket_id_roles(status):
+        key_id, public_key = keys[owner]
         if client.found:
             found += [
                 *_pocket_id_keys(client, owner, key_id, public_key),

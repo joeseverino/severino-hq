@@ -24,7 +24,7 @@ from hq.domains.control_plane.provider_adapters.pocket_id import (
 from hq.platform.core import sign_in_key
 from hq.platform.core.models import OwnDevice
 
-from .findings.controller import PocketIDReading, pocket_id_reading, public_key_step
+from .findings.controller import PocketIDReading, pocket_id_reading, pocket_id_roles, public_key_step
 from .findings.steps import ByHand, Do, Why
 from .labels import Listed, dotted
 from .tone import Tone
@@ -210,10 +210,13 @@ def unregistered_devices(status: PocketIDAPIStatus) -> frozenset[str]:
 
 @dataclass(frozen=True, slots=True)
 class Row:
-    """One client as the card lists it: its id and what HQ read of it, in one line."""
+    """One client as the card lists it: its role, or its id where HQ gives it
+    none, and what HQ read of it, in one line; ``client`` is the id under a
+    role."""
 
-    client: str
+    label: str
     said: Listed[str]
+    client: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,10 +232,10 @@ class Card:
     raw: str
 
 
-def _row(client: PocketIDClient, unregistered: frozenset[str]) -> Row:
+def _row(client: PocketIDClient, unregistered: frozenset[str], role: str = "") -> Row:
     credential = bool(client.keys or client.addresses)
     return Row(
-        client.client,
+        role or client.client,
         dotted(
             counted(len(client.keys), "key") if client.keys else None,
             counted(len(client.addresses), "key set") if client.addresses else None,
@@ -245,6 +248,7 @@ def _row(client: PocketIDClient, unregistered: frozenset[str]) -> Row:
             if client.own_device
             else None,
         ),
+        client.client if role else "",
     )
 
 
@@ -258,14 +262,16 @@ def card(reading: PocketIDReading) -> Card | None:
     for item in reading.left:
         by_owner.setdefault(item.owner, []).extend(item.steps)
     unregistered = unregistered_devices(status)
-    clients = [client for client in (status.sign_in_client, status.manager_client) if client.found]
     return Card(
-        left=tuple((owner, tuple(steps)) for owner, steps in by_owner.items()),
+        left=tuple((owner, tuple(steps)) for owner, steps in by_owner.items() if steps),
         policy=status.policy.name,
         claims=f"Left out: {get_text_list(list(status.policy.missing), 'and')}"
         if status.policy.missing
         else "In access tokens",
-        clients=tuple(_row(client, unregistered) for client in (*clients, *status.agents)),
+        clients=(
+            *(_row(client, unregistered, role) for role, client in pocket_id_roles(status) if client.found),
+            *(_row(agent, unregistered) for agent in status.agents),
+        ),
         settings=settings(status),
         raw=json.dumps(
             status.model_dump(
