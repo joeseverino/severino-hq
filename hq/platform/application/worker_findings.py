@@ -31,6 +31,11 @@ CLOSE = (
 )
 
 
+
+def _worker_of(finding: Finding, _node: object) -> str:
+    return finding.part
+
+
 def _subject(estate: FindingEstate, worker: WorkerRecord) -> str:
     """The service page of its first custom domain HQ draws, else its
     connection's, else none."""
@@ -90,7 +95,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Runs(
             "infrastructure.worker.workers_dev.close",
-            target_of=lambda finding, _node: finding.part,
+            target_of=_worker_of,
             intent="Turn off workers.dev",
             otherwise=Yours(Do(CLOSE, label="Turn off workers.dev"), "Closing it is held for an operator who may."),
         ),

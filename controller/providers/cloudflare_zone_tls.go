@@ -19,7 +19,7 @@ type zoneSetting struct {
 }
 
 // zoneTLSSettings is what the declaration holds, in the order they are set.
-func zoneTLSSettings(spec runtime.CloudflareZoneSpec) []zoneSetting {
+func zoneTLSSettings(spec runtime.CloudflareZoneTLSSpec) []zoneSetting {
 	held := []zoneSetting{}
 	if spec.Ssl != "" {
 		held = append(held, zoneSetting{"ssl", string(spec.Ssl)})
@@ -47,8 +47,8 @@ func zoneSettingRead(raw json.RawMessage, err error) (cfStringSetting, error) {
 	return cloudflareDecode[cfStringSetting](raw, "zone setting")
 }
 
-// cloudflareZoneReconcile sets each TLS setting the zone declares that Cloudflare holds otherwise.
-func (r *Registry) cloudflareZoneReconcile(ctx context.Context, spec runtime.CloudflareZoneSpec, _ struct{}, apply bool) (Result, error) {
+// cloudflareZoneTLSReconcile sets each TLS setting the zone declares that Cloudflare holds otherwise.
+func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.CloudflareZoneTLSSpec, _ struct{}, apply bool) (Result, error) {
 	held := zoneTLSSettings(spec)
 	if len(held) == 0 {
 		return result(false, map[string]string{}, "Reconciled", "No TLS setting is declared.", "Domain unchanged."), nil

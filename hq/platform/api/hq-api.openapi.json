@@ -9887,46 +9887,8 @@
       },
       "CloudflareZoneSpec": {
         "additionalProperties": false,
-        "description": "A domain HQ is responsible for.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. The connection that serves it is the one its read came\nthrough, kept in its status. Its TLS settings are held only where one is\nset here; an empty one is left as Cloudflare holds it.",
+        "description": "A domain HQ is responsible for.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. The connection that serves it is the one its read came\nthrough, kept in its status. Its TLS settings are a declaration of their\nown (`cloudflare.zone_tls`), so declaring a domain changes nothing at\nCloudflare.",
         "properties": {
-          "min_tls_version": {
-            "anyOf": [
-              {
-                "enum": [
-                  "1.0",
-                  "1.1",
-                  "1.2",
-                  "1.3"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The lowest TLS version HQ sets the domain to accept; null leaves Cloudflare's.",
-            "title": "Minimum TLS version"
-          },
-          "ssl": {
-            "anyOf": [
-              {
-                "enum": [
-                  "off",
-                  "flexible",
-                  "full",
-                  "strict"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The encryption mode HQ sets; null leaves Cloudflare's.",
-            "title": "Encryption mode"
-          },
           "zone": {
             "description": "The domain itself, e.g. example.com.",
             "maxLength": 253,
@@ -9937,6 +9899,47 @@
         },
         "required": [
           "zone"
+        ],
+        "type": "object"
+      },
+      "CloudflareZoneTLSSpec": {
+        "additionalProperties": false,
+        "description": "The TLS settings HQ holds a domain to.",
+        "properties": {
+          "min_tls_version": {
+            "description": "The lowest TLS version HQ sets the domain to accept.",
+            "enum": [
+              "1.0",
+              "1.1",
+              "1.2",
+              "1.3"
+            ],
+            "title": "Minimum TLS version",
+            "type": "string"
+          },
+          "ssl": {
+            "description": "The encryption mode HQ sets.",
+            "enum": [
+              "off",
+              "flexible",
+              "full",
+              "strict"
+            ],
+            "title": "Encryption mode",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The domain, e.g. example.com.",
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Domain",
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "ssl",
+          "min_tls_version"
         ],
         "type": "object"
       },
@@ -12924,6 +12927,19 @@
           },
           "spec": {
             "$ref": "#/components/schemas/CloudflareZoneSpec"
+          }
+        },
+        "type": "object"
+      },
+      "DeclaredCloudflareZoneTLSSpec": {
+        "properties": {
+          "kind": {
+            "const": "cloudflare.zone_tls",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CloudflareZoneTLSSpec"
           }
         },
         "type": "object"
@@ -18601,6 +18617,10 @@
                 "title": "Declared cloudflare zone spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredCloudflareZoneTLSSpec",
+                "title": "Declared cloudflare zone tlsspec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredCloudflareWorkersDevSpec",
                 "title": "Declared cloudflare workers dev spec"
               },
@@ -18861,6 +18881,10 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareZoneSpec",
                 "title": "Declared cloudflare zone spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareZoneTLSSpec",
+                "title": "Declared cloudflare zone tlsspec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareWorkersDevSpec",
@@ -20553,6 +20577,7 @@
           "adguard.rewrite",
           "cloudflare.dns_record",
           "cloudflare.zone",
+          "cloudflare.zone_tls",
           "cloudflare.workers_dev",
           "cloudflare.access_names",
           "automation.operation",
@@ -20568,8 +20593,9 @@
           "caddy.route": "Caddy route",
           "cloudflare.access_names": "Access application names",
           "cloudflare.dns_record": "Public DNS record",
-          "cloudflare.workers_dev": "Worker off workers.dev",
+          "cloudflare.workers_dev": "Worker held to its domains",
           "cloudflare.zone": "Domain",
+          "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
           "github.deployment": "Deployment",
           "github.pull_request": "Pull request",
@@ -32608,6 +32634,7 @@
           "cloudflare.worker",
           "cloudflare.workers_dev",
           "cloudflare.zone",
+          "cloudflare.zone_tls",
           "dns.reverse",
           "github.allowance",
           "github.delivery",
@@ -32692,8 +32719,9 @@
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
           "cloudflare.worker": "Worker",
-          "cloudflare.workers_dev": "Worker off workers.dev",
+          "cloudflare.workers_dev": "Worker held to its domains",
           "cloudflare.zone": "Domain",
+          "cloudflare.zone_tls": "Domain TLS settings",
           "dns.reverse": "Reverse DNS",
           "github.allowance": "GitHub hourly allowance",
           "github.delivery": "HQ deploys",
@@ -45922,6 +45950,7 @@
                 "cloudflare.dns_record",
                 "cloudflare.zone",
                 "cloudflare.contact_inbox",
+                "cloudflare.zone_tls",
                 "cloudflare.workers_dev",
                 "cloudflare.access_names",
                 "automation.operation",
@@ -45942,7 +45971,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },
@@ -45992,12 +46021,6 @@
                 "operationId": "getInfrastructureV2",
                 "parameters": {
                   "path.identifier": "$response.body#/data/items/0/key"
-                }
-              },
-              "infrastructureAccessNameRemoveV2": {
-                "operationId": "infrastructureAccessNameRemoveV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
                 }
               },
               "infrastructureResourceAcceptObservedV2": {
@@ -46061,12 +46084,6 @@
               },
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/items/0/key}"
-                }
-              },
-              "infrastructureWorkerWorkersDevCloseV2": {
-                "operationId": "infrastructureWorkerWorkersDevCloseV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
                 }
@@ -46206,12 +46223,6 @@
                   "target": "{$response.body#/data/key}"
                 }
               },
-              "infrastructureAccessNameRemoveV2": {
-                "operationId": "infrastructureAccessNameRemoveV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/key}"
-                }
-              },
               "infrastructureResourceAcceptObservedV2": {
                 "operationId": "infrastructureResourceAcceptObservedV2",
                 "requestBody": {
@@ -46274,12 +46285,6 @@
               },
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
-                "requestBody": {
-                  "target": "{$response.body#/data/key}"
-                }
-              },
-              "infrastructureWorkerWorkersDevCloseV2": {
-                "operationId": "infrastructureWorkerWorkersDevCloseV2",
                 "requestBody": {
                   "target": "{$response.body#/data/key}"
                 }

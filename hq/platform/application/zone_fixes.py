@@ -4,7 +4,8 @@ the domain's account, never from the caller's input.
 Each targets the domain's declaration, a kind the public sees, so an agent's
 call waits for a person (``default_hold``), and each writes through the
 ordinary declaration write and the controller's own action under the one
-Cloudflare token, so asking again changes nothing.
+Cloudflare token, so asking again changes nothing. TLS settings are held by a
+declaration of their own, beside the domain's.
 
 - Raising TLS sets the domain's encryption mode and minimum TLS version to the
   stronger of its own and the strongest other domain's, as last read: it can
@@ -20,7 +21,7 @@ from django.db import transaction
 
 from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND, ZONE_KIND
+from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND, ZONE_KIND, ZONE_TLS_KIND
 
 from .answer_fields import CallMessage
 from .command_fields import Describe
@@ -72,12 +73,15 @@ def raise_tls(
     _rank, _best, target = max(stronger, key=lambda each: each[0])
     mine = postures[name]
     mode = max(tls_mode(mine), tls_mode(target), key=SSL_MODES.index)
-    minimum = max(mine, target, key=_version).get("min_tls_version") or None
-    spec = {**zone.spec, "ssl": mode, "min_tls_version": minimum}
+    minimum = max(mine, target, key=_version).get("min_tls_version")
+    if not minimum:
+        raise PolicyError("HQ has not read the minimum TLS version of either domain.")
+    spec = {"zone": name, "ssl": mode, "min_tls_version": minimum}
+    held_to = ManagedResource.objects.filter(kind=ZONE_TLS_KIND, spec__zone=name).values_list("key", flat=True).first()
     return save_managed_resource(
-        ManagedResourceCommand(key=zone.key, kind=ZONE_KIND, spec=spec, enabled=zone.enabled),
+        ManagedResourceCommand(key=held_to or suggest_key(ZONE_TLS_KIND, spec), kind=ZONE_TLS_KIND, spec=spec),
         consented=consented,
-        current_key=zone.key,
+        current_key=held_to,
     )
 
 

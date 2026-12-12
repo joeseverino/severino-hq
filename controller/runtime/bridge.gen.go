@@ -86,16 +86,16 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
-// Defines values for CloudflareZoneSpecMinTLSVersion.
+// Defines values for CloudflareZoneTLSSpecMinTLSVersion.
 const (
-	N10 CloudflareZoneSpecMinTLSVersion = "1.0"
-	N11 CloudflareZoneSpecMinTLSVersion = "1.1"
-	N12 CloudflareZoneSpecMinTLSVersion = "1.2"
-	N13 CloudflareZoneSpecMinTLSVersion = "1.3"
+	N10 CloudflareZoneTLSSpecMinTLSVersion = "1.0"
+	N11 CloudflareZoneTLSSpecMinTLSVersion = "1.1"
+	N12 CloudflareZoneTLSSpecMinTLSVersion = "1.2"
+	N13 CloudflareZoneTLSSpecMinTLSVersion = "1.3"
 )
 
-// Valid indicates whether the value is a known member of the CloudflareZoneSpecMinTLSVersion enum.
-func (e CloudflareZoneSpecMinTLSVersion) Valid() bool {
+// Valid indicates whether the value is a known member of the CloudflareZoneTLSSpecMinTLSVersion enum.
+func (e CloudflareZoneTLSSpecMinTLSVersion) Valid() bool {
 	switch e {
 	case N10:
 		return true
@@ -110,16 +110,16 @@ func (e CloudflareZoneSpecMinTLSVersion) Valid() bool {
 	}
 }
 
-// Defines values for CloudflareZoneSpecSsl.
+// Defines values for CloudflareZoneTLSSpecSsl.
 const (
-	Flexible CloudflareZoneSpecSsl = "flexible"
-	Full     CloudflareZoneSpecSsl = "full"
-	Off      CloudflareZoneSpecSsl = "off"
-	Strict   CloudflareZoneSpecSsl = "strict"
+	Flexible CloudflareZoneTLSSpecSsl = "flexible"
+	Full     CloudflareZoneTLSSpecSsl = "full"
+	Off      CloudflareZoneTLSSpecSsl = "off"
+	Strict   CloudflareZoneTLSSpecSsl = "strict"
 )
 
-// Valid indicates whether the value is a known member of the CloudflareZoneSpecSsl enum.
-func (e CloudflareZoneSpecSsl) Valid() bool {
+// Valid indicates whether the value is a known member of the CloudflareZoneTLSSpecSsl enum.
+func (e CloudflareZoneTLSSpecSsl) Valid() bool {
 	switch e {
 	case Flexible:
 		return true
@@ -1172,6 +1172,7 @@ const (
 	ResourceKindCloudflareWorker             ResourceKind = "cloudflare.worker"
 	ResourceKindCloudflareWorkersDev         ResourceKind = "cloudflare.workers_dev"
 	ResourceKindCloudflareZone               ResourceKind = "cloudflare.zone"
+	ResourceKindCloudflareZoneTLS            ResourceKind = "cloudflare.zone_tls"
 	ResourceKindDNSReverse                   ResourceKind = "dns.reverse"
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
@@ -1284,6 +1285,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareWorkersDev:
 		return true
 	case ResourceKindCloudflareZone:
+		return true
+	case ResourceKindCloudflareZoneTLS:
 		return true
 	case ResourceKindDNSReverse:
 		return true
@@ -2319,23 +2322,23 @@ type CloudflareWorkersDevStatus struct {
 	PreviewsEnabled bool `json:"previews_enabled,omitempty"`
 }
 
-// CloudflareZoneSpec A cloudflare.zone declaration: the TLS settings its reconcile sets.
-type CloudflareZoneSpec struct {
-	// MinTLSVersion The lowest TLS version HQ sets the domain to accept; null leaves Cloudflare's.
-	MinTLSVersion CloudflareZoneSpecMinTLSVersion `json:"min_tls_version"`
+// CloudflareZoneTLSSpec A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.
+type CloudflareZoneTLSSpec struct {
+	// MinTLSVersion The lowest TLS version HQ sets the domain to accept.
+	MinTLSVersion CloudflareZoneTLSSpecMinTLSVersion `json:"min_tls_version"`
 
-	// Ssl The encryption mode HQ sets; null leaves Cloudflare's.
-	Ssl CloudflareZoneSpecSsl `json:"ssl"`
+	// Ssl The encryption mode HQ sets.
+	Ssl CloudflareZoneTLSSpecSsl `json:"ssl"`
 
-	// Zone The domain itself, e.g. example.com.
+	// Zone The domain, e.g. example.com.
 	Zone string `json:"zone"`
 }
 
-// CloudflareZoneSpecMinTLSVersion The lowest TLS version HQ sets the domain to accept; null leaves Cloudflare's.
-type CloudflareZoneSpecMinTLSVersion string
+// CloudflareZoneTLSSpecMinTLSVersion The lowest TLS version HQ sets the domain to accept.
+type CloudflareZoneTLSSpecMinTLSVersion string
 
-// CloudflareZoneSpecSsl The encryption mode HQ sets; null leaves Cloudflare's.
-type CloudflareZoneSpecSsl string
+// CloudflareZoneTLSSpecSsl The encryption mode HQ sets.
+type CloudflareZoneTLSSpecSsl string
 
 // CommitVerification Whether GitHub verified the commit's signature, and the GitHub account that committed it.
 type CommitVerification struct {

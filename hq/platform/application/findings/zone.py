@@ -23,9 +23,11 @@ from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
 from .steps import Do, Outside, Runs, Yours
+lazy from hq.domains.control_plane.models import ManagedResource
+
 lazy from ..freshness import never_read
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
-lazy from ..zones import ZONE_KIND, find_zone, zone_catalog
+lazy from ..zones import ZONE_KIND, zone_catalog
 
 if TYPE_CHECKING:
     from ..topology_model import TopologyNode
@@ -250,8 +252,8 @@ def _tls_settings(finding: Finding, node: TopologyNode | None) -> ActionLink:
 def _declared_zone(finding: Finding, node: TopologyNode | None) -> str:
     """The domain's declaration, which HQ's fixes to it change; "" while undeclared."""
 
-    zone = find_zone(_zone_named(finding, node))
-    return zone.resource_key if zone else ""
+    held = ManagedResource.objects.filter(kind=ZONE_KIND, spec__zone=_zone_named(finding, node))
+    return held.values_list("key", flat=True).first() or ""
 
 
 # The rules this module raises, beside the detectors that decide them.

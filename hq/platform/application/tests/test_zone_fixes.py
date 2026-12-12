@@ -47,9 +47,9 @@ class RaiseTLSTests(TestCase):
 
         raise_tls(OperationCommand(), consented=consented(cli_principal()), current_key=KEY)
 
-        spec = ManagedResource.objects.get(key=KEY).spec
-        self.assertEqual((spec["ssl"], spec["min_tls_version"]), ("strict", "1.2"))
-        self.assertTrue(OperationRequest.objects.filter(resource__key=KEY, action=OperationRequest.Action.RECONCILE))
+        held = ManagedResource.objects.get(kind="cloudflare.zone_tls")
+        self.assertEqual((held.spec["ssl"], held.spec["min_tls_version"]), ("strict", "1.2"))
+        self.assertTrue(OperationRequest.objects.filter(resource=held, action=OperationRequest.Action.RECONCILE))
 
     def test_a_domain_none_is_stronger_than_is_refused(self):
         swept(
@@ -72,7 +72,7 @@ class RaiseTLSTests(TestCase):
         result = execute_capability(RAISE_TLS, {"idempotency_key": "once"}, principal=mcp_principal(), target=KEY)
 
         self.assertEqual(result["status"], "awaiting_approval")
-        self.assertIsNone(ManagedResource.objects.get(key=KEY).spec.get("ssl"))
+        self.assertFalse(ManagedResource.objects.filter(kind="cloudflare.zone_tls").exists())
 
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)

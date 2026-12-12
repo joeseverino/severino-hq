@@ -156,7 +156,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             OperationCommand,
             close_workers_dev,
             "slug",
-            "infrastructure",
             target_label="Worker",
             target_help="The Worker, by its script name.",
             execution_notes=(
@@ -175,7 +174,6 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             OperationCommand,
             remove_access_name,
             "slug",
-            "infrastructure",
             target_label="Name",
             target_help="The hostname to take off its Access applications.",
             execution_notes=(

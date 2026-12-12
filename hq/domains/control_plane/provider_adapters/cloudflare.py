@@ -32,6 +32,7 @@ from ..provider_spec import (
     SharedValue,
     SignatureScheme,
     applies,
+    locked,
     named_page,
 )
 
@@ -300,8 +301,9 @@ class CloudflareZoneSpec(ProviderModel):
     The credential sees every zone on the account, and a parked domain looks
     like a live one to a token, so declaring a zone is how an operator makes it
     HQ's business. The connection that serves it is the one its read came
-    through, kept in its status. Its TLS settings are held only where one is
-    set here; an empty one is left as Cloudflare holds it.
+    through, kept in its status. Its TLS settings are a declaration of their
+    own (`cloudflare.zone_tls`), so declaring a domain changes nothing at
+    Cloudflare.
     """
 
     zone: RequiredText = Field(
@@ -309,13 +311,6 @@ class CloudflareZoneSpec(ProviderModel):
         title="Domain",
         description="The domain itself, e.g. example.com.",
     )
-    ssl: Annotated[SSLMode | None, Describe(api="The encryption mode HQ sets; null leaves Cloudflare's.")] = Field(
-        default=None, title="Encryption mode"
-    )
-    min_tls_version: Annotated[
-        TLSVersion | None,
-        Describe(api="The lowest TLS version HQ sets the domain to accept; null leaves Cloudflare's."),
-    ] = Field(default=None, title="Minimum TLS version")
 
 
 def _dns_record_answers(spec: dict[str, Any]) -> tuple[str, ...]:
@@ -618,7 +613,9 @@ ZONE = ProviderSpec(
     ZONE_KIND,
     "A domain HQ manages. HQ changes records only in domains added here.",
     CloudflareZoneSpec,
-    actions={"reconcile": applies()},
+    actions={
+        "reconcile": locked("A domain has no settings to apply."),
+    },
     label="Domain",
     stands_for=lambda _key, spec: ("zone", str(spec.get("zone", ""))),
     home=lambda resource: named_page("zones:detail", resource, "zone"),
@@ -719,6 +716,40 @@ CONTACT_INBOX = ProviderSpec(
     withheld=True,
 )
 
+ZONE_TLS_KIND = "cloudflare.zone_tls"
+
+
+class CloudflareZoneTLSSpec(ProviderModel):
+    """The TLS settings HQ holds a domain to."""
+
+    zone: Annotated[RequiredText, Describe(api="The domain, e.g. example.com.")] = Field(
+        max_length=253, title="Domain"
+    )
+    ssl: Annotated[SSLMode, Describe(api="The encryption mode HQ sets.")] = Field(title="Encryption mode")
+    min_tls_version: Annotated[TLSVersion, Describe(api="The lowest TLS version HQ sets the domain to accept.")] = Field(
+        title="Minimum TLS version"
+    )
+
+
+ZONE_TLS = ProviderSpec(
+    ZONE_TLS_KIND,
+    "The TLS settings HQ holds a domain to.",
+    CloudflareZoneTLSSpec,
+    actions={"reconcile": applies(automatic=True)},
+    label="Domain TLS settings",
+    connection_providers=("cloudflare_api",),
+    public_effect=True,
+    # What every visitor's connection is held to, so each change waits for a person.
+    requires_approval=True,
+    hostnames=None,
+    identity=lambda spec: (normalized_hostname(str(spec["zone"])),),
+    key_hint=lambda spec: f"{spec.get('zone', '')}-tls".replace(".", "-"),
+    name=lambda spec: f"TLS settings of {spec.get('zone', '')}",
+    # Forgetting it leaves the domain as it is.
+    declaration_only=True,
+    unobserved_reason="Its apply reads the domain's TLS settings.",
+)
+
 WORKERS_DEV_KIND = "cloudflare.workers_dev"
 
 
@@ -744,9 +775,11 @@ WORKERS_DEV = ProviderSpec(
     "A Worker HQ keeps off workers.dev, so it answers only at its custom domains.",
     CloudflareWorkersDevSpec,
     actions={"reconcile": applies(automatic=True)},
-    label="Worker off workers.dev",
+    label="Worker held to its domains",
     connection_providers=("cloudflare_api",),
     public_effect=True,
+    # A second public address of the Worker, so each change waits for a person.
+    requires_approval=True,
     hostnames=None,
     identity=lambda spec: (str(spec["account_id"]), str(spec["worker"])),
     key_hint=lambda spec: f"{spec.get('worker', '')}-workers-dev",
@@ -799,7 +832,7 @@ ACCESS_NAMES = ProviderSpec(
     status_type=CloudflareAccessNamesStatus,
 )
 
-DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX, WORKERS_DEV, ACCESS_NAMES)
+DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX, ZONE_TLS, WORKERS_DEV, ACCESS_NAMES)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
@@ -826,7 +859,9 @@ SHARED = (
         mode="validation",
     ),
     SharedValue(
-        "CloudflareZoneSpec", CloudflareZoneSpec, "A cloudflare.zone declaration: the TLS settings its reconcile sets."
+        "CloudflareZoneTLSSpec",
+        CloudflareZoneTLSSpec,
+        "A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.",
     ),
     SharedValue(
         "CloudflareCAAValue",

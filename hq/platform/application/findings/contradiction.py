@@ -210,9 +210,11 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 # A Cloudflare Access application HQ takes the name off; another list keeps the step by hand.
-_OFF_ACCESS = Runs(
-    "infrastructure.access_name.remove", target_of=lambda finding, _node: finding.part_label, intent="Remove name"
-)
+def _the_name(finding: Finding, _node: object) -> str:
+    return finding.part_label
+
+
+_OFF_ACCESS = Runs("infrastructure.access_name.remove", target_of=_the_name, intent="Remove name")
 
 
 def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:

@@ -171,6 +171,15 @@ class Do:
         holds_something(self)
 
 
+def pickled_by_name(reads: Callable | None) -> None:
+    """Refuse a reader a derived finding cannot carry: the finding is kept
+    pickled, and pickle stores a function by the name its module holds it at,
+    which a lambda or a nested function has none of."""
+
+    if reads is not None and "<" in getattr(reads, "__qualname__", "<"):
+        raise TypeError(f"{reads!r} is read off a kept finding, so it is a function its module names.")
+
+
 @display
 class Runs:
     """A finding HQ settles by running ``capability`` on what ``target_of``
@@ -186,6 +195,9 @@ class Runs:
     intent: str = ""
     variant: str = ""
     otherwise: Outside | Yours | None = None
+
+    def __post_init__(self) -> None:
+        pickled_by_name(self.target_of)
 
     def target(self, finding: Finding, node: TopologyNode | None) -> str:
         return self.target_of(finding, node) if self.target_of else (node.label if node else "")
@@ -213,6 +225,7 @@ class Outside:
 
     def __post_init__(self) -> None:
         holds_something(self)
+        pickled_by_name(self.page)
 
 
 @display

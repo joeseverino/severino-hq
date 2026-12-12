@@ -13,15 +13,15 @@ import (
 func TestZoneReconcileSetsOnlyTheDeclaredSettingsThatDiffer(t *testing.T) {
 	cases := []struct {
 		name    string
-		spec    runtime.CloudflareZoneSpec
+		spec    runtime.CloudflareZoneTLSSpec
 		apply   bool
 		changed bool
 		sent    map[string]string
 	}{
-		{"nothing declared reads nothing", runtime.CloudflareZoneSpec{Zone: "z000.example"}, true, false, map[string]string{}},
-		{"a lower minimum is raised", runtime.CloudflareZoneSpec{Zone: "z000.example", MinTLSVersion: "1.2"}, true, true, map[string]string{"min_tls_version": "1.2"}},
-		{"full_strict reads as strict", runtime.CloudflareZoneSpec{Zone: "z000.example", Ssl: "strict"}, true, false, map[string]string{}},
-		{"a plan sends nothing", runtime.CloudflareZoneSpec{Zone: "z000.example", Ssl: "strict", MinTLSVersion: "1.3"}, false, true, map[string]string{}},
+		{"nothing declared reads nothing", runtime.CloudflareZoneTLSSpec{Zone: "z000.example"}, true, false, map[string]string{}},
+		{"a lower minimum is raised", runtime.CloudflareZoneTLSSpec{Zone: "z000.example", MinTLSVersion: "1.2"}, true, true, map[string]string{"min_tls_version": "1.2"}},
+		{"full_strict reads as strict", runtime.CloudflareZoneTLSSpec{Zone: "z000.example", Ssl: "strict"}, true, false, map[string]string{}},
+		{"a plan sends nothing", runtime.CloudflareZoneTLSSpec{Zone: "z000.example", Ssl: "strict", MinTLSVersion: "1.3"}, false, true, map[string]string{}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -41,7 +41,7 @@ func TestZoneReconcileSetsOnlyTheDeclaredSettingsThatDiffer(t *testing.T) {
 				"PATCH /zones/zone000/settings/ssl":             edit("ssl"),
 				"PATCH /zones/zone000/settings/min_tls_version": edit("min_tls_version"),
 			})
-			res, err := r.cloudflareZoneReconcile(t.Context(), c.spec, struct{}{}, c.apply)
+			res, err := r.cloudflareZoneTLSReconcile(t.Context(), c.spec, struct{}{}, c.apply)
 			if err != nil || res.Changed != c.changed {
 				t.Fatalf("%v %+v", err, res)
 			}

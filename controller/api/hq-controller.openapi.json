@@ -2573,43 +2573,35 @@
         },
         "type": "object"
       },
-      "CloudflareZoneSpec": {
+      "CloudflareZoneTLSSpec": {
         "additionalProperties": false,
-        "description": "A cloudflare.zone declaration: the TLS settings its reconcile sets.",
+        "description": "A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.",
         "properties": {
           "zone": {
-            "description": "The domain itself, e.g. example.com.",
+            "description": "The domain, e.g. example.com.",
             "maxLength": 253,
             "minLength": 1,
             "type": "string"
           },
           "ssl": {
+            "description": "The encryption mode HQ sets.",
             "enum": [
               "off",
               "flexible",
               "full",
               "strict"
             ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null,
-            "description": "The encryption mode HQ sets; null leaves Cloudflare's."
+            "type": "string"
           },
           "min_tls_version": {
+            "description": "The lowest TLS version HQ sets the domain to accept.",
             "enum": [
               "1.0",
               "1.1",
               "1.2",
               "1.3"
             ],
-            "type": [
-              "string",
-              "null"
-            ],
-            "default": null,
-            "description": "The lowest TLS version HQ sets the domain to accept; null leaves Cloudflare's."
+            "type": "string"
           }
         },
         "required": [
@@ -8569,6 +8561,7 @@
           "cloudflare.worker",
           "cloudflare.workers_dev",
           "cloudflare.zone",
+          "cloudflare.zone_tls",
           "dns.reverse",
           "github.allowance",
           "github.delivery",
@@ -8654,6 +8647,7 @@
           "ResourceKindCloudflareWorker",
           "ResourceKindCloudflareWorkersDev",
           "ResourceKindCloudflareZone",
+          "ResourceKindCloudflareZoneTLS",
           "ResourceKindDNSReverse",
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
