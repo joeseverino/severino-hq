@@ -12,11 +12,11 @@ from dataclasses import dataclass, replace
 from . import agent_access, agent_devices, agent_limits
 from .agent_access import AgentRefusal
 from .agent_limits import Limited, StreamSlot
-from .agent_registry import observe
+from .agent_registry import observe, observe_ungranted
 from .denials import record_denial, record_limited, settle
 from .refusal_codes import Code
 from .security import AuthorizationError, Capability, Principal, agent_subject
-from .tokens import TokenError, token_principal, verify
+from .tokens import TokenError, Ungranted, token_principal, verify
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +67,9 @@ def admit(bearer: str, *, interface: str, source: str) -> Principal | Stopped | 
             principal = token_principal(verify(bearer), interface)
         except TokenError as exc:
             unadmitted = Unadmitted(exc.code, exc.reason, verified=False)
+        except Ungranted as exc:
+            observe_ungranted(exc.principal)
+            unadmitted = Unadmitted(Code.INSUFFICIENT_SCOPE, exc.reason, verified=True)
         except AuthorizationError as exc:
             # RFC 6750's word for a good token that grants too little, on both doors.
             unadmitted = Unadmitted(Code.INSUFFICIENT_SCOPE, exc.reason, verified=True)

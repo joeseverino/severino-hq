@@ -39,7 +39,7 @@ from .capability_policy import SET_POLICY, PolicyCommand, apply_changes
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
-from .own_devices import SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
+from .own_devices import REGISTERED, SET_OWN_DEVICE, OwnDeviceCommand, set_own_device
 from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound
 from .refusal_codes import Code
@@ -348,6 +348,40 @@ def client_names() -> Mapping[str, str]:
     return read_once("agent_access.client_names", load)
 
 
+type GrantStanding = Literal["granted", "granting", "none", ""]
+
+
+def grant_standing(identity: AgentIdentity) -> GrantStanding:
+    """Whether HQ grants ``identity``'s client what its kind of token asks
+    for: a person's agent on their behalf, a machine's as itself. Granted
+    once Pocket ID holds it, granting while HQ declared it and Pocket ID has
+    not, none while HQ declares nothing for it, and "" while HQ manages no API
+    there to know. A metadata document's agents share the grant Pocket ID
+    gives every document. Read once however many agents a page names."""
+
+    def load() -> tuple[Mapping[str, Any], frozenset[str], bool] | None:
+        try:
+            record = declared()
+            if record is None:
+                return None
+            status = applied(record)
+            return record.spec.get("grants") or {}, frozenset(status.granted), status.documents
+        except DatabaseError, ValidationError:
+            return None
+
+    found = read_once("agent_access.grants", load)
+    if found is None:
+        return ""
+    held, granted, documents = found
+    client = identity.client_id
+    if not REGISTERED.fullmatch(client):
+        return "granted" if documents and identity.person_key else "none"
+    grant = held.get(client) or {}
+    if not (grant.get("delegated") if identity.person_key else grant.get("machine")):
+        return "none"
+    return "granted" if client in granted else "granting"
+
+
 def agent_name(identity: AgentIdentity, names: Mapping[str, str]) -> str:
     """What a person reads an agent as: the name its metadata document gives
     it, where its client is named by one (``client_names``), else its client
@@ -582,7 +616,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Set the grant rather than add to it, so asking twice changes nothing; neither removes it.",
             ),
             label="Grant an agent",
-            variants=(("on", "Grant"), ("off", "Remove")),
+            variants=(("on", "Grant"), ("off", "Revoke")),
             reached_from="agent_policy",
         ),
         CapabilitySpec(

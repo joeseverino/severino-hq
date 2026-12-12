@@ -246,6 +246,18 @@ def granted(claims: dict[str, Any]) -> frozenset[str]:
     return frozenset(raw.split()) - IDENTITY_SCOPES if isinstance(raw, str) else frozenset()
 
 
+class Ungranted(AuthorizationError):
+    """A verified token that carries no HQ permission: its client is not
+    granted. It still names its agent (``principal``, holding nothing), so the
+    Agents page lists it with the press that grants it."""
+
+    def __init__(self, principal: Principal) -> None:
+        super().__init__(
+            "This token grants no HQ permissions. Grant its agent on HQ's Agents page, then sign it in again."
+        )
+        self.principal = principal
+
+
 def token_principal(claims: dict[str, Any], interface: str) -> Principal:
     """The agent or the person's device a verified token names, on the surface it called through.
 
@@ -257,10 +269,6 @@ def token_principal(claims: dict[str, Any], interface: str) -> Principal:
     grant = granted(claims)
     device = DEVICE_SCOPE in grant
     permissions = grant - {DEVICE_SCOPE}
-    if not permissions:
-        raise AuthorizationError(
-            "This token grants no HQ permissions. Add them to the client's scope on the Pocket ID API resource."
-        )
     # The client that presented the token, which Pocket ID's RFC 9068 access
     # tokens always name in client_id, on a delegated grant too (there `sub` is
     # the person who allowed the client). It lands in the audit log as the
@@ -277,6 +285,8 @@ def token_principal(claims: dict[str, Any], interface: str) -> Principal:
         )
     actor = str(actor).strip()
     person_key = _person_key(claims, actor)
+    if not permissions:
+        raise Ungranted(Principal(actor, interface, frozenset(), person_key=person_key))
     resolution = _resolution(claims) if person_key else None
     if not device:
         return agent_principal(actor, interface, permissions, person_key=person_key, resolution=resolution)

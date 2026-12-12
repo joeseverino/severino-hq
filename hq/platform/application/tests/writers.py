@@ -55,6 +55,7 @@ RECORDS_OF_CALLERS = frozenset(
         "hq.platform.application.denials.record_limited",
         "hq.platform.application.denials.settle",
         "hq.platform.application.agent_registry.observe",
+        "hq.platform.application.agent_registry.observe_ungranted",
     }
 )
 

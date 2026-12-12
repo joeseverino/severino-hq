@@ -20,7 +20,7 @@ from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog
 
 from . import agent_devices, agent_limits, denials, roles
-from .agent_access import agent_label, agent_name, client_names
+from .agent_access import GrantStanding, agent_label, agent_name, client_names, grant_standing
 from .agent_devices import DeviceStanding
 from .refusal_codes import LATER_CODES, Code
 from .security import (
@@ -33,6 +33,7 @@ from .security import (
     subject_of,
     web_principal,
 )
+from .tone import Tone, Toned
 
 # How far back the page reads, and how many of an agent's latest events it shows.
 RECENT = timedelta(days=7)
@@ -148,6 +149,20 @@ class Streams:
         return bool(self.cap) and self.open >= self.cap
 
 
+class Admission(Toned):
+    """Whether an agent's tokens are let in now, and if not, what stops them,
+    as its row on the Agents page says it."""
+
+    ALLOWED = "Allowed", Tone.GOOD
+    # HQ declared its grant and Pocket ID does not hold it yet.
+    GRANTING = "Granting", Tone.NEUTRAL
+    # Granted, and its last token carried nothing HQ uses.
+    SIGN_IN_AGAIN = "Sign in again", Tone.ATTENTION
+    NOT_GRANTED = "Not granted", Tone.ATTENTION
+    NO_ROLE = "No role", Tone.ATTENTION
+    BLOCKED = "Blocked", Tone.SERIOUS
+
+
 @dataclass(frozen=True, slots=True)
 class AgentStanding:
     """One agent: who it is and acts for, what of its grant is in force here, and what it did lately.
@@ -179,6 +194,23 @@ class AgentStanding:
     role_confirmed: datetime | None = None
     devices: tuple[DeviceRow, ...] = ()
     streams: Streams = Streams()
+    # Whether HQ grants its client what its token asks for (``grant_standing``).
+    grant: GrantStanding = ""
+
+    @property
+    def admission(self) -> Admission:
+        """Whether its tokens are let in now: a block or its person's missing
+        role first, then its grant, then what its last token carried."""
+
+        if self.identity.blocked_at:
+            return Admission.BLOCKED
+        if self.acts_for_nobody:
+            return Admission.NO_ROLE
+        if self.grant == "none" or (not self.grant and not self.in_force):
+            return Admission.NOT_GRANTED
+        if self.grant == "granting":
+            return Admission.GRANTING
+        return Admission.ALLOWED if self.in_force else Admission.SIGN_IN_AGAIN
 
     @property
     def role_label(self) -> str:
@@ -214,6 +246,7 @@ def standings(viewer=None) -> list[AgentStanding]:
                 label=agent_label(identity, names),
                 devices=devices.get(identity.pk, ()),
                 streams=Streams.of(subject),
+                grant=grant_standing(identity),
             )
         )
     return found

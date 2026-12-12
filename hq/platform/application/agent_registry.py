@@ -79,6 +79,17 @@ def observe(principal: Principal | None, device: Device | None = None) -> None:
     # Only token principals carry a grant; the operator and the CLI do not.
     if principal is None or not principal.granted:
         return
+    _record(principal, device)
+
+
+def observe_ungranted(principal: Principal) -> None:
+    """Record the agent a verified token names that carries nothing HQ uses
+    (``tokens.Ungranted``), so the Agents page lists it with its grant's press."""
+
+    _record(principal, None)
+
+
+def _record(principal: Principal, device: Device | None) -> None:
     try:
         with _as_its_caller(principal):
             row, person = _observe(principal)

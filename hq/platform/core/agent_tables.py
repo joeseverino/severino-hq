@@ -1,17 +1,15 @@
 """The Agents page's tables: the devices waiting for approval, each agent,
 each agent's devices, the reader's own apps, and what the MCP endpoint offers."""
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
-from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, AgentStanding, DeviceRow, Streams
-from hq.platform.application.agent_devices import DeviceStanding
+from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, Admission, AgentStanding, DeviceRow, Streams
 from hq.platform.application.labels import Listed, capfirst
 from hq.platform.application.moments import when
-from hq.platform.application.own_devices import REGISTERED
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
-from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
+from hq.platform.core.templatetags.value_tags import counted, interface_label, measured
 
 
 def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
@@ -30,23 +28,23 @@ def prompts(found: Sequence[tuple[Any, Any]]) -> DataTable:
 
 _AGENT_COLUMNS = (
     TableColumn("Agent", kind="identifier"),
-    TableColumn("Permissions", drop=2),
+    TableColumn("Access", kind="status"),
     TableColumn("Last seen", kind="status", drop=3),
     TableColumn("Activity", drop=1),
 )
 
 
 def agents(found: Sequence[tuple[AgentStanding, Any]]) -> DataTable:
-    """Each agent HQ has seen: what it is, what of its grant HQ lets it use,
-    when it was last seen and what it did, and in its detail what it holds."""
+    """Each agent HQ has seen: what it is, whether its tokens are let in and
+    what of its grant HQ lets it use, when it was last seen and what it did,
+    and in its detail what it holds."""
 
     return DataTable("Agents", _AGENT_COLUMNS, tuple(_agent(standing, actions) for standing, actions in found))
 
 
 def _agent(standing: AgentStanding, actions: Any) -> Row:
     identity = standing.identity
-    data = {"agent": standing.subject, "client": identity.client_id}
-    blocked = Listed(Cell.toned(DeviceStanding.BLOCKED, "attention") if identity.blocked_at else None, join="spaced")
+    data = {"agent": standing.subject, "client": identity.client_id, "admission": standing.admission.name.lower()}
     if identity.blocked_at:
         data["blocked"] = ""
     # An agent named by a metadata document reads as the name it gives
@@ -55,19 +53,21 @@ def _agent(standing: AgentStanding, actions: Any) -> Row:
     name = Cell(
         **({"text": standing.name} if named else {"quoted": f"`{identity.client_id}`"}),
         header=True,
-        parts=blocked,
         lines=_dotted(_about(standing)),
         below=_held(standing),
     )
-    # Of what it may hold: in force, and offered but not granted, which the line below counts.
-    granted = [Cell(f"{len(standing.in_force)} of {len(standing.in_force) + len(standing.missing)}")]
-    if standing.beyond_role:
-        granted.append(Cell(f"{len(standing.beyond_role)} beyond its person's role", muted=True))
-    if standing.missing:
-        granted.append(Cell.toned(f"{len(standing.missing)} not granted", "attention"))
+    # Whether it is let in, then of what it may hold: in force, beyond its
+    # person's role, and what a new sign-in would add.
+    access = [Cell.state(standing.admission)]
+    if standing.in_force:
+        access.append(Cell(f"{len(standing.in_force)} of {len(standing.in_force) + len(standing.missing)}", muted=True))
+        if standing.beyond_role:
+            access.append(Cell(f"{len(standing.beyond_role)} beyond its person's role", muted=True))
+        if standing.missing:
+            access.append(Cell(f"{len(standing.missing)} more after a new sign-in", muted=True))
     cells = (
         name,
-        Cell(lines=tuple(granted), sort=str(len(standing.in_force))),
+        Cell(lines=tuple(access), sort=str(standing.admission.tone.rank)),
         Cell(moment=identity.last_seen),
         _activity(standing.activity, standing.streams),
     )
@@ -129,21 +129,30 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
     if standing.beyond_role:
         said = f"Granted, but beyond {identity.person.get_username()}'s role:"
         lines.append(Cell(said, parts=_codes(standing.beyond_role)))
-    if standing.missing:
-        lines.append(Cell("Not granted:", parts=_codes(standing.missing), data={"missing": ""}))
-        # A metadata document's agents hold every permission HQ writes to
-        # Pocket ID for them, so only a sign-in made before is short of one.
-        if not REGISTERED.fullmatch(identity.client_id):
-            lines.append(Cell("Sign it in again.", data={"missing": ""}))
-            return (Below("", tuple(lines)),)
-        grant = Listed(
-            _code(identity.client_id),
-            Cell("in your sign-in service, then sign it in again."),
-            Cell("Client setup", CLIENT_SETUP, external=True),
-            join="spaced",
-        )
-        lines.append(Cell(f"Grant {agreed(len(standing.missing), 'it,them')} to", parts=grant, data={"missing": ""}))
+    if standing.missing and standing.in_force:
+        lines.append(Cell("Not in its token:", parts=_codes(standing.missing), data={"missing": ""}))
+    if fix := _fix(standing):
+        lines.append(fix)
     return (Below("", tuple(lines)),) if lines else ()
+
+
+def _fix(standing: AgentStanding) -> Cell | None:
+    """What lets its tokens in, or carries what a new sign-in adds, where its
+    row's own press does not: a new sign-in once HQ grants it, or a grant
+    given by hand in a sign-in service HQ does not manage."""
+
+    admission = standing.admission
+    if admission is Admission.SIGN_IN_AGAIN or (admission is Admission.ALLOWED and standing.missing):
+        return Cell("Sign it in again.", data={"missing": ""})
+    if admission is not Admission.NOT_GRANTED or standing.grant:
+        return None
+    grant = Listed(
+        _code(standing.identity.client_id),
+        Cell("in your sign-in service, then sign it in again."),
+        Cell("Client setup", CLIENT_SETUP, external=True),
+        join="spaced",
+    )
+    return Cell("Grant HQ's permissions to", parts=grant, data={"missing": ""})
 
 
 def _codes(names: Iterable[str]) -> Listed[Cell]:
@@ -262,37 +271,6 @@ def own_devices(found: Sequence[tuple[Any, Any]]) -> DataTable:
         for device, actions in found
     )
     return DataTable("Your apps", columns, rows, region={"empty": "None registered."})
-
-
-def grants(found: Sequence[tuple[str, Mapping[str, Any], Any]], public: Collection[str]) -> DataTable:
-    """What each agent's client may ask HQ's API for in Pocket ID, as Pocket
-    ID's own screen splits it, each removable from its row. A ``public``
-    client cannot use client credentials, so it acts only for a person."""
-
-    columns = (
-        TableColumn("Client", kind="identifier"),
-        TableColumn("On behalf of people"),
-        TableColumn("As itself"),
-    )
-    rows = tuple(
-        Row(
-            (
-                replace(_code(client_id), header=True),
-                Cell("Every permission" if grant["delegated"] else ""),
-                _as_itself(grant["machine"], public=client_id in public),
-            ),
-            actions=actions,
-            data={"grant": client_id},
-        )
-        for client_id, grant, actions in found
-    )
-    return DataTable("Grants", columns, rows, region={"empty": "No agent granted."})
-
-
-def _as_itself(machine: Sequence[str], *, public: bool) -> Cell:
-    if public:
-        return Cell("Only on behalf of people")
-    return Cell(parts=_codes(machine)) if machine else Cell("")
 
 
 def offers(endpoint: Any) -> DataTable:

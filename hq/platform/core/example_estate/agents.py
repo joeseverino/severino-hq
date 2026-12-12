@@ -49,9 +49,10 @@ from hq.platform.application.security import (
     agent_grantable,
     agent_principal,
     agent_subject,
+    device_principal,
     web_principal,
 )
-from hq.platform.application.tokens import granted as token_grant, token_principal
+from hq.platform.application.tokens import Ungranted, granted as token_grant, token_principal
 from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
@@ -108,6 +109,11 @@ RUNNER = "docs-runner"
 RUNNER_CLAIMS = {"client_id": RUNNER, "sub": f"client-{RUNNER}", "scope": "read sync_documentation"}
 # The owner's phone, registered as their own device.
 PHONE = "owner-phone"
+PHONE_CLAIMS = {"client_id": PHONE, "sub": PERSON, "scope": "own_device read"}
+# A coding agent the owner signed in through a client of its own that HQ
+# grants nothing yet, so its token carried no permission and was refused.
+UNGRANTED = "coding-agent"
+UNGRANTED_CLAIMS = {"client_id": UNGRANTED, "sub": PERSON, "scope": "openid profile"}
 # What the agent's update stream watches.
 WATCHED = "hq://projects/hq"
 # How many days ago the assistant and the runner first called, and the phone was registered.
@@ -284,7 +290,37 @@ def lately(owner=None):
         ).answer
     _expect(registered, registered["ok"], "done")
     OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
-    # The runner reads as itself.
+    # The phone's first call, as the owner's own app.
+    phone = token_grant(PHONE_CLAIMS)
+    person_key = sign_in_subject(settings.OIDC_ISSUER, PERSON)
+    with _on(registered_at), _first_call(MCP_INTERFACE):
+        agent_registry.observe(device_principal(PHONE, phone - {"own_device"}, phone, person_key=person_key))
+    AgentIdentity.objects.filter(client_id=PHONE).update(first_seen=registered_at, last_seen=registered_at)
+    # The runner and the agent read as themselves, and the viewer's agents
+    # on their behalf.
+    _grant(owner, RUNNER, {"machine": ["read", "sync_documentation"]})
+    _grant(owner, AGENT, {"machine": sorted(token_grant(CLAIMS))})
+    for client in (READER, VIEWER_ASSISTANT):
+        _grant(owner, client, {"delegated": True})
+    # HQ's API in Pocket ID, which the grants declared, registered and every
+    # reading right, so the assistant reads by its document's name.
+    pocket_id_manager("registered")
+    # The phone granted since, which Pocket ID has not taken yet.
+    _grant(owner, PHONE, {"delegated": True})
+    # The coding agent refused at admission an hour ago: its client is granted nothing.
+    refused_at = now() - timedelta(hours=1)
+    with _on(refused_at), doors.mcp():
+        try:
+            token_principal(UNGRANTED_CLAIMS, MCP_INTERFACE)
+        except Ungranted as refused:
+            agent_registry.observe_ungranted(refused.principal)
+    listed = AgentIdentity.objects.filter(client_id=UNGRANTED).update(first_seen=refused_at, last_seen=refused_at)
+    _expect(UNGRANTED, listed, "listed")
+
+
+def _grant(owner, client, grant):
+    """The owner's grant of ``client`` on HQ's API, pressed on its row."""
+
     with (
         override_settings(
             OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
@@ -292,16 +328,9 @@ def lately(owner=None):
         doors.page("agent_grant"),
     ):
         granted = run_capability(
-            SET_AGENT_GRANT,
-            {"machine": ["read", "sync_documentation"]},
-            principal=web_principal(owner),
-            target=RUNNER,
-            idempotency_key=f"example-{RUNNER}",
+            SET_AGENT_GRANT, grant, principal=web_principal(owner), target=client, idempotency_key=f"example-{client}"
         ).answer
     _expect(granted, granted.get("ok") is True, "granted")
-    # HQ's API in Pocket ID, which the grant declared, registered and every
-    # reading right, so the assistant reads by its document's name.
-    pocket_id_manager("registered")
 
 
 def signed_in(claims, interface):
