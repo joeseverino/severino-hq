@@ -21,7 +21,7 @@ from hq.config.imports import lazily
 lazy from hq.domains.control_plane import bridge_application
 lazy from hq.platform.application import agent_admission, cadence, host_work, outbound_work, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
-lazy from hq.platform.core import unix_server
+lazy from hq.platform.core import sign_in_key, unix_server
 lazy from hq.platform.core.ahead import keeping
 lazy from hq.platform.core.doorway import BoundDoor
 lazy from hq.platform.core.network import ForwardedCaller, TrustedNetworkASGI
@@ -161,6 +161,9 @@ async def bridge_serving():
 @contextlib.asynccontextmanager
 async def lifespan(_app):
     async with mcp_on_demand.running(), bridge_serving():
+        # What holds the sign-in key, which only the host's signer answers:
+        # read before anything derives from it, so no request waits on it.
+        await asyncio.to_thread(sign_in_key.read)
         with (
             # Derived answers asked again as their inputs change, so a
             # request finds its answer stored, and then the pages open on HQ

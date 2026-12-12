@@ -30,6 +30,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 from jwt.algorithms import ECAlgorithm
 
+from hq.platform.application.process_caches import kept
 from hq.platform.application.site import site_url
 
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
@@ -42,6 +43,8 @@ SIGNER_TIMEOUT_SECONDS = 10
 # The federated credential's switch that has the provider spend each
 # assertion once, in its form's words.
 REPLAY_PROTECTION = "On"
+# What HostTPM.standing answers before the process has read the signer.
+NOT_READ = "HQ has not read the host's TPM signer since it started."
 # The JOSE algorithm each curve signs with (RFC 7518 section 3.4), read from
 # the key itself.
 _ALGORITHMS = {"P-256": "ES256", "P-384": "ES384", "P-521": "ES512"}
@@ -60,6 +63,9 @@ class KeyFile:
             return Standing(held_by=self.held_by)
         jwk = _public_jwk(_held(path))
         return Standing(held_by=self.held_by, key_id=jwk["kid"], public_key=json.dumps(jwk))
+
+    # A file is read where it lies, each time.
+    read = standing
 
     def registration(self) -> dict[str, str]:
         return {
@@ -90,16 +96,17 @@ class KeyFile:
 class HostTPM:
     """The host's TPM, through the signer's socket for HQ's sign-in."""
 
+    held_by = "This host's TPM"
     socket: str
 
     def standing(self) -> Standing:
-        try:
-            answer = _ask(self, "registration")
-            _signed_for(answer.get("issuer"), answer.get("subject"), answer.get("audience"))
-        except SignerError as exc:
-            return Standing(held_by="This host's TPM", unusable=str(exc), command=exc.command)
-        key = cast(dict[str, str], answer["key"])
-        return Standing(held_by=str(answer["held_by"]), key_id=key["kid"], public_key=json.dumps(key))
+        # The signer loads the key in the TPM before it answers, a wait no
+        # page makes: only ``read`` asks it, and each sign-in corrects what it
+        # kept (``assertion``).
+        return _read(self) if _read.holds(self) else Standing(held_by=self.held_by, unusable=NOT_READ)
+
+    def read(self) -> Standing:
+        return _read(self)
 
     def registration(self) -> dict[str, str]:
         answer = _ask(self, "registration")
@@ -114,12 +121,20 @@ class HostTPM:
         }
 
     def assertion(self) -> str:
-        minted = str(_ask(self, "assertion").get("assertion") or "")
         try:
-            claims = jwt.decode(minted, options={"verify_signature": False})
-        except jwt.PyJWTError as exc:
-            raise SignerError("The host's TPM signer answered with no assertion.") from exc
-        _signed_for(claims.get("iss"), claims.get("sub"), claims.get("aud"))
+            minted = str(_ask(self, "assertion").get("assertion") or "")
+            try:
+                claims = jwt.decode(minted, options={"verify_signature": False})
+            except jwt.PyJWTError as exc:
+                raise SignerError("The host's TPM signer answered with no assertion.") from exc
+            _signed_for(claims.get("iss"), claims.get("sub"), claims.get("aud"))
+        except SignerError as exc:
+            _read.hold(Standing(held_by=self.held_by, unusable=str(exc), command=exc.command), self)
+            raise
+        # The key it signed with, which a renewal since the start changed.
+        signed_with = str(jwt.get_unverified_header(minted).get("kid") or "")
+        if _read.holds(self) and ((read := _read(self)).unusable or read.key_id != signed_with):
+            _read.hold(Standing(held_by=read.held_by, key_id=signed_with), self)
         return minted
 
 
@@ -183,6 +198,21 @@ def _public_jwk(key: ec.EllipticCurvePrivateKey) -> dict[str, str]:
     members = json.dumps({name: jwk[name] for name in ("crv", "kty", "x", "y")}, separators=(",", ":"))
     thumbprint = base64.urlsafe_b64encode(hashlib.sha256(members.encode()).digest()).rstrip(b"=").decode()
     return {**jwk, "kid": thumbprint, "use": "sig", "alg": _ALGORITHMS[jwk["crv"]]}
+
+
+def _asked(tpm: HostTPM) -> Standing:
+    """What the signer says holds the key, or why it cannot use it."""
+
+    try:
+        registered = tpm.registration()
+    except SignerError as exc:
+        return Standing(held_by=tpm.held_by, unusable=str(exc), command=exc.command)
+    public_key = registered["Public key"]
+    return Standing(held_by=registered["Held by"], key_id=json.loads(public_key)["kid"], public_key=public_key)
+
+
+# The signer's answer as this process read it (``read``).
+_read = kept(_asked)
 
 
 def _ask(tpm: HostTPM, request: str) -> dict[str, object]:
@@ -253,10 +283,18 @@ class Standing:
 
 
 def standing() -> Standing:
-    """What holds the sign-in key and whether it signs, read without making
-    one: the signer loads the key in the TPM before it answers."""
+    """What holds the sign-in key and whether it signs, as this process last
+    read it, without making one or leaving the process."""
 
     return holder().standing()
+
+
+def read() -> Standing:
+    """``standing``, read again and kept for the process: the host's signer
+    loads the key in the TPM before it answers, so the web reads it as it
+    starts (``asgi.lifespan``), before it serves a request."""
+
+    return holder().read()
 
 
 def registration() -> dict[str, str]:

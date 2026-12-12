@@ -21,10 +21,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.config import sandbox
+from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD
 from hq.platform.api.tests.tokens import ISSUER, _serving
+from hq.platform.application.markup_testing import select
 from hq.platform.core import checks, sign_in_key
 from hq.platform.core.models import AuditLog
 from hq.platform.core.oidc import SIGNER_REFUSED, SSO_FAILURE_SESSION_KEY, HQOIDCAuthenticationBackend
+from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.test_id_token import CLIENT, NONCE, _id_token
 from hq.platform.core.tests.test_settings_env import REPO_ROOT, subprocess_env
 from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
@@ -310,3 +313,64 @@ class HostSignerSignInTests(AssertedSignInTests):
         audited = self.refused(endpoint)
         self.assertIn("example-manager", audited)
         self.assertIn(CLIENT, audited)
+
+
+@SIGN_IN
+@override_settings(SEVERINO_OIDC_ENABLED=True, SEVERINO_OUTBOUND_IN_REQUEST="refuse")
+class ConnectionsPageTests(KeyedTestCase, TestCase):
+    """The Connections page shows what holds the sign-in key as the web read
+    it outside any request, and drawing it never asks the host's signer, as
+    production refuses a request that waits."""
+
+    def setUp(self):
+        super().setUp()
+        self.signer = self.enterContext(HostSigner(self.enterContext(socket_directory())))
+        self.enterContext(override_settings(SEVERINO_CLIENT_KEY=f"tpm:{self.signer.path}"))
+        # HQ's API in Pocket ID, whose last apply found the sign-in client,
+        # so the Pocket ID card judges it against the key HQ signs in with.
+        declare(
+            API_RECORD,
+            API_KIND,
+            {"issuer": ISSUER, "resource": f"https://{HOST}/api", "permissions": {}},
+            status={"read": True, "sign_in_client": {"client": CLIENT, "found": True, "replay": True}},
+        )
+        operator(self.client)
+
+    def sign_in_card(self) -> str:
+        asked = list(self.signer.asked)
+        response = self.client.get(reverse("control_plane:connections"), secure=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.signer.asked, asked, "drawing the page asked the host's signer")
+        (card,) = select(response, "id", "sign-in-key")
+        return card.words
+
+    def test_the_key_read_as_the_web_started_is_shown(self):
+        sign_in_key.read()
+
+        card = self.sign_in_card()
+        self.assertIn("example-kid", card)
+        self.assertIn("TPM 2.0 MSFT IoT Software TPM", card)
+
+    def test_a_key_the_tpm_no_longer_loads_is_shown_with_the_command_that_renews_it(self):
+        self.signer.refuse("this host's TPM no longer loads HQ's web key", "sudo hq-host sign --renew web")
+        sign_in_key.read()
+
+        self.assertIn("sudo hq-host sign --renew web", self.sign_in_card())
+
+    def test_before_the_web_reads_its_signer_the_page_says_so(self):
+        self.assertIn("HQ has not read the host's TPM signer since it started.", self.sign_in_card())
+
+    def test_a_sign_in_corrects_the_key_kept_from_the_start(self):
+        sign_in_key.read()
+        self.signer.jwk = {**self.signer.jwk, "kid": "example-renewed-kid"}
+        sign_in_key.assertion()
+
+        self.assertIn("example-renewed-kid", self.sign_in_card())
+
+    def test_a_sign_in_the_signer_refuses_shows_its_command_on_the_page(self):
+        sign_in_key.read()
+        self.signer.refuse("this host's TPM no longer loads HQ's web key", "sudo hq-host sign --renew web")
+        with self.assertRaises(sign_in_key.SignerError):
+            sign_in_key.assertion()
+
+        self.assertIn("sudo hq-host sign --renew web", self.sign_in_card())

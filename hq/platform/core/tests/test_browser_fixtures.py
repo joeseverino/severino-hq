@@ -26,12 +26,16 @@ from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.links import example_command
 from hq.platform.application.ui import ActivityCalendar, CalendarDay, ChartSeries, DomainOverview, stacked_bar_chart
+from hq.platform.core import sign_in_key
 from hq.platform.core.example_estate import REQUEST
 from hq.platform.core.example_estate.records import SERVER_ASSET, UNFILED_RECEIPT
 from hq.platform.core.models import AuditLog
 from hq.platform.core.tests import crowding
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.estate_pages import ask_as_production
+from hq.platform.core.tests.test_sign_in_key import HostSigner
+from hq.platform.core.tests.test_sign_in_roles import SIGN_IN
+from hq.platform.core.tests.unix_serving import socket_directory
 
 
 def _highlights():
@@ -144,6 +148,23 @@ def _dashboard(*, populated):
         if not populated:
             # Nothing contributes, the calendar's sources included.
             stack.enter_context(mock.patch("hq.platform.application.calendar.calendar_sources", return_value=()))
+        yield
+
+
+@contextmanager
+def _signing_in_by_tpm(refused: str = "", command: str = ""):
+    """Sign-in on, with its key in the host's TPM as the web read it when it
+    started: usable, or refused with the command on the host that fixes it."""
+
+    with (
+        socket_directory() as directory,
+        HostSigner(directory) as signer,
+        SIGN_IN,
+        override_settings(SEVERINO_OIDC_ENABLED=True, SEVERINO_CLIENT_KEY=f"tpm:{signer.path}"),
+    ):
+        if refused:
+            signer.refuse(refused, command)
+        sign_in_key.read()
         yield
 
 
@@ -275,6 +296,15 @@ PAGES = {
     "dashboard-bare": (lambda: reverse("dashboard"), lambda: _dashboard(populated=False)),
     "service": (lambda: reverse("control_plane:service", kwargs={"hostname": crowding.SERVICE}), ExitStack),
     "connections": (lambda: reverse("control_plane:connections"), ExitStack),
+    # HQ's sign-in client beside its manager, its key in the host's TPM.
+    "connections-sign-in": (lambda: reverse("control_plane:connections"), _signing_in_by_tpm),
+    "connections-sign-in-unusable": (
+        lambda: reverse("control_plane:connections"),
+        lambda: _signing_in_by_tpm(
+            "this host's TPM no longer loads HQ's web key",
+            "sudo /usr/local/lib/severino-hq/deploy/bin/hq-host sign --renew web",
+        ),
+    ),
     "machines": (lambda: reverse("control_plane:machines"), ExitStack),
     "machine": (lambda: reverse("control_plane:machine", kwargs={"name": crowding.MACHINE}), ExitStack),
     "topology": (lambda: reverse("control_plane:topology"), ExitStack),
