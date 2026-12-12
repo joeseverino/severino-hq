@@ -21,9 +21,11 @@ lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_
 lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.automation import LOGIN_KIND
+lazy from hq.domains.control_plane.observations.host import SIGN_IN_KEY_KIND
 lazy from hq.domains.jobs import runner
 lazy from hq.domains.jobs.models import LAPSE, Job, JobState
 lazy from hq.domains.jobs.runner import Failed
+lazy from hq.platform.core import sign_in_key
 lazy from hq.platform.core.audit import prune_routine, record_operation
 lazy from hq.platform.core.database import optimize
 lazy from hq.platform.core.models import AuditLog
@@ -91,6 +93,17 @@ def _public_registry(_progress: Any, *, principal: Any) -> dict[str, Any]:
 
 def _logins(progress: Any, *, principal: Any) -> dict[str, Any]:
     return automation_logins.ask_logins(principal, asked_in=progress.job_id)
+
+
+def _sign_in_key(_progress: Any) -> dict[str, Any]:
+    read = sign_in_key.read()
+    return {"key_id": read.key_id, "unusable": read.unusable}
+
+
+def _signer_holds_it(_subject: str) -> bool:
+    """Only the host's signer is read: a key file is read where it lies, each time."""
+
+    return isinstance(sign_in_key.holder(), sign_in_key.HostTPM)
 
 
 # The search index drawn again from its records (``search_index.services.reproject``).
@@ -177,5 +190,12 @@ def outbound() -> tuple[OutboundWork, ...]:
         _reading(automation_logins.TRY, OperationRequest.Action.TRY_LOGINS.label, _logins, (LOGIN_KIND,)),
         _reading(public_registry.REFRESH, "Registry refresh", _public_registry, _read_here()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
+        _own(
+            "sign_in.read",
+            "Sign-in key read",
+            _sign_in_key,
+            reads=(SIGN_IN_KEY_KIND,),
+            reads_due=_signer_holds_it,
+        ),
         _own("sessions.clear", "Session cleanup", _clear_sessions, every=DAILY),
     )

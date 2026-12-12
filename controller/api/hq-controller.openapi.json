@@ -5308,12 +5308,16 @@
           "unit.job",
           "dependency_run",
           "own_run",
+          "sign_in_key",
+          "manager_key",
           "docker.container"
         ],
         "x-enum-varnames": [
           "HostEventUnitJob",
           "HostEventDependencyRun",
           "HostEventOwnRun",
+          "HostEventSignInKey",
+          "HostEventManagerKey",
           "HostEventDockerContainer"
         ]
       },

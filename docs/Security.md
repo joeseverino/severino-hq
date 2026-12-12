@@ -492,6 +492,14 @@ is refused the audit log (`read_audit_log`) and the calendar
       starts and keeps that answer, and each sign-in corrects it from what
       the signer said, a refusal or the key id its assertion names. A page
       the web serves before it has read the signer says so.
+    - A key provisioned or renewed is shown at once. Its probe's end
+      (below) reaches HQ through the host's event reader as an event naming
+      only the probe's unit and how it ended: the web's reads its signer
+      again on a job of its own, and the controller's makes due the
+      reconcile that reports the manager's key, which the controller's next
+      pass asks of its own signer. Neither event carries a key, and nothing
+      but each client's own signer reads one; a forged event costs one
+      read.
     - `severino-hq-sign-probe@.service` proves, for each client as its
       signer's account, at boot, on each install and whenever that client's
       key directory changes (`severino-hq-sign-probe@.path`, so a
@@ -515,9 +523,7 @@ is refused the audit log (`read_audit_log`) and the calendar
       until its public key is in the same credential's key list, since
       Pocket ID checks an assertion against the first federated identity
       whose issuer matches (`backend/internal/model/client.go`); add it
-      there, then remove the old. For `web`, restart the web
-      (`sudo systemctl restart severino-hq-web`) so the Connections page
-      reads the new key's public half.
+      there, then remove the old.
   - On a host whose `host.json` names no signer, or that has none, the web
     process makes the key the first time it needs it (a sign-in, or
     `manage.py sign_in_key`) and keeps it in its own state, beside the

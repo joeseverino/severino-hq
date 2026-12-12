@@ -12,11 +12,9 @@ from hq.platform.application.reasons import Checked
 from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.application.labels import human_bytes, short_commit
 lazy from hq.platform.application.ui import counted
-lazy from hq.platform.application.unit_flow import held_failed
 
-from ..provider_spec import InboundSpec, SharedValue
+from ..provider_spec import SharedValue
 from .contract import ObservationRecord, ObservationSpec, Stamp
-from .github import DEPENDENCY_RUN_KIND
 from .portainer import CONTAINER_KIND, ENVIRONMENT_KIND, IMAGE_KIND, RUNTIME_KIND
 
 
@@ -690,6 +688,15 @@ DEPENDENCY_RUN = "dependency_run"
 # controller, and a pass that failed would ask the next. The next timed pass
 # reads its unit.
 OWN_RUN = "own_run"
+# A job of the probe of a client's key in the host's TPM that ended, told
+# apart by its client so the key HQ shows for it is read again once proved: a
+# key provisioned or renewed starts the probe (severino-hq-sign-probe@.path),
+# as a boot and an install do.
+SIGN_IN_KEY = "sign_in_key"
+MANAGER_KEY = "manager_key"
+# The sign-in key as the web holds it (``core.sign_in_key``), which the web
+# reads again itself (``host_work``) when its probe ends.
+SIGN_IN_KEY_KIND = "sign_in.key"
 # Each end of a job HQ is told of, as said after what ended, in the tone
 # of what it reports. Each reads the units again, but one that ended done
 # only where HQ holds its unit failed, which the read clears; the next sweep
@@ -701,42 +708,19 @@ _ENDED = {
     "canceled": Phrase("canceled", Tone.ATTENTION),
 }
 JOB_ENDS = tuple(_ENDED)
-_WENT_WRONG = tuple(result for result in JOB_ENDS if result != "done")
+WENT_WRONG = tuple(result for result in JOB_ENDS if result != "done")
 
 
-def _ended(what: str, result: str) -> Phrase:
+def ended(what: str, result: str) -> Phrase:
     return Phrase(f"{what} {_ENDED[result]}", _ENDED[result].tone)
 
 
-INBOUND = {
-    PROVIDER: InboundSpec(
-        {
-            **{f"{UNIT_JOB}.{result}": (UNIT_KIND,) for result in JOB_ENDS},
-            **{f"{DEPENDENCY_RUN}.{result}": (DEPENDENCY_RUN_KIND, UNIT_KIND) for result in JOB_ENDS},
-            **{f"{OWN_RUN}.{result}": (UNIT_KIND,) for result in _WENT_WRONG},
-            DOCKER_CONTAINER: CONTAINER_CHANGED,
-        },
-        named={
-            **{f"{UNIT_JOB}.{result}": _ended("Unit job", result) for result in JOB_ENDS},
-            **{f"{DEPENDENCY_RUN}.{result}": _ended("Dependency run", result) for result in JOB_ENDS},
-            **{f"{OWN_RUN}.{result}": _ended("HQ run", result) for result in _WENT_WRONG},
-            DOCKER_CONTAINER: "Container changed",
-        },
-        # A unit's event names it as systemd does; a container's name holds
-        # no escape, so it reads the same.
-        worded=lambda subject: SystemdName(subject).said,
-        settled={
-            f"{UNIT_JOB}.done": lambda unit: not held_failed(unit),
-            **{f"{OWN_RUN}.{result}": lambda _unit: True for result in _WENT_WRONG},
-        },
-    )
-}
 # The events severino-hq-events.service tells, and the ends of a job it tells,
 # which the controller spells from the contract.
 SHARED = (
     SharedValue(
         "HostEvent",
-        (UNIT_JOB, DEPENDENCY_RUN, OWN_RUN, DOCKER_CONTAINER),
+        (UNIT_JOB, DEPENDENCY_RUN, OWN_RUN, SIGN_IN_KEY, MANAGER_KEY, DOCKER_CONTAINER),
         "An event HQ's own host tells it of from the controller.",
     ),
     SharedValue("HostJobResult", JOB_ENDS, "How a job HQ's host tells it of ended, as systemd says it."),

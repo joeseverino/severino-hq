@@ -39,11 +39,11 @@ func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
 }
 
 // Each job's end the contract names is told at once, by its unit's name and
-// the job's result, the dependency run's and HQ's own passes' and runs' as
-// their own events; a job that ended any other way, one of HQ's own passes or
-// runs that ended done, or a unit no reading of the machine's units holds (a
-// scope systemd makes and forgets, a socket's instance for one connection),
-// is not.
+// the job's result, the dependency run's, HQ's own passes' and runs' and each
+// key's probe's as their own events; a job that ended any other way, one of
+// HQ's own passes or runs that ended done, or a unit no reading of the
+// machine's units holds (a scope systemd makes and forgets, a socket's
+// instance for one connection), is not.
 func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	source, opened := bus(t)
 	told, _ := watch(t, source)
@@ -68,6 +68,8 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	signals <- jobRemovedSignal(4033, host.ControllerUnit, "failed")
 	signals <- jobRemovedSignal(4034, host.GlanceUnit, "timeout")
 	signals <- jobRemovedSignal(4035, host.AutomationUnit, "canceled")
+	signals <- jobRemovedSignal(4036, host.SignProbeOf(host.SignWeb), "done")
+	signals <- jobRemovedSignal(4037, host.SignProbeOf(host.SignController), "failed")
 
 	events := arrivals(t, arrived(t, told))
 	want := []struct {
@@ -80,9 +82,11 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 		{"own_run", "failed", host.ControllerUnit},
 		{"own_run", "timeout", host.GlanceUnit},
 		{"own_run", "canceled", host.AutomationUnit},
+		{"sign_in_key", "done", host.SignProbeOf(host.SignWeb)},
+		{"manager_key", "failed", host.SignProbeOf(host.SignController)},
 	}
 	if len(events) != len(want) {
-		t.Fatalf("told %+v, want each unit job's end, the dependency run's and each own run's that went wrong", events)
+		t.Fatalf("told %+v, want each unit job's end, the dependency run's, each own run's that went wrong and each key probe's", events)
 	}
 	for index, want := range want {
 		got := events[index]

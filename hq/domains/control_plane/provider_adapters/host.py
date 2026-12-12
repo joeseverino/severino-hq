@@ -12,9 +12,13 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+lazy from hq.platform.application.unit_flow import held_failed
+
 from ..observations import host as readings
+from ..observations.github import DEPENDENCY_RUN_KIND
 from ..observations.host import SystemdName, UnitName
-from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, applies, key_from, locked
+from ..provider_spec import InboundSpec, ProviderModel, ProviderSpec, ReadoutRow, applies, key_from, locked
+from .pocket_id import API_KIND
 
 
 class HostUnitSpec(ProviderModel):
@@ -88,5 +92,51 @@ UNIT = ProviderSpec(
 DEFINITIONS = (UNIT,)
 # The readings module's declarations, which admitting this adapter admits.
 OBSERVATIONS = readings.OBSERVATIONS
-INBOUND = readings.INBOUND
+INBOUND = {
+    readings.PROVIDER: InboundSpec(
+        {
+            **{f"{readings.UNIT_JOB}.{result}": (readings.UNIT_KIND,) for result in readings.JOB_ENDS},
+            **{
+                f"{readings.DEPENDENCY_RUN}.{result}": (DEPENDENCY_RUN_KIND, readings.UNIT_KIND)
+                for result in readings.JOB_ENDS
+            },
+            **{f"{readings.OWN_RUN}.{result}": (readings.UNIT_KIND,) for result in readings.WENT_WRONG},
+            # The key each shows, read again: the sign-in key by the web, the
+            # manager's by the reconcile that reports it; and the units too
+            # where the probe went wrong, as a unit job's end reads them.
+            f"{readings.SIGN_IN_KEY}.done": (readings.SIGN_IN_KEY_KIND,),
+            f"{readings.MANAGER_KEY}.done": (API_KIND,),
+            **{
+                f"{readings.SIGN_IN_KEY}.{result}": (readings.SIGN_IN_KEY_KIND, readings.UNIT_KIND)
+                for result in readings.WENT_WRONG
+            },
+            **{f"{readings.MANAGER_KEY}.{result}": (API_KIND, readings.UNIT_KIND) for result in readings.WENT_WRONG},
+            readings.DOCKER_CONTAINER: readings.CONTAINER_CHANGED,
+        },
+        named={
+            **{f"{readings.UNIT_JOB}.{result}": readings.ended("Unit job", result) for result in readings.JOB_ENDS},
+            **{
+                f"{readings.DEPENDENCY_RUN}.{result}": readings.ended("Dependency run", result)
+                for result in readings.JOB_ENDS
+            },
+            **{f"{readings.OWN_RUN}.{result}": readings.ended("HQ run", result) for result in readings.WENT_WRONG},
+            **{
+                f"{readings.SIGN_IN_KEY}.{result}": readings.ended("Sign-in key probe", result)
+                for result in readings.JOB_ENDS
+            },
+            **{
+                f"{readings.MANAGER_KEY}.{result}": readings.ended("Manager key probe", result)
+                for result in readings.JOB_ENDS
+            },
+            readings.DOCKER_CONTAINER: "Container changed",
+        },
+        # A unit's event names it as systemd does; a container's name holds
+        # no escape, so it reads the same.
+        worded=lambda subject: SystemdName(subject).said,
+        settled={
+            f"{readings.UNIT_JOB}.done": lambda unit: not held_failed(unit),
+            **{f"{readings.OWN_RUN}.{result}": lambda _unit: True for result in readings.WENT_WRONG},
+        },
+    )
+}
 SHARED = readings.SHARED
