@@ -1,7 +1,6 @@
 """Probes of controls drawn as controls: their words on one line, and one height to a row."""
 
 from hq.platform.application.pages import Page, PageAction
-from hq.platform.core.included_actions import ASK
 from hq.platform.core.part_examples.pages import ASK_STATES
 from hq.platform.core.templatetags.table_tags import ROW_ACTIONS
 from hq.platform.core.tests.browser.selectors import SELECTORS
@@ -329,12 +328,10 @@ REASONS_UNSEEN = (
   };
   const opens = (why) => [...document.querySelectorAll('[popovertarget]')]
     .some((control) => control.getAttribute('popovertarget') === why.id && seen(control));
-  const presses = [...document.querySelectorAll(selector)].filter(seen);
-  const found = presses.filter((press) => !(press.getAttribute('aria-describedby') || '').split(/\\s+/)
+  return [...document.querySelectorAll(selector)].filter(seen).filter((press) => !(press.getAttribute('aria-describedby') || '').split(/\\s+/)
     .map((id) => id && document.getElementById(id))
     .some((why) => why && why.textContent.trim() && (seen(why) || opens(why))))
     .map((press) => `${describe(press)} "${press.textContent.trim()}" is refused with no reason a reader sees or opens`);
-  return {read: presses.length, found};
 }"""
 )
 
@@ -342,7 +339,8 @@ REASONS_UNSEEN = (
 _REASON_HEARD_ALONE = (
     '<table class="data-table"><tbody><tr><td class="row-actions"><span class="ask is-refused" data-ask>'
     '<span class="btn" role="button" aria-disabled="true" aria-describedby="example-why" tabindex="0">'
-    'Example approve</span><span class="visually-hidden" id="example-why">Its example checks fail.</span>'
+    'Example approve</span><span class="ask-said visually-hidden">'
+    '<span id="example-why">Its example checks fail.</span></span>'
     "</span></td></tr></tbody></table>"
 )
 
@@ -400,7 +398,6 @@ CHECKS = {
         (REASONS_UNSEEN, SELECTORS["refused_press"]),
         role=Role.GATE,
         reader_sees="a grayed button with no word of why, and nothing to press that says it",
-        part=ASK,
         plants=(Plant(_REASON_HEARD_ALONE, finds=('"Example approve"',)),),
         clear=tuple(
             Example(ASK_STATES[state].template, width=width, values=ASK_STATES[state].given())
