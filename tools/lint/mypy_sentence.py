@@ -19,6 +19,10 @@ stops are its own kind's (``PIECES``), never a plain ``str``, whose case and
 stops would be a guess. Handed to a ``Sentence``, a ``say`` takes only what an
 f-string there may say.
 
+A phrase that opens on a ``Code`` or ``Quoted`` value is said through
+``say`` too: an f-string or ``+`` makes it a plain ``str``, whose first letter
+``capfirst`` then raises ("F0abacd to d055969").
+
 Plain mypy, as an extension runs it, reads ``Sentence`` as the ``str`` it is.
 """
 
@@ -101,6 +105,15 @@ UNTYPED = (
     "say's t-string is written at the call, each value a typed piece (Code, Quoted, Phrase, Toned, a figure, "
     "a moment) or words HQ wrote: a plain str's case and stops would be a guess"
 )
+# The pieces whose case is their own kind's, which a phrase opening on one keeps only through ``say``.
+OWN_CASE = ("hq.platform.application.display_words.Code", "hq.platform.application.quoted.Quoted")
+OPENS_TYPED = ErrorCode("opens-typed", "A phrase that opens on a Code or Quoted value is said through say", "General")
+OPENS_UNTYPED = (
+    "This phrase opens on a Code or Quoted value and is made plain text, whose first letter capfirst raises: "
+    "say it through labels.say, which keeps the value's case"
+)
+# How mypy reads a phrase built by an f-string, and by a ``+`` whose left is a piece of its own case.
+JOINED = frozenset({"builtins.str.join", *(f"{base}.__add__" for base in OWN_CASE)})
 REFUSAL = "hq.platform.application.record_errors.HostRefusal"
 OWN_CONSTRUCTOR = "A refusal is built from its one sentence; it takes HostRefusal's constructor, never its own"
 HELD = (errorcodes.RETURN_VALUE, errorcodes.ASSIGNMENT)
@@ -137,7 +150,8 @@ class SentencePlugin(Plugin):
         return partial(_said, judged) if fullname == SAY else judged
 
     def get_method_hook(self, fullname: str) -> Callable[[MethodContext], Type] | None:
-        return partial(self._judged, self._default.get_method_hook(fullname))
+        judged = partial(self._judged, self._default.get_method_hook(fullname))
+        return partial(_opened, judged) if fullname in JOINED else judged
 
     def _relaxed[C: Signature](self, inner: Callable[[C], CallableType] | None, ctx: C) -> CallableType:
         """The signature with each ``Sentence`` parameter taking a ``str``, which ``_judged`` then reads."""
@@ -166,6 +180,35 @@ def _said(judged: Callable[[FunctionContext], Type], ctx: FunctionContext) -> Ty
         for unsaid in _unsaid(expression, ctx, strict=False):
             ctx.api.fail(UNTYPED, unsaid, code=REFUSAL_TEXT)
     return judged(ctx)
+
+
+def _opened(judged: Callable[[MethodContext], Type], ctx: MethodContext) -> Type:
+    """An f-string's or a ``+``'s phrase, refused where it opens on a value whose case is its own."""
+
+    opener = _opener(ctx)
+    if opener is not None and _own_case(_type(opener, ctx)):
+        ctx.api.fail(OPENS_UNTYPED, ctx.context, code=OPENS_TYPED)
+    return judged(ctx)
+
+
+def _opener(ctx: MethodContext) -> Expression | None:
+    """What a phrase opens on: an f-string's first value, where no literal
+    comes before it, or the left of a ``+``."""
+
+    match ctx.context:
+        case OpExpr(op="+", left=left):
+            return left
+        case CallExpr(callee=MemberExpr(expr=StrExpr(value=""), name="join"), args=[ListExpr(items=[first, _, *_])]):
+            match first:
+                case CallExpr(callee=MemberExpr(expr=StrExpr(value="{:{}}" | "{!s:{}}"), name="format"), args=[value, *_]):
+                    return value
+    return None
+
+
+def _own_case(kind: ProperType) -> bool:
+    if isinstance(kind, UnionType):
+        return any(_own_case(get_proper_type(item)) for item in kind.items)
+    return isinstance(kind, Instance) and any(kind.type.has_base(base) for base in OWN_CASE)
 
 
 def _unsaid(template: Expression, ctx: Call, *, strict: bool) -> list[Expression]:
