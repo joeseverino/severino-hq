@@ -28,6 +28,7 @@ from hq.platform.core.templatetags.part_tags import unique_id
 lazy from hq.platform.application import action_items, asks, decisions
 lazy from hq.platform.application.asks import Ask, Standing
 lazy from hq.platform.application.capabilities import capability_words
+lazy from hq.platform.application.command_forms import CONFIRMATION
 lazy from hq.platform.application.dashboard import QueueItem, gathered_rows
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
@@ -53,6 +54,14 @@ lazy from hq.platform.core.templatetags.write_tags import write_token
 register = template.Library()
 
 POST_FORM_ID = "hq-post"
+
+
+@answers(register)
+def confirmation_field() -> str:
+    """``{% confirmation_field %}``: the field the shared form sends with every
+    press, since a press is its own confirmation of what its command changes."""
+
+    return CONFIRMATION
 
 
 @register.filter

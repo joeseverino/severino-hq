@@ -5,12 +5,14 @@ from contextlib import nullcontext
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
+from django.http import QueryDict
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
 from hq.platform.application.absence import DoesNotApply
-from hq.platform.application.capabilities import Ran, command_spec
+from hq.platform.application.capabilities import Ran, capability_registry, command_spec
+from hq.platform.application.command_forms import CONFIRMATION, command_form_class
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.command_targets import capability_target_options, record_options
 from hq.platform.application.integration_specs import capability_schema
@@ -325,6 +327,23 @@ class CommandViewTests(SignedInTestCase):
                 self.assertEqual(response.status_code, status)
                 self.assertTrue(response["Content-Type"].startswith("text/plain"))
                 self.assertTrue(response.content.decode().strip())
+
+    def test_no_command_refuses_a_press_for_its_confirmation(self):
+        """A press posts the page's shared form, which is its own confirmation,
+        to the command's page or a press of its own: neither form any command
+        draws refuses it for the confirmation it asks or for the field itself."""
+
+        shared = QueryDict(mutable=True)
+        for field in within(self.client.get("/commands/project.create/"), "id", "hq-post"):
+            if field.tag == "input":
+                shared.appendlist(field.attrs["name"], field.attrs.get("value", ""))
+        for spec in capability_registry():
+            for form_class in (command_form_class(spec), command_form_class(spec, confirms=False)):
+                form = form_class(shared)
+                form.is_valid()
+                posted = {error.params["field"] for error in form.submission_errors if error.params}
+                with self.subTest(spec.name, confirms=CONFIRMATION in form.fields):
+                    self.assertNotIn(CONFIRMATION, {*form.errors, *posted})
 
     def test_result_redirect_is_bound_to_an_unguessable_session_token(self):
         response = self.client.post("/commands/project.create/", self._create_payload(slug="result-token"))
