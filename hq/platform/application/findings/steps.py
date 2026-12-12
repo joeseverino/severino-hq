@@ -172,17 +172,22 @@ class Do:
 
 @display
 class Runs:
-    """A finding HQ settles by running ``capability`` on ``target``, the
-    finding's subject where empty: pressed for a reader who may run it, drawn
-    refused where its record will not take it now. A detector whose finding
-    names the command itself (a ``Does``) is settled this way too. It holds no
-    reason, so nothing beside its press says HQ cannot. Its command is held
-    to one a press may run where its press is built, as a ``Does``."""
+    """A finding HQ settles by running ``capability`` on what ``target_of``
+    reads off the finding and the node it is about, that node where none is
+    given: pressed for a reader who may run it, drawn refused where its record
+    will not take it now. ``otherwise`` is what is done where no press would
+    run now (one refused, a reader not granted it, a target "" names none),
+    and the only reason beside it. Its command is held to one a press may run
+    where its press is built, as a ``Does``."""
 
     capability: str
-    target: str = ""
+    target_of: Callable[[Finding, TopologyNode | None], str] | None = None
     intent: str = ""
     variant: str = ""
+    otherwise: Outside | Yours | None = None
+
+    def target(self, finding: Finding, node: TopologyNode | None) -> str:
+        return self.target_of(finding, node) if self.target_of else (node.label if node else "")
 
 
 @display

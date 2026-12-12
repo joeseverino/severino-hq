@@ -325,7 +325,10 @@ class Finding:
             return ""
         # A command no press offers is one this reader is not granted: a
         # press its record refuses is drawn, with its refusal.
-        why = NOT_YOURS_TO_RUN if isinstance(remedy, Runs) else remedy.why
+        if isinstance(remedy, Runs):
+            why = remedy.otherwise.why if remedy.otherwise else NOT_YOURS_TO_RUN
+        else:
+            why = remedy.why
         if any(not isinstance(step, Do) or step.value or step.text == why for step in self.steps):
             return ""
         return why

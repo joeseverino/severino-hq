@@ -32,7 +32,7 @@ from .model import (
     fact_values,
     opens,
 )
-from .steps import Advice, ByHand, Do, Does, Why, Yours
+from .steps import Advice, ByHand, Do, Does, Runs, Why, Yours
 lazy from .. import exposure, zones
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import inventory_records
@@ -376,7 +376,6 @@ def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                     for item in wrong
                 ),
-                fixes=(Does("infrastructure.resource.reconcile", resource.key, intent="Reinstall certificate"),),
             )
         )
     return distinct(found)
@@ -429,9 +428,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _served_not_held,
         gathered=True,
-        remedy=Yours(
-            Do("Install HQ's certificate again, or point the site at it.", label="Reinstall certificate"),
-            "HQ cannot tell why the site serves another certificate.",
+        remedy=Runs(
+            "infrastructure.resource.reconcile",
+            intent="Reinstall certificate",
+            otherwise=Yours(
+                Do("Install HQ's certificate again, or point the site at it.", label="Reinstall certificate"),
+                "HQ cannot tell why the site serves another certificate.",
+            ),
         ),
         bars={Tone.SERIOUS: "a site serves a certificate HQ does not hold for it"},
     ),
