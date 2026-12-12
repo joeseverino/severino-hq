@@ -97,13 +97,26 @@ type OwnerRun struct {
 
 // BranchReport is one branch as Renovate's report says it ended
 // (lib/util/cache/repository/types.ts BranchCache): its result, the pull
-// request it has, and the package files its upgrades change.
+// request it has, and each image its upgrades move.
 type BranchReport struct {
-	Repository  string   `json:"repository"`
-	Branch      string   `json:"branch"`
-	Result      string   `json:"result"`
-	PullRequest *int     `json:"pull_request"`
-	Files       []string `json:"files"`
+	Repository  string          `json:"repository"`
+	Branch      string          `json:"branch"`
+	Result      string          `json:"result"`
+	PullRequest *int            `json:"pull_request"`
+	Upgrades    []UpgradeReport `json:"upgrades"`
+}
+
+// UpgradeReport is one image a branch moves, as the branch's own upgrade
+// holds it (lib/workers/repository/finalize/repository-statistics.ts
+// filterDependencyDashboardData): the package file it changes, the image
+// (depName), the tag and digest it moves to (newValue, newDigest), and
+// Renovate's word for the move (updateType).
+type UpgradeReport struct {
+	File       string `json:"file"`
+	Image      string `json:"image"`
+	Tag        string `json:"tag"`
+	Digest     string `json:"digest"`
+	UpdateType string `json:"update_type"`
 }
 
 // PinReport is one image a Compose file pins, as Renovate's lookup left it in
@@ -130,7 +143,12 @@ type renovateReport struct {
 			PrNo       *int   `json:"prNo"`
 			Result     string `json:"result"`
 			Upgrades   []struct {
+				Datasource  string `json:"datasource"`
 				PackageFile string `json:"packageFile"`
+				DepName     string `json:"depName"`
+				NewValue    string `json:"newValue"`
+				NewDigest   string `json:"newDigest"`
+				UpdateType  string `json:"updateType"`
 			} `json:"upgrades"`
 		} `json:"branches"`
 		// By manager (lib/modules/manager/types.ts PackageFile); each dep's
@@ -149,14 +167,23 @@ type renovateReport struct {
 	} `json:"repositories"`
 }
 
-// composeManager is Renovate's manager of Compose files (lib/modules/manager/docker-compose).
-const composeManager = "docker-compose"
+// composeManager is Renovate's manager of Compose files
+// (lib/modules/manager/docker-compose), and dockerDatasource the datasource
+// of every image it looks up (lib/modules/datasource/docker).
+const (
+	composeManager   = "docker-compose"
+	dockerDatasource = "docker"
+)
 
 var (
 	// A result as Renovate words one (lib/workers/types.ts BranchResult).
 	resultShape = api.MustPattern("GitHubDependencyRunBranch", "properties", "result")
 	// A package file: a path in the repository, never above it.
 	fileShape = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_./ -]{0,254}$`)
+	// An upgrade's tag, digest and kind of move, as the record holds each.
+	upgradeTagShape    = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "tag")
+	upgradeDigestShape = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "digest")
+	updateTypeShape    = api.MustPattern("GitHubDependencyRunUpgrade", "properties", "update_type")
 	// A pin's image, its tag and why Renovate skipped it, as the record holds each.
 	imageShape   = api.MustPattern("GitHubDependencyRunPin", "properties", "image")
 	currentShape = api.MustPattern("GitHubDependencyRunPin", "properties", "current")
@@ -167,7 +194,7 @@ var (
 // reportLimits bound what one run's outcome keeps of its report.
 const (
 	branchesKept = 500
-	filesKept    = 20
+	upgradesKept = 20
 	pinsKept     = 500
 	offersKept   = 10
 )
@@ -352,14 +379,16 @@ func readReport(reports string, repositories []string, log io.Writer) ([]BranchR
 				if len(found) == branchesKept || !branchShape.MatchString(branch.BranchName) || strings.Contains(branch.BranchName, "..") || !resultShape.MatchString(branch.Result) {
 					continue
 				}
-				kept := BranchReport{Repository: repository, Branch: branch.BranchName, Result: branch.Result, Files: []string{}}
+				kept := BranchReport{Repository: repository, Branch: branch.BranchName, Result: branch.Result, Upgrades: []UpgradeReport{}}
 				if branch.PrNo != nil && *branch.PrNo > 0 {
 					kept.PullRequest = branch.PrNo
 				}
+				// An upgrade of another datasource moves no image, and one
+				// that does not fit its shape says nothing of one.
 				for _, upgrade := range branch.Upgrades {
-					file := upgrade.PackageFile
-					if len(kept.Files) < filesKept && fileShape.MatchString(file) && !strings.Contains(file, "..") && !slices.Contains(kept.Files, file) {
-						kept.Files = append(kept.Files, file)
+					read := UpgradeReport{File: upgrade.PackageFile, Image: upgrade.DepName, Tag: upgrade.NewValue, Digest: upgrade.NewDigest, UpdateType: upgrade.UpdateType}
+					if len(kept.Upgrades) < upgradesKept && upgrade.Datasource == dockerDatasource && fitsUpgrade(read) && !slices.Contains(kept.Upgrades, read) {
+						kept.Upgrades = append(kept.Upgrades, read)
 					}
 				}
 				found = append(found, kept)
@@ -381,6 +410,12 @@ func readReport(reports string, repositories []string, log io.Writer) ([]BranchR
 		pins = []PinReport{}
 	}
 	return found, pins
+}
+
+// fitsUpgrade is whether upgrade has the shape the record holds.
+func fitsUpgrade(upgrade UpgradeReport) bool {
+	return fileShape.MatchString(upgrade.File) && !strings.Contains(upgrade.File, "..") && imageShape.MatchString(upgrade.Image) &&
+		upgradeTagShape.MatchString(upgrade.Tag) && upgradeDigestShape.MatchString(upgrade.Digest) && updateTypeShape.MatchString(upgrade.UpdateType)
 }
 
 // readPin is one dependency of a Compose file as the record holds it. One

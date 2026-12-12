@@ -3016,10 +3016,10 @@
             ],
             "default": null
           },
-          "files": {
+          "upgrades": {
             "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/GitHubDependencyRunUpgrade"
             },
             "maxItems": 20,
             "type": "array"
@@ -3133,6 +3133,38 @@
           "owner",
           "outcome",
           "exit_code"
+        ],
+        "type": "object"
+      },
+      "GitHubDependencyRunUpgrade": {
+        "description": "One dependency a branch moves, as the run's report says Renovate would\nmove it (``controller/host/renovate.go`` readReport).",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "image": {
+            "pattern": "^[a-z0-9][a-z0-9._/:-]{0,254}$",
+            "type": "string"
+          },
+          "tag": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$|^$",
+            "type": "string"
+          },
+          "digest": {
+            "default": "",
+            "pattern": "^(sha256:[0-9a-f]{64})?$",
+            "type": "string"
+          },
+          "update_type": {
+            "default": "",
+            "pattern": "^([a-zA-Z]{1,39})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "image"
         ],
         "type": "object"
       },

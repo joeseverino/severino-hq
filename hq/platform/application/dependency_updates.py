@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Annotated, Any, TypedDict
 
 from pydantic import Field
 
-from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
+from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord, Upgrade
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 from hq.platform.application.json_schemas import MESSAGE
@@ -99,8 +99,8 @@ class Branch:
     result: str
     # The number of the pull request it has, None for none.
     pull_request: int | None
-    # The package files its upgrades change.
-    files: tuple[str, ...]
+    # Each image it moves, with the tag and digest it moves to.
+    upgrades: tuple[Upgrade, ...]
 
     @property
     def held(self) -> bool:
@@ -171,7 +171,7 @@ def _last_runs() -> dict[str, Run]:
             key = name.lower()
             if key not in found or found[key].started_at < started:
                 branches = tuple(
-                    Branch(each.branch, each.result, each.pull_request, tuple(each.files))
+                    Branch(each.branch, each.result, each.pull_request, tuple(each.upgrades))
                     for each in record.branches
                     if each.repository.lower() == key
                 )

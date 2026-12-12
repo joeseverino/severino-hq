@@ -2365,11 +2365,11 @@ type GitHubDeliverySpec struct {
 // GitHubDependencyRunBranch One branch as the run's report says Renovate left it
 // (“controller/host/renovate.go“ readReport).
 type GitHubDependencyRunBranch struct {
-	Branch      string   `json:"branch"`
-	Files       []string `json:"files,omitempty"`
-	PullRequest int      `json:"pull_request,omitempty"`
-	Repository  string   `json:"repository"`
-	Result      string   `json:"result"`
+	Branch      string                       `json:"branch"`
+	PullRequest int                          `json:"pull_request,omitempty"`
+	Repository  string                       `json:"repository"`
+	Result      string                       `json:"result"`
+	Upgrades    []GitHubDependencyRunUpgrade `json:"upgrades,omitempty"`
 }
 
 // GitHubDependencyRunPin One image a Compose file pins, as the run's report says Renovate
@@ -2393,6 +2393,16 @@ type GitHubDependencyRunRecord struct {
 	Pins         []GitHubDependencyRunPin    `json:"pins,omitempty"`
 	Repositories []string                    `json:"repositories,omitempty"`
 	StartedAt    string                      `json:"started_at,omitempty"`
+}
+
+// GitHubDependencyRunUpgrade One dependency a branch moves, as the run's report says Renovate would
+// move it (“controller/host/renovate.go“ readReport).
+type GitHubDependencyRunUpgrade struct {
+	Digest     string `json:"digest,omitempty"`
+	File       string `json:"file"`
+	Image      string `json:"image"`
+	Tag        string `json:"tag,omitempty"`
+	UpdateType string `json:"update_type,omitempty"`
 }
 
 // GitHubDeploymentSpec A github.deployment declaration: the deployment an apply makes, and the state its status is to say.

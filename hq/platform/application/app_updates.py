@@ -782,7 +782,7 @@ def app_branch(repository: str, app: str) -> Branch | None:
     the first whose upgrades change a file of the app's directory."""
 
     run = last_run(repository)
-    return next((each for each in run.branches if any(_app(path) == app for path in each.files)), None) if run else None
+    return next((each for each in run.branches if any(_app(upgrade.file) == app for upgrade in each.upgrades)), None) if run else None
 
 
 def _unmatched(item: Container) -> tuple[str, str] | None:

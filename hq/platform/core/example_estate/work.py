@@ -1082,11 +1082,18 @@ def update_states(newer: dict[str, str]) -> None:
         "branch": f"renovate/{HELD_APP}",
         "result": "pending",
         "pull_request": None,
-        "files": [f"compose/{HELD_APP}/compose.yaml"],
+        "upgrades": [held_upgrade(newer)],
     }
     amend(DEPENDENCY_RUN_KIND, change={"branches": [held_back], "pins": _pins(newer)})
     named = {"connection_ref": GITHUB, "repository": f"example/{APPS}"}
     amend(PULL_REQUEST_KIND, named | resolver_update(newer))
+
+
+def held_upgrade(newer: dict[str, str]) -> dict:
+    """The held app's image as its branch moves it, to the release ``newer`` names."""
+
+    image = next(ImageRef.parse(image) for name, _port, image in CONTAINERS if name == HELD_APP)
+    return {"file": f"compose/{HELD_APP}/compose.yaml", "image": image.name, "tag": newer[HELD_APP], "update_type": "patch"}
 
 
 def _pins(newer: dict[str, str]) -> list[dict]:

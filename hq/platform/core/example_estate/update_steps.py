@@ -22,7 +22,7 @@ from . import docker, doors
 from .automation import numbered
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import amend, store
-from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
+from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run, held_upgrade
 
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
@@ -351,7 +351,7 @@ def opening(owner, at: str) -> None:
         "branch": f"renovate/{HELD_APP}",
         "result": "pr-created",
         "pull_request": 61,
-        "files": [f"compose/{HELD_APP}/compose.yaml"],
+        "upgrades": [held_upgrade(docker.UPDATES)],
     }
     store(
         DEPENDENCY_RUN_KIND,

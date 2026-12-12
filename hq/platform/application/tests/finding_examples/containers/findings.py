@@ -370,7 +370,7 @@ STATES = (
                 "branch": "renovate/app",
                 "result": "pending",
                 "pull_request": None,
-                "files": ["compose/app/compose.yaml"],
+                "upgrades": [{"file": "compose/app/compose.yaml", "image": "ghcr.io/example/app", "tag": "v1.3.0"}],
             }
         ],
         raises=(Raised(MOVED, presses=(OPEN_PR,)),),

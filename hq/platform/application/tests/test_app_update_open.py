@@ -23,7 +23,12 @@ from .test_github_estate import store
 OPEN = "app_update.open"
 PERSON = Principal("example-operator", "web", frozenset({Capability.READ, Capability.MANAGE_INFRASTRUCTURE}))
 FILES = ["compose/app/compose.yaml"]
-HELD = {"repository": "example/alpha", "branch": "renovate/app", "result": "pending", "files": FILES}
+HELD = {
+    "repository": "example/alpha",
+    "branch": "renovate/app",
+    "result": "pending",
+    "upgrades": [{"file": FILES[0], "image": "ghcr.io/example/app", "tag": "v1.3.0"}],
+}
 
 
 def ran(*branches, outcome="ok"):

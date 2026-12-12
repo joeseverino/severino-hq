@@ -372,8 +372,14 @@
           "branch": "example",
           "result": "example",
           "pull_request": 1,
-          "files": [
-            "example"
+          "upgrades": [
+            {
+              "file": "example",
+              "image": "example",
+              "tag": "example",
+              "digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+              "update_type": "example"
+            }
           ]
         }
       ],

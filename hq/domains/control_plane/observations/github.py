@@ -468,6 +468,27 @@ REPOSITORY = r"^([a-z0-9-]{1,39})/[a-z0-9._-]{1,100}$"
 BRANCH = r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$"
 
 
+# An image and a tag as a Compose file names them (Docker's reference grammar).
+IMAGE = r"^[a-z0-9][a-z0-9._/:-]{0,254}$"
+TAG = r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"
+
+
+class Upgrade(ObservationRecord):
+    """One dependency a branch moves, as the run's report says Renovate would
+    move it (``controller/host/renovate.go`` readReport)."""
+
+    # The package file it changes, as the repository names it.
+    file: str
+    # The image it moves (Renovate's ``depName``).
+    image: str = Field(pattern=IMAGE)
+    # The tag it moves to (``newValue``), "" where it moves a digest alone.
+    tag: str = Field(default="", pattern=f"{TAG}|^$")
+    # The digest it pins with the tag (``newDigest``), "" where it pins none.
+    digest: str = Field(default="", pattern=r"^(sha256:[0-9a-f]{64})?$")
+    # Renovate's word for the move (``updateType``): ``major``, ``minor``, ``patch``, ``digest``…
+    update_type: str = Field(default="", pattern=r"^([a-zA-Z]{1,39})?$")
+
+
 class Branch(ObservationRecord):
     """One branch as the run's report says Renovate left it
     (``controller/host/renovate.go`` readReport)."""
@@ -479,13 +500,8 @@ class Branch(ObservationRecord):
     result: str = Field(pattern=r"^[a-z][a-z-]{0,39}$")
     # The number of the pull request the branch has, None for none.
     pull_request: int | None = None
-    # The package files its upgrades change, as the repository names them.
-    files: list[str] = Field(default=[], max_length=20)
-
-
-# An image and a tag as a Compose file names them (Docker's reference grammar).
-IMAGE = r"^[a-z0-9][a-z0-9._/:-]{0,254}$"
-TAG = r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"
+    # Each image it moves, none from a run before HQ kept them.
+    upgrades: list[Upgrade] = Field(default=[], max_length=20)
 
 
 class Pin(ObservationRecord):

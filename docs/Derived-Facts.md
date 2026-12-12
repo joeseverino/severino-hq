@@ -1012,7 +1012,10 @@ mode 0600, to `dependency-updates.json` in the directory root gives the pass as
 `RENOVATE_CHECKED_BRANCHES`, which opens each as a ticked box of its
 Dependency Dashboard would. A pass given no such directory mints nothing and
 logs why. Root runs Renovate with `reportType` `file`, reads each branch's
-`result` and `prNo` from the report, and each pin of its `docker-compose`
+`result` and `prNo` from the report, with each image its upgrades move (of the
+`docker` datasource): the package file, the image (`depName`), the tag and
+digest it moves to (`newValue`, `newDigest`) and Renovate's `updateType`, an
+upgrade out of shape left out; and each pin of its `docker-compose`
 package files as Renovate's lookup left it: the tag it read (`currentValue`),
 each newer tag its rules let it offer (each update's `newValue`), and its
 `skipReason`. A pin whose image, tag or offers do not fit their shape is kept
@@ -1021,7 +1024,7 @@ keeps none, so a pin left out never reads as a file Renovate does not read.
 Root gives the next pass its result read-only, named by `SEVERINO_DEPENDENCY_RUN`:
 
 ```json
-{"version":1,"started_at":"…","finished_at":"…","runs":[{"owner":"example","repositories":["example/app"],"exit_code":0,"outcome":"ok","branches":[{"repository":"example/app","branch":"renovate/example-2.x","result":"pr-created","pull_request":52,"files":["compose/example/compose.yaml"]}],"pins":[{"repository":"example/app","file":"compose/example/compose.yaml","image":"example/app","current":"1.4.0","offers":["2.0.1"],"skipped":""}]}]}
+{"version":1,"started_at":"…","finished_at":"…","runs":[{"owner":"example","repositories":["example/app"],"exit_code":0,"outcome":"ok","branches":[{"repository":"example/app","branch":"renovate/example-2.x","result":"pr-created","pull_request":52,"upgrades":[{"file":"compose/example/compose.yaml","image":"example/app","tag":"2.0.1","digest":"sha256:…","update_type":"major"}]}],"pins":[{"repository":"example/app","file":"compose/example/compose.yaml","image":"example/app","current":"1.4.0","offers":["2.0.1"],"skipped":""}]}]}
 ```
 
 `outcome` is `ok`, `failed` or `timeout`; any other shape is refused. The run's
