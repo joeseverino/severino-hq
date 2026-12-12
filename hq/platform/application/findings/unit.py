@@ -273,7 +273,7 @@ def stopped_reporting(
         severity=severity,
         gist=say(t"Last seen {when(seen_at)}."),
         evidence=(("Last seen", when(seen_at)),),
-        fixes=on_unit(f"infrastructure.resource.{verb}", unit, None, "Start worker", intent="Start worker"),
+        fixes=on_unit(f"infrastructure.resource.{verb}", unit, None, intent="Start worker"),
         primary=primary,
         follows=unit_causes(estate, unit),
         look_into=LookInto(machine=unit_machine(estate, unit), service_unit=unit),
@@ -340,9 +340,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 fixes=tuple(
-                    step
-                    for unit in failed
-                    for step in on_unit("infrastructure.resource.start", unit.unit, node.label, f"Start {unit.named}")
+                    step for unit in failed for step in on_unit("infrastructure.resource.start", unit.unit, node.label)
                 ),
                 look_into=LookInto(service_unit=failed[0].unit if len(failed) == 1 else ""),
                 # A job cannot start without a unit it requires, so its failure
@@ -370,9 +368,7 @@ _failed_by_name = OnEachMachine(
     fixes=lambda node, row: tuple(
         step
         for unit in row.failed
-        for step in ByHand.on(
-            node.label, f"Start {unit.said}", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED
-        )
+        for step in ByHand.on(node.label, "Restart", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED)
     ),
 )
 
@@ -421,13 +417,13 @@ SETUP = {
     ),
     "Switched off": Setup(
         "Turning {it} on sets {it} up.",
-        "Turn on {unit}",
+        "Turn on",
         lambda unit: f"systemctl enable --now {shlex.quote(unit.unit)}",
         ("infrastructure.resource.enable", "infrastructure.resource.start"),
     ),
     "Not started": Setup(
         "Starting {it} sets {it} up.",
-        "Start {unit}",
+        "Start",
         lambda unit: f"systemctl start {shlex.quote(unit.unit)}",
         ("infrastructure.resource.start",),
     ),
@@ -449,14 +445,13 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
         command = setup.command(unit)
         if command in steps:
             continue
-        label = setup.label.format(unit=unit.named)
         if not setup.verbs:
-            steps[command] = ByHand.on(node.label, label, command, Why.NOT_GRANTED)
+            steps[command] = ByHand.on(node.label, setup.label, command, Why.NOT_GRANTED)
             continue
         first, *rest = setup.verbs
         key = unit_key(unit.unit)
         steps[command] = (
-            *on_unit(first, unit.unit, node.label, label, command=command),
+            *on_unit(first, unit.unit, node.label, command=command, intent=setup.label),
             *(Does(verb, key) for verb in rest if key),
         )
     return sentence, tuple(fix for fixes in steps.values() for fix in fixes)
@@ -586,7 +581,7 @@ _restarting = OnEachMachine(
         ("How it last ended", _ended(unit)),
     ),
     fixes=lambda node, unit: on_unit(
-        "infrastructure.resource.reset_failed", unit.unit, node.label, "Clear restart count"
+        "infrastructure.resource.reset_failed", unit.unit, node.label, intent="Clear restart count"
     ),
 )
 

@@ -278,7 +278,6 @@ def on_unit(
     capability: str,
     unit: str,
     machine: str | None,
-    label: str,
     *,
     command: str = "",
     notes: tuple[str, ...] = (),
@@ -286,10 +285,12 @@ def on_unit(
 ) -> tuple[Fix, ...]:
     """``capability`` on the declaration of HQ's own ``unit``, shown to a
     reader who may not press it as the systemctl command of its verb, or
-    ``command``, labeled ``label``: on ``machine`` over ssh, or where they are
-    for None; that command alone for a unit HQ does not declare. ``intent``
-    tells its press apart from another unit's on the same item."""
+    ``command``: on ``machine`` over ssh, or where they are for None; that
+    command alone for a unit HQ does not declare. Both say the command's
+    words, or ``intent``'s where those tell it apart from another unit's on
+    the same item, so no unit's own title is ever a control's label."""
 
+    label = intent or capability_words(capability)
     line = command or f"systemctl {capability.rpartition('.')[2].replace('_', '-')} {shlex.quote(unit)}"
     # A verb HQ holds is the reader's to run by hand only where they are not granted it.
     by_hand = (

@@ -80,7 +80,7 @@ class ConnectionListView(PageMixin, TemplateView):
         if settings.SEVERINO_OIDC_ENABLED:
             context["sign_in_key"] = sign_in()
         # Reading the vault now is starting the refresh unit.
-        fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, READ_VAULT, intent=READ_VAULT)
+        fixes = on_unit("infrastructure.resource.start", SECRETS_UNIT, None, intent=READ_VAULT)
         context["read_vault"] = offered(fixes, web_principal(self.request.user))
         context["page_facts"] = render_to_string("control_plane/_connection_summary.html", context)
         return context

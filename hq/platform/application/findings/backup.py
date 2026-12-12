@@ -124,7 +124,6 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                     "infrastructure.resource.start",
                     BACKUP_UNIT,
                     unit_machine(estate, BACKUP_UNIT),
-                    "Run backup",
                     intent="Run backup",
                 )
                 if copy.manages

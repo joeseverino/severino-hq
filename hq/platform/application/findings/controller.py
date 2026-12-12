@@ -716,7 +716,7 @@ def _refresh_steps(machine: str) -> tuple[Fix, ...]:
     """How the owner runs the refresh job again on its machine."""
 
     unit = SECRETS_UNIT
-    return on_unit("infrastructure.resource.start", unit, machine, "Run refresh job", intent="Run refresh job")
+    return on_unit("infrastructure.resource.start", unit, machine, intent="Run refresh job")
 
 
 def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:

@@ -1,5 +1,6 @@
 from hq.platform.core.testing import declare
 
+from ....findings.steps import ByHand, Why
 from ....tone import Tone
 from .. import NOW, Example, Examples, Raised, Says, ago, on, stored
 from .health import EDGE, KIND as HEALTH, health, on_edge
@@ -11,6 +12,7 @@ SERVICE = "severino-hq-example.service"
 TIMER = "severino-hq-example.timer"
 FOREIGN = "example-upload.service"
 SECRETS = "severino-hq-secrets.service"
+APPLY = "Apply example-apps at commit 3a0c140475e4f1a5bbb4c472afd3d06de8b28394 to example-controller"
 
 
 def service(unit: str = SERVICE, **said) -> dict:
@@ -176,6 +178,17 @@ EXAMPLES = (
             raising(
                 looping(active="failed", sub="failed", result="start-limit-hit"),
                 raises=(on("example-controller", "“Example upload” failed"),),
+            ),
+            # A unit's title, however long, names it in the claim and never
+            # on the control that starts it, which says its command's words.
+            raising(
+                failed(title=APPLY),
+                raises=(
+                    Raised(
+                        on_host(f"“{APPLY}” failed"),
+                        steps=ByHand.on("example-controller", "Start", f"systemctl start {SERVICE}", Why.NOT_GRANTED),
+                    ),
+                ),
             ),
             # A title holds whatever its unit file says, a "|" included.
             raising(

@@ -176,12 +176,6 @@ def failed_units(estate: FindingEstate) -> dict[str, frozenset[str]]:
     }
 
 
-def _job(rendering: Rendering, among: tuple[Rendering, ...]) -> str:
-    """The words that tell one refresh job from another, when there are several."""
-
-    return f" ({rendering.name})" if len(among) > 1 else ""
-
-
 def _run_again(
     node: TopologyNode,
     renderings: tuple[Rendering, ...],
@@ -197,7 +191,6 @@ def _run_again(
             "infrastructure.resource.start",
             unit,
             node.label,
-            "Run refresh job" + _job(rendering, renderings),
             notes=notes,
             intent="Run refresh job",
         )
