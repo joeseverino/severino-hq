@@ -9756,18 +9756,8 @@
       },
       "CloudflareZoneSpec": {
         "additionalProperties": false,
-        "description": "A domain HQ is responsible for, and the connection that serves it.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. No settings yet: zone posture (TLS mode, minimum version,\nHSTS) is read through `cloudflare_api`, and declaring it is the next field\nset here.",
+        "description": "A domain HQ is responsible for.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. The connection that serves it is the one its read came\nthrough, kept in its status. No settings yet: zone posture (TLS mode,\nminimum version, HSTS) is read through `cloudflare_api`, and declaring it\nis the next field set here.",
         "properties": {
-          "connection_ref": {
-            "description": "The connection that manages this zone.",
-            "maxLength": 160,
-            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-            "title": "Served by",
-            "type": "string",
-            "x-hq-records": {
-              "resource": "connections"
-            }
-          },
           "zone": {
             "description": "The domain itself, e.g. example.com.",
             "maxLength": 253,
@@ -9777,8 +9767,7 @@
           }
         },
         "required": [
-          "zone",
-          "connection_ref"
+          "zone"
         ],
         "type": "object"
       },
@@ -48625,6 +48614,19 @@
             "style": "form"
           },
           {
+            "description": "True for the jobs HQ's schedule ran that ended well and said nothing too; absent, they are left out.",
+            "explode": true,
+            "in": "query",
+            "name": "routine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Routine work",
+              "type": "boolean"
+            },
+            "style": "form"
+          },
+          {
             "description": "The order the records come in; absent, the best match first for a search, else still failing first.",
             "explode": true,
             "in": "query",
@@ -48685,6 +48687,7 @@
                   "query.limit": "$request.query.limit",
                   "query.page": "$response.body#/data/next",
                   "query.query": "$request.query.query",
+                  "query.routine": "$request.query.routine",
                   "query.sort": "$request.query.sort",
                   "query.state": "$request.query.state"
                 }
