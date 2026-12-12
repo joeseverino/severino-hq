@@ -639,6 +639,16 @@ held to the same size.
 `tools/browser/probes/boxes.py`), on every page and width the
 layout checks read.
 
+**Words share their line's baseline.** Every run of words on a line stands on
+that line's baseline: a chip, a pill, a change's two values, a band's facts,
+and a target among words. A link or words that open a tip, set in a line of
+words, are a target tall by their padding, which leaves the line its height
+and the target on its baseline; a box of a line's own a target tall set by its
+top drops its words below their neighbors'.
+*Gate:* the survey's `words off their line` (`WORDS_OFF_THEIR_LINE` in
+`tools/browser/probes/overlaps.py`), on every line of every page and width
+the layout checks read.
+
 A printed page's provenance belongs in its frame's `print_footer` block;
 the page frame owns its visibility and typography.
 
@@ -698,9 +708,7 @@ Alignment:
 - Sections and cards that share a row start their frames together, whatever
   their heads hold, and in a flow they end together too, the dashboard's
   included. Each holds its contents at its top and its foot at its bottom.
-- A chip, a change's two values and a band's facts sit on the baseline of the
-  line they share, and a box set in a line that cuts what it holds is set by
-  its top.
+- A box set in a line that cuts what it holds is set by its top.
 - A band of insights or choices lays out as whole even rows, and each of its
   cells keeps its padding; so does any filled box. A band of facts sizes its
   cells by what they hold.
