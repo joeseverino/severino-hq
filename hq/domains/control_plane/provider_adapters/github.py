@@ -266,7 +266,7 @@ PROPOSAL = ProviderSpec(
     console_label="Open pull requests on GitHub",
     declaration_only=True,
     ends_with=PROPOSE,
-    unobserved_reason="Each proposal reports the pull request it opened.",
+    unobserved_reason="Each one reports the pull request it opened.",
     status_type=GitHubProposalStatus,
 )
 DEPLOYMENT_KIND = "github.deployment"

@@ -32,7 +32,7 @@ type GitHubProposalSpec = runtime.GitHubProposalSpec
 func (r *Registry) githubPropose(ctx context.Context, spec GitHubProposalSpec, _ Object, apply bool) (Result, error) {
 	prefix := string(runtime.GitHubPullBranchProposal)
 	if !strings.HasPrefix(spec.Branch, prefix) || len(spec.Branch) == len(prefix) || strings.Contains(spec.Branch, "..") {
-		return Result{}, &ProviderError{Message: "a proposal's branch is one of HQ's own, under " + prefix}
+		return Result{}, &ProviderError{Message: "a proposed change's branch is one of HQ's own, under " + prefix}
 	}
 	if _, ok := composeApp(spec.Path); !ok {
 		return Result{}, &ProviderError{Message: spec.Path + " is not an app's Compose file"}
@@ -72,7 +72,7 @@ func (r *Registry) githubPropose(ctx context.Context, spec GitHubProposalSpec, _
 	}
 	base := described.DefaultBranch
 	if base == "" || base == spec.Branch {
-		return Result{}, &ProviderError{Message: "a proposal is never written to " + spec.Repository + "'s default branch"}
+		return Result{}, &ProviderError{Message: "a proposed change is never written to " + spec.Repository + "'s default branch"}
 	}
 	head, err := json200(api.ReposGetCommitWithResponse(ctx, owner, repo, base))
 	if err != nil {
