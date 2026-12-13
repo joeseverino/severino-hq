@@ -152,7 +152,7 @@ func runOnce(dir string, shipped, names []string) ([]string, error) {
 		}
 		kind, remains := "", false
 		for _, part := range append([]string{file}, dropInsOf(name, shipped)...) {
-			assignments, err := serviceAssignments(filepath.Join(dir, part))
+			assignments, err := sectionAssignments(filepath.Join(dir, part), "[Service]")
 			if err != nil {
 				return nil, err
 			}
