@@ -223,13 +223,13 @@ func TestAReleaseVerifiesThenPullsItsWorkersImage(t *testing.T) {
 // A worker's image that is not signed, or not the source's, or programs its
 // units run that cannot be installed, are refused with the release, which
 // leaves production as it was.
-func TestAReleaseWhoseWorkerIsNotTheSourcesSignedImageIsRefused(t *testing.T) {
+func TestAReleaseRefusedBeforeItsHoldLeavesProductionAsItWas(t *testing.T) {
 	for name, setup := range map[string]func(f *fakeHost){
 		"its programs not installed": func(f *fakeHost) { f.pinsRunner(runnerImage); f.fail = []string{"install-programs"} },
-		"unsigned":           func(f *fakeHost) { f.pinsRunner(runnerImage); f.fail = []string{"/verifier/cosign verify"} },
-		"another repository": func(f *fakeHost) { f.pinsRunner(strings.Replace(runnerImage, "joeseverino", "someone-else", 1)) },
-		"by tag":             func(f *fakeHost) { f.pinsRunner(source.Runner() + ":latest") },
-		"none":               func(f *fakeHost) { _ = os.Remove(filepath.Join(f.image, AutomationImage)) },
+		"unsigned":                   func(f *fakeHost) { f.pinsRunner(runnerImage); f.fail = []string{"/verifier/cosign verify"} },
+		"another repository":         func(f *fakeHost) { f.pinsRunner(strings.Replace(runnerImage, "joeseverino", "someone-else", 1)) },
+		"by tag":                     func(f *fakeHost) { f.pinsRunner(source.Runner() + ":latest") },
+		"none":                       func(f *fakeHost) { _ = os.Remove(filepath.Join(f.image, AutomationImage)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)
