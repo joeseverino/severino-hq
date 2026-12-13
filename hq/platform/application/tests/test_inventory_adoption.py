@@ -454,9 +454,9 @@ class HQsOwnUnitsAreTheInstalledSetTests(TestCase):
 
         self.sweep(*(a_unit(name, **failed) for name in names))
         self.assertEqual(health(), dict.fromkeys(names, ResourceState.DEGRADED))
-        # Said once, by the rule that says why and how to start it again.
+        # Each said once, by the rule that says why and how to start it again.
         rules = [finding["rule"] for finding in findings(principal=cli_principal())["findings"]]
-        self.assertEqual((rules.count("unit-failed"), rules.count("reporting-a-fault")), (1, 0))
+        self.assertEqual((rules.count("unit-failed"), rules.count("reporting-a-fault")), (len(names), 0))
 
         self.sweep(*(a_unit(name) for name in names))
         self.assertEqual(health(), dict.fromkeys(names, ResourceState.HEALTHY))
