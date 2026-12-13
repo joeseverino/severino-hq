@@ -29,10 +29,13 @@ const SocketActivator = 0
 
 // DialActivated is DialTrusted for a socket answered by a process the kernel
 // reports as peer: SocketActivator for one systemd bound for its service,
-// which no account but root can have bound.
+// which no account but root can have bound. systemd owns the node it binds
+// and gives it the unit's SocketMode, so for another peer the node's owner
+// and mode say nothing: uid's closed directory is the boundary, and the
+// peer the connection reads proves who bound it.
 func DialActivated(path string, uid, peer int) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, _, _ string) (net.Conn, error) {
-		if err := trustedSocket(path, uid); err != nil {
+		if err := trustedSocket(path, uid, peer == uid); err != nil {
 			return nil, err
 		}
 		conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
@@ -58,7 +61,7 @@ func DialActivated(path string, uid, peer int) func(context.Context, string, str
 // for another account.
 var readPeerUID = PeerUID
 
-func trustedSocket(path string, uid int) error {
+func trustedSocket(path string, uid int, owned bool) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return &BridgeError{"the bridge socket path is not an absolute, clean path"}
 	}
@@ -84,6 +87,9 @@ func trustedSocket(path string, uid int) error {
 	}
 	if socket.Mode().Type() != fs.ModeSocket {
 		return &BridgeError{"the bridge socket path is not a socket"}
+	}
+	if !owned {
+		return nil
 	}
 	if owner, _, ok := hostcore.Ownership(socket); !ok || owner != uid {
 		return &BridgeError{"the bridge socket belongs to another account"}
