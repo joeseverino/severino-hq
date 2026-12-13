@@ -305,10 +305,7 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
     rows = (
         tables.Group(
             group.label,
-            tuple(
-                tables.Row((action(row), default(row), *map(setting, row.cells)))
-                for row in group.rows
-            ),
+            tuple(tables.Row((action(row), default(row), *map(setting, row.cells))) for row in group.rows),
         )
         for group in groups
     )
@@ -385,7 +382,9 @@ def _default(spec) -> tuple[str, tuple[str, ...]]:
         return Rule.APPROVE.label, ()
     if may_be_held_by_default(spec):
         names = tuple(
-            sorted(lower_first(kind_label(kind)) for kind, provider in PROVIDERS.items() if needs_approval(provider, spec))
+            sorted(
+                lower_first(kind_label(kind)) for kind, provider in PROVIDERS.items() if needs_approval(provider, spec)
+            )
         )
         if not names:
             return f"{Rule.APPROVE.label} for types that need approval", ()
