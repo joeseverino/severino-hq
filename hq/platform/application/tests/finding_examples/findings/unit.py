@@ -12,6 +12,7 @@ SERVICE = "severino-hq-example.service"
 TIMER = "severino-hq-example.timer"
 FOREIGN = "example-upload.service"
 SECRETS = "severino-hq-secrets.service"
+OTHER = "severino-hq-example-other.service"
 APPLY = "Apply example-apps at commit 3a0c140475e4f1a5bbb4c472afd3d06de8b28394 to example-controller"
 
 
@@ -157,6 +158,22 @@ EXAMPLES = (
                 readings={KIND: (failed(),)},
                 given=lambda: declare("example-unit", KIND, {"unit": SERVICE}),
                 raises=(Raised(FAILED, presses=("infrastructure.resource.start",)),),
+            ),
+            # Two it declares are each started by a press that names its unit.
+            Example(
+                readings={KIND: (failed(), failed(OTHER))},
+                given=lambda: (
+                    declare("example-unit", KIND, {"unit": SERVICE}),
+                    declare("example-other", KIND, {"unit": OTHER}),
+                ),
+                raises=(
+                    Raised(
+                        on_host("2 HQ units failed"),
+                        presses=("infrastructure.resource.start", "infrastructure.resource.start"),
+                        worded=(f"Start: {SERVICE}", f"Start: {OTHER}"),
+                        reason="",
+                    ),
+                ),
             ),
             # A failed job its timer starts again is attention.
             raising(failed(), timer(), raises=(Raised((FAILED[0], FAILED[1]), severity=Tone.ATTENTION),)),

@@ -537,12 +537,18 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            # Failing several, each check's mark is its own on the container's page,
-            # never a row of presses whose words are alike.
+            # Failing several, each check's mark says the check it marks.
             box(
                 runtimes=(runtime("web", privileged=True, user="", mounts=[SOCKET]),),
                 declared={"web": {}},
-                raises=(Raised(on("web", "Runs privileged, holds the Docker socket")),),
+                raises=(
+                    Raised(
+                        on("web", "Runs privileged, holds the Docker socket"),
+                        presses=("infrastructure.resource.update", "infrastructure.resource.update"),
+                        worded=("Mark as intended: Runs privileged", "Mark as intended: Holds the Docker socket"),
+                        reason="",
+                    ),
+                ),
             ),
             # The socket is marked where the container is watched, else adopted.
             box(

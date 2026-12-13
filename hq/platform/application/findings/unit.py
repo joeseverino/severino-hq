@@ -452,7 +452,7 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
         key = unit_key(unit.unit)
         steps[command] = (
             *on_unit(first, unit.unit, node.label, command=command, intent=setup.label),
-            *(Does(verb, key) for verb in rest if key),
+            *(Does(verb, key, part=unit.unit) for verb in rest if key),
         )
     return sentence, tuple(fix for fixes in steps.values() for fix in fixes)
 

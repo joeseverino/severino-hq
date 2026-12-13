@@ -318,20 +318,40 @@ def offered(
     order, a ``Does`` they may not press said by its ``by_hand``. ``reads`` is
     what a fix that reads again reads.
 
-    Presses are kept by their words: one offered once per part (a mark per
-    check) is drawn where each part is named, since side by side their words
-    would not say which does what."""
+    Presses that share their words, each offered once per part (a start per
+    unit, a mark per check), each say the part they act on, so side by side
+    a reader tells which does what; where their parts do not tell them
+    apart, the first is offered alone, so a finding never loses its press."""
 
-    pressed: dict[str, dict[tuple[str, str], Press]] = {}
+    pressed: dict[str, dict[tuple[str, str], tuple[Does, Press]]] = {}
     rest: list[ByHand | Do] = []
     for fix in fixes:
         if not isinstance(fix, Does):
             rest.append(fix)
         elif (press := _press(fix, principal, subject, reads)) is not None:
-            pressed.setdefault(press.link.label, {}).setdefault((press.link.method, press.link.url), press)
+            pressed.setdefault(press.link.label, {}).setdefault((press.link.method, press.link.url), (fix, press))
         elif fix.by_hand is not None:
             rest.append(fix.by_hand)
-    return (*(one for same in pressed.values() if len(same) == 1 for one in same.values()), *rest)
+    return (
+        *(press for same in pressed.values() for press in _told_apart(tuple(same.values()), principal, subject, reads)),
+        *rest,
+    )
+
+
+def _told_apart(
+    same: tuple[tuple[Does, Press], ...],
+    principal: Principal,
+    subject: TopologyNode | None,
+    reads: cadence.ControllerSweepCommand | None,
+) -> tuple[Press, ...]:
+    """Presses of one finding that share their words, each worded with the
+    part it acts on; the first alone where their parts do not tell them apart."""
+
+    parts = [fix.part for fix, _ in same]
+    if len(same) == 1 or not all(parts) or len(set(parts)) < len(parts):
+        return (same[0][1],)
+    worded = (_press(replace(fix, intent=f"{fix.label}: {fix.part}"), principal, subject, reads) for fix, _ in same)
+    return tuple(press for press in worded if press is not None)
 
 
 def _resolved(

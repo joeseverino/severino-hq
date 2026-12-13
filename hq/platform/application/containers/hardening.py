@@ -497,7 +497,8 @@ def help_for(item: Container, check: Check) -> Help:
     step = item.hardening.step(check)
     # Fixing it comes before marking it intended, where HQ can fix it.
     fix = fix_press(item, check.id)
-    return Help(fixes=(*((fix,) if fix else ()), *remedies, *((step,) if step else ())))
+    fixes = (*((fix,) if fix else ()), *remedies)
+    return Help(fixes=(*(replace(each, part=check.unmet) for each in fixes), *((step,) if step else ())))
 
 
 def _intended(item: Container, check: Check) -> Does:
