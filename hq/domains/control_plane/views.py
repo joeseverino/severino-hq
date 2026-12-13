@@ -165,7 +165,9 @@ def _removal_rows(resource) -> dict[str, tuple[tuple[str, str], ...]]:
 
     rows = _spec_rows(resource.kind, resource.key, resource.spec)
     beyond = tuple(
-        (row.label, value) for row in readout_rows(resource) if not row.covers and (value := row.observed or row.desired)
+        (row.label, value)
+        for row in readout_rows(resource)
+        if not row.covers and (value := row.observed or row.desired)
     )
     return {**rows, "primary": (*rows["primary"], *beyond)}
 
