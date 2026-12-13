@@ -1,4 +1,4 @@
-"""Mint HQ's read-only observer credentials, and wire its GitHub App, on the operator's machine.
+"""Mint HQ's scoped credentials, and wire its GitHub App, on the operator's machine.
 
 The tasks `mint:cloudflare`, `mint:tailscale` and `wire-github-app` run it
 (docs/Secrets.md, Minting observer credentials). A secret travels in memory and
@@ -25,6 +25,7 @@ import jwt
 from hq.platform.application.http_read import UNREACHABLE
 from tools.task import Usage
 lazy from hq.domains.control_plane.credential_reads import credential_permissions
+lazy from hq.domains.control_plane.permissions import Tailscale
 lazy from hq.platform.application.entity_links import https_url
 
 # The secrets the wiring sets, as HQ's posture check names them.
@@ -408,11 +409,14 @@ def _policy(policy: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str, Any]]) -> None:
-    """Add to an existing token the groups HQ asks for and it lacks.
+    """Add to an existing token the groups HQ asks for and it lacks, and take
+    back each write group it grants that HQ does not ask for.
 
     Update Token replaces the token's definition, so the body is the token as
     Token Details read it: every policy, condition, expiry and status, with
-    each group it lacks added to its first allow policy at that group's level.
+    each group it lacks added to its first allow policy at that group's level,
+    and each write HQ does not ask for gone from its allow policies (a policy
+    left with none, gone). A Read beyond what HQ asks stays.
     The token's secret is neither read nor changed; rolling it is a separate call.
     """
 
@@ -422,7 +426,8 @@ def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str
         raise UsageError("--token adds to a token that exists; --store names where a new one goes.")
     if not _TOKEN_ID.match(identifier):
         raise UsageError("A token id is 32 hexadecimal characters.")
-    resolved = resolve_permissions(listed(usage, "permissions", "cloudflare_api", "Permission list"), groups)
+    lines = listed(usage, "permissions", "cloudflare_api", "Permission list")
+    resolved = resolve_permissions(lines, groups)
     url = f"{session.api}/user/tokens/{identifier}"
     details = _cloudflare_result(session.send(Call("GET", url, token=token)), "the token's details") or {}
     policies = [_policy(policy) for policy in details.get("policies") or ()]
@@ -435,6 +440,7 @@ def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str
             and any(_level(key, value) == level for key, value in (policy.get("resources") or {}).items())
         ]
 
+    names = {str(group.get("id")): str(group.get("name")) for group in groups}
     added: list[str] = []
     for level, ids in resolved.items():
         held = {group["id"] for policy in allowing(level) for group in policy["permission_groups"]}
@@ -451,18 +457,43 @@ def cloudflare_extend(session: Session, token: str, groups: Sequence[Mapping[str
             )
         else:
             raise Refused(f"Token {identifier} grants nothing at the {level} level to extend. Mint a new one.")
-        names = {str(group.get("id")): str(group.get("name")) for group in groups}
         added += [f"{names[id_]} ({level})" for id_ in lacking]
-    if not added:
-        session.say(f"Token {identifier} already holds every permission HQ asks for.")
+    removed = _unasked_writes(policies, names, set(lines))
+    policies = [policy for policy in policies if policy["permission_groups"]]
+    if not (added or removed):
+        session.say(f"Token {identifier} holds every permission HQ asks for, and no write it does not.")
         return
+    change = "; ".join(
+        f"{verb}: {', '.join(names)}" for verb, names in (("adds", added), ("removes", removed)) if names
+    )
     if not usage.switch("apply"):
-        session.say(f"Would add {', '.join(added)} to token {identifier}.", "Nothing changed. Rerun with --apply.")
+        session.say(f"Would change token {identifier} ({change}).", "Nothing changed. Rerun with --apply.")
         return
     kept = {key: details[key] for key in ("condition", "expires_on", "not_before", "status") if key in details}
     body = {"name": details.get("name"), "policies": policies, **kept}
     _cloudflare_result(session.send(Call("PUT", url, token=token, json=body)), "the token's update")
-    session.say(f"Added {', '.join(added)} to token {identifier}.")
+    session.say(f"Changed token {identifier} ({change}).")
+
+
+def _unasked_writes(policies: list[dict[str, Any]], names: Mapping[str, str], asked: set[str]) -> list[str]:
+    """Take out of each allow policy the write groups HQ does not ask for at
+    its level, as "<name> (<level>)", and name each taken."""
+
+    removed: list[str] = []
+    for policy in policies:
+        if policy.get("effect") != "allow":
+            continue
+        levels = {_level(key, value) for key, value in (policy.get("resources") or {}).items()} - {""}
+        kept = []
+        for group in policy["permission_groups"]:
+            name = names.get(str(group["id"]), "")
+            granted = [f"{name} ({level})" for level in sorted(levels)]
+            if name and not name.endswith(" Read") and not asked.intersection(granted):
+                removed += granted
+            else:
+                kept.append(group)
+        policy["permission_groups"] = kept
+    return removed
 
 
 def cloudflare_plan(session: Session) -> Plan | None:
@@ -540,13 +571,14 @@ def tailscale_plan(session: Session) -> Plan:
     description = usage.text("description", "hq-observer")
     if not _DESCRIPTION.match(description):
         raise UsageError("The description is at most 50 letters, digits, hyphens and spaces.")
-    written = [scope for scope in scopes if not scope.endswith(":read")]
-    if written:
-        raise Refused(f"Every scope must be a read scope: {', '.join(written)}")
     if not scopes:
         raise Refused("The scope list is empty.")
+    tags = usage.repeated("tag")
+    # Tailscale refuses a client granted devices:core without one.
+    if Tailscale.DEVICES_CORE.api in scopes and not tags:
+        raise UsageError("A client granted devices:core needs a tag: pass --tag with the tag its devices take.")
     body: dict[str, Any] = {"keyType": "client", "description": description, "scopes": list(scopes)}
-    if tags := usage.repeated("tag"):
+    if tags:
         body["tags"] = list(tags)
     return Plan(body, (f"Would create OAuth client {description} with scopes:", *(f"  {scope}" for scope in scopes)))
 

@@ -15,6 +15,7 @@ from django.utils.text import Truncator
 from hq.domains.control_plane.names import in_zone, normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
+lazy from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from ..entity_links import entity_link
@@ -32,13 +33,13 @@ from .model import (
     fact_values,
     opens,
 )
-from .steps import Advice, ByHand, Do, Does, Why, Yours
+from .steps import Advice, ByHand, Do, Does, Runs, Why, Yours
 lazy from .. import exposure, zones
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import inventory_records
 lazy from ..infrastructure import enabled_resources
 lazy from ..path_model import Route
-lazy from ..paths import path_to, routed_names
+lazy from ..paths import answers_at, path_to, routed_names
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_nodes
 lazy from ..whereabouts import reads_containers_on
@@ -208,8 +209,15 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
 # ----- An Access application guarding a name nothing answers -----------------
 
 
+# A Cloudflare Access application HQ takes the name off; another list keeps the step by hand.
+def _the_name(finding: Finding, _node: object) -> str:
+    return finding.part_label
+
+
+_OFF_ACCESS = Runs("infrastructure.access_name.remove", target_of=_the_name)
+
+
 def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
-    routed = set(routed_names())
     # Only a name in a domain HQ reads can be said to have no record: a gate on
     # the provider's own login domain names nothing HQ could have seen.
     domains = zones.zone_names()
@@ -219,8 +227,8 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         for _snapshot, record in inventory_records(spec.kind):
             title = spec.title(record)
-            for name in sorted({normalized_hostname(host) for host in spec.hostnames(record)} - routed - {""}):
-                if "*" in name or not any(in_zone(name, zone) for zone in domains):
+            for name in sorted({normalized_hostname(host) for host in spec.hostnames(record)} - {""}):
+                if "*" in name or answers_at(name) or not any(in_zone(name, zone) for zone in domains):
                     continue
                 console = spec.console(record)
                 found.append(
@@ -239,6 +247,7 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
                                 label="Remove name",
                             ),
                         ),
+                        remedy=_OFF_ACCESS if spec.kind == ACCESS_APP_KIND else None,
                     )
                 )
     return distinct(found)
@@ -376,7 +385,6 @@ def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                     for item in wrong
                 ),
-                fixes=(Does("infrastructure.resource.reconcile", resource.key, intent="Reinstall certificate"),),
             )
         )
     return distinct(found)
@@ -429,9 +437,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _served_not_held,
         gathered=True,
-        remedy=Yours(
-            Do("Install HQ's certificate again, or point the site at it.", label="Reinstall certificate"),
-            "HQ cannot tell why the site serves another certificate.",
+        remedy=Runs(
+            "infrastructure.resource.reconcile",
+            intent="Reinstall certificate",
+            otherwise=Yours(
+                Do("Install HQ's certificate again, or point the site at it.", label="Reinstall certificate"),
+                "HQ cannot tell why the site serves another certificate.",
+            ),
         ),
         bars={Tone.SERIOUS: "a site serves a certificate HQ does not hold for it"},
     ),
@@ -477,7 +489,7 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         remedy=Yours(
             Do("Remove the name from the rule.", label="Remove name"),
-            "HQ cannot edit Access applications or access lists.",
+            "HQ edits Cloudflare Access applications, and no other access list.",
         ),
         bars={Tone.NEUTRAL: "an access rule names a name that no longer exists"},
         unserved_names=True,

@@ -50,6 +50,9 @@ type Checker struct {
 	GroupID               func(name string) (uint32, error)
 	// HostConfig is host.json, which names what holds the web's key.
 	HostConfig string
+	// Workerd is where the install puts the events Worker's runtime
+	// (WorkerdProgram).
+	Workerd string
 
 	failed, unverified bool
 }
@@ -77,6 +80,7 @@ func (c *Checker) Check(ctx context.Context) int {
 	c.signers(ctx)
 	c.webKey(ctx)
 	c.egress(ctx)
+	c.workerd(ctx)
 	c.rootsAlone(hostRelative, "a sudo rule runs %s as root")
 	c.rootsAlone(edgeRelative, "an edge installs %s as its root receiver")
 	c.room()
@@ -436,4 +440,28 @@ func SystemGroupID(name string) (uint32, error) {
 	}
 	gid, err := strconv.ParseUint(group.Gid, 10, 32)
 	return uint32(gid), err
+}
+
+// workerd: the events Worker's runtime is the release this one pins, and the
+// program the install verified. Another release is what this release's
+// install replaces, so it decides nothing; a program that is not the one the
+// install put there is a fault.
+func (c *Checker) workerd(ctx context.Context) {
+	reports, err := c.output(ctx, c.Workerd, "--version")
+	if err != nil || reports != WorkerdReports {
+		c.skip("%s is not workerd %s; this release's install puts it there", c.Workerd, WorkerdVersion)
+		return
+	}
+	installed, err := readWorkerdInstalled(c.Workerd)
+	digest, digestErr := fileDigest(c.Workerd)
+	switch {
+	case err != nil || digestErr != nil:
+		c.bad("%s has no record of the package it came from; 'sudo hq-host install' puts the pinned one there", c.Workerd)
+	case installed.Integrity != WorkerdIntegrity:
+		c.skip("%s came from another package than this release pins; this release's install replaces it", c.Workerd)
+	case digest != installed.SHA256:
+		c.bad("%s is not the program the install verified (sha256 %s); 'sudo hq-host install' puts the pinned one there", c.Workerd, digest)
+	default:
+		c.ok("%s is workerd %s, sha256 %s, from the package the Worker's lock pins", c.Workerd, WorkerdVersion, digest)
+	}
 }

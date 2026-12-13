@@ -203,7 +203,7 @@ STANDARD: tuple[_Check, ...] = (
             "Pin every action its workflows use to a commit, then require pinning in the Actions settings.",
             label="Pin actions",
         ),
-        unmet="Actions need not be pinned to a commit",
+        unmet="Unpinned actions can run",
         breaks=({"access": {"pinning_required": False}},),
     ),
     Check(

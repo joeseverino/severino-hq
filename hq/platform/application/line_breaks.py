@@ -12,7 +12,7 @@ from html import unescape
 from django.utils.html import conditional_escape
 from django.utils.safestring import SafeString, mark_safe
 
-from hq.platform.core.held_values import format_html
+from hq.platform.core.held_values import format_html, format_html_join
 
 from .labels import DOT, DOT_MARKUP
 from .printable import admitted
@@ -188,6 +188,24 @@ def button_words(value: object) -> SafeString:
     if "<" not in words:
         return words
     return format_html('<span class="button-words">{}</span>', words)
+
+
+def boxed_words(value: object, mark: object = "") -> SafeString:
+    """``value``'s words as ``breakable`` draws each, each a box of its own in
+    a row that wraps between them (``.words``, page.css), ``mark`` ending the
+    last: a phrase held whole on its line while the line has room, as a box
+    sized to a run of words is not in WebKit, which can lay them out a
+    fraction of a pixel wider than it measured them and break the last off."""
+
+    words = str(value).split()
+    return format_html(
+        '<span class="words">{}</span>',
+        format_html_join(
+            " ",
+            "<span>{}</span>",
+            ((breakable(word, mark if at == len(words) - 1 else ""),) for at, word in enumerate(words)),
+        ),
+    )
 
 
 def breakable(value: object, mark: object = "") -> SafeString:

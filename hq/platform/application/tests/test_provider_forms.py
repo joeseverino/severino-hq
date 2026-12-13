@@ -43,7 +43,7 @@ class ValidationOwnershipTests(TestCase):
         # text, so one has to exist for the form to have a valid answer: the
         # same reason the page that offers this form is only reachable from a
         # domain.
-        declare("example-com", "cloudflare.zone", {"zone": "example.com", "connection_ref": "cf-example"}, enabled=True)
+        declare("example-com", "cloudflare.zone", {"zone": "example.com"}, enabled=True)
         form = spec_form_class("cloudflare.dns_record")(
             {
                 "zone": "example.com",

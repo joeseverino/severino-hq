@@ -419,8 +419,13 @@ class GlobalSearchTests(TestCase):
             self.assertNotIn(python, body)
 
     def test_a_record_says_each_field_once_and_names_its_connection_only_to_be_found(self):
-        spec = {"zone": "example.com", "connection_ref": "example-dns"}
-        declare("example-zone", "cloudflare.zone", spec, status={**spec, "zone_id": "example-id"})
+        spec = {"zone": "example.com"}
+        declare(
+            "example-zone",
+            "cloudflare.zone",
+            spec,
+            status={**spec, "connection_ref": "example-dns", "zone_id": "example-id"},
+        )
 
         lines = SearchDocument.objects.get(scope="infrastructure", object_id="example-zone").body.splitlines()
 

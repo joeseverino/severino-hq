@@ -168,13 +168,6 @@ class AgentBlockView(CommandPress):
     success_url_name = "agent_policy"
 
 
-class AgentRemoveView(CommandPress):
-    """Remove one agent's client and what it holds."""
-
-    submits = REMOVE_AGENT
-    success_url_name = "agent_policy"
-
-
 class AgentDeviceApprovalView(CommandPress):
     """Approve one device an agent called from, or withdraw the approval."""
 
@@ -233,7 +226,7 @@ def agent_actions(standing: agent_activity.AgentStanding, here: str) -> tuple[Pa
     return _offered(
         _grant(standing, here),
         _set(SET_AGENT_BLOCK, "on", target, "blocked", "1"),
-        _set(REMOVE_AGENT, "", target),
+        PageAction.command(REMOVE_AGENT, standing.subject, query={"next": here}),
     )
 
 

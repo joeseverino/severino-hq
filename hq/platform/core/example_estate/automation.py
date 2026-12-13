@@ -819,7 +819,7 @@ UPGRADE_FAILED = Ended(
     ),
 )
 # How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.
-ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED}
+ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED, APPS_APPLY: APPLIED}
 # HQ's preview of the host playbook, stopped as it read the recap, and one that says nothing would change.
 HOST_PREVIEW_FAILED = Ended(
     Ending.TASK_FAILED,
@@ -1173,9 +1173,7 @@ def logins(refused: str = "") -> None:
         tried = [
             _tried(host, profile, refused=host == refused and profile == "read") for host in operation.input["hosts"]
         ]
-        report = ControllerReport(
-            success=True, observed_generation=operation.input["generation"], message="Tried the logins.", logins=tried
-        )
+        report = ControllerReport(success=True, observed_generation=operation.input["generation"], logins=tried)
         with doors.controller("report"):
             report_operation(str(operation.pk), report, controller_id=WORKER)
 
@@ -1184,7 +1182,9 @@ def _tried(host: str, profile: str, *, refused: bool) -> dict[str, str]:
     """One login as the worker reports it (``AutomationLoginRecord``)."""
 
     # Each machine's SSH connection is named for it in the example estate.
-    found = {"connection_ref": host, "machine": host, "profile": profile, "user": "hq-runner", "key": REFUSED_KEY}
+    # Each profile logs in as an account of its own, as an operator's do.
+    user = f"hq-{profile}".replace("_", "-")
+    found = {"connection_ref": host, "machine": host, "profile": profile, "user": user, "key": REFUSED_KEY}
     if not refused:
         return {**found, "outcome": "reached"}
-    return {**found, "outcome": "refused", "said": "hq-runner@192.0.2.10: Permission denied (publickey)."}
+    return {**found, "outcome": "refused", "said": f"{user}@192.0.2.10: Permission denied (publickey)."}

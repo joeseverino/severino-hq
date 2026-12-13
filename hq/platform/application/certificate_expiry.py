@@ -20,14 +20,13 @@ from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, inventory_records
 from .findings.model import Finding, FindingEstate, FindingRule
-from .findings.steps import Do, Does, Yours
+from .findings.steps import Do, Runs, Yours
 from .labels import capfirst, lower_first
 from .moments import expiry_words, moment
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
 from .ui import ended
-lazy from .certificate_renewal import RENEW
 lazy from .infrastructure import enabled_resources
 lazy from .projection import read_once
 lazy from .topology_estate import machine_nodes, readers_of
@@ -254,15 +253,20 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
             *((("Issued by", issuer),) if issuer else ()),
             *((("Serves", ", ".join(certificate.names)),) if names else ()),
         ),
-        fixes=_renewed_here(certificate),
     )
 
 
-def _renewed_here(certificate: HeldCertificate) -> tuple[Does, ...]:
-    """Its renewal, where HQ issues a certificate for exactly the names it serves."""
+# The command that renews a certificate HQ issues. Its renewals
+# (``certificate_renewal``) read it here, since that module reads this one.
+RENEW = "certificate.renew"
 
-    key = read_once("certificate_expiry.issued", _issued_here).get(frozenset(certificate.names))
-    return (Does(RENEW, key),) if certificate.names and key else ()
+
+def _renewed_here(finding: Finding, _node: object) -> str:
+    """The certificate HQ issues for exactly the names its finding's
+    certificate serves, the last of its part; "" where it issues none."""
+
+    names = finding.part.rpartition("|")[2]
+    return read_once("certificate_expiry.issued", _issued_here).get(frozenset(names.split(",")), "") if names else ""
 
 
 def _issued_here() -> dict[frozenset[str], str]:
@@ -283,9 +287,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         expiring,
         gathered=True,
-        remedy=Yours(
-            Do("Renew it at its provider.", label="Renew certificate"),
-            "HQ renews only a certificate it issues.",
+        remedy=Runs(
+            RENEW,
+            target_of=_renewed_here,
+            otherwise=Yours(
+                Do("Renew it at its provider.", label="Renew certificate"),
+                "HQ renews only a certificate it issues.",
+            ),
         ),
         bars={
             Tone.SERIOUS: f"a certificate in use expires within {SERIOUS_DAYS}",

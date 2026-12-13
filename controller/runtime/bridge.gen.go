@@ -86,6 +86,54 @@ func (e AutomationLoginRecordOutcome) Valid() bool {
 	}
 }
 
+// Defines values for CloudflareZoneTLSSpecMinTLSVersion.
+const (
+	N10 CloudflareZoneTLSSpecMinTLSVersion = "1.0"
+	N11 CloudflareZoneTLSSpecMinTLSVersion = "1.1"
+	N12 CloudflareZoneTLSSpecMinTLSVersion = "1.2"
+	N13 CloudflareZoneTLSSpecMinTLSVersion = "1.3"
+)
+
+// Valid indicates whether the value is a known member of the CloudflareZoneTLSSpecMinTLSVersion enum.
+func (e CloudflareZoneTLSSpecMinTLSVersion) Valid() bool {
+	switch e {
+	case N10:
+		return true
+	case N11:
+		return true
+	case N12:
+		return true
+	case N13:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CloudflareZoneTLSSpecSsl.
+const (
+	Flexible CloudflareZoneTLSSpecSsl = "flexible"
+	Full     CloudflareZoneTLSSpecSsl = "full"
+	Off      CloudflareZoneTLSSpecSsl = "off"
+	Strict   CloudflareZoneTLSSpecSsl = "strict"
+)
+
+// Valid indicates whether the value is a known member of the CloudflareZoneTLSSpecSsl enum.
+func (e CloudflareZoneTLSSpecSsl) Valid() bool {
+	switch e {
+	case Flexible:
+		return true
+	case Full:
+		return true
+	case Off:
+		return true
+	case Strict:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConditionType.
 const (
 	ConditionDegraded ConditionType = "Degraded"
@@ -274,11 +322,12 @@ func (e GitHubInstallationRecordSelection) Valid() bool {
 
 // Defines values for GitHubMergeRefusal.
 const (
-	GitHubMergeRefusalChecksFailing GitHubMergeRefusal = "checks_failing"
-	GitHubMergeRefusalChecksPending GitHubMergeRefusal = "checks_pending"
-	GitHubMergeRefusalHeadMoved     GitHubMergeRefusal = "head_moved"
-	GitHubMergeRefusalNotInstalled  GitHubMergeRefusal = "not_installed"
-	GitHubMergeRefusalNotMergeable  GitHubMergeRefusal = "not_mergeable"
+	GitHubMergeRefusalChecksFailing    GitHubMergeRefusal = "checks_failing"
+	GitHubMergeRefusalChecksPending    GitHubMergeRefusal = "checks_pending"
+	GitHubMergeRefusalHeadMoved        GitHubMergeRefusal = "head_moved"
+	GitHubMergeRefusalNotDefaultBranch GitHubMergeRefusal = "not_default_branch"
+	GitHubMergeRefusalNotInstalled     GitHubMergeRefusal = "not_installed"
+	GitHubMergeRefusalNotMergeable     GitHubMergeRefusal = "not_mergeable"
 )
 
 // Valid indicates whether the value is a known member of the GitHubMergeRefusal enum.
@@ -290,9 +339,53 @@ func (e GitHubMergeRefusal) Valid() bool {
 		return true
 	case GitHubMergeRefusalHeadMoved:
 		return true
+	case GitHubMergeRefusalNotDefaultBranch:
+		return true
 	case GitHubMergeRefusalNotInstalled:
 		return true
 	case GitHubMergeRefusalNotMergeable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubProposalRefusal.
+const (
+	GitHubProposalRefusalNoService    GitHubProposalRefusal = "no_service"
+	GitHubProposalRefusalNotInstalled GitHubProposalRefusal = "not_installed"
+	GitHubProposalRefusalNotPlanned   GitHubProposalRefusal = "not_planned"
+	GitHubProposalRefusalUnchanged    GitHubProposalRefusal = "unchanged"
+)
+
+// Valid indicates whether the value is a known member of the GitHubProposalRefusal enum.
+func (e GitHubProposalRefusal) Valid() bool {
+	switch e {
+	case GitHubProposalRefusalNoService:
+		return true
+	case GitHubProposalRefusalNotInstalled:
+		return true
+	case GitHubProposalRefusalNotPlanned:
+		return true
+	case GitHubProposalRefusalUnchanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubPullBranch.
+const (
+	GitHubPullBranchProposal GitHubPullBranch = "hq/harden/"
+	GitHubPullBranchUpdate   GitHubPullBranch = "renovate/"
+)
+
+// Valid indicates whether the value is a known member of the GitHubPullBranch enum.
+func (e GitHubPullBranch) Valid() bool {
+	switch e {
+	case GitHubPullBranchProposal:
+		return true
+	case GitHubPullBranchUpdate:
 		return true
 	default:
 		return false
@@ -718,6 +811,7 @@ const (
 	InboundProviderCloudflareAPI InboundProvider = "cloudflare_api"
 	InboundProviderGitHubApp     InboundProvider = "github_app"
 	InboundProviderHost          InboundProvider = "host"
+	InboundProviderPocketID      InboundProvider = "pocket_id"
 	InboundProviderTailscale     InboundProvider = "tailscale"
 )
 
@@ -730,6 +824,8 @@ func (e InboundProvider) Valid() bool {
 		return true
 	case InboundProviderHost:
 		return true
+	case InboundProviderPocketID:
+		return true
 	case InboundProviderTailscale:
 		return true
 	default:
@@ -740,6 +836,7 @@ func (e InboundProvider) Valid() bool {
 // Defines values for InboundSource.
 const (
 	InboundSourceHost   InboundSource = "host"
+	InboundSourceLocal  InboundSource = "local"
 	InboundSourceWorker InboundSource = "worker"
 )
 
@@ -747,6 +844,8 @@ const (
 func (e InboundSource) Valid() bool {
 	switch e {
 	case InboundSourceHost:
+		return true
+	case InboundSourceLocal:
 		return true
 	case InboundSourceWorker:
 		return true
@@ -1105,6 +1204,7 @@ const (
 	ResourceKindCalendarSubscription         ResourceKind = "calendar.subscription"
 	ResourceKindCloudflareAPIToken           ResourceKind = "cloudflare.api_token"
 	ResourceKindCloudflareAccessApp          ResourceKind = "cloudflare.access_app"
+	ResourceKindCloudflareAccessNames        ResourceKind = "cloudflare.access_names"
 	ResourceKindCloudflareAccessServiceToken ResourceKind = "cloudflare.access_service_token"
 	ResourceKindCloudflareAlert              ResourceKind = "cloudflare.alert"
 	ResourceKindCloudflareContactInbox       ResourceKind = "cloudflare.contact_inbox"
@@ -1115,7 +1215,9 @@ const (
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
 	ResourceKindCloudflareWorker             ResourceKind = "cloudflare.worker"
+	ResourceKindCloudflareWorkersDev         ResourceKind = "cloudflare.workers_dev"
 	ResourceKindCloudflareZone               ResourceKind = "cloudflare.zone"
+	ResourceKindCloudflareZoneTLS            ResourceKind = "cloudflare.zone_tls"
 	ResourceKindDNSReverse                   ResourceKind = "dns.reverse"
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
@@ -1124,6 +1226,7 @@ const (
 	ResourceKindGitHubInstallation           ResourceKind = "github.installation"
 	ResourceKindGitHubOpenPullRequest        ResourceKind = "github.open_pull_request"
 	ResourceKindGitHubProfile                ResourceKind = "github.profile"
+	ResourceKindGitHubProposal               ResourceKind = "github.proposal"
 	ResourceKindGitHubPullRequest            ResourceKind = "github.pull_request"
 	ResourceKindGitHubRepository             ResourceKind = "github.repository"
 	ResourceKindGitHubWebhook                ResourceKind = "github.webhook"
@@ -1170,6 +1273,7 @@ const (
 	ResourceKindTLSUploadedCertificate       ResourceKind = "tls.uploaded_certificate"
 	ResourceKindTailscaleDNS                 ResourceKind = "tailscale.dns"
 	ResourceKindTailscaleDevice              ResourceKind = "tailscale.device"
+	ResourceKindTailscaleOAuthClient         ResourceKind = "tailscale.oauth_client"
 	ResourceKindTailscalePolicy              ResourceKind = "tailscale.policy"
 	ResourceKindTailscaleSettings            ResourceKind = "tailscale.settings"
 	ResourceKindTailscaleUser                ResourceKind = "tailscale.user"
@@ -1202,6 +1306,8 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindCloudflareAccessApp:
 		return true
+	case ResourceKindCloudflareAccessNames:
+		return true
 	case ResourceKindCloudflareAccessServiceToken:
 		return true
 	case ResourceKindCloudflareAlert:
@@ -1222,7 +1328,11 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindCloudflareWorker:
 		return true
+	case ResourceKindCloudflareWorkersDev:
+		return true
 	case ResourceKindCloudflareZone:
+		return true
+	case ResourceKindCloudflareZoneTLS:
 		return true
 	case ResourceKindDNSReverse:
 		return true
@@ -1239,6 +1349,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubOpenPullRequest:
 		return true
 	case ResourceKindGitHubProfile:
+		return true
+	case ResourceKindGitHubProposal:
 		return true
 	case ResourceKindGitHubPullRequest:
 		return true
@@ -1331,6 +1443,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindTailscaleDNS:
 		return true
 	case ResourceKindTailscaleDevice:
+		return true
+	case ResourceKindTailscaleOAuthClient:
 		return true
 	case ResourceKindTailscalePolicy:
 		return true
@@ -1523,6 +1637,7 @@ const (
 	SweptR2Backup                     SweptKind = "r2.backup"
 	SweptTailscaleDNS                 SweptKind = "tailscale.dns"
 	SweptTailscaleDevice              SweptKind = "tailscale.device"
+	SweptTailscaleOAuthClient         SweptKind = "tailscale.oauth_client"
 	SweptTailscalePolicy              SweptKind = "tailscale.policy"
 	SweptTailscaleSettings            SweptKind = "tailscale.settings"
 	SweptTailscaleUser                SweptKind = "tailscale.user"
@@ -1635,6 +1750,8 @@ func (e SweptKind) Valid() bool {
 		return true
 	case SweptTailscaleDevice:
 		return true
+	case SweptTailscaleOAuthClient:
+		return true
 	case SweptTailscalePolicy:
 		return true
 	case SweptTailscaleSettings:
@@ -1688,11 +1805,14 @@ func (e TailnetRange) Valid() bool {
 // Defines values for TailscaleScope.
 const (
 	TailscaleScopeDNSRead                      TailscaleScope = "dns:read"
+	TailscaleScopeDevicesCore                  TailscaleScope = "devices:core"
 	TailscaleScopeDevicesCoreRead              TailscaleScope = "devices:core:read"
 	TailscaleScopeDevicesPostureAttributesRead TailscaleScope = "devices:posture_attributes:read"
+	TailscaleScopeDevicesRoutes                TailscaleScope = "devices:routes"
 	TailscaleScopeDevicesRoutesRead            TailscaleScope = "devices:routes:read"
 	TailscaleScopeFeatureSettingsRead          TailscaleScope = "feature_settings:read"
 	TailscaleScopeNetworkingSettingsRead       TailscaleScope = "networking_settings:read"
+	TailscaleScopePolicyFile                   TailscaleScope = "policy_file"
 	TailscaleScopePolicyFileRead               TailscaleScope = "policy_file:read"
 	TailscaleScopeServicesRead                 TailscaleScope = "services:read"
 	TailscaleScopeUsersRead                    TailscaleScope = "users:read"
@@ -1703,15 +1823,21 @@ func (e TailscaleScope) Valid() bool {
 	switch e {
 	case TailscaleScopeDNSRead:
 		return true
+	case TailscaleScopeDevicesCore:
+		return true
 	case TailscaleScopeDevicesCoreRead:
 		return true
 	case TailscaleScopeDevicesPostureAttributesRead:
+		return true
+	case TailscaleScopeDevicesRoutes:
 		return true
 	case TailscaleScopeDevicesRoutesRead:
 		return true
 	case TailscaleScopeFeatureSettingsRead:
 		return true
 	case TailscaleScopeNetworkingSettingsRead:
+		return true
+	case TailscaleScopePolicyFile:
 		return true
 	case TailscaleScopePolicyFileRead:
 		return true
@@ -2031,6 +2157,24 @@ type CloudflareAccessAppRecord struct {
 	Type            string                                  `json:"type,omitempty"`
 }
 
+// CloudflareAccessNamesSpec A cloudflare.access_names declaration: the names taken off an Access application.
+type CloudflareAccessNamesSpec struct {
+	// AccountID The Cloudflare account the application is in.
+	AccountID string `json:"account_id"`
+
+	// AppID The Access application's ID.
+	AppID string `json:"app_id"`
+
+	// Removed The hostnames taken off its destinations.
+	Removed []string `json:"removed"`
+}
+
+// CloudflareAccessNamesStatus What a cloudflare.access_names apply leaves.
+type CloudflareAccessNamesStatus struct {
+	// Names The hostnames its destinations name after the apply.
+	Names []string `json:"names,omitempty"`
+}
+
 // CloudflareAccessServiceTokenAccessAppRef defines model for CloudflareAccessServiceTokenAccessAppRef.
 type CloudflareAccessServiceTokenAccessAppRef struct {
 	ID   string `json:"id,omitempty"`
@@ -2207,6 +2351,42 @@ type CloudflareWorkerWorkerVersionRecord struct {
 	Percentage float32 `json:"percentage,omitempty"`
 	Tag        string  `json:"tag,omitempty"`
 }
+
+// CloudflareWorkersDevSpec A cloudflare.workers_dev declaration: the Worker kept off workers.dev.
+type CloudflareWorkersDevSpec struct {
+	// AccountID The Cloudflare account the Worker runs in.
+	AccountID string `json:"account_id"`
+
+	// Worker The Worker's script name.
+	Worker string `json:"worker"`
+}
+
+// CloudflareWorkersDevStatus What a cloudflare.workers_dev apply leaves.
+type CloudflareWorkersDevStatus struct {
+	// Enabled Whether it answers at its workers.dev address.
+	Enabled bool `json:"enabled,omitempty"`
+
+	// PreviewsEnabled Whether its versions answer at Preview URLs.
+	PreviewsEnabled bool `json:"previews_enabled,omitempty"`
+}
+
+// CloudflareZoneTLSSpec A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.
+type CloudflareZoneTLSSpec struct {
+	// MinTLSVersion The lowest TLS version HQ sets the domain to accept.
+	MinTLSVersion CloudflareZoneTLSSpecMinTLSVersion `json:"min_tls_version"`
+
+	// Ssl The encryption mode HQ sets.
+	Ssl CloudflareZoneTLSSpecSsl `json:"ssl"`
+
+	// Zone The domain, e.g. example.com.
+	Zone string `json:"zone"`
+}
+
+// CloudflareZoneTLSSpecMinTLSVersion The lowest TLS version HQ sets the domain to accept.
+type CloudflareZoneTLSSpecMinTLSVersion string
+
+// CloudflareZoneTLSSpecSsl The encryption mode HQ sets.
+type CloudflareZoneTLSSpecSsl string
 
 // CommitVerification Whether GitHub verified the commit's signature, and the GitHub account that committed it.
 type CommitVerification struct {
@@ -2548,7 +2728,7 @@ type GitHubOpenPullRequestPullFile struct {
 	Status    string `json:"status,omitempty"`
 }
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under “renovate/“), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of “GitHubPullBranch“'s prefixes), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
 	Alerts          map[string]map[string]int       `json:"alerts,omitempty"`
 	Apps            []map[string]any                `json:"apps,omitempty"`
@@ -2611,6 +2791,53 @@ type GitHubProfileRecord struct {
 	Watched     []map[string]any `json:"watched,omitempty"`
 	Website     string           `json:"website,omitempty"`
 }
+
+// GitHubProposalRefusal Why a proposal opened no pull request, as its status says it.
+type GitHubProposalRefusal string
+
+// GitHubProposalSpec A github.proposal declaration: the one Compose file edit its pull request proposes.
+type GitHubProposalSpec struct {
+	// Body The pull request's description: what the change can break.
+	Body string `json:"body"`
+
+	// Branch The branch it is proposed from, under HQ's own prefix; never the default branch.
+	Branch string `json:"branch"`
+
+	// Path The Compose file it edits, from the repository's root.
+	Path string `json:"path"`
+
+	// Remove The keys it removes from the service.
+	Remove []string `json:"remove"`
+
+	// Repository The repository, as owner/name.
+	Repository GitHubProposalSpecRepository `json:"repository"`
+
+	// Service The service of the file it edits.
+	Service string `json:"service"`
+
+	// Set The keys it sets under the service, as a YAML mapping; each replaces its key.
+	Set string `json:"set"`
+
+	// Title The pull request's title, and its commit's message.
+	Title string `json:"title"`
+}
+
+// GitHubProposalSpecRepository The repository, as owner/name.
+type GitHubProposalSpecRepository = string
+
+// GitHubProposalStatus What a github.proposal reports: the pull request it opened or found open, or why none.
+type GitHubProposalStatus struct {
+	Committed string `json:"committed,omitempty"`
+	HeadSha   string `json:"head_sha,omitempty"`
+	Number    int    `json:"number,omitempty"`
+
+	// Refused Why a proposal opened no pull request, as its status says it.
+	Refused GitHubProposalRefusal `json:"refused,omitempty"`
+	URL     string                `json:"url,omitempty"`
+}
+
+// GitHubPullBranch The prefix of a branch HQ's app pull requests are opened from: Renovate's updates, and HQ's proposals.
+type GitHubPullBranch string
 
 // GitHubPullHeld One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.
 type GitHubPullHeld struct {
@@ -3358,6 +3585,9 @@ type InboundArrival struct {
 	// SaidAt When the body says the fact was said, in the provider's words.
 	SaidAt  string `json:"said_at,omitempty"`
 	Subject string `json:"subject,omitempty"`
+
+	// Token A back-channel logout's token, forwarded whole, which HQ verifies as its logout view does.
+	Token string `json:"token,omitempty"`
 }
 
 // InboundBatch What one source was told happened (inbound.apply_events). No events says it is listening.
@@ -4284,7 +4514,16 @@ type TailscaleDNSRecord struct {
 	SplitDNS         map[string][]string `json:"split_dns,omitempty"`
 }
 
-// TailscaleScope A read scope a Tailscale credential is granted, which a refused read names.
+// TailscaleOAuthClientRecord The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.
+type TailscaleOAuthClientRecord struct {
+	ConnectionRef string   `json:"connection_ref"`
+	ID            string   `json:"id"`
+	KeyType       string   `json:"key_type,omitempty"`
+	Scopes        []string `json:"scopes"`
+	Tags          []string `json:"tags,omitempty"`
+}
+
+// TailscaleScope A scope a Tailscale credential is granted, which a refused read or change names.
 type TailscaleScope string
 
 // TailscaleSettingsRecord One tailscale.settings record: Tailnet settings.

@@ -8,8 +8,9 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import StrEnum
 from functools import cache
-from typing import Annotated, Any, Literal, NamedTuple, get_args
+from typing import Annotated, Any, Literal, NamedTuple, get_args, get_type_hints
 
 from django.urls import NoReverseMatch
 from pydantic import (
@@ -21,7 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-from hq.platform.application.command_fields import NonEmpty, Reason, checked
+from hq.platform.application.command_fields import NonEmpty, Reason, checked, names_of
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import Listed, capfirst, dotted, field_label, plural
@@ -37,6 +38,19 @@ from .observations.contract import ReadingPart, ServiceFacet
 from .permissions import Permission
 
 logger = logging.getLogger("severino.providers")
+
+
+@cache
+def connection_fields(spec_type: type) -> frozenset[str]:
+    """The fields of ``spec_type`` that name a connection: which one HQ
+    reaches the thing through, never a fact of the thing itself."""
+
+    hints = get_type_hints(spec_type, include_extras=True)
+    return frozenset(
+        name
+        for name, hint in hints.items()
+        if (names := names_of(hint)) is not None and names.resource == "connections"
+    )
 
 
 @cache
@@ -303,6 +317,20 @@ def pointed(body: Any, path: str) -> str:
     return node if isinstance(node, str) else ""
 
 
+class Sender(StrEnum):
+    """Where a provider's sender runs, and so which copy of the events Worker
+    serves its route: Cloudflare's, for one on the internet, or the one on
+    HQ's own host in workerd, for one beside HQ, whose requests never leave
+    the host."""
+
+    REMOTE = "remote"
+    HOST = "host"
+
+
+# What a back-channel logout arrives as: its token, which HQ verifies itself.
+LOGOUT_ARRIVAL = "backchannel_logout"
+
+
 @dataclass(frozen=True, slots=True)
 class InboundSpec:
     """The events one provider tells HQ of, and the readings each makes due.
@@ -319,6 +347,12 @@ class InboundSpec:
     # rest; the readings it makes due.
     events: Mapping[str, tuple[str, ...]]
     path: str = ""
+    # Which copy of the Worker serves the route.
+    sender: Sender = Sender.REMOTE
+    # Where the provider posts an OpenID back-channel logout token, served by
+    # the Worker that serves ``path``: it forwards the token whole as a
+    # LOGOUT_ARRIVAL, and HQ verifies it as its logout view does.
+    logout_path: str = ""
     scheme: SignatureScheme | None = None
     # Where a batched body's JSON array of events is, each read on its own:
     # an RFC 6901 pointer, "" for a body that is the array; None for a body
@@ -388,6 +422,8 @@ class InboundSpec:
             )
         if self.unnamed_event and not self.event_pointer:
             raise ValueError("Only an event named in its body can arrive with no name.")
+        if self.logout_path and (not self.path or self.logout_path == self.path):
+            raise ValueError("A logout route is a second route of a provider the Worker already serves.")
 
     def declared(self, event: str) -> str:
         """The entry ``event`` is taken by: its own, else its name's before
@@ -400,6 +436,8 @@ class InboundSpec:
         """``event`` in words, its action after them, in the tone its
         words carry; its name as words for one HQ does not take."""
 
+        if self.logout_path and event == LOGOUT_ARRIVAL:
+            return "Sign-out"
         if not (entry := self.declared(event)):
             return field_label(event)
         words, tone = words_and_tone(self.named[entry])
@@ -637,6 +675,10 @@ class ProviderSpec:
     # empty. Required-ness describes the model; this describes the conversation,
     # and only the provider knows which of its own knobs are which.
     advanced_fields: tuple[str, ...] = ()
+    # Fields that say what a record is, where another value is another record
+    # (the domain HQ tracks): a kind whose every field is one offers no edit
+    # (``editable``).
+    fixed_fields: tuple[str, ...] = ()
     # What changing a field actually causes, as ``((field, sentence), ...)``.
     # Saving a new name onto a certificate is not "saving": HQ notices the
     # deployed certificate no longer covers what is declared and re-issues it
@@ -919,6 +961,23 @@ class ProviderSpec:
         fields = self.spec_type.model_fields
         if unknown := [name for name, _ in self.change_effects if name not in fields]:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
+        if unknown := [name for name in self.fixed_fields if name not in fields]:
+            raise ValueError(f"{self.kind!r} holds {', '.join(unknown)} fixed, a field its spec lacks.")
+
+    @property
+    def editable(self) -> bool:
+        """Whether a record of this kind has a field an edit can change."""
+
+        return bool(self.spec_type.model_fields.keys() - set(self.fixed_fields))
+
+    @property
+    def uncompared_fields(self) -> frozenset[str]:
+        """The fields a read is never held to: those no sweep can report back
+        (``unobservable_fields``), and each naming the connection HQ reaches
+        the thing through, which HQ chooses, so a read through another one is
+        never a change made outside HQ."""
+
+        return frozenset(self.unobservable_fields) | connection_fields(self.spec_type)
 
     def why_not_adoptable(self) -> Sentence:
         """Why a found record of this kind is never taken on, as a refusal says it."""

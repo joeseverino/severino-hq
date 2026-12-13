@@ -1169,6 +1169,39 @@ only reads. The `names-nothing` finding
 (`hq/platform/application/findings/reference.py`) reports a record whose
 connection no controller has, or whose domain HQ neither expects nor has read.
 
+### Inbound events
+
+A provider tells HQ something changed through the events Worker
+(`worker/`), never by dialing HQ. A provider's `INBOUND` declaration
+(`InboundSpec`) is the one source of each route: its path, how the Worker
+verifies it, where each event's name is, and the readings each event makes
+due. `manage.py inbound_worker` writes from it everything the Worker runs
+from, and the drift gate holds each file.
+
+The Worker runs in two places, the same code in both, so verification,
+routing, event naming and delivery have one implementation:
+
+- **On Cloudflare**, for senders on the internet (`Sender.REMOTE`), from
+  `wrangler.jsonc`. HQ's listener holds a socket to it over TLS.
+- **On HQ's host**, in workerd, for senders beside HQ (`Sender.HOST`, Pocket
+  ID's audit stream and back-channel logout), from
+  `deploy/workerd/hq-events.capnp`. workerd is the binary the Worker's tests
+  already run in, at the version `worker/package-lock.json` locks, so
+  Renovate moves both together: every setup, an install's and a deploy's,
+  fetches Cloudflare's
+  package at that version and refuses it unless it matches the lock's
+  integrity (`controller/host/workerd.gen.go`, generated from the lock), and
+  the image carries only the Worker's bundle. systemd binds its sockets
+  (`severino-hq-workerd.socket`), and the same listener process holds a
+  socket to it over a Unix socket.
+
+Each copy serves only its own senders' routes, by the `SENDERS` it is given.
+The listener names each batch's channel (`InboundSource`: `worker` or
+`local`, beside `host` for HQ's own host jobs), and `inbound.apply_events`
+is the one door every channel reports through. A reconnect on one channel
+asks again only the readings that channel carries. What each piece may
+reach, and why: [Security](Security.md#the-inbound-events-worker).
+
 ### The controller
 
 Controllers claim operations with an expiring lease and receive a minimal,
@@ -1813,7 +1846,8 @@ handler resolves the one adopted playbook whose manifest `fixes` the
 image-update finding and takes a `revision` input. It refuses none, and more
 than one, naming them, since HQ never picks. It also refuses a caller that the
 playbook's own run command would refuse (its authority, and an agent rule that
-denies it), a head that moved, an update whose diff GitHub did not give,
+denies it), a head that moved, an update open against any branch but the
+repository's default, an update whose diff GitHub did not give,
 checks that are not passing, and an approval at that head that is previewing,
 merging, applying or merged. Otherwise it writes the `github.pull_request`
 record at that head and queues the preview: a run of the playbook, as the
@@ -1831,7 +1865,10 @@ follow-on for the step's action once the step ends, however it ended
 preview queues the merge once for that preview, as its requester and
 approver (`resource_operations.queue_carried`), so a replayed report
 queues nothing and a merge GitHub refused is asked again by the next approval
-at the same head; the controller's settle
+at the same head. It is refused once they may no longer run the playbook, by
+what their role grants now (`security.held_now`), and the controller reads the
+pull request and refuses a merge into any branch but the default
+(`not_default_branch`). The controller's settle
 of the merge with its commit queues the apply, that commit as its `revision`
 (`automation_runs.queue_follow_up`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due
@@ -1995,6 +2032,16 @@ Its security properties:
   per playbook, one writer per machine (`_holding`), and a login for each
   machine (`reached`). A refused merge (`head_moved`, `checks_failing`, `checks_pending`) queues
   no run.
+
+A container's hardening finding offers Fix (`container.hardening.apply`,
+`app_update_open.py`), the one press that carries the change to the running
+container: it proposes the Compose edit as a pull request from a branch of
+HQ's own, and is that update's approval. Once a stored reading of the
+repository, which a check's end on GitHub makes due, holds every check on the
+commit HQ made passed, the sweep queues the preview as the person who pressed
+Fix, and the merge and apply follow as above. A head that moved since stops
+it, said on the update's Approve step. Its security properties are that
+module's.
 
 The press is the update finding's one remedy and the container page's Upgrade
 band, beside the pull request it reviews. The merge's `input` holds the head,

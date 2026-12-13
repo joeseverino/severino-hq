@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -30,6 +31,40 @@ type Config struct {
 	// ID (package sign); a host without it keeps the sign-in key in HQ's
 	// own state.
 	Signer *SignerConfig `json:"signer,omitempty"`
+	// LocalEvents is where this host's events Worker answers the senders
+	// beside HQ; a host without it answers on loopback alone.
+	LocalEvents *LocalEventsConfig `json:"local_events,omitempty"`
+}
+
+// LocalEventsConfig is the address the senders beside HQ reach its events
+// Worker on: an IP address of this host's and a port, such as the gateway of
+// the Docker network its senders' containers are on.
+type LocalEventsConfig struct {
+	Senders string `json:"senders"`
+}
+
+// localSenders is the address a host that names none answers its senders
+// on: loopback, which only a sender in the host's own network reaches.
+const localSenders = "127.0.0.1:8788"
+
+// Address is the address the senders reach the Worker on.
+func (l *LocalEventsConfig) Address() string {
+	if l == nil {
+		return localSenders
+	}
+	return l.Senders
+}
+
+// checkLocalEvents refuses an address that is not an IP literal and a port,
+// which the socket unit would otherwise resolve or read as something else.
+func checkLocalEvents(local *LocalEventsConfig) error {
+	if local == nil {
+		return nil
+	}
+	if address, err := netip.ParseAddrPort(local.Senders); err != nil || address.Port() == 0 || address.String() != local.Senders {
+		return errors.New("local_events.senders must be an IP address and a port, such as 192.0.2.1:8788")
+	}
+	return nil
 }
 
 // SignerConfig is what every assertion the TPM's keys sign names, so no
@@ -122,6 +157,9 @@ func ReadConfig(data []byte) (Config, error) {
 		return Config{}, err
 	}
 	if err := checkSigner(config.Signer); err != nil {
+		return Config{}, err
+	}
+	if err := checkLocalEvents(config.LocalEvents); err != nil {
 		return Config{}, err
 	}
 	return config, nil

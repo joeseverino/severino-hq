@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, TypedDict
 
-from ..answer_fields import AsRead, PageUrl, PullDraft, PullTitle, PullUrl
+from ..answer_fields import AsRead, PageUrl, PullDraft, PullTitle, PullUrl, RepositoryPage
 from ..answers.parts import ComposeProject, MeasurementPart
 from ..describe import Describe, listed
 from ..json_schemas import Written
@@ -39,12 +39,19 @@ class PullRequestPart(TypedDict):
 
 class RepositoryPart(TypedDict):
     name: Annotated[str, Describe("The repository's name, `owner/name`.")]
-    url: Annotated[str, Describe("The repository's page.")]
+    url: RepositoryPage
     default_branch: Annotated[str, Describe("The repository's default branch.")]
     head: Annotated[str, Describe("The commit the default branch is at; empty when not read.")]
     deployed: Annotated[str, Describe("The commit production runs; empty when unknown.")]
     verified: Annotated[bool, Describe("Whether the checks after its last deployment confirmed production.")]
     open_pull_requests: Annotated[list[PullRequestPart], Describe("Its open pull requests.")]
+
+
+class ComposePart(TypedDict):
+    repository: Annotated[str, Describe("The repository that holds its Compose file, `owner/name`.")]
+    app: Annotated[str, Describe("The app whose directory holds the file, `compose/<app>/`.")]
+    file: Annotated[str, Describe("The Compose file it runs from, as the repository names it from its root.")]
+    url: RepositoryPage
 
 
 class UsagePart(TypedDict):
@@ -85,7 +92,17 @@ class ContainerRecord(ContainerRow):
     project: Annotated[ProjectPart | None, Describe("The project it belongs to; null for none.")]
     repository: Annotated[
         RepositoryPart | None,
-        Describe("The repository whose pipeline deploys it; null when none deploys it."),
+        Describe(
+            "The repository that builds its image and whose pipeline deploys it; null when HQ reads none. "
+            "The Compose file it runs from is `compose`."
+        ),
+    ]
+    compose: Annotated[
+        ComposePart | None,
+        Describe(
+            "The repository that holds the Compose file it runs from, which a change to how it runs is made in; "
+            "null when no repository HQ reads holds that file."
+        ),
     ]
     runtime: Annotated[
         AsRead | None, Describe("How it is run, as Docker's inspect reports it; null when that was not read.")

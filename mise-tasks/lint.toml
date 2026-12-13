@@ -319,6 +319,8 @@ hide = true
 tags = ["fast"]
 sources = [
   "controller/**",
+  # workerd.gen.go's spec.
+  "worker/package-lock.json",
   "pyproject.toml",
   "uv.lock",
   "mise.toml",
@@ -381,10 +383,10 @@ extends = "drift"
 vars = { command = "posture_reference", writes = "docs/Posture.md" }
 
 ["lint:drift-inbound-worker"]
-description = "The inbound-events Worker's wrangler.jsonc, routes.json, pages and deploy tag are what the providers' INBOUND declares, and its arrival.json and arrival.ts the bridge contract's InboundArrival"
+description = "The inbound-events Worker's wrangler.jsonc, routes.json, pages and deploy tag, and the host's workerd config and key drop-in, are what the providers' INBOUND declares, and its arrival.json and arrival.ts the bridge contract's InboundArrival"
 hide = true
 extends = "drift"
-vars = { command = "inbound_worker", writes = "worker/wrangler.jsonc worker/src/generated/routes.json worker/src/generated/arrival.json worker/src/generated/arrival.ts worker/public/index.html worker/public/404.html worker/src/generated/deploy-tag" }
+vars = { command = "inbound_worker", writes = "deploy/workerd/hq-events.capnp deploy/systemd/severino-hq-workerd.service.d/10-keys.conf deploy/workerd/keys worker/wrangler.jsonc worker/src/generated/routes.json worker/src/generated/arrival.json worker/src/generated/arrival.ts worker/public/index.html worker/public/404.html worker/src/generated/deploy-tag" }
 
 ["lint:drift-font"]
 description = "The served font is its source cut to the characters HQ prints and the features its stylesheets use"

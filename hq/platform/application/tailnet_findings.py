@@ -1,6 +1,6 @@
 """Findings about the tailnet's policy and settings."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from django.utils.text import get_text_list
 
@@ -8,7 +8,6 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, T
 from hq.domains.control_plane.providers import PROVIDERS
 
 from . import trusted_networks
-from .command_routes import command_url
 from .findings.model import (
     Finding,
     FindingEstate,
@@ -16,10 +15,11 @@ from .findings.model import (
     Said,
     per_connection,
 )
-from .findings.steps import Do, Does, Yours
+from .findings.steps import Do, Runs, Yours
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants
 from .tone import Tone
 from .ui import agreed, counted, counted_forms, ended
+lazy from .infrastructure import enabled_resources
 
 
 def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -47,62 +47,46 @@ class _GrantedToNobody:
 
     rule: str
     shown_as: str
-    # The policy amendment offered.
-    capability: str
     one: str
     counted_as: tuple[str, str]
     many: str
-    # Its step, ``{names}`` in its text the names.
-    step: Do
 
     def __post_init__(self) -> None:
         counted_forms(*self.counted_as)
 
     def findings(self, estate: FindingEstate) -> tuple[Finding, ...]:
-        remedies = _policy_remedy(estate, self.capability)
         return per_connection(
             estate,
             self.rule,
             rule=self.rule,
             severity=Tone.NEUTRAL,
             shown_as=self.shown_as,
-            says=lambda _node, names: self._said(names, remedies),
+            says=lambda _node, names: self._said(names),
         )
 
-    def _said(self, names: tuple[str, ...], remedies: tuple[Does, ...]) -> Said:
+    def _said(self, names: tuple[str, ...]) -> Said:
         one = len(names) == 1
         joined = ", ".join(names)
         return {
             "claim": self.one.format(names=joined) if one else f"{counted(len(names), *self.counted_as)} {self.many}",
             # A title for several counts them, so its gist names them.
             "gist": "" if one else ended(joined),
-            "fixes": (*remedies, replace(self.step, text=self.step.text.format(names=joined))),
         }
 
 
 _EMPTY_GROUP_GRANTED = _GrantedToNobody(
     rule="empty-group-granted",
     shown_as="Empty group",
-    capability="tailnet.policy.remove_empty_groups",
     one="{names} has no members but is still granted access",
     counted_as=("group has", "groups have"),
     many="no members but are still granted access",
-    step=Do(
-        "Remove {names} from the policy's groups and from every rule that names them, or add their members.",
-        label="Fix group",
-    ),
 )
 _TAG_GRANTED_TO_NOBODY = _GrantedToNobody(
     rule="tag-granted-to-nobody",
     shown_as="Tag",
-    capability="infrastructure.resource.update",
     one="{names} is granted access but no device has it",
     counted_as=("tag is", "tags are"),
     many="granted access but no device has them",
-    step=Do(
-        "Remove {names} from the rules that name them, or tag the devices they were meant for.",
-        label="Fix tag",
-    ),
 )
 
 
@@ -118,20 +102,12 @@ def _tag_granted_to_nobody(estate: FindingEstate) -> tuple[Finding, ...]:
     return _TAG_GRANTED_TO_NOBODY.findings(estate)
 
 
-def _policy_remedy(estate: FindingEstate, capability: str) -> tuple[Does, ...]:
-    """A policy amendment, offered when a tailnet policy is declared to amend.
+def _managed_policy(_finding: Finding, _node: object) -> str:
+    """The tailnet policy HQ declares, whose amendment its capabilities
+    re-derive from the declaration and write through the gated policy kind,
+    so a person still consents; "" where HQ declares none."""
 
-    The capability re-derives the change from the declaration and writes it
-    through the gated policy kind, so a person still consents.
-    """
-
-    policy = next((held.record for held in estate.records() if held.record.kind_key == TAILNET_POLICY_KIND), None)
-    if policy is None:
-        return ()
-    url = command_url(capability, policy.label)
-    if not url:
-        return ()
-    return (Does(capability, policy.label, url=url),)
+    return next((resource.key for resource in enabled_resources() if resource.kind == TAILNET_POLICY_KIND), "")
 
 
 def _tailnet_dns_off_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -167,15 +143,14 @@ def _grant_reaches_only_loopback(estate: FindingEstate) -> tuple[Finding, ...]:
     if not grants:
         return ()
     providers = PROVIDERS[TAILNET_KIND].connection_providers
-    remedies = _policy_remedy(estate, "tailnet.policy.loopback_ports.remove")
     return tuple(
-        _loopback_finding(node, grants, remedies)
+        _loopback_finding(node, grants)
         for node in estate.nodes()
         if node.kind == "connection" and node.provider in providers
     )
 
 
-def _loopback_finding(node, grants: tuple[LoopbackGrant, ...], remedies: tuple[Does, ...]) -> Finding:
+def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
     return Finding(
         rule=GRANT_REACHES_ONLY_LOOPBACK,
         subject=node.id,
@@ -200,7 +175,6 @@ def _loopback_finding(node, grants: tuple[LoopbackGrant, ...], remedies: tuple[D
                 *(("Port", f"{held.machine} {port.entry}, {held.held}") for port in item.ports for held in port.held),
             )
         ),
-        fixes=remedies,
     )
 
 
@@ -222,9 +196,13 @@ RULES: tuple[FindingRule, ...] = (
         "Tag no device has",
         Tone.NEUTRAL,
         _tag_granted_to_nobody,
-        remedy=Yours(
-            Do("Remove the tag from its rules, or tag its devices.", label="Fix tag"),
-            "HQ cannot tell whether the rule or the devices are wrong.",
+        remedy=Runs(
+            "infrastructure.resource.update",
+            target_of=_managed_policy,
+            otherwise=Yours(
+                Do("Remove the tag from its rules, or tag its devices.", label="Fix tag"),
+                "HQ cannot tell whether the rule or the devices are wrong.",
+            ),
         ),
         bars={Tone.NEUTRAL: "the policy grants a tag that no device carries"},
     ),
@@ -258,9 +236,13 @@ RULES: tuple[FindingRule, ...] = (
         "Empty group still granted access",
         Tone.NEUTRAL,
         _empty_group_granted,
-        remedy=Yours(
-            Do("Remove the group from the policy, or add its members.", label="Fix group"),
-            "HQ edits only a policy it manages.",
+        remedy=Runs(
+            "tailnet.policy.remove_empty_groups",
+            target_of=_managed_policy,
+            otherwise=Yours(
+                Do("Remove the group from the policy, or add its members.", label="Fix group"),
+                "HQ edits only a policy it manages.",
+            ),
         ),
         bars={Tone.NEUTRAL: "the policy grants access to a group with no members"},
     ),
@@ -270,12 +252,16 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _grant_reaches_only_loopback,
         gathered=True,
-        remedy=Yours(
-            Do(
-                "Remove the port from the grant, and deny it in its policy test.",
-                label="Remove port",
+        remedy=Runs(
+            "tailnet.policy.loopback_ports.remove",
+            target_of=_managed_policy,
+            otherwise=Yours(
+                Do(
+                    "Remove the port from the grant, and deny it in its policy test.",
+                    label="Remove port",
+                ),
+                "HQ edits only a policy it manages.",
             ),
-            "HQ edits only a policy it manages.",
         ),
         bars={Tone.NEUTRAL: "a grant opens a port that only answers on the machine itself"},
     ),

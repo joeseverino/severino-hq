@@ -4,7 +4,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .permissions import Permission
+from .permissions import Cloudflare, Permission, Tailscale
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +37,9 @@ class Minter(OperatorTask):
     stores: tuple[tuple[str, str], ...] = ()
     # The flag naming the account, when the credential is minted for one.
     account_flag: str = ""
+    # The flag naming each tag the credential gives what it makes, repeated
+    # for each tag the grant it replaces holds (its ``Grants`` records' ``tags``).
+    tag_flag: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,21 +54,53 @@ class Extender(OperatorTask):
 
 @dataclass(frozen=True, slots=True)
 class Grants:
-    """Where a credential granted at its provider, rather than minted, says
-    what it is granted: the reading whose records are each one grant of it,
-    and how the provider's own screens grant what one lacks."""
+    """Where a credential says what it is granted: the reading whose records
+    are each one grant of it, and how the provider's own screens grant what
+    one lacks."""
 
     kind: str
     # Of the permissions asked, those one record's grant gives less of; None
     # for a record that states no grant, whose reading was refused its details.
     short: Callable[[Mapping[str, Any], tuple[Permission, ...]], tuple[Permission, ...] | None]
-    # The step that grants ``missing`` by hand and the pages it is taken on,
-    # read from every grant's record and every record of ``registration``.
-    grant: Callable[[tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...], tuple[Permission, ...]], Granted]
+    # Of what one record's grant gives, each write permission none asked is,
+    # as the provider names it: a read beyond what HQ asks is left out, since
+    # a read-only source costs nothing to hold.
+    surplus: Callable[[Mapping[str, Any], tuple[Permission, ...]], tuple[str, ...]]
+    # The step that grants ``missing`` and takes back ``surplus`` by hand, and
+    # the pages it is taken on, read from every grant's record and every
+    # record of ``registration``; None where a replacement is minted instead
+    # (``ConnectionKind.minter``).
+    grant: (
+        Callable[
+            [tuple[Mapping[str, Any], ...], tuple[Mapping[str, Any], ...], tuple[Permission, ...], tuple[str, ...]],
+            Granted,
+        ]
+        | None
+    ) = None
     # The reading of the credential's own registration, where the provider keeps one apart from its grants.
     registration: str = ""
-    # The task that grants what it lacks in place of the provider's step by hand.
+    # The task that grants what it lacks and takes back what HQ does not use,
+    # in place of the provider's step by hand.
     extender: Extender | None = None
+
+
+def listed(kind: str, field: str, table: type[Cloudflare | Tailscale], **given: Any) -> Grants:
+    """The grants of a credential whose reading lists, under ``field``, the
+    API name of each permission it is granted: None where it was not read."""
+
+    def short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...] | None:
+        granted = record.get(field)
+        if granted is None:
+            return None
+        return tuple(
+            permission for permission in asked if not (isinstance(permission, table) and permission.held(granted))
+        )
+
+    def surplus(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[str, ...]:
+        wanted = {permission.api for permission in asked}
+        return tuple(name for name in record.get(field) or () if name not in wanted and not table.reads(name))
+
+    return Grants(kind, short, surplus, **given)
 
 
 @dataclass(frozen=True, slots=True)

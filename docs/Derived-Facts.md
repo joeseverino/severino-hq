@@ -534,6 +534,13 @@ and what the history holds within six hours of it
 beside the key-level difference, so "Keep the live version" or "Apply HQ's
 config" is decided next to the deploy, recreate or edit that likely caused it.
 
+A read is held to every field of the declaration but those
+`ProviderSpec.uncompared_fields` names: the ones no sweep reports back, and
+each naming the connection HQ reads through, which HQ chooses, so a read through
+another connection is never a drift. Keeping the live version copies the last
+read and holds the declaration to that read at once
+(`inventory.observe_last_read`), as adopting does, so the press settles it.
+
 ## Contradictions
 
 Each connection reports alone, and each report can be healthy while together

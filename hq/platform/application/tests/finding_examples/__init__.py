@@ -157,6 +157,14 @@ def played(rule: str) -> tuple[str, ...]:
     return (rule_for(rule).remedy.step.label,)
 
 
+def otherwise(rule: str) -> tuple[Do]:
+    """What a rule HQ settles with a press says to do where no press would run now."""
+
+    from ...findings.rules import rule_for
+
+    return (rule_for(rule).remedy.otherwise.step,)
+
+
 def on(subject: str, claim: str) -> tuple[str, str]:
     """``claim`` as said away from its subject's page, led by its name, and on it."""
 

@@ -146,10 +146,22 @@ class CommandFormBrowserTests(BrowserGate):
             return self.fulfill(route, self.pages["example/done"])
         return super().respond(route)
 
-    def test_the_pressed_switch_posts_its_value_though_the_form_disables_it(self):
+    def test_the_pressed_switch_stays_in_place_and_posts_its_value(self):
         self.page.goto(f"{ORIGIN}{command_url(DEPENDENCY_UPDATES, 'example')}", wait_until="load")
 
-        self.page.get_by_role("button", name=capability_words(DEPENDENCY_UPDATES, "off")).click()
+        button = self.page.get_by_role("button", name=capability_words(DEPENDENCY_UPDATES, "off"))
+        # Read both sides of the press in the same turn, before navigation.
+        before, after, busy = button.evaluate("""press => {
+          const row = press.parentElement;
+          const drawn = () => [row, ...row.querySelectorAll("button, a")].map(el => [
+            el === row ? "" : el.textContent, el.getBoundingClientRect().toJSON()
+          ]);
+          const before = drawn();
+          press.click();
+          return [before, drawn(), press.ariaBusy];
+        }""")
+        self.assertEqual(busy, "true")
+        self.assertEqual(after, before)
         self.page.wait_for_function("() => document.title === 'Done'")
 
         (posted,) = self.posted

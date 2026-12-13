@@ -147,7 +147,7 @@ type GitHubOpenPullRequestRecord struct {
 	// or where that part is refused. Files is what it
 	// changes (one page of githubPullFilesPage), ChangedFiles how many files
 	// GitHub says it changes, and Apps the images it moves, read for an
-	// update's pull request (its branch under githubUpdateBranch) and nil or
+	// update's pull request (its branch an update's, isUpdateBranch) and nil or
 	// 0 for any other; Apps is read in a repository opted in to updates.
 	Checks       *GitHubChecks     `json:"checks"`
 	Files        []GitHubPullFile  `json:"files"`
@@ -210,9 +210,13 @@ type GitHubPullFile struct {
 	App       string `json:"app"`
 }
 
-// githubUpdateBranch is the prefix of the branches Renovate opens its pull
-// requests from.
-const githubUpdateBranch = "renovate/"
+// isUpdateBranch is whether a pull request is opened from one of the
+// branches HQ's app updates come from: Renovate's, and HQ's own proposals.
+func isUpdateBranch(branch string) bool {
+	return slices.ContainsFunc([]runtime.GitHubPullBranch{runtime.GitHubPullBranchUpdate, runtime.GitHubPullBranchProposal}, func(prefix runtime.GitHubPullBranch) bool {
+		return strings.HasPrefix(branch, string(prefix))
+	})
+}
 
 // githubPullFilesPage is the one page of files an update's read keeps.
 const githubPullFilesPage = 100

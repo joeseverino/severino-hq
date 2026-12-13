@@ -359,10 +359,65 @@ class EndedBadlyTests(TestCase):
         page = self.client.get(reverse("jobs:list")).content
         self.assertEqual(len(with_class(page, "notice-warning")), 1)
 
+    def test_a_failed_apply_fails_no_more_once_its_record_has_read_ready_since(self):
+        from hq.domains.control_plane.models import OperationRequest
+        from hq.platform.core.testing import declare
+
+        now = timezone.now()
+
+        def applied(key, *, ready_hours_ago):
+            since = (now - timedelta(hours=ready_hours_ago)).isoformat()
+            record = declare(
+                key,
+                "adguard.rewrite",
+                {"domain": f"{key}.example.com", "answer": "192.0.2.10"},
+                conditions=[{"type": "Ready", "status": True, "reason": "Observed", "message": "", "since": since}],
+            )
+            OperationRequest.objects.create(
+                resource=record,
+                action=OperationRequest.Action.RECONCILE,
+                state=OperationRequest.State.FAILED,
+                requested_actor="example",
+                requested_interface="web",
+                idempotency_key=f"example-{key}",
+                completed_at=now - timedelta(hours=2),
+            )
+
+        def failing():
+            ended = self.client.get(reverse("jobs:list")).context["ended_badly"]
+            return {title for _state, titles in ended for title in titles}
+
+        applied("example-mended", ready_hours_ago=1)
+        self.assertEqual(failing(), {"Read the example", "Index the example"})
+
+        # Ready since before it failed: nothing has happened since.
+        applied("example-unmended", ready_hours_ago=3)
+        self.assertEqual(len(failing()), 3)
+
     def test_nothing_is_said_when_nothing_failed_last(self):
         Job.objects.exclude(state=Job.State.SUCCEEDED).delete()
 
         self.assertNotContains(self.client.get(reverse("jobs:list")), "on its last run")
+
+
+class RoutineWorkTests(TestCase):
+    """HQ's own bookkeeping that did nothing worth saying is left off Runs until asked for."""
+
+    def setUp(self):
+        operator(self.client, "owner", email="owner@example.test")
+        scheduled = {"actor": "timer", "state": Job.State.SUCCEEDED}
+        Job.objects.create(kind="example.tidy", label="Tidy the example", **scheduled)
+        Job.objects.create(kind="example.sync", label="Sync the example", note="Synced 3 pages.", **scheduled)
+        Job.objects.create(kind="example.read", label="Read the example", actor="timer", state=Job.State.FAILED)
+        Job.objects.create(kind="example.index", label="Index the example", state=Job.State.SUCCEEDED)
+
+    def listed(self, **query) -> set[str]:
+        return {row["title"] for row in self.client.get(reverse("jobs:list"), query).context["object_list"]}
+
+    def test_a_scheduled_job_that_said_nothing_is_listed_only_when_asked_for(self):
+        # One that says what it did, one that failed, and one a person asked for stay.
+        self.assertEqual(self.listed(), {"Sync the example", "Read the example", "Index the example"})
+        self.assertIn("Tidy the example", self.listed(routine="true"))
 
 
 class JobNameTests(TestCase):

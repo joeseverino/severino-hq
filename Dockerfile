@@ -98,6 +98,26 @@ RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./cmd/hq
         -o /out/hq-host ./cmd/hq-host
 
 
+# The inbound-events Worker's bundle as HQ's host runs it (deploy/workerd),
+# as worker:deploy builds it for Cloudflare. The runtime it runs in is the
+# host's own, which hq-host install fetches at the release the lock pins
+# (controller/host/workerd.go), so the image carries the bundle alone.
+# Its node is mise's, from mise.lock; no install script runs. Node's own
+# build links libatomic, which the slim base leaves out.
+FROM tools AS local-worker
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mise install node
+WORKDIR /tools/worker
+COPY worker/package.json worker/package-lock.json ./
+RUN mise exec node -- npm ci --ignore-scripts --no-audit --no-fund
+COPY worker/tsconfig.json worker/wrangler.jsonc ./
+COPY worker/public/ public/
+COPY worker/src/ src/
+RUN mise exec node -- ./node_modules/.bin/wrangler deploy --dry-run --outdir /bundle >/dev/null \
+    && mkdir /out && cp /bundle/index.js /out/index.js
+
+
 # The built programs alone. A layer cache holds this stage as one small layer,
 # so a runtime copy from it rerun by a change above it in that stage fetches
 # the programs, never the Go toolchain and modules they were built with.
@@ -218,6 +238,9 @@ COPY --from=programs /hq-secrets /hq-host /app/deploy/bin/
 # edge-receiver` hands it to an administrator to install on an edge
 # (docs/Deployment.md, Remote targets).
 COPY --from=programs /hq-edge /app/deploy/bin/
+# The bundle of the events Worker this host runs for its senders, beside its
+# config, which the root-run tree carries to the host as it carries the units.
+COPY --from=local-worker /out/index.js /app/deploy/workerd/
 
 # The image carries what a start would otherwise make: the collected, hashed
 # and compressed assets in /static, the Design page's gallery, and the

@@ -361,17 +361,41 @@ def confirm_observed(payload: dict[str, Any]) -> int:
             # One whose observation changed is saved, so the change is audited
             # and indexed; the rest take the moment in one statement for the
             # whole sweep, with no save, no event and nothing to index.
-            observed = observation(kind, found, record)
-            if drift := _differences(kind, resource.spec, found):
-                _record_drift(resource, drift, observed)
+            matches, saved = _held_to(resource, found, record, seen)
+            if not saved:
                 unchanged.append(resource.pk)
-                continue
-            if not _observe(resource, observed, seen):
-                unchanged.append(resource.pk)
-            confirmed += 1
+            confirmed += matches
     if unchanged:
         ManagedResource.objects.filter(pk__in=unchanged).update(last_observed_at=seen)
     return confirmed
+
+
+def observe_last_read(resource: ManagedResource) -> None:
+    """Hold a declaration to its kind's last read now, as the sweep that read
+    it would have, rather than at the next one.
+
+    For a declaration written from that read (adopted, or a live version
+    kept): HQ already holds what it was copied from, so it reads as matching
+    from the moment it is written.
+    """
+
+    identity = record_identity(resource.kind, resource.spec)
+    for snapshot, record in inventory_records(resource.kind):
+        found = record_spec(resource.kind, record)
+        if found is not None and record_identity(resource.kind, found) == identity:
+            _held_to(resource, found, record, snapshot.observed_at)
+            return
+
+
+def _held_to(resource: ManagedResource, found: dict[str, Any], record: Any, seen: datetime) -> tuple[bool, bool]:
+    """Record what one read found of a declaration: whether it matches, and
+    whether the row was saved."""
+
+    observed = observation(resource.kind, found, record)
+    if drift := _differences(resource.kind, resource.spec, found):
+        _record_drift(resource, drift, observed)
+        return False, False
+    return True, _observe(resource, observed, seen)
 
 
 # What a record found exactly as HQ set it says of itself.
@@ -549,7 +573,7 @@ def _differences(kind: str, declared: dict[str, Any], found: dict[str, Any]) -> 
     disagree.
     """
 
-    unobservable = PROVIDERS[kind].unobservable_fields
+    unobservable = PROVIDERS[kind].uncompared_fields
     return tuple(
         (field, value_words(value), value_words(found.get(field, "")))
         for field, value in {**declared, **reported_asks(kind)}.items()

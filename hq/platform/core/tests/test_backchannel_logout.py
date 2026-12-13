@@ -123,3 +123,34 @@ class BackchannelLogoutTests(CallbackMixin, TestCase):
             with self.subTest(case):
                 self.assertEqual(_post(token).status_code, 400)
         self.assertTrue(all(self._live(key) for key in [*self.sessions, self.others]))
+
+    def _forwarded(self, token: str, delivery: str) -> None:
+        """``token`` as the events Worker on HQ's host forwards a logout
+        Pocket ID posts it: whole, under its digest, on the local channel."""
+
+        from hq.platform.application.report_testing import bridged
+
+        arrival = {"provider": "pocket_id", "event": "backchannel_logout", "delivery_id": delivery,
+                   "received_at": "2026-12-12T14:08:21Z", "token": token}  # fmt: skip
+        with _serving():
+            bridged("events", {"source": "local", "events": [arrival]})
+
+    def test_a_token_forwarded_by_the_hosts_events_worker_ends_its_persons_sessions(self):
+        from hq.domains.control_plane.models import InboundEvent, InboundOutcome
+
+        self._forwarded(_logout_token(), "example-delivery")
+
+        self.assertEqual([self._live(key) for key in [*self.sessions, self.others]], [False, False, False, True])
+        ended = AuditLog.objects.get(action=AuditLog.Action.LOGOUT, object_id=str(self.person.pk))
+        self.assertEqual(ended.metadata["sessions"], 3)
+        event = InboundEvent.objects.get()
+        self.assertEqual((event.subject, event.outcome, event.source), (SUBJECT, InboundOutcome.APPLIED, "local"))
+
+    def test_a_forwarded_token_that_does_not_verify_ends_nothing(self):
+        from hq.domains.control_plane.models import InboundEvent, InboundOutcome
+
+        self._forwarded(_logout_token(key=OTHER_KEY), "example-forged")
+
+        self.assertTrue(all(self._live(key) for key in [*self.sessions, self.others]))
+        self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.LOGOUT).exists())
+        self.assertEqual(InboundEvent.objects.get().outcome, InboundOutcome.IGNORED)

@@ -27,15 +27,23 @@ ADOPT = "infrastructure.resource.create"
 UNROUTED = mock.patch("hq.platform.application.paths.reads_every_route", return_value=True)
 
 
-def box(*, reach=None, runtimes=(), declared: dict | None = None, raises=(), **said) -> Example:
+def box(*, reach=None, runtimes=(), declared: dict | None = None, compose=(), raises=(), **said) -> Example:
     """example-box's containers (``test_containers.estate``): app behind a
     release, kuma behind its tag, web current; each reached as ``reach``
-    says, its ``runtimes`` read, and the containers ``declared`` watched."""
+    says, its ``runtimes`` read, the containers ``declared`` watched, and
+    the ``compose`` files a repository HQ reads holds."""
 
     def given():
         estate(**said)
         if runtimes:
             inventory("portainer.runtime", list(runtimes))
+        if compose:
+            projects = [
+                {"host": "example-box", "name": path.split("/")[1], "config_files": [f"/srv/apps/{path[8:]}"]}
+                for path in compose
+            ]
+            inventory("portainer.compose_project", projects)
+            store(compose=list(compose), updater=UPDATER)
         for name, spec in (declared or {}).items():
             declare(
                 f"example-box-{name}",
@@ -323,6 +331,17 @@ STATES = (
             ),
         ),
     ),
+    # A hardening fix HQ proposed edits its Compose file alone: it brings nothing new.
+    update(
+        pull() | {"branch": "hq/harden/app-app-not-root"},
+        raises=(
+            Raised(
+                MOVED,
+                presses=(APPROVE,),
+                evidence=facts(PULLED, ("New vulnerabilities", "None. It changes only its Compose file.")),
+            ),
+        ),
+    ),
     # Its press held back where no playbook applies it, or where the one that does never runs where
     # it runs: what holds it back is said beside it.
     update(pull(moves=[moved()]), on=None, raises=(held_by(NO_PLAYBOOK),)),
@@ -496,12 +515,39 @@ EXAMPLES = (
     Examples(
         "container-hardening",
         fires=(
-            # One finding per container, of its serious checks alone.
+            # One finding per container, of its serious checks alone, each
+            # marked intended where the container is watched, else adopted.
             box(
                 runtimes=(runtime("web", privileged=True, user=""), runtime("kuma", privileged=True, user="")),
+                declared={"web": {}},
                 raises=(
                     Raised("kuma: Runs privileged", presses=(ADOPT,)),
-                    Raised("web: Runs privileged", presses=(ADOPT,)),
+                    Raised(on("web", "Runs privileged"), presses=("infrastructure.resource.update",)),
+                ),
+            ),
+            # Its Compose file held by a repository HQ reads, its fix is opened there as a pull request.
+            box(
+                runtimes=(runtime("web", privileged=True, user=""),),
+                declared={"web": {}},
+                compose=("compose/web/compose.yaml",),
+                raises=(
+                    Raised(
+                        on("web", "Runs privileged"),
+                        presses=("container.hardening.apply", "infrastructure.resource.update"),
+                    ),
+                ),
+            ),
+            # Failing several, its row's one press opens the container's page,
+            # where each check offers its own.
+            box(
+                runtimes=(runtime("web", privileged=True, user="", mounts=[SOCKET]),),
+                declared={"web": {}},
+                raises=(
+                    Raised(
+                        on("web", "Runs privileged, holds the Docker socket"),
+                        presses=("Open container",),
+                        reason="",
+                    ),
                 ),
             ),
             # The socket is marked where the container is watched, else adopted.

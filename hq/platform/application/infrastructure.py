@@ -50,6 +50,7 @@ lazy from .capabilities import Consent, Consented, consent
 lazy from .entity_links import record_name
 lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
+lazy from .inventory import observe_last_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
@@ -545,7 +546,10 @@ def save_adopted(
 
     read = live_read(live)
     command = ManagedResourceCommand(key=key, kind=read.kind, spec=read.spec, enabled=enabled)
-    return _save(command, principal=principal, consented=None, current_key=current_key)
+    saved = _save(command, principal=principal, consented=None, current_key=current_key)
+    resource = ManagedResource.objects.get(key=key)
+    observe_last_read(resource)
+    return {**saved, "resource": serialize_resource(resource)}
 
 
 def save_sourced(

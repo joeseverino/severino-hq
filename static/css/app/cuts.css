@@ -116,11 +116,17 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
     & * { line-height: inherit; }
     &:is(.is-expanded *) { -webkit-line-clamp: none; line-clamp: none; max-block-size: none; }
   }
-  /* A pill in a held value is one box of one line, cut at its own end: a pill of several lines would stand across the clamp's foot. Its open row, released, shows it whole: a chip wraps inside its own paint, and a pill keeps its line (cards.css). */
-  .cell-clamp:not(.row-detail *) :is(.pill, .tag) {
-    display: inline-block; vertical-align: top; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  /* A pill or a chip in a held value is one box of one line, cut at its own end: one of several lines would stand across the clamp's foot. A pill cuts its words (`status-words`, status_pill.py) and stands on its line's baseline: a box that cuts what it holds takes its bottom edge as its baseline. Its open row, released, shows it whole: a chip wraps inside its own paint, and a pill keeps its line (cards.css). */
+  .cell-clamp:not(.row-detail *) .pill { max-inline-size: 100%; }
+  .cell-clamp:not(.row-detail *) :is(.pill > .status-words, .tag) {
+    min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     &:is(.is-expanded *) { overflow: visible; }
-    &.tag:is(.is-expanded *) { white-space: normal; }
+    /* Its words run as text, so the cut ends them in an ellipsis. */
+    & :is(.words, .words > *) { display: inline; }
+  }
+  .cell-clamp:not(.row-detail *) .tag {
+    display: inline-block; vertical-align: top; max-inline-size: 100%;
+    &:is(.is-expanded *) { white-space: normal; }
   }
   /* A list inside a clamp uses its inline line boxes. A flex item's padded
      rows can cross the clamp's last line and leave half a glyph visible. */
@@ -143,30 +149,25 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 /* A part of a run (`line_list`) is whole on its line while the line holds it (the run wraps between its parts); one longer than the line takes the line and wraps at its words. */
 .data-table > tbody > tr > td .line-list > :not(.line-rest) { min-inline-size: 0; }
 .data-table > tbody > tr > td .line-list > :not(.line-rest) > .cell-part { white-space: normal; }
-/* A link on one of a cell's lines (a stack list's item, a run's part, a
-   cell line) is text of its line, a target tall by its padding, which leaves
-   its line the words' height: an inline box is its face's glyph box tall,
-   never less than 1.2em. A button (`.btn`) is a target already, drawn as
-   every button is (page.css), so none of these reach it. */
-.data-table > tbody > tr > td :is(.stack-list > li, .line-list li, .cell-line, .cell-detail) a[href]:not(.btn) {
+/* A target on a line of a cell's words (a link, words that open a tip) is
+   text of its line, a target tall by its padding: an inline box is its
+   face's glyph box tall, never less than 1.2em, and its padding leaves the
+   line the words' height and the target on their baseline. A button (`.btn`)
+   is a target already, drawn as every button is (page.css), and a pill keeps
+   its one size. In a cell of words (its prose role, read as base.css
+   reads `.prose`) a link is a word of its sentence, and takes no padding. */
+.data-table > tbody > tr > td:not([data-cell~=prose]) :is(.stack-list > li, .line-list li, .cell-line, .cell-detail) a[href]:not(.btn),
+.data-table > tbody > tr > td:not([data-cell~=prose]) > a[href]:not(.btn),
+.data-table > tbody > tr > td:not([data-cell~=prose]) > .cell-short > a[href]:not(.btn),
+.data-table > tbody > tr > td:not([data-cell~=prose]) > strong > a[href]:not(.btn):only-child,
+.data-table > tbody > tr > td:not([data-cell~=prose]) > .cell-short > strong > a[href]:not(.btn):only-child,
+.data-table > tbody > tr > td:not([data-cell~=prose]) span[data-tip][tabindex]:not(.pill) {
   padding-block: calc((var(--target-min) - 1.2em) / 2);
 }
-/* A link in a cell of words (its prose role, read as base.css reads `.prose`) is a word of its sentence: its line keeps the words' height and it takes no target's padding. */
 .data-table > tbody > tr > td[data-cell~=prose] :is(li, a[href]:not(.btn)) { line-height: inherit; }
-.data-table > tbody > tr > td[data-cell~=prose] :is(.stack-list > li, .line-list li, .cell-line, .cell-detail) a[href]:not(.btn) { padding-block: 0; }
 /* A box a reader presses or tabs to is a target tall, as a link on a line of its own is (figures.css); a short value's box (`cell-short`, tables.css) is the cell's own. */
 .data-table > tbody > tr > [data-kind="identifier"] > :is(a[href], [tabindex]):not(.btn),
 .data-table > tbody > tr > [data-kind="identifier"] > .cell-short > :is(a[href], [tabindex]):not(.btn) { line-height: var(--target-min); }
-/* Words that open a tip are a box of their own a target tall, no wider than the cell, alone in it or on one of its lines; a chip or a pill keeps its one size. On a cell's detail line and the open line they are words of a sentence, held to the words and dots around them, as they are where a mark held to them follows (a dot, an arrow): a box ends a line wherever it may, so the mark after it would open the next. */
-.data-table > tbody > tr:not(.row-detail) > td span[data-tip][tabindex]:not(.pill, .cell-detail *, :has(+ span[aria-hidden="true"])) { display: inline-block; max-inline-size: 100%; line-height: var(--target-min); vertical-align: top; }
-/* An identifier's or a name's link, bare, and the link that is a row's bold name, stay text of their line, a target tall by their padding. */
-.data-table > tbody > tr > :is([data-kind="identifier"], [data-kind="name"]) > a[href]:not(.btn),
-.data-table > tbody > tr > :is([data-kind="identifier"], [data-kind="name"]) > .cell-short > a[href]:not(.btn),
-.data-table > tbody > tr > :is([data-kind="identifier"], [data-kind="name"]) > strong > a[href]:not(.btn):only-child,
-.data-table > tbody > tr > :is([data-kind="identifier"], [data-kind="name"]) > .cell-short > strong > a[href]:not(.btn):only-child { padding-block: calc((var(--target-min) - 1.2em) / 2); }
-/* A link alone in its cell is a box of its own a target tall, no wider than the cell: alone, it wraps as it would inline. */
-.data-table > tbody > tr > td:not([data-kind="identifier"]) > a[href]:not(.btn):only-child,
-.data-table > tbody > tr > td:not([data-kind="identifier"]) > .cell-short:only-child > a[href]:not(.btn):only-child { display: inline-block; max-inline-size: 100%; line-height: var(--target-min); vertical-align: top; }
 /* A fact on one line of its own (`{% cell_line text=... lines=1 %}`). */
 .data-table > tbody > tr > td .cell-line[data-lines="1"] { display: block; }
 .data-table > tbody > tr > td .cell-line[data-lines="1"] :is(.token, .whole, .part) { display: inline; max-inline-size: none; }

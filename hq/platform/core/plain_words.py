@@ -27,7 +27,6 @@ _SHOWN_ATTRIBUTES = frozenset(
         "placeholder",
         "alt",
         "data-fragment-failure",
-        "data-fragment-busy",
         "data-submit-label",
         "data-empty",
         "data-tip",

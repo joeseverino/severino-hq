@@ -111,7 +111,10 @@ class JobListView(ListPageMixin, TemplateView):
         # What failed or stopped on its last run, which a later run of the same work has not got past,
         # each state's work under its own word when both are there.
         kinds = work_runs.work_kinds()
-        ended = {state: [found.title for found in kinds if found.state == state] for state in work_runs.ENDED_BADLY}
+        ended = {
+            state: [found.title for found in kinds if found.failing and found.state == state]
+            for state in work_runs.ENDED_BADLY
+        }
         context["ended_badly"] = [(JobState(state).label, titles) for state, titles in ended.items() if titles]
         if context["ended_badly"]:
             (first, _), *rest = context["ended_badly"]

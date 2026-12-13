@@ -177,6 +177,10 @@ def handle(command: Command, flag: bool, untyped) -> None:  # type: ignore[no-un
     say(t"Taken by {OFF if flag else Code(command.name)}{t' as {command.name}' if flag else ''}.")  # refused
     template = t"Taken."
     say(template)  # refused
+    say(t"{Code(command.name)} to {Code(command.name)}")
+    f"Runs {Code(command.name)} as {Code(command.name)}"
+    f"{Code(command.name)} to {Code(command.name)}"  # refused
+    Code(command.name) + " admitted"  # refused
 """
 
 

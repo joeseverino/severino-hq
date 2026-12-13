@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_POLICY_KIND
@@ -138,11 +139,11 @@ def _tailnet_lock(_inputs) -> Reading:
 
 def _scope(inputs) -> Reading:
     """One judgment of every credential, from what the checks of its abilities
-    found (``connection_catalog``): a permission missing, or full account
-    access where the service offers a scoped token (its setup lists
-    permissions), is unmet; one HQ could not check is not read; a login whose
-    service offers nothing narrower is met, as the best that service allows.
-    Its connections page breaks the count down."""
+    found (``connection_catalog``): a permission missing, a write granted that
+    nothing HQ does uses, or full account access where the service offers a
+    scoped token (its setup lists permissions), is unmet; one HQ could not
+    check is not read; a login whose service offers nothing narrower is met,
+    as the best that service allows. Its connections page breaks the count down."""
 
     scoped = {setup.provider for setup in setups() if setup.permissions}
     pairs = tuple(
@@ -157,19 +158,28 @@ def _scope(inputs) -> Reading:
 
     missing = having("missing")
     broad = tuple(pair for pair in having("coarse") if pair[1].instance.kind in scoped)
-    if missing or broad:
-        found = (named("missing a permission", missing), named("with full account access", broad))
+    surplus = tuple(pair for pair in pairs if pair[1].instance.surplus_scopes)
+    if missing or broad or surplus:
+        found = (
+            named("missing a permission", missing),
+            named("with full account access", broad),
+            named("with a write HQ does not use", surplus),
+        )
         counts = tuple(each for each in found if each.names)
-        # A permission missing is the credential's own finding to raise, so
-        # this check raises one only for full account access a scoped token
-        # would narrow, and otherwise points at that finding.
+        # A permission missing, or a write HQ does not use, is the
+        # credential's own finding to raise, so this check raises one only
+        # for full account access a scoped token would narrow, and otherwise
+        # points at that finding.
         stated = "" if broad else MISSING_PERMISSIONS
+        unused = get_text_list([scope for _group, held in surplus for scope in held.instance.surplus_scopes], "and")
         return Reading.unmet(
             tallied(counts),
-            read_capabilities=_gates_of(group for group, _connection in (*missing, *broad)),
+            read_capabilities=_gates_of(group for group, _connection in (*missing, *broad, *surplus)),
             detail="A credential lacks a permission HQ needs."
             if missing
-            else "A credential has full account access where its service offers a scoped token.",
+            else "A credential has full account access where its service offers a scoped token."
+            if broad
+            else f"A credential holds {unused}, which nothing HQ does uses.",
             counts=counts,
             stated_by=stated,
             fix=MISSING_PERMISSIONS_TITLE if stated else "",
@@ -271,7 +281,11 @@ SCOPE = Check(
     boundary="Credentials",
     mechanism="Each connection's permission check",
     # Changes to the connections standard's kept connection (``connections.security``).
-    breaks=({"evidence": ["coarse"]}, {"evidence": ["verified", "missing"]}),
+    breaks=(
+        {"evidence": ["coarse"]},
+        {"evidence": ["verified", "missing"]},
+        {"surplus": ["Zone Settings Write (zone)"]},
+    ),
     # A login whose service offers nothing narrower is met.
     keeps=tuple(
         {"kind": provider, "evidence": ["coarse"]}

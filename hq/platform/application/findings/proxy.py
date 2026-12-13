@@ -10,7 +10,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from ..resource_operations import ALLOW_UPLOADS
 from ..tone import Tone
 from .model import Finding, FindingEstate, FindingRule
-from .steps import Does, Runs
+from .steps import Runs
 lazy from .. import uploads
 lazy from ..infrastructure import enabled_resources
 
@@ -37,7 +37,6 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.SERIOUS,
                 gist=f"HQ takes up to {needed} MB.",
                 evidence=(("Proxy lets through", f"{limit} MB"), ("HQ takes", f"{needed} MB")),
-                fixes=(Does(ALLOW_UPLOADS, resource.key),),
             )
         )
     return tuple(found)

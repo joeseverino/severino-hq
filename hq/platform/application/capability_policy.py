@@ -10,7 +10,6 @@ from typing import Annotated, Literal, TypedDict
 
 from django.db import transaction
 from django.utils import timezone
-from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import CapabilityRule
 from hq.platform.core.models import AgentIdentity
@@ -239,6 +238,8 @@ class Row:
     effect: Effect
     default: str
     cells: tuple[PolicyCell, ...]
+    # The types whose changes its default holds, which its open line lists.
+    held_types: tuple[str, ...] = ()
 
     @property
     def effect_label(self) -> str:
@@ -281,6 +282,10 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
         does = tables.Cell.toned(row.effect_label, row.effect.tone)
         return tables.Cell(row.label, header=True, parts=Listed(does if row.effect_label else None, join="spaced"))
 
+    def default(row: Row) -> tables.Cell:
+        held = tuple(tables.Cell(name) for name in row.held_types)
+        return tables.Cell(row.default, muted=True, below=(tables.Below("Types", held),) if held else ())
+
     def setting(cell: PolicyCell) -> tables.Cell:
         context = {"cell": cell, "rules_settable": settable}
         return tables.Cell(
@@ -300,10 +305,7 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
     rows = (
         tables.Group(
             group.label,
-            tuple(
-                tables.Row((action(row), tables.Cell(row.default, muted=True), *map(setting, row.cells)))
-                for row in group.rows
-            ),
+            tuple(tables.Row((action(row), default(row), *map(setting, row.cells))) for row in group.rows),
         )
         for group in groups
     )
@@ -346,10 +348,12 @@ def matrix(current: dict[tuple[str, str], str] | None = None) -> tuple[tuple[Col
                 # group stops saying what the command does.
                 spec.title,
                 spec.effect,
-                _default_label(spec),
+                default,
                 tuple(_cell(spec, column, current, grants, label) for column in cols),
+                held_types,
             )
             for spec in specs
+            for default, held_types in (_default(spec),)
         )
         groups.append(Group(label, rows))
     return cols, tuple(groups)
@@ -368,27 +372,26 @@ def _subject_label(subject: str) -> str:
     return field_label(subject)
 
 
-def _default_label(spec) -> str:
-    """What happens with no rule set: a destructive call, or one that waits
-    for a person, always asks, and a change to a type that needs approval
-    asks for that type."""
+def _default(spec) -> tuple[str, tuple[str, ...]]:
+    """What happens with no rule set, and the types it holds: a destructive
+    call, or one that waits for a person, always asks, and a change to a type
+    that needs approval asks for that type, counted on its line and listed on
+    its open line."""
 
     if spec.effect is Effect.DESTRUCTIVE or waits(spec) is not None:
-        return Rule.APPROVE.label
+        return Rule.APPROVE.label, ()
     if may_be_held_by_default(spec):
-        return f"{Rule.APPROVE.label} for {_approved_types(spec)}"
-    return Rule.ALLOW.label
-
-
-def _approved_types(spec) -> str:
-    """The types whose changes through ``spec`` wait for a person, by the names their pages use."""
-
-    names = sorted(
-        lower_first(kind_label(kind)) for kind, provider in PROVIDERS.items() if needs_approval(provider, spec)
-    )
-    if not names:
-        return "types that need approval"
-    return get_text_list(names, "and")
+        names = tuple(
+            sorted(
+                lower_first(kind_label(kind)) for kind, provider in PROVIDERS.items() if needs_approval(provider, spec)
+            )
+        )
+        if not names:
+            return f"{Rule.APPROVE.label} for types that need approval", ()
+        if len(names) == 1:
+            return f"{Rule.APPROVE.label} for {names[0]}", ()
+        return f"{Rule.APPROVE.label} for {counted(len(names), 'type')}", names
+    return Rule.ALLOW.label, ()
 
 
 def _cell(spec, column: Column, current, grants, group: str) -> PolicyCell:

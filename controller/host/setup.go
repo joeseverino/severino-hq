@@ -80,6 +80,9 @@ type hostVars struct {
 	Connect    ConnectConfig `json:"connect"`
 	Runner     RunnerConfig  `json:"runner"`
 	Automation bool          `json:"automation"`
+	// LocalEvents is the address this host's events Worker answers its
+	// senders on (LocalEventsConfig).
+	LocalEvents string `json:"local_events"`
 }
 
 // SetupVariables is the variables for the playbook in tree, from the host's
@@ -129,7 +132,7 @@ func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 		HostProgram: HostProgram, Container: hostcore.Container,
 		Host: hostVars{
 			Vault: config.Vault, EnvItem: config.EnvItem, Connect: config.Connect, Runner: config.Runner,
-			Automation: config.Automation != nil,
+			Automation: config.Automation != nil, LocalEvents: config.LocalEvents.Address(),
 		},
 	})
 }
@@ -167,7 +170,13 @@ func pinnedRunner(tree string) (string, error) {
 // Setup applies the playbook in tree with image, tags narrowing it, its output
 // in the private log. Its container acts on the host as root. A whole apply
 // then starts what starts a controller pass, which the playbook leaves to it.
+// It first puts in place the programs the units run from outside the tree
+// (Programs), which the playbook's first check finds, so no way onto a host
+// applies units whose programs are missing.
 func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string) error {
+	if err := m.Programs(ctx); err != nil {
+		return err
+	}
 	label, play := "Host setup", []string{"--connection", "community.docker.nsenter"}
 	if len(tags) > 0 {
 		label += " (" + strings.Join(tags, ", ") + ")"

@@ -1988,6 +1988,133 @@
       }
      }
     }
+   },
+   "put": {
+    "operationId": "repos/create-or-update-file-contents",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "path",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/file-commit"
+        }
+       }
+      }
+     },
+     "201": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/file-commit"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "message": {
+          "type": "string",
+          "description": "The commit message."
+         },
+         "content": {
+          "type": "string",
+          "description": "The new file content, using Base64 encoding."
+         },
+         "sha": {
+          "type": "string",
+          "description": "**Required if you are updating a file**. The blob SHA of the file being replaced."
+         },
+         "branch": {
+          "type": "string",
+          "description": "The branch name. Default: the repository\u2019s default branch."
+         },
+         "committer": {
+          "type": "object",
+          "description": "The person that committed the file. Default: the authenticated user.",
+          "properties": {
+           "name": {
+            "type": "string",
+            "description": "The name of the author or committer of the commit. You'll receive a `422` status code if `name` is omitted."
+           },
+           "email": {
+            "type": "string",
+            "description": "The email of the author or committer of the commit. You'll receive a `422` status code if `email` is omitted."
+           },
+           "date": {
+            "type": "string",
+            "example": "\"2013-01-05T13:13:22+05:00\""
+           }
+          },
+          "required": [
+           "name",
+           "email"
+          ]
+         },
+         "author": {
+          "type": "object",
+          "description": "The author of the file. Default: The `committer` or the authenticated user if you omit `committer`.",
+          "properties": {
+           "name": {
+            "type": "string",
+            "description": "The name of the author or committer of the commit. You'll receive a `422` status code if `name` is omitted."
+           },
+           "email": {
+            "type": "string",
+            "description": "The email of the author or committer of the commit. You'll receive a `422` status code if `email` is omitted."
+           },
+           "date": {
+            "type": "string",
+            "example": "\"2013-01-15T17:13:22+05:00\""
+           }
+          },
+          "required": [
+           "name",
+           "email"
+          ]
+         }
+        },
+        "required": [
+         "message",
+         "content"
+        ]
+       }
+      }
+     }
+    }
    }
   },
   "/repos/{owner}/{repo}/dependabot/alerts": {
@@ -2415,6 +2542,131 @@
           }
          }
         }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/git/refs": {
+   "post": {
+    "operationId": "git/create-ref",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/git-ref"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ref": {
+          "type": "string",
+          "description": "The name of the fully qualified reference (ie: `refs/heads/master`). If it doesn't start with 'refs' and have at least two slashes, it will be rejected."
+         },
+         "sha": {
+          "type": "string",
+          "description": "The SHA1 value for this reference."
+         }
+        },
+        "required": [
+         "ref",
+         "sha"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/repos/{owner}/{repo}/git/refs/{ref}": {
+   "patch": {
+    "operationId": "git/update-ref",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "ref",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/git-ref"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "sha": {
+          "type": "string",
+          "description": "The SHA1 value to set this reference to"
+         },
+         "force": {
+          "type": "boolean",
+          "description": "Indicates whether to force the update or to make sure the update is a fast-forward update. Leaving this out or setting it to `false` will make sure you're not overwriting work."
+         }
+        },
+        "required": [
+         "sha"
+        ]
        }
       }
      }
@@ -3047,6 +3299,16 @@
       }
      },
      {
+      "name": "head",
+      "description": "Filter pulls by head user or head organization and branch name in the format of `user:ref-name` or `organization:ref-name`. For example: `github:new-script-format` or `octocat:test-branch`.",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
       "name": "per_page",
       "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
       "in": "query",
@@ -3067,6 +3329,89 @@
           "$ref": "#/components/schemas/pull-request-simple"
          }
         }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "pulls/create",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/pull-request"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string",
+          "description": "The title of the new pull request. Required unless `issue` is specified."
+         },
+         "head": {
+          "type": "string",
+          "description": "The name of the branch where your changes are implemented. For cross-repository pull requests in the same network, namespace `head` with a user like this: `username:branch`."
+         },
+         "head_repo": {
+          "type": "string",
+          "description": "The name of the repository where the changes in the pull request were made. This field is required for cross-repository pull requests if both repositories are owned by the same organization.",
+          "example": "octo-org/octo-repo"
+         },
+         "base": {
+          "type": "string",
+          "description": "The name of the branch you want the changes pulled into. This should be an existing branch on the current repository. You cannot submit a pull request to one repository that requests a merge to a base of another repository."
+         },
+         "body": {
+          "type": "string",
+          "description": "The contents of the pull request."
+         },
+         "maintainer_can_modify": {
+          "type": "boolean",
+          "description": "Indicates whether [maintainers can modify](https://docs.github.com/articles/allowing-changes-to-a-pull-request-branch-created-from-a-fork/) the pull request."
+         },
+         "draft": {
+          "type": "boolean",
+          "description": "Indicates whether the pull request is a draft. See \"[Draft Pull Requests](https://docs.github.com/articles/about-pull-requests#draft-pull-requests)\" in the GitHub Help documentation to learn more."
+         },
+         "issue": {
+          "type": "integer",
+          "example": 1,
+          "description": "An issue in the repository to convert to a pull request. The issue title, body, and comments will become the title, body, and comments on the new pull request. Required unless `title` is specified."
+         }
+        },
+        "required": [
+         "head",
+         "base"
+        ]
        }
       }
      }
@@ -4491,9 +4836,13 @@
      },
      "content": {
       "type": "string"
+     },
+     "sha": {
+      "type": "string"
      }
     },
     "required": [
+     "sha",
      "content",
      "encoding"
     ]
@@ -5047,6 +5396,41 @@
      "user"
     ]
    },
+   "file-commit": {
+    "title": "File Commit",
+    "description": "File Commit",
+    "type": "object",
+    "required": [
+     "commit"
+    ],
+    "properties": {
+     "commit": {
+      "type": "object",
+      "properties": {
+       "sha": {
+        "type": "string"
+       },
+       "parents": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "url": {
+           "type": "string"
+          },
+          "html_url": {
+           "type": "string"
+          },
+          "sha": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   },
    "full-repository": {
     "title": "Full Repository",
     "description": "Full Repository",
@@ -5102,6 +5486,19 @@
       },
       "version": "2026-03-10"
      }
+    ]
+   },
+   "git-ref": {
+    "title": "Git Reference",
+    "description": "Git references within a repository",
+    "type": "object",
+    "properties": {
+     "ref": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ref"
     ]
    },
    "git-tree": {
@@ -5665,12 +6062,47 @@
     "title": "Pull Request",
     "description": "Pull requests let you tell others about changes you've pushed to a repository on GitHub. Once a pull request is sent, interested parties can review the set of changes, discuss potential modifications, and even push follow-up commits if necessary.",
     "properties": {
+     "html_url": {
+      "type": "string",
+      "example": "https://github.com/octocat/Hello-World/pull/1347"
+     },
+     "number": {
+      "description": "Number uniquely identifying the pull request within its repository.",
+      "example": 42,
+      "type": "integer"
+     },
+     "head": {
+      "type": "object",
+      "properties": {
+       "sha": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "sha"
+      ]
+     },
+     "base": {
+      "type": "object",
+      "properties": {
+       "ref": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "ref"
+      ]
+     },
      "changed_files": {
       "type": "integer",
       "example": 5
      }
     },
     "required": [
+     "base",
+     "head",
+     "html_url",
+     "number",
      "changed_files"
     ],
     "x-github-breaking-changes": [

@@ -335,14 +335,9 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 
 .list-rows .row-empty { color: var(--muted); }
 
-/* A chip is a record's name, any length. Each of its words is a box of its
-   own (status_pill), laid out by the widths the chip was sized by, so it
-   holds them on one line while its line has room, where a box sized to a run
-   of words can break off its last by a fraction of a pixel (WebKit), and
-   wraps between them where not, a word longer than its line breaking at its
-   seams. Wrapped, it sits on its first line, a flex box's baseline. */
-.tag { display: inline-flex; flex-wrap: wrap; column-gap: .25em; padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); }
-.tag > * { min-inline-size: 0; }
+/* A chip is a record's name, any length, its words boxed words (`.words`,
+   status_pill). Wrapped, it sits on its first line, a flex box's baseline. */
+.tag { display: inline-flex; padding: 1px var(--space-4); margin-inline-end: var(--space-2); background: var(--bg-tint); border-radius: var(--radius-pill); font-size: var(--text-2xs); color: var(--ink-2); }
 /* The margin parts a chip from the next; the last has none to part, so it takes the whole of its line, and a value in it is cut only past its cell's edge. */
 .tag:last-child { margin-inline-end: 0; }
 
@@ -524,11 +519,38 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 /* A note says its state's word and its sentence (_ask.html): the sentence
    where the line is the row's, the word alone in a table's cell, where it is
    heard and not seen. There the sentence is the button's title, and the
-   clock is left to the open row. */
+   clock is left to the open row. A refused one's note is seen in a cell
+   too, since it never changes: its word after the button, a press of which
+   opens the sentence as a panel hanging from it, as a menu's does
+   (page.css). Anywhere else that panel, closed, is the note's words in their
+   place (base.css). */
 .ask-word { display: none; }
+.ask-note > .ask-sentence[popover] { display: inline; }
+.ask-note:has(> [popover]) { anchor-scope: --ask-word; }
+.ask-note > .ask-word[popovertarget] {
+  anchor-name: --ask-word;
+  padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit;
+  text-decoration: underline; text-underline-offset: .18em; cursor: pointer;
+}
 @container style(--cell: line) {
   .ask-note > .ask-word { display: inline; }
   :is(.ask-note > .ask-sentence, .ask-elapsed) { display: none; }
+  /* After the button on its line, as the row's next control stands, a
+     compact control's height with its word centered as the button's are, so
+     the row's controls keep one line and its word's hit area (page.css)
+     hangs over no button. */
+  .is-refused > .ask-said {
+    display: inline-flex; flex: none; order: 0; align-items: center; vertical-align: top;
+    block-size: var(--control-compact); min-block-size: 0; margin-inline-start: var(--space-4); contain: none;
+  }
+  .ask-note > .ask-sentence[popover]:not(:popover-open) { display: none; }
+  .ask-note > .ask-sentence:popover-open {
+    display: block; position-anchor: --ask-word;
+    position-area: block-end span-inline-start; position-try-fallbacks: flip-inline;
+    inset: auto; margin: var(--space-3) 0 0 var(--content-pad);
+    inline-size: max-content; max-inline-size: min(340px, calc(100vw - 32px));
+    padding: var(--space-4) var(--space-5); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; white-space: normal; text-align: start;
+  }
 }
 .ask-note:empty, .ask-elapsed:empty { display: none; }
 /* The word and the sentence again, for a row's open line alone, since

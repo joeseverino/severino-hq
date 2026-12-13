@@ -13,9 +13,7 @@ from .sentinel import SentinelMixin
 
 class DerivedTopologyTests(SentinelMixin, TestCase):
     def setUp(self):
-        self.resource = declare(
-            "example-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "example-cloudflare"}
-        )
+        self.resource = declare("example-zone", "cloudflare.zone", {"zone": "example.com"})
         connection(
             "cloudflare_api",
             "example-cloudflare",

@@ -15,11 +15,13 @@ from .tone import Phrase, Tone, Toned
 from .ui import counted, ended
 lazy from . import dashboard
 lazy from .cadence import ControllerSweepCommand
+lazy from .findings.derived import resolved
 lazy from .findings.model import Finding
 lazy from .findings.standard import worded
 
 if TYPE_CHECKING:
     from .findings.steps import Do
+    from .security import Principal
 
 
 class Standing(Toned):
@@ -264,6 +266,13 @@ class CheckResult:
         return self.reading.standing is Standing.MET
 
     @property
+    def passes(self) -> bool:
+        """Met, or failed by design: what every count, mark and list of the
+        checks that pass reads."""
+
+        return self.met or self.state == INTENDED
+
+    @property
     def group(self) -> str:
         """The checks it is drawn among in a meter: those of its scope."""
 
@@ -271,7 +280,7 @@ class CheckResult:
 
     @property
     def tone(self) -> str:
-        if self.met:
+        if self.passes:
             return Tone.GOOD
         if self.state == Standing.UNMET and self.enforced:
             return Tone.SERIOUS if self.check.serious else Tone.ATTENTION
@@ -293,7 +302,9 @@ class Measurement:
 
     @property
     def met(self) -> int:
-        return sum(1 for result in self.results if result.state == Standing.MET)
+        """How many of its checks pass, those failed by design among them."""
+
+        return sum(1 for result in self.results if result.passes)
 
     @property
     def measured(self) -> int:
@@ -308,19 +319,11 @@ class Measurement:
         return tuple(result for result in self.results if result.state == Standing.UNMET)
 
     @property
-    def short(self) -> tuple[CheckResult, ...]:
-        """The checks read and not met, on purpose or not: what ``met`` of
-        ``measured`` falls short by."""
-
-        return tuple(result for result in self.results if result.state not in (Standing.MET, Standing.UNAVAILABLE))
-
-    @property
     def tone(self) -> Tone:
-        """The tone of ``met`` of ``measured``: good only when nothing falls
-        short, else the tone of its worst shortfall, so a count under its total
-        never reads as one at it."""
+        """Good when every check read passes, a check failed by design among
+        them, else the tone of its worst unmet check."""
 
-        return Tone.worst(result.tone for result in self.short)
+        return Tone.worst(result.tone for result in self.unmet)
 
     @property
     def count_line(self) -> str:
@@ -344,7 +347,7 @@ class Measurement:
     def passing(self) -> Phrase:
         """How many checks pass, those failed by design among them and named, in ``tone``."""
 
-        said = f"{self.met + len(self.intended)} of {counted(self.measured, 'check passes', 'checks pass')}"
+        said = f"{self.met} of {counted(self.measured, 'check passes', 'checks pass')}"
         return Phrase(f"{said}, {len(self.intended)} by design" if self.intended else said, self.tone)
 
     @property
@@ -371,11 +374,12 @@ class Measurement:
 
         return "\n".join(result.check.unmet for result in self.unmet if result.check.serious)
 
-    def notes(self, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
+    def notes(self, principal: Principal, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
         """The rows its subject's page draws beside the queue's own, whose
         rules are ``drawn``: each check it does not meet that none of them
         raises (``Check.raised_by``), serious first, as a note, since only the
-        queue's row asks someone to act; then each it fails by design, with why."""
+        queue's row asks someone to act, its steps what ``principal`` is shown
+        as on any finding (``resolved``); then each it fails by design, with why."""
 
         unmet = sorted(
             (result for result in self.unmet if not result.check.raised_by or result.check.raised_by not in drawn),
@@ -384,11 +388,14 @@ class Measurement:
         read = ControllerSweepCommand(kinds=(self.reads,)) if self.reads else None
         noted = tuple(
             replace(
-                worded(
-                    _rule(result.check),
-                    (result.check,),
-                    [(None, result)],
-                    said=[self.helps(result.check)] if self.helps else None,
+                resolved(
+                    worded(
+                        _rule(result.check),
+                        (result.check,),
+                        [(None, result)],
+                        said=[self.helps(result.check)] if self.helps else None,
+                    ),
+                    principal,
                 ),
                 severity=Tone.NEUTRAL,
                 read_now=read,

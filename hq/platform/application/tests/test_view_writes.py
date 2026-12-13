@@ -75,8 +75,12 @@ def record_event(**kwargs):
 from hq.example.services import save_thing
 
 
-def execute_capability(name, payload, *, principal):
+def run_capability(name, payload, *, principal):
     return save_thing(payload)
+
+
+def execute_capability(name, payload, *, principal):
+    return run_capability(name, payload, principal=principal)
 """,
     "hq/platform/application/web_writes.py": """
 from hq.platform.application.capabilities import execute_capability
@@ -267,7 +271,7 @@ class ViewWriteTests(SimpleTestCase):
             "through writes.CapabilityFormMixin, or move a GET's effect to a POST or a sweep.",
         )
 
-    def test_a_planted_write_is_caught_and_an_audit_row_or_the_chokepoint_is_not(self):
+    def test_a_planted_write_is_caught_and_an_audit_row_or_one_through_the_chokepoint_is_not(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             _planted(root, PLANTED)
@@ -278,7 +282,7 @@ class ViewWriteTests(SimpleTestCase):
             [(write.function, write.service) for write in found],
             [
                 ("ThingView.delete", DIRECT),
-                ("ThingView.patch", "hq.platform.application.capabilities.execute_capability"),
+                # Its patch reaches its write only through the chokepoint, as execute_capability does.
                 ("ThingView.post", "hq.example.services.save_thing"),
             ],
         )

@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Mint a read-only Cloudflare token for the cloudflare_api connection, or add what a connection's token lacks (docs/Secrets.md)"
+#MISE description="Mint a Cloudflare token for the cloudflare_api connection, or set a connection's token to what HQ asks: add what it lacks, remove the writes HQ does not use (docs/Secrets.md)"
 #MISE hide=true
 #USAGE flag "--account <id>" help="Cloudflare account the new token reads"
 #USAGE flag "--name <name>" default="hq-observer" help="Token name"

@@ -39,7 +39,7 @@ def device(name, **fields):
 
 def devices(*records, nameservers=()):
     store("tailscale.device", *records)
-    store("tailscale.policy", {"dns": {"dns": list(nameservers)}})
+    store("tailscale.dns", {"record": "dns", "nameservers": list(nameservers)})
 
 
 def declared(key, kind, spec, *, status=None):

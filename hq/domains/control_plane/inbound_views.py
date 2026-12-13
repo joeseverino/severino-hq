@@ -43,8 +43,8 @@ class InboundEventListView(ListPageMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        standings = [(source.label, channel_standing(source)) for source in InboundSource]
-        channels = [(label, standing, setup_guide(standing)) for label, standing in standings]
+        standings = [(source, channel_standing(source)) for source in InboundSource]
+        channels = [(source.label, standing, setup_guide(source, standing)) for source, standing in standings]
         context["page_facts"] = render_to_string("control_plane/_inbound_summary.html", {"channels": channels})
         context["taken"] = taken_table(taken())
         context["worker"] = events_worker()

@@ -268,6 +268,19 @@ def repositories():
             record["rules"] = {"pull_request": True, "required_checks": required, "blocks_force_push": True}
             record["pull_request_checks"] = [*required, "CodeQL", "Analyze (python)", "browser (webkit)"]
             record["runners"] = [{"name": "docker-host-01", "status": "online", "busy": False}]
+        if name == "backups":
+            # It runs HQ's own workflow at HQ's main, so it leaves pinning
+            # optional by design.
+            record["access"]["pinning_required"] = False
+            record["pins"] = [
+                {
+                    "path": ".github/workflows/checks.yml",
+                    "uses": "example/hq/.github/workflows/plugin-checks.yml@main",
+                    "action": "example/hq/.github/workflows/plugin-checks.yml",
+                    "ref": "main",
+                    "sha": "",
+                }
+            ]
         if name == UPDATED:
             record.update(open_work(name))
         if name == FAILING:
@@ -600,6 +613,7 @@ def app_update(name, app=UPDATED_APP, number=58, newer=NEWER):
         "head": hexed("update", name, app, length=40),
         "base": hexed("head", name, length=40),
         "branch": f"renovate/{app}",
+        "base_branch": "main",
         "head_repository": f"example/{name}",
         "labels": ["dependencies"],
         "checks": {"state": "success", "total": 2, "failing": [], "running": 0, "names": ["validate", "scan"]},

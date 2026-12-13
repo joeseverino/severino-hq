@@ -72,6 +72,24 @@ class TailnetUserRecord(ObservationRecord):
     last_seen: Stamp = None
 
 
+# The connection's own OAuth client, read through it (``OAuthClientRecord``).
+OAUTH_CLIENT_KIND = "tailscale.oauth_client"
+
+
+class OAuthClientRecord(ObservationRecord):
+    """The connection's own OAuth client, as Tailscale answers for its key
+    (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in
+    use): its key type, each scope it is granted and its tags. Its secret is never kept."""
+
+    connection_ref: str
+    id: str
+    key_type: str = ""
+    # None when the key read was refused, so what it is granted was not read.
+    scopes: list[str] | None
+    # The tags it gives the devices and keys it makes.
+    tags: tuple[str, ...] = ()
+
+
 def _resolvers(record: Mapping[str, Any]) -> tuple[str, ...]:
     found = list(record.get("nameservers") or ())
     for resolvers in (record.get("split_dns") or {}).values():
@@ -111,5 +129,13 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         requires=(Tailscale.USERS_READ,),
         title=lambda record: str(record.get("display_name") or record.get("login_name") or ""),
         relation="Owner",
+    ),
+    ObservationSpec(
+        OAUTH_CLIENT_KIND,
+        "tailscale",
+        "Tailscale OAuth client",
+        OAuthClientRecord,
+        title=lambda record: str(record.get("id", "")),
+        relation="Client of",
     ),
 )

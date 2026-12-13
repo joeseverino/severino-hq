@@ -125,6 +125,9 @@ class ConnectionInstance:
     controller_id: str = ""
     # The ref audit events name this connection by, or blank.
     connection_ref: str = ""
+    # Each write it is granted that nothing HQ does through it uses. Last, so a
+    # new field never moves a position an extension's call holds.
+    surplus_scopes: tuple[str, ...] = ()
     # One of INSTANCE_CREDENTIAL_MODELS, and required: what kind of credential
     # this is, as distinct from which grants it carries (a scoped provider's
     # token whose grants were never enumerated is still a scoped credential).

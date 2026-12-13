@@ -39,7 +39,7 @@ lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, Playboo
 lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.page_relations import for_machine
-lazy from hq.platform.application.problems import grouped, problems_by_part
+lazy from hq.platform.application.problems import beside, grouped, problems_by_part
 lazy from hq.platform.application.request.channel import forwarding_of
 lazy from hq.platform.application.resource_operations import ACTION_CAPABILITY
 lazy from hq.platform.application.tailnet import declaration, may_reach, ports, proposed_grant
@@ -510,7 +510,9 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         context["shown_table"] = machine_containers("Shown containers", held["shown_containers"], held["items"])
         context["folded_table"] = machine_containers("Hidden containers", held["folded_containers"], held["items"])
         # Each line under the part it is about, as HQ's own page draws them.
-        context["problems_in"] = grouped(problems_by_part(problem_parts(record), principal))
+        by_part = grouped(problems_by_part(problem_parts(record), principal))
+        cards = [row for part, rows in by_part.items() if part != "page" for row in rows]
+        context["problems_in"] = {**by_part, "page": beside(by_part.get("page", ()), cards)}
         # The same panel as the tailnet page, started on this machine. Asked
         # here it is nearly always about this one, so both ends default to it
         # and changing either is one dropdown rather than three.

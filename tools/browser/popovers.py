@@ -120,7 +120,9 @@ class ShowsPopovers:
         for (label, _slug), _alike in self.each_popover_kind(anchored=anchored):
             # Finished rather than waited for: a page without script runs no frame.
             self.page.evaluate(FINISH_TRANSITIONS)
-            shown = read()
+            # The page beneath is read only to take from what was found shown.
+            if not any((shown := read()).values()):
+                continue
             self.page.evaluate(SET_ASIDE)
             beneath = {signature(check, line) for check, lines in read().items() for line in lines}
             for check, lines in shown.items():

@@ -2,13 +2,13 @@
 {% block title %}Not allowed{% endblock %}
 {% block content %}
 {% comment %}
-Every refusal of a signed-in page: an account that may not do this, or a form
-whose page went stale (`stale`, from `error_views.csrf_failure`). It never
-repeats the refusal's own text, which names permissions by their identifiers.
+Every refusal of a signed-in page: an account that may not do this, in
+`pages.DENIED`'s words, or a form whose page went stale (`stale`, from
+`error_views.csrf_failure`).
 {% endcomment %}
 {% if stale %}
   {% include "partials/_error_page.html" with code="403" title="Form expired" body="Nothing was saved. Go back, reload the page and send the form again." only %}
 {% else %}
-  {% include "partials/_error_page.html" with code="403" title="Access denied" body="Your account does not have access to this. If it should, change its permissions, then sign in again." only %}
+  {% include "partials/_error_page.html" with code="403" title=title body=body only %}
 {% endif %}
 {% endblock %}

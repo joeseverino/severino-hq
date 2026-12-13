@@ -44,13 +44,14 @@ from .infrastructure import (
     delivery_targets,
     save_adopted,
     save_managed_resource,
+    suggest_key,
 )
 from .moments import Span
-from .record_errors import PolicyError, RecordNotFound, Sentence, worded
+from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
 from .records.saves import Created
 from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
-from .security import CONTROLLER_INTERFACE, Principal
+from .security import CONTROLLER_INTERFACE, AuthorizationError, Principal
 from .ui import counted, ended
 lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
@@ -58,6 +59,7 @@ lazy from .certificate_renewal import Certificate
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .integration_specs import requested
+lazy from .inventory import record_identity
 lazy from .machines import container_context
 lazy from .moments import when_day
 lazy from .projection import read_once
@@ -256,6 +258,9 @@ REPLACES = "replaces"
 THEN = "then"
 # The key of what an operation's step said once HQ refused to queue it (``refusal``).
 REFUSED = "refused"
+# What refuses a step HQ queues in a person's name, each said on the step
+# before it: a refusal of the host's, or of the person's authority.
+STEP_REFUSALS = (HostRefusal, AuthorizationError)
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
@@ -516,6 +521,35 @@ def request_reconcile(
 
 
 @transaction.atomic
+def declare_applied(
+    kind: str, spec: dict[str, Any], command: OperationCommand, *, consented: Consented
+) -> ResourceSaved | OperationAsked:
+    """``spec`` as the one declaration of ``kind`` for its identity, applied
+    now: a save that changed nothing asks its reconcile again, as a fix pressed
+    after the provider moved back must, so no press says it worked having
+    applied nothing."""
+
+    identity = record_identity(kind, spec)
+    current = next(
+        (
+            each
+            for each in ManagedResource.objects.select_for_update().filter(kind=kind)
+            if record_identity(kind, each.spec) == identity
+        ),
+        None,
+    )
+    key = current.key if current else suggest_key(kind, spec)
+    saved = save_managed_resource(
+        ManagedResourceCommand(key=key, kind=kind, spec=spec),
+        consented=consented,
+        current_key=key if current else None,
+    )
+    if saved["applying"] is None:
+        return request_reconcile(command, consented=consented, current_key=key)
+    return saved
+
+
+@transaction.atomic
 def _contained_keys(resource: ManagedResource) -> list[str]:
     """The declarations this one holds, as the provider describes the tie.
 
@@ -661,11 +695,12 @@ ACTION_CAPABILITY = {
     OperationRequest.Action.ENABLE: "infrastructure.resource.enable",
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
+    OperationRequest.Action.PROPOSE: "container.hardening.apply",
 }
 # The verbs whose press follows the operation it asked for (``asks.operation_ask``)
-# until the read its end asks for is in (``controller._read_back``). A merge is
-# followed by its update's own steps.
-FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE}
+# until the read its end asks for is in (``controller._read_back``). A merge,
+# and the proposal of a pull request, are followed by its update's own steps.
+FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE, OperationRequest.Action.PROPOSE}
 # The verb each followed command asks for.
 ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
@@ -815,6 +850,21 @@ def request_route_approval(
     )
 
 
+def request_proposal(
+    command: OperationCommand,
+    *,
+    consented: Consented,
+    current_key: str,
+    carries: dict[str, Any] | None = None,
+) -> OperationAsked:
+    """Open the pull request a ``github.proposal`` record names, carrying what follows it."""
+
+    resource = _resource_for_operation(current_key)
+    return _queue_operation(
+        resource, command, consented=consented, action=OperationRequest.Action.PROPOSE, carries=carries
+    )
+
+
 def request_certificate_renewal(
     command: OperationCommand,
     *,
@@ -841,7 +891,7 @@ def follow(operation: OperationRequest, *, started: bool = False) -> None:
     try:
         with transaction.atomic():
             said = step(operation, then)
-    except PolicyError as refused:
+    except STEP_REFUSALS as refused:
         said = {REFUSED: str(refused)}
     if not said:
         return

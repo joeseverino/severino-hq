@@ -389,8 +389,11 @@ class StallWatch:
 stall_watch = StallWatch.from_environment()
 # Every test process, the run's and each worker's, imports this as it starts, so
 # each dumps every stack on SIGUSR1 for the measurer or a person
-# (`pkill -USR1 -f 'manage.py test'`) for the rest of its life, gate or not.
+# (`pkill -USR1 -f 'manage.py test'`) for the rest of its life, gate or not,
+# and on SIGTERM before it ends, so a run stopped from outside (a cancelled CI
+# job, a task's timeout) says where each process stood.
 faulthandler.register(signal.SIGUSR1, file=sys.__stderr__, all_threads=True)
+faulthandler.register(signal.SIGTERM, file=sys.__stderr__, all_threads=True, chain=True)
 
 
 class StallMarks:

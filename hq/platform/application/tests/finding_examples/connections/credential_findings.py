@@ -76,7 +76,8 @@ TOKEN_ID = "0123456789abcdef0123456789abcdef"
 VERIFIED = READ | {TOKEN: ({"connection_ref": "example-api", "id": TOKEN_ID, "status": "active", "granted": None},)}
 # A token holding all HQ asks, its grants as Token Details named them: one
 # Access group for apps and policies, the registrar group without a colon, and
-# Zone Settings Write standing for its Read.
+# reads HQ does not ask for; and the same token with Page Rules Write
+# standing for its Read, a write HQ does not use.
 GRANTS_ALL = READ | {
     TOKEN: (
         {
@@ -85,7 +86,7 @@ GRANTS_ALL = READ | {
             "status": "active",
             "granted": [
                 "API Tokens Read (user)",
-                "Access: Apps and Policies Read (account)",
+                "Access: Apps and Policies Write (account)",
                 "Access: Service Tokens Read (account)",
                 "Account Analytics Read (account)",
                 "Account Settings Read (account)",
@@ -103,9 +104,20 @@ GRANTS_ALL = READ | {
                 "Registrar Domains Read (account)",
                 "SSL and Certificates Read (zone)",
                 "URL Scanner Read (account)",
-                "Workers Scripts Read (account)",
+                "Workers Scripts Write (account)",
                 "Zone Read (zone)",
                 "Zone Settings Write (zone)",
+            ],
+        },
+    )
+}
+GRANTS_A_WRITE = READ | {
+    TOKEN: (
+        {
+            **GRANTS_ALL[TOKEN][0],
+            "granted": [
+                *(name for name in GRANTS_ALL[TOKEN][0]["granted"] if name != "Page Rules Read (zone)"),
+                "Page Rules Write (zone)",
             ],
         },
     )
@@ -115,7 +127,7 @@ BOOTSTRAP = "CLOUDFLARE_BOOTSTRAP_TOKEN='op://Operator Vault/Cloudflare bootstra
 
 # The step that adds what the token lacks to it, on the operator's Mac.
 ADDS = ByHand(
-    "Add what it is missing on your Mac",
+    "Add permissions on your Mac",
     f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
     Why.TOUCH_ID,
 )
@@ -126,11 +138,113 @@ APP = "GitHub App"
 INSTALLATIONS = "https://github.com/settings/installations"
 ACCEPT = "the App's new permissions in its installation's settings on example."
 GRANT = "Grant permissions"
+TAILNET_STORE = {
+    "vault": "Example Vault",
+    "item": "exampleitem02",
+    "bootstrap": "op://Operator Vault/Tailscale bootstrap",
+}
+
+
+def client(
+    *lacking: str, beyond: tuple[str, ...] = (), tags: tuple[str, ...] = (), raises: tuple[Says, ...] = ()
+) -> Example:
+    """A Tailscale connection whose OAuth client's own key grants every scope
+    HQ asks of it but ``lacking``, and ``beyond`` it, tagged ``tags``."""
+
+    scopes = [*(name.api for name in credential_permissions("tailscale") if name.api not in lacking), *beyond]
+    key = {"connection_ref": "example-tailnet", "id": "kExample1CNTRL", "key_type": "client", "scopes": scopes}
+    return Example(
+        readings={"tailscale.oauth_client": ({**key, "tags": list(tags)},)},
+        given=lambda: connection("tailscale", "example-tailnet", store=TAILNET_STORE),
+        raises=raises,
+    )
+
+
+# The client's replacement, minted on the operator's Mac, or made by hand.
+BY_HAND_CLIENT = "Or by hand: An OAuth client in the Tailscale admin console, under Settings, Trust credentials"
+MINT_CLIENT = (
+    "TAILSCALE_BOOTSTRAP_CLIENT_ID='op://Operator Vault/Tailscale bootstrap/username' "
+    "TAILSCALE_BOOTSTRAP_CLIENT_SECRET='op://Operator Vault/Tailscale bootstrap/credential' op run -- "
+    "mise run mint:tailscale --store 'op://Example Vault/exampleitem02/credential' "
+    "--store-id 'op://Example Vault/exampleitem02/username'"
+)
 
 EXAMPLES = (
     Examples(
         "credential-missing-permissions",
         fires=(
+            # Its own key lacks a write HQ makes, so a client is minted with the tag the one it replaces has.
+            client(
+                "devices:core",
+                tags=("tag:example",),
+                raises=(
+                    Raised(
+                        on("Tailscale", "Its token is missing 1 permission"),
+                        evidence=(("Missing", "devices:core"),),
+                        steps=(
+                            ByHand(
+                                "Make a new token on your Mac",
+                                f"{MINT_CLIENT} --tag tag:example",
+                                Why.TOUCH_ID,
+                                notes=(f"{BY_HAND_CLIENT}, adding devices:core.",),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            # A write it holds that HQ does not use, taken back from the token it has by the command.
+            connected(
+                GRANTS_A_WRITE,
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        evidence=(("Not used", "Page Rules Write (zone)"),),
+                        steps=(
+                            ByHand(
+                                "Remove unused writes on your Mac",
+                                f"{BOOTSTRAP} mise run mint:cloudflare --token {TOKEN_ID} --apply",
+                                Why.TOUCH_ID,
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            # Kept in an item naming no bootstrap, so the token's page takes it back.
+            connected(
+                GRANTS_A_WRITE,
+                store={"vault": "Example Vault", "item": "exampleitem01"},
+                raises=(
+                    Raised(
+                        on("Cloudflare API", "Its token holds 1 write HQ does not use"),
+                        steps=(
+                            Do(
+                                "On the token under My Profile, API Tokens, remove Page Rules Write from a Zone policy, then save.",
+                                label="Remove unused writes",
+                            ),
+                        ),
+                        primary=TOKENS,
+                    ),
+                ),
+            ),
+            # A write scope HQ does not use: a client is minted with only what HQ uses.
+            client(
+                beyond=("auth_keys",),
+                tags=("tag:example",),
+                raises=(
+                    Raised(
+                        on("Tailscale", "Its token holds 1 write HQ does not use"),
+                        evidence=(("Not used", "auth_keys"),),
+                        steps=(
+                            ByHand(
+                                "Make a new token on your Mac",
+                                f"{MINT_CLIENT} --tag tag:example",
+                                Why.TOUCH_ID,
+                                notes=(f"{BY_HAND_CLIENT}.",),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
             connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 11 permissions"),)),
             # Its own policies lack a write HQ asks for, added to the token it has by the command.
             connected(
@@ -225,6 +339,8 @@ EXAMPLES = (
             connected(GRANTS_ALL),
             connected({ALERTS: REFUSED}),
             installed({"administration": "write"}),
+            # Its key grants every scope HQ reads and writes with, and reads beyond them.
+            client(beyond=("logs:network:read", "all:read")),
         ),
     ),
     Examples(

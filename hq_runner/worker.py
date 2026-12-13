@@ -346,8 +346,8 @@ def logins_claimed(claim: Claimed, profile: str, reach: Reach, secrets: Collecti
             found = logins.tried(logins.machines(claim), profile, reach, secrets)
         except Refused as refused:
             return _scanned(claim.generation, message=strike(refused.message, secrets), reason=refused.reason)
-    let_in = sum(1 for record in found if record["outcome"] == logins.REACHED)
-    report = _scanned(claim.generation, message=f"Tried {len(found)} logins: {let_in} let in.")
+    # HQ words what it found from the logins themselves (``automation_logins.record_logins``).
+    report = _scanned(claim.generation, message="")
     report["logins"] = found
     return report
 

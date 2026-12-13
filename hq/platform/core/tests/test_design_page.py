@@ -3,6 +3,7 @@ image build drew it once or as the catalog draws it on a server that names no
 file, each part in a tree of its own."""
 
 import io
+import re
 import tempfile
 import warnings
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.management import CommandError, call_command
+from django.middleware.csrf import CSRF_SECRET_LENGTH, CSRF_TOKEN_LENGTH
 from django.test import SimpleTestCase, override_settings, tag
 from django.urls import reverse
 
@@ -46,8 +48,10 @@ class DesignPageTests(SignedInTestCase):
         drawn = [label for label in labels if label in catalog.CATALOG]
 
         self.assertEqual(drawn, [name for name, entry in catalog.CATALOG.items() if not entry.frame])
-        # Without a token no example form can act, whoever presses it.
-        self.assertNotIn("csrfmiddlewaretoken", self.gallery)
+        # With no token a session issued, no example form can act, whoever presses it.
+        tokens = re.findall(r'name="csrfmiddlewaretoken" value="([^"]*)"', self.gallery)
+        self.assertTrue(tokens)
+        self.assertFalse({len(token) for token in tokens} & {CSRF_SECRET_LENGTH, CSRF_TOKEN_LENGTH})
 
     def test_each_part_is_drawn_in_a_tree_of_its_own(self):
         # A region holds the entry's name in the page's tree and its part in

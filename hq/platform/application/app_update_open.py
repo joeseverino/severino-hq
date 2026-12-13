@@ -1,4 +1,7 @@
-"""Create PR: have Renovate open the pull request of an app's newer release.
+"""The presses that have an app update's pull request opened: Create PR, and
+Fix, which carries a hardening change through its own.
+
+Create PR has Renovate open the pull request of an app's newer release.
 
 The press asks a run of the app's one repository (``request_open``), naming
 the branch the last run's report says Renovate holds it under as Renovate's
@@ -10,30 +13,99 @@ repository's reading, when the update's state moves to Approve.
 Its security properties: the press is the read ``project.dependency_updates.run``
 asks, of one subject, under the same consent and audit; the run's token holds
 that one repository.
+
+Fix: one press carries a container's hardening fix from its Compose change
+to the container running it. It declares a ``github.proposal`` record of the
+edit that meets the check and asks the controller's ``propose`` of it
+(``controller/providers/github_propose.go``), which commits the file on a
+branch of HQ's own and opens the pull request, reporting the commit it made.
+The pull request is then an app update (``app_update_flow.UPDATE``), and the
+press is its approval: once a reading of the repository, which a check's end
+on GitHub makes due, holds every check on that commit passed, the sweep
+(``fixes_due``) queues the approval's preview, and its merge and apply follow
+as an approval's do (``app_update_approval``). The press fixes the playbook
+that applies it and the machines it runs on, refused as an approval would be.
+
+Its security properties:
+
+- The merge only ever lands the head HQ committed. The chain is bound to the
+  commit the proposal reported making (``GitHubProposalStatus.committed``),
+  never to a head read later; a head that moved since stops it, said on the
+  update, and only a person's approval of the new head merges it. GitHub
+  refuses a merge whose head moved after the preview (``head_moved``).
+- Only a branch under HQ's proposal prefix is merged: the update must be from
+  the branch the press proposed, under ``PROPOSAL_BRANCH``, opened by HQ's App
+  from the repository itself (``AppUpdate.proposed``), changing the one file
+  the press proposed and nothing beside it, into the default branch. The
+  controller refuses a commit of its own whose parent is not the default
+  branch's head, so a push under it never rides along.
+- A failing or missing check never merges: the preview waits while the
+  checks run, and a merge GitHub finds checks failing on is refused. A press
+  carries the chain through one conclusion of them: a failure ends it, and a
+  later pass merges nothing until a new press.
+- A person's press is the one approval, and every step is audit-attributed to
+  them: each is asked as the press's requester and its approver
+  (``resource_operations.acting_for``), and the preview and the merge are
+  refused once that person may no longer run the playbook
+  (``security.held_now``). An agent's press waits for a person every time, as
+  an approval's does.
+- The edit is HQ's own (``containers.hardening``) and names only the service
+  and the file the container runs from, in the repository ``managed_by``
+  finds; the controller writes only that file, in a repository HQ's update
+  plan names, under a token for that repository alone. One branch per
+  container and check, so asking again answers the pull request already open.
 """
 
+import re
 from dataclasses import dataclass
+from typing import Annotated, Any
 
 from django.db import transaction
+from pydantic import Field
 
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH, PROPOSAL_KIND
+lazy from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 lazy from hq.domains.jobs.models import JobState
 
 from .app_update_approval import App, Holder
+from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
-from .record_errors import RecordNotFound
+from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
-lazy from .app_updates import UpdateKind, of_app, update_state
+lazy from .app_update_approval import applies_on, held_back, preview_fix
+lazy from .app_update_flow import UPDATE as SEQUENCE
+lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
+lazy from .approval_subjects import every_call, waits_for_a_person
 lazy from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
-lazy from .cadence import controller_standing
+lazy from .cadence import ask, controller_standing
+lazy from .capabilities import Consented
+lazy from .containers.running import containers
+lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, request_open
+lazy from .findings.steps import Does
+lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
 lazy from .labels import dotted
+lazy from .projection import read_once
 lazy from .refusal_status import RefusalEnvelope
+lazy from .resource_operations import (
+    REFUSED,
+    STEP_REFUSALS,
+    THEN,
+    OperationAsked,
+    OperationCommand,
+    refusal,
+    request_proposal,
+)
+lazy from .routes import reverse
+lazy from .standards import Standing as Met
 lazy from .ui import ended
 
 OPEN = "app_update.open"
 # What its button says: it has a pull request made, where "Open" opens a page.
 LABEL = "Create PR"
+FIX = "container.hardening.apply"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +168,154 @@ def _opening(*lines: str) -> Standing:
     return Standing(RUNNING, str(dotted(*lines)), word=OPENING)
 
 
+@dataclass(frozen=True, slots=True)
+class ProposeFixCommand:
+    """The container and the hardening check whose fix to propose."""
+
+    address: Annotated[
+        str, Field(pattern=r"^[^:\s]+:[^:\s]+$", max_length=200), Describe("The container, as `machine:container`.")
+    ]
+    check: Annotated[str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("The check it fails, by its id.")]
+
+
+def fix_press(item: Any, check_id: str) -> Does | None:
+    """The press of Fix for ``item``'s unmet ``check_id``, built only where
+    ``proposal_of`` makes its proposal, so no press is offered without the
+    repository it proposes in; drawn unusable, saying why, while what would
+    apply it cannot (``held_back``)."""
+
+    try:
+        proposal_of(item, check_id)
+    except PolicyError, RecordNotFound:
+        return None
+    url = reverse("control_plane:container_fix", kwargs={"address": item.address, "check": check_id})
+    return Does(FIX, item.address, url=url, method="POST", refused=held_back((item,)))
+
+
+def proposal_of(item: Any, check_id: str) -> dict[str, Any]:
+    """The ``github.proposal`` declaration that meets ``check_id`` for ``item``,
+    refused where it meets it already, no repository HQ reads holds its
+    Compose file, or HQ wrote no edit that meets it."""
+
+    check = next((each for each in STANDARD if each.id == check_id), None)
+    if check is None:
+        raise RecordNotFound("No hardening check has that id.")
+    if item.posture.state_of(check_id) != Met.UNMET:
+        raise PolicyError("It meets that check already.")
+    managed = managed_by(item)
+    if managed is None:
+        raise PolicyError("No repository HQ reads holds its Compose file, so HQ has nowhere to propose the fix.")
+    hardening = item.hardening
+    edit = hardening.edit(check_id)
+    if edit is None:
+        raise PolicyError("HQ cannot write the change that meets it.")
+    named = re.sub(r"[^a-z0-9._-]+", "-", f"{managed.app}-{hardening.service}-{check_id}".lower()).strip("-.")
+    return {
+        "repository": managed.repository,
+        "path": managed.file,
+        "branch": f"{PROPOSAL_BRANCH}{named}",
+        "service": hardening.service,
+        "set": edit.set,
+        "remove": list(edit.remove),
+        "title": f"{check.label}: {hardening.service}"[:200],
+        "body": "\n".join(f"- {caution}" for caution in edit.cautions)[:4000],
+    }
+
+
+@transaction.atomic
+def propose_fix(command: ProposeFixCommand, *, consented: Consented) -> OperationAsked:
+    """Declare the proposal that meets the check and ask the controller to
+    open it, carrying the playbook and machines its apply runs."""
+
+    item = next((each for each in containers() if each.address == command.address), None)
+    if item is None:
+        raise RecordNotFound("HQ reads no container at that address.")
+    spec = proposal_of(item, command.check)
+    applies = applies_on((item,), consented=consented)
+    current = (
+        ManagedResource.objects.select_for_update()
+        .filter(kind=PROPOSAL_KIND, spec__repository=spec["repository"], spec__branch=spec["branch"])
+        .first()
+    )
+    key = current.key if current else suggest_key(PROPOSAL_KIND, spec)
+    save_managed_resource(
+        ManagedResourceCommand(key=key, kind=PROPOSAL_KIND, spec=spec),
+        consented=consented,
+        current_key=key if current else None,
+    )
+    then = {THEN: SEQUENCE.then(repository=spec["repository"], branch=spec["branch"], path=spec["path"], **applies)}
+    return request_proposal(OperationCommand(), consented=consented, current_key=key, carries=then)
+
+
+def proposed(_operation: Any, then: dict[str, Any]) -> dict[str, Any]:
+    """Once a proposal ended, read its repository again, so the pull request
+    it opened, and its checks, are read."""
+
+    ask(reads=REPOSITORY_KINDS, subject=str(then.get("repository", "")))
+    return {}
+
+
+@dataclass(frozen=True, slots=True)
+class Fix:
+    """The newest press of Fix of one branch, once a proposal of it opened its
+    pull request: the press, the commit HQ made there, and why its preview
+    was refused, None while nothing refused it."""
+
+    asked: OperationRequest
+    head: str
+    refused: Standing | None
+
+    @property
+    def carried(self) -> dict[str, Any]:
+        return (self.asked.input or {}).get(THEN) or {}
+
+
+def fix_of(repository: str, branch: str) -> Fix | None:
+    """The newest press of Fix of the pull request from ``branch``, once its
+    proposal opened it, with the commit the newest one that committed made."""
+
+    return read_once("app_update_open.fixes", _fixes).get((repository, branch))
+
+
+def _fixes() -> dict[tuple[str, str], Fix]:
+    """Each fix by its repository and branch, as the presses carry them,
+    since a proposal's record is gone once it opened its pull request."""
+
+    found: dict[tuple[str, str], Fix] = {}
+    pressed: dict[tuple[str, str], OperationRequest] = {}
+    proposals = OperationRequest.objects.filter(
+        action=OperationRequest.Action.PROPOSE, input__then__sequence=SEQUENCE.name
+    ).order_by("-created_at")
+    for each in proposals:
+        then = (each.input or {}).get(THEN) or {}
+        named = (str(then.get("repository") or ""), str(then.get("branch") or ""))
+        newest = pressed.setdefault(named, each)
+        status = (each.result or {}).get("status") or {}
+        number = ((newest.result or {}).get("status") or {}).get("number")
+        if newest.state != OperationRequest.State.SUCCEEDED or not status.get("committed") or named in found:
+            continue
+        if status.get("number") == number:
+            found[named] = Fix(newest, str(status["committed"]), refusal(newest))
+    return found
+
+
+def fixes_due() -> None:
+    """Preview each fix whose checks passed at the commit HQ made, once for
+    its press: asked once a reading of the repositories is stored. A refusal
+    is said on its press, which the update shows until it is asked again,
+    and ends it: only a new press carries the fix on."""
+
+    for fix in _fixes().values():
+        if fix.refused is not None:
+            continue
+        try:
+            with transaction.atomic():
+                preview_fix(fix.asked, fix.head, fix.carried)
+        except STEP_REFUSALS as refused:
+            said = {THEN: {REFUSED: str(refused)}}
+            OperationRequest.objects.filter(pk=fix.asked.pk).update(result={**(fix.asked.result or {}), **said})
+
+
 def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
@@ -113,5 +333,31 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label=LABEL,
             wants="have Renovate open an app update's pull request",
+        ),
+        CapabilitySpec(
+            FIX,
+            "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then "
+            "preview, merge and apply it once its checks pass.",
+            Effect.INFRASTRUCTURE_CHANGE,
+            Capability.MANAGE_INFRASTRUCTURE,
+            ProposeFixCommand,
+            waits_for_a_person(every_call)(propose_fix),
+            execution_notes=(
+                "Refuse a met check, one HQ writes no change for, or a Compose file no repository holds.",
+                (
+                    "Refuse as an app update's approval is refused: no one adopted playbook applies it, you may not "
+                    "run it, or it does not run where the container runs."
+                ),
+                "Commit that file on a branch of HQ's own and open a pull request into the default branch.",
+                "One branch per container and check: asked again, it answers the pull request already open.",
+                (
+                    "Once every check on the commit HQ made has passed, preview the apply where the container runs, "
+                    "merge at that commit and apply the merge, each as you. A head that moved since stops it."
+                ),
+                "An agent's call waits for an operator's approval.",
+            ),
+            label="Fix hardening check",
+            verb="Fix",
+            wants="fix a container's hardening check through a pull request",
         ),
     )

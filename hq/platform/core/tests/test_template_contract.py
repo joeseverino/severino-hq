@@ -31,7 +31,9 @@ OUTSIDE = {
         '{% include "partials/_modal.html" with id="x" %}\n'
         '{% include "partials/_empty_state.html" with message="None yet." compact=True %}\n'
         '{% for field in form %}{% include "partials/_dropzone.html" %}{% endfor %}\n'
-        '{% include "example/_own.html" %}'
+        '{% include "example/_own.html" %}\n'
+        '{% include "partials/_form.html" with form=form verb="Save" only %}\n'
+        '{% include "partials/_form.html" with form=form only %}'
     ),
     "templates/example/_own.html": "{% load example_tags %}{{ value|doubled }}{% lorem 1 w %}",
     "templates/example/tags.html": (
@@ -80,6 +82,7 @@ class TemplateValidationTests(SimpleTestCase):
             "includes.html:1": "partials/_modal.html",
             "includes.html:2": "compact",
             "includes.html:3": "field",
+            "includes.html:6": "verb",
             "tags.html:1": "nav_tags",
             "tags.html:2": "change_table",
             "tags.html:3": "readable",
@@ -221,6 +224,8 @@ class TemplateRecordTests(SimpleTestCase):
                 "{% partialdef aside %}{{ aside }}{% endpartialdef %}{% partialdef count inline %}{{ count }}{% endpartialdef %}"
                 # A tag built to go without an argument reads it only when given.
                 "{% reading_age_of reading at as age %}{{ age }}"
+                # Forwarded arguments keep their role even under another name.
+                '{% include "partials/_empty_state.html" with message=summary why=reason only %}'
             )
             .template.nodelist
         )
@@ -237,6 +242,8 @@ class TemplateRecordTests(SimpleTestCase):
                 "count": True,
                 "reading": False,
                 "at": False,
+                "summary": True,
+                "reason": False,
             },
         )
 

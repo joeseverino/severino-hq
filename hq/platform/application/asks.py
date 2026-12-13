@@ -67,6 +67,8 @@ def _state_said(state: str) -> Phrase:
 # What asked-for work says while it waits its turn, and while a read is under way.
 WAITING = Phrase("Waiting…", Tone.ATTENTION)
 REFRESHING = "Refreshing…"
+# What a refused press says in a table's cell, the word that opens why.
+BLOCKED = "Blocked"
 # What a read says once it is in, and what a page says of a newer reading it
 # could not draw in place, with the link that loads it.
 REFRESHED = "Refreshed just now."
@@ -248,6 +250,12 @@ class Ask:
         if self.refusal:
             return self.refusal
         return self.standing.said if self.standing.state != IDLE and self.standing.note else ""
+
+    @property
+    def word(self) -> str:
+        """Its state's word, as a table's cell shows it: Blocked while refused."""
+
+        return BLOCKED if self.refusal else self.standing.label
 
     @property
     def anchor(self) -> str:

@@ -31,6 +31,7 @@ from ..findings.model import (
     LookInto,
     distinct,
     opens,
+    opens_its_kind,
 )
 from ..findings.standard import Help, Measured, Per, Standard
 from ..findings.steps import Advice, ByHand, Do, Why, Yours
@@ -217,7 +218,7 @@ def _found(running: list[Container], subject: str, **said: Any) -> Finding:
 
 
 def _containers() -> ActionLink:
-    return opens("Open containers", reverse("control_plane:containers"))
+    return opens_its_kind("Open containers", reverse("control_plane:containers"))
 
 
 def _read(running: list[Container], *, standing: bool = True) -> dict[str, Any]:

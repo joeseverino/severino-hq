@@ -1013,7 +1013,7 @@ def _glance() -> dict[str, Any]:
     asked = Finding(
         "approval", held, sentence, Tone.ATTENTION, "HQ writes nothing until an operator decides.", held=True
     )
-    ended = Standing(FAILED, "Upgrade packages failed on example-host-01")
+    ended = Standing(FAILED, "At “Upgrade packages” on example-host-01")
     approved = Finding(
         "approval",
         "00000000-0000-4000-8000-000000000002",

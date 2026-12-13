@@ -1,0 +1,25 @@
+[Unit]
+Description=Severino HQ's events Worker on this host: its listener's socket and its senders'
+# Bound by systemd and handed to severino-hq-workerd.service, which runs with
+# no network of its own, so these are the only addresses the Worker answers
+# on and it can reach nothing. The listener's directory is the boundary:
+# tmpfiles makes it the web account's alone, and only the listener's
+# container is lent it, so the socket in it may be open to every account
+# that can reach it. That account is a number with no entry on the host,
+# which SocketUser= cannot name. Its peer, as a connection reads it, is
+# systemd, which bound it, so the listener knows the socket is this one
+# (runtime.DialActivated). The senders'
+# address is the one host.json names (10-senders.conf), on the network its
+# senders' containers reach this host on.
+
+[Socket]
+# Handed to workerd in the order they are listed (-S listener=3 -S senders=4
+# in the service), 10-senders.conf's after this file's.
+ListenStream=/run/severino-hq-events-local/listener.sock
+SocketMode=0666
+RemoveOnStop=yes
+# The senders' address may be on a bridge Docker makes after this binds.
+FreeBind=yes
+
+[Install]
+WantedBy=sockets.target

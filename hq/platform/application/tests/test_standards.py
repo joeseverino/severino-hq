@@ -1,8 +1,11 @@
 from django.test import SimpleTestCase, TestCase
 
 from ..findings.steps import Do, Yours
+from ..security import Capability, Principal
 from ..standards import Check, CheckResult, Measurement, Reading, Standing, measure
 from ..tone import Tone
+
+READER = Principal("test", "read", frozenset({Capability.READ}))
 
 
 def _check(label, unmet, reading=None):
@@ -56,7 +59,7 @@ class MeasureTests(SimpleTestCase):
 
         self.assertEqual((enforced.tone, quiet.tone), ("attention", "neutral"))
 
-    def test_a_count_under_its_total_reads_in_its_worst_shortfalls_tone(self):
+    def test_a_measurement_reads_in_its_worst_unmet_checks_tone(self):
         from dataclasses import replace
 
         alerts = _check("Alerts on", "Alerts are off", Reading.unmet())
@@ -68,7 +71,7 @@ class MeasureTests(SimpleTestCase):
 
         self.assertEqual(
             (tone(alerts, met), tone(replace(alerts, serious=True), met), tone(port, met, **{"Port kept": "DNS."})),
-            ("attention", "serious", "neutral"),
+            ("attention", "serious", "good"),
         )
         self.assertEqual(tone(met), "good")
 
@@ -88,7 +91,7 @@ class GapTests(SimpleTestCase):
             ),
         )
 
-        rows = measurement.notes({"example-unpinned"})
+        rows = measurement.notes(READER, {"example-unpinned"})
 
         self.assertEqual(
             [(row["label"], row["status"]) for row in rows],
@@ -99,7 +102,7 @@ class GapTests(SimpleTestCase):
             ],
         )
         self.assertEqual(rows[2]["detail"], "It answers DNS.")
-        self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes()])
+        self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes(READER)])
 
 
 class RaisesTests(SimpleTestCase):
@@ -239,7 +242,7 @@ class UnmetCheckRowTests(SimpleTestCase):
         )
         measurement = Measurement(subject=None, results=(CheckResult(check, Reading.unmet()),))
 
-        (row,) = measurement.notes()
+        (row,) = measurement.notes(READER)
 
         self.assertIn("Turn the alerts on.", str(row["steps"]))
         self.assertEqual(row["action"], "")

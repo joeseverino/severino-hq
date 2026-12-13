@@ -20,10 +20,11 @@
 // "hq-controller pass-due" answers whether an applying pass would find
 // anything to do, so the host starts a pass's container only when one would.
 //
-// "hq-controller listen" holds the inbound-events Worker's socket open, the
-// one events connection it is given, and tells HQ each event it hears, until
-// it is stopped. It reaches HQ only through the events bridge, which serves
-// the events action alone.
+// "hq-controller listen" holds the inbound-events Worker's socket open, on
+// the events connection it is given and on this host's own Worker where it is
+// lent that socket, and tells HQ each event it hears, until it is stopped.
+// It reaches HQ only through the events bridge, which serves the events
+// action alone.
 //
 // "hq-controller ready [unix:PATH] URL" is the image's healthcheck: exit 0
 // when URL answers 200, asked on the socket at PATH when one is given, with
@@ -46,10 +47,12 @@ import (
 	"os/signal"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
+	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/providers"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -260,25 +263,57 @@ func listen(ctx context.Context, args []string, stdout io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	connection, err := supplied.For(runtime.ConnectionProviderCloudflareEvents, "")
-	if err != nil {
-		return fail(err)
-	}
 	bridge, err := runtime.NewSocketBridge(env.EventsBridgeSocket)
 	if err != nil {
 		return fail(err)
 	}
-	transport, err := runtime.NewHTTPClient(env.CAFile)
+	listeners, err := eventListeners(env, supplied, bridge.Events, mask.Logger(os.Stderr))
 	if err != nil {
 		return fail(err)
 	}
-	client := &http.Client{Transport: transport.Transport, Timeout: transport.Timeout}
-	listener, err := runtime.NewListener(connection, client, bridge.Events, mask.Logger(os.Stderr))
-	if err != nil {
-		return fail(err)
+	var wg sync.WaitGroup
+	for _, listener := range listeners {
+		wg.Go(func() { listener.Run(ctx) })
 	}
-	listener.Run(ctx)
+	wg.Wait()
 	return 0
+}
+
+// eventListeners is a listener for each Worker the launcher lent a way to:
+// Cloudflare's, by the events connection, and this host's, by its socket.
+func eventListeners(env runtime.Environment, supplied runtime.Connections, post func(context.Context, runtime.InboundBatch) error, log *slog.Logger) ([]*runtime.Listener, error) {
+	var listeners []*runtime.Listener
+	if len(supplied.Refs(runtime.ConnectionProviderCloudflareEvents)) > 0 {
+		connection, err := supplied.For(runtime.ConnectionProviderCloudflareEvents, "")
+		if err != nil {
+			return nil, err
+		}
+		transport, err := runtime.NewHTTPClient(env.CAFile)
+		if err != nil {
+			return nil, err
+		}
+		client := &http.Client{Transport: transport.Transport, Timeout: transport.Timeout}
+		listener, err := runtime.NewListener(connection, client, post, log)
+		if err != nil {
+			return nil, err
+		}
+		listeners = append(listeners, listener)
+	}
+	if env.LocalEventsSocket != "" {
+		token, err := os.ReadFile(env.LocalEventsToken)
+		if err != nil {
+			return nil, err
+		}
+		listener, err := runtime.NewLocalListener(env.LocalEventsSocket, secret.New(strings.TrimSpace(string(token))), post, log)
+		if err != nil {
+			return nil, err
+		}
+		listeners = append(listeners, listener)
+	}
+	if len(listeners) == 0 {
+		return nil, errors.New("neither an events connection nor this host's events Worker was lent")
+	}
+	return listeners, nil
 }
 
 // readyTimeout is under the healthcheck's own timeout, so a slow answer is

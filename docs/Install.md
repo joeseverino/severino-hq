@@ -572,6 +572,41 @@ and item names for you to fill in.
 - A Deploy waiting on `production` is a finding under **Needs you**, its
   link the run's page on GitHub, where you approve or reject it.
 
+### Senders on this host
+
+A sender on HQ's own host, Pocket ID among them, never reaches HQ through the
+internet. The same Worker runs on the host in workerd
+(`severino-hq-workerd.service`), serving only those senders' routes, and the
+listener holds its socket beside Cloudflare's. Every install runs it, and
+mints on the host each key it shares with its senders, under
+`/var/lib/severino-hq/local-events`: no vault item and no Worker secret.
+
+1. Name the address the senders' containers reach this host on, such as
+   the gateway of their Docker network, in `host.json`, then install again.
+   Without it the Worker answers on `127.0.0.1:8788` alone:
+
+   ```json
+   "local_events": {"senders": "192.0.2.1:8788"}
+   ```
+
+   A host firewall that drops what arrives from a container's bridge (ufw's
+   input chain) admits that network to this address and port, and nothing
+   wider.
+
+2. Send Pocket ID's audit-log stream there, so a change to a client or a
+   group is read in seconds: in its environment, set `AUDIT_LOG_STREAM_URL`
+   to `http://192.0.2.1:8788/pocket-id`, `AUDIT_LOG_STREAM_FORMAT` to `json`,
+   and `AUDIT_LOG_STREAM_KEY_FILE` to the file
+   `/var/lib/severino-hq/local-events/POCKET_ID_WEBHOOK_SECRET` mounted
+   read-only into its container, then restart it.
+3. Send its back-channel logout there, so signing a person out at Pocket ID
+   ends their HQ sessions at once: on HQ's client, set the Back-channel
+   logout URL to `http://192.0.2.1:8788/pocket-id/logout`.
+
+**Check:** **Events** lists the local event listener online, a change to a
+client appears there within seconds, and a sign-out at Pocket ID shows as a
+Sign-out with HQ's session ended.
+
 HQ is installed.
 
 ## What happens next

@@ -330,7 +330,7 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertFalse([query for query in queries if ProviderConnection._meta.db_table in query["sql"]])
 
     def test_topology_exposes_safe_nodes_edges_and_canonical_actions(self):
-        declare("api-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "api-cloudflare"})
+        declare("api-zone", "cloudflare.zone", {"zone": "example.com"})
         connection("cloudflare_api", "api-cloudflare", controller_id="api-controller", reaches=["example.com"])
         with _serving(), host_only():
             response = self.client.get(

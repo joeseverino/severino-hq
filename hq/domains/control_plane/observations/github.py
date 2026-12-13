@@ -269,8 +269,8 @@ class PullRequestRecord(ObservationRecord):
     the same checks with why each failing job failed, None for no head or
     where ``pull_states`` is refused, and
     ``alerts`` the open code scanning alerts on its merge ref, absent where
-    they were not read. For one Renovate opened (its branch under
-    ``renovate/``), ``files`` is each file it changes, one page of them, and
+    they were not read. For an app update's (its branch under one of
+    ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and
     ``changed_files`` how many GitHub says it changes; they are None and 0
     for any other. ``apps`` is
     ``{app, read, images: [{service, before, after}]}`` per app whose

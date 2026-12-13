@@ -28,7 +28,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_document_picture.html` | `alt`, `src` | nothing | A picture of a document (a scan, a photo of a receipt), held in a page's shape before it arrives. |
 | `partials/_dropzone.html` | `field` | `hint`, `title` | A file field that also accepts a drop. |
 | `partials/_empty_state.html` | `message` | `absent`, `action_label`, `action_url`, `inline`, `remedy`, `why` | The one empty state: what is missing, then what would fill it. |
-| `partials/_form.html` | `bar`, `cancel_url`, `choice_field`, `choices`, `form`, `note`, `verb` | `action`, `fields`, `gap`, `hooks`, `in_place`, `method`, `next`, `table_body` | A form that writes: its token, its errors, its fields or its table, and its closing row. |
+| `partials/_form.html` | `form`, `verb` | `action`, `bar`, `cancel_url`, `choice_field`, `choices`, `fields`, `gap`, `hooks`, `in_place`, `method`, `next`, `note`, `table_body` | A form that writes: its token, its errors, its fields or its table, and its closing row. |
 | `partials/_form_actions.html` | `verb` | `bar`, `cancel_url`, `choice_field`, `choices`, `gap`, `in_place`, `live`, `note` | A form's closing row: its one verb, Cancel, and what saving does. |
 | `partials/_form_errors.html` | nothing | `form` | What was wrong with a submitted form as a whole, above its fields. |
 | `partials/_icon.html` | `name` | nothing | One of the host's icons, by `name`, the height of the text beside it. |
@@ -1183,7 +1183,10 @@ In a table's row the note takes no line: it is heard alone, saying the state's w
 "Failed"), and the button says the state in its own box, busy while the work is live and, once it
 failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
 The sentence is the button's title, and the line the row opens to says the word and the sentence
-under the button's label, so a reader with no title to hover still reads why.
+under the button's label, so a reader with no title to hover still reads why. A refused one's note
+never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
+press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
+the survey's `refused presses saying why`, on every page and catalog entry it reads.
 
 Each thing is said once. A sentence that only says the state's word again ("Waiting" and
 "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
@@ -1303,7 +1306,9 @@ the frame `form_page.html`: one card spanning its column holding this one partia
 form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
 with its help under it (`templates/django/forms/field.html`). It ends with one closing row
 (`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
-the page has one. Its options: `fields` names a template for fields beyond the form's own loop,
+the page has one. For a standard form pass just `form` and `verb`. Use `only` to keep the
+page's other values out of the form. A custom fields template that reads the page's context
+needs that context too. `fields` names a template for fields beyond the form's own loop,
 and `method="get"` makes it a query with no write token. `bar=True` pins the closing row to the
 screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
 A field's help is its command's meaning (`records.described`), so the form and the command page
@@ -1334,6 +1339,13 @@ follow each row's place. Each row's cell draws its field with `partials/_row_fie
 control, its label for a screen reader alone (the column's heading names it on the page), and its
 errors under it. A row's own buttons are posting `{% button %}`s, which post the page's own form,
 so they sit in this one.
+
+### partials/_form_actions.html
+
+**A press leaves the closing row in place.** Whether the answer replaces the page or
+a region, the pressed button shows its busy band and keeps its words. A screen reader
+hears the progress in a status outside the layout. A repeat press sends nothing while
+the first is out. A refusal in place has its own visible line.
 
 ### partials/_icon_links.html (host only)
 
@@ -1404,7 +1416,8 @@ passes where the head draws it to the ask (`head`, `menu`).
 
 A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
 back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-stands: its note alone (a head's line, a menu's), the line its row opens to, or, `said_by`, the
+stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
+and the line its row opens to, or, `said_by`, the
 step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
 in a title alone. One that names the view it is
 drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,

@@ -411,8 +411,8 @@ class ListedServiceTests(TestCase):
 
     def setUp(self):
         estate()
-        declare("example-com-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": CLOUDFLARE})
-        declare("example-net-zone", "cloudflare.zone", {"zone": "example.net", "connection_ref": CLOUDFLARE})
+        declare("example-com-zone", "cloudflare.zone", {"zone": "example.com"})
+        declare("example-net-zone", "cloudflare.zone", {"zone": "example.net"})
         store(
             "cloudflare.access_app",
             {"connection_ref": CLOUDFLARE, "id": "a1", "name": "Admin", "domain": "admin.example.com"},
@@ -545,7 +545,7 @@ class ObservedNameTests(TestCase):
 
     def setUp(self):
         estate()
-        declare("example-com-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": CLOUDFLARE})
+        declare("example-com-zone", "cloudflare.zone", {"zone": "example.com"})
         store(
             "cloudflare.access_app",
             {"connection_ref": CLOUDFLARE, "id": "a1", "name": "Admin", "domain": "admin.example.com"},

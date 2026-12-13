@@ -44,9 +44,9 @@ from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
-lazy from hq.platform.application import standards
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
+lazy from hq.platform.application.findings.derived import resolved
 lazy from hq.platform.application.findings.repository import REPOSITORY_STANDARD, repositories_measured
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
@@ -502,10 +502,10 @@ def _access(subject) -> Cell:
 
 
 def _met(posture) -> Cell:
-    """How many checks a repository meets of those read, over what each it falls short of finds."""
+    """How many checks a repository passes of those read, over each it does not meet."""
 
-    short = tuple(Cell(result.check.unmet, muted=True) for result in posture.short)
-    return replace(Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=short, sort=str(posture.met))
+    unmet = tuple(Cell(result.check.unmet, muted=True) for result in posture.unmet)
+    return replace(Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=unmet, sort=str(posture.met))
 
 
 _POSTURE_COLUMNS = (
@@ -538,10 +538,11 @@ class PostureView(PageMixin, TemplateView):
         context["postures"] = DataTable.of("Repositories", _POSTURE_COLUMNS, context["repositories"])
         everywhere = []
         for check in STANDARD:
-            held = [state for item in found if (state := item.state_of(check.id))]
-            if held and all(state == standards.Standing.MET for state in held):
+            held = [result for item in found for result in item.results if result.check.id == check.id]
+            if held and all(result.passes for result in held):
                 everywhere.append(check)
-        raised = REPOSITORY_STANDARD.raised(repositories_measured())
+        principal = web_principal(self.request.user)
+        raised = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))
         context["unmet"] = finding_rows(
             "standards", "Standards", sorted(raised, key=lambda finding: finding.severity.rank)
         )

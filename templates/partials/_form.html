@@ -2,11 +2,11 @@
 A form that writes, drawn one way (docs/Design.md, "Every form a page is
 about is drawn one way"):
 
-  {% include "partials/_form.html" with verb=form_verb cancel_url=cancel_url %}
+  {% include "partials/_form.html" with form=form verb=form_verb only %}
 
 its write token, what was wrong with it as a whole (partials/_form_errors.html),
-its fields, and its closing row (partials/_form_actions.html), which says
-Working… while it is sent. `form` is the Django form; a page whose fields are
+its fields, and its closing row (partials/_form_actions.html), which marks
+the pressed button busy while it is sent. `form` is the Django form; a page whose fields are
 more than the form's own loop (a dropzone, a field shown only for a value)
 names the template that draws them as `fields`, drawn with the page's
 context. A form whose fields stand one to a row of a table names the template
@@ -30,10 +30,10 @@ button on the field's line where there is room (`is-question`, forms.css).
 Its ids are its own on the page (`own_ids`), so two forms that share a
 field's name never share a control's id.
 {% endcomment %}{% own_ids form as form %}
-<form{% if method == "get" %} method="get"{% else %} method="post"{% endif %}{% if action %} action="{{ action }}"{% endif %}{% if form.is_multipart and method != "get" %} enctype="multipart/form-data"{% endif %}{% if not table_body %} class="form{% if not fields and not cancel_url and not choices and not note and not bar and form|asks_one_question %} is-question{% endif %}"{% endif %}{% if in_place %} data-fragment-target="{% if in_place is not True %}{{ in_place }}{% endif %}" data-fragment-busy="Working…"{% else %} data-submit-busy data-submit-label="Working…"{% endif %}{% if hooks %}{% for hook in hooks.split %} {{ hook }}{% endfor %}{% endif %}>
+<form{% if method == "get" %} method="get"{% else %} method="post"{% endif %}{% if action %} action="{{ action }}"{% endif %}{% if form.is_multipart and method != "get" %} enctype="multipart/form-data"{% endif %}{% if not table_body %} class="form{% if not fields and not cancel_url and not choices and not note and not bar and form|asks_one_question %} is-question{% endif %}"{% endif %}{% if in_place %} data-fragment-target="{% if in_place is not True %}{{ in_place }}{% endif %}"{% endif %} data-submit-busy data-submit-label="Working…"{% if hooks %}{% for hook in hooks.split %} {{ hook }}{% endfor %}{% endif %}>
   {% if method != "get" %}{% write_token %}{% endif %}
   {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
   {% include "partials/_form_errors.html" %}
   {% if table_body %}{% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}{% include table_body %}{% elif fields %}{% include fields %}{% else %}{{ form }}{% endif %}
-  {% if in_place %}{% include "partials/_form_actions.html" with verb=verb cancel_url=cancel_url note=note choices=choices choice_field=choice_field bar=bar gap=gap|default:None live=True in_place=in_place only %}{% else %}{% include "partials/_form_actions.html" with verb=verb cancel_url=cancel_url note=note choices=choices choice_field=choice_field bar=bar gap=gap|default:None only %}{% endif %}
+  {% include "partials/_form_actions.html" with verb=verb cancel_url=cancel_url note=note choices=choices choice_field=choice_field bar=bar gap=gap live=in_place in_place=in_place only %}
 </form>

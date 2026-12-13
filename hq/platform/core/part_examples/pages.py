@@ -373,6 +373,21 @@ ASK_STATES: dict[str, Example] = {
             ),
         ),
     ),
+    # Refused in a row's cell: its word after its button, its reason a press
+    # of the word away, there and on the line the row opens to.
+    "in-a-row-refused": Example(
+        '{% section "Example connections 3" %}{% data_table table %}{% endsection %}',
+        lambda: _asked(
+            "Example connections 3",
+            Ask(
+                "Example approve",
+                "/example/approve/",
+                refusal="Its example checks are not passing. Approve it once they pass.",
+                primary=True,
+                compact=True,
+            ),
+        ),
+    ),
     # In rows: one never pressed beside one whose press is answered, neither
     # row keeping a line for what its ask says, so a press moves nothing.
     "in-rows-idle-and-answered": Example(

@@ -1825,6 +1825,56 @@
         "type": "object",
         "description": "One cloudflare.access_app record: Access application."
       },
+      "CloudflareAccessNamesSpec": {
+        "additionalProperties": false,
+        "description": "A cloudflare.access_names declaration: the names taken off an Access application.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the application is in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The Access application's ID.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "removed": {
+            "description": "The hostnames taken off its destinations.",
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "app_id",
+          "removed"
+        ],
+        "type": "object"
+      },
+      "CloudflareAccessNamesStatus": {
+        "additionalProperties": false,
+        "description": "What a cloudflare.access_names apply leaves.",
+        "properties": {
+          "names": {
+            "default": [],
+            "description": "The hostnames its destinations name after the apply.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "CloudflareAccessServiceTokenAccessAppRef": {
         "properties": {
           "id": {
@@ -2480,6 +2530,84 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkersDevSpec": {
+        "additionalProperties": false,
+        "description": "A cloudflare.workers_dev declaration: the Worker kept off workers.dev.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the Worker runs in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "worker": {
+            "description": "The Worker's script name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "worker"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkersDevStatus": {
+        "additionalProperties": false,
+        "description": "What a cloudflare.workers_dev apply leaves.",
+        "properties": {
+          "enabled": {
+            "default": false,
+            "description": "Whether it answers at its workers.dev address.",
+            "type": "boolean"
+          },
+          "previews_enabled": {
+            "default": false,
+            "description": "Whether its versions answer at Preview URLs.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "CloudflareZoneTLSSpec": {
+        "additionalProperties": false,
+        "description": "A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.",
+        "properties": {
+          "zone": {
+            "description": "The domain, e.g. example.com.",
+            "maxLength": 253,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ssl": {
+            "description": "The encryption mode HQ sets.",
+            "enum": [
+              "off",
+              "flexible",
+              "full",
+              "strict"
+            ],
+            "type": "string"
+          },
+          "min_tls_version": {
+            "description": "The lowest TLS version HQ sets the domain to accept.",
+            "enum": [
+              "1.0",
+              "1.1",
+              "1.2",
+              "1.3"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "ssl",
+          "min_tls_version"
         ],
         "type": "object"
       },
@@ -3458,14 +3586,16 @@
           "not_mergeable",
           "checks_failing",
           "checks_pending",
-          "not_installed"
+          "not_installed",
+          "not_default_branch"
         ],
         "x-enum-varnames": [
           "GitHubMergeRefusalHeadMoved",
           "GitHubMergeRefusalNotMergeable",
           "GitHubMergeRefusalChecksFailing",
           "GitHubMergeRefusalChecksPending",
-          "GitHubMergeRefusalNotInstalled"
+          "GitHubMergeRefusalNotInstalled",
+          "GitHubMergeRefusalNotDefaultBranch"
         ]
       },
       "GitHubMergeStatus": {
@@ -3648,7 +3778,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under ``renovate/``), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For an app update's (its branch under one of ``GitHubPullBranch``'s prefixes), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -3925,6 +4055,129 @@
         ],
         "type": "object",
         "description": "One github.profile record: GitHub profile."
+      },
+      "GitHubProposalRefusal": {
+        "type": "string",
+        "description": "Why a proposal opened no pull request, as its status says it.",
+        "enum": [
+          "not_planned",
+          "not_installed",
+          "no_service",
+          "unchanged"
+        ],
+        "x-enum-varnames": [
+          "GitHubProposalRefusalNotPlanned",
+          "GitHubProposalRefusalNotInstalled",
+          "GitHubProposalRefusalNoService",
+          "GitHubProposalRefusalUnchanged"
+        ]
+      },
+      "GitHubProposalSpec": {
+        "additionalProperties": false,
+        "description": "A github.proposal declaration: the one Compose file edit its pull request proposes.",
+        "properties": {
+          "repository": {
+            "$ref": "#/components/schemas/GitHubProposalSpecRepository"
+          },
+          "path": {
+            "description": "The Compose file it edits, from the repository's root.",
+            "maxLength": 200,
+            "pattern": "^compose/[A-Za-z0-9_.-]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+\\.ya?ml$",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch it is proposed from, under HQ's own prefix; never the default branch.",
+            "maxLength": 120,
+            "pattern": "^hq/harden/[a-z0-9][a-z0-9._-]*$",
+            "type": "string"
+          },
+          "service": {
+            "description": "The service of the file it edits.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+            "type": "string"
+          },
+          "set": {
+            "default": "",
+            "description": "The keys it sets under the service, as a YAML mapping; each replaces its key.",
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "remove": {
+            "description": "The keys it removes from the service.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "title": {
+            "description": "The pull request's title, and its commit's message.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "body": {
+            "default": "",
+            "description": "The pull request's description: what the change can break.",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "path",
+          "branch",
+          "service",
+          "set",
+          "remove",
+          "title",
+          "body"
+        ],
+        "type": "object"
+      },
+      "GitHubProposalSpecRepository": {
+        "description": "The repository, as owner/name.",
+        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+        "type": "string"
+      },
+      "GitHubProposalStatus": {
+        "additionalProperties": false,
+        "description": "What a github.proposal reports: the pull request it opened or found open, or why none.",
+        "properties": {
+          "number": {
+            "default": 0,
+            "type": "integer"
+          },
+          "head_sha": {
+            "default": "",
+            "type": "string"
+          },
+          "committed": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "refused": {
+            "$ref": "#/components/schemas/GitHubProposalRefusal"
+          }
+        },
+        "type": "object"
+      },
+      "GitHubPullBranch": {
+        "type": "string",
+        "description": "The prefix of a branch HQ's app pull requests are opened from: Renovate's updates, and HQ's proposals.",
+        "enum": [
+          "renovate/",
+          "hq/harden/"
+        ],
+        "x-enum-varnames": [
+          "GitHubPullBranchUpdate",
+          "GitHubPullBranchProposal"
+        ]
       },
       "GitHubPullHeld": {
         "additionalProperties": false,
@@ -6181,6 +6434,11 @@
               "maxLength": 64
             },
             "type": "object"
+          },
+          "token": {
+            "description": "A back-channel logout's token, forwarded whole, which HQ verifies as its logout view does.",
+            "maxLength": 8192,
+            "type": "string"
           }
         },
         "required": [
@@ -6228,12 +6486,14 @@
           "cloudflare_api",
           "github_app",
           "host",
+          "pocket_id",
           "tailscale"
         ],
         "x-enum-varnames": [
           "InboundProviderCloudflareAPI",
           "InboundProviderGitHubApp",
           "InboundProviderHost",
+          "InboundProviderPocketID",
           "InboundProviderTailscale"
         ]
       },
@@ -6242,10 +6502,12 @@
         "description": "Who was told an event happened: the listener on the Worker's socket, or HQ's own host jobs.",
         "enum": [
           "worker",
+          "local",
           "host"
         ],
         "x-enum-varnames": [
           "InboundSourceWorker",
+          "InboundSourceLocal",
           "InboundSourceHost"
         ]
       },
@@ -8410,6 +8672,7 @@
           "calendar.feed",
           "calendar.subscription",
           "cloudflare.access_app",
+          "cloudflare.access_names",
           "cloudflare.access_service_token",
           "cloudflare.alert",
           "cloudflare.api_token",
@@ -8421,7 +8684,9 @@
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
+          "cloudflare.workers_dev",
           "cloudflare.zone",
+          "cloudflare.zone_tls",
           "dns.reverse",
           "github.allowance",
           "github.delivery",
@@ -8430,6 +8695,7 @@
           "github.installation",
           "github.open_pull_request",
           "github.profile",
+          "github.proposal",
           "github.pull_request",
           "github.repository",
           "github.webhook",
@@ -8473,6 +8739,7 @@
           "registry.vulnerabilities",
           "tailscale.device",
           "tailscale.dns",
+          "tailscale.oauth_client",
           "tailscale.policy",
           "tailscale.settings",
           "tailscale.user",
@@ -8492,6 +8759,7 @@
           "ResourceKindCalendarFeed",
           "ResourceKindCalendarSubscription",
           "ResourceKindCloudflareAccessApp",
+          "ResourceKindCloudflareAccessNames",
           "ResourceKindCloudflareAccessServiceToken",
           "ResourceKindCloudflareAlert",
           "ResourceKindCloudflareAPIToken",
@@ -8503,7 +8771,9 @@
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
           "ResourceKindCloudflareWorker",
+          "ResourceKindCloudflareWorkersDev",
           "ResourceKindCloudflareZone",
+          "ResourceKindCloudflareZoneTLS",
           "ResourceKindDNSReverse",
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
@@ -8512,6 +8782,7 @@
           "ResourceKindGitHubInstallation",
           "ResourceKindGitHubOpenPullRequest",
           "ResourceKindGitHubProfile",
+          "ResourceKindGitHubProposal",
           "ResourceKindGitHubPullRequest",
           "ResourceKindGitHubRepository",
           "ResourceKindGitHubWebhook",
@@ -8555,6 +8826,7 @@
           "ResourceKindRegistryVulnerabilities",
           "ResourceKindTailscaleDevice",
           "ResourceKindTailscaleDNS",
+          "ResourceKindTailscaleOAuthClient",
           "ResourceKindTailscalePolicy",
           "ResourceKindTailscaleSettings",
           "ResourceKindTailscaleUser",
@@ -9229,6 +9501,7 @@
           "r2.backup",
           "tailscale.device",
           "tailscale.dns",
+          "tailscale.oauth_client",
           "tailscale.policy",
           "tailscale.settings",
           "tailscale.user"
@@ -9286,6 +9559,7 @@
           "SweptR2Backup",
           "SweptTailscaleDevice",
           "SweptTailscaleDNS",
+          "SweptTailscaleOAuthClient",
           "SweptTailscalePolicy",
           "SweptTailscaleSettings",
           "SweptTailscaleUser"
@@ -9372,10 +9646,50 @@
         "type": "object",
         "description": "One tailscale.dns record: Tailnet DNS."
       },
+      "TailscaleOAuthClientRecord": {
+        "description": "The connection's own OAuth client, as Tailscale answers for its key (GET /tailnet/-/keys/{keyId}, which every scope may call for the key in use): its key type, each scope it is granted and its tags. Its secret is never kept.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "key_type": {
+            "default": "",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "id",
+          "scopes"
+        ],
+        "type": "object"
+      },
       "TailscaleScope": {
         "type": "string",
-        "description": "A read scope a Tailscale credential is granted, which a refused read names.",
+        "description": "A scope a Tailscale credential is granted, which a refused read or change names.",
         "enum": [
+          "devices:core",
+          "devices:routes",
+          "policy_file",
           "devices:core:read",
           "devices:posture_attributes:read",
           "devices:routes:read",
@@ -9387,6 +9701,9 @@
           "users:read"
         ],
         "x-enum-varnames": [
+          "TailscaleScopeDevicesCore",
+          "TailscaleScopeDevicesRoutes",
+          "TailscaleScopePolicyFile",
           "TailscaleScopeDevicesCoreRead",
           "TailscaleScopeDevicesPostureAttributesRead",
           "TailscaleScopeDevicesRoutesRead",

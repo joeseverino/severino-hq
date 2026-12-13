@@ -41,14 +41,15 @@ from hq.platform.application.labels import field_label
 from hq.platform.application.pages import page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.record_errors import HostRefusal
-from hq.platform.application.refusal_status import refusal_of
+from hq.platform.application.refusal_codes import Code
+from hq.platform.application.refusal_status import refusal_of, refusal_response, refuse
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import Cell, ServiceSection
 from hq.platform.application.tables import TableColumn
-from hq.platform.application.web_writes import run_posted, said
-from hq.platform.core.web_refusals import refused
+from hq.platform.application.web_writes import run_posted, said, scripted
+from hq.platform.core.web_refusals import form_refusal, refused
 lazy from hq.platform.application.findings.runs import finding_run, run_again
 
 
@@ -224,6 +225,9 @@ class FindingChanged(Http404):
     """A contextual command no longer matches the finding that opened it."""
 
 
+FINDING_CHANGED = "This finding has changed. Open Needs you to see it as it is now and what you can do."
+
+
 class CommandView(View):
     """Render and execute any permitted capability without reimplementing it."""
 
@@ -256,10 +260,12 @@ class CommandView(View):
         try:
             return super().dispatch(request, name, *args, **kwargs)
         except FindingChanged:
+            if scripted(request):
+                return refusal_response(refuse(Code.CONFLICT, FINDING_CHANGED))
             return TemplateResponse(
                 request,
                 self.template_name,
-                {**page_context("Finding changed"), "finding_changed": True},
+                {**page_context("Finding changed"), "finding_changed": FINDING_CHANGED},
                 status=409,
             )
 
@@ -433,7 +439,10 @@ class CommandView(View):
         if start:
             initial.update(start)
         form = self.form_class(request.POST, request.FILES, initial=initial)
+        # A page's script draws no page it is answered with, so a refusal is said to it as its sentence.
         if not form.is_valid():
+            if scripted(request):
+                return refusal_response(form_refusal(self.spec.name, form))
             return TemplateResponse(request, self.template_name, self._context(form), status=400)
 
         payload = _json_value(form.command_payload)
@@ -449,6 +458,8 @@ class CommandView(View):
             target=target,
             expected_updated_at=expected_updated_at,
         )
+        if not result.get("ok") and scripted(request):
+            return refusal_response(result)
         if refusal := refused(request, result, form=form):
             return TemplateResponse(request, self.template_name, self._context(form), status=refusal.status)
 

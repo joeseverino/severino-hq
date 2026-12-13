@@ -288,7 +288,7 @@ class TopologyLensTests(TestCase):
     """A lens narrows the one projection; it never derives a second one."""
 
     def setUp(self):
-        declare("observed-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "example-cloudflare"})
+        declare("observed-zone", "cloudflare.zone", {"zone": "example.com"})
         self.unobserved = declare(
             "lonely-record", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"}
         )

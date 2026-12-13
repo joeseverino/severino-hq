@@ -18,11 +18,13 @@ from unittest import mock
 from django.test import Client
 from django.urls import reverse
 
+from hq.platform.core.example_estate.agents import AGENT
 from hq.platform.core.example_estate.automation import DISK_REPORT
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application.capability_policy import field_name
 lazy from hq.platform.application.plugin_testing import form_keyed
 lazy from hq.platform.core.example_estate import REQUEST
+lazy from hq.platform.core.example_estate.agents import UNASKED, signing_in_through_pocket_id
 lazy from hq.platform.core.example_estate.names import MACHINE, ZONE
 
 if TYPE_CHECKING:
@@ -73,6 +75,10 @@ def _resolver_answering() -> AbstractContextManager[Any]:
         ],
     }
     return mock.patch("hq.platform.application.lookup.resolve", return_value=answer)
+
+
+def _pocket_id() -> AbstractContextManager[Any]:
+    return signing_in_through_pocket_id()
 
 
 def _a_project_held() -> Mapping[str, Any]:
@@ -129,13 +135,20 @@ POSTS = {
     ),
     # A save of the agents' rules naming an action HQ no longer has: why that
     # rule could not change, said over the tables.
-    "agent-policy-retired-action": Posted(
-        "agent_policy", (), lambda: {field_name("example-agent", "example.retired"): "deny"}
-    ),
+    "agent-policy-retired-action": Posted("agent_policy", (), lambda: {field_name(AGENT, "example.retired"): "deny"}),
     # A save of the agents' rules answered: the command's own sentence said
     # over the page, as every write that ran says what it did.
     "agent-policy-saved": Posted(
-        "agent_policy", (), lambda: {field_name("example-agent", "infrastructure.resource.stop"): "approve"}, status=200
+        "agent_policy", (), lambda: {field_name(AGENT, "infrastructure.resource.stop"): "approve"}, status=200
+    ),
+    # A machine agent granted from its row's editor: the agents page, its row
+    # granting what was named.
+    "agent-grant-answered": Posted(
+        "agent_grant", lambda: (UNASKED,), lambda: {"machine": ["read"]}, status=200, within=_pocket_id
+    ),
+    # Its grant naming a permission no agent may hold: why, over the page.
+    "agent-grant-refused": Posted(
+        "agent_grant", lambda: (UNASKED,), lambda: {"machine": ["govern_agents"]}, status=200, within=_pocket_id
     ),
     # The read run on the machine the estate's working run holds: the run in
     # the way said in words, with a link to it on Jobs.

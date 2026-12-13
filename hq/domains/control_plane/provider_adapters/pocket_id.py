@@ -16,7 +16,9 @@ public halves and names: a client's public keys, its secrets' first
 characters (never a secret), its groups, its policy's mappings, and settings
 Pocket ID answers with every secret redacted. A reading never grants
 anything: HQ admits a person by its own role groups and a token by its own
-checks, and what it reads here only says what to set in Pocket ID.
+checks, and what it reads here only says what to set in Pocket ID. An
+apply reads again on its schedule, and within seconds of an event Pocket ID's
+audit-log stream sends of a change to a client or a group (``INBOUND``).
 """
 
 import re
@@ -32,7 +34,16 @@ from hq.platform.application.reasons import Checked, Reason, checked
 lazy from hq.platform.application.routes import reverse
 
 from ..permissions import PocketID
-from ..provider_spec import ProviderModel, ProviderSpec, ReadoutRow, SharedValue, applies
+from ..provider_spec import (
+    InboundSpec,
+    ProviderModel,
+    ProviderSpec,
+    ReadoutRow,
+    Sender,
+    SharedValue,
+    SignatureScheme,
+    applies,
+)
 
 API_KIND = "pocket_id.api"
 API_RECORD = "pocket-id-api"
@@ -476,3 +487,49 @@ SHARED = (
         "What a pocket_id.api apply reports: the keys Pocket ID accepted, the clients it granted and HQ's public key.",
     ),
 )
+
+# What Pocket ID's audit-log stream says changed a client or a group, each
+# making due the reconcile's read of what it changed, by the event name its
+# audit log gives it (backend/internal/auditlogs/model.go at v3.0.0). Settings
+# and claim-mapping policies change with no event, so the recheck stays.
+_CHANGED = {
+    "CLIENT_CREATED": "Client added",
+    "CLIENT_UPDATED": "Client changed",
+    "CLIENT_DELETED": "Client removed",
+    "CLIENT_SECRET_CREATED": "Client secret added",
+    "CLIENT_SECRET_DELETED": "Client secret removed",
+    "CLIENT_GROUP_ADDED": "Client group allowed",
+    "CLIENT_GROUP_REMOVED": "Client group disallowed",
+    # A client's allowed groups are read by name.
+    "GROUP_UPDATED": "Group changed",
+    "GROUP_DELETED": "Group removed",
+}
+INBOUND = {
+    "pocket_id": InboundSpec(
+        dict.fromkeys(_CHANGED, (API_KIND,)),
+        named=_CHANGED,
+        path="/pocket-id",
+        # It runs beside HQ, so the Worker on HQ's own host serves it, and
+        # its requests never leave the host.
+        sender=Sender.HOST,
+        # The client's back-channel logout URL, which Pocket ID posts each
+        # logout token to (backend/internal/backchannellogout at v3.0.0).
+        logout_path="/pocket-id/logout",
+        # AUDIT_LOG_STREAM_KEY, sent verbatim in Authorization, signing
+        # nothing (go-kit v1.9.0's auditlogs/siem, shipper.go, which v3.0.0
+        # ships with).
+        scheme=SignatureScheme("Authorization", form="shared-secret"),
+        # AUDIT_LOG_STREAM_FORMAT=json: one envelope, its events under
+        # "events", each named by its own id, which a batch sent again keeps.
+        batch_pointer="/events",
+        delivery_pointer="/id",
+        # It sends a batch again until it is taken, a refused one included.
+        resends_refused=True,
+        event_pointer="/eventType",
+        subject_pointer="/metadata/clientName",
+        secret_binding="POCKET_ID_WEBHOOK_SECRET",  # noqa: S106 - the Worker secret's name, never its value
+        # A batch is at most a thousand events, a hundred by default, each
+        # under a kilobyte; a larger one refused, it halves its batch.
+        max_body_bytes=1024 * 1024,
+    ),
+}

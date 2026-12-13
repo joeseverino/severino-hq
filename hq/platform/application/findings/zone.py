@@ -19,13 +19,14 @@ from ..display_words import Code
 from ..entity_links import entity_link
 from ..mail_policy import SPF_LOOKUP_LIMIT, mail_overview
 from ..references import Kind
+from ..resource_capabilities import MAIL_POLICY, UPDATE_CAPABILITY
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
-from .steps import Do, Outside, Yours
-lazy from ..facts import inventory_records
+from .steps import Do, Outside, Runs, Yours
 lazy from ..freshness import never_read
-lazy from ..zone_insights import TLS_MODES, caa_issuers, covering
+lazy from ..infrastructure import enabled_resources
+lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
 lazy from ..zones import ZONE_KIND, zone_catalog
 
 if TYPE_CHECKING:
@@ -46,9 +47,6 @@ MANAGED_ISSUER = "letsencrypt.org"
 # page and its Email page, and its TLS and certificates'.
 MAIL_CARD = "mail"
 SECURITY_CARD = "security"
-
-# Cloudflare's documented order of SSL modes, weakest first.
-_SSL_ORDER = ("off", "flexible", "full", "strict")
 
 
 def _zones(estate: FindingEstate) -> tuple:
@@ -90,7 +88,6 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
                     )
                 ),
                 evidence=tuple(("Record", Code(name)) for name in stale),
-                fixes=(Do("Delete each record named here at the DNS provider.", label="Delete records"),),
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -136,18 +133,6 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
-def _strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
-    """A readable posture as (mode rank, minimum TLS version), or None."""
-
-    if not found:
-        return None
-    mode = str(found.get("ssl", "")).lower().replace("full_strict", "strict")
-    if mode not in _SSL_ORDER:
-        return None
-    version = tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
-    return _SSL_ORDER.index(mode), version
-
-
 def _posture_words(found: dict) -> tuple[str, str]:
     """A posture's mode and minimum version, as Cloudflare's settings name them."""
 
@@ -169,27 +154,13 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
 
     if not any(node.kind == "zone" for node in estate.nodes()):
         return ()
-    postures: dict[str, dict] = {}
-    for _snapshot, record in inventory_records(ZONE_KIND):
-        if name := normalized_hostname(record.get("zone")):
-            postures[name] = dict(record.get("posture") or {})
+    postures = zone_postures()
     found = []
     for name, mine in sorted(postures.items()):
-        strength = _strength(mine)
-        if strength is None:
-            continue
-        stronger = [
-            (theirs, other, posture)
-            for other, posture in sorted(postures.items())
-            if other != name and (theirs := _strength(posture)) is not None and theirs > strength
-        ]
+        stronger = stronger_postures(name, postures)
         if not stronger:
             continue
         _rank, best, target = max(stronger, key=lambda each: each[0])
-        mode, minimum = _posture_words(target)
-        change = f"set the encryption mode to {mode}" + (
-            f" and the minimum TLS version to {minimum}" if minimum else ""
-        )
         found.append(
             Finding(
                 rule=TLS_WEAKER,
@@ -200,12 +171,6 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(
                     ("Posture", _said(mine) or never_read(ZONE_KIND).words),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
-                ),
-                fixes=(
-                    Do(
-                        ended(f"In Cloudflare's SSL/TLS settings for {name}, {change}, as on {best}"),
-                        label="Change SSL/TLS",
-                    ),
                 ),
             )
         )
@@ -262,13 +227,6 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim="DMARC delivers mail that fails it",
                 severity=Tone.ATTENTION,
                 evidence=(("Policy", "Deliver it anyway"),),
-                fixes=(
-                    Do(
-                        "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
-                        "or Reject it outright.",
-                        label="Tighten DMARC",
-                    ),
-                ),
                 primary=opens("Open failed mail", f"{_mail_page(zone)}#failed-mail"),
             )
         )
@@ -291,6 +249,20 @@ def _tls_settings(finding: Finding, node: TopologyNode | None) -> ActionLink:
     return opens("Open its SSL/TLS settings", cloudflare_zone(_zone_named(finding, node), "ssl-tls"))
 
 
+def _declared_zone(finding: Finding, node: TopologyNode | None) -> str:
+    """The domain's declaration, which HQ's fixes to it change; "" while undeclared."""
+
+    name = normalized_hostname(_zone_named(finding, node))
+    return next(
+        (
+            resource.key
+            for resource in enabled_resources()
+            if resource.kind == ZONE_KIND and normalized_hostname(resource.spec.get("zone")) == name
+        ),
+        "",
+    )
+
+
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -298,10 +270,14 @@ RULES: tuple[FindingRule, ...] = (
         "Left-over ACME challenges",
         Tone.ATTENTION,
         _left_over,
-        remedy=Outside(
-            Do("Delete the left-over challenge records at the DNS provider.", label="Delete challenge records"),
-            "HQ removes a challenge record only in the issuance that made it, and these outlived theirs.",
-            _dns_records,
+        remedy=Runs(
+            "infrastructure.zone.challenges.delete",
+            target_of=_declared_zone,
+            otherwise=Outside(
+                Do("Delete the left-over challenge records at the DNS provider.", label="Delete challenge records"),
+                "HQ deletes records only in a domain it is responsible for.",
+                _dns_records,
+            ),
         ),
         bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
@@ -328,13 +304,17 @@ RULES: tuple[FindingRule, ...] = (
         "Weaker encryption than elsewhere",
         Tone.ATTENTION,
         _weaker,
-        remedy=Outside(
-            Do(
-                "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
-                label="Raise TLS settings",
+        remedy=Runs(
+            "infrastructure.zone.tls.update",
+            target_of=_declared_zone,
+            otherwise=Outside(
+                Do(
+                    "At Cloudflare, raise the domain's TLS settings to the strongest your other domains use.",
+                    label="Raise TLS settings",
+                ),
+                "HQ sets TLS only on a domain it is responsible for.",
+                _tls_settings,
             ),
-            "HQ's Cloudflare credentials read a domain's TLS settings and hold no permission to change them.",
-            _tls_settings,
         ),
         card=SECURITY_CARD,
         bars={Tone.ATTENTION: "another domain uses stronger TLS settings"},
@@ -361,9 +341,18 @@ RULES: tuple[FindingRule, ...] = (
         "DMARC not enforcing",
         Tone.ATTENTION,
         _dmarc_not_enforcing,
-        remedy=Yours(
-            Do("Set the DMARC policy to quarantine or reject on the domain's Email page.", label="Set DMARC policy"),
-            "When every real sender passes is yours to judge from the reports.",
+        remedy=Runs(
+            UPDATE_CAPABILITY,
+            variant=MAIL_POLICY,
+            intent="Set DMARC policy",
+            otherwise=Yours(
+                Do(
+                    "Once DMARC reports show every real sender passing, set the policy to Send it to spam "
+                    "or Reject it outright.",
+                    label="Set DMARC policy",
+                ),
+                "When every real sender passes is yours to judge from the reports.",
+            ),
         ),
         card=MAIL_CARD,
         bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},

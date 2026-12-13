@@ -14,7 +14,9 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.utils import timezone
 
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.jobs.models import Job, JobState
+from hq.domains.jobs.runner import SCHEDULER
 
 from .answer_fields import AsRead
 from .answers.managed import (
@@ -26,8 +28,9 @@ from .answers.managed import (
     RequestedInterface,
 )
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
+from .conditions import READY
 from .describe import Describe, listed
-from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
+from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListToggle, ResourceSpec
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
@@ -37,6 +40,7 @@ from .security import Capability
 from .tone import Tone
 from .ui import ended
 from .work_runs import (
+    NOT_ROUTINE,
     READ,
     Source,
     WorkRun,
@@ -50,7 +54,7 @@ from .work_runs import (
     work_kinds,
 )
 lazy from . import sequence_reads
-lazy from .resource_operations import serialize_operation
+lazy from .resource_operations import enqueue, serialize_operation
 
 RUNS = "runs"
 
@@ -329,9 +333,31 @@ def _jobs(*made: tuple[str, str, JobState, int]) -> list[str]:
     return ids
 
 
+def _failed_on(key: str, *, hours: float, ready_since_hours: float) -> str:
+    """A failed apply of a record that has read Ready since that long ago, as its id."""
+
+    now = timezone.now()
+    since = (now - timedelta(hours=ready_since_hours)).isoformat()
+    record = ManagedResource.objects.create(
+        key=key,
+        kind="adguard.rewrite",
+        spec={"domain": f"{key}.example.com", "answer": "192.0.2.10"},
+        conditions=[{"type": READY, "status": True, "reason": "Observed", "message": "", "since": since}],
+    )
+    asked = {"requested_actor": "example", "requested_interface": "web", "input": {"generation": 1}}
+    operation, _created = enqueue(OperationRequest.Action.RECONCILE, lambda: (record, asked))
+    # Ended and dated after the insert: the column stamps itself on create.
+    ended = now - timedelta(hours=hours)
+    OperationRequest.objects.filter(pk=operation.pk).update(
+        state=OperationRequest.State.FAILED, completed_at=ended, created_at=ended
+    )
+    return str(operation.pk)
+
+
 def _failed_first() -> tuple[str, ...]:
     """Work whose kind's latest run failed leads, then the newest first: a
-    kind that failed and ran again since leads no more."""
+    kind that failed and ran again since leads no more, nor a failed apply
+    whose record has read Ready since it ended."""
 
     recovered, again, failed, newest = _jobs(
         ("example.recovers", "Recovers", JobState.FAILED, 5),
@@ -339,7 +365,16 @@ def _failed_first() -> tuple[str, ...]:
         ("example.fails", "Fails", JobState.FAILED, 3),
         ("example.newest", "Newest", JobState.SUCCEEDED, 0),
     )
-    return failed, newest, again, recovered
+    failing = _failed_on("example-failing", hours=2, ready_since_hours=4)
+    superseded = _failed_on("example-superseded", hours=0.5, ready_since_hours=0.25)
+    return failing, failed, newest, superseded, again, recovered
+
+
+def _routine() -> tuple[tuple[str, ...], tuple[()]]:
+    """A job HQ's schedule started that ended well and said nothing, which the toggle brings back."""
+
+    job = Job.objects.create(kind="example.tidy", label="Tidy", state=JobState.SUCCEEDED, actor=SCHEDULER)
+    return (str(job.pk),), ()
 
 
 def _a_to_z() -> tuple[str, ...]:
@@ -383,6 +418,17 @@ def resources() -> tuple[ResourceSpec, ...]:
                         lambda: [(said, said) for said in run_correlations()],
                         pattern=_several(CORRELATION_CHARACTER, CORRELATION_LONGEST),
                         narrows=asked_with,
+                    ),
+                ),
+                toggles=(
+                    ListToggle(
+                        "routine",
+                        "Routine work",
+                        "True for the jobs HQ's schedule ran that ended well and said nothing too; absent, they are "
+                        "left out.",
+                        Q(),
+                        _routine,
+                        unasked=NOT_ROUTINE,
                     ),
                 ),
                 counted=False,

@@ -46,6 +46,9 @@
       "enabled": true
     }
   },
+  "vars": {
+    "SENDERS": "remote"
+  },
   "assets": {
     "directory": "./public",
     "not_found_handling": "404-page",

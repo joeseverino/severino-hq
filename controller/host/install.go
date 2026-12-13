@@ -13,11 +13,12 @@ import (
 )
 
 // Install sets the host up for the release its tree holds, as a deploy does
-// once HQ is healthy on it: root's verifier first, then the runner image the
-// tree pins, verified and pulled, which applies the host's playbook (Setup).
+// once HQ is healthy on it: root's verifier and workerd first, since the
+// verifier checks the runner image the tree pins, then that image pulled,
+// which applies the host's playbook (Setup).
 // If the playbook fails, every unit file is put back as it was.
 func (d *Deployer) Install(ctx context.Context) (err error) {
-	if err := d.Verifier(ctx); err != nil {
+	if err := d.Programs(ctx); err != nil {
 		return err
 	}
 	runner, err := pinnedRunner(d.Lib)

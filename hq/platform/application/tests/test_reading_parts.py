@@ -54,9 +54,7 @@ def refused_on_every_zone():
 class PartlyRefusedReadingTests(TestCase):
     def setUp(self):
         for zone in ("example.com", "example.net"):
-            declare(
-                f"{zone.replace('.', '-')}-zone", "cloudflare.zone", {"zone": zone, "connection_ref": "example-api"}
-            )
+            declare(f"{zone.replace('.', '-')}-zone", "cloudflare.zone", {"zone": zone})
         ProviderInventory.objects.create(
             kind="cloudflare.dns_record",
             records=[

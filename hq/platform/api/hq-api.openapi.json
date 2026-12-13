@@ -639,6 +639,11 @@
               "repository.open_pull_requests.title",
               "repository.open_pull_requests.url",
               "repository.open_pull_requests.draft",
+              "compose",
+              "compose.repository",
+              "compose.app",
+              "compose.file",
+              "compose.url",
               "runtime",
               "usage",
               "usage.memory_bytes",
@@ -3494,6 +3499,21 @@
           }
         }
       },
+      "ChallengesClearedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ChallengesClearedSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "ChangeConflict": {
         "content": {
           "application/json": {
@@ -4416,6 +4436,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ResourceRecordAnswerSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "ResourceSavedOperationAskedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceSavedOperationAskedSuccess"
             }
           }
         },
@@ -9212,6 +9247,44 @@
         ],
         "type": "object"
       },
+      "ChallengesCleared": {
+        "additionalProperties": false,
+        "description": "The left-over challenge records whose deletion was asked for.",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/CallMessage"
+          },
+          "records": {
+            "description": "The keys of the challenge records asked to be deleted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "records",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ChallengesClearedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChallengesCleared"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "ChangeConflictRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -9517,6 +9590,44 @@
         "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\\.[0-9]{1,6})?)?$",
         "type": "string"
       },
+      "CloudflareAccessNamesSpec": {
+        "additionalProperties": false,
+        "description": "Names HQ takes off one Access application, each one nothing answers at.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the application is in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The Access application's ID.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Application",
+            "type": "string"
+          },
+          "removed": {
+            "description": "The hostnames taken off its destinations.",
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Names removed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "app_id",
+          "removed"
+        ],
+        "type": "object"
+      },
       "CloudflareDNSRecordSpec": {
         "additionalProperties": false,
         "anyOf": [
@@ -9754,20 +9865,35 @@
         ],
         "type": "object"
       },
+      "CloudflareWorkersDevSpec": {
+        "additionalProperties": false,
+        "description": "A Worker HQ keeps off its workers.dev address and Preview URLs, so it\nanswers only at its custom domains.",
+        "properties": {
+          "account_id": {
+            "description": "The Cloudflare account the Worker runs in.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Account",
+            "type": "string"
+          },
+          "worker": {
+            "description": "The Worker's script name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Worker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "worker"
+        ],
+        "type": "object"
+      },
       "CloudflareZoneSpec": {
         "additionalProperties": false,
-        "description": "A domain HQ is responsible for, and the connection that serves it.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. No settings yet: zone posture (TLS mode, minimum version,\nHSTS) is read through `cloudflare_api`, and declaring it is the next field\nset here.",
+        "description": "A domain HQ is responsible for.\n\nThe credential sees every zone on the account, and a parked domain looks\nlike a live one to a token, so declaring a zone is how an operator makes it\nHQ's business. The connection that serves it is the one its read came\nthrough, kept in its status. Its TLS settings are a declaration of their\nown (`cloudflare.zone_tls`), so declaring a domain changes nothing at\nCloudflare.",
         "properties": {
-          "connection_ref": {
-            "description": "The connection that manages this zone.",
-            "maxLength": 160,
-            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
-            "title": "Served by",
-            "type": "string",
-            "x-hq-records": {
-              "resource": "connections"
-            }
-          },
           "zone": {
             "description": "The domain itself, e.g. example.com.",
             "maxLength": 253,
@@ -9777,8 +9903,48 @@
           }
         },
         "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "CloudflareZoneTLSSpec": {
+        "additionalProperties": false,
+        "description": "The TLS settings HQ holds a domain to.",
+        "properties": {
+          "min_tls_version": {
+            "description": "The lowest TLS version HQ sets the domain to accept.",
+            "enum": [
+              "1.0",
+              "1.1",
+              "1.2",
+              "1.3"
+            ],
+            "title": "Minimum TLS version",
+            "type": "string"
+          },
+          "ssl": {
+            "description": "The encryption mode HQ sets.",
+            "enum": [
+              "off",
+              "flexible",
+              "full",
+              "strict"
+            ],
+            "title": "Encryption mode",
+            "type": "string"
+          },
+          "zone": {
+            "description": "The domain, e.g. example.com.",
+            "maxLength": 253,
+            "minLength": 1,
+            "title": "Domain",
+            "type": "string"
+          }
+        },
+        "required": [
           "zone",
-          "connection_ref"
+          "ssl",
+          "min_tls_version"
         ],
         "type": "object"
       },
@@ -9801,6 +9967,51 @@
           "ok",
           "data"
         ],
+        "type": "object"
+      },
+      "ComposePart": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "description": "The app whose directory holds the file, `compose/<app>/`.",
+            "type": "string"
+          },
+          "file": {
+            "description": "The Compose file it runs from, as the repository names it from its root.",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository that holds its Compose file, `owner/name`.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/RepositoryPage"
+          }
+        },
+        "required": [
+          "repository",
+          "app",
+          "file",
+          "url"
+        ],
+        "type": "object"
+      },
+      "ComposePartPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/ComposePart/properties/app"
+          },
+          "file": {
+            "$ref": "#/components/schemas/ComposePart/properties/file"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/ComposePart/properties/repository"
+          },
+          "url": {
+            "$ref": "#/components/schemas/RepositoryPage"
+          }
+        },
         "type": "object"
       },
       "ComposeProject": {
@@ -11098,12 +11309,60 @@
         ],
         "type": "object"
       },
+      "ContainerHardeningApplyRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The container and the hardening check whose fix to propose.",
+            "properties": {
+              "address": {
+                "description": "The container, as `machine:container`.",
+                "maxLength": 200,
+                "pattern": "^[^:\\s]+:[^:\\s]+$",
+                "type": "string"
+              },
+              "check": {
+                "description": "The check it fails, by its id.",
+                "maxLength": 60,
+                "pattern": "^[a-z][a-z-]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "address",
+              "check"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "ContainerRecord": {
         "additionalProperties": false,
         "description": "One running container whole: its image and standing, how it runs and what it uses.",
         "properties": {
           "address": {
             "$ref": "#/components/schemas/ContainerRow/properties/address"
+          },
+          "compose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComposePart",
+                "title": "Compose part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The repository that holds the Compose file it runs from, which a change to how it runs is made in; null when no repository HQ reads holds that file."
           },
           "compose_project": {
             "$ref": "#/components/schemas/ContainerRow/properties/compose_project"
@@ -11143,7 +11402,7 @@
                 "type": "null"
               }
             ],
-            "description": "The repository whose pipeline deploys it; null when none deploys it."
+            "description": "The repository that builds its image and whose pipeline deploys it; null when HQ reads none. The Compose file it runs from is `compose`."
           },
           "runtime": {
             "anyOf": [
@@ -11202,6 +11461,7 @@
           "standing",
           "project",
           "repository",
+          "compose",
           "runtime",
           "usage",
           "posture",
@@ -11246,6 +11506,18 @@
           "address": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/address"
           },
+          "compose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComposePartPartial",
+                "title": "Compose part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The repository that holds the Compose file it runs from, which a change to how it runs is made in; null when no repository HQ reads holds that file."
+          },
           "compose_project": {
             "$ref": "#/components/schemas/ContainerRowPartial/properties/compose_project"
           },
@@ -11283,7 +11555,7 @@
                 "type": "null"
               }
             ],
-            "description": "The repository whose pipeline deploys it; null when none deploys it."
+            "description": "The repository that builds its image and whose pipeline deploys it; null when HQ reads none. The Compose file it runs from is `compose`."
           },
           "runtime": {
             "$ref": "#/components/schemas/ContainerRecord/properties/runtime"
@@ -12718,6 +12990,19 @@
         },
         "type": "object"
       },
+      "DeclaredCloudflareAccessNamesSpec": {
+        "properties": {
+          "kind": {
+            "const": "cloudflare.access_names",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CloudflareAccessNamesSpec"
+          }
+        },
+        "type": "object"
+      },
       "DeclaredCloudflareDNSRecordSpec": {
         "properties": {
           "kind": {
@@ -12731,6 +13016,19 @@
         },
         "type": "object"
       },
+      "DeclaredCloudflareWorkersDevSpec": {
+        "properties": {
+          "kind": {
+            "const": "cloudflare.workers_dev",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CloudflareWorkersDevSpec"
+          }
+        },
+        "type": "object"
+      },
       "DeclaredCloudflareZoneSpec": {
         "properties": {
           "kind": {
@@ -12740,6 +13038,19 @@
           },
           "spec": {
             "$ref": "#/components/schemas/CloudflareZoneSpec"
+          }
+        },
+        "type": "object"
+      },
+      "DeclaredCloudflareZoneTLSSpec": {
+        "properties": {
+          "kind": {
+            "const": "cloudflare.zone_tls",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/CloudflareZoneTLSSpec"
           }
         },
         "type": "object"
@@ -12766,6 +13077,19 @@
           },
           "spec": {
             "$ref": "#/components/schemas/GitHubDeploymentSpec"
+          }
+        },
+        "type": "object"
+      },
+      "DeclaredGitHubProposalSpec": {
+        "properties": {
+          "kind": {
+            "const": "github.proposal",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/GitHubProposalSpec"
           }
         },
         "type": "object"
@@ -16521,6 +16845,74 @@
         ],
         "type": "object"
       },
+      "GitHubProposalSpec": {
+        "additionalProperties": false,
+        "description": "One edit of one service in one app's Compose file, proposed as a pull\nrequest from a branch of HQ's own: one per branch, so asking again\nanswers the pull request already open.",
+        "properties": {
+          "body": {
+            "default": "",
+            "description": "The pull request's description: what the change can break.",
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch it is proposed from, under HQ's own prefix; never the default branch.",
+            "maxLength": 120,
+            "pattern": "^hq/harden/[a-z0-9][a-z0-9._-]*$",
+            "title": "Branch",
+            "type": "string"
+          },
+          "path": {
+            "description": "The Compose file it edits, from the repository's root.",
+            "maxLength": 200,
+            "pattern": "^compose/[A-Za-z0-9_.-]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+\\.ya?ml$",
+            "title": "Compose file",
+            "type": "string"
+          },
+          "remove": {
+            "description": "The keys it removes from the service.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Keys removed",
+            "type": "array"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
+          },
+          "service": {
+            "description": "The service of the file it edits.",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+            "title": "Service",
+            "type": "string"
+          },
+          "set": {
+            "default": "",
+            "description": "The keys it sets under the service, as a YAML mapping; each replaces its key.",
+            "maxLength": 4000,
+            "title": "Keys set",
+            "type": "string"
+          },
+          "title": {
+            "description": "The pull request's title, and its commit's message.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "path",
+          "branch",
+          "service",
+          "title"
+        ],
+        "type": "object"
+      },
       "GitHubPullRequestSpec": {
         "additionalProperties": false,
         "description": "One pull request, at the head commit a person approved merging.",
@@ -18063,7 +18455,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Which channel told HQ: `worker` or `host`.",
+            "description": "Which channel told HQ: `worker`, `local` or `host`.",
             "type": "string"
           },
           "subject": {
@@ -18174,6 +18566,30 @@
         "required": [
           "ok",
           "data"
+        ],
+        "type": "object"
+      },
+      "InfrastructureAccessNameRemoveRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The hostname to take off its Access applications: its slug.",
+            "examples": [
+              "example-slug"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
         ],
         "type": "object"
       },
@@ -18345,6 +18761,10 @@
                 "title": "Declared git hub pull request spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredGitHubProposalSpec",
+                "title": "Declared git hub proposal spec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
                 "title": "Declared git hub deployment spec"
               },
@@ -18391,6 +18811,18 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareZoneSpec",
                 "title": "Declared cloudflare zone spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareZoneTLSSpec",
+                "title": "Declared cloudflare zone tlsspec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareWorkersDevSpec",
+                "title": "Declared cloudflare workers dev spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
+                "title": "Declared cloudflare access names spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredHostUnitSpec",
@@ -18599,6 +19031,10 @@
                 "title": "Declared git hub pull request spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredGitHubProposalSpec",
+                "title": "Declared git hub proposal spec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
                 "title": "Declared git hub deployment spec"
               },
@@ -18645,6 +19081,18 @@
               {
                 "$ref": "#/components/schemas/DeclaredCloudflareZoneSpec",
                 "title": "Declared cloudflare zone spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareZoneTLSSpec",
+                "title": "Declared cloudflare zone tlsspec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareWorkersDevSpec",
+                "title": "Declared cloudflare workers dev spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredCloudflareAccessNamesSpec",
+                "title": "Declared cloudflare access names spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredHostUnitSpec",
@@ -18746,6 +19194,30 @@
         ],
         "type": "object"
       },
+      "InfrastructureWorkerWorkersDevCloseRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The Worker, by its script name: its slug.",
+            "examples": [
+              "example-slug"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
       "InfrastructureZoneAdoptRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
@@ -18775,6 +19247,54 @@
         },
         "required": [
           "payload"
+        ],
+        "type": "object"
+      },
+      "InfrastructureZoneChallengesDeleteRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The domain whose left-over challenge records to delete: its key.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "type": "object"
+      },
+      "InfrastructureZoneTlsUpdateRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "$ref": "#/components/schemas/OperationCommand"
+          },
+          "target": {
+            "description": "The domain whose TLS settings to raise: its key.",
+            "examples": [
+              "example-key"
+            ],
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
         ],
         "type": "object"
       },
@@ -20245,6 +20765,7 @@
           "npm.proxy_host",
           "github.delivery",
           "github.pull_request",
+          "github.proposal",
           "github.deployment",
           "portainer.container",
           "tailscale.device",
@@ -20257,6 +20778,9 @@
           "adguard.rewrite",
           "cloudflare.dns_record",
           "cloudflare.zone",
+          "cloudflare.zone_tls",
+          "cloudflare.workers_dev",
+          "cloudflare.access_names",
           "automation.operation",
           "automation.source",
           "pocket_id.api",
@@ -20268,10 +20792,14 @@
           "automation.operation": "Playbook",
           "automation.source": "Playbook repository",
           "caddy.route": "Caddy route",
+          "cloudflare.access_names": "Access application names",
           "cloudflare.dns_record": "Public DNS record",
+          "cloudflare.workers_dev": "Worker held to its domains",
           "cloudflare.zone": "Domain",
+          "cloudflare.zone_tls": "Domain TLS settings",
           "github.delivery": "HQ deploys",
           "github.deployment": "Deployment",
+          "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
           "host.unit": "HQ unit",
           "machine": "Machine",
@@ -22415,7 +22943,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins` or `merge`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins`, `merge` or `propose`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -28870,6 +29398,10 @@
         "title": "Repository",
         "type": "string"
       },
+      "RepositoryPage": {
+        "description": "The repository's page.",
+        "type": "string"
+      },
       "RepositoryPart": {
         "additionalProperties": false,
         "properties": {
@@ -28897,8 +29429,7 @@
             "type": "array"
           },
           "url": {
-            "description": "The repository's page.",
-            "type": "string"
+            "$ref": "#/components/schemas/RepositoryPage"
           },
           "verified": {
             "description": "Whether the checks after its last deployment confirmed production.",
@@ -28939,7 +29470,7 @@
             "type": "array"
           },
           "url": {
-            "$ref": "#/components/schemas/RepositoryPart/properties/url"
+            "$ref": "#/components/schemas/RepositoryPage"
           },
           "verified": {
             "$ref": "#/components/schemas/RepositoryPart/properties/verified"
@@ -29292,6 +29823,33 @@
           "resource",
           "applying",
           "message"
+        ],
+        "type": "object"
+      },
+      "ResourceSavedOperationAskedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceSaved",
+                "title": "Resource saved"
+              },
+              {
+                "$ref": "#/components/schemas/OperationAsked",
+                "title": "Operation asked"
+              }
+            ],
+            "description": "The operation's result, in its response schema."
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
         ],
         "type": "object"
       },
@@ -32267,6 +32825,7 @@
           "calendar.feed",
           "calendar.subscription",
           "cloudflare.access_app",
+          "cloudflare.access_names",
           "cloudflare.access_service_token",
           "cloudflare.alert",
           "cloudflare.api_token",
@@ -32278,7 +32837,9 @@
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
+          "cloudflare.workers_dev",
           "cloudflare.zone",
+          "cloudflare.zone_tls",
           "dns.reverse",
           "github.allowance",
           "github.delivery",
@@ -32287,6 +32848,7 @@
           "github.installation",
           "github.open_pull_request",
           "github.profile",
+          "github.proposal",
           "github.pull_request",
           "github.repository",
           "github.webhook",
@@ -32330,6 +32892,7 @@
           "registry.vulnerabilities",
           "tailscale.device",
           "tailscale.dns",
+          "tailscale.oauth_client",
           "tailscale.policy",
           "tailscale.settings",
           "tailscale.user",
@@ -32350,6 +32913,7 @@
           "calendar.feed": "Calendar feed",
           "calendar.subscription": "Subscribed calendar",
           "cloudflare.access_app": "Access application",
+          "cloudflare.access_names": "Access application names",
           "cloudflare.access_service_token": "Access service token",
           "cloudflare.alert": "Cloudflare alert",
           "cloudflare.api_token": "Cloudflare API token",
@@ -32361,7 +32925,9 @@
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
           "cloudflare.worker": "Worker",
+          "cloudflare.workers_dev": "Worker held to its domains",
           "cloudflare.zone": "Domain",
+          "cloudflare.zone_tls": "Domain TLS settings",
           "dns.reverse": "Reverse DNS",
           "github.allowance": "GitHub hourly allowance",
           "github.delivery": "HQ deploys",
@@ -32370,6 +32936,7 @@
           "github.installation": "GitHub App installation",
           "github.open_pull_request": "Open pull request",
           "github.profile": "GitHub profile",
+          "github.proposal": "Proposed change",
           "github.pull_request": "Pull request",
           "github.repository": "GitHub repository",
           "github.webhook": "GitHub App webhook",
@@ -32413,6 +32980,7 @@
           "registry.vulnerabilities": "Known vulnerabilities",
           "tailscale.device": "Tailnet device",
           "tailscale.dns": "Tailnet DNS",
+          "tailscale.oauth_client": "Tailscale OAuth client",
           "tailscale.policy": "Tailnet policy",
           "tailscale.settings": "Tailnet settings",
           "tailscale.user": "Tailnet user",
@@ -37692,6 +38260,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/container.hardening.apply/": {
+      "post": {
+        "description": "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then preview, merge and apply it once its checks pass.",
+        "operationId": "containerHardeningApplyV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContainerHardeningApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/OperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Fix hardening check",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "container.hardening.apply",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/content.create/": {
       "post": {
         "operationId": "contentCreateV2",
@@ -38880,6 +39523,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/infrastructure.access_name.remove/": {
+      "post": {
+        "description": "Take a name nothing answers at off every Cloudflare Access application that names it.",
+        "operationId": "infrastructureAccessNameRemoveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureAccessNameRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Remove a name from Access applications",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.access_name.remove",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/infrastructure.controller.refresh/": {
       "post": {
         "operationId": "infrastructureControllerRefreshV2",
@@ -39925,6 +40643,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/infrastructure.worker.workers_dev.close/": {
+      "post": {
+        "description": "Turn off a Worker's workers.dev address and Preview URLs, so it answers only at its custom domains.",
+        "operationId": "infrastructureWorkerWorkersDevCloseV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureWorkerWorkersDevCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Turn off a Worker's workers.dev address",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.worker.workers_dev.close",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/infrastructure.zone.adopt/": {
       "post": {
         "description": "Manage a domain HQ found live, and every record in it, exactly as they are.",
@@ -39998,6 +40791,156 @@
         ],
         "x-hq-capability": "infrastructure.zone.adopt",
         "x-hq-effect": "remote_write"
+      }
+    },
+    "/api/v2/capabilities/infrastructure.zone.challenges.delete/": {
+      "post": {
+        "description": "Delete the ACME challenge records a domain still holds after the issuance that made them.",
+        "operationId": "infrastructureZoneChallengesDeleteV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureZoneChallengesDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ChallengesClearedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Delete left-over challenge records",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.zone.challenges.delete",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
+    "/api/v2/capabilities/infrastructure.zone.tls.update/": {
+      "post": {
+        "description": "Raise a domain's encryption mode and minimum TLS version to the strongest another domain uses.",
+        "operationId": "infrastructureZoneTlsUpdateV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InfrastructureZoneTlsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Raise a domain's TLS settings",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "infrastructure.zone.tls.update",
+        "x-hq-effect": "infrastructure_change"
       }
     },
     "/api/v2/capabilities/lookup.address.read/": {
@@ -41436,6 +42379,7 @@
                 "certificate.renew",
                 "contact.submission.delete",
                 "contact.submission.review",
+                "container.hardening.apply",
                 "content.create",
                 "content.delete",
                 "content.update",
@@ -41452,6 +42396,7 @@
                 "expense.update",
                 "github.profile.read",
                 "hq.import",
+                "infrastructure.access_name.remove",
                 "infrastructure.controller.refresh",
                 "infrastructure.resource.accept_observed",
                 "infrastructure.resource.adopt",
@@ -41466,7 +42411,10 @@
                 "infrastructure.resource.update",
                 "infrastructure.resource.uploads.allow",
                 "infrastructure.service.adopt",
+                "infrastructure.worker.workers_dev.close",
                 "infrastructure.zone.adopt",
+                "infrastructure.zone.challenges.delete",
+                "infrastructure.zone.tls.update",
                 "lookup.address.read",
                 "lookup.name.read",
                 "pin.choose",
@@ -45078,7 +46026,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:worker|host)(?:,(?:worker|host))*$",
+              "pattern": "^(?:worker|local|host)(?:,(?:worker|local|host))*$",
               "title": "Source",
               "type": "string"
             },
@@ -45272,6 +46220,7 @@
                 "npm.proxy_host",
                 "github.delivery",
                 "github.pull_request",
+                "github.proposal",
                 "github.deployment",
                 "portainer.container",
                 "tailscale.device",
@@ -45285,6 +46234,9 @@
                 "cloudflare.dns_record",
                 "cloudflare.zone",
                 "cloudflare.contact_inbox",
+                "cloudflare.zone_tls",
+                "cloudflare.workers_dev",
+                "cloudflare.access_names",
                 "automation.operation",
                 "automation.source",
                 "calendar.subscription",
@@ -45303,7 +46255,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.proposal|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|cloudflare\\.zone_tls|cloudflare\\.workers_dev|cloudflare\\.access_names|automation\\.operation|automation\\.source|calendar\\.subscription|pocket_id\\.api|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },
@@ -45416,6 +46368,20 @@
               },
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureZoneChallengesDeleteV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneChallengesDeleteV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
+              "infrastructureZoneTlsUpdateV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneTlsUpdateV2",
                 "requestBody": {
                   "target": "{$response.body#/data/items/0/key}"
                 }
@@ -45604,6 +46570,22 @@
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
                 "requestBody": {
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureZoneChallengesDeleteV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneChallengesDeleteV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "infrastructureZoneTlsUpdateV2": {
+                "description": "Only for a record whose `kind` is `cloudflare.zone`.",
+                "operationId": "infrastructureZoneTlsUpdateV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -46605,6 +47587,7 @@
                 "tailscale.dns",
                 "tailscale.settings",
                 "tailscale.user",
+                "tailscale.oauth_client",
                 "adguard.client",
                 "adguard.query_summary",
                 "adguard.dns",
@@ -46793,6 +47776,7 @@
                   "ipc_mode",
                   "journal_errors",
                   "key",
+                  "key_type",
                   "labels",
                   "last_trigger_at",
                   "limit",
@@ -48621,6 +49605,19 @@
             "style": "form"
           },
           {
+            "description": "True for the jobs HQ's schedule ran that ended well and said nothing too; absent, they are left out.",
+            "explode": true,
+            "in": "query",
+            "name": "routine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Routine work",
+              "type": "boolean"
+            },
+            "style": "form"
+          },
+          {
             "description": "The order the records come in; absent, the best match first for a search, else still failing first.",
             "explode": true,
             "in": "query",
@@ -48681,6 +49678,7 @@
                   "query.limit": "$request.query.limit",
                   "query.page": "$response.body#/data/next",
                   "query.query": "$request.query.query",
+                  "query.routine": "$request.query.routine",
                   "query.sort": "$request.query.sort",
                   "query.state": "$request.query.state"
                 }

@@ -237,7 +237,9 @@ jobs:
     needs: [proven, legs]
     if: ${{ !cancelled() && needs.proven.outputs.gates != 'passed' && needs.legs.outputs.browser != 'false' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 15
+    # The Browser step's bound, below, plus the minutes a slow runner can take
+    # to pull and start the image, and the uploads after it.
+    timeout-minutes: 22
     # Playwright's image for the release uv.lock pins carries its browsers and
     # their system libraries, so a leg installs nothing from apt or a browser
     # CDN (BrowserInstallTests holds the two versions together). As its CI
@@ -274,13 +276,17 @@ jobs:
       - name: Browser
         # This leg's browser:* gate, and its share of it. Its layout findings
         # go to the folder Browser verdict reads, which fails once per defect.
+        # Bounded from the step's own start, so a slow start of the job takes
+        # none of the gate's time, and ended before the job is, so the uploads
+        # below keep what a run cut short left.
+        timeout-minutes: 14
         env:
           GATE: browser:${{ matrix.gate }}
           HQ_SHARD: ${{ matrix.shard }}
           HQ_BROWSER_FINDINGS: var/browser-findings
         run: mise run "$GATE"
       - name: Findings
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-findings-${{ matrix.gate }}-${{ strategy.job-index }}
@@ -289,7 +295,7 @@ jobs:
       # A failed rule saves the page as it stood (tests/browser/gate.py writes each
       # into the checkout's var/browser-failures/), and a finding does too.
       - name: Failure screenshots
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-failures-${{ matrix.gate }}-${{ strategy.job-index }}
@@ -384,20 +390,22 @@ jobs:
         with:
           npm: true
       - name: Browser
+        # Ended before the job is, as the Browser job's is.
+        timeout-minutes: 27
         env:
           GATE: browser:${{ matrix.gate }}
           HQ_SHARD: ${{ matrix.shard }}
           HQ_BROWSER_FINDINGS: var/browser-findings
         run: mise run "$GATE"
       - name: Findings
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-findings-macos-${{ strategy.job-index }}
           path: var/browser-findings/
           if-no-files-found: ignore
       - name: Failure screenshots
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-failures-macos-${{ strategy.job-index }}

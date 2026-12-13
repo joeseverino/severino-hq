@@ -325,7 +325,10 @@ class Finding:
             return ""
         # A command no press offers is one this reader is not granted: a
         # press its record refuses is drawn, with its refusal.
-        why = NOT_YOURS_TO_RUN if isinstance(remedy, Runs) else remedy.why
+        if isinstance(remedy, Runs):
+            why = remedy.otherwise.why if remedy.otherwise else NOT_YOURS_TO_RUN
+        else:
+            why = remedy.why
         if any(not isinstance(step, Do) or step.value or step.text == why for step in self.steps):
             return ""
         return why
@@ -501,11 +504,15 @@ def open_the_path(node: TopologyNode) -> tuple[Does, ...]:
     )
 
 
+# The one capability that makes a live record match HQ's config.
+RECONCILE = "infrastructure.resource.reconcile"
+
+
 def reconcile_remedy(node: TopologyNode) -> tuple[Does, ...]:
     """The one capability that makes the live record match HQ's config: it
     creates a record that is missing and corrects one that differs."""
 
-    return (Does("infrastructure.resource.reconcile", node.label),)
+    return (Does(RECONCILE, node.label),)
 
 
 def fact_values(node, key: str) -> tuple[str, ...]:
@@ -567,6 +574,18 @@ def opens(label: str, url: str) -> ActionLink:
     """The page a finding's card leads with, under ``label``."""
 
     return read_link("open", label, url)
+
+
+# The name of a lead that is the list of every record of its subject's kind,
+# which its subject's own page leaves off.
+ITS_KIND = "its-kind"
+
+
+def opens_its_kind(label: str, url: str) -> ActionLink:
+    """The list of every record of the finding's subject's kind as the page its
+    card leads with, under ``label``: never drawn on that subject's own page."""
+
+    return read_link(ITS_KIND, label, url)
 
 
 def distinct(findings: Iterable[Finding]) -> tuple[Finding, ...]:

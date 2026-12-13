@@ -469,7 +469,7 @@ class DeclaredAPI:
         token's whole life.
         """
 
-        allowed = self._grant(principal.actor, principal.person_key)
+        allowed = self.allowed(principal.actor, principal.person_key)
         if allowed is None:
             return principal
         held = frozenset(capability for capability in principal.capabilities if str(capability) in allowed)
@@ -477,7 +477,7 @@ class DeclaredAPI:
             raise Ungranted(replace(principal, capabilities=frozenset()))
         return replace(principal, capabilities=held)
 
-    def _grant(self, client_id: str, person_key: str) -> frozenset[str] | None:
+    def allowed(self, client_id: str, person_key: str) -> frozenset[str] | None:
         """What the declaration lets ``client_id`` hold, for a person or as
         itself; None while there is none, where the token's scope is the only
         grant there is. A client named by a metadata document holds the

@@ -55,7 +55,8 @@ def standing(page, spec) -> list[str]:
 
 
 def stated(page, effect: str) -> bool:
-    return Effect(effect).rank < Effect.INFRASTRUCTURE_CHANGE.rank or bool(select(page, "name", CONFIRMATION))
+    asked = [field for field in within(page, "data-command-form") if field.attrs.get("name") == CONFIRMATION]
+    return Effect(effect).rank < Effect.INFRASTRUCTURE_CHANGE.rank or bool(asked)
 
 
 def switch_words(spec) -> list[str]:

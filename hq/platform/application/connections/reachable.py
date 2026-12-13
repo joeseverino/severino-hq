@@ -409,6 +409,7 @@ def _controller_instances(
                 # What it lacks, the one judgment its row's fix says too: what
                 # its service refused and what its listed grants fall short of.
                 refused_scopes=fix.missing if fix else (),
+                surplus_scopes=fix.surplus if fix else (),
             )
         )
     return tuple(instances)

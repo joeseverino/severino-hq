@@ -5,7 +5,7 @@ from hq.platform.core.testing import declare
 from ....tone import Tone
 from ...service_world import declare_world, healthy
 from ...test_paths import CLOUDFLARE, PUBLIC_RANGE, declare_certificate, estate, record, store
-from .. import Example, Examples, Raised, Says, managed, on
+from .. import Example, Examples, Raised, Says, managed, on, otherwise
 
 APP, SHOP = (
     {"host": "lab-1", "name": "app", "ports": [8000], "state": "running"},
@@ -76,6 +76,18 @@ EXAMPLES = (
                     Raised(
                         on("example", "app.example.com serves another certificate"),
                         presses=("infrastructure.resource.reconcile",),
+                        steps=(),
+                    ),
+                ),
+            ),
+            # Its press refused, with no connection that manages it: what to do instead.
+            Example(
+                given=lambda: declare_certificate(matches=False),
+                raises=(
+                    Raised(
+                        on("example", "app.example.com serves another certificate"),
+                        presses=("infrastructure.resource.reconcile",),
+                        steps=otherwise("served-certificate-not-held"),
                     ),
                 ),
             ),
@@ -139,13 +151,25 @@ EXAMPLES = (
         fires=(
             on_estate(
                 {"cloudflare.access_app": (gate("Old admin", "gone.example.com"),)},
-                raises=(on("gone.example.com", "Has an access rule but no DNS record"),),
+                raises=(
+                    Raised(
+                        on("gone.example.com", "Has an access rule but no DNS record"),
+                        presses=("infrastructure.access_name.remove",),
+                    ),
+                ),
             ),
         ),
-        # One on a domain HQ does not read names nothing it could see.
+        # One on a domain HQ does not read names nothing it could see, and a
+        # wildcard record answers for every name below it.
         quiet=(
             CONSISTENT,
             on_estate({"cloudflare.access_app": (gate("Login", "team.provider.example/warp", "warp"),)}),
+            on_estate(
+                {
+                    "cloudflare.access_app": (gate("Old admin", "gone.example.com"),),
+                    "cloudflare.dns_record": (record("*.example.com", "A", "198.51.100.20"),),
+                }
+            ),
         ),
     ),
     Examples(

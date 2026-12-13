@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -35,7 +36,8 @@ const (
 //
 // Its security properties: it dials out and is never dialed; it holds one
 // credential, the socket's bearer token, sent only over TLS to the address
-// the connection names; it sends nothing on the socket but the protocol's
+// the connection names, or, to the Worker on this host, only on the socket
+// systemd bound for it (NewLocalListener); it sends nothing on the socket but the protocol's
 // pings; what it hears is held to the contract's InboundArrival before it is
 // posted, and an event carries only names, which HQ answers by reading with
 // its own credentials. It holds the id of the last event HQ took and presents
@@ -60,6 +62,8 @@ type Listener struct {
 	Ping, PongWait time.Duration
 	Burst          Burst
 	Reconnect
+	// Source is the channel each batch says it heard on.
+	Source InboundSource
 	// held is the id of the last event HQ took, zero before the Hub names one.
 	held int64
 }
@@ -92,7 +96,24 @@ func NewListener(connection connections.Connection, client *http.Client, post fu
 	}
 	return &Listener{
 		URL: connection.APIToken.URL, Token: connection.APIToken.APIToken, Client: client, Post: post, Log: log,
-		Ping: ListenerPing, PongWait: ListenerPing, Burst: NewBurst(), Reconnect: NewReconnect(),
+		Ping: ListenerPing, PongWait: ListenerPing, Burst: NewBurst(), Reconnect: NewReconnect(), Source: InboundSourceWorker,
+	}, nil
+}
+
+// NewLocalListener is the listener for the events Worker on this host, on
+// the socket systemd bound for it at path: a socket of this account's alone,
+// in a directory of its own, answered by systemd's socket (DialActivated), so
+// the token it presents never leaves the host and travels on no network.
+func NewLocalListener(path string, token secret.Value, post func(context.Context, InboundBatch) error, log *slog.Logger) (*Listener, error) {
+	if token.IsZero() {
+		return nil, &ProviderError{Message: "the local events Worker's token", Err: ErrSettingMissing}
+	}
+	transport := &http.Transport{DialContext: DialActivated(path, os.Geteuid(), SocketActivator), Proxy: nil}
+	return &Listener{
+		// The host is the socket's; the URL names only the path the Worker serves its socket on.
+		URL: "ws://localhost/socket", Token: token, Client: &http.Client{Transport: transport, Timeout: DefaultRequestTimeout},
+		Post: post, Log: log, Ping: ListenerPing, PongWait: ListenerPing, Burst: NewBurst(), Reconnect: NewReconnect(),
+		Source: InboundSourceLocal,
 	}, nil
 }
 
@@ -125,7 +146,7 @@ func (l *Listener) session(ctx context.Context) error {
 	conn.SetReadLimit(listenerReadLimit)
 
 	post := func(batch InboundBatch) error {
-		batch.Source = InboundSourceWorker
+		batch.Source = l.Source
 		if batch.Events == nil {
 			batch.Events = []InboundArrival{}
 		}
@@ -252,6 +273,7 @@ var arrivalTexts = []arrivalText{
 	boundedText("delivery_id", func(e InboundArrival) string { return e.DeliveryID }),
 	boundedText("about", func(e InboundArrival) string { return e.About }),
 	boundedText("said_at", func(e InboundArrival) string { return e.SaidAt }),
+	boundedText("token", func(e InboundArrival) string { return e.Token }),
 }
 
 // The contract's bounds on a fact: how many values, and each field's and

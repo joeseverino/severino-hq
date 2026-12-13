@@ -19,7 +19,7 @@ class ZonePageTests(TestCase):
         operator(self.client, "op")
 
     def test_the_index_goes_straight_to_a_managed_domain(self):
-        declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": "cf-example"}, enabled=True)
+        declare("example-com", ZONE_KIND, {"zone": "example.com"}, enabled=True)
         response = self.client.get(reverse("zones:index"))
         self.assertRedirects(response, reverse("zones:detail", kwargs={"zone": "example.com"}))
 
@@ -29,10 +29,19 @@ class ZonePageTests(TestCase):
 
     @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
     def test_a_domain_s_record_page_sends_it_to_its_zone_page(self):
-        declare("a-domain", ZONE_KIND, {"zone": "example.com", "connection_ref": "cf-example"}, enabled=True)
+        declare("a-domain", ZONE_KIND, {"zone": "example.com"}, enabled=True)
         response = self.client.get(reverse("control_plane:detail", kwargs={"key": "a-domain"}))
 
         self.assertRedirects(response, reverse("zones:detail", args=["example.com"]), fetch_redirect_response=False)
+
+    def test_stopping_tracking_a_domain_states_the_connection_serving_it(self):
+        declare("a-domain", ZONE_KIND, {"zone": "example.com"}, enabled=True)
+        ManagedResource.objects.filter(key="a-domain").update(
+            status={"zone": "example.com", "connection_ref": "example-dns-api"}
+        )
+        response = self.client.get(reverse("control_plane:remove", kwargs={"key": "a-domain"}))
+
+        self.assertContains(response, "example-dns-api")
 
 
 class PublicDnsOffTests(TestCase):
@@ -46,7 +55,7 @@ class PublicDnsOffTests(TestCase):
         ManagedResource.objects.get_or_create(
             key="example-com",
             kind=ZONE_KIND,
-            defaults={"spec": {"zone": "example.com", "connection_ref": "cf-example"}, "enabled": True},
+            defaults={"spec": {"zone": "example.com"}, "enabled": True},
         )
         # A record HQ manages, so its row carries the controls that change it.
         declare(
@@ -80,7 +89,10 @@ class PublicDnsOffTests(TestCase):
 
         self.assertTrue(any(href.startswith(edit) for href in offered), offered)
         self.assertIn(remove, offered)
-        self.assertTrue(any(href.startswith(reverse("control_plane:edit", args=["example-com"])) for href in offered))
+        # The domain is all a domain's declaration says, so it has no edit.
+        domain_edit = reverse("control_plane:edit", args=["example-com"])
+        self.assertFalse(any(href.startswith(domain_edit) for href in offered), offered)
+        self.assertEqual(self.client.get(domain_edit).status_code, 404)
 
     @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
     def test_with_changes_off_nothing_offers_a_change_it_would_refuse(self):

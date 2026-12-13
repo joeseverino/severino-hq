@@ -2,13 +2,16 @@
 
 from time import perf_counter
 from typing import override
+from unittest import TestLoader
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
+from hq.platform.core.tests.shards import share
 from tools.browser.gate import RULE_COSTS, BrowserGate
-from tools.browser.probes.settle import SETTLE
+from tools.browser.probes.settle import FINISH_TRANSITIONS, SETTLE
 from tools.browser.probes.tables import CELLS, TABLES_THAT_DO_NOT_FIT
 from tools.browser.stress import stress_estate
-from tools.browser.survey import CLOSE_OPENED, open_every_fold
+from tools.browser.survey import close_every_fold, open_every_fold
+from tools.browser.widths import viewport
 
 # A key that changes nothing, pressed before a batch a gate opens, so the
 # browser takes what the batch moves as the reader's own doing (`as_a_reader`).
@@ -52,8 +55,8 @@ _PAGE_NOTE = """([noteSelector, lineSelector, contentSelector]) => [...document.
 class LayoutBrowserTests(BrowserGate):
     """The layout rules over the stress estate.
 
-    Each page is opened once per width and per configuration (script off,
-    script on), and every rule that holds there is read off that one load,
+    Each page is read once per width and per configuration (script off,
+    script on), and every rule that holds there is read off that one state,
     each in a subtest named for the rule, the page and the width. The rules
     that change the page (open its disclosures, dispatch a resize) run after
     the ones that only read it.
@@ -70,6 +73,34 @@ class LayoutBrowserTests(BrowserGate):
     def render(cls):
         pages, cls.lists = stress_estate()
         return pages
+
+    @classmethod
+    def pages_to_render(cls, family):
+        """The union of this job's pages across the class's sweeps, before the browser starts."""
+
+        # Each sweep's id, as `mine` shares by it.
+        ids = [
+            f"{cls.__module__}.{cls.__qualname__}.{name}"
+            for name in TestLoader().getTestCaseNames(cls)
+            if getattr(getattr(cls, name), "sweeps", False)
+        ]
+        return {page for test in ids for page in share(family, test)}
+
+    def across(self, name, judged, **where):
+        """Script can depend on the width at load. Without it, resize the same page
+        after the previous width's checks have closed what they opened."""
+
+        for at, width in enumerate(judged.at(self.draws_a_table)):
+            if self.runs_script or not at:
+                if not self.loaded(name, width, **where):
+                    if not self.runs_script:
+                        return
+                    continue
+                self.settle()
+            else:
+                self.page.set_viewport_size(viewport(width))
+                self.page.evaluate(FINISH_TRANSITIONS)
+            yield width
 
     def loaded(self, name, width, **where):
         """Open ``name`` at ``width``; one that does not load fails once, not once per rule."""
@@ -106,8 +137,7 @@ class LayoutBrowserTests(BrowserGate):
             opened.append(self.every_anchored_popover_keeps_the_layout_rules)
         self.hold(name, width, opened, disclosures="open", **where)
         if self.folds_opened:
-            self.page.evaluate(CLOSE_OPENED)
-            self.settle()
+            close_every_fold(self)
 
     def opens_every_fold(self, name):
         """Every fold open, round after round, and every layout check held on

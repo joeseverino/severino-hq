@@ -151,11 +151,12 @@ func (g *githubRepository) builds(ctx context.Context, head string, built []stri
 }
 
 // composeApp is the app a path's Compose file belongs to: a file directly in
-// compose/<app>/ under a name Docker Compose finds in a directory.
+// compose/<app>/ under a name Docker Compose finds in a directory, written
+// as its clean path, so no segment walks out of the app's directory.
 func composeApp(file string) (string, bool) {
 	dir, name := path.Split(file)
 	parent, app := path.Split(strings.TrimSuffix(dir, "/"))
-	found := parent == githubApps+"/" && app != "" &&
+	found := path.Clean(file) == file && parent == githubApps+"/" && app != "" &&
 		(slices.Contains(cli.DefaultFileNames, name) || slices.Contains(cli.DefaultOverrideFileNames, name))
 	return app, found
 }

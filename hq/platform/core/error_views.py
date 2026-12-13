@@ -2,19 +2,26 @@
 
 import logging
 
-from django.http import HttpResponseForbidden, HttpResponseServerError
+from django.http import HttpResponse, HttpResponseForbidden, HttpResponseServerError
 from django.template import loader
 from django.template.context_processors import csp
 from django.urls import resolve
 
-from hq.platform.application.pages import principal_opens
+from hq.platform.application.pages import DENIED, MISSING, principal_opens
+from hq.platform.application.refusal_codes import Code
+from hq.platform.application.refusal_status import refusal_response, refuse
 from hq.platform.application.request.identity import signed_in
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.web_writes import scripted
 
 from .context_processors import site
 
 logger = logging.getLogger(__name__)
+
+# What a form sent in place from a page past its session is told, on the page
+# it was sent from.
+STALE_FORM = "Form expired. Nothing was saved. Reload the page and send it again."
 
 
 def server_error(request):
@@ -48,6 +55,25 @@ def _error_url(request, request_id: str) -> str:
 def csrf_failure(request, reason=""):
     """A form posted without a valid token: almost always a page left open
     past its session. The same page as any other refusal, saying so; the
-    reason Django gives is for the log and is not shown."""
+    reason Django gives is for the log and is not shown. A page's script,
+    which draws no page it is answered with, is told the page's words."""
 
+    if scripted(request):
+        return refusal_response(refuse(Code.FORBIDDEN, STALE_FORM))
     return HttpResponseForbidden(loader.get_template("403.html").render({"stale": True}, request))
+
+
+def permission_denied(request, exception):
+    return _refused(request, Code.FORBIDDEN, "403.html", DENIED)
+
+
+def page_not_found(request, exception):
+    return _refused(request, Code.NOT_FOUND, "404.html", MISSING)
+
+
+def _refused(request, code: Code, template: str, words: dict[str, str]) -> HttpResponse:
+    """A refusal page, or to a page's script, which draws no page it is answered with, the page's words."""
+
+    if scripted(request):
+        return refusal_response(refuse(code, f"{words['title']}. {words['body']}"))
+    return HttpResponse(loader.get_template(template).render(words, request), status=code.status)

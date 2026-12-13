@@ -140,13 +140,9 @@ def _titled(row: ReadoutRow, title: str) -> bool:
     return title == value or title.endswith(f"{LEADS_TO}{value}")
 
 
-def _linked_readout(record, readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
+def _linked_readout(readout: tuple[ReadoutRow, ...], relationships) -> tuple[tuple[str, str, str, tuple], ...]:
     """The readout, with each value that names a related entity, by its name
-    or what addresses it, as its link.
-
-    A blank connection field is filled from the connections the relation graph
-    says use this declaration.
-    """
+    or what addresses it, as its link."""
 
     related = {
         said: item.entity
@@ -155,22 +151,25 @@ def _linked_readout(record, readout: tuple[ReadoutRow, ...], relationships) -> t
         for said in (item.entity.label, item.entity.identity)
         if said
     }
-    connections = tuple(
-        item.entity for group in relationships.groups for item in group.items if item.entity.kind == "connection"
-    )
-    field = PROVIDERS[record["kind"]].spec_type.model_fields.get("connection_ref")
-    connection_label = (field.title or "") if field is not None else ""
     rows = []
     for label, desired, observed, _covers in readout:
         value = str(observed or desired or "")
-        if value in related:
-            links = (related[value],)
-        elif not value and connection_label and label == connection_label:
-            links = connections
-        else:
-            links = ()
-        rows.append((label, desired, observed, links))
+        rows.append((label, desired, observed, (related[value],) if value in related else ()))
     return tuple(rows)
+
+
+def _removal_rows(resource) -> dict[str, tuple[tuple[str, str], ...]]:
+    """What a removal's confirmation states about the record: its settings,
+    then each fact its own page states beyond them (the connection serving a
+    domain), so the confirmation says all the page does."""
+
+    rows = _spec_rows(resource.kind, resource.key, resource.spec)
+    beyond = tuple(
+        (row.label, value)
+        for row in readout_rows(resource)
+        if not row.covers and (value := row.observed or row.desired)
+    )
+    return {**rows, "primary": (*rows["primary"], *beyond)}
 
 
 def _removal_note(resource) -> str:
@@ -219,7 +218,7 @@ class ResourceRemoveView(CommandPress):
                 # housekeeping, and removing the last MX record stops the
                 # domain receiving mail.
                 "removal_note": _removal_note(resource),
-                "spec_rows": _spec_rows(resource.kind, resource.key, resource.spec),
+                "spec_rows": _removal_rows(resource),
                 "forget": forget,
                 "holds_records": bool(PROVIDERS[resource.kind].contains),
                 # The reason travels with the press, so it is asked only beside it.
@@ -506,6 +505,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
         if self.container is not None:
             context["container"] = self.container
+            # Its State names the machine it runs on only where the trail does not.
+            machine = self.container.get("machine")
+            trailed = machine is not None and self.home is not None and self.home.url == machine.url
+            context["band_machine"] = None if trailed else machine
         # A change a credential asked for that nobody has answered, said on the
         # page an operator opens when a declaration has not moved.
         # Each said as who asked for it, from the audit row that opened it.
@@ -517,7 +520,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         readout = () if kind == CONTAINER_KIND else readout_rows(self.row)
         title = self.get_page_title()
         context["readout_rows"] = _linked_readout(
-            record, tuple(row for row in readout if not _titled(row, title)), self.relationships
+            tuple(row for row in readout if not _titled(row, title)), self.relationships
         )
         # The readout row that says where it sends traffic names the machine
         # there, in place of a line of its own saying the same.

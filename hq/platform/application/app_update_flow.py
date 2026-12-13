@@ -16,7 +16,7 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged, run_ended
 from .app_update_deployments import deployed, run_started
-from .app_update_open import OPEN as OPEN_PRESS
+from .app_update_open import OPEN as OPEN_PRESS, fix_of, proposed
 from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers.running import Container, containers
@@ -186,6 +186,8 @@ def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if (asked.preview or asked.merge) is not None and not _ended_badly(asked):
         return Read(Standing(DONE, word="Approved"))
+    if asked.preview is None and (fixed := _fixed(state)) is not None:
+        return fixed
     if state.approval.adopt:
         return Read(
             Standing(IDLE, state.approval.held, word="Needs a playbook", url=reverse("control_plane:playbooks")),
@@ -196,6 +198,26 @@ def _approve(state: UpdateState) -> Read:
     if state.kind != UpdateKind.OPEN:
         return Read(Standing(IDLE), yours=True)
     return _held(state)
+
+
+def _fixed(state: UpdateState) -> Read | None:
+    """The person's step of a fix HQ proposed, which its press of Fix took
+    (``app_update_open``): approved while its head is the commit HQ made and
+    nothing refused its preview; else stopped, saying why, and theirs to
+    approve as it stands. None for any other update."""
+
+    update = state.update
+    if update is None or not update.proposed or (fix := fix_of(update.repository, update.branch)) is None:
+        return None
+    if update.head != fix.head:
+        return Read(Standing(FAILED, MOVED, word="Stopped"), yours=True)
+    if fix.refused is not None:
+        return Read(fix.refused, yours=True)
+    return Read(Standing(DONE, word="Approved"))
+
+
+# Why a fix's press merges nothing more, once its branch moved.
+MOVED = "Its branch has a commit HQ did not make"
 
 
 def _held(state: UpdateState) -> Read:
@@ -378,7 +400,11 @@ UPDATE = SequenceSpec(
     about=lambda state: f"Update {state.move}" if state.move else "Update",
     subjects=_subjects,
     press=lambda state: state.action.capability if state.action else "",
-    follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
+    follow_ons={
+        OperationRequest.Action.RUN: run_ended,
+        OperationRequest.Action.MERGE: apply_merged,
+        OperationRequest.Action.PROPOSE: proposed,
+    },
     starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
     examples={
@@ -394,6 +420,9 @@ UPDATE = SequenceSpec(
         "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _BUILT, APPROVE, IDLE, APPROVE),
+        # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.
+        "fix-checking": Example("fix-checking", _BUILT, CHECKS, RUNNING),
+        "fix-checks-failed": Example("fix-checks-failed", _BUILT, CHECKS, FAILED, APPROVE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED, APPROVE),
         # Its machine refused the login the preview plays as, so it is refused before it is asked.

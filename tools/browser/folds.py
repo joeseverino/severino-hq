@@ -5,7 +5,7 @@ from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from tools.browser.gate import with_script
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.reading import probe
-from tools.browser.survey import CLOSE_OPENED, open_every_fold
+from tools.browser.survey import close_every_fold, open_every_fold
 from tools.browser.widths import PHONE_SCREEN, WIDE
 
 MESSAGE = "A sentence about the event, long enough that a phone has no room for it beside the rest"
@@ -125,7 +125,7 @@ class FoldBrowserTests(LayoutBrowserTests):
         self.assertEqual(self.page.evaluate(CLOSED), 0)
         self.assertIn("cut and closed", self.findings("nested-probe", WIDE))
 
-        self.page.evaluate(CLOSE_OPENED)
+        close_every_fold(self)
         self.assertEqual(self.page.evaluate(CLOSED), 2)
 
     @with_script

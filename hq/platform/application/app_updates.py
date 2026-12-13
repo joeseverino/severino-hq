@@ -16,6 +16,7 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
+from hq.domains.control_plane.provider_adapters.github import PROPOSAL_BRANCH
 
 from .card_items import Answer
 from .containers.image_findings import ranked
@@ -38,7 +39,7 @@ lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
 lazy from .findings.model import Fact, opens
 lazy from .findings.steps import Does
-lazy from .labels import capfirst, dotted, lower_first, short_commit
+lazy from .labels import capfirst, dotted, lower_first, say, short_commit
 lazy from .pages import PageAction
 lazy from .sequences import Lines, Sequence
 
@@ -95,6 +96,8 @@ class AppUpdate:
     title: str
     # The pull request's head commit: what an approval is of.
     head: str
+    # The branch it is from: under ``PROPOSAL_BRANCH`` for a fix HQ proposed.
+    branch: str
     app: str
     pins: tuple[Pin, ...]
     containers: tuple[Container, ...]
@@ -108,12 +111,18 @@ class AppUpdate:
     # Whether its Compose files loaded at base and head with every image
     # resolved: otherwise its pins are read on GitHub alone.
     readable: bool
-    # Whether HQ's update run opened it from the repository itself: its author
-    # is the login the run opens pull requests as, and its head branch is
-    # the repository's own, never a fork's.
+    # Whether HQ opened it from the repository itself, through Renovate's run
+    # or its own proposal: its author is the login both open pull requests
+    # as, HQ's GitHub App, and its head branch is the repository's own, never
+    # a fork's.
     renovates: bool
+    # Whether it merges into the repository's default branch, which the host
+    # applies from.
+    onto_default: bool
     # Whether every file it changes lies in the directory of an app it names.
     within_apps: bool
+    # Each file it changes, as HQ read them.
+    files: tuple[str, ...]
     # Whether HQ read every file GitHub says it changes.
     whole: bool
     # Each check on its head as its last run stands, or as GitHub told HQ
@@ -153,12 +162,21 @@ class AppUpdate:
         return f"fixes {len(self.fixes)}" if self.fixes else ""
 
     @property
+    def proposed(self) -> bool:
+        """Whether it is a fix HQ proposed (``app_update_open.propose_fix``):
+        an edit of its Compose file alone, moving no image."""
+
+        return self.renovates and not self.pins and self.branch.startswith(PROPOSAL_BRANCH)
+
+    @property
     def brings_said(self) -> Answer:
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
             return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
         if self.scanned:
             return Answer(Phrase("Nothing serious", Tone.GOOD))
+        if self.proposed:
+            return Answer(Phrase("None", Tone.GOOD), ("It changes only its Compose file",))
         if self.readable and not self.pins:
             return Answer(Phrase("Not checked", Tone.ATTENTION), ("It rebuilds on the host",))
         if any(pin.unlisted for pin in self.pins):
@@ -223,11 +241,13 @@ def first_step[T](item: Container, moves: Iterable[T], target: Callable[[T], Ima
 
 @dataclass(frozen=True, slots=True)
 class Managed:
-    """The repository that holds a container's Compose files."""
+    """The repository that holds a container's Compose files: the app whose
+    directory holds them, and the file it runs from, as the repository names it."""
 
     repository: str
     app: str
     url: str
+    file: str
 
 
 def managed_by(item: Container) -> Managed | None:
@@ -243,7 +263,7 @@ def _managed() -> dict[str, Managed]:
     found: dict[str, Managed] = {}
     for name, repository in sorted(repositories().items()):
         for path in repository.compose:
-            found.setdefault(_tail(path), Managed(name, _app(path), str(repository.url)))
+            found.setdefault(_tail(path), Managed(name, _app(path), str(repository.url), path))
     return found
 
 
@@ -355,6 +375,7 @@ def _update(
         url=pull.url,
         title=pull.title,
         head=pull.head,
+        branch=pull.branch,
         app=str(change.get("app") or ""),
         pins=pins,
         containers=moved,
@@ -367,7 +388,9 @@ def _update(
         renovates=bool(repository.updater)
         and pull.author == repository.updater
         and pull.head_repository.casefold() == repository.name.casefold(),
+        onto_default=bool(repository.default_branch) and pull.base_branch == repository.default_branch,
         within_apps=all(each.app in named for each in changed),
+        files=tuple(each.path for each in changed),
         whole=len(changed) == pull.changed_files,
     )
 
@@ -756,7 +779,7 @@ def _behind(item: Container, repository: Repository, app: str) -> str | None:
     applied = applied_at(item.machine.name, app)
     if not applied or applied in (build.get("commits") or ()):
         return None
-    return f"{short_commit(applied)} to {short_commit((repository.head or {}).get('sha'))}"
+    return say(t"{short_commit(applied)} to {short_commit((repository.head or {}).get('sha'))}")
 
 
 def target_at_head(item: Container) -> str:

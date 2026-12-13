@@ -258,19 +258,28 @@ def _steps(
     principal: Principal,
     subject: TopologyNode | None,
     reads: cadence.ControllerSweepCommand | None,
+    about: TopologyNode | None = None,
 ) -> tuple[Step, ...]:
     """What this principal is shown to do about ``finding``: its fixes as
-    ``offered``, its remedy's command first where no fix names it; for a
-    playbook's remedy, its press, refused where none is adopted, with the
-    command to run by hand only while no press is offered; else, where
-    nothing is left, its remedy's step in words."""
+    ``offered``, its remedy's command first where no fix names it, and what
+    is done otherwise where no press would run now; for a playbook's remedy,
+    its press, refused where none is adopted, with the command to run by
+    hand only while no press is offered; else, where nothing is left, its
+    remedy's step in words."""
 
     fixes: tuple[Does | ByHand | Do, ...] = finding.fixes
-    if isinstance(remedy, Runs) and not any(
-        isinstance(fix, Does) and fix.capability == remedy.capability for fix in fixes
-    ):
-        target = remedy.target or (subject.label if subject else "")
-        fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
+    if isinstance(remedy, Runs):
+        # Reading again reads what the finding rests on, and names no target.
+        again = remedy.capability == READ_NOW_CAPABILITY
+        target = "" if again else remedy.target(finding, about or subject)
+        if (again or target) and not any(
+            isinstance(fix, Does) and fix.capability == remedy.capability for fix in fixes
+        ):
+            fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
+        steps = offered((*fixes, *adopted), principal, subject, reads)
+        if remedy.otherwise is None or any(isinstance(step, Press) and not step.link.refusal for step in steps):
+            return steps
+        return (*steps, remedy.otherwise.step)
     steps = offered((*fixes, *adopted), principal, subject, reads)
     if isinstance(remedy, Plays):
         if not adopted:
@@ -286,14 +295,16 @@ def _steps(
 
 
 def _remedy(finding: Finding) -> Remedy | None:
-    """How ``finding`` is settled: by the command it names where it names
-    one, so nothing beside that command says HQ cannot; else its own remedy,
-    else its rule's."""
+    """How ``finding`` is settled: its own remedy, else its rule's; by the
+    command it names where that is another, so nothing beside that command
+    says HQ cannot."""
 
-    if command := next((fix for fix in finding.fixes if isinstance(fix, Does)), None):
-        return Runs(command.capability, command.target, intent=command.intent, variant=command.variant)
-    declared = rules.rule_for(finding.rule)
-    return finding.remedy or (declared.remedy if declared else None)
+    rule = rules.rule_for(finding.rule)
+    declared = finding.remedy or (rule.remedy if rule else None)
+    command = next((fix for fix in finding.fixes if isinstance(fix, Does)), None)
+    if command is None or (isinstance(declared, Runs) and declared.capability == command.capability):
+        return declared
+    return Runs(command.capability, intent=command.intent, variant=command.variant)
 
 
 def offered(
@@ -305,18 +316,33 @@ def offered(
     """What this principal is shown of ``fixes``, on a finding or any page: each
     command HQ runs that they may press, each route once, then the rest in
     order, a ``Does`` they may not press said by its ``by_hand``. ``reads`` is
-    what a fix that reads again reads."""
+    what a fix that reads again reads.
 
-    pressed: dict[tuple[str, str], Press] = {}
+    Presses whose words repeat, each offered once per part (a mark per
+    check), would not say side by side which does what: every press that
+    names the page offering each part's own (``Does.at``) gives way to the
+    one link there, and where none names it the first is offered alone, so
+    a finding never loses its press."""
+
+    pressed: dict[str, dict[tuple[str, str], tuple[Does, Press]]] = {}
     rest: list[ByHand | Do] = []
     for fix in fixes:
         if not isinstance(fix, Does):
             rest.append(fix)
         elif (press := _press(fix, principal, subject, reads)) is not None:
-            pressed.setdefault((press.link.method, press.link.url), press)
+            pressed.setdefault(press.link.label, {}).setdefault((press.link.method, press.link.url), (fix, press))
         elif fix.by_hand is not None:
             rest.append(fix.by_hand)
-    return (*pressed.values(), *rest)
+    repeated = [tuple(same.values()) for same in pressed.values() if len(same) > 1]
+    pages = {fix.at for same in repeated for fix, _ in same if fix.at is not None}
+    kept: dict[tuple[str, str], Press] = {}
+    for same in pressed.values():
+        for fix, press in same.values():
+            if fix.at in pages:
+                kept.setdefault(("GET", fix.at.url), Press(fix.at))
+            elif len(same) == 1 or (fix, press) == next(iter(same.values())):
+                kept.setdefault((press.link.method, press.link.url), press)
+    return (*kept.values(), *rest)
 
 
 def _resolved(
@@ -337,21 +363,33 @@ def _resolved(
     )
     investigations = topology_investigation_links(subject.id) if subject else ()
     wanted = _read_subject(finding, subject)
+    steps = _steps(finding, adopted, remedy, principal, subject, wanted, about)
+    # A remedy done outside HQ leads with where it is done, as does a press's
+    # ``otherwise`` while it is what the steps say.
+    otherwise = remedy.otherwise if isinstance(remedy, Runs) else None
+    outside = otherwise if otherwise is not None and otherwise.step in steps else remedy
     # Every field the detector set carries through; only what derivation adds changes.
     return replace(
         finding,
         fixes=(),
         offers=(*finding.offers, *diagnostics, *subject_reads),
         investigations=investigations,
-        steps=_steps(finding, adopted, remedy, principal, subject, wanted),
+        steps=steps,
         remedy=remedy,
-        primary=remedy.page(finding, subject) if isinstance(remedy, Outside) else finding.primary,
+        primary=outside.page(finding, subject) if isinstance(outside, Outside) else finding.primary,
         subject_link=read_link("subject", node_name(about), about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),
         read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,
         # Where no one reading dates it, its subject's last read does.
         observed_at=finding.observed_at or (parse_stamp(subject.observed_at) if subject else None),
     )
+
+
+def resolved(finding: Finding, principal: Principal) -> Finding:
+    """A finding a page raises of its own, about no node, with what this
+    principal is shown to do about it, as derivation shows every finding."""
+
+    return _resolved(finding, principal, None)
 
 
 # The resource each part of a finding is read through, whose declared

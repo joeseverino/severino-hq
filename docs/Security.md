@@ -343,9 +343,12 @@ is refused the audit log (`read_audit_log`) and the calendar
   Django writes whole. An answer whose state the session does not hold uses
   nothing in it and returns to the page it was for, which renews or signs in
   again.
-- Pocket ID's back-channel logout (`/oidc/backchannel-logout/`) ends a
-  person's HQ sessions the moment Pocket ID ends theirs. HQ checks the logout
-  token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
+- Pocket ID's back-channel logout ends a person's HQ sessions the moment
+  Pocket ID ends theirs: it posts the logout token to the events Worker on
+  HQ's host, which forwards it whole ([The Worker on HQ's
+  host](#the-worker-on-hqs-host)), and a provider HQ's network gate admits
+  may post it to `/oidc/backchannel-logout/` instead. Either way HQ checks
+  the logout token as every token (`decode`: its `typ` `logout+jwt`, HQ's client as the
   audience, `exp`, `iss` and `aud`), then its back-channel logout event, a
   `sub`, a `jti` and no `nonce`.
   - Each sign-in and renewal keeps the ID token's `sid`, Pocket ID's session,
@@ -1069,7 +1072,8 @@ is refused the audit log (`read_audit_log`) and the calendar
 
 Providers' webhooks reach a Cloudflare Worker (`worker/`), never HQ. HQ's
 listener dials out to it and holds the socket, so HQ itself still has no
-path from the public internet. Setting it up is
+path from the public internet. A sender on HQ's own host reaches the same
+Worker run on the host ([below](#the-worker-on-hqs-host)). Setting it up is
 [Install step 12](Install.md#12-hear-providers-events).
 
 - It answers on a name of the operator's own zone, a Workers custom domain.
@@ -1176,10 +1180,11 @@ path from the public internet. Setting it up is
 HQ's side of the socket is `severino-hq-listener.service`
 (`controller/runtime/listener.go`, which states its security properties):
 
-- It dials out and is never dialed. It holds one credential, the socket's
-  token (the `cloudflare_events` connection, read from the operator's own
-  secret store), and sends it only over TLS to the `wss://` address that
-  connection names.
+- It dials out and is never dialed. It holds the socket's token (the
+  `cloudflare_events` connection, read from the operator's own secret
+  store), and sends it only over TLS to the `wss://` address that connection
+  names; and, on a host that runs the Worker for its own senders, that
+  Worker's bearer, which it sends only on the socket systemd bound for it.
 - Its container runs as the web account, with no capability, no new
   privileges and a `noexec` temporary directory. It is given only that
   connection, the host's roots and the events bridge
@@ -1195,6 +1200,65 @@ HQ's side of the socket is `severino-hq-listener.service`
   when the Worker no longer holds every event after it, or the listener has
   just started, does HQ read again every reading the Worker's providers
   name, at most once a minute.
+
+### The Worker on HQ's host
+
+A sender on HQ's own host (`InboundSpec.sender` `HOST`, Pocket ID's) never
+reaches HQ through the internet, and never dials HQ. The same Worker, its
+code unchanged, runs on the host in workerd (`severino-hq-workerd.service`),
+from the binary `worker/package-lock.json` locks with wrangler, configured by
+`deploy/workerd/hq-events.capnp`, which `manage.py inbound_worker` writes
+beside `wrangler.jsonc` from the same declarations and the drift gate holds.
+Setting it up is [Senders on this host](Install.md#senders-on-this-host).
+
+- Each copy serves only its own senders' routes, by the `SENDERS` each is
+  given, so a host route is never answered from the internet, and Cloudflare's
+  Worker holds none of a host sender's secrets.
+- Every setup, an install's and a deploy's, puts workerd at
+  `/usr/local/lib/severino-hq-workerd`, root's, before it applies the units:
+  it fetches Cloudflare's npm package at the version the lock pins and
+  refuses one whose sha512 is not the lock's integrity, which
+  `controller/host/workerd.gen.go` carries into the signed `hq-host`.
+  `hq-host check` fails a program there that is not the one it verified.
+- workerd runs as an account of its own, with no capability, and writes only
+  its state directory, where its Hub keeps its log. It has no network: its
+  two sockets are bound by systemd (`severino-hq-workerd.socket`) and handed
+  in, so it answers on them alone and can reach nothing.
+- The listener reaches it on a Unix socket in a directory of the web
+  account's alone, which only the listener's container is lent: the
+  directory is the boundary, as for the unit socket, so the socket itself is
+  open to every account that can reach it. The peer the kernel reports for it is systemd, which
+  bound it (`runtime.DialActivated`), so a socket some account bound in its
+  place is refused. The listener names the channel `local`, so Events shows
+  it apart from Cloudflare's.
+- The senders reach it on the address `host.json` names (`local_events`),
+  loopback when it names none. `/socket` answers there too, behind the
+  listener's bearer, as on Cloudflare.
+- Each secret, the senders' keys and the listener's bearer, is minted on the
+  host once (`severino-hq-workerd-keys.service`, `hq-host mint-keys`), in a
+  directory root's alone, and kept: never in a vault, at Cloudflare or in a
+  workflow. A sender is bind-mounted its own key, and the listener lent a
+  copy of its bearer; workerd reads each as a systemd credential.
+- With a listener's socket open, workerd does not end on SIGTERM, so its unit
+  kills it after five seconds. Its Hub's log is on disk, so the listener's
+  next connection resumes where it left off and no event is lost.
+- Pocket ID's audit-log stream (`AUDIT_LOG_STREAM_*`, its JSON format) sends
+  its key verbatim in `Authorization`, signing nothing, so the Worker
+  compares it with `POCKET_ID_WEBHOOK_SECRET` as it does Cloudflare's. Its
+  events sit under `events`, each named by its own `id`. An event that
+  changes a client or a group asks HQ's reconcile of `pocket_id.api` to read
+  Pocket ID again at the controller's next pass, which no sweep would do; a
+  forged one costs that read, once per reading. A sign-in or a sign-out
+  changes nothing HQ reads and is recorded as ignored.
+- Pocket ID's back-channel logout posts its logout token to the Worker's
+  `/pocket-id/logout`, since HQ's network gate admits no container network.
+  The token is its own credential, signed by Pocket ID, so the Worker checks
+  only its length and forwards it whole (`InboundArrival.token`), under its
+  SHA-256, and HQ verifies it as its logout view does
+  (`oidc_logout.end_sessions`) before it ends anything. One that does not
+  verify is recorded as ignored and ends nothing. The token sits in the
+  Hub's log on the host for its window, root's and workerd's alone, and
+  ends only the sessions it already names, once (its `jti`).
 
 `severino-hq-events.service` tells HQ of a container's change on its host
 and of each start job systemd ended there, as the contract's `HostJobResult`

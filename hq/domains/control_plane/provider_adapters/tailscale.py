@@ -15,7 +15,7 @@ from hq.platform.application.ui import ended
 
 from ..connection_shapes import OAUTH_CLIENT, BlankOrConnectionRef
 from ..consoles import tailscale_machine
-from ..credential_spec import Minter
+from ..credential_spec import Minter, listed
 from ..observations import tailscale as readings
 from ..observations.contract import ReadingPart
 from ..permissions import Tailscale
@@ -175,10 +175,6 @@ DEVICE = ProviderSpec(
     identity=_tailnet_device_identity,
     key_hint=_tailnet_device_key_hint,
     choices="hq.platform.application.provider_choices:tailnet_device",
-    # HQ's own bookkeeping: Tailscale does not hold it and no device
-    # reading echoes it back, so a declaration setting it would assert a
-    # field nothing can confirm.
-    unobservable_fields=("connection_ref",),
     # HQ did not create the device and cannot delete it: running
     # `tailscale up` on the machine is what put it there. Removal means HQ
     # stops keeping its settings, as for a watched container. Left False,
@@ -329,9 +325,6 @@ POLICY = ProviderSpec(
     identity=lambda _spec: ("tailnet",),
     key_hint=lambda _spec: "tailnet-policy",
     name=lambda _spec: "Tailnet policy",
-    # As for a device: a policy reading returns the document, not how HQ
-    # fetched it.
-    unobservable_fields=("connection_ref",),
     # One policy per tailnet, which HQ did not create and cannot delete.
     # Removal means HQ stops keeping it, as for a device.
     declaration_only=True,
@@ -367,7 +360,7 @@ SHARED = (
     SharedValue(
         "TailscaleScope",
         tuple(Tailscale),
-        "A read scope a Tailscale credential is granted, which a refused read names.",
+        "A scope a Tailscale credential is granted, which a refused read or change names.",
         varnames=tuple("TailscaleScope" + scope.name.title().replace("_", "") for scope in Tailscale),
     ),
 )
@@ -375,6 +368,7 @@ SHARED = (
 # Declarations only: the controller half is still the core's.
 DEFINITIONS = (DEVICE, POLICY)
 OBSERVATIONS = readings.OBSERVATIONS
+
 
 # The connection this provider's credential arrives through, beside its kinds:
 # admitting the module admits both.
@@ -385,10 +379,15 @@ CONNECTIONS = {
         OAUTH_CLIENT,
         create="An OAuth client in the Tailscale admin console, under Settings, Trust credentials.",
         create_url="https://tailscale.com/kb/1215/oauth-clients",
+        # A device's key expiry, the routes it advertises, and the tailnet policy.
+        writes=(Tailscale.DEVICES_CORE, Tailscale.DEVICES_ROUTES, Tailscale.POLICY_FILE),
         gives="Your tailnet's devices, who may reach what, and its DNS.",
+        grants=listed(readings.OAUTH_CLIENT_KIND, "scopes", Tailscale),
         minter=Minter(
             task="mint:tailscale",
             stores=(("--store", "CLIENT_SECRET"), ("--store-id", "CLIENT_ID")),
+            # Tailscale requires a client granted devices:core to have one.
+            tag_flag="--tag",
             bootstrap=(
                 ("TAILSCALE_BOOTSTRAP_CLIENT_ID", "CLIENT_ID"),
                 ("TAILSCALE_BOOTSTRAP_CLIENT_SECRET", "CLIENT_SECRET"),

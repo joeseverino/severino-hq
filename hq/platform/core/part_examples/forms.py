@@ -93,20 +93,8 @@ DROPZONE_STATES = {
     "stored-required": Example(_STORED.format(field="kept"), lambda: {"form": ExampleStored()}),
 }
 ROW_FIELD = Example(context=lambda: {"field": ExampleForm()["name"]})
-FORM = Example(
-    context=lambda: {
-        "form": ExampleForm(),
-        "verb": "Save example",
-        "cancel_url": "#",
-        "note": "",
-        "choices": "",
-        "choice_field": "",
-        "bar": "",
-    }
-)
-FORM_ACTIONS = Example(
-    context={"verb": "Save example", "cancel_url": "#", "choice_field": "", "note": "Saving changes the example."}
-)
+FORM = Example(context=lambda: {"form": ExampleForm(), "verb": "Save example", "cancel_url": "#"})
+FORM_ACTIONS = Example(context={"verb": "Save example", "cancel_url": "#", "note": "Saving changes the example."})
 FILTER_BAR = Example(
     '{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}'
     '{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}',

@@ -18,6 +18,7 @@ Permissions, and no others:
 
 - `API Tokens Read (user)`
 - `Access: Apps and Policies Read (account)`
+- `Access: Apps and Policies Write (account)`
 - `Access: Service Tokens Read (account)`
 - `Account Analytics Read (account)`
 - `Account Settings Read (account)`
@@ -31,8 +32,10 @@ Permissions, and no others:
 - `SSL and Certificates Read (zone)`
 - `Single Redirect Read (zone; API: Dynamic URL Redirects Read)`
 - `Workers Scripts Read (account)`
+- `Workers Scripts Write (account)`
 - `Zone Read (zone)`
 - `Zone Settings Read (zone)`
+- `Zone Settings Write (zone)`
 
 Or have `mise run mint:cloudflare` issue one with exactly these.
 
@@ -74,12 +77,15 @@ An OAuth client in the Tailscale admin console, under Settings, Trust credential
 
 Permissions, and no others:
 
+- `devices:core`
 - `devices:core:read`
 - `devices:posture_attributes:read`
+- `devices:routes`
 - `devices:routes:read`
 - `dns:read`
 - `feature_settings:read`
 - `networking_settings:read`
+- `policy_file`
 - `policy_file:read`
 - `services:read`
 - `users:read`
@@ -147,6 +153,7 @@ Permissions, and no others:
 
 - `Actions: Read-only`
 - `Administration: Read-only`
+- `Checks: Read & write`
 - `Checks: Read-only`
 - `Code scanning alerts: Read-only (API: security_events)`
 - `Commit statuses: Read & write (API: statuses)`

@@ -20,12 +20,12 @@ from hq.platform.core.held_values import format_html
 
 from .derived_inputs import region
 from .display_words import display
-from .line_breaks import breakable
+from .line_breaks import boxed_words
 from .tone import Tone
 lazy from .ui import button_classes, counted
 
-# The arrow that ends a link onward, written inside its last word's box as
-# breakable writes a mark, so a wrapped label never leaves it alone on a line.
+# The arrow that ends a link onward, written inside its last word's box, so a
+# wrapped label never leaves it alone on a line.
 ARROW = "\N{NO-BREAK SPACE}\N{RIGHTWARDS ARROW}"
 
 
@@ -174,9 +174,8 @@ class SectionPart:
         if not self.more_url:
             return mark_safe(said)  # noqa: S308 - escaped above or the template's own output
         # The label is words, also when a template's literal arrives marked
-        # safe: as a plain str, breakable writes the arrow inside its last
-        # word's box.
-        label = breakable(str.__str__(strip_tags(self.more_label)), ARROW)
+        # safe: as a plain str, the arrow is written inside its last word's box.
+        label = boxed_words(str.__str__(strip_tags(self.more_label)), ARROW)
         link = format_html('<a class="{}" href="{}">{}</a>', button_classes("quiet"), self.more_url, label)
         if not said:
             return link

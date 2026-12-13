@@ -30,11 +30,12 @@ from django.utils import timezone
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OperationRequest
-from hq.domains.control_plane.observations.automation import LOGIN_KIND, REFUSED
+from hq.domains.control_plane.observations.automation import LOGIN_KIND, REACHED, REFUSED
 from hq.platform.application.json_schemas import MESSAGE, Int64
 
 from .findings.model import FindingRule
 from .findings.steps import Do, Yours
+from .labels import dotted
 from .reading_facts import OnEachMachine, ReadingRow
 from .record_errors import worded
 from .security import Principal
@@ -120,8 +121,10 @@ def _try(principal: Principal, manifest: Any, hosts: list[str]) -> Any:
     return resource, asked_fields(principal, reason="", **LoginsInput(generation=resource.generation, hosts=hosts))
 
 
-def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) -> None:
-    """Keep what a try of the logins found, each login's record replacing its last.
+def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) -> str:
+    """Keep what a try of the logins found, each login's record replacing its
+    last; what it found as its run's result says it: the login, by its account
+    else its profile, and how many machines let it in.
 
     Refused unless each is a login of the profile the try was asked of, to a
     machine it named: a worker misstates only the logins it was asked to try.
@@ -134,6 +137,9 @@ def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) ->
     now = timezone.now()
     for record in records:
         keep(LOGIN_KIND, ("machine", "profile"), record, read_at=now)
+    accounts = sorted({str(record.get("user") or profile) for record in records}) or [profile]
+    let_in = sum(record.get("outcome") == REACHED for record in records)
+    return str(dotted(get_text_list(accounts, "and"), f"{let_in} of {len(records)} let in"))
 
 
 @dataclass(frozen=True, slots=True)

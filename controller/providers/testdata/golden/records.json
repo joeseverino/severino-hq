@@ -1456,6 +1456,19 @@
       }
     }
   ],
+  "tailscale.oauth_client": [
+    {
+      "connection_ref": "example",
+      "id": "example",
+      "key_type": "example",
+      "scopes": [
+        "example"
+      ],
+      "tags": [
+        "example"
+      ]
+    }
+  ],
   "tailscale.policy": [
     {
       "record": "example",

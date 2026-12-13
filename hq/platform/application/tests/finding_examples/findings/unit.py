@@ -1,5 +1,6 @@
 from hq.platform.core.testing import declare
 
+from ....findings.steps import ByHand, Why
 from ....tone import Tone
 from .. import NOW, Example, Examples, Raised, Says, ago, on, stored
 from .health import EDGE, KIND as HEALTH, health, on_edge
@@ -11,6 +12,9 @@ SERVICE = "severino-hq-example.service"
 TIMER = "severino-hq-example.timer"
 FOREIGN = "example-upload.service"
 SECRETS = "severino-hq-secrets.service"
+OTHER = "severino-hq-example-other.service"
+OTHER_OFF = "severino-hq-example-other-off.timer"
+APPLY = "Apply example-apps at commit 3a0c140475e4f1a5bbb4c472afd3d06de8b28394 to example-controller"
 
 
 def service(unit: str = SERVICE, **said) -> dict:
@@ -156,6 +160,18 @@ EXAMPLES = (
                 given=lambda: declare("example-unit", KIND, {"unit": SERVICE}),
                 raises=(Raised(FAILED, presses=("infrastructure.resource.start",)),),
             ),
+            # Two it declares are each their own, titled by the unit with its own start.
+            Example(
+                readings={KIND: (failed(), failed(OTHER))},
+                given=lambda: (
+                    declare("example-unit", KIND, {"unit": SERVICE}),
+                    declare("example-other", KIND, {"unit": OTHER}),
+                ),
+                raises=(
+                    Raised(on_host(f"{OTHER} failed"), presses=("infrastructure.resource.start",), reason=""),
+                    Raised(FAILED, presses=("infrastructure.resource.start",), reason=""),
+                ),
+            ),
             # A failed job its timer starts again is attention.
             raising(failed(), timer(), raises=(Raised((FAILED[0], FAILED[1]), severity=Tone.ATTENTION),)),
             # One service among scheduled jobs makes it serious.
@@ -163,19 +179,37 @@ EXAMPLES = (
                 failed(),
                 timer(),
                 failed("severino-hq-example-web.service"),
-                raises=(on("example-controller", "2 HQ units failed"),),
+                raises=(
+                    on_host("severino-hq-example-web.service failed"),
+                    Raised(FAILED, severity=Tone.ATTENTION),
+                ),
             ),
-            # Every failed unit on a machine is one finding.
+            # Each failed unit on a machine is a finding of its own.
             raising(
                 failed(),
                 failed(TIMER, result="resources"),
                 failed("severino-hq-example-job@example.work.service"),
-                raises=(on("example-controller", "3 HQ units failed"),),
+                raises=(
+                    on_host("severino-hq-example-job@example.work.service failed"),
+                    FAILED,
+                    on_host(f"{TIMER} failed"),
+                ),
             ),
             # A looping service that failed is a failed one, called by its title.
             raising(
                 looping(active="failed", sub="failed", result="start-limit-hit"),
                 raises=(on("example-controller", "“Example upload” failed"),),
+            ),
+            # A unit's title, however long, names it in the claim and never
+            # on the control that starts it, which says its command's words.
+            raising(
+                failed(title=APPLY),
+                raises=(
+                    Raised(
+                        on_host(f"“{APPLY}” failed"),
+                        steps=ByHand.on("example-controller", "Start", f"systemctl start {SERVICE}", Why.NOT_GRANTED),
+                    ),
+                ),
             ),
             # A title holds whatever its unit file says, a "|" included.
             raising(
@@ -227,7 +261,8 @@ EXAMPLES = (
     Examples(
         "unit-not-installed",
         fires=(
-            # Each way a shipped unit is not running is said.
+            # Each way a shipped unit is not running is said: those installing
+            # HQ's release sets up as the machine's one, each other as its own.
             raising(
                 service(),
                 {
@@ -242,7 +277,12 @@ EXAMPLES = (
                 timer("severino-hq-example-idle.timer", active="inactive", sub="dead"),
                 {**timer("severino-hq-example-idle.path"), "sub": "waiting", "active": "inactive"},
                 timer(),
-                raises=(on("example-controller", "5 HQ units are not set up"),),
+                raises=(
+                    on("example-controller", "2 HQ units are not set up"),
+                    on("example-controller", "severino-hq-example-idle.path is not set up"),
+                    on("example-controller", "severino-hq-example-idle.timer is not set up"),
+                    on("example-controller", "severino-hq-example-off.timer is not set up"),
+                ),
             ),
             # A unit HQ declares is turned on by its verbs, pressed.
             Example(
@@ -259,12 +299,40 @@ EXAMPLES = (
                     ),
                 ),
             ),
+            # Two it declares switched off are each their own, with their own presses.
+            Example(
+                readings={
+                    KIND: (
+                        timer("severino-hq-example-off.timer", file_state="disabled", active="inactive", sub="dead"),
+                        timer(OTHER_OFF, file_state="disabled", active="inactive", sub="dead"),
+                    )
+                },
+                given=lambda: (
+                    declare("example-off-timer", KIND, {"unit": "severino-hq-example-off.timer"}),
+                    declare("example-other-off-timer", KIND, {"unit": OTHER_OFF}),
+                ),
+                raises=(
+                    Raised(
+                        on("example-controller", "severino-hq-example-off.timer is not set up"),
+                        presses=("infrastructure.resource.enable", "infrastructure.resource.start"),
+                        reason="",
+                    ),
+                    Raised(
+                        on("example-controller", f"{OTHER_OFF} is not set up"),
+                        presses=("infrastructure.resource.enable", "infrastructure.resource.start"),
+                        reason="",
+                    ),
+                ),
+            ),
             # A socket not listening and a mount not mounted are not started.
             raising(
                 service(),
                 socket("severino-hq-example.socket", active="inactive", sub="dead"),
                 socket("run-example.mount", activates="", active="inactive", sub="dead"),
-                raises=(on("example-controller", "2 HQ units are not set up"),),
+                raises=(
+                    on("example-controller", "run-example.mount is not set up"),
+                    on("example-controller", "severino-hq-example.socket is not set up"),
+                ),
             ),
             # A failed job of HQ's follows from a deploy that stopped short of it.
             SHORT_DEPLOY,

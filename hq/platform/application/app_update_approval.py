@@ -26,13 +26,22 @@ lazy from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND as OPEN_PULL_REQUEST, REPOSITORY_KINDS
 lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
+lazy from hq.platform.core.attribution import own_operation
 
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
+from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
-from .resource_operations import ACTION_CAPABILITY, REFUSED as REFUSAL, THEN, OperationAsked, queue_carried
+from .resource_operations import (
+    ACTION_CAPABILITY,
+    REFUSED as REFUSAL,
+    THEN,
+    OperationAsked,
+    acting_for,
+    queue_carried,
+)
 from .run_readings import Stated, StatedKind
 from .security import Capability
 from .tone import Tone
@@ -62,11 +71,12 @@ lazy from .entity_links import web_url
 lazy from .findings.model import opens
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
-lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
+lazy from .infrastructure import ManagedResourceCommand, save_carried, save_managed_resource, suggest_key
 lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
 lazy from .playbook_reach import logins_refused, reached
+lazy from .security import held_now
 lazy from .sequences import Flow
 
 _COMMIT = re.compile(COMMIT)
@@ -215,21 +225,16 @@ def _release(reference: Any) -> str:
     return image.said if image else ""
 
 
-def _declared(command: ApproveUpdateCommand, *, consented: Consented) -> ManagedResource:
-    """The pull request's record, at the head approved."""
+def _declared(spec: dict[str, Any], save: Callable[[ManagedResourceCommand, str | None], None]) -> ManagedResource:
+    """The pull request's record, at the head approved, written by ``save``."""
 
-    spec = {"repository": command.repository, "number": command.number, "head_sha": command.head_sha}
     current = (
         ManagedResource.objects.select_for_update()
-        .filter(kind=PULL_REQUEST_KIND, spec__repository=command.repository, spec__number=command.number)
+        .filter(kind=PULL_REQUEST_KIND, spec__repository=spec["repository"], spec__number=spec["number"])
         .first()
     )
     key = current.key if current else suggest_key(PULL_REQUEST_KIND, spec)
-    save_managed_resource(
-        ManagedResourceCommand(key=key, kind=PULL_REQUEST_KIND, spec=spec),
-        consented=consented,
-        current_key=key if current else None,
-    )
+    save(ManagedResourceCommand(key=key, kind=PULL_REQUEST_KIND, spec=spec), key if current else None)
     return ManagedResource.objects.select_for_update().get(key=key)
 
 
@@ -274,20 +279,90 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     for update in updates:
         if reason := _unapprovable(update).why:
             raise PolicyError(reason)
+
+    def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
+        save_managed_resource(declared, consented=consented, current_key=current_key)
+
+    flow, then = _previewed(manifest, updates, command.head_sha, save)
+    # The preview is the run in check mode, asked the one way every preview
+    # is (``queue_run``), whose record is the playbook's as approved: the
+    # apply runs only while it still is.
+    return _queue_apply(manifest, _moved(updates), command.head_sha, then, consented=consented, flow=flow, check=True)
+
+
+def _previewed(
+    manifest: OperationManifest,
+    updates: tuple[AppUpdate, ...],
+    head: str,
+    save: Callable[[ManagedResourceCommand, str | None], None],
+) -> tuple[Flow, Callable[[tuple[str, ...]], dict[str, Any]]]:
+    """What a preview of ``updates`` at ``head`` is filed as, and what it
+    carries on the machines it runs on: the pull request's record at that
+    head, written by ``save``, then its merge and the apply after it."""
+
+    repository, number = updates[0].repository, updates[0].number
     # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
     targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
 
     def then(hosts: tuple[str, ...]) -> dict[str, Any]:
-        pull = _declared(command, consented=consented)
-        applies = SEQUENCE.then(**_bound(manifest, hosts), repository=command.repository, targets=targets)
+        pull = _declared({"repository": repository, "number": number, "head_sha": head}, save)
+        applies = SEQUENCE.then(**_bound(manifest, hosts), repository=repository, targets=targets)
         apps = sorted({update.app for update in updates})
-        return SEQUENCE.then(pull_request=pull.key, head_sha=command.head_sha, apps=apps, **{THEN: applies})
+        return SEQUENCE.then(pull_request=pull.key, head_sha=head, apps=apps, **{THEN: applies})
 
-    # The preview is the run in check mode, asked the one way every preview
-    # is (``queue_run``), whose record is the playbook's as approved: the
-    # apply runs only while it still is.
-    flow = updates_of(command.repository, targets, command.head_sha)
-    return _queue_apply(manifest, _moved(updates), command.head_sha, then, consented=consented, flow=flow, check=True)
+    return updates_of(repository, targets, head), then
+
+
+def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) -> OperationRequest | None:
+    """Preview the fix HQ proposed (``app_update_open``) at ``head``, the
+    commit HQ made, as the approval of the press ``asked`` is, once for that
+    press and head: as its requester, on the machines and with the playbook
+    the press fixed (``carried``). None while its checks run; refused once
+    they fail, which ends the press, and where anything else would refuse an
+    approval or its requester may no longer run the playbook."""
+
+    updates = tuple(
+        update
+        for update in app_updates()
+        if update.proposed and (update.repository, update.branch) == (carried.get("repository"), carried.get("branch"))
+    )
+    if not updates or updates[0].head != head or _at_work(_moved(updates)) is not None:
+        return None
+    for update in updates:
+        # The one file HQ committed, and nothing beside it.
+        if not update.whole or update.files != (carried.get("path"),):
+            raise PolicyError("It changes more than the one file HQ committed. Review it on GitHub.")
+        # A press is carried through one conclusion of its checks: a running
+        # or unread one waits, and a failure ends it, never resumed on a pass.
+        if update.checks is None or update.checks.state == "pending":
+            return None
+        if update.checks.state != "success":
+            raise PolicyError("Its checks failed. Run them again, then press Fix again.")
+        if reason := _unapprovable(update).why:
+            raise PolicyError(reason)
+    manifest, hosts = _approved_playbook(carried)
+    acting = acting_for(asked)
+    may_run(manifest, held_now(acting))
+
+    def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
+        save_carried(declared, principal=acting, current_key=current_key)
+
+    with own_operation(asked, operation=APPROVE, principal=acting):
+        flow, then = _previewed(manifest, updates, head, save)
+        bound = {**_run_input(manifest, head, hosts, then(hosts)), CHECK: True}
+    return queue_follow_up(manifest, bound, asked=asked, once=f"fix:{asked.pk}:{head}", flow=flow)
+
+
+def _approved_playbook(then: Mapping[str, Any]) -> tuple[OperationManifest, tuple[str, ...]]:
+    """The playbook a step carries, refused unless it is still at the revision
+    approved, and the machines it runs on, refused where it may not reach them."""
+
+    manifest = operation_registry().get(str(then.get("operation", "")))
+    if manifest is None or manifest.revision != then.get("revision"):
+        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
+    hosts = tuple(str(host) for host in then.get("hosts") or ())
+    reached(manifest, hosts)
+    return manifest, hosts
 
 
 def _applier_for(consented: Consented) -> OperationManifest:
@@ -296,6 +371,17 @@ def _applier_for(consented: Consented) -> OperationManifest:
     manifest = applier()
     may_run(manifest, consent(consented).principal)
     return manifest
+
+
+def applies_on(items: tuple[Container, ...], *, consented: Consented) -> dict[str, Any]:
+    """The playbook that would apply a change to ``items`` and the machines it
+    runs on, as a press fixes them for the steps after it (``preview_fix``),
+    refused as an approval of it would be."""
+
+    manifest = _applier_for(consented)
+    hosts = applied_on(manifest, items)
+    reached(manifest, hosts)
+    return _bound(manifest, hosts)
 
 
 def _queue_apply(
@@ -312,12 +398,19 @@ def _queue_apply(
     on, carrying what ``then`` makes of them; while HQ moves the update
     already, where that stands, queuing nothing (``again``)."""
 
-    if items and (state := update_state(items[0])) is not None and (repeated := again(state)) is not None:
+    if (repeated := _at_work(items)) is not None:
         return repeated
     hosts = applied_on(manifest, items)
     reached(manifest, hosts)
     bound = _run_input(manifest, revision, hosts, then(hosts))
     return queue_run(manifest, bound, reason="", consented=consented, check=check, flows=(flow,))
+
+
+def _at_work(items: tuple[Container, ...]) -> OperationAsked | None:
+    """Where HQ's move of the update of ``items`` stands while it moves it (``again``), else None."""
+
+    state = update_state(items[0]) if items else None
+    return again(state) if state is not None else None
 
 
 def _bound(manifest: OperationManifest, hosts: tuple[str, ...] | list[str]) -> dict[str, Any]:
@@ -426,6 +519,11 @@ def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[st
     )
     if pull is None or pull.spec.get("head_sha") != then.get("head_sha"):
         raise PolicyError("The pull request was approved at another head since, so nothing merged.")
+    # The merge is its approver's while they may still run what applies it.
+    manifest = operation_registry().get(str((then.get(THEN) or {}).get("operation", "")))
+    if manifest is None:
+        raise PolicyError("The playbook changed after it was approved, so nothing merged.")
+    may_run(manifest, held_now(acting_for(preview)))
     # The merge is a step of each update its preview is.
     filed = SEQUENCE.flow(*preview.flows.filter(sequence=SEQUENCE.name).values_list("key", flat=True))
     # Keyed on the preview, so a merge GitHub refused is asked again by the next approval at the same head.
@@ -451,11 +549,7 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
     sha = str(((merge.result or {}).get("status") or {}).get("merge_sha") or "")
     if not _COMMIT.fullmatch(sha):
         raise PolicyError("GitHub reported no commit for the merge, so nothing was applied.")
-    manifest = operation_registry().get(str(then.get("operation", "")))
-    if manifest is None or manifest.revision != then.get("revision"):
-        raise PolicyError("The playbook changed after it was approved, so nothing ran.")
-    hosts = [str(host) for host in then.get("hosts") or ()]
-    reached(manifest, tuple(hosts))
+    manifest, hosts = _approved_playbook(then)
     bound = _run_input(manifest, sha, hosts, SEQUENCE.then(repository=str(then.get("repository", ""))))
     filed = updates_of(str(then.get("repository", "")), list(then.get("targets") or ()), sha)
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
@@ -526,7 +620,9 @@ def _unapprovable(update: AppUpdate) -> _Refused:
 
     review = "Review it on GitHub"
     if not update.renovates:
-        return _Refused(worded("HQ's Renovate run did not open it from this repository. Review it on GitHub."), review)
+        return _Refused(worded("HQ did not open it from this repository. Review it on GitHub."), review)
+    if not update.onto_default:
+        return _Refused(worded("It merges into a branch other than its default. Review it on GitHub."), review)
     if not update.whole:
         return _Refused(worded("HQ could not read every file it changes. Review it on GitHub."), review)
     if not update.within_apps:
@@ -555,6 +651,7 @@ REFUSED = {
     "checks_failing": ("Merge refused", "GitHub says its checks fail"),
     "checks_pending": ("Merge held", "Its checks have not all passed"),
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
+    "not_default_branch": ("Merge refused", "GitHub says it merges into a branch other than its default"),
 }
 
 
@@ -694,17 +791,27 @@ def applied_at(machine: str, app: str) -> str:
     run that succeeded there whose ``apps.pull`` reading has the app
     released, or "" where none has."""
 
-    host = normalized_hostname(machine)
+    released = read_once("app_update_approval.released", _released)
+    return released.get((normalized_hostname(machine), app), "")
+
+
+def _released() -> dict[tuple[str, str], str]:
+    """The revision each machine last released each app at, by the machine's
+    name and the app: read once, since a page asks it of every app it draws."""
+
     runs = OperationRequest.objects.filter(
         action=OperationRequest.Action.RUN,
         state=OperationRequest.State.SUCCEEDED,
-        **{f"result__stated__readings__{host}__has_key": PULLED},
+        result__stated__has_key="readings",
     ).order_by("-created_at")
+    found: dict[tuple[str, str], str] = {}
     for run in runs.only("input", "result").iterator():
-        pulled = (_read(AppRelease, each) for each in run.result["stated"]["readings"][host][PULLED] or ())
-        if any(each is not None and (each.project, each.result) == (app, RELEASED) for each in pulled):
-            return str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
-    return ""
+        revision = str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
+        for host, readings in (run.result["stated"]["readings"] or {}).items():
+            for each in (readings or {}).get(PULLED) or ():
+                if (release := _read(AppRelease, each)) is not None and release.result == RELEASED:
+                    found.setdefault((host, release.project), revision)
+    return found
 
 
 def approval_of(update: AppUpdate, identity: str = "") -> Approval:
@@ -717,6 +824,13 @@ def approval_of(update: AppUpdate, identity: str = "") -> Approval:
         f"Merges {update.label} and applies its merge commit",
         identity,
     )
+
+
+def held_back(items: tuple[Container, ...]) -> str:
+    """Why a change to ``items`` could not be applied now, as an approval of it
+    would be held back (``_approval``); "" where it could."""
+
+    return _approval(items, _Refused("", ""), "", "").held
 
 
 def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:

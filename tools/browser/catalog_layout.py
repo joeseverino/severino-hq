@@ -37,7 +37,7 @@ class EntryLayoutTests(LayoutBrowserTests):
     @classmethod
     @override
     def render(cls):
-        return {name: page(name) for name in PAGES}
+        return {name: page(name) for name in cls.pages_to_render(PAGES)}
 
     def sweep(self, judged, **where):
         """Every page at each width ``judged`` reads: closed, with every fold
@@ -45,10 +45,7 @@ class EntryLayoutTests(LayoutBrowserTests):
         first load where ``judged`` asks, and without script in both palettes."""
 
         for name in self.mine(PAGES):
-            for at, width in enumerate(judged.at(self.draws_a_table)):
-                if not self.loaded(name, width, **where):
-                    continue
-                self.settle()
+            for at, width in enumerate(self.across(name, judged, **where)):
                 self.hold(name, width, [self.every_layout_check_holds], **where)
                 # A palette is a color per token, the same at every width, so
                 # the narrowest and widest read every part either draws.
@@ -57,7 +54,7 @@ class EntryLayoutTests(LayoutBrowserTests):
                     self.hold(name, width, [self.every_palette_check_holds], scheme="dark")
                     self.in_scheme(was)
                 self.hold_opened(name, width, popovers=width in judged.popovers_at, **where)
-                if judged.every_width and not at:
+                if judged.every_width and not at and self.draws_a_table():
                     self.hold(name, width, [self.a_table_fits_its_box_at_every_width], **where)
 
     @override

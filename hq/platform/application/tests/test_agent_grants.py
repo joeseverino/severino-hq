@@ -10,7 +10,10 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters import pocket_id
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, DEVICE_SCOPE, PocketIDAPISpec
 from hq.platform.application import agent_access, agent_registry
+from hq.platform.application.agent_access import REMOVE_AGENT
 from hq.platform.application.capabilities import run_capability
+from hq.platform.application.command_forms import CONFIRMATION
+from hq.platform.application.command_routes import command_url
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.markup_testing import all_elements, select
 from hq.platform.application.plugin_testing import form_keyed
@@ -127,16 +130,34 @@ class GrantPageTests(TestCase):
 
     def test_a_machines_grant_is_the_permissions_its_row_editor_names(self):
         agent_registry.observe(agent_principal(AGENT, MCP_INTERFACE, frozenset({"read"})))
-        page = self.client.get(reverse("agent_policy"), {"edit": AGENT})
+        browser = self.client
+        browser.handler.enforce_csrf_checks = True
         action = reverse("agent_grant", args=[AGENT])
-        self.assertTrue(
-            [form for form in all_elements(page) if form.tag == "form" if form.attrs.get("action") == action]
-        )
+        elements = all_elements(browser.get(reverse("agent_policy"), {"edit": AGENT}))
+        (form,) = (element for element in elements if element.tag == "form" and element.attrs.get("action") == action)
+        hidden = {
+            element.attrs["name"]: element.attrs.get("value", "")
+            for element in elements
+            if element.tag == "input" and element.attrs.get("type") == "hidden" and form in element.ancestors
+        }
 
-        answer = self.client.post(action, form_keyed({"machine": ["read", "sync_documentation"]}))
+        answer = browser.post(action, {**hidden, "machine": ["read", "sync_documentation"]})
 
         self.assertEqual(answer.status_code, 302)
         self.assertEqual(self.grants(), {AGENT: {"delegated": False, "machine": ["read", "sync_documentation"]}})
+
+    def test_a_grant_sent_from_a_page_past_its_session_is_told_why_in_words(self):
+        browser = self.client
+        browser.handler.enforce_csrf_checks = True
+
+        answer = browser.post(
+            reverse("agent_grant", args=[AGENT]), {"machine": ["read"]}, headers={"X-Requested-With": "XMLHttpRequest"}
+        )
+
+        self.assertEqual(answer.status_code, 403)
+        self.assertTrue(answer["Content-Type"].startswith("text/plain"))
+        self.assertTrue(answer.content.strip())
+        self.assertEqual(self.grants(), {})
 
     def test_a_permission_no_agent_may_hold_is_refused(self):
         self.client.post(reverse("agent_grant", args=[AGENT]), form_keyed({"machine": "govern_agents"}))
@@ -149,7 +170,7 @@ class GrantPageTests(TestCase):
 
         for subject, left in ((first, {AGENT: {"delegated": True, "machine": []}}), (second, {})):
             with self.subTest(subject):
-                self.client.post(reverse("agent_remove"), form_keyed({"__target": subject}))
+                self.client.post(command_url(REMOVE_AGENT), form_keyed({"__target": subject, CONFIRMATION: "on"}))
                 self.assertEqual(self.grants(), left)
 
     def test_hqs_api_is_written_only_from_its_catalog_and_the_grants(self):

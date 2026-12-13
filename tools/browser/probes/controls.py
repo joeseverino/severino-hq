@@ -1,6 +1,7 @@
 """Probes of controls drawn as controls: their words on one line, and one height to a row."""
 
 from hq.platform.application.pages import Page, PageAction
+from hq.platform.core.part_examples.pages import ASK_STATES
 from hq.platform.core.templatetags.table_tags import ROW_ACTIONS
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from tools.browser.probes import Check, Example, Plant, Role
@@ -307,6 +308,42 @@ _HEADS = tuple(
     for trail in ((("Examples", "/example/"),), ())
 )
 
+# A refused press a reader sees, whose reason the reader neither sees nor
+# opens: each words that describe it (`aria-describedby`) are hidden, or kept
+# for a screen reader alone (a box a pixel wide), and no control the reader
+# sees opens them as a popover. Seen is drawn, visible, and in no box (a
+# `display: contents` one aside) a pixel or less across.
+REASONS_UNSEEN = (
+    "(selector) => {"
+    + DESCRIBE
+    + """
+  const seen = (el) => {
+    if (!el.checkVisibility({visibilityProperty: true})) return false;
+    for (let up = el; up && up !== document.body; up = up.parentElement) {
+      if (getComputedStyle(up).display === 'contents') continue;
+      const r = up.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) return false;
+    }
+    return true;
+  };
+  const opens = (why) => [...document.querySelectorAll('[popovertarget]')]
+    .some((control) => control.getAttribute('popovertarget') === why.id && seen(control));
+  return [...document.querySelectorAll(selector)].filter(seen).filter((press) => !(press.getAttribute('aria-describedby') || '').split(/\\s+/)
+    .map((id) => id && document.getElementById(id))
+    .some((why) => why && why.textContent.trim() && (seen(why) || opens(why))))
+    .map((press) => `${describe(press)} "${press.textContent.trim()}" is refused with no reason a reader sees or opens`);
+}"""
+)
+
+# A refused press in a table's cell whose reason is kept for a screen reader alone.
+_REASON_HEARD_ALONE = (
+    '<table class="data-table"><tbody><tr><td class="row-actions"><span class="ask is-refused" data-ask>'
+    '<span class="btn" role="button" aria-disabled="true" aria-describedby="example-why" tabindex="0">'
+    'Example approve</span><span class="ask-said visually-hidden">'
+    '<span id="example-why">Its example checks fail.</span></span>'
+    "</span></td></tr></tbody></table>"
+)
+
 # What WRAPPED_CONTROLS reads, beside whether it reads cut values.
 _CONTROLS = (SELECTORS["pressed"], SELECTORS["choice"], SELECTORS["unseen"], SELECTORS["vendored"])
 
@@ -356,6 +393,17 @@ CHECKS = {
         (WRAPPED_CONTROLS, [*_CONTROLS, False]),
         role=Role.REPORT,
         reader_sees="a control's words broken across lines",
+    ),
+    "refused presses saying why": Check(
+        (REASONS_UNSEEN, SELECTORS["refused_press"]),
+        role=Role.GATE,
+        reader_sees="a grayed button with no word of why, and nothing to press that says it",
+        plants=(Plant(_REASON_HEARD_ALONE, finds=('"Example approve"',)),),
+        clear=tuple(
+            Example(ASK_STATES[state].template, width=width, values=ASK_STATES[state].given())
+            for state in ("in-a-row-refused", "in-the-head-refused")
+            for width in (PHONE_SCREEN[0], 1360)
+        ),
     ),
     "choices cut short": Check(
         (WRAPPED_CONTROLS, [*_CONTROLS, True]),

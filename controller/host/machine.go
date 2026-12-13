@@ -37,8 +37,11 @@ type Machine struct {
 	Sudoers string
 	// HostConfig is the host's own configuration (Config).
 	HostConfig string
-	// Verifier installs the signature verifier a deploy uses.
-	Verifier func(ctx context.Context) error
+	// Programs installs the programs the host runs from outside the tree,
+	// each at its pinned release: the signature verifier a deploy uses, and
+	// the runtime of the events Worker on this host. One already in place at
+	// its pin is left as it is, so every setup runs it.
+	Programs func(ctx context.Context) error
 	// Command builds a command; a test substitutes its own.
 	Command func(ctx context.Context, name string, args ...string) *exec.Cmd
 	// Own makes a path in the tree root's; a test, run unprivileged, does not.

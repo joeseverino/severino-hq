@@ -62,7 +62,16 @@ class Cloudflare(Permission):
             self.group.endswith(" Read") and f"{self.group.removesuffix(' Read')} Write ({self.level})" in granted
         )
 
+    @staticmethod
+    def reads(api: str) -> bool:
+        """Whether the group a token grants, as "<group> (<level>)", only reads."""
+
+        return api.rpartition(" (")[0].endswith(" Read")
+
     ACCESS_APPS_AND_POLICIES_READ = "Access: Apps and Policies Read", "account"
+    # Removing a name nothing answers at from an Access application: what
+    # update an Access application accepts (x-api-token-group).
+    ACCESS_APPS_AND_POLICIES_WRITE = "Access: Apps and Policies Write", "account"
     ACCESS_SERVICE_TOKENS_READ = "Access: Service Tokens Read", "account"
     ACCOUNT_ANALYTICS_READ = "Account Analytics Read", "account"
     ACCOUNT_SETTINGS_READ = "Account Settings Read", "account"
@@ -87,12 +96,18 @@ class Cloudflare(Permission):
     # both operations accept (x-api-token-group), the read-only one that
     # opens no live logs.
     WORKERS_SCRIPTS_READ = "Workers Scripts Read", "account"
+    # Turning a Worker's workers.dev address and Preview URLs off: what Post
+    # Worker subdomain accepts (x-api-token-group).
+    WORKERS_SCRIPTS_WRITE = "Workers Scripts Write", "account"
     DNS_WRITE = "DNS Write", "zone"
     PAGE_RULES_READ = "Page Rules Read", "zone"
     SINGLE_REDIRECT_READ = "Single Redirect Read", "zone", "Dynamic URL Redirects Read"
     SSL_AND_CERTIFICATES_READ = "SSL and Certificates Read", "zone"
     ZONE_READ = "Zone Read", "zone"
     ZONE_SETTINGS_READ = "Zone Settings Read", "zone"
+    # Setting a domain's encryption mode and minimum TLS version: what Edit
+    # zone setting accepts (x-api-token-group of zone-settings-edit-single-setting).
+    ZONE_SETTINGS_WRITE = "Zone Settings Write", "zone"
     # Reading the token's own policies: Token Details accepts it
     # (https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/get/),
     # a permission of the user that owns the token.
@@ -124,6 +139,7 @@ class GitHub(Permission):
     ACTIONS_READ = "Actions", "read"
     ADMINISTRATION_READ = "Administration", "read"
     CHECKS_READ = "Checks", "read"
+    CHECKS_WRITE = "Checks", "write"
     CODE_SCANNING_ALERTS_READ = "Code scanning alerts", "read", "security_events"
     COMMIT_STATUSES_READ = "Commit statuses", "read", "statuses"
     COMMIT_STATUSES_WRITE = "Commit statuses", "write", "statuses"
@@ -147,7 +163,8 @@ class GitHub(Permission):
 class Tailscale(Permission):
     """Tailscale trust credential scopes. The admin console's Trust
     credentials page offers each scope's Read option as its scope ID with a
-    ``:read`` suffix, so the screen and the API share one name.
+    ``:read`` suffix and its Write option as the scope ID alone, so the screen
+    and the API share one name.
 
     https://tailscale.com/kb/1623/trust-credentials#scopes, and for
     ``services:read`` the API reference, https://tailscale.com/api.
@@ -155,6 +172,27 @@ class Tailscale(Permission):
 
     def __new__(cls, scope: str) -> Self:
         return cls._member(scope, scope)
+
+    def held(self, granted: Collection[str]) -> bool:
+        """Whether a credential granted ``granted`` holds it: its own scope or
+        ``all``, or for a Read its scope's Write or ``all:read``, since the
+        scopes table says a Write includes its Read."""
+
+        if self.api in granted or "all" in granted:
+            return True
+        written = self.api.removesuffix(":read")
+        return written != self.api and (written in granted or "all:read" in granted)
+
+    @staticmethod
+    def reads(api: str) -> bool:
+        """Whether a scope a credential is granted only reads."""
+
+        return api.endswith(":read")
+
+    # What HQ changes: a device's key expiry, a device's routes, and the policy file.
+    DEVICES_CORE = "devices:core"
+    DEVICES_ROUTES = "devices:routes"
+    POLICY_FILE = "policy_file"
 
     DEVICES_CORE_READ = "devices:core:read"
     DEVICES_POSTURE_ATTRIBUTES_READ = "devices:posture_attributes:read"

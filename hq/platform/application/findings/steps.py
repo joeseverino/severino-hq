@@ -6,6 +6,7 @@ without loading every detector.
 """
 
 import re
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -99,14 +100,18 @@ class Does:
 
     It names no command line, so nothing HQ can do is handed out to paste.
     ``intent`` is its words for the press where the command's would not say
-    it; ``url`` and ``method`` name a route that runs it on something other
-    than its target; ``refused`` is why it is held back now, said beside its
-    press, which stays drawn unusable."""
+    it; ``at`` is the link to the page that offers a press for each of its
+    finding's parts (a check), which a finding whose presses repeat their
+    words part by part offers in their place; ``url`` and ``method`` name a
+    route that runs it on something other than its target; ``refused`` is
+    why it is held back now, said beside its press, which stays drawn
+    unusable."""
 
     capability: str
     target: str = ""
     by_hand: ByHand | None = None
     intent: str = ""
+    at: ActionLink | None = None
     variant: str = ""
     url: str = ""
     method: str = "GET"
@@ -170,19 +175,36 @@ class Do:
         holds_something(self)
 
 
+def pickled_by_name(reads: Callable | None) -> None:
+    """Refuse a reader a derived finding cannot carry: the finding is kept
+    pickled, and pickle stores a function by the name its module holds it at,
+    which a lambda or a nested function has none of."""
+
+    if reads is not None and "<" in getattr(reads, "__qualname__", "<"):
+        raise TypeError(f"{reads!r} is read off a kept finding, so it is a function its module names.")
+
+
 @display
 class Runs:
-    """A finding HQ settles by running ``capability`` on ``target``, the
-    finding's subject where empty: pressed for a reader who may run it, drawn
-    refused where its record will not take it now. A detector whose finding
-    names the command itself (a ``Does``) is settled this way too. It holds no
-    reason, so nothing beside its press says HQ cannot. Its command is held
-    to one a press may run where its press is built, as a ``Does``."""
+    """A finding HQ settles by running ``capability`` on what ``target_of``
+    reads off the finding and the node it is about, that node where none is
+    given: pressed for a reader who may run it, drawn refused where its record
+    will not take it now. ``otherwise`` is what is done where no press would
+    run now (one refused, a reader not granted it, a target "" names none),
+    and the only reason beside it. Its command is held to one a press may run
+    where its press is built, as a ``Does``."""
 
     capability: str
-    target: str = ""
+    target_of: Callable[[Finding, TopologyNode | None], str] | None = None
     intent: str = ""
     variant: str = ""
+    otherwise: Outside | Yours | None = None
+
+    def __post_init__(self) -> None:
+        pickled_by_name(self.target_of)
+
+    def target(self, finding: Finding, node: TopologyNode | None) -> str:
+        return self.target_of(finding, node) if self.target_of else (node.label if node else "")
 
 
 @display
@@ -268,12 +290,30 @@ def unit_key(unit: str) -> str:
     return next((r.key for r in enabled_resources() if r.kind == UNIT_KIND and r.spec.get("unit") == unit), "")
 
 
-def on_unit(capability: str, unit: str, by_hand: tuple[ByHand, ...], *, intent: str = "") -> tuple[Fix, ...]:
-    """``capability`` on the declaration of HQ's own ``unit``, shown as
-    ``by_hand`` to a reader who may not press it; ``by_hand`` alone for a unit
-    HQ does not declare. ``intent`` tells its press apart from another unit's
-    on the same item."""
+def on_unit(
+    capability: str,
+    unit: str,
+    machine: str | None,
+    *,
+    command: str = "",
+    notes: tuple[str, ...] = (),
+    intent: str = "",
+) -> tuple[Fix, ...]:
+    """``capability`` on the declaration of HQ's own ``unit``, shown to a
+    reader who may not press it as the systemctl command of its verb, or
+    ``command``: on ``machine`` over ssh, or where they are for None; that
+    command alone for a unit HQ does not declare. Both say the command's
+    words, or ``intent``'s where those tell it apart from another unit's on
+    the same item, so no unit's own title is ever a control's label."""
 
+    label = intent or capability_words(capability)
+    line = command or f"systemctl {capability.rpartition('.')[2].replace('_', '-')} {shlex.quote(unit)}"
+    # A verb HQ holds is the reader's to run by hand only where they are not granted it.
+    by_hand = (
+        (ByHand(label, f"sudo {line}", Why.NOT_GRANTED, notes=notes),)
+        if machine is None
+        else ByHand.on(machine, label, line, Why.NOT_GRANTED, notes)
+    )
     if not (key := unit_key(unit)):
         return by_hand
     return (Does(capability, key, by_hand=by_hand[0] if by_hand else None, intent=intent),)

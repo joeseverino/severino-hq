@@ -21,7 +21,7 @@ from tools.browser.popovers import SET_ASIDE
 from tools.browser.shots import TALLEST, extent_of, shoot_page
 from tools.browser.survey import (
     BUSY,
-    CLOSE_OPENED,
+    close_every_fold,
     open_every_fold,
 )
 from tools.browser.widths import DENSE, ENTRY, LIST, SCRIPTED, SCRIPTED_ENTRY, UNSCRIPTED, Judged
@@ -579,8 +579,7 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         if width in judged.popovers_at and not _asked().switch("open"):
             found += self.with_each_popover(name, width, rule, anchored=True)
         if opened:
-            self.page.evaluate(CLOSE_OPENED)
-            self.settle()
+            close_every_fold(self)
         return found
 
     def screenshot(self, name, width, part="", shows="") -> list[Band]:

@@ -31,7 +31,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
 from .findings.steps import Yours
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
-from .labels import short_commit
+from .labels import say, short_commit
 from .moments import Span, moment
 from .sequences import UNLESS_STALLED, Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
@@ -132,7 +132,7 @@ def _merged(deploy: Deploy) -> Read:
                 Standing(
                     DONE,
                     f"Runs {short_commit(item.get('running'))}",
-                    word=f"{short_commit(item.get('admitted'))} admitted",
+                    word=say(t"{short_commit(item.get('admitted'))} admitted"),
                 ),
                 by=GITHUB,
             )

@@ -1,15 +1,18 @@
 """Browser execution tests for the registry-driven command page."""
 
 import json
+from contextlib import nullcontext
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
+from django.http import QueryDict
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
 from hq.platform.application.absence import DoesNotApply
-from hq.platform.application.capabilities import Ran, command_spec
+from hq.platform.application.capabilities import Ran, capability_registry, command_spec
+from hq.platform.application.command_forms import CONFIRMATION, command_form_class
 from hq.platform.application.command_routes import command_url
 from hq.platform.application.command_targets import capability_target_options, record_options
 from hq.platform.application.integration_specs import capability_schema
@@ -301,6 +304,65 @@ class CommandViewTests(SignedInTestCase):
         self.assertContains(repeated, "Repeated field: name", status_code=400)
         self.assertFalse(Project.objects.filter(slug="strict-browser").exists())
         self.assertEqual(IdempotencyRecord.objects.count(), 0)
+
+    def test_a_press_refused_tells_the_pages_script_its_sentence(self):
+        """A press sent by a page's script, which draws no page it is answered
+        with, is told why each way a command refuses it, at the refusal's status."""
+
+        Project.objects.create(name="Taken", slug="taken")
+        reader = Principal("reader", "web", frozenset({Capability.READ}))
+        refusals = {
+            "the command refused it": (400, "/commands/project.create/", {"slug": "taken"}, None),
+            "the form refused it": (400, "/commands/project.create/", {"name": ""}, None),
+            "the account may not": (403, "/commands/project.create/", {}, reader),
+            "no such command": (404, "/commands/example.missing/", {}, None),
+            "the finding changed": (409, "/commands/project.create/?finding=example:gone", {}, None),
+        }
+        for refusal, (status, address, sent, principal) in refusals.items():
+            press = {**self._create_payload(), **sent}
+            as_principal = mock.patch("hq.platform.core.command_views.web_principal", return_value=principal)
+            with self.subTest(refusal), as_principal if principal else nullcontext():
+                response = self.client.post(address, press, HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+
+                self.assertEqual(response.status_code, status)
+                self.assertTrue(response["Content-Type"].startswith("text/plain"))
+                self.assertTrue(response.content.decode().strip())
+
+    def test_no_command_refuses_a_press_for_its_confirmation(self):
+        """A press posts the page's shared form, which is its own confirmation,
+        to the command's page or a press of its own: neither form any command
+        draws refuses it for the confirmation it asks or for the field itself."""
+
+        shared = QueryDict(mutable=True)
+        for field in within(self.client.get("/commands/project.create/"), "id", "hq-post"):
+            if field.tag == "input":
+                shared.appendlist(field.attrs["name"], field.attrs.get("value", ""))
+        for spec in capability_registry():
+            for form_class in (command_form_class(spec), command_form_class(spec, confirms=False)):
+                form = form_class(shared)
+                form.is_valid()
+                posted = {error.params["field"] for error in form.submission_errors if error.params}
+                with self.subTest(spec.name, confirms=CONFIRMATION in form.fields):
+                    self.assertNotIn(CONFIRMATION, {*form.errors, *posted})
+
+    def test_a_destructive_command_is_pressed_only_from_its_confirmation(self):
+        """The shared form confirms every press, so a page's control for a
+        destructive command opens the page that asks its confirmation, and a
+        press that posts it straight from anywhere else cannot be declared."""
+
+        from django.core.exceptions import ImproperlyConfigured
+
+        from hq.platform.application.contracts import Effect
+        from hq.platform.application.pages import PageAction
+
+        for spec in capability_registry():
+            if spec.effect is not Effect.DESTRUCTIVE:
+                continue
+            with self.subTest(spec.name):
+                self.assertEqual(PageAction.command(spec.name, "example").method, "get")
+                with self.assertRaises(ImproperlyConfigured):
+                    PageAction.post(spec.name, "example")
+                self.assertEqual(PageAction.post(spec.name, "example", confirms=True).method, "post")
 
     def test_result_redirect_is_bound_to_an_unguessable_session_token(self):
         response = self.client.post("/commands/project.create/", self._create_payload(slug="result-token"))

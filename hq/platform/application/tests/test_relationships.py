@@ -76,7 +76,7 @@ def estate(size):
 
     testing.connection(PROVIDERS[TAILNET_KIND].connection_providers[0], "example-tailnet")
     testing.connection("cloudflare_api", "example-cloudflare")
-    declare("example-com", "cloudflare.zone", {"zone": "example.com", "connection_ref": "example-cloudflare"})
+    declare("example-com", "cloudflare.zone", {"zone": "example.com"})
     store("cloudflare.zone", {"zone": "example.com", "connection_ref": "example-cloudflare", "account_id": ACCOUNT})
     devices, records, apps = [], [], []
     for index in range(size):

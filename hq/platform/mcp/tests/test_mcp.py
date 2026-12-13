@@ -207,7 +207,7 @@ class ServiceTests(SentinelMixin, TestCase):
 
     def test_derived_topology_traces_from_a_focus(self):
 
-        declare("mcp-zone", "cloudflare.zone", {"zone": "example.com", "connection_ref": "mcp-cloudflare"})
+        declare("mcp-zone", "cloudflare.zone", {"zone": "example.com"})
         with host_only():
             topology = services.get_topology(focus="resource:mcp-zone", direction="inbound", depth=2)
 

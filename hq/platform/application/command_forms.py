@@ -382,8 +382,9 @@ class CapabilityCommandForm(forms.Form):
         )
         if not self.is_bound or not isinstance(self.data, MultiValueDict):
             return
-        # And what ``{% write_token %}`` and a page's ``next`` draw beside the fields.
-        allowed = set(self.fields) | {"csrfmiddlewaretoken", RETRY_KEY_FIELD, "next"}
+        # And what ``{% write_token %}``, a page's ``next`` and the shared form's
+        # confirmation (``base.html``'s ``hq-post``) draw beside the fields.
+        allowed = set(self.fields) | {"csrfmiddlewaretoken", RETRY_KEY_FIELD, "next", CONFIRMATION}
         unknown = sorted(set(self.data) - allowed)
         repeated = sorted(
             name

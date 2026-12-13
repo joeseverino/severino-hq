@@ -208,36 +208,6 @@ document.addEventListener("click", (event) => {
     .finally(() => { button.disabled = false; });
 });
 
-// Long-running forms stay ordinary HTML forms: uploads and commands still work
-// without JavaScript and keep Django's redirect/error semantics. Enhancement
-// only makes the committed state explicit, prevents accidental double-submit,
-// and gives assistive technology a live status while the server works. A
-// submit another listener prevented sends nothing, so nothing is working.
-document.addEventListener("submit", (event) => {
-  const form = event.target.closest("form[data-submit-busy]");
-  if (!form || event.defaultPrevented) return;
-
-  form.setAttribute("aria-busy", "true");
-  form.querySelectorAll("button[type=submit], input[type=submit]").forEach((control) => {
-    if (control instanceof HTMLButtonElement && form.dataset.submitLabel) {
-      control.textContent = form.dataset.submitLabel;
-    }
-  });
-
-  const status = form.querySelector("[data-submit-status]");
-  if (status) status.hidden = false;
-});
-// A disabled button is left out of the form's data, which is gathered after
-// the submit event, so the buttons are disabled once it is: the one pressed
-// (a switch's yes or no) goes along as a native submit sends it.
-document.addEventListener("formdata", (event) => {
-  const form = event.target;
-  if (!form.matches("form[data-submit-busy][aria-busy=true]")) return;
-  form.querySelectorAll("button[type=submit], input[type=submit]").forEach((control) => {
-    control.disabled = true;
-  });
-});
-
 // Choosing what a command acts on loads that record's current values into
 // the form, by asking for the same page with the choice in its address.
 document.addEventListener("change", (event) => {

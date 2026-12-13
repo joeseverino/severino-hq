@@ -16,7 +16,7 @@ from hq.platform.application.tone import Phrase, Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
-from ..credential_spec import Extender, Granted, Grants, Minter
+from ..credential_spec import Extender, Granted, Minter, listed
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
@@ -288,23 +288,28 @@ def _by_type(record_type: DNSRecordType) -> dict[str, Any]:
     return branch
 
 
+# Cloudflare's SSL/TLS encryption modes, weakest first, as its zone setting
+# ``ssl`` takes them (Zone Settings, Edit zone setting).
+SSLMode = Literal["off", "flexible", "full", "strict"]
+# The lowest TLS version a zone accepts, as its setting ``min_tls_version`` takes it, lowest first.
+TLSVersion = Literal["1.0", "1.1", "1.2", "1.3"]
+
+
 class CloudflareZoneSpec(ProviderModel):
-    """A domain HQ is responsible for, and the connection that serves it.
+    """A domain HQ is responsible for.
 
     The credential sees every zone on the account, and a parked domain looks
     like a live one to a token, so declaring a zone is how an operator makes it
-    HQ's business. No settings yet: zone posture (TLS mode, minimum version,
-    HSTS) is read through `cloudflare_api`, and declaring it is the next field
-    set here.
+    HQ's business. The connection that serves it is the one its read came
+    through, kept in its status. Its TLS settings are a declaration of their
+    own (`cloudflare.zone_tls`), so declaring a domain changes nothing at
+    Cloudflare.
     """
 
     zone: RequiredText = Field(
         max_length=253,
         title="Domain",
         description="The domain itself, e.g. example.com.",
-    )
-    connection_ref: Annotated[ConnectionRef, Describe(api="The connection that manages this zone.")] = Field(
-        title="Served by",
     )
 
 
@@ -528,16 +533,12 @@ def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[Readout
     `application.zone_insights` on the domain page; a readout has no database.
     """
 
-    # Blank, so the record's page fills it with the connection named, linked.
-    del spec, status
-    return (ReadoutRow("Served by", "", "", ("connection_ref",)),)
+    del spec
+    return (ReadoutRow("Served by", "", str(status.get("connection_ref", "")), ()),)
 
 
 def _zone_from_record(record: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "zone": record.get("zone", ""),
-        "connection_ref": record.get("connection_ref", ""),
-    }
+    return {"zone": record.get("zone", "")}
 
 
 def _public_dns_applies(context: NameContext) -> str:
@@ -616,6 +617,7 @@ ZONE = ProviderSpec(
         "reconcile": locked("A domain has no settings to apply."),
     },
     label="Domain",
+    fixed_fields=("zone",),
     stands_for=lambda _key, spec: ("zone", str(spec.get("zone", ""))),
     home=lambda resource: named_page("zones:detail", resource, "zone"),
     console=lambda record: cloudflare_dashboard(record, str(record.get("zone", ""))),
@@ -624,6 +626,7 @@ ZONE = ProviderSpec(
     hostnames=None,
     readout=_zone_readout,
     _from_record=_zone_from_record,
+    observed_fields=("connection_ref",),
     sample_record={"zone": "example.com", "connection_ref": "example-api"},
     choices="hq.platform.application.provider_choices:zone",
     identity=_zone_identity,
@@ -714,10 +717,154 @@ CONTACT_INBOX = ProviderSpec(
     withheld=True,
 )
 
-DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX)
+ZONE_TLS_KIND = "cloudflare.zone_tls"
+
+
+class CloudflareZoneTLSSpec(ProviderModel):
+    """The TLS settings HQ holds a domain to."""
+
+    zone: Annotated[RequiredText, Describe(api="The domain, e.g. example.com.")] = Field(max_length=253, title="Domain")
+    ssl: Annotated[SSLMode, Describe(api="The encryption mode HQ sets.")] = Field(title="Encryption mode")
+    min_tls_version: Annotated[TLSVersion, Describe(api="The lowest TLS version HQ sets the domain to accept.")] = (
+        Field(title="Minimum TLS version")
+    )
+
+
+ZONE_TLS = ProviderSpec(
+    ZONE_TLS_KIND,
+    "The TLS settings HQ holds a domain to.",
+    CloudflareZoneTLSSpec,
+    actions={"reconcile": applies(automatic=True)},
+    label="Domain TLS settings",
+    connection_providers=("cloudflare_api",),
+    public_effect=True,
+    # What every visitor's connection is held to, so each change waits for a person.
+    requires_approval=True,
+    hostnames=None,
+    identity=lambda spec: (normalized_hostname(str(spec["zone"])),),
+    key_hint=lambda spec: f"{spec.get('zone', '')}-tls".replace(".", "-"),
+    name=lambda spec: f"TLS settings of {spec.get('zone', '')}",
+    # Forgetting it leaves the domain as it is.
+    declaration_only=True,
+    unobserved_reason="Its apply reads the domain's TLS settings.",
+)
+
+WORKERS_DEV_KIND = "cloudflare.workers_dev"
+
+
+class CloudflareWorkersDevSpec(ProviderModel):
+    """A Worker HQ keeps off its workers.dev address and Preview URLs, so it
+    answers only at its custom domains."""
+
+    account_id: Annotated[RequiredText, Describe(api="The Cloudflare account the Worker runs in.")] = Field(
+        max_length=64, title="Account"
+    )
+    worker: Annotated[RequiredText, Describe(api="The Worker's script name.")] = Field(max_length=255, title="Worker")
+
+
+class CloudflareWorkersDevStatus(ProviderModel):
+    """Whether the Worker answers at its workers.dev address and at Preview URLs, as its apply left it."""
+
+    enabled: Annotated[bool, Describe(api="Whether it answers at its workers.dev address.")] = False
+    previews_enabled: Annotated[bool, Describe(api="Whether its versions answer at Preview URLs.")] = False
+
+
+WORKERS_DEV = ProviderSpec(
+    WORKERS_DEV_KIND,
+    "A Worker HQ keeps off workers.dev, so it answers only at its custom domains.",
+    CloudflareWorkersDevSpec,
+    actions={"reconcile": applies(automatic=True)},
+    label="Worker held to its domains",
+    connection_providers=("cloudflare_api",),
+    public_effect=True,
+    # A second public address of the Worker, so each change waits for a person.
+    requires_approval=True,
+    hostnames=None,
+    identity=lambda spec: (str(spec["account_id"]), str(spec["worker"])),
+    key_hint=lambda spec: f"{spec.get('worker', '')}-workers-dev",
+    name=lambda spec: f"{spec.get('worker', '')} off workers.dev",
+    # Forgetting it leaves the Worker as it is; nothing reopens it.
+    declaration_only=True,
+    unobserved_reason="Its apply reads the Worker's workers.dev address and Preview URLs.",
+    status_type=CloudflareWorkersDevStatus,
+)
+
+ACCESS_NAMES_KIND = "cloudflare.access_names"
+
+
+class CloudflareAccessNamesSpec(ProviderModel):
+    """Names HQ takes off one Access application, each one nothing answers at."""
+
+    account_id: Annotated[RequiredText, Describe(api="The Cloudflare account the application is in.")] = Field(
+        max_length=64, title="Account"
+    )
+    app_id: Annotated[RequiredText, Describe(api="The Access application's ID.")] = Field(
+        max_length=64, title="Application"
+    )
+    removed: Annotated[
+        tuple[Annotated[RequiredText, Field(max_length=253)], ...],
+        Describe(api="The hostnames taken off its destinations."),
+    ] = Field(min_length=1, max_length=50, title="Names removed")
+
+
+class CloudflareAccessNamesStatus(ProviderModel):
+    """The names the application's destinations hold, as its apply left them."""
+
+    names: Annotated[tuple[str, ...], Describe(api="The hostnames its destinations name after the apply.")] = ()
+
+
+ACCESS_NAMES = ProviderSpec(
+    ACCESS_NAMES_KIND,
+    "Names HQ takes off a Cloudflare Access application, each one nothing answers at.",
+    CloudflareAccessNamesSpec,
+    # Applied once, when asked: a name routed again later is behind its gate
+    # again, and nothing standing takes it off a second time.
+    actions={"reconcile": applies()},
+    label="Access application names",
+    connection_providers=("cloudflare_api",),
+    # Its application is what stands in front of a name.
+    requires_approval=True,
+    hostnames=None,
+    identity=lambda spec: (str(spec["account_id"]), str(spec["app_id"])),
+    key_hint=lambda spec: f"access-{spec.get('app_id', '')}"[:60],
+    name=lambda spec: f"Names off Access application {spec.get('app_id', '')}",
+    declaration_only=True,
+    ends_with="reconcile",
+    unobserved_reason="Its apply reads the application's destinations.",
+    status_type=CloudflareAccessNamesStatus,
+)
+
+DEFINITIONS = (DNS_RECORD, ZONE, CONTACT_INBOX, ZONE_TLS, WORKERS_DEV, ACCESS_NAMES)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
+    SharedValue(
+        "CloudflareWorkersDevSpec",
+        CloudflareWorkersDevSpec,
+        "A cloudflare.workers_dev declaration: the Worker kept off workers.dev.",
+    ),
+    SharedValue(
+        "CloudflareWorkersDevStatus",
+        CloudflareWorkersDevStatus,
+        "What a cloudflare.workers_dev apply leaves.",
+        mode="validation",
+    ),
+    SharedValue(
+        "CloudflareAccessNamesSpec",
+        CloudflareAccessNamesSpec,
+        "A cloudflare.access_names declaration: the names taken off an Access application.",
+    ),
+    SharedValue(
+        "CloudflareAccessNamesStatus",
+        CloudflareAccessNamesStatus,
+        "What a cloudflare.access_names apply leaves.",
+        mode="validation",
+    ),
+    SharedValue(
+        "CloudflareZoneTLSSpec",
+        CloudflareZoneTLSSpec,
+        "A cloudflare.zone_tls declaration: the TLS settings its reconcile holds a domain to.",
+    ),
     SharedValue(
         "CloudflareCAAValue",
         Annotated[str, Field(pattern=_CAA_VALUE_PARTS)],
@@ -739,32 +886,37 @@ SHARED = (
 _TOKENS = "https://dash.cloudflare.com/profile/api-tokens"
 
 
-def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...] | None:
-    granted = record.get("granted")
-    if granted is None:
-        return None
-    return tuple(
-        permission for permission in asked if not (isinstance(permission, Cloudflare) and permission.held(granted))
+def _grant(
+    _records: tuple[Mapping[str, Any], ...],
+    _registered: tuple[Mapping[str, Any], ...],
+    missing: tuple[Permission, ...],
+    surplus: tuple[str, ...],
+) -> Granted:
+    """Cloudflare's step for ``missing`` and ``surplus``: a token's
+    permissions are edited on the token itself, under My Profile, API Tokens,
+    each group in a policy of its level's kind."""
+
+    added = tuple((permission.group, permission.level) for permission in missing if isinstance(permission, Cloudflare))
+    removed = tuple((group, level.removesuffix(")")) for group, _, level in (name.rpartition(" (") for name in surplus))
+    edits = [
+        f"{verb} {_in_policies(groups, where)}"
+        for verb, where, groups in (("add", "in", added), ("remove", "from", removed))
+        if groups
+    ]
+    return Granted(
+        f"On the token under My Profile, API Tokens, {get_text_list(edits, 'and')}, then save.",
+        (("Open API Tokens", _TOKENS),),
     )
 
 
-def _grant(
-    _records: tuple[Mapping[str, Any], ...], _registered: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]
-) -> Granted:
-    """Cloudflare's step for ``missing``: a token's permissions are edited on
-    the token itself, under My Profile, API Tokens, each group in a policy of
-    its level's kind."""
+def _in_policies(groups: tuple[tuple[str, str], ...], where: str) -> str:
+    """Each group with the kind of policy it is in, by level: "DNS Write in a Zone policy"."""
 
     by_level: dict[str, list[str]] = {}
-    for permission in missing:
-        if isinstance(permission, Cloudflare):
-            by_level.setdefault(permission.level, []).append(permission.group)
-    names = "; ".join(
-        f"{get_text_list(groups, 'and')} in {_POLICY[level]} policy" for level, groups in by_level.items()
-    )
-    return Granted(
-        f"On the token under My Profile, API Tokens, add {names}, then save.",
-        (("Open API Tokens", _TOKENS),),
+    for group, level in groups:
+        by_level.setdefault(level, []).append(group)
+    return "; ".join(
+        f"{get_text_list(names, 'and')} {where} {_POLICY[level]} policy" for level, names in by_level.items()
     )
 
 
@@ -774,7 +926,8 @@ _POLICY = {"user": "a User", "account": "an Account", "zone": "a Zone"}
 
 # The bootstrap token that may create and edit API tokens, held on its item as a connection holds its own.
 _BOOTSTRAP = (("CLOUDFLARE_BOOTSTRAP_TOKEN", "API_TOKEN"),)
-# Adds to the connection's token, by its id, what HQ asks and it lacks.
+# Adds to the connection's token, by its id, what HQ asks and it lacks, and takes
+# back each write HQ does not use.
 _EXTENDER = Extender(task="mint:cloudflare", bootstrap=_BOOTSTRAP, id_flag="--token", act_flag="--apply")
 
 
@@ -788,10 +941,20 @@ CONNECTIONS = {
         create="A custom API token in the Cloudflare dashboard, under My Profile, API Tokens.",
         create_url=_TOKENS,
         # Changing a contact message's status, notes or presence (the
-        # cloudflare.contact_inbox declaration), and a domain's DNS records
-        # and the ACME challenges a certificate order writes there.
-        writes=(Cloudflare.D1_EDIT, Cloudflare.DNS_WRITE, Cloudflare.ZONE_READ),
-        grants=Grants(readings.API_TOKEN_KIND, _short, _grant, extender=_EXTENDER),
+        # cloudflare.contact_inbox declaration), a domain's DNS records and
+        # the ACME challenges a certificate order writes there, and a
+        # domain's TLS settings (its cloudflare.zone declaration), a Worker's
+        # workers.dev switches (cloudflare.workers_dev) and the names on an
+        # Access application (cloudflare.access_names).
+        writes=(
+            Cloudflare.ACCESS_APPS_AND_POLICIES_WRITE,
+            Cloudflare.D1_EDIT,
+            Cloudflare.DNS_WRITE,
+            Cloudflare.WORKERS_SCRIPTS_WRITE,
+            Cloudflare.ZONE_READ,
+            Cloudflare.ZONE_SETTINGS_WRITE,
+        ),
+        grants=listed(readings.API_TOKEN_KIND, "granted", Cloudflare, grant=_grant, extender=_EXTENDER),
         gives="Your domains and their public DNS records, your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",

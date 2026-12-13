@@ -1,12 +1,17 @@
 # What ../slice.py keeps of Cloudflare's spec; the operations are oapi-codegen.yaml's.
 strip = ["readOnly", "writeOnly", "format", "default"]
 
-# A DNS record is a union the provider models itself, and a D1 query is one
-# statement of its own.
+# A DNS record and a zone setting are unions the provider models itself, a D1
+# query is one statement of its own, an Access application goes back as read,
+# in Update's terms, with only its names changed, and a Worker's workers.dev
+# switches are both sent false, which the generated body would leave out.
 encodes = [
+  "access-applications-update-an-access-application",
   "d1-query-database",
   "dns-records-for-a-zone-create-dns-record",
   "dns-records-for-a-zone-update-dns-record",
+  "worker-script-post-subdomain",
+  "zone-settings-edit-single-setting",
 ]
 
 # What each call's envelope result is decoded as. Access applications, DNS

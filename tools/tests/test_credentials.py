@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from django.test import SimpleTestCase, tag
 
@@ -33,6 +34,7 @@ GROUPS = [
     {"id": "g-zone-settings", "name": "Zone Settings Read", "scopes": ["com.cloudflare.api.account.zone"]},
     {"id": "g-zone-analytics", "name": "Analytics Read", "scopes": ["com.cloudflare.api.account.zone"]},
     {"id": "g-tokens-read", "name": "API Tokens Read", "scopes": ["com.cloudflare.api.user"]},
+    {"id": "g-zone-settings-write", "name": "Zone Settings Write", "scopes": ["com.cloudflare.api.account.zone"]},
 ]
 USER = "com.cloudflare.api.user.user-1"
 ACCOUNT = "com.cloudflare.api.account.abc123"
@@ -184,6 +186,9 @@ def cloudflare(*, token: str = BOOTSTRAP, permissions: tuple[str, ...] = KNOWN, 
 
 
 def tailscale(environ: dict[str, str] | None = None, **flags: str) -> Run:
+    """``mint:tailscale`` with ``flags``, tagging the client tag:example unless they say."""
+
+    flags.setdefault("tag", "tag:example")
     return Run("tailscale", flags, {"TAILSCALE_BOOTSTRAP_TOKEN": BOOTSTRAP} if environ is None else environ)
 
 
@@ -336,6 +341,37 @@ class CloudflareExtendTests(SimpleTestCase):
         self.assertIsNone(run.refused)
         self.assertEqual([call.method for call in run.api.calls if call.method != "GET"], [])
 
+    def test_apply_takes_back_a_write_hq_does_not_ask_for_and_keeps_an_extra_read(self):
+        zones = {
+            "id": "p-zones",
+            "effect": "allow",
+            "resources": {ACCOUNT: {"com.cloudflare.api.account.zone.*": "*"}},
+            "permission_groups": [{"id": "g-zone-analytics"}, {"id": "g-zone-settings-write"}],
+        }
+        writes = {"id": "p-writes", **{key: zones[key] for key in ("effect", "resources")}}
+        token = {
+            **HELD,
+            "policies": [
+                HELD["policies"][0],
+                zones,
+                {**writes, "permission_groups": [{"id": "g-zone-settings-write"}]},
+            ],
+        }
+        with mock.patch.dict(
+            ANSWERS, {("GET", f"{CF_API}/user/tokens/{TOKEN_ID}"): {"success": True, "result": token}}
+        ):
+            run = extend(permissions=("Account Settings Read (account)", "Zone Settings Read (zone)"), apply="true")
+
+        self.assertIsNone(run.refused, run.err)
+        self.assertIn("Zone Settings Write (zone)", run.err)
+        (put,) = [call for call in run.api.calls if call.method == "PUT"]
+        assert put.json is not None
+        # The Read it lacked added, the extra Read kept, the Write gone and its policy with it.
+        self.assertEqual(
+            groups_by_policy(dict(put.json)),
+            {"p-account": ["g-acct-settings"], "p-zones": ["g-zone-analytics", "g-zone-settings"]},
+        )
+
     def test_a_malformed_token_id_reaches_no_address(self):
         for token in ("../tokens", TOKEN_ID.upper(), TOKEN_ID + "0", "tok-1"):
             with self.subTest(token=token):
@@ -362,7 +398,9 @@ class TailscaleMintTests(SimpleTestCase):
         self.assertIn("Nothing created", run.err)
         self.assertEqual(run.api.calls, [])
 
-    def test_the_client_is_created_with_read_scopes_only(self):
+    def test_the_client_is_created_with_the_writes_its_connection_declares(self):
+        from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
+
         run = tailscale(
             tag="'tag:example' 'tag:other'",
             store="op://Example Vault/item-1/credential",
@@ -372,8 +410,9 @@ class TailscaleMintTests(SimpleTestCase):
         (created,) = run.api.posted()
         assert created.json is not None
         self.assertEqual(created.json["keyType"], "client")
-        self.assertTrue(created.json["scopes"])
-        self.assertTrue(all(scope.endswith(":read") for scope in created.json["scopes"]))
+        writes = {name.api for name in CONNECTION_KINDS["tailscale"].writes}
+        self.assertTrue(writes)
+        self.assertLessEqual(writes, set(created.json["scopes"]))
         self.assertEqual(created.json["tags"], ["tag:example", "tag:other"])
 
     def test_a_bootstrap_client_is_exchanged_for_a_token(self):
@@ -416,18 +455,15 @@ class TailscaleMintTests(SimpleTestCase):
                 self.assertIsNotNone(run.refused)
                 self.assertEqual((run.api.calls, run.commands.argv), ([], []))
 
-    def test_a_write_scope_is_refused_before_any_call(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            scopes = Path(scratch) / "scopes.txt"
-            scopes.write_text("devices:core:read\npolicy_file\n")
-            run = tailscale(
-                scopes=str(scopes),
-                store="op://Example Vault/item-1/credential",
-                store_id="op://Example Vault/item-1/username",
-            )
+    def test_devices_core_without_a_tag_is_refused_before_any_call(self):
+        """Tailscale refuses a client granted devices:core without a tag."""
+
+        run = tailscale(
+            tag="", store="op://Example Vault/item-1/credential", store_id="op://Example Vault/item-1/username"
+        )
 
         self.assertIsNotNone(run.refused)
-        self.assertIn("policy_file", run.err)
+        self.assertIn("--tag", run.err)
         self.assertEqual(run.api.calls, [])
 
 

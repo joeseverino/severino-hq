@@ -17,8 +17,9 @@ from django.conf import settings
 from django.db.models import Max
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderConnection, ReadRequest
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations import read_together
+lazy from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.jobs.models import Job
 lazy from hq.platform.core.attribution import continuing
 lazy from hq.platform.core.audit import say_on_delete
@@ -135,9 +136,17 @@ class ReadMoments:
 
 
 def _read_elsewhere() -> dict[str, datetime]:
-    """When each kind HQ's own work reads, which no snapshot holds, was last
-    read: when that work last ended."""
+    """When each kind no snapshot holds was last read: one only its reconcile
+    reads again (``rechecked_every``), by its resources' latest reading, and
+    one HQ's own work reads, by when that work last ended."""
 
+    rechecked = [kind for kind, provider in PROVIDERS.items() if provider.rechecked_every]
+    reconciled = (
+        ManagedResource.objects.filter(kind__in=rechecked, last_observed_at__isnull=False)
+        .values("kind")
+        .annotate(at=Max("last_observed_at"))
+        .values_list("kind", "at")
+    )
     readers = outbound_work.readers()
     ended = dict(
         Job.objects.filter(kind__in=set(readers.values()), finished_at__isnull=False)
@@ -145,7 +154,7 @@ def _read_elsewhere() -> dict[str, datetime]:
         .annotate(at=Max("finished_at"))
         .values_list("kind", "at")
     )
-    return {kind: ended[name] for kind, name in readers.items() if name in ended}
+    return {**dict(reconciled), **{kind: ended[name] for kind, name in readers.items() if name in ended}}
 
 
 def asked_at(kind: str) -> datetime | None:

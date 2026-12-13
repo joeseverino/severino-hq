@@ -334,10 +334,12 @@ class ReadRequest(TimestampedModel):
 
 
 class InboundSource(models.TextChoices):
-    """Who told HQ an event happened: the listener on the Worker's socket, or
-    HQ's own host jobs. Each label is what every page calls the channel."""
+    """Who told HQ an event happened: the listener on the socket of
+    Cloudflare's Worker or of the one on HQ's own host, or HQ's own host jobs.
+    Each label is what every page calls the channel."""
 
     WORKER = "worker", "Event listener"
+    LOCAL = "local", "Local event listener"
     HOST = "host", "Host"
 
 
@@ -602,6 +604,9 @@ class OperationRequest(TimestampedModel):
         # A pull request merged once, at the head a person approved, by the
         # controller through HQ's GitHub App (``provider_adapters.github``).
         MERGE = "merge", "Merge"
+        # A Compose file edit opened as a pull request from a branch of HQ's
+        # own, by the controller through HQ's GitHub App (``provider_adapters.github``).
+        PROPOSE = "propose", "Propose"
 
     # Declared above the model so a rule in ``Meta`` can name its values.
     State = OperationState

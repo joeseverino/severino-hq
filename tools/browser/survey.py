@@ -227,7 +227,7 @@ OPEN_ONCE = """(busy) => {
 # No region a round of opening brought in is waiting on its answer.
 ANSWERED = "(busy) => [...document.querySelectorAll(busy)].every((region) => region.lookWaiting)"
 # Every fold the opener opened, closed again and its group's name given back.
-CLOSE_OPENED = """() => {
+_CLOSE_OPENED = """() => {
   document.querySelectorAll('main table [data-row-toggle]').forEach((toggle) => {
     if (!toggle.lookOpened) return;
     toggle.click();
@@ -261,3 +261,12 @@ def open_every_fold(lens) -> tuple[int, str]:
         except BrowserError as waited:
             return opened, f"a region left loading ({str(waited).splitlines()[0]})"
     return opened, f"folds still closed after {OPEN_ROUNDS} rounds"
+
+
+def close_every_fold(lens):
+    """Every fold ``open_every_fold`` opened, closed again as a reader's
+    press, as it was opened: a check that reads the same load afterwards
+    reads the page's own moves, never the one this made."""
+
+    lens.as_a_reader(_CLOSE_OPENED)
+    lens.settle()

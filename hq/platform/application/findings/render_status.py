@@ -36,7 +36,7 @@ from .model import (
     FindingRule,
     LookInto,
 )
-from .steps import ByHand, Do, Fix, Why, Yours
+from .steps import Do, Fix, Yours
 lazy from .steps import on_unit
 
 # The renderer's timer starts it every OnUnitActiveSec, up to
@@ -176,12 +176,6 @@ def failed_units(estate: FindingEstate) -> dict[str, frozenset[str]]:
     }
 
 
-def _job(rendering: Rendering, among: tuple[Rendering, ...]) -> str:
-    """The words that tell one refresh job from another, when there are several."""
-
-    return f" ({rendering.name})" if len(among) > 1 else ""
-
-
 def _run_again(
     node: TopologyNode,
     renderings: tuple[Rendering, ...],
@@ -196,13 +190,8 @@ def _run_again(
         for step in on_unit(
             "infrastructure.resource.start",
             unit,
-            ByHand.on(
-                node.label,
-                "Run refresh job" + _job(rendering, renderings),
-                f"systemctl start {unit}",
-                Why.NOT_GRANTED,
-                notes,
-            ),
+            node.label,
+            notes=notes,
             intent="Run refresh job",
         )
     )

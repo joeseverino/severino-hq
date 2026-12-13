@@ -62,7 +62,10 @@ ASK = _part(
     "Failed"), and the button says the state in its own box, busy while the work is live and, once it
     failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
     The sentence is the button's title, and the line the row opens to says the word and the sentence
-    under the button's label, so a reader with no title to hover still reads why.
+    under the button's label, so a reader with no title to hover still reads why. A refused one's note
+    never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
+    press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
+    the survey's `refused presses saying why`, on every page and catalog entry it reads.
 
     Each thing is said once. A sentence that only says the state's word again ("Waiting" and
     "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
@@ -97,7 +100,8 @@ PAGE_ACTION = _part(
 
     A refused one (`PageAction.refusal`), by any method, is never a link or a form: it is an ask held
     back (`PageAction.asked`), which keeps its focus (`aria-disabled`) and says why in words where it
-    stands: its note alone (a head's line, a menu's), the line its row opens to, or, `said_by`, the
+    stands: its note alone (a head's line, a menu's), the word its cell shows, which opens the sentence,
+    and the line its row opens to, or, `said_by`, the
     step or notice that draws it, whose own sentence is the reason, so a reason is said once and never
     in a title alone. One that names the view it is
     drawn on (a switch between views) is that view's state, `aria-current`, never a link to itself,

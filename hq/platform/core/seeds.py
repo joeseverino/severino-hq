@@ -30,7 +30,7 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
-lazy from hq.platform.core.example_estate import update_steps
+lazy from hq.platform.core.example_estate import fix_steps, update_steps
 lazy from hq.platform.core.middleware import request_operation
 
 # The owner of the set whose extension demo is being written, set only while one is.
@@ -508,6 +508,17 @@ def _source_update(owner: AbstractBaseUser) -> None:
     example_estate.work.source_update()
 
 
+def _fixing(at: str) -> Callable[[Any], None]:
+    """The update of each app (``_updates``), and the thumbnailer's Fix
+    pressed and left as ``at`` says (``fix_steps.fixing``)."""
+
+    def seed(owner: AbstractBaseUser) -> None:
+        _updates(owner)
+        fix_steps.fixing(owner, at)
+
+    return seed
+
+
 def _checks_failed(owner: AbstractBaseUser) -> None:
     _updates(owner)
     update_steps.checks_failed()
@@ -646,6 +657,8 @@ SEEDS: dict[str, Seed] = {
     "update-approve-held": _on_estate(_approve_held),
     # An open update of the sources the built app's image is built from, checks passing.
     "app-update-source": _on_estate(_source_update),
+    # The thumbnailer's Fix pressed: its checks running, one failed, or passed and applied.
+    **{f"fix-{at}": _on_estate(_fixing(at)) for at in ("checking", "checks-failed", "applied")},
     # Applied only by a playbook written for another machine.
     "app-updates-elsewhere": _on_estate(_updates_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.

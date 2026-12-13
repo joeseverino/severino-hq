@@ -53,6 +53,14 @@ if TYPE_CHECKING:
     from .tables import Filling
 
 PAGE_DIALOG_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
+# Each refusal page's title and words, wherever it is drawn. They never
+# repeat the refusal's own text, which names permissions and records by their
+# identifiers.
+DENIED = {
+    "title": "Access denied",
+    "body": "Your account does not have access to this. If it should, change its permissions, then sign in again.",
+}
+MISSING = {"title": "Page not found", "body": "The link may be old, or what it pointed to was deleted."}
 # Who a page is asked about: the person a request's session signed in.
 type User = AbstractBaseUser | AnonymousUser
 
@@ -212,10 +220,19 @@ class PageAction:
         if not runs_here(name):
             return None
         spec = command_spec(name)
+        destroys = spec.effect is Effect.DESTRUCTIVE
         subject = "" if isinstance(target, Mapping) else str(target)
         url, answers_get = command_reach(name, target, variant)
-        if posts is False and not answers_get:
-            url = command_url(name, subject)
+        # The shared form confirms every press, so a destructive command is
+        # posted only from its confirmation; a control elsewhere opens a page
+        # that asks it, the command's own where its view draws none.
+        if posts and destroys and not built.get("confirms"):
+            raise ImproperlyConfigured(
+                f"{name} destroys: open its confirmation with PageAction.command, "
+                "or post it from there with confirms=True."
+            )
+        if (posts is False or (posts is None and destroys)) and not answers_get:
+            url, answers_get = command_url(name, subject), True
         if query:
             url = with_query(url, query)
         reason = refused or outbound_refusal(name, subject)
@@ -224,7 +241,7 @@ class PageAction:
             url=url,
             refusal=reason,
             method="post" if (not answers_get if posts is None else posts) else "get",
-            danger=spec.effect is Effect.DESTRUCTIVE,
+            danger=destroys,
             **built,
         )
 

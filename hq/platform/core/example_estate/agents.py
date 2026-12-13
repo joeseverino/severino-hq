@@ -107,6 +107,11 @@ READER_CLAIMS = {"client_id": READER, "sub": VIEWER_PERSON, "scope": "read write
 # A build runner calling as itself, its subject the client.
 RUNNER = "docs-runner"
 RUNNER_CLAIMS = {"client_id": RUNNER, "sub": f"client-{RUNNER}", "scope": "read sync_documentation"}
+# A machine agent calling as itself over MCP from the server, which first
+# called before HQ declared its API and whose client HQ grants nothing since:
+# its row offers the permissions to grant.
+UNASKED = "nightly-agent"
+UNASKED_CLAIMS = {"client_id": UNASKED, "sub": f"client-{UNASKED}", "scope": "read"}
 # The owner's phone, registered as their own device.
 PHONE = "owner-phone"
 PHONE_CLAIMS = {"client_id": PHONE, "sub": PERSON, "scope": "own_device read"}
@@ -243,7 +248,17 @@ def lately(owner=None):
         )
     with _on(first_seen), _first_call(API_INTERFACE):
         agent_registry.observe(token_principal(RUNNER_CLAIMS, API_INTERFACE))
-    AgentIdentity.objects.filter(client_id__in=(ASSISTANT, RUNNER)).update(first_seen=first_seen)
+    with _on(first_seen), _first_call(MCP_INTERFACE):
+        _observe_from(token_principal(UNASKED_CLAIMS, MCP_INTERFACE), MACHINE)
+    if owner is not None:
+        # Its server approved the day it was first seen, so it asks nobody for a device.
+        with _on(first_seen):
+            _approve(owner, UNASKED)
+    last_called = now() - timedelta(days=FIRST_SEEN - 1)
+    AgentDevice.objects.filter(identity__client_id=UNASKED).update(first_seen=first_seen, last_seen=last_called)
+    AgentDevice.objects.filter(identity__client_id=UNASKED, approved_at__isnull=False).update(approved_at=first_seen)
+    AgentIdentity.objects.filter(client_id__in=(ASSISTANT, RUNNER, UNASKED)).update(first_seen=first_seen)
+    AgentIdentity.objects.filter(client_id=UNASKED).update(last_seen=last_called)
     if owner is not None:
         joined = now() - timedelta(days=JOINED)
         _viewer(joined)
@@ -326,16 +341,19 @@ def lately(owner=None):
 def _grant(owner, client, grant):
     """The owner's grant of ``client`` on HQ's API, pressed on its row."""
 
-    with (
-        override_settings(
-            OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
-        ),
-        doors.page("agent_grant", client_id=client),
-    ):
+    with signing_in_through_pocket_id(), doors.page("agent_grant", client_id=client):
         granted = run_capability(
             SET_AGENT_GRANT, grant, principal=web_principal(owner), target=client, idempotency_key=f"example-{client}"
         ).answer
     _expect(granted, granted.get("ok") is True, "granted")
+
+
+def signing_in_through_pocket_id():
+    """HQ signing in through the estate's Pocket ID, where it declares its API."""
+
+    return override_settings(
+        OIDC_ISSUER="https://id.example.com", SEVERINO_API_RESOURCE=f"https://{HQ}/api", SEVERINO_SITE_HOST=HQ
+    )
 
 
 def signed_in(claims, interface):

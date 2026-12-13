@@ -42,7 +42,7 @@ class ControllerView(PageMixin, TemplateView):
         # How current the readings are, counted as HQ's own page counts them.
         context["sight"] = sight()
         listener = context["listener"] = channel_standing(InboundSource.WORKER)
-        context["listener_guide"] = setup_guide(listener)
+        context["listener_guide"] = setup_guide(InboundSource.WORKER, listener)
         context["pending"] = DataTable(
             "Pending", CHANGE_COLUMNS, tuple(Row(change_cells(run)) for run in controller.waiting)
         )

@@ -70,6 +70,48 @@ class HardeningTests(TestCase):
         self.assertTrue(gap.reason)
 
 
+class EditTests(TestCase):
+    """The edit a proposal commits meets its check without breaking what the
+    container did: what it served still reaches it, and what it keeps stays
+    its own."""
+
+    def test_off_the_host_network_each_port_it_served_is_published_on_the_machine(self):
+        edit = on_the_host_network().hardening.edit("own-network")
+
+        self.assertEqual(edit.remove, ("network_mode",))
+        self.assertIn('"127.0.0.1:53:53"', edit.set)
+        self.assertIn('"127.0.0.1:3000:3000"', edit.set)
+
+    def test_a_user_that_is_not_root_is_given_its_named_volumes_too(self):
+        from ..containers.running import EXAMPLES, example
+
+        volume = {"type": "volume", "source": "web_data", "destination": "/data", "read_only": False}
+        rooted = example({**EXAMPLES.kept, "user": "", "mounts": [volume]})
+
+        (caution,) = rooted.hardening.edit("not-root").cautions
+        self.assertIn("web_data", caution)
+
+    def test_a_shell_free_image_with_a_shelled_flavor_is_checked_in_that_flavor(self):
+        from ..containers.running import EXAMPLES, example
+        from ..images import ImageRef
+
+        distroless = {"provenance": {"materials": ["pkg:docker/example/base-distroless@latest"]}}
+        unchecked = {**EXAMPLES.kept, "healthcheck": False, "port_bindings": []}
+        proxy = example(
+            unchecked,
+            image=ImageRef("quay.io", "oauth2-proxy/oauth2-proxy", "v7.6.0"),
+            tag="v7.6.0",
+            attested=distroless,
+        )
+        agent = example(unchecked, image=ImageRef("docker.io", "portainer/agent", "2.20.0"), attested=distroless)
+
+        edit = proxy.hardening.edit("health-checked")
+        self.assertIn('image: "quay.io/oauth2-proxy/oauth2-proxy:v7.6.0-alpine"', edit.set)
+        self.assertIn("http://127.0.0.1:4180/ping", edit.set)
+        # A probe the image ships that checks something else is no check.
+        self.assertIsNone(agent.hardening.edit("health-checked"))
+
+
 class NoShellTests(TestCase):
     """An image with no shell cannot run a check Docker asks of it, so HQ
     offers none, and reads its health from a connection into its project."""
@@ -105,3 +147,44 @@ class NoShellTests(TestCase):
             ),
         ):
             self.assertEqual(sync.posture.state_of("health-checked"), "met")
+
+
+class SeededFixTests(TestCase):
+    """Every seeded container's checks offer Fix exactly where HQ can propose
+    the change that meets one, and a Fix held back names what frees it."""
+
+    def walk(self, seed: str) -> list:
+        from hq.platform.core import seeds
+
+        from ..app_update_open import FIX, proposal_of
+        from ..containers.hardening import help_for
+        from ..record_errors import PolicyError, RecordNotFound
+
+        offered = []
+        with seeds.built(seed):
+            for item in containers():
+                for check in STANDARD:
+                    with self.subTest(seed=seed, container=item.address, check=check.id):
+                        press = next(
+                            (each for each in help_for(item, check).fixes if getattr(each, "capability", "") == FIX),
+                            None,
+                        )
+                        try:
+                            proposal_of(item, check.id)
+                        except PolicyError, RecordNotFound:
+                            self.assertIsNone(press)
+                            continue
+                        self.assertIsNotNone(press)
+                        offered.append(press)
+        self.assertTrue(offered, seed)
+        return offered
+
+    def test_with_no_applier_adopted_each_fix_is_held_by_the_step_that_adopts_one(self):
+        from .finding_examples.containers.findings import NO_PLAYBOOK
+
+        for press in self.walk("showcase"):
+            self.assertEqual(press.refused, NO_PLAYBOOK)
+
+    def test_with_the_applier_adopted_each_fix_is_live(self):
+        for press in self.walk("app-updates"):
+            self.assertFalse(press.refused)

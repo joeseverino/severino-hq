@@ -556,12 +556,16 @@ class PreviewPageTests(RunTestCase):
         self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_preview_drawn_again_asks_no_confirmation_and_its_button_says_preview(self):
-        from hq.platform.application.markup_testing import select
+        from hq.platform.application.markup_testing import select, within
 
         page = self.post(check="on")
 
         self.assertEqual(page.status_code, 400)
-        (confirmation,) = select(page.content.decode(), "name", "__confirm_effect")
+        (confirmation,) = [
+            field
+            for field in within(page.content.decode(), "data-command-form")
+            if field.attrs.get("name") == "__confirm_effect"
+        ]
         self.assertNotIn("required", confirmation.attrs)
         (button,) = [found for found in select(page.content.decode(), "type", "submit") if "btn" in found.classes]
         self.assertEqual(button.words, command_spec(RESTART_RUN).words("preview"))

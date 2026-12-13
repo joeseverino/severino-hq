@@ -24,6 +24,7 @@ from hq.platform.core import sign_in_key
 
 from .. import agent_access
 from ..absence import NotRead
+from ..action_links import READ_NOW_CAPABILITY
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
 from ..entity_links import kind_label, node_link, node_name
@@ -38,6 +39,7 @@ from ..tone import Phrase, Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted, ended
 from .model import (
+    RECONCILE,
     RUNS_DECLARED_UNITS,
     Finding,
     FindingEstate,
@@ -50,7 +52,7 @@ from .model import (
     per_connection,
     reconcile_remedy,
 )
-from .steps import ByHand, Do, Does, Fix, Why, Yours, read_again
+from .steps import ByHand, Do, Does, Fix, Runs, Why, Yours, read_again
 lazy from ..containers.standard import socket_holders
 lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, inventory_records
@@ -278,7 +280,6 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                     _when(LAST_READ, newest),
                     ("Read every", Span(sweep_interval())),
                 ),
-                fixes=(read_again(),),
             )
         )
     # A kind with no observation at all has no newest to be behind, so the loop
@@ -299,7 +300,6 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("In HQ", str(estate.declared_counts.get(kind_key, 0))),
                     ("Read every", Span(sweep_interval())),
                 ),
-                fixes=(read_again(),),
             )
         )
     return tuple(found)
@@ -343,7 +343,6 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
             *((_when(LAST_READ, last),) if last else ()),
         ),
-        fixes=(read_again(),),
         affected_scopes=tuple(sorted(kinds)),
         look_into=_controller(machine),
     )
@@ -552,7 +551,6 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
             severity=Tone.ATTENTION,
             gist=say(t"Others of its kind read {when(estate.latest_by_kind[node.kind_key])}."),
             evidence=(_when("Last seen", None), _when("Others read", estate.latest_by_kind[node.kind_key])),
-            fixes=reconcile_remedy(node),
         )
         for held in estate.records()
         if (node := held.record).managed
@@ -582,7 +580,6 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             if node.status_label == OUT_OF_DATE
             else "Its reading reports no state of its own.",
             evidence=(_when(LAST_READ, node.observed_at or None),),
-            fixes=reconcile_remedy(node),
         )
         for held in estate.records()
         if (node := held.record).managed and node.status_label in (NotRead.HEAD, OUT_OF_DATE)
@@ -609,7 +606,6 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
                 ("Could not check", _settings(node)),
                 _when(LAST_READ, node.observed_at),
             ),
-            fixes=reconcile_remedy(node),
         )
         for held in estate.records()
         if (node := held.record).managed and node.unconfirmed_fields
@@ -631,7 +627,6 @@ def _not_saved(estate: FindingEstate) -> tuple[Finding, ...]:
             severity=Tone.SERIOUS,
             gist=ended(str(fact["detail"])),
             evidence=(("Item", str(fact["target"])),),
-            fixes=reconcile_remedy(held.record),
         )
         for resource in enabled_resources()
         if (held := records.get(resource.key)) is not None
@@ -721,12 +716,7 @@ def _refresh_steps(machine: str) -> tuple[Fix, ...]:
     """How the owner runs the refresh job again on its machine."""
 
     unit = SECRETS_UNIT
-    return on_unit(
-        "infrastructure.resource.start",
-        unit,
-        ByHand.on(machine, "Run refresh job", f"systemctl start {unit}", Why.NOT_GRANTED),
-        intent="Run refresh job",
-    )
+    return on_unit("infrastructure.resource.start", unit, machine, intent="Run refresh job")
 
 
 def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -1036,12 +1026,9 @@ RULES: tuple[FindingRule, ...] = (
         "Controller stopped reading",
         Tone.SERIOUS,
         _controller_sweep_stale,
-        remedy=Yours(
-            Do(
-                f"Check the controller is running, then press {CONTROLLER_REFRESH.words('all')}.",
-                label="Check controller",
-            ),
-            RUNS_DECLARED_UNITS,
+        remedy=Runs(
+            READ_NOW_CAPABILITY,
+            otherwise=Yours(Do("Check the controller is running.", label="Check controller"), RUNS_DECLARED_UNITS),
         ),
         subsumes=("kind-never-swept",),
         bars={Tone.SERIOUS: "one controller is behind on two or more types of record"},
@@ -1080,12 +1067,12 @@ RULES: tuple[FindingRule, ...] = (
         "Not read lately",
         Tone.SERIOUS,
         _kind_never_swept,
-        remedy=Yours(
-            Do(
-                f"Fix the connection that reads this type of record, then press {CONTROLLER_REFRESH.words()}.",
-                label="Fix connection",
+        remedy=Runs(
+            READ_NOW_CAPABILITY,
+            otherwise=Yours(
+                Do("Fix the connection that reads this type of record.", label="Fix connection"),
+                "HQ cannot fix a connection that does not answer.",
             ),
-            "HQ cannot fix a connection that does not answer.",
         ),
         # When the sweep itself is the fault, every record of the kind looks
         # skipped. Saying it once about the kind beats saying it about each.
@@ -1116,9 +1103,12 @@ RULES: tuple[FindingRule, ...] = (
         "Unconfirmed settings",
         Tone.ATTENTION,
         _weakly_verified,
-        remedy=Yours(
-            Do("Apply HQ's config to read them back.", label="Apply config"),
-            "HQ cannot read this setting from the service.",
+        remedy=Runs(
+            RECONCILE,
+            otherwise=Yours(
+                Do("Apply HQ's config to read them back.", label="Apply config"),
+                "HQ cannot read this setting from the service.",
+            ),
         ),
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "HQ cannot confirm a setting it applied"},
@@ -1129,12 +1119,15 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _not_saved,
         gathered=True,
-        remedy=Yours(
-            Do(
-                "Fix the error the write reported, then apply HQ's config again.",
-                label="Fix and apply",
+        remedy=Runs(
+            RECONCILE,
+            otherwise=Yours(
+                Do(
+                    "Fix the error the write reported, then apply HQ's config again.",
+                    label="Fix and apply",
+                ),
+                "HQ cannot tell what to change from what the write said.",
             ),
-            "HQ cannot tell what to change from what the write said.",
         ),
         bars={Tone.SERIOUS: "the controller could not write a fact where its record says to"},
     ),
@@ -1143,9 +1136,12 @@ RULES: tuple[FindingRule, ...] = (
         "Records never found",
         Tone.ATTENTION,
         _never_observed,
-        remedy=Yours(
-            Do("Check its exact name on the service, or remove it from HQ.", label="Check name"),
-            "HQ cannot tell whether it exists under another name.",
+        remedy=Runs(
+            RECONCILE,
+            otherwise=Yours(
+                Do("Check its exact name on the service, or remove it from HQ.", label="Check name"),
+                "HQ cannot tell whether it exists under another name.",
+            ),
         ),
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "a record in HQ was never found on its service"},
@@ -1155,9 +1151,12 @@ RULES: tuple[FindingRule, ...] = (
         "Records not checked",
         Tone.ATTENTION,
         _unchecked,
-        remedy=Yours(
-            Do("Apply HQ's config to it to read it back.", label="Apply config"),
-            "HQ does not change this type. Change it at its source.",
+        remedy=Runs(
+            RECONCILE,
+            otherwise=Yours(
+                Do("Apply HQ's config to it to read it back.", label="Apply config"),
+                "HQ does not change this type. Change it at its source.",
+            ),
         ),
         bars={Tone.ATTENTION: "HQ has no way to check a record against its service"},
     ),

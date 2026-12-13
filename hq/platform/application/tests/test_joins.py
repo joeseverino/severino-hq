@@ -119,7 +119,7 @@ TUNNEL = {
 def estate():
     """A zone with two edge certificates, a Worker, an Access app and a tunnel."""
 
-    declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": CLOUDFLARE})
+    declare("example-com", ZONE_KIND, {"zone": "example.com"})
     store(ZONE_KIND, {"zone": "example.com", "connection_ref": CLOUDFLARE})
     # Proxied: an edge certificate serves a name only through a proxied record.
     store(
@@ -512,7 +512,7 @@ class TopologyEstateTests(TestCase):
 
 class ZoneFactsTests(TestCase):
     def test_a_registration_does_not_drop_another_resources_facts(self):
-        declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": CLOUDFLARE})
+        declare("example-com", ZONE_KIND, {"zone": "example.com"})
         store(
             ZONE_KIND,
             {

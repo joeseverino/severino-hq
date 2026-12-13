@@ -31,7 +31,7 @@ from .domains import (
 )
 from .findings.derived import finding_key
 from .findings.fold import said_beneath
-from .findings.model import PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
+from .findings.model import ITS_KIND, PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
 from .findings.rules import rule_for
 from .findings.steps import Press, WrittenStep
 from .json_schemas import as_written
@@ -153,6 +153,8 @@ class QueueItem(TypedDict):
     status: str
     url: str
     action: str
+    # Its lead is the list of every record of its subject's kind (``findings.model.opens_its_kind``).
+    lists_its_kind: bool
     steps: list[WrittenStep]
     no_help_reason: str
     # What to read again so its check runs on fresh data, as the read's
@@ -250,6 +252,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "status": finding.tone,
         "action": action,
         "url": url,
+        "lists_its_kind": primary is not None and primary.name == ITS_KIND,
         "steps": [as_written(step) for step in finding.steps],
         "no_help_reason": finding.no_help_reason,
         "read_now": {key: value for key, value in asdict(finding.read_now).items() if value}

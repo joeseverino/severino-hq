@@ -33,6 +33,33 @@ class LineEndingsAreNotDriftTests(TestCase):
         self.assertEqual(spec["document"], self.DOCUMENT)
 
 
+class ConnectionIsNotDriftTests(TestCase):
+    """Which connection HQ reads a record through is HQ's choice, never a change
+    made outside HQ."""
+
+    def test_a_record_read_through_another_connection_is_observed_as_declared(self):
+        from ..findings.derived import derive_findings
+        from ..inventory import confirm_observed
+        from ..topology import derive_topology
+
+        resource = declare(
+            "a-container", "portainer.container", {"connection_ref": "a-portainer", "host": "a-host", "name": "app"}
+        )
+        found = {"connection_ref": "another-portainer", "host": "a-host", "name": "app", "stack": "app"}
+
+        confirm_observed({"portainer.container": {"ok": True, "records": [found]}})
+
+        resource.refresh_from_db()
+        self.assertEqual([condition["type"] for condition in resource.conditions], ["Ready"])
+        principal = cli_principal()
+        rules = [
+            finding.rule
+            for finding in derive_findings(derive_topology(principal=principal), principal=principal)
+            if finding.subject == "resource:a-container"
+        ]
+        self.assertNotIn("reporting-a-fault", rules)
+
+
 class AcceptObservedTests(TestCase):
     """Keeping a change made at the provider, instead of reconciling it away."""
 

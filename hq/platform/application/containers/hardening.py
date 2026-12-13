@@ -7,6 +7,7 @@ not read, gets no change; one that can break the container carries its
 ``caution``, and one HQ cannot write is an ``Unwritten`` naming what is missing.
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -16,11 +17,15 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.routes import reverse
 
+from ..action_links import open_link
+from ..command_routes import command_reach
+from ..entity_links import container_link
 from ..findings.standard import Help
 from ..findings.steps import Do, Does
 from ..resource_capabilities import UPDATE_CAPABILITY
 from ..standards import INTENDED, Check, Standing
 from ..ui import ended
+from ..url_query import with_query
 from .standard import (
     POWERFUL_CAPABILITIES,
     ROOT_POSTURE,
@@ -29,6 +34,7 @@ from .standard import (
     root_ports,
     writable_system_binds,
 )
+lazy from ..exposure import listening_ports
 lazy from ..upgrades import data_of
 
 if TYPE_CHECKING:
@@ -44,9 +50,24 @@ KNOWN_HEALTH = {
     "grafana/grafana": ("3000", "/api/health"),
     "prom/prometheus": ("9090", "/-/healthy"),
     "prom/alertmanager": ("9093", "/-/healthy"),
+    # --http-address and --ping-path at their defaults.
+    "quay.io/oauth2-proxy/oauth2-proxy": ("4180", "/ping"),
 }
-# The user a derived ``user:`` names: the first ordinary user on most machines.
+# Images whose default flavor has no shell, and the tag suffix of the
+# flavor of the same release that has one, which a health check can run in.
+SHELL_FLAVOR = {"quay.io/oauth2-proxy/oauth2-proxy": "-alpine"}
+# Images whose default flavor runs as root, and the tag suffix of the
+# flavor of the same release that runs as an ordinary user, uid 1000.
+ROOTLESS_FLAVOR = {"louislam/uptime-kuma": "-rootless"}
+# A shell-free image's own probe that says nothing of the service it runs,
+# and why: a health check on it would fail or pass for the wrong reason.
+UNFIT_PROBE = {
+    "portainer/agent": "Its image's own probe, /app/healthy, says only whether an Edge agent reached Portainer.",
+}
+# The user a derived ``user:`` names: the first ordinary user on most
+# machines, or the account the image itself declares for its program.
 NON_ROOT = "1000:1000"
+IMAGE_USER = {"nginx": "101:101"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,11 +82,24 @@ class Change:
 
 @dataclass(frozen=True, slots=True)
 class Removal:
-    """Lines to delete from its service: a setting with no value that undoes it."""
+    """A key to delete from its service, a setting with no value that undoes
+    it, and its lines as the service holds them."""
 
     check: str
+    key: str
     lines: tuple[str, ...]
     caution: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Edit:
+    """The one edit of a service's keys that meets a check, as a proposal
+    makes it: the keys it sets as one YAML mapping, the keys it removes, and
+    what it can break."""
+
+    set: str
+    remove: tuple[str, ...]
+    cautions: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,29 +134,33 @@ class Hardening:
             return None
         where = self.compose_file or "its compose file"
         then = f"Then run docker compose up -d {self.service} in its directory."
-        if changes := [change for change in self.changes if check.id in change.checks]:
-            body = "\n".join(_indent(change.yaml, 4) for change in changes)
-            cautions = tuple(change.caution for change in changes if change.caution)
-            return replace(
-                fix, text=f"Set in {where}", value=f"services:\n  {self.service}:\n{body}", notes=(*cautions, then)
-            )
-        for removal in self.removals:
-            if removal.check == check.id:
-                cautions = (removal.caution,) if removal.caution else ()
-                return replace(
-                    fix, text=f"Remove from {where}", value="\n".join(removal.lines), notes=(*cautions, then)
-                )
+        if (edit := self.edit(check.id)) is not None:
+            removed = [line for removal in self.removals if removal.check == check.id for line in removal.lines]
+            if not edit.set:
+                return replace(fix, text=f"Remove from {where}", value="\n".join(removed), notes=(*edit.cautions, then))
+            also = (ended(f"Remove {get_text_list(removed, 'and')}"),) if removed else ()
+            value = f"services:\n  {self.service}:\n{_indent(edit.set, 4)}"
+            return replace(fix, text=f"Set in {where}", value=value, notes=(*also, *edit.cautions, then))
         for gap in self.unwritten:
             if gap.check == check.id:
                 return replace(fix, text=gap.text or fix.text, notes=(gap.reason,))
         return None
 
+    def edit(self, check_id: str) -> Edit | None:
+        """The edit of its service that meets ``check_id``, None where HQ wrote none."""
+
+        changes = [change for change in self.changes if check_id in change.checks]
+        removals = [removal for removal in self.removals if removal.check == check_id]
+        if not changes and not removals:
+            return None
+        said = (*(removal.caution for removal in removals), *(change.caution for change in changes))
+        cautions = tuple(caution for caution in said if caution)
+        return Edit("\n".join(change.yaml for change in changes), tuple(each.key for each in removals), cautions)
+
     def covers(self, check_id: str) -> bool:
         """Whether HQ wrote a change (or a removal) that meets ``check_id``."""
 
-        return any(check_id in change.checks for change in self.changes) or any(
-            removal.check == check_id for removal in self.removals
-        )
+        return self.edit(check_id) is not None
 
 
 def hardening_of(container: Any) -> Hardening:
@@ -165,7 +203,7 @@ def _privileged(_container, _runtime, unmet):
 
 def _process_namespace(_container, _runtime, unmet):
     if "own-process-namespace" in unmet:
-        yield Removal("own-process-namespace", ("pid: host",))
+        yield Removal("own-process-namespace", "pid", ("pid: host",))
 
 
 def _security_options(_container, runtime, unmet):
@@ -235,19 +273,32 @@ def _devices(_container, runtime, unmet):
     if "no-devices" in unmet:
         yield Removal(
             "no-devices",
+            "devices",
             tuple(f"devices: {device}" for device in runtime.get("devices") or ()),
             "The hardware is no longer reachable from inside it.",
         )
 
 
-def _network(_container, _runtime, unmet):
-    if "own-network" in unmet:
-        yield Removal(
-            "own-network",
-            ("network_mode: host",),
-            "Docker reports no ports for a host-network container. "
-            "Publish each port it serves under ports:, or nothing reaches it.",
-        )
+def _network(container, _runtime, unmet):
+    """Off the host's network, onto the bridge Docker gives it, publishing on
+    this machine's loopback each port it listened on there, so what reached
+    it on the machine still does."""
+
+    if "own-network" not in unmet:
+        return
+    served = [str(port) for port in sorted(listening_ports(container))]
+    unserved = "" if served else "HQ read no port it serves: publish each one under ports:, or nothing reaches it."
+    yield Removal("own-network", "network_mode", ("network_mode: host",), unserved)
+    if not served:
+        return
+    yield Change(
+        ("own-network",),
+        "ports",
+        _listed("ports", [f"127.0.0.1:{port}:{port}" for port in served]),
+        f"Publishes {get_text_list(served, 'and')}, the ports its image says it serves, on this machine alone. "
+        "Its program must listen on every address of its own, not 127.0.0.1, and what it trusts as a "
+        "proxy's address becomes the bridge's gateway.",
+    )
 
 
 def _ports(_container, runtime, unmet):
@@ -295,14 +346,17 @@ def _memory(_container, runtime, unmet):
 def _health(container, runtime, unmet):
     if "health-checked" not in unmet:
         return
-    if container.standing.shell_free:
+    image = container.standing.image.short
+    flavor = SHELL_FLAVOR.get(image, "") if container.standing.shell_free else ""
+    if container.standing.shell_free and not (flavor and container.standing.tag):
         yield Unwritten(
             "health-checked",
-            "Its image has no shell, so Docker cannot check it from inside.",
+            UNFIT_PROBE.get(image, "Its image has no shell, so Docker cannot check it from inside."),
             "Serve it under a name HQ checks, or reach it through a connection HQ calls.",
         )
         return
-    known = KNOWN_HEALTH.get(container.standing.image.short)
+    flavored = _flavored(container, flavor) if flavor else ""
+    known = KNOWN_HEALTH.get(image)
     if known:
         port, path = known
         why = "the health endpoint its image documents"
@@ -317,15 +371,26 @@ def _health(container, runtime, unmet):
         )
         return
     url = f"http://127.0.0.1:{port}{path}"
+    asks = ended(f"Asks {why}" if why else f"Assumes port {port} answers HTTP at {path}")
     yield Change(
         ("health-checked",),
         "healthcheck",
-        "healthcheck:\n"
+        (f'image: "{flavored}"\n' if flavored else "") + "healthcheck:\n"
         f'  test: ["CMD-SHELL", "wget -q --spider {url} || exit 1"]\n'
         "  interval: 30s\n  timeout: 5s\n  retries: 3",
-        ended(f"Asks {why}" if why else f"Assumes port {port} answers HTTP at {path}")
-        + " Needs wget in the image. With curl, use curl -fsS. With neither, use a check the image ships.",
+        f"{asks} Runs its image's {flavor.removeprefix('-')} flavor of the same release, which has wget."
+        if flavored
+        else f"{asks} Needs wget in the image. With curl, use curl -fsS. With neither, use a check the image ships.",
     )
+
+
+def _flavored(container, suffix: str) -> str:
+    """The image it runs, the same release in the flavor its tag's ``suffix``
+    names, by tag alone: its registry's digest for it is pinned by the next
+    update."""
+
+    image = container.standing.image
+    return f"{image.short}:{container.standing.tag}{suffix}"
 
 
 def _served_port(runtime: Mapping[str, Any]) -> tuple[str, str]:
@@ -348,13 +413,29 @@ def _user(container, runtime, unmet):
             "capability dropped: anything else it did as root (changing file owners, for one) then fails.",
         )
         return
-    data = [str(mount.get("source")) for mount in data_of(container.mounts) if mount.get("type") == "bind"]
+    image = container.standing.image.short
+    user = IMAGE_USER.get(image, NON_ROOT)
+    kept = data_of(container.mounts)
+    data = [str(mount.get("source")) for mount in kept if mount.get("type") == "bind"]
+    volumes = [str(mount.get("source")) for mount in kept if mount.get("type") == "volume"]
+    owned = [
+        *((f"chown -R {user} {' '.join(data)}",) if data else ()),
+        *(f"docker run --rm -v {volume}:/data alpine chown -R {user} /data" for volume in volumes),
+    ]
     caution = (
-        f"Its files must be readable by {NON_ROOT} and its data writable: chown -R {NON_ROOT} {' '.join(data)} first."
-        if data
+        f"Its files must be readable by {user} and its data writable: run {get_text_list(owned, 'and')} first."
+        if owned
         else "An image that expects root (installing or changing owners as it starts) refuses to run."
     )
-    yaml = f'user: "{NON_ROOT}"'
+    if (rootless := ROOTLESS_FLAVOR.get(image)) and container.standing.tag:
+        yield Change(
+            ("not-root",),
+            "image",
+            f'image: "{_flavored(container, rootless)}"',
+            f"Runs its image's {rootless.removeprefix('-')} flavor of the same release, as uid 1000. " + caution,
+        )
+        return
+    yaml = f'user: "{user}"'
     if low := privileged_ports(container):
         caution += (
             f" It binds {get_text_list(low, 'and')} on the host's network, which takes NET_BIND_SERVICE, "
@@ -410,16 +491,32 @@ def _adopt(item: Container, intent: str) -> Does:
 def help_for(item: Container, check: Check) -> Help:
     """What a finding that ``item`` fails ``check`` offers, on its page and on
     Needs you alike: the compose change that meets it, and the update that
-    adopts it or marks it as holding the socket."""
+    adopts it or marks the check as one its job requires (``_intended``)."""
 
-    if not item.running.watcher:
-        remedies: tuple[Does, ...] = (_adopt(item, "Adopt container"),)
-    elif check.id == "no-docker-socket":
-        remedies = (Does(UPDATE_CAPABILITY, item.running.watcher, intent=SOCKET_HOLDER_INTENT),)
-    else:
-        remedies = ()
+    from ..app_update_open import fix_press
+
+    remedies = (_intended(item, check),) if item.running.watcher else (_adopt(item, "Adopt container"),)
     step = item.hardening.step(check)
-    return Help(fixes=(*remedies, *((step,) if step else ())))
+    # Fixing it comes before marking it intended, where HQ can fix it.
+    fix = fix_press(item, check.id)
+    fixes = (*((fix,) if fix else ()), *remedies)
+    # Each check's press is offered on the container's page, which a row
+    # failing several opens instead, by its kind since the row names it.
+    page = container_link(item.machine.name, item.running.name, item.running.watcher).url
+    at = next(iter(open_link("container", page)), None)
+    return Help(fixes=(*(replace(each, at=at) for each in fixes), *((step,) if step else ())))
 
 
-SOCKET_HOLDER_INTENT = "Mark as intended"
+def _intended(item: Container, check: Check) -> Does:
+    """Its declaration's form, opened with ``check`` marked as one its job
+    requires: as holding the socket, or among ``by_design`` with the reason
+    the operator writes there, which saving confirms."""
+
+    asked = (
+        {"holds_docker_socket": "true"} if check.id == "no-docker-socket" else {"by_design": json.dumps({check.id: ""})}
+    )
+    url = with_query(command_reach(UPDATE_CAPABILITY, item.running.watcher)[0], asked)
+    return Does(UPDATE_CAPABILITY, item.running.watcher, intent=INTENDED_INTENT, url=url)
+
+
+INTENDED_INTENT = "Mark as intended"

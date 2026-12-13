@@ -8,7 +8,6 @@ the promises below; a broken one prints the shortest list of steps that breaks
 it.
 """
 
-from contextlib import suppress
 from datetime import timedelta
 from unittest import skipUnless
 
@@ -130,8 +129,16 @@ if HYPOTHESIS:
         @rule(key=declarations)
         def keep_what_is_live(self, key):
             # Refused when no sweep has listed it: there is nothing live to keep.
-            with suppress(RecordNotFound):
+            try:
                 accept_observed(OperationCommand(), consented=consented(self.principal), current_key=key)
+            except RecordNotFound:
+                return
+            # What it kept is what HQ read, so unless AdGuard changed since,
+            # the press settles it.
+            kept = ManagedResource.objects.get(key=key)
+            domain = kept.spec["domain"]
+            if kept.enabled and domain not in self.disturbed:
+                assert f"resource:{key}" in self._settled(), f"keeping the live {domain} left it unsettled"
 
         @rule(key=declarations)
         def switch_off(self, key):
@@ -350,6 +357,20 @@ class RecordLifeTests(TestCase):
             for _ in range(4):
                 machine.sweep_failing_read()
             machine.apply(machine.create("tool.example.com", "192.0.2.20"))
+            machine.look_at_findings()
+        finally:
+            machine.teardown()
+
+    def test_keeping_a_change_made_at_adguard_settles_it_at_once(self):
+        """The press copies what HQ read, so nothing waits for the next read."""
+
+        machine = RecordLife()
+        try:
+            key = machine.create("app.example.com", "192.0.2.10")
+            machine.apply(key)
+            machine.changed_at_adguard("app.example.com", "192.0.2.20")
+            machine.sweep()
+            machine.keep_what_is_live(key)
             machine.look_at_findings()
         finally:
             machine.teardown()

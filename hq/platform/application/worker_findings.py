@@ -13,7 +13,7 @@ from hq.domains.control_plane.observations.cloudflare import (
 )
 
 from .findings.model import Finding, FindingEstate, FindingRule
-from .findings.steps import Do, Yours
+from .findings.steps import Do, Runs, Yours
 from .references import Kind
 from .tone import Tone
 from .ui import ended
@@ -29,6 +29,10 @@ CLOSE = (
     "Set workers_dev and preview_urls to false in the Worker's Wrangler configuration and deploy it,"
     " or put its workers.dev addresses behind Cloudflare Access."
 )
+
+
+def _worker_of(finding: Finding, _node: object) -> str:
+    return finding.part
 
 
 def _subject(estate: FindingEstate, worker: WorkerRecord) -> str:
@@ -88,7 +92,11 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _on_workers_dev,
         gathered=True,
-        remedy=Yours(Do(CLOSE, label="Turn off workers.dev"), "HQ's Cloudflare access to Workers is read-only."),
+        remedy=Runs(
+            "infrastructure.worker.workers_dev.close",
+            target_of=_worker_of,
+            otherwise=Yours(Do(CLOSE, label="Turn off workers.dev"), "Closing it is held for an operator who may."),
+        ),
         bars={
             Tone.ATTENTION: "a Worker with a custom domain is also reachable at its workers.dev address or Preview URLs"
         },

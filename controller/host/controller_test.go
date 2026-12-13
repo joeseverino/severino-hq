@@ -826,6 +826,43 @@ func TestAListenerWithNoEventsConnectionStartsNothing(t *testing.T) {
 	}
 }
 
+// A host that runs the events Worker for its senders lends the listener that
+// Worker's socket and token, events connection or none, and nothing else of
+// the keys beside the token.
+func TestAListenerIsLentThisHostsWorkerWhereItRuns(t *testing.T) {
+	l := newLaunch(t)
+	keys, sockets := filepath.Join(l.f.root, "keys"), filepath.Join(l.f.root, "local")
+	for _, dir := range []string{keys, sockets} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, key := range map[string]string{LocalEventsTokenName: "example-local-token", "EXAMPLE_WEBHOOK_SECRET": sentinel} {
+		if err := os.WriteFile(filepath.Join(keys, name), []byte(key), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.controller.LocalEvents, l.controller.LocalKeys = filepath.Join(sockets, "listener.sock"), keys
+	if err := os.WriteFile(l.controller.LocalEvents, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	l.run(t, Listen)
+
+	if string(l.mounted[controllerLocalToken]) != "example-local-token" {
+		t.Errorf("the listener is lent %q as its token", l.mounted[controllerLocalToken])
+	}
+	if !slices.Contains(l.args, "SEVERINO_LOCAL_EVENTS_SOCKET="+l.controller.LocalEvents) ||
+		!slices.Contains(l.args, "type=bind,source="+sockets+",target="+sockets) {
+		t.Errorf("the listener is not lent the socket: %v", l.args)
+	}
+	for _, data := range l.mounted {
+		if strings.Contains(string(data), sentinel) {
+			t.Error("the listener is lent a sender's key")
+		}
+	}
+}
+
 // The automation worker's connection, and its identity, never reach a
 // controller or glance pass, and a pass holds only the identities of the
 // connections it is given.

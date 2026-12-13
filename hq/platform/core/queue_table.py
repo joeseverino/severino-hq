@@ -108,7 +108,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any, wher
 
 def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, folded: str = "") -> Iterable[Row]:
     for entry in items:
-        item = decision(entry)
+        item = decision(entry, here=where.here)
         away = triage(item, sorts=where.triage)
         title = _title(context, item, where)
         if item.get("aside"):

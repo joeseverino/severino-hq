@@ -9,7 +9,7 @@ name no unit, so one added to ``deploy/systemd`` is covered once installed.
 import shlex
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils.text import get_text_list
@@ -38,7 +38,7 @@ from .model import (
     LookInto,
     matter_key,
 )
-from .steps import ByHand, Do, Fix, Why, Yours, on_unit
+from .steps import ByHand, Do, Does, Fix, Why, Yours, on_unit, unit_key
 
 # ``LoadState`` when systemd holds the unit's configuration, and
 # ``UnitFileState`` when the file is there and nothing starts it at boot.
@@ -237,9 +237,8 @@ def unit_causes(estate: FindingEstate, unit: str) -> tuple[str, ...]:
     for node, units in machine_units(estate):
         starts = tuple(each for each in units if unit in (each.unit, each.activates))
         if any(each.unit == unit and each.failed for each in starts):
-            causes.append(matter_key(FAILED, node.id))
-        if any(each.absent for each in starts):
-            causes.append(matter_key(NOT_INSTALLED, node.id))
+            causes.append(matter_key(FAILED, node.id, unit))
+        causes.extend(_set_up_key(node.id, each) for each in starts if each.absent and not each.foreign)
     return tuple(causes)
 
 
@@ -263,7 +262,6 @@ def stopped_reporting(
     # whose unit stopped is started.
     runs = any(each.unit == unit and each.active == "active" for _, units in machine_units(estate) for each in units)
     verb = "restart" if runs else "start"
-    start = ByHand("Start worker", f"sudo systemctl {verb} {shlex.quote(unit)}", Why.NOT_GRANTED)
 
     return Finding(
         rule=rule,
@@ -274,7 +272,7 @@ def stopped_reporting(
         severity=severity,
         gist=say(t"Last seen {when(seen_at)}."),
         evidence=(("Last seen", when(seen_at)),),
-        fixes=on_unit(f"infrastructure.resource.{verb}", unit, (start,), intent="Start worker"),
+        fixes=on_unit(f"infrastructure.resource.{verb}", unit, None, intent="Start worker"),
         primary=primary,
         follows=unit_causes(estate, unit),
         look_into=LookInto(machine=unit_machine(estate, unit), service_unit=unit),
@@ -292,13 +290,10 @@ def _failed_when(machine: str, unit: UnitState) -> Figure | Phrase:
     return when(unit.ended_at) if unit.ended_at else say(t"before {Code(machine)} last started")
 
 
-def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
-    """Since when failed units have not run: the one's failure, or the last of several."""
+def _not_run_since(machine: str, unit: UnitState) -> str:
+    """Since when a failed unit has not run: its failure."""
 
-    last = max(failed, key=lambda unit: moment(unit.ended_at) or datetime.min.replace(tzinfo=UTC))
-    if len(failed) == 1:
-        return say(t"Ended {Quoted(_ended(last))}, {_failed_when(machine, last)}.")
-    return say(t"None has run since the last of them failed {_failed_when(machine, last)}.")
+    return say(t"Ended {Quoted(_ended(unit))}, {_failed_when(machine, unit)}.")
 
 
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -318,47 +313,30 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
         # A unit a timer, path or socket starts runs again on its own; one nothing
         # starts again stays down until someone does.
         scheduled = {unit.activates for unit in units if unit.starter}
-        found.append(
+        # One for each unit, its row titled by it with its own start, so no
+        # row offers two starts its words cannot tell apart.
+        found.extend(
             Finding(
                 rule=FAILED,
                 subject=node.id,
+                part=unit.unit,
                 scope=UNIT_KIND,
-                claim=f"{failed[0].named} failed"
-                if len(failed) == 1
-                else f"{counted(len(failed), 'HQ unit', 'HQ units')} failed",
-                severity=Tone.ATTENTION if all(unit.unit in scheduled for unit in failed) else Tone.SERIOUS,
-                # What HQ's own program said as the run failed, where one unit
-                # failed and said it; each one's, beside it, where several did.
-                gist=(_why(failed[0]) if len(failed) == 1 and failed[0].status else _not_run_since(node.label, failed)),
-                evidence=tuple(
-                    item
-                    for unit in failed
-                    for item in (
-                        ("Job", unit.unit.said),
-                        ("How it ended", _ended(unit)),
-                        *((("Why", _why(unit)),) if unit.status and len(failed) > 1 else ()),
-                        ("Failed", _failed_when(node.label, unit)),
-                    )
+                claim=f"{unit.named} failed",
+                severity=Tone.ATTENTION if unit.unit in scheduled else Tone.SERIOUS,
+                # What HQ's own program said as the run failed, where it said it.
+                gist=_why(unit) if unit.status else _not_run_since(node.label, unit),
+                evidence=(
+                    ("Job", unit.unit.said),
+                    ("How it ended", _ended(unit)),
+                    ("Failed", _failed_when(node.label, unit)),
                 ),
-                fixes=tuple(
-                    step
-                    for unit in failed
-                    for step in on_unit(
-                        "infrastructure.resource.start",
-                        unit.unit,
-                        ByHand.on(
-                            node.label,
-                            f"Start {unit.named}",
-                            f"systemctl start {shlex.quote(unit.unit)}",
-                            Why.NOT_GRANTED,
-                        ),
-                    )
-                ),
-                look_into=LookInto(service_unit=failed[0].unit if len(failed) == 1 else ""),
+                fixes=on_unit("infrastructure.resource.start", unit.unit, node.label),
+                look_into=LookInto(service_unit=unit.unit),
                 # A job cannot start without a unit it requires, so its failure
                 # follows from that unit not being set up.
-                follows=(matter_key(NOT_INSTALLED, node.id),) if _requires_absent(failed, units) else (),
+                follows=_set_up_first(node.id, unit, units),
             )
+            for unit in sorted(failed, key=lambda each: f"{each.named} failed")
         )
     return tuple(found)
 
@@ -380,9 +358,7 @@ _failed_by_name = OnEachMachine(
     fixes=lambda node, row: tuple(
         step
         for unit in row.failed
-        for step in ByHand.on(
-            node.label, f"Start {unit.said}", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED
-        )
+        for step in ByHand.on(node.label, "Restart", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED)
     ),
 )
 
@@ -401,11 +377,20 @@ def _why(unit: UnitState) -> Quoted:
     return Quoted(ended(capfirst(unit.status)))
 
 
-def _requires_absent(failed: tuple[UnitState, ...], units: tuple[UnitState, ...]) -> bool:
-    """Whether a failed unit requires one of ``units`` that is not set up."""
+def _set_up_first(node: str, failed: UnitState, units: tuple[UnitState, ...]) -> tuple[str, ...]:
+    """The findings that each unit ``failed`` requires and ``units`` holds as
+    not set up are, so its failure follows from them."""
 
-    absent = {unit.unit for unit in units if unit.absent and not unit.foreign}
-    return any(name in absent for unit in failed for name in unit.requires)
+    absent = {unit.unit: unit for unit in units if unit.absent and not unit.foreign}
+    return tuple(dict.fromkeys(_set_up_key(node, absent[name]) for name in failed.requires if name in absent))
+
+
+def _set_up_key(node: str, unit: UnitState) -> str:
+    """The finding that says ``unit`` on ``node`` is not set up: the
+    machine's own where installing HQ's release sets it up, since that one
+    step sets up every unit it ships, else the unit's."""
+
+    return matter_key(NOT_INSTALLED, node, "" if unit.absent == INSTALLED_BY_RELEASE else unit.unit)
 
 
 @dataclass(frozen=True, slots=True)
@@ -425,19 +410,21 @@ class Setup:
 # Installing the release installs, enables and starts every unit it ships
 # (``hq-host install``); a unit it installed that is off or idle needs only
 # turning on or starting, each a verb HQ asks of its own units.
+INSTALLED_BY_RELEASE = "Not installed"
+
 SETUP = {
-    "Not installed": Setup(
+    INSTALLED_BY_RELEASE: Setup(
         "Installing HQ's release sets {it} up.", "Install HQ's release", lambda _unit: f"{HQ_HOST} install", ()
     ),
     "Switched off": Setup(
         "Turning {it} on sets {it} up.",
-        "Turn on {unit}",
+        "Turn on",
         lambda unit: f"systemctl enable --now {shlex.quote(unit.unit)}",
         ("infrastructure.resource.enable", "infrastructure.resource.start"),
     ),
     "Not started": Setup(
         "Starting {it} sets {it} up.",
-        "Start {unit}",
+        "Start",
         lambda unit: f"systemctl start {shlex.quote(unit.unit)}",
         ("infrastructure.resource.start",),
     ),
@@ -459,12 +446,14 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
         command = setup.command(unit)
         if command in steps:
             continue
-        by_hand = ByHand.on(node.label, setup.label.format(unit=unit.named), command, Why.NOT_GRANTED)
-        verbs = setup.verbs or ("",)
-        steps[command] = tuple(
-            fix
-            for index, verb in enumerate(verbs)
-            for fix in (on_unit(verb, unit.unit, by_hand if index == 0 else ()) if verb else by_hand)
+        if not setup.verbs:
+            steps[command] = ByHand.on(node.label, setup.label, command, Why.NOT_GRANTED)
+            continue
+        first, *rest = setup.verbs
+        key = unit_key(unit.unit)
+        steps[command] = (
+            *on_unit(first, unit.unit, node.label, command=command, intent=setup.label),
+            *(Does(verb, key) for verb in rest if key),
         )
     return sentence, tuple(fix for fixes in steps.values() for fix in fixes)
 
@@ -481,21 +470,34 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
         absent = tuple(unit for unit in units if unit.absent and not unit.foreign)
         if not absent:
             continue
-        sentence, steps = _set_up(node, absent)
-        found.append(
-            Finding(
-                rule=NOT_INSTALLED,
-                subject=node.id,
-                scope=UNIT_KIND,
-                claim=f"{absent[0].named} is not set up"
-                if len(absent) == 1
-                else f"{counted(len(absent), 'HQ unit', 'HQ units')} are not set up",
-                severity=Tone.SERIOUS,
-                gist=sentence,
-                evidence=tuple(item for unit in absent for item in (("Job", unit.unit.said), ("State", unit.absent))),
-                fixes=steps,
+        # Installing HQ's release sets up every unit it ships, so those it
+        # would install are the machine's one finding; each unit that only
+        # needs turning on or starting is its own, titled by it with its own
+        # press, so no row offers two its words cannot tell apart.
+        installed = tuple(unit for unit in absent if unit.absent == INSTALLED_BY_RELEASE)
+        groups = [(installed, "")] if installed else []
+        groups += [((unit,), unit.unit) for unit in absent if unit.absent != INSTALLED_BY_RELEASE]
+        mine = []
+        for group, part in groups:
+            sentence, steps = _set_up(node, group)
+            mine.append(
+                Finding(
+                    rule=NOT_INSTALLED,
+                    subject=node.id,
+                    part=part,
+                    scope=UNIT_KIND,
+                    claim=f"{group[0].named} is not set up"
+                    if len(group) == 1
+                    else f"{counted(len(group), 'HQ unit', 'HQ units')} are not set up",
+                    severity=Tone.SERIOUS,
+                    gist=sentence,
+                    evidence=tuple(
+                        item for unit in group for item in (("Job", unit.unit.said), ("State", unit.absent))
+                    ),
+                    fixes=steps,
+                )
             )
-        )
+        found.extend(sorted(mine, key=lambda finding: str(finding.claim)))
     return tuple(found)
 
 
@@ -593,14 +595,7 @@ _restarting = OnEachMachine(
         ("How it last ended", _ended(unit)),
     ),
     fixes=lambda node, unit: on_unit(
-        "infrastructure.resource.reset_failed",
-        unit.unit,
-        ByHand.on(
-            node.label,
-            "Clear restart count",
-            f"systemctl reset-failed {shlex.quote(unit.unit)}",
-            Why.NOT_GRANTED,
-        ),
+        "infrastructure.resource.reset_failed", unit.unit, node.label, intent="Clear restart count"
     ),
 )
 

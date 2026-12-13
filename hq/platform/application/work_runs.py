@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
-from django.db.models import Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
+from django.db.models import BooleanField, Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.db.models.lookups import Exact
@@ -20,11 +20,11 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
-lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
+lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE, SCHEDULER
 
 from .asks import DONE, FAILED, LIVE, Standing, read_standing
 from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
-from .conditions import PROBLEMS, holding
+from .conditions import PROBLEMS, READY, held_since, holding
 from .doors import NOBODY, Attribution
 from .projection import Combined, read_once
 from .quoted import Quoted
@@ -176,11 +176,13 @@ class WorkRun:
 @dataclass(frozen=True, slots=True)
 class WorkKind:
     """A kind of work by its latest run: the name the list filters it by, what
-    it is called, and how that run is seen (``JobState``'s value)."""
+    it is called, how that run is seen (``JobState``'s value), and whether it
+    is still failing (``_failing``)."""
 
     kind: str
     title: str
     state: str
+    failing: bool = False
 
 
 def job_seen_state(now: datetime) -> Case:
@@ -290,10 +292,54 @@ def _runs_latest() -> Exists:
     return ~Exists(later)
 
 
-def _lead(latest: Exists) -> Case:
-    """0 where the row is its kind's latest run and it ended badly, else 1."""
+def _superseded(now: datetime) -> list[str]:
+    """Each operation, latest of its action on its record and ended badly,
+    whose record has read Ready since it ended: what it was asked to make
+    true holds, so it fails no more though its run keeps its state. Read
+    once for a page."""
 
-    return Case(When(latest & Q(seen__in=ENDED_BADLY), then=Value(0)), default=Value(1), output_field=IntegerField())
+    def build() -> list[str]:
+        ended = OperationRequest.objects.annotate(seen=run_seen_state(now)).filter(_runs_latest(), seen__in=ENDED_BADLY)
+        return [
+            str(operation.pk)
+            for operation in ended.select_related("resource")
+            if operation.resource is not None
+            and (ready := held_since(operation.resource.conditions, READY)) is not None
+            and ready > (operation.completed_at or operation.updated_at)
+        ]
+
+    return read_once("work_runs.superseded", build)
+
+
+def _failing(latest: Exists, now: datetime) -> Q:
+    """Where a row is its kind's latest run and ended badly, and nothing has
+    superseded it since (``_superseded``): what Runs names as still failing,
+    and leads with."""
+
+    return latest & Q(seen__in=ENDED_BADLY) & ~Q(pk__in=_superseded(now))
+
+
+def _lead(failing: Q) -> Case:
+    """0 where the row is still failing (``_failing``), else 1."""
+
+    return Case(When(failing, then=Value(0)), default=Value(1), output_field=IntegerField())
+
+
+def _holds(condition: Q) -> Case:
+    """Whether a row meets ``condition``, as a column of its own."""
+
+    return Case(When(condition, then=Value(True)), default=Value(False), output_field=BooleanField())
+
+
+def _routine() -> Q:
+    """A job that is HQ's own bookkeeping: started by its schedule, ended
+    well and saying nothing it did, which Runs leaves out until asked."""
+
+    return Q(actor=SCHEDULER, state=JobState.SUCCEEDED, note="")
+
+
+# What the list keeps while its routine toggle is off.
+NOT_ROUTINE = Q(routine=False)
 
 
 def _rows(rows: QuerySet, source: Source) -> QuerySet:
@@ -309,15 +355,18 @@ def work(search: str = "") -> Combined:
     database; ``hydrated`` turns a page of it into ``WorkRun`` rows."""
 
     now = timezone.now()
-    jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title())
-    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind())
+    jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), routine=_holds(_routine()))
+    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind(), routine=Value(False))
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(
             Q(procedure__icontains=search) | Q(title__icontains=search) | Q(said__icontains=search)
         )
     return Combined(
-        (_rows(jobs.annotate(lead=_lead(_jobs_latest())), JOB), _rows(runs.annotate(lead=_lead(_runs_latest())), RUN))
+        (
+            _rows(jobs.annotate(lead=_lead(_failing(_jobs_latest(), now))), JOB),
+            _rows(runs.annotate(lead=_lead(_failing(_runs_latest(), now))), RUN),
+        )
     )
 
 
@@ -351,7 +400,8 @@ def _titled() -> list[WorkKind]:
             WorkKind(
                 ",".join(found.kind for found in alike),
                 title,
-                next((found.state for found in alike if found.state in ENDED_BADLY), alike[0].state),
+                next((found.state for found in alike if found.failing), alike[0].state),
+                any(found.failing for found in alike),
             )
             for title, alike in kinds.items()
         ),
@@ -363,10 +413,12 @@ def _kinds() -> list[WorkKind]:
     """Each kind of work that has run, by its latest run."""
 
     now = timezone.now()
+    columns = ("named", "title", "seen", "procedure", "failing")
     jobs = (
         Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), named=F("kind"), procedure=Value(""))
         .filter(_jobs_latest())
-        .values_list("named", "title", "seen", "procedure")
+        .annotate(failing=_holds(_failing(_jobs_latest(), now)))
+        .values_list(*columns)
         .order_by()
     )
     runs = (
@@ -374,16 +426,17 @@ def _kinds() -> list[WorkKind]:
             seen=run_seen_state(now), title=_run_title(), named=_run_kind(), procedure=_run_procedure()
         )
         .filter(_runs_latest())
-        .values_list("named", "title", "seen", "procedure")
+        .annotate(failing=_holds(_failing(_runs_latest(), now)))
+        .values_list(*columns)
         .order_by()
     )
     titles = automation_adoption.playbook_titles()
     latest: dict[str, WorkKind] = {}
-    for named, title, seen, procedure in jobs.union(runs, all=True).order_by():
+    for named, title, seen, procedure, failing in jobs.union(runs, all=True).order_by():
         # A kind asked of several records (a restart) stands as its worst latest
         # run, and of two latest made in the same instant one names it.
-        if named not in latest or seen in ENDED_BADLY:
-            latest[named] = WorkKind(named, run_title(procedure, titles) if procedure else title, seen)
+        if named not in latest or failing:
+            latest[named] = WorkKind(named, run_title(procedure, titles) if procedure else title, seen, bool(failing))
     return list(latest.values())
 
 

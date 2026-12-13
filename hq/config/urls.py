@@ -46,7 +46,6 @@ from hq.platform.core.views import (
     AgentDeviceBlockView,
     AgentGrantView,
     AgentPolicyView,
-    AgentRemoveView,
     AvatarView,
     ConnectionPageView,
     DemoModeView,
@@ -126,7 +125,6 @@ urlpatterns = [
     path("avatar/<str:digest>/", AvatarView.as_view(), name="avatar"),
     path("agents/", AgentPolicyView.as_view(), name="agent_policy"),
     path("agents/block/", AgentBlockView.as_view(), name="agent_block"),
-    path("agents/remove/", AgentRemoveView.as_view(), name="agent_remove"),
     path("agents/devices/", OwnDeviceView.as_view(), name="own_device"),
     path("agents/grants/<str:client_id>/", AgentGrantView.as_view(), name="agent_grant"),
     path("agents/agent-devices/approval/", AgentDeviceApprovalView.as_view(), name="agent_device_approval"),
@@ -177,4 +175,6 @@ if settings.SEVERINO_SCRATCH_ACCOUNT:
 if settings.SEVERINO_DEBUG_TOOLBAR:
     urlpatterns.extend(debug_toolbar_urls())
 
+handler403 = "hq.platform.core.error_views.permission_denied"
+handler404 = "hq.platform.core.error_views.page_not_found"
 handler500 = "hq.platform.core.error_views.server_error"

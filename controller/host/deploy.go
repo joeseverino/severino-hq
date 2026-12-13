@@ -194,7 +194,13 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 		return fmt.Errorf("no release is recorded to roll back to: %w", err)
 	}
 	// Before anything live is held: a release refused here leaves production
-	// running as it was, with only what preinstall adds beside it.
+	// running as it was, with only what preinstall adds beside it. The
+	// programs its units run come first, at this release's pins and the
+	// verifier among them, so each setup after, a rollback's included, finds
+	// them in place without the network.
+	if err := d.Programs(ctx); err != nil {
+		return err
+	}
 	runner, err := d.pullRunner(ctx, image)
 	if err != nil {
 		return err

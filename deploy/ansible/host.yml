@@ -64,7 +64,7 @@
         path: "{{ systemd_dir }}/{{ item }}"
         state: directory
         mode: "0755"
-      loop: "{{ (shipped | select('search', '/') | map('dirname') + [secrets_unit ~ '.d', host.runner.unit ~ '.d']) | unique }}"
+      loop: "{{ (shipped | select('search', '/') | map('dirname') + [secrets_unit ~ '.d', host.runner.unit ~ '.d', 'severino-hq-workerd.socket.d']) | unique }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
       register: directories
@@ -91,6 +91,7 @@
         - {template: estate.conf.j2, dest: "{{ secrets_unit }}.d/10-estate.conf"}
         - {template: connect.conf.j2, dest: "{{ secrets_unit }}.d/20-connect.conf"}
         - {template: runner-identity.conf.j2, dest: "{{ host.runner.unit }}.d/10-runner-identity.conf"}
+        - {template: workerd-senders.conf.j2, dest: severino-hq-workerd.socket.d/10-senders.conf}
       loop_control:
         label: "{{ systemd_dir }}/{{ item.dest }}"
       when: item.dest | dirname not in unmade

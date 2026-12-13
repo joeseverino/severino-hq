@@ -40,12 +40,13 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource
+from hq.domains.control_plane.provider_spec import LOGOUT_ARRIVAL
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import readings
 from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel
 from .moments import moment
-lazy from . import outbound_work
+lazy from . import outbound_work, sessions
 lazy from .cadence import ask
 
 # A channel reports far more often than an age is worded.
@@ -98,13 +99,21 @@ def apply_events(batch: InboundBatch) -> dict[str, Any]:
             continue
         told = _told(arrived)
         spec, subject = INBOUND[arrived["provider"]], arrived.get("subject", "")
-        declared = spec.reads(arrived["event"], told.get("fact"))
-        settled = spec.settles(arrived["event"], subject)
-        kinds = () if settled else outbound_work.wanted(declared, subject)
-        # One whose every read would find nothing, and that tells nothing, has no reader.
-        if declared and not kinds and not told and not settled:
-            unwanted += 1
-            continue
+        if spec.logout_path and arrived["event"] == LOGOUT_ARRIVAL:
+            # Its token is its only credential, verified here as HQ's logout
+            # view verifies one; who it names is its subject once it is.
+            logout = sessions.end_sessions(arrived.get("token", ""))
+            subject, applied = logout.subject, logout.ended is sessions.Ended.ENDED
+            kinds: tuple[str, ...] = ()
+        else:
+            declared = spec.reads(arrived["event"], told.get("fact"))
+            settled = spec.settles(arrived["event"], subject)
+            kinds = () if settled else outbound_work.wanted(declared, subject)
+            # One whose every read would find nothing, and that tells nothing, has no reader.
+            if declared and not kinds and not told and not settled:
+                unwanted += 1
+                continue
+            applied = bool(kinds or told or settled)
         new[delivery] = InboundEvent(
             provider=arrived["provider"],
             event=arrived["event"],
@@ -112,7 +121,7 @@ def apply_events(batch: InboundBatch) -> dict[str, Any]:
             delivery_id=arrived["delivery_id"],
             source=source,
             received_at=moment(arrived["received_at"]),
-            outcome=InboundOutcome.APPLIED if kinds or told or settled else InboundOutcome.IGNORED,
+            outcome=InboundOutcome.APPLIED if applied else InboundOutcome.IGNORED,
             reads=list(kinds),
         )
         if told:

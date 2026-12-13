@@ -73,9 +73,7 @@ class SavingADeclarationAppliesItTests(TestCase):
 
     def test_a_kind_applied_only_when_asked_is_not_queued(self):
         save_managed_resource(
-            ManagedResourceCommand(
-                key="a-domain", kind="cloudflare.zone", spec={"zone": "example.com", "connection_ref": "cf-example"}
-            ),
+            ManagedResourceCommand(key="a-domain", kind="cloudflare.zone", spec={"zone": "example.com"}),
             consented=consented(cli_principal()),
         )
 
