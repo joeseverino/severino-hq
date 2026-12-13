@@ -537,7 +537,7 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            # Failing several, its row's one mark leads to the container's page,
+            # Failing several, its row's one press opens the container's page,
             # where each check offers its own.
             box(
                 runtimes=(runtime("web", privileged=True, user="", mounts=[SOCKET]),),
@@ -545,8 +545,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("web", "Runs privileged, holds the Docker socket"),
-                        presses=("infrastructure.resource.update",),
-                        worded=("Mark as intended",),
+                        presses=("Open web",),
                         reason="",
                     ),
                 ),

@@ -169,7 +169,6 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
         finding.severity,
         str(finding.gist) if raised is None or raised.gist is not None else None,
         presses,
-        tuple(press.label for press in finding.presses) if raised is None or raised.worded is not None else None,
         # A fact that links its record is stated by its words.
         tuple((label, str(value)) for label, value in finding.evidence)
         if raised is None or raised.evidence is not None
@@ -192,7 +191,6 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
         raised.severity or rule.severity,
         raised.gist,
         raised.presses,
-        raised.worded,
         raised.evidence,
         raised.steps,
         raised.reason,

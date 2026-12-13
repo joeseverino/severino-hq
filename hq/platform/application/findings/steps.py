@@ -100,20 +100,18 @@ class Does:
 
     It names no command line, so nothing HQ can do is handed out to paste.
     ``intent`` is its words for the press where the command's would not say
-    it; ``part`` names the one of its finding's parts it acts on (a unit, a
-    check), said with those words where another press shares them, and
-    ``at`` the page that offers a press for each part, where presses that
-    share their words lead instead, as one; ``url``
-    and ``method`` name a route that runs it on something other than its
-    target; ``refused`` is why it is held back now, said beside its press,
-    which stays drawn unusable."""
+    it; ``at`` is the link to the page that offers a press for each of its
+    finding's parts (a check), which a finding whose presses repeat their
+    words part by part offers in their place; ``url`` and ``method`` name a
+    route that runs it on something other than its target; ``refused`` is
+    why it is held back now, said beside its press, which stays drawn
+    unusable."""
 
     capability: str
     target: str = ""
     by_hand: ByHand | None = None
     intent: str = ""
-    part: str = ""
-    at: str = ""
+    at: ActionLink | None = None
     variant: str = ""
     url: str = ""
     method: str = "GET"
@@ -318,4 +316,4 @@ def on_unit(
     )
     if not (key := unit_key(unit)):
         return by_hand
-    return (Does(capability, key, by_hand=by_hand[0] if by_hand else None, intent=intent, part=unit),)
+    return (Does(capability, key, by_hand=by_hand[0] if by_hand else None, intent=intent),)

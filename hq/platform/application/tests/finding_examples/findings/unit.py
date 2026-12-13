@@ -159,7 +159,7 @@ EXAMPLES = (
                 given=lambda: declare("example-unit", KIND, {"unit": SERVICE}),
                 raises=(Raised(FAILED, presses=("infrastructure.resource.start",)),),
             ),
-            # Two it declares are each started by a press that names its unit.
+            # Two it declares are each their own, titled by the unit with its own start.
             Example(
                 readings={KIND: (failed(), failed(OTHER))},
                 given=lambda: (
@@ -167,12 +167,8 @@ EXAMPLES = (
                     declare("example-other", KIND, {"unit": OTHER}),
                 ),
                 raises=(
-                    Raised(
-                        on_host("2 HQ units failed"),
-                        presses=("infrastructure.resource.start", "infrastructure.resource.start"),
-                        worded=(f"Start: {SERVICE}", f"Start: {OTHER}"),
-                        reason="",
-                    ),
+                    Raised(on_host(f"{OTHER} failed"), presses=("infrastructure.resource.start",), reason=""),
+                    Raised(FAILED, presses=("infrastructure.resource.start",), reason=""),
                 ),
             ),
             # A failed job its timer starts again is attention.
@@ -182,14 +178,21 @@ EXAMPLES = (
                 failed(),
                 timer(),
                 failed("severino-hq-example-web.service"),
-                raises=(on("example-controller", "2 HQ units failed"),),
+                raises=(
+                    on_host("severino-hq-example-web.service failed"),
+                    Raised(FAILED, severity=Tone.ATTENTION),
+                ),
             ),
-            # Every failed unit on a machine is one finding.
+            # Each failed unit on a machine is a finding of its own.
             raising(
                 failed(),
                 failed(TIMER, result="resources"),
                 failed("severino-hq-example-job@example.work.service"),
-                raises=(on("example-controller", "3 HQ units failed"),),
+                raises=(
+                    on_host("severino-hq-example-job@example.work.service failed"),
+                    FAILED,
+                    on_host(f"{TIMER} failed"),
+                ),
             ),
             # A looping service that failed is a failed one, called by its title.
             raising(

@@ -318,11 +318,11 @@ def offered(
     order, a ``Does`` they may not press said by its ``by_hand``. ``reads`` is
     what a fix that reads again reads.
 
-    Presses that share their words, each offered once per part (a start per
-    unit, a mark per check), lead as one to the page that offers each, where
-    they name it, or else each say the part they act on, so side by side a
-    reader tells which does what; where neither tells them apart, the first
-    is offered alone, so a finding never loses its press."""
+    Presses whose words repeat, each offered once per part (a mark per
+    check), would not say side by side which does what: every press that
+    names the page offering each part's own (``Does.at``) gives way to the
+    one link there, and where none names it the first is offered alone, so
+    a finding never loses its press."""
 
     pressed: dict[str, dict[tuple[str, str], tuple[Does, Press]]] = {}
     rest: list[ByHand | Do] = []
@@ -333,35 +333,16 @@ def offered(
             pressed.setdefault(press.link.label, {}).setdefault((press.link.method, press.link.url), (fix, press))
         elif fix.by_hand is not None:
             rest.append(fix.by_hand)
-    told: dict[tuple[str, str], Press] = {}
+    repeated = [tuple(same.values()) for same in pressed.values() if len(same) > 1]
+    pages = {fix.at for same in repeated for fix, _ in same if fix.at is not None}
+    kept: dict[tuple[str, str], Press] = {}
     for same in pressed.values():
-        for press in _told_apart(tuple(same.values()), principal, subject, reads):
-            told.setdefault((press.link.method, press.link.url), press)
-    return (*told.values(), *rest)
-
-
-def _told_apart(
-    same: tuple[tuple[Does, Press], ...],
-    principal: Principal,
-    subject: TopologyNode | None,
-    reads: cadence.ControllerSweepCommand | None,
-) -> tuple[Press, ...]:
-    """Presses of one finding that share their words: one leading to the page
-    that offers each part's press, where they name one; else each worded with
-    the part it acts on; else the first alone, where their parts do not tell
-    them apart."""
-
-    if len(same) == 1:
-        return (same[0][1],)
-    first = same[0][0]
-    if first.at and all(fix.at == first.at for fix, _ in same):
-        led = _press(replace(first, url=first.at, method="GET", refused=""), principal, subject, reads)
-        return (led,) if led else (same[0][1],)
-    parts = [fix.part for fix, _ in same]
-    if not all(parts) or len(set(parts)) < len(parts):
-        return (same[0][1],)
-    worded = (_press(replace(fix, intent=f"{fix.label}: {fix.part}"), principal, subject, reads) for fix, _ in same)
-    return tuple(press for press in worded if press is not None)
+        for fix, press in same.values():
+            if fix.at in pages:
+                kept.setdefault(("GET", fix.at.url), Press(fix.at))
+            elif len(same) == 1 or (fix, press) == next(iter(same.values())):
+                kept.setdefault((press.link.method, press.link.url), press)
+    return (*kept.values(), *rest)
 
 
 def _resolved(

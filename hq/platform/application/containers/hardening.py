@@ -17,6 +17,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.routes import reverse
 
+from ..action_links import open_link
 from ..command_routes import command_reach
 from ..entity_links import container_link
 from ..findings.standard import Help
@@ -499,10 +500,11 @@ def help_for(item: Container, check: Check) -> Help:
     # Fixing it comes before marking it intended, where HQ can fix it.
     fix = fix_press(item, check.id)
     fixes = (*((fix,) if fix else ()), *remedies)
-    # Each check's press is offered on the container's page, where a row
-    # failing several leads.
-    at = container_link(item.machine.name, item.running.name, item.running.watcher).url
-    return Help(fixes=(*(replace(each, part=check.unmet, at=at) for each in fixes), *((step,) if step else ())))
+    # Each check's press is offered on the container's page, which a row
+    # failing several opens instead.
+    page = container_link(item.machine.name, item.running.name, item.running.watcher)
+    at = next(iter(open_link(page.label, page.url)), None)
+    return Help(fixes=(*(replace(each, at=at) for each in fixes), *((step,) if step else ())))
 
 
 def _intended(item: Container, check: Check) -> Does:

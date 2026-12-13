@@ -101,8 +101,6 @@ class Raised:
     # What HQ read of this one, as its row says it under the title.
     gist: str | None = None
     presses: tuple[str, ...] = ()
-    # The words on those presses, where an example is about them.
-    worded: tuple[str, ...] | None = None
     evidence: tuple[tuple[str, str], ...] | None = None
     steps: tuple[ByHand | Do, ...] | None = None
     # Why HQ offers no press for it, as its row says it beside its steps.

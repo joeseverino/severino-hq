@@ -9,7 +9,7 @@ name no unit, so one added to ``deploy/systemd`` is covered once installed.
 import shlex
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils.text import get_text_list
@@ -237,7 +237,7 @@ def unit_causes(estate: FindingEstate, unit: str) -> tuple[str, ...]:
     for node, units in machine_units(estate):
         starts = tuple(each for each in units if unit in (each.unit, each.activates))
         if any(each.unit == unit and each.failed for each in starts):
-            causes.append(matter_key(FAILED, node.id))
+            causes.append(matter_key(FAILED, node.id, unit))
         if any(each.absent for each in starts):
             causes.append(matter_key(NOT_INSTALLED, node.id))
     return tuple(causes)
@@ -291,13 +291,10 @@ def _failed_when(machine: str, unit: UnitState) -> Figure | Phrase:
     return when(unit.ended_at) if unit.ended_at else say(t"before {Code(machine)} last started")
 
 
-def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
-    """Since when failed units have not run: the one's failure, or the last of several."""
+def _not_run_since(machine: str, unit: UnitState) -> str:
+    """Since when a failed unit has not run: its failure."""
 
-    last = max(failed, key=lambda unit: moment(unit.ended_at) or datetime.min.replace(tzinfo=UTC))
-    if len(failed) == 1:
-        return say(t"Ended {Quoted(_ended(last))}, {_failed_when(machine, last)}.")
-    return say(t"None has run since the last of them failed {_failed_when(machine, last)}.")
+    return say(t"Ended {Quoted(_ended(unit))}, {_failed_when(machine, unit)}.")
 
 
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -317,36 +314,30 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
         # A unit a timer, path or socket starts runs again on its own; one nothing
         # starts again stays down until someone does.
         scheduled = {unit.activates for unit in units if unit.starter}
-        found.append(
+        # One for each unit, its row titled by it with its own start, so no
+        # row offers two starts its words cannot tell apart.
+        found.extend(
             Finding(
                 rule=FAILED,
                 subject=node.id,
+                part=unit.unit,
                 scope=UNIT_KIND,
-                claim=f"{failed[0].named} failed"
-                if len(failed) == 1
-                else f"{counted(len(failed), 'HQ unit', 'HQ units')} failed",
-                severity=Tone.ATTENTION if all(unit.unit in scheduled for unit in failed) else Tone.SERIOUS,
-                # What HQ's own program said as the run failed, where one unit
-                # failed and said it; each one's, beside it, where several did.
-                gist=(_why(failed[0]) if len(failed) == 1 and failed[0].status else _not_run_since(node.label, failed)),
-                evidence=tuple(
-                    item
-                    for unit in failed
-                    for item in (
-                        ("Job", unit.unit.said),
-                        ("How it ended", _ended(unit)),
-                        *((("Why", _why(unit)),) if unit.status and len(failed) > 1 else ()),
-                        ("Failed", _failed_when(node.label, unit)),
-                    )
+                claim=f"{unit.named} failed",
+                severity=Tone.ATTENTION if unit.unit in scheduled else Tone.SERIOUS,
+                # What HQ's own program said as the run failed, where it said it.
+                gist=_why(unit) if unit.status else _not_run_since(node.label, unit),
+                evidence=(
+                    ("Job", unit.unit.said),
+                    ("How it ended", _ended(unit)),
+                    ("Failed", _failed_when(node.label, unit)),
                 ),
-                fixes=tuple(
-                    step for unit in failed for step in on_unit("infrastructure.resource.start", unit.unit, node.label)
-                ),
-                look_into=LookInto(service_unit=failed[0].unit if len(failed) == 1 else ""),
+                fixes=on_unit("infrastructure.resource.start", unit.unit, node.label),
+                look_into=LookInto(service_unit=unit.unit),
                 # A job cannot start without a unit it requires, so its failure
                 # follows from that unit not being set up.
-                follows=(matter_key(NOT_INSTALLED, node.id),) if _requires_absent(failed, units) else (),
+                follows=(matter_key(NOT_INSTALLED, node.id),) if _requires_absent((unit,), units) else (),
             )
+            for unit in sorted(failed, key=lambda each: f"{each.named} failed")
         )
     return tuple(found)
 
@@ -452,7 +443,7 @@ def _set_up(node: TopologyNode, absent: tuple[UnitState, ...]) -> tuple[str, tup
         key = unit_key(unit.unit)
         steps[command] = (
             *on_unit(first, unit.unit, node.label, command=command, intent=setup.label),
-            *(Does(verb, key, part=unit.unit) for verb in rest if key),
+            *(Does(verb, key) for verb in rest if key),
         )
     return sentence, tuple(fix for fixes in steps.values() for fix in fixes)
 
