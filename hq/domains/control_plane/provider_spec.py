@@ -675,6 +675,10 @@ class ProviderSpec:
     # empty. Required-ness describes the model; this describes the conversation,
     # and only the provider knows which of its own knobs are which.
     advanced_fields: tuple[str, ...] = ()
+    # Fields that say what a record is, where another value is another record
+    # (the domain HQ tracks): a kind whose every field is one offers no edit
+    # (``editable``).
+    fixed_fields: tuple[str, ...] = ()
     # What changing a field actually causes, as ``((field, sentence), ...)``.
     # Saving a new name onto a certificate is not "saving": HQ notices the
     # deployed certificate no longer covers what is declared and re-issues it
@@ -957,6 +961,14 @@ class ProviderSpec:
         fields = self.spec_type.model_fields
         if unknown := [name for name, _ in self.change_effects if name not in fields]:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
+        if unknown := [name for name in self.fixed_fields if name not in fields]:
+            raise ValueError(f"{self.kind!r} holds {', '.join(unknown)} fixed, a field its spec lacks.")
+
+    @property
+    def editable(self) -> bool:
+        """Whether a record of this kind has a field an edit can change."""
+
+        return bool(self.spec_type.model_fields.keys() - set(self.fixed_fields))
 
     @property
     def uncompared_fields(self) -> frozenset[str]:

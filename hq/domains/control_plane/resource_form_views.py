@@ -64,8 +64,9 @@ class ResourceFormView(CapabilityCommandMixin, FormView):
     def resource(self) -> ManagedResource | None:
         key = self.kwargs.get("key")
         resource = get_object_or_404(ManagedResource, key=key) if key else None
-        # A withheld kind's form would print its spec; its own page changes it.
-        if resource is not None and spec_withheld(resource.kind):
+        # A withheld kind's form would print its spec; its own page changes
+        # it. A kind with nothing an edit can change has no edit.
+        if resource is not None and (spec_withheld(resource.kind) or not PROVIDERS[resource.kind].editable):
             raise Http404
         return resource
 

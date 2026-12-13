@@ -158,6 +158,18 @@ def _linked_readout(readout: tuple[ReadoutRow, ...], relationships) -> tuple[tup
     return tuple(rows)
 
 
+def _removal_rows(resource) -> dict[str, tuple[tuple[str, str], ...]]:
+    """What a removal's confirmation states about the record: its settings,
+    then each fact its own page states beyond them (the connection serving a
+    domain), so the confirmation says all the page does."""
+
+    rows = _spec_rows(resource.kind, resource.key, resource.spec)
+    beyond = tuple(
+        (row.label, value) for row in readout_rows(resource) if not row.covers and (value := row.observed or row.desired)
+    )
+    return {**rows, "primary": (*rows["primary"], *beyond)}
+
+
 def _removal_note(resource) -> str:
     """What this particular removal costs, if the provider says."""
 
@@ -204,7 +216,7 @@ class ResourceRemoveView(CommandPress):
                 # housekeeping, and removing the last MX record stops the
                 # domain receiving mail.
                 "removal_note": _removal_note(resource),
-                "spec_rows": _spec_rows(resource.kind, resource.key, resource.spec),
+                "spec_rows": _removal_rows(resource),
                 "forget": forget,
                 "holds_records": bool(PROVIDERS[resource.kind].contains),
                 # The reason travels with the press, so it is asked only beside it.

@@ -617,6 +617,7 @@ ZONE = ProviderSpec(
         "reconcile": locked("A domain has no settings to apply."),
     },
     label="Domain",
+    fixed_fields=("zone",),
     stands_for=lambda _key, spec: ("zone", str(spec.get("zone", ""))),
     home=lambda resource: named_page("zones:detail", resource, "zone"),
     console=lambda record: cloudflare_dashboard(record, str(record.get("zone", ""))),

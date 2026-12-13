@@ -34,6 +34,15 @@ class ZonePageTests(TestCase):
 
         self.assertRedirects(response, reverse("zones:detail", args=["example.com"]), fetch_redirect_response=False)
 
+    def test_stopping_tracking_a_domain_states_the_connection_serving_it(self):
+        declare("a-domain", ZONE_KIND, {"zone": "example.com"}, enabled=True)
+        ManagedResource.objects.filter(key="a-domain").update(
+            status={"zone": "example.com", "connection_ref": "example-dns-api"}
+        )
+        response = self.client.get(reverse("control_plane:remove", kwargs={"key": "a-domain"}))
+
+        self.assertContains(response, "example-dns-api")
+
 
 class PublicDnsOffTests(TestCase):
     """With public DNS changes off the records are read-only, so the page
@@ -80,7 +89,10 @@ class PublicDnsOffTests(TestCase):
 
         self.assertTrue(any(href.startswith(edit) for href in offered), offered)
         self.assertIn(remove, offered)
-        self.assertTrue(any(href.startswith(reverse("control_plane:edit", args=["example-com"])) for href in offered))
+        # The domain is all a domain's declaration says, so it has no edit.
+        domain_edit = reverse("control_plane:edit", args=["example-com"])
+        self.assertFalse(any(href.startswith(domain_edit) for href in offered), offered)
+        self.assertEqual(self.client.get(domain_edit).status_code, 404)
 
     @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=False)
     def test_with_changes_off_nothing_offers_a_change_it_would_refuse(self):

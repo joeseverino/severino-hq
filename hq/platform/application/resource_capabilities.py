@@ -116,8 +116,11 @@ def _offered(resource: ManagedResource, provider, removal: str, *, removal_pendi
     # With public DNS changes off, nothing that would change what the public
     # internet sees is offered; forgetting a declaration leaves it live, so stays.
     held = provider is not None and provider.public_effect and not public_dns_enabled()
-    # A withheld kind's form would print its spec; the domain that owns it changes it.
-    editable = not removal_pending and not held and not (provider is not None and provider.withheld)
+    # A withheld kind's form would print its spec; the domain that owns it
+    # changes it. A kind with nothing an edit can change offers none.
+    editable = (
+        not removal_pending and not held and not (provider is not None and (provider.withheld or not provider.editable))
+    )
     removable = removal == "forget" or (removal != "unavailable" and not held)
     return Offered(editable, removable)
 
