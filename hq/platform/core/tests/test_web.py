@@ -262,6 +262,20 @@ class SecurityBoundaryTests(TestCase):
         self.assertEqual(payload["path"], "/search/")
         self.assertEqual(payload["duration_ms"], 4.2)
 
+    def test_json_logs_carry_the_traceback_and_stack_a_record_was_logged_with(self):
+        def logged() -> None:
+            try:
+                raise RuntimeError("An example failure.")
+            except RuntimeError:
+                logging.getLogger("severino.example").error("failed", exc_info=True, stack_info=True)
+
+        with self.assertLogs("severino.example", "ERROR") as logs:
+            logged()
+        payload = json.loads(LineFormatter().format(logs.records[0]))
+
+        self.assertIn("RuntimeError: An example failure.", payload["exception"])
+        self.assertIn("in logged", payload["stack"])
+
     def test_request_user_attribution_is_isolated_between_async_tasks(self):
         async def exercise():
             ready = [asyncio.Event(), asyncio.Event()]

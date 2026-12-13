@@ -100,6 +100,8 @@ class LineFormatter(logging.Formatter):
         } | {field: value for field in self.fields if (value := getattr(record, field, None)) is not None}
         if record.exc_info:
             line["exception"] = self.formatException(record.exc_info)
+        if record.stack_info:
+            line["stack"] = self.formatStack(record.stack_info)
         return json.dumps(line, separators=(",", ":"), ensure_ascii=False)
 
     @override
