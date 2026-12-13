@@ -1,14 +1,13 @@
 """The layout sweeps: the crowded estate's pages without script, with it, and the derived lists at their longest."""
 
 from typing import override
-from unittest import TestLoader
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from hq.platform.core.tests.shards import share, sweep
+from hq.platform.core.tests.shards import sweep
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
 from hq.platform.core.tests.test_browser_fixtures import PAGES
 from tools.browser.layout import LayoutBrowserTests
-from tools.browser.probes.settle import FINISH_TRANSITIONS, PRESS_EVERY_SHOWN, SETTLE
+from tools.browser.probes.settle import PRESS_EVERY_SHOWN, SETTLE
 from tools.browser.stress import stress_pages
 from tools.browser.widths import (
     DENSE,
@@ -16,7 +15,6 @@ from tools.browser.widths import (
     NARROWEST,
     PALETTE_AT,
     UNSCRIPTED,
-    viewport,
 )
 
 
@@ -31,13 +29,7 @@ class SweptLayoutTests(LayoutBrowserTests):
     @classmethod
     @override
     def render(cls):
-        # Each sweep's id, as `mine` shares by it.
-        ids = [
-            f"{cls.__module__}.{cls.__qualname__}.{name}"
-            for name in TestLoader().getTestCaseNames(cls)
-            if getattr(getattr(cls, name), "sweeps", False)
-        ]
-        return stress_pages({page for test in ids for page in share(cls.family(), test)})
+        return stress_pages(cls.pages_to_render(cls.family()))
 
     def own_share(self):
         """This share of the family's pages, the ones the class rendered."""
@@ -62,28 +54,13 @@ class UnscriptedLayoutTests(SweptLayoutTests):
     @sweep
     def test_every_page_keeps_the_layout_rules_without_script(self):
         for name in self.own_share():
-            for width in self.across(name, UNSCRIPTED.widths):
+            for width in self.across(name, UNSCRIPTED):
                 self.hold(name, width, [self.a_heads_note_costs_its_head_no_room, self.every_layout_check_holds])
                 if width in PALETTE_AT:
                     was = self.in_scheme("dark")
                     self.hold(name, width, [self.every_palette_check_holds], scheme="dark")
                     self.in_scheme(was)
                 self.hold_opened(name, width, popovers=width in UNSCRIPTED.popovers_at)
-
-    def across(self, name, widths):
-        """``name`` at each of ``widths``, narrowest first, from one load; a
-        page that does not load fails once."""
-
-        first, *rest = sorted(widths)
-        if not self.loaded(name, first):
-            return
-        yield first
-        for width in rest:
-            self.page.set_viewport_size(viewport(width))
-            # A rule the new width changes may transition; the load it stands
-            # for would have drawn it finished.
-            self.page.evaluate(FINISH_TRANSITIONS)
-            yield width
 
 
 class ScriptedLayoutTests(SweptLayoutTests):
