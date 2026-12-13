@@ -9592,7 +9592,7 @@
       },
       "CloudflareAccessNamesSpec": {
         "additionalProperties": false,
-        "description": "Names HQ keeps off one Access application, each one nothing answers at.",
+        "description": "Names HQ takes off one Access application, each one nothing answers at.",
         "properties": {
           "account_id": {
             "description": "The Cloudflare account the application is in.",
@@ -40889,7 +40889,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ResourceSavedSuccess"
+            "$ref": "#/components/responses/ResourceSavedOperationAskedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"

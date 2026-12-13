@@ -1827,7 +1827,7 @@
       },
       "CloudflareAccessNamesSpec": {
         "additionalProperties": false,
-        "description": "A cloudflare.access_names declaration: the names kept off an Access application.",
+        "description": "A cloudflare.access_names declaration: the names taken off an Access application.",
         "properties": {
           "account_id": {
             "description": "The Cloudflare account the application is in.",

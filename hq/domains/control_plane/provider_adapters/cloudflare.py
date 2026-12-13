@@ -792,7 +792,7 @@ ACCESS_NAMES_KIND = "cloudflare.access_names"
 
 
 class CloudflareAccessNamesSpec(ProviderModel):
-    """Names HQ keeps off one Access application, each one nothing answers at."""
+    """Names HQ takes off one Access application, each one nothing answers at."""
 
     account_id: Annotated[RequiredText, Describe(api="The Cloudflare account the application is in.")] = Field(
         max_length=64, title="Account"
@@ -814,9 +814,11 @@ class CloudflareAccessNamesStatus(ProviderModel):
 
 ACCESS_NAMES = ProviderSpec(
     ACCESS_NAMES_KIND,
-    "Names HQ keeps off a Cloudflare Access application, each one nothing answers at.",
+    "Names HQ takes off a Cloudflare Access application, each one nothing answers at.",
     CloudflareAccessNamesSpec,
-    actions={"reconcile": applies(automatic=True)},
+    # Applied once, when asked: a name routed again later is behind its gate
+    # again, and nothing standing takes it off a second time.
+    actions={"reconcile": applies()},
     label="Access application names",
     connection_providers=("cloudflare_api",),
     # Its application is what stands in front of a name.
@@ -826,6 +828,7 @@ ACCESS_NAMES = ProviderSpec(
     key_hint=lambda spec: f"access-{spec.get('app_id', '')}"[:60],
     name=lambda spec: f"Names off Access application {spec.get('app_id', '')}",
     declaration_only=True,
+    ends_with="reconcile",
     unobserved_reason="Its apply reads the application's destinations.",
     status_type=CloudflareAccessNamesStatus,
 )
@@ -848,7 +851,7 @@ SHARED = (
     SharedValue(
         "CloudflareAccessNamesSpec",
         CloudflareAccessNamesSpec,
-        "A cloudflare.access_names declaration: the names kept off an Access application.",
+        "A cloudflare.access_names declaration: the names taken off an Access application.",
     ),
     SharedValue(
         "CloudflareAccessNamesStatus",

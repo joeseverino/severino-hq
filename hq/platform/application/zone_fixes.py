@@ -24,17 +24,19 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND, ZONE_KIND, ZONE_TLS_KIND
 
 from .answer_fields import CallMessage
+from .approval_subjects import WARNINGS, ApprovalSubject, measured_by
 from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError
 from .records.saves import held
-from .resource_operations import OperationCommand, ResourceSaved
+from .resource_operations import OperationAsked, OperationCommand, ResourceSaved
 from .security import Capability
 from .ui import counted, ended
+lazy from .approvals import baseline_of
 lazy from .capabilities import Consented
 lazy from .infrastructure import MANAGED_RECORD, ManagedResourceCommand, save_managed_resource, suggest_key
-lazy from .resource_operations import request_removal
+lazy from .resource_operations import declare_applied, request_removal
 lazy from .zone_insights import SSL_MODES, stronger_postures, tls_mode, zone_postures
 lazy from .zones import find_zone
 
@@ -42,6 +44,7 @@ RAISE_TLS = "infrastructure.zone.tls.update"
 CLEAR_CHALLENGES = "infrastructure.zone.challenges.delete"
 # The names a certificate order answers DNS-01 at (RFC 8555, section 8.4).
 CHALLENGE = "_acme-challenge."
+STRICT_TAKES_DOWN = "Strict encryption takes any site on {zone} down whose origin lacks a valid certificate."
 
 
 def _zone(current_key: str, expected_updated_at: str | None) -> ManagedResource:
@@ -52,19 +55,9 @@ def _version(found: dict) -> tuple[int, ...]:
     return tuple(int(part) for part in str(found.get("min_tls_version", "") or "0").split(".") if part.isdigit())
 
 
-@transaction.atomic
-def raise_tls(
-    command: OperationCommand,
-    *,
-    consented: Consented,
-    current_key: str,
-    expected_updated_at: str | None = None,
-) -> ResourceSaved:
-    """Hold the domain to the stronger of its own TLS settings and the strongest
-    other domain's, and apply them."""
+def _raised(zone: ManagedResource) -> tuple[dict, str]:
+    """The TLS settings ``zone`` is raised to, and the mode it holds now."""
 
-    del command
-    zone = _zone(current_key, expected_updated_at)
     name = normalized_hostname(zone.spec.get("zone"))
     postures = zone_postures()
     stronger = stronger_postures(name, postures)
@@ -76,13 +69,40 @@ def raise_tls(
     minimum = max(mine, target, key=_version).get("min_tls_version")
     if not minimum:
         raise PolicyError("HQ has not read the minimum TLS version of either domain.")
-    spec = {"zone": name, "ssl": mode, "min_tls_version": minimum}
-    held_to = ManagedResource.objects.filter(kind=ZONE_TLS_KIND, spec__zone=name).values_list("key", flat=True).first()
-    return save_managed_resource(
-        ManagedResourceCommand(key=held_to or suggest_key(ZONE_TLS_KIND, spec), kind=ZONE_TLS_KIND, spec=spec),
-        consented=consented,
-        current_key=held_to,
-    )
+    return {"zone": name, "ssl": mode, "min_tls_version": minimum}, tls_mode(mine)
+
+
+def _tls_measured(_command: OperationCommand, target: object = None) -> ApprovalSubject | None:
+    """What a held raise is measured against: the domain's declaration, with
+    the warning a raise to strict carries, since strict refuses an origin
+    without a valid certificate and so takes its site down."""
+
+    zone = ManagedResource.objects.filter(key=str(target), kind=ZONE_KIND).first()
+    if zone is None:
+        return None
+    try:
+        spec, mode = _raised(zone)
+    except PolicyError:
+        spec, mode = {}, ""
+    raises_to_strict = spec.get("ssl") == "strict" and mode != "strict"
+    warnings = [STRICT_TAKES_DOWN.format(zone=spec["zone"])] if raises_to_strict else []
+    return ApprovalSubject(zone.kind, zone.key, {**baseline_of(zone), WARNINGS: warnings})
+
+
+@measured_by(_tls_measured)
+@transaction.atomic
+def raise_tls(
+    command: OperationCommand,
+    *,
+    consented: Consented,
+    current_key: str,
+    expected_updated_at: str | None = None,
+) -> ResourceSaved | OperationAsked:
+    """Hold the domain to the stronger of its own TLS settings and the strongest
+    other domain's, and apply them."""
+
+    spec, _mode = _raised(_zone(current_key, expected_updated_at))
+    return declare_applied(ZONE_TLS_KIND, spec, command, consented=consented)
 
 
 class ChallengesCleared(TypedDict):
@@ -160,7 +180,8 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             execution_notes=(
                 "Read every domain's TLS settings as last read, and refuse when none is stronger than this one.",
                 "Hold the domain to the stronger of its own and the strongest one's mode and minimum version, never lower.",
-                "Apply them at Cloudflare, setting only what differs.",
+                "Apply them at Cloudflare as a floor, raising only a setting held weaker there.",
+                "A raise to strict takes down a site whose origin lacks a valid certificate.",
             ),
             label="Raise a domain's TLS settings",
             verb="Raise TLS settings",

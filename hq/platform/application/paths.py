@@ -153,6 +153,17 @@ def routed_names() -> tuple[str, ...]:
     return tuple(sorted(name for name in found if name))
 
 
+def answers_at(name: str) -> bool:
+    """Whether a DNS record HQ reads or declares answers for ``name``: one of
+    its own, or a wildcard at any parent, which answers for names below it
+    that hold no record (RFC 4592). Counted wherever one may answer, so a
+    check that something answers here never takes it for unrouted."""
+
+    routed = read_once("paths.routed", lambda: frozenset(routed_names()))
+    labels = normalized_hostname(name).split(".")
+    return ".".join(labels) in routed or any(f"*.{'.'.join(labels[at:])}" in routed for at in range(1, len(labels)))
+
+
 def _edge_served(kind: str) -> tuple[str, ...]:
     """The names readings serve as a proxied record of ``kind`` (``fronted_as``)."""
 

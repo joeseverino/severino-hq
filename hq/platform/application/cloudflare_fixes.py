@@ -5,11 +5,13 @@ beyond which Worker or name.
 - Closing a Worker's workers.dev address keeps it off workers.dev and Preview
   URLs, under Workers Scripts Write; it never deploys, so nothing of the
   Worker's code or settings moves, and only a Worker HQ reads answering there
-  is taken.
+  and at a custom domain is taken.
 - Removing a name takes a hostname nothing routes off every Access
   application that names it, under Access: Apps and Policies Write; a name
-  anything answers at is refused, and an application left in front of nothing
-  is refused by the controller.
+  anything answers at, a wildcard's included, is refused, and an application
+  left in front of nothing is refused by the controller. Its declaration is
+  gone once its apply ends (``ends_with``), so a name routed again later is
+  never taken off again.
 
 Each is an ordinary declaration write, applied by the controller's reconcile,
 which reads first and sends only what differs, so asking again changes
@@ -33,34 +35,11 @@ from .security import Capability
 lazy from . import workers
 lazy from .capabilities import Consented
 lazy from .facts import inventory_records
-lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
-lazy from .paths import routed_names
-lazy from .resource_operations import request_reconcile
+lazy from .paths import answers_at
+lazy from .resource_operations import declare_applied
 
 CLOSE_WORKERS_DEV = "infrastructure.worker.workers_dev.close"
 REMOVE_ACCESS_NAME = "infrastructure.access_name.remove"
-
-
-def _declared(kind: str, spec: dict, command: OperationCommand, consented: Consented) -> ResourceSaved | OperationAsked:
-    """``spec`` as the one declaration of ``kind`` for its identity, applied
-    now: a save that changed nothing asks its reconcile again, as a press after
-    the provider moved back must."""
-
-    identity = {name: spec[name] for name in ("account_id", "worker", "app_id") if name in spec}
-    current = (
-        ManagedResource.objects.select_for_update()
-        .filter(kind=kind, **{f"spec__{name}": value for name, value in identity.items()})
-        .first()
-    )
-    key = current.key if current else suggest_key(kind, spec)
-    saved = save_managed_resource(
-        ManagedResourceCommand(key=key, kind=kind, spec=spec),
-        consented=consented,
-        current_key=key if current else None,
-    )
-    if saved["applying"] is None:
-        return request_reconcile(command, consented=consented, current_key=key)
-    return saved
 
 
 def _worker(name: str):
@@ -84,16 +63,19 @@ def _worker_measured(_command: OperationCommand, target: object = None) -> Appro
 def close_workers_dev(
     command: OperationCommand, *, consented: Consented, current_slug: str
 ) -> ResourceSaved | OperationAsked:
-    """Keep a Worker that answers on workers.dev off it."""
+    """Keep a Worker that answers on workers.dev and at a custom domain off workers.dev."""
 
     worker = _worker(current_slug)
     if worker is None:
         raise RecordNotFound("HQ reads no Worker by that name.")
     if not (worker.on_workers_dev or worker.previews):
         raise PolicyError("The Worker answers at neither its workers.dev address nor Preview URLs.")
+    if not worker.domains:
+        raise PolicyError("The Worker answers at no custom domain, so workers.dev is the only address it has.")
     if not worker.account_id:
         raise PolicyError("HQ has not read which account the Worker runs in.")
-    return _declared(WORKERS_DEV_KIND, {"account_id": worker.account_id, "worker": worker.name}, command, consented)
+    spec = {"account_id": worker.account_id, "worker": worker.name}
+    return declare_applied(WORKERS_DEV_KIND, spec, command, consented=consented)
 
 
 def _naming(name: str) -> list[dict]:
@@ -126,7 +108,7 @@ def remove_access_name(
     """Take a name nothing routes off every Access application that names it."""
 
     name = normalized_hostname(current_slug)
-    if name in {normalized_hostname(routed) for routed in routed_names()}:
+    if answers_at(name):
         raise PolicyError("Something answers at that name, so its Access applications keep it.")
     naming = _naming(name)
     if not naming:
@@ -140,9 +122,10 @@ def remove_access_name(
             .values_list("spec__removed", flat=True)
             .first()
         )
-        removed = sorted({*(held or ()), name})
+        # A removal still waiting keeps only the names nothing answers at now.
+        removed = sorted({*(each for each in held or () if not answers_at(each)), name})
         spec = {"account_id": record.get("account_id"), "app_id": record.get("id"), "removed": removed}
-        answers.append(_declared(ACCESS_NAMES_KIND, spec, command, consented))
+        answers.append(declare_applied(ACCESS_NAMES_KIND, spec, command, consented=consented))
     return answers[-1]
 
 
@@ -159,7 +142,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             target_label="Worker",
             target_help="The Worker, by its script name.",
             execution_notes=(
-                "Refuse a Worker HQ does not read, or one already off workers.dev.",
+                "Refuse a Worker HQ does not read, one already off workers.dev, or one with no custom domain.",
                 "Keep it off workers.dev and Preview URLs, sending only what differs; nothing is deployed.",
             ),
             label="Turn off a Worker's workers.dev address",
@@ -177,7 +160,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             target_label="Name",
             target_help="The hostname to take off its Access applications.",
             execution_notes=(
-                "Refuse a name anything routes, or one no Access application HQ reads names.",
+                "Refuse a name any DNS record answers for, wildcards included, or one no Access application names.",
                 "Take it off each application's destinations, keeping every other field as Cloudflare holds it.",
                 "Refuse an application it would leave in front of nothing.",
             ),

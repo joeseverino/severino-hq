@@ -3,6 +3,7 @@
 from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.provider_adapters.cloudflare import DNS_RECORD_KIND
 from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, WORKERS_DEV_KIND
 from hq.platform.core.testing import managing_everything
@@ -14,16 +15,17 @@ from ..record_errors import PolicyError, RecordNotFound
 from ..resource_operations import OperationCommand
 from ..security import cli_principal, mcp_principal
 from .consent import consented
+from .test_paths import record
 
 DNS = ("cloudflare_api", "example-dns")
 
 
-def worker(*, on: bool) -> dict:
+def worker(*, on: bool, domains: tuple[str, ...] = ("app.example.com",)) -> dict:
     return {
         "connection_ref": "example-dns",
         "account_id": "example-account",
         "name": "example-worker",
-        "domains": ["app.example.com"],
+        "domains": list(domains),
         "on_workers_dev": on,
         "subdomain": "example" if on else "",
     }
@@ -64,6 +66,15 @@ class CloseWorkersDevTests(TestCase):
             close_workers_dev(OperationCommand(), consented=consented(cli_principal()), current_slug="example-worker")
         self.assertFalse(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND))
 
+    def test_a_worker_with_no_custom_domain_is_refused(self):
+        """workers.dev is then the only address it answers at."""
+
+        store(WORKER_KIND, worker(on=True, domains=()))
+
+        with self.assertRaises(PolicyError):
+            close_workers_dev(OperationCommand(), consented=consented(cli_principal()), current_slug="example-worker")
+        self.assertFalse(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND))
+
     def test_an_agent_waits_for_a_person(self):
         store(WORKER_KIND, worker(on=True))
 
@@ -75,6 +86,7 @@ class CloseWorkersDevTests(TestCase):
         self.assertFalse(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND))
 
 
+@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class RemoveAccessNameTests(TestCase):
     def setUp(self):
         managing_everything(DNS)
@@ -97,6 +109,31 @@ class RemoveAccessNameTests(TestCase):
         self.assertEqual(declared.spec["removed"], ["gone.example.com"])
         self.assertEqual(declared.spec["app_id"], "example-app")
         self.assertTrue(applied(ACCESS_NAMES_KIND))
+
+    def test_a_name_routed_again_after_its_removal_is_never_taken_off_again(self):
+        """The removal is spent once its apply ends, so nothing left standing
+        takes the name off the application it is put back on."""
+
+        from ..controller import release_anchor
+
+        remove_access_name(OperationCommand(), consented=consented(cli_principal()), current_slug="gone.example.com")
+        for operation in OperationRequest.objects.filter(resource__kind=ACCESS_NAMES_KIND):
+            ended = {"state": OperationRequest.State.SUCCEEDED, "completed_at": operation.created_at}
+            OperationRequest.objects.filter(pk=operation.pk).update(**ended)
+            operation.refresh_from_db()
+            release_anchor(operation)
+
+        standing = [each.spec["removed"] for each in ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND)]
+        self.assertFalse([removed for removed in standing if "gone.example.com" in removed])
+
+    def test_a_name_a_wildcard_record_answers_for_is_refused(self):
+        store(DNS_RECORD_KIND, record("*.example.com", "A", "198.51.100.20"))
+
+        with self.assertRaises(PolicyError):
+            remove_access_name(
+                OperationCommand(), consented=consented(cli_principal()), current_slug="gone.example.com"
+            )
+        self.assertFalse(ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND))
 
     def test_a_name_no_application_names_is_refused(self):
         with self.assertRaises(RecordNotFound):

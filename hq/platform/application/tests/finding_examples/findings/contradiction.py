@@ -159,10 +159,17 @@ EXAMPLES = (
                 ),
             ),
         ),
-        # One on a domain HQ does not read names nothing it could see.
+        # One on a domain HQ does not read names nothing it could see, and a
+        # wildcard record answers for every name below it.
         quiet=(
             CONSISTENT,
             on_estate({"cloudflare.access_app": (gate("Login", "team.provider.example/warp", "warp"),)}),
+            on_estate(
+                {
+                    "cloudflare.access_app": (gate("Old admin", "gone.example.com"),),
+                    "cloudflare.dns_record": (record("*.example.com", "A", "198.51.100.20"),),
+                }
+            ),
         ),
     ),
     Examples(

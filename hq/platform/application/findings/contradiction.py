@@ -39,7 +39,7 @@ lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import inventory_records
 lazy from ..infrastructure import enabled_resources
 lazy from ..path_model import Route
-lazy from ..paths import path_to, routed_names
+lazy from ..paths import answers_at, path_to, routed_names
 lazy from ..services import find_service
 lazy from ..topology_estate import machine_nodes
 lazy from ..whereabouts import reads_containers_on
@@ -218,7 +218,6 @@ _OFF_ACCESS = Runs("infrastructure.access_name.remove", target_of=_the_name)
 
 
 def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
-    routed = set(routed_names())
     # Only a name in a domain HQ reads can be said to have no record: a gate on
     # the provider's own login domain names nothing HQ could have seen.
     domains = zones.zone_names()
@@ -228,8 +227,8 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
             continue
         for _snapshot, record in inventory_records(spec.kind):
             title = spec.title(record)
-            for name in sorted({normalized_hostname(host) for host in spec.hostnames(record)} - routed - {""}):
-                if "*" in name or not any(in_zone(name, zone) for zone in domains):
+            for name in sorted({normalized_hostname(host) for host in spec.hostnames(record)} - {""}):
+                if "*" in name or answers_at(name) or not any(in_zone(name, zone) for zone in domains):
                     continue
                 console = spec.console(record)
                 found.append(

@@ -2157,7 +2157,7 @@ type CloudflareAccessAppRecord struct {
 	Type            string                                  `json:"type,omitempty"`
 }
 
-// CloudflareAccessNamesSpec A cloudflare.access_names declaration: the names kept off an Access application.
+// CloudflareAccessNamesSpec A cloudflare.access_names declaration: the names taken off an Access application.
 type CloudflareAccessNamesSpec struct {
 	// AccountID The Cloudflare account the application is in.
 	AccountID string `json:"account_id"`

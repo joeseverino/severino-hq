@@ -49,7 +49,13 @@ class RaiseTLSTests(TestCase):
 
         held = ManagedResource.objects.get(kind="cloudflare.zone_tls")
         self.assertEqual((held.spec["ssl"], held.spec["min_tls_version"]), ("strict", "1.2"))
-        self.assertTrue(OperationRequest.objects.filter(resource=held, action=OperationRequest.Action.RECONCILE))
+        applies = OperationRequest.objects.filter(resource=held, action=OperationRequest.Action.RECONCILE)
+        self.assertEqual(applies.count(), 1)
+        # Pressed again once that apply ended (the domain lowered at
+        # Cloudflare since), the unchanged declaration is applied again.
+        applies.update(state=OperationRequest.State.SUCCEEDED, completed_at=held.updated_at)
+        raise_tls(OperationCommand(), consented=consented(cli_principal()), current_key=KEY)
+        self.assertEqual(applies.count(), 2)
 
     def test_a_domain_none_is_stronger_than_is_refused(self):
         swept(
@@ -73,6 +79,15 @@ class RaiseTLSTests(TestCase):
 
         self.assertEqual(result["status"], "awaiting_approval")
         self.assertFalse(ManagedResource.objects.filter(kind="cloudflare.zone_tls").exists())
+        # The raise is to strict, so the person deciding it is warned that a
+        # site whose origin lacks a valid certificate goes down.
+        from hq.domains.control_plane.models import ApprovalRequest
+
+        from ..approval_review import review
+
+        (warning,) = review(ApprovalRequest.objects.get(), cli_principal())["warnings"]
+        self.assertIn("strict", warning.lower())
+        self.assertIn("certificate", warning)
 
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)

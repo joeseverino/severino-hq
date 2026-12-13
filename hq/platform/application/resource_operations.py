@@ -44,6 +44,7 @@ from .infrastructure import (
     delivery_targets,
     save_adopted,
     save_managed_resource,
+    suggest_key,
 )
 from .moments import Span
 from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
@@ -58,6 +59,7 @@ lazy from .certificate_renewal import Certificate
 lazy from .entity_links import record_name
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .integration_specs import requested
+lazy from .inventory import record_identity
 lazy from .machines import container_context
 lazy from .moments import when_day
 lazy from .projection import read_once
@@ -516,6 +518,35 @@ def request_reconcile(
         consented=consented,
         action=OperationRequest.Action.RECONCILE,
     )
+
+
+@transaction.atomic
+def declare_applied(
+    kind: str, spec: dict[str, Any], command: OperationCommand, *, consented: Consented
+) -> ResourceSaved | OperationAsked:
+    """``spec`` as the one declaration of ``kind`` for its identity, applied
+    now: a save that changed nothing asks its reconcile again, as a fix pressed
+    after the provider moved back must, so no press says it worked having
+    applied nothing."""
+
+    identity = record_identity(kind, spec)
+    current = next(
+        (
+            each
+            for each in ManagedResource.objects.select_for_update().filter(kind=kind)
+            if record_identity(kind, each.spec) == identity
+        ),
+        None,
+    )
+    key = current.key if current else suggest_key(kind, spec)
+    saved = save_managed_resource(
+        ManagedResourceCommand(key=key, kind=kind, spec=spec),
+        consented=consented,
+        current_key=key if current else None,
+    )
+    if saved["applying"] is None:
+        return request_reconcile(command, consented=consented, current_key=key)
+    return saved
 
 
 @transaction.atomic
