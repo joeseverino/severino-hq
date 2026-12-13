@@ -316,18 +316,22 @@ def offered(
     """What this principal is shown of ``fixes``, on a finding or any page: each
     command HQ runs that they may press, each route once, then the rest in
     order, a ``Does`` they may not press said by its ``by_hand``. ``reads`` is
-    what a fix that reads again reads."""
+    what a fix that reads again reads.
 
-    pressed: dict[tuple[str, str], Press] = {}
+    Presses are kept by their words: one offered once per part (a mark per
+    check) is drawn where each part is named, since side by side their words
+    would not say which does what."""
+
+    pressed: dict[str, dict[tuple[str, str], Press]] = {}
     rest: list[ByHand | Do] = []
     for fix in fixes:
         if not isinstance(fix, Does):
             rest.append(fix)
         elif (press := _press(fix, principal, subject, reads)) is not None:
-            pressed.setdefault((press.link.method, press.link.url), press)
+            pressed.setdefault(press.link.label, {}).setdefault((press.link.method, press.link.url), press)
         elif fix.by_hand is not None:
             rest.append(fix.by_hand)
-    return (*pressed.values(), *rest)
+    return (*(one for same in pressed.values() if len(same) == 1 for one in same.values()), *rest)
 
 
 def _resolved(
