@@ -5,8 +5,21 @@ are written by outsiders and refusing the request would let anyone stop a sync.
 """
 
 import re
-from collections.abc import Collection
-from typing import Any
+from collections.abc import Collection, Iterator
+from functools import cache
+from typing import (
+    Annotated,
+    Any,
+    Final,
+    NotRequired,
+    Required,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+    is_typeddict,
+)
 
 from hq.domains.control_plane import secret_words
 
@@ -36,6 +49,14 @@ _SHAPES = {
 }
 _SHAPE = re.compile("|".join(f"(?P<s{index}>{pattern})" for index, pattern in enumerate(_SHAPES.values())))
 _WORDS = tuple(_SHAPES)
+_JWT = re.compile(_SHAPES["a JSON Web Token"])
+
+# A member's type metadata, never emitted into the contract, on the one member
+# whose credential the door lets past: a signed, audience-bound, single-use
+# JSON Web Token whose one reader verifies it before anything else reads it,
+# and that no row, log line or audit record keeps. There the door keeps a
+# string that is one such token whole, and strikes anything else.
+VERIFIED_TOKEN: Final = object()
 
 # A member named for what it holds. The contract leaves a report's status and
 # an inventory record open, so a credential with no shape of its own (a
@@ -47,8 +68,46 @@ _WORDS = tuple(_SHAPES)
 NAMED = "a member named as a secret"
 
 Path = tuple[str | int, ...]
+# Where a VERIFIED_TOKEN member stands, None for an array's every item.
+Pattern = tuple[str | None, ...]
 # Where a secret was struck, as a JSON Pointer, and what it was.
 Strike = tuple[str, str]
+
+
+@cache
+def verified_tokens(kind: Any) -> frozenset[Pattern]:
+    """Where in a value of ``kind`` a member is marked VERIFIED_TOKEN.
+
+    The walk reads a TypedDict's members, an array's items, a union's arms
+    and an alias's value. A mark anywhere else is not found, so its token is
+    struck: a mark the walk misses fails closed.
+    """
+
+    def walk(kind: Any, path: Pattern, seen: frozenset[Any]) -> Iterator[Pattern]:
+        if kind in seen:
+            return
+        if isinstance(kind, TypeAliasType):
+            yield from walk(kind.__value__, path, seen | {kind})
+            return
+        origin, arguments = get_origin(kind), get_args(kind)
+        if origin is Annotated:
+            if VERIFIED_TOKEN in arguments[1:]:
+                yield path
+            yield from walk(arguments[0], path, seen)
+        elif origin is list:
+            yield from walk(arguments[0], (*path, None), seen)
+        elif origin in (NotRequired, Required, Union):
+            for argument in arguments:
+                yield from walk(argument, path, seen)
+        elif is_typeddict(kind):
+            for name, hint in get_type_hints(kind, include_extras=True).items():
+                yield from walk(hint, (*path, name), seen | {kind})
+
+    return frozenset(walk(kind, (), frozenset()))
+
+
+def _pattern(path: Path) -> Pattern:
+    return tuple(None if isinstance(part, int) else part for part in path)
 
 
 def _pointer(path: Path) -> str:
@@ -69,31 +128,38 @@ def _text(path: Path, text: str, strikes: list[Strike]) -> str:
     return _SHAPE.sub(strike, text)
 
 
-def _struck(path: Path, node: Any, strikes: list[Strike], declared: Collection[str], *, named: bool) -> Any:
+def _struck(
+    path: Path, node: Any, strikes: list[Strike], declared: Collection[str], tokens: Collection[Pattern], *, named: bool
+) -> Any:
     if isinstance(node, str):
         if named:
             strikes.append((_pointer(path), NAMED))
             return REDACTED
+        if _pattern(path) in tokens and _JWT.fullmatch(node):
+            return node
         return _text(path, node, strikes)
     if isinstance(node, list):
-        return [_struck((*path, index), child, strikes, declared, named=named) for index, child in enumerate(node)]
+        return [
+            _struck((*path, index), child, strikes, declared, tokens, named=named) for index, child in enumerate(node)
+        ]
     if not isinstance(node, dict):
         return node
     kept: dict[str, Any] = {}
     for member, child in node.items():
         key = _text(path, str(member), strikes)
-        kept[key] = _struck((*path, key), child, strikes, declared, named=named or _named_secret(key, declared))
+        kept[key] = _struck((*path, key), child, strikes, declared, tokens, named=named or _named_secret(key, declared))
     return kept
 
 
-def struck(value: Any, declared: Collection[str] = ()) -> tuple[Any, list[Strike]]:
+def struck(value: Any, declared: Collection[str] = (), tokens: Collection[Pattern] = ()) -> tuple[Any, list[Strike]]:
     """``value`` with every secret in it struck, and where each was.
 
     Every string is read, a member's name too. A member named as a secret has
     every string within it struck, unless its name is one of ``declared``, the
-    names the contract gives its own members and keys. Nothing but a string is
-    ever replaced, so ``value`` keeps its shape.
+    names the contract gives its own members and keys. A string at one of
+    ``tokens`` that is one JSON Web Token whole is kept (``VERIFIED_TOKEN``).
+    Nothing but a string is ever replaced, so ``value`` keeps its shape.
     """
 
     strikes: list[Strike] = []
-    return _struck((), value, strikes, declared, named=False), strikes
+    return _struck((), value, strikes, declared, tokens, named=False), strikes

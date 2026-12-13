@@ -1485,6 +1485,11 @@ worker's strike and the repository posture read too; the worker's image
 carries a copy that `lint:drift-secret-words` holds to it. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
+The strike is the action's own read (`Action.read`), so a report a test or the
+example estate sends meets the same door. One member passes it: a member whose
+type carries `VERIFIED_TOKEN` keeps a string that is one JSON Web Token whole,
+and has anything else struck. Only a back-channel logout's token carries it
+([Security](Security.md)).
 
 Public DNS is also gated by a deployment switch, which governs acting rather
 than being visible. A declaration whose every action is locked changes nothing,

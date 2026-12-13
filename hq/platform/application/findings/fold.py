@@ -10,17 +10,20 @@ once for them all with each beneath it (``one_per_cause``).
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
+from typing import cast
 from urllib.parse import parse_qs, urlsplit
 
 from ..entity_links import NODE_KINDS, EntityLink
-from ..labels import capfirst
+from ..labels import capfirst, say
 from ..references import Reference
+from ..tone import Phrase
 from ..topology_model import TopologyNode
-from ..ui import counted, ended
+from ..ui import counted, unended
 from .model import Fact, Finding, FindingRule, matter_key
 from .steps import Do, Plays, Press, Step
 lazy from ..action_links import command_action
 lazy from ..command_routes import command_url
+lazy from ..display_words import Code
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
@@ -127,7 +130,10 @@ def said_beneath(consequence: Finding, cause: Finding) -> tuple[Fact, ...]:
         return (
             (
                 capfirst(NODE_KINDS[kind].noun),
-                EntityLink(f"{_name(consequence)}: {consequence.gist}" if own else _name(consequence), url),
+                EntityLink(
+                    say(t"{Code(_name(consequence))}: {cast(Phrase, consequence.gist)}") if own else _name(consequence),
+                    url,
+                ),
             ),
         )
     read = ((WHY, consequence.gist),) if consequence.gist else ()
@@ -190,7 +196,7 @@ def _one(members: list[Finding]) -> Finding:
         # What was read of each: the one gist they share, else the first's and how many more.
         gist=first.gist
         if len(gists) == 1
-        else ended(f"{_name(first)}: {first.gist.removesuffix('.')}, and {len(members) - 1} more")
+        else say(t"{Code(_name(first))}: {cast(Phrase, unended(first.gist))}, and {len(members) - 1} more.")
         if first.gist
         else "",
         count=len(members),

@@ -10,6 +10,7 @@ a request itself.
 """
 
 import json
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,6 +30,7 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_adapters.calendar import CalendarFeedsPlan
 from hq.domains.control_plane.provider_spec import ControllerVerification
+from hq.domains.control_plane.secret_shapes import struck, verified_tokens
 from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
 from hq.platform.application.cadence import note_automation, note_controller, pass_due
@@ -63,6 +65,9 @@ from hq.platform.application.security import Principal, internal_principal
 from hq.platform.application.sweep import Inventory, record_sweep
 from hq.platform.application.sweep_verdict import SweepVerdict, begin
 from hq_bridge.protocol import MAX_BODY_BYTES
+lazy from hq.domains.control_plane.bridge_contract import declared_names
+
+logger = logging.getLogger("severino.bridge")
 
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
@@ -622,8 +627,16 @@ class Action:
 
     def read(self, payload: Any) -> Any:
         """``payload`` as this action's body, the one value its run receives;
-        a ValueError, in words, when it is not one."""
+        a ValueError, in words, when it is not one.
 
+        The bridge's one door for secrets: nothing past it holds one. Struck
+        rather than refused, since an outsider writes some of these strings,
+        and held to the body as struck, so what an action reads conforms.
+        """
+
+        payload, strikes = struck(payload, declared_names(), verified_tokens(self.body))
+        for pointer, what in strikes:
+            logger.warning("bridge.secret_struck action=%s at=%s held=%s", self.name, pointer, what)
         try:
             return _adapter(self.body).validate_json(json.dumps(payload), strict=True)
         except PydanticError as exc:

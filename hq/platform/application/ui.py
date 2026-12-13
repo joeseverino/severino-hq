@@ -195,6 +195,13 @@ def ended(text: str | Listed[str]) -> str:
     return f"{stripped}."
 
 
+@rewords
+def unended(text: str) -> str:
+    """``text`` as a clause of a longer sentence: its closing full stop left out."""
+
+    return str(text).rstrip().removesuffix(".")
+
+
 PAGE_SECTION_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 
 

@@ -1276,10 +1276,16 @@ Setting it up is [Senders on this host](Install.md#senders-on-this-host).
   The token is its own credential, signed by Pocket ID, so the Worker checks
   only its length and forwards it whole (`InboundArrival.token`), under its
   SHA-256, and HQ verifies it as its logout view does
-  (`oidc_logout.end_sessions`) before it ends anything. One that does not
+  (`sessions.end_sessions`) before it ends anything. One that does not
   verify is recorded as ignored and ends nothing. The token sits in the
   Hub's log on the host for its window, root's and workerd's alone, and
   ends only the sessions it already names, once (its `jti`).
+  - It is the one credential the bridge's door lets past. Its member is
+    marked `VERIFIED_TOKEN`, where the door keeps a string that is one JSON
+    Web Token whole, and strikes anything else in it. The same shape anywhere
+    else, in that action or another, is still struck. Its one reader verifies
+    it (signed, for HQ's client, single use) before anything else reads it,
+    and no row, log line or audit record keeps it.
 
 `severino-hq-events.service` tells HQ of a container's change on its host
 and of each start job systemd ended there, as the contract's `HostJobResult`

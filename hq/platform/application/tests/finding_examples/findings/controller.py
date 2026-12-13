@@ -279,7 +279,16 @@ EXAMPLES = (
     Examples(
         "skipped-by-a-sweep",
         fires=(
-            estate(held("skipped", seen=ago(hours=6)), held("swept"), raises=offering(SKIPPED)),
+            # Two skipped at different ages, said as one cause with each beneath it as it reads.
+            estate(
+                held("skipped", seen=ago(hours=6)),
+                held("missed", seen=ago(hours=2)),
+                held("swept"),
+                raises=(
+                    *offering(on("missed.example.com at 10.0.0.10", "Missing from HQ's last read")),
+                    *offering(SKIPPED),
+                ),
+            ),
             # HQ cannot create a container again.
             machine(
                 box("web", ago(hours=3)),
