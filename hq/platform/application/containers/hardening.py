@@ -18,6 +18,7 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.routes import reverse
 
 from ..command_routes import command_reach
+from ..entity_links import container_link
 from ..findings.standard import Help
 from ..findings.steps import Do, Does
 from ..resource_capabilities import UPDATE_CAPABILITY
@@ -498,7 +499,10 @@ def help_for(item: Container, check: Check) -> Help:
     # Fixing it comes before marking it intended, where HQ can fix it.
     fix = fix_press(item, check.id)
     fixes = (*((fix,) if fix else ()), *remedies)
-    return Help(fixes=(*(replace(each, part=check.unmet) for each in fixes), *((step,) if step else ())))
+    # Each check's press is offered on the container's page, where a row
+    # failing several leads.
+    at = container_link(item.machine.name, item.running.name, item.running.watcher).url
+    return Help(fixes=(*(replace(each, part=check.unmet, at=at) for each in fixes), *((step,) if step else ())))
 
 
 def _intended(item: Container, check: Check) -> Does:

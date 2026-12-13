@@ -537,15 +537,16 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            # Failing several, each check's mark says the check it marks.
+            # Failing several, its row's one mark leads to the container's page,
+            # where each check offers its own.
             box(
                 runtimes=(runtime("web", privileged=True, user="", mounts=[SOCKET]),),
                 declared={"web": {}},
                 raises=(
                     Raised(
                         on("web", "Runs privileged, holds the Docker socket"),
-                        presses=("infrastructure.resource.update", "infrastructure.resource.update"),
-                        worded=("Mark as intended: Runs privileged", "Mark as intended: Holds the Docker socket"),
+                        presses=("infrastructure.resource.update",),
+                        worded=("Mark as intended",),
                         reason="",
                     ),
                 ),

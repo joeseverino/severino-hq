@@ -101,7 +101,9 @@ class Does:
     It names no command line, so nothing HQ can do is handed out to paste.
     ``intent`` is its words for the press where the command's would not say
     it; ``part`` names the one of its finding's parts it acts on (a unit, a
-    check), said with those words where another press shares them; ``url``
+    check), said with those words where another press shares them, and
+    ``at`` the page that offers a press for each part, where presses that
+    share their words lead instead, as one; ``url``
     and ``method`` name a route that runs it on something other than its
     target; ``refused`` is why it is held back now, said beside its press,
     which stays drawn unusable."""
@@ -111,6 +113,7 @@ class Does:
     by_hand: ByHand | None = None
     intent: str = ""
     part: str = ""
+    at: str = ""
     variant: str = ""
     url: str = ""
     method: str = "GET"

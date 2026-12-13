@@ -87,3 +87,21 @@ class ContainerRecordPageTests(TestCase):
         errors = reverse("errors:list")
         led = decision({**above, "action": "Open errors", "url": errors, "lists_its_kind": False}, here=True)
         self.assertIn(errors, [action.url for action in led["actions"]])
+
+    def test_a_row_failing_several_checks_leads_to_its_page_where_each_offers_its_own(self):
+        runtime = {**ON_BOX, **EXAMPLES.kept, "container": "web", "privileged": True, "pid_mode": "host"}
+        store("portainer.runtime", runtime)
+        response = self.open("web")
+        problems = response.context["container"]["problems"]
+        page = reverse("control_plane:detail", args=["example-box-web"])
+
+        marks = [
+            step["link"]["url"]
+            for row in problems["runtime"]
+            for step in row["steps"]
+            if step["kind"] == "press" and step["link"]["label"] == "Mark as intended"
+        ]
+        self.assertEqual(len(set(marks)), 2)
+        # Above the page, nothing leads back to the page it stands on.
+        (above,) = problems["page"]
+        self.assertNotIn(page, [step["link"]["url"] for step in above["steps"] if step["kind"] == "press"])

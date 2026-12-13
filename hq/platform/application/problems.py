@@ -146,10 +146,16 @@ def beside(rows: Iterable[Mapping[str, Any]], parts: Iterable[Mapping[str, Any]]
     """A record page's own ``rows`` (those above the page) less each press a
     row in one of its ``parts`` offers, which that part keeps beside what it
     is about, so one page never offers the same press twice; a row whose
-    every press a part offers keeps its first, so it never loses its press."""
+    every press a part offers keeps its first, so it never loses its press.
+    A press that leads to the page itself, where each part offers its own,
+    is left off."""
 
     def press(step: Mapping[str, Any]) -> tuple[str, str] | None:
         return (step["link"].get("method", "GET"), step["link"]["url"]) if step["kind"] == "press" else None
+
+    def here(row: Mapping[str, Any], step: Mapping[str, Any]) -> bool:
+        page = (row.get("subject") or {}).get("url", "")
+        return bool(page) and press(step) == ("GET", page)
 
     def kept(steps: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
         first = next((step for step in steps if press(step) is not None), None)
@@ -158,7 +164,7 @@ def beside(rows: Iterable[Mapping[str, Any]], parts: Iterable[Mapping[str, Any]]
         return [step for step in steps if press(step) not in offered]
 
     offered = {key for row in parts for step in row["steps"] if (key := press(step)) is not None}
-    return tuple({**row, "steps": kept(row["steps"])} for row in rows)
+    return tuple({**row, "steps": kept([step for step in row["steps"] if not here(row, step)])} for row in rows)
 
 
 def problem_counts(principal: Principal) -> dict[str, int]:
