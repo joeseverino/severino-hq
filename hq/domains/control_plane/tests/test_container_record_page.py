@@ -67,17 +67,19 @@ class ContainerRecordPageTests(TestCase):
         rows = [decision(row) for row in response.context["container"]["problems"]["runtime"]]
         self.assertNotIn("Mark as intended", [row["advice"] for row in rows])
 
-    def test_a_serious_check_above_the_page_offers_nothing_its_card_offers_or_a_list(self):
+    def test_a_serious_check_above_the_page_keeps_one_press_and_repeats_no_other_or_a_list(self):
         store("portainer.runtime", {**ON_BOX, **EXAMPLES.kept, "container": "web", "privileged": True})
         response = self.open("web")
         problems = response.context["container"]["problems"]
 
-        self.assertTrue(problems["page"])
+        # Its card offers every press it has, and above the page it keeps its first.
+        (above,) = problems["page"]
+        (kept,) = [step["link"]["url"] for step in above["steps"] if step["kind"] == "press"]
         page = response.content.decode()
         for row in problems["runtime"]:
             for step in row["steps"]:
                 if step["kind"] == "press":
-                    # Offered beside its check in the card, and nowhere else on the page.
-                    self.assertEqual(page.count(escape(step["link"]["url"])), 1, step["link"]["label"])
+                    url = step["link"]["url"]
+                    self.assertEqual(page.count(escape(url)), 2 if url == kept else 1, step["link"]["label"])
         # On its own page, nothing leads back to the list of every container.
         self.assertNotContains(response, "Open containers")

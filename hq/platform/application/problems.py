@@ -145,13 +145,20 @@ def grouped(found: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, tuple[M
 def beside(rows: Iterable[Mapping[str, Any]], parts: Iterable[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
     """A record page's own ``rows`` (those above the page) less each press a
     row in one of its ``parts`` offers, which that part keeps beside what it
-    is about, so one page never offers the same press twice."""
+    is about, so one page never offers the same press twice; a row whose
+    every press a part offers keeps its first, so it never loses its press."""
 
     def press(step: Mapping[str, Any]) -> tuple[str, str] | None:
         return (step["link"].get("method", "GET"), step["link"]["url"]) if step["kind"] == "press" else None
 
+    def kept(steps: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+        first = next((step for step in steps if press(step) is not None), None)
+        if all(press(step) in offered for step in steps if press(step) is not None):
+            return [step for step in steps if step is first or press(step) is None]
+        return [step for step in steps if press(step) not in offered]
+
     offered = {key for row in parts for step in row["steps"] if (key := press(step)) is not None}
-    return tuple({**row, "steps": [step for step in row["steps"] if press(step) not in offered]} for row in rows)
+    return tuple({**row, "steps": kept(row["steps"])} for row in rows)
 
 
 def problem_counts(principal: Principal) -> dict[str, int]:
