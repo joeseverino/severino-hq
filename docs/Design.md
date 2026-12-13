@@ -457,7 +457,7 @@ A link to a command (an `ActionLink`) is drawn by
 would refuse now carries the refusal: it stands as an `aria-disabled` control,
 focusable, never a link or a form, drawn by the ask part, which says the reason
 in words where it stands (`_page_action.html`'s rules), never in a title alone.
-In a table's cell its word stands under it and opens the sentence.
+In a table's cell its word stands after it and opens the sentence.
 *Gates:* `hq/platform/application/tests/test_refused_links.py`; the survey's
 `refused presses saying why`.
 

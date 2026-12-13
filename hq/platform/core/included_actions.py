@@ -63,8 +63,8 @@ ASK = _part(
     failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
     The sentence is the button's title, and the line the row opens to says the word and the sentence
     under the button's label, so a reader with no title to hover still reads why. A refused one's note
-    never changes, so it takes its room: its word ("Blocked") under the button, on the side the button
-    stands, a press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
+    never changes, so it takes its room: its word ("Blocked") after the button, on the button's line, a
+    press of which opens the sentence as a panel hanging from it, as a menu's does. *Gate:*
     the survey's `refused presses saying why`, on every page and catalog entry it reads.
 
     Each thing is said once. A sentence that only says the state's word again ("Waiting" and

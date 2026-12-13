@@ -373,7 +373,7 @@ ASK_STATES: dict[str, Example] = {
             ),
         ),
     ),
-    # Refused in a row's cell: its word under its button, its reason a press
+    # Refused in a row's cell: its word after its button, its reason a press
     # of the word away, there and on the line the row opens to.
     "in-a-row-refused": Example(
         '{% section "Example connections 3" %}{% data_table table %}{% endsection %}',

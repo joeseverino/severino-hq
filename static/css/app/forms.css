@@ -520,7 +520,7 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
    where the line is the row's, the word alone in a table's cell, where it is
    heard and not seen. There the sentence is the button's title, and the
    clock is left to the open row. A refused one's note is seen in a cell
-   too, since it never changes: its word under the button, a press of which
+   too, since it never changes: its word after the button, a press of which
    opens the sentence as a panel hanging from it, as a menu's does
    (page.css). Anywhere else that panel, closed, is the note's words in their
    place (base.css). */
@@ -535,9 +535,14 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 @container style(--cell: line) {
   .ask-note > .ask-word { display: inline; }
   :is(.ask-note > .ask-sentence, .ask-elapsed) { display: none; }
-  /* Under the button, on the side of the cell the button stands on, clear
-     of it by the room the word's hit area hangs into (page.css). */
-  .is-refused > .ask-said { display: block; margin-block-start: var(--space-2); }
+  /* After the button on its line, as the row's next control stands, a
+     compact control's height with its word centered as the button's are, so
+     the row's controls keep one line and its word's hit area (page.css)
+     hangs over no button. */
+  .is-refused > .ask-said {
+    display: inline-flex; flex: none; order: 0; align-items: center; vertical-align: top;
+    block-size: var(--control-compact); min-block-size: 0; margin-inline-start: var(--space-4); contain: none;
+  }
   .ask-note > .ask-sentence[popover]:not(:popover-open) { display: none; }
   .ask-note > .ask-sentence:popover-open {
     display: block; position-anchor: --ask-word;
