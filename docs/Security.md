@@ -1232,13 +1232,34 @@ Setting it up is [Senders on this host](Install.md#senders-on-this-host).
   place is refused. The listener names the channel `local`, so Events shows
   it apart from Cloudflare's.
 - The senders reach it on the address `host.json` names (`local_events`),
-  loopback when it names none. `/socket` answers there too, behind the
-  listener's bearer, as on Cloudflare.
+  loopback when it names none, over TLS 1.3 alone, so a sender's key never
+  crosses the Docker bridge in plaintext. `/socket` answers there too,
+  behind the listener's bearer, as on Cloudflare.
+- Its certificate names that address alone (an IP SAN) and comes from a CA
+  of the host's own, which the setup makes and issues from with
+  community.crypto (`deploy/ansible/tls.yml`), never a public or wildcard
+  certificate. The CA's name constraints permit that address alone and
+  exclude every DNS name (an empty excluded DNS subtree, which Go's and
+  OpenSSL's verifiers read as every name), so a sender that adds it to its
+  roots trusts it for that address and nothing else. The CA's key and the certificate's are made in the setup's own
+  container, which has no network, and kept on the host in a directory
+  root's alone that nothing is lent; systemd hands workerd the
+  certificate and its key as credentials, and never the CA's.
+- The certificate lives nine days. `severino-hq-workerd-tls.timer` applies
+  the setup's `tls` tag daily and issues it again with three days left, and
+  the setup restarts workerd on the new one, as on any change to what a
+  service starts on: workerd reads its keypair once, at its start. Its
+  sockets stay bound across the restart, and the listener resumes from the
+  Hub's log.
+- The sockets require no client certificate: Pocket ID cannot present one,
+  and workerd would not tell the Worker which was presented. Each route
+  checks its sender's key, as on Cloudflare.
 - Each secret, the senders' keys and the listener's bearer, is minted on the
   host once (`severino-hq-workerd-keys.service`, `hq-host mint-keys`), in a
   directory root's alone, and kept: never in a vault, at Cloudflare or in a
-  workflow. A sender is bind-mounted its own key, and the listener lent a
-  copy of its bearer; workerd reads each as a systemd credential.
+  workflow. A sender is bind-mounted its own key and the CA's certificate,
+  as `senders.json` there names them, and the listener lent a copy of its
+  bearer; workerd reads each as a systemd credential.
 - With a listener's socket open, workerd does not end on SIGTERM, so its unit
   kills it after five seconds. Its Hub's log is on disk, so the listener's
   next connection resumes where it left off and no event is lost.

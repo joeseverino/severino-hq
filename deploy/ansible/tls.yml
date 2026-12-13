@@ -4,12 +4,21 @@
 # every apply runs and severino-hq-workerd-tls.timer runs alone each day to
 # renew.
 #
+# The keys and certificates are made in the setup's own container (localhost
+# here), whose Python carries the cryptography community.crypto needs, from
+# what the host holds, read in and passed as content, so the host needs no
+# package and a rerun changes nothing; only the results are written onto it.
+#
 # Its security properties: the CA's key and the certificate's are made on
-# this host and never leave it, in a directory root's alone that nothing is
-# lent (the tmpfiles rule); systemd hands workerd the certificate and its
-# key as credentials, never the CA's. The CA may sign for the senders'
-# address alone (its name constraints, which Go's verifier enforces), so a
-# sender that trusts it trusts it for nothing else.
+# this host, in the setup's container, which has no network, and are kept in
+# a directory root's alone that nothing is lent (the tmpfiles rule); no task
+# that carries a key logs it. systemd hands workerd the certificate and its
+# key as credentials, never the CA's. The CA may sign for the senders' IP
+# address alone and for no DNS name: a constraint names only the kinds it
+# lists, so an IP subtree alone would leave every DNS name open, and an
+# empty excluded DNS subtree excludes them all (RFC 5280 section-4.2.1.10; Go's
+# crypto/x509 reads it as matching every name, as OpenSSL does). So a sender
+# that adds it to its roots trusts it for that address and nothing else.
 #
 # Renewal is the certificate's window, as cert-manager and step-ca renew: a
 # certificate lives nine days and is issued again once it has three left, at
@@ -33,17 +42,37 @@
     lifetime: "+9d"
     renew_within: "+3d"
 
+# A file not made yet reads as empty, which each step below makes anew.
+- name: Read the CA, the certificate and their keys as the host holds them
+  ansible.builtin.slurp:
+    src: "{{ served.tls[item] }}"
+  loop: [ca_key, ca, key, chain]
+  register: held_files
+  failed_when: false
+  no_log: true
+
+- name: Take what the host holds
+  ansible.builtin.set_fact:
+    held: >-
+      {{ dict(held_files.results | map(attribute='item')
+         | zip(held_files.results | map(attribute='content', default='') | map('b64decode'))) }}
+  no_log: true
+
+# The pipe modules below run where the play runs from: this one is an action
+# of the controller's by its nature, the rest are delegated to it.
 - name: Make the CA's key
-  community.crypto.openssl_privatekey:
-    path: "{{ served.tls.ca_key }}"
+  community.crypto.openssl_privatekey_pipe:
+    content: "{{ held.ca_key or omit }}"
     type: ECC
     curve: secp256r1
-    mode: "0600"
+    return_current_key: true
+  register: ca_key
+  no_log: true
 
 # A request is made in memory and written nowhere, so it changes nothing.
 - name: Ask for the CA's certificate
   community.crypto.openssl_csr_pipe:
-    privatekey_path: "{{ served.tls.ca_key }}"
+    privatekey_content: "{{ ca_key.privatekey }}"
     common_name: HQ local events CA
     use_common_name_for_san: false
     basic_constraints: ["CA:TRUE", "pathlen:0"]
@@ -51,38 +80,46 @@
     key_usage: [keyCertSign, cRLSign]
     key_usage_critical: true
     name_constraints_permitted: ["IP:{{ senders_ip }}/{{ 128 if ':' in senders_ip else 32 }}"]
+    name_constraints_excluded: ["DNS:"]
     name_constraints_critical: true
+  delegate_to: localhost
   register: ca_request
   changed_when: false
+  no_log: true
 
 - name: Read the CA's certificate
   community.crypto.x509_certificate_info:
-    path: "{{ served.tls.ca }}"
+    content: "{{ held.ca }}"
     valid_at:
       kept: "+365d"
+  delegate_to: localhost
   register: ca_held
-  failed_when: false
+  when: held.ca | length > 0
 
 - name: Sign the CA's certificate
-  community.crypto.x509_certificate:
-    path: "{{ served.tls.ca }}"
+  community.crypto.x509_certificate_pipe:
+    content: "{{ held.ca or omit }}"
     provider: selfsigned
     csr_content: "{{ ca_request.csr }}"
-    privatekey_path: "{{ served.tls.ca_key }}"
+    privatekey_content: "{{ ca_key.privatekey }}"
     selfsigned_not_after: "+3650d"
     force: "{{ not ca_held.valid_at.kept | default(false) }}"
-    mode: "0644"
+  delegate_to: localhost
+  register: ca
+  no_log: true
 
 - name: Make the certificate's key
-  community.crypto.openssl_privatekey:
-    path: "{{ served.tls.key }}"
+  community.crypto.openssl_privatekey_pipe:
+    content: "{{ held.key or omit }}"
     type: ECC
     curve: secp256r1
-    mode: "0600"
+    return_current_key: true
+  register: key
+  no_log: true
 
 - name: Ask for the certificate
   community.crypto.openssl_csr_pipe:
-    privatekey_path: "{{ served.tls.key }}"
+    privatekey_content: "{{ key.privatekey }}"
     subject_alt_name: ["IP:{{ senders_ip }}"]
     use_common_name_for_san: false
     basic_constraints: ["CA:FALSE"]
@@ -90,29 +127,46 @@
     key_usage: [digitalSignature]
     key_usage_critical: true
     extended_key_usage: [serverAuth]
+  delegate_to: localhost
   register: request
   changed_when: false
+  no_log: true
 
 - name: Read the certificate
   community.crypto.x509_certificate_info:
-    path: "{{ served.tls.chain }}"
+    content: "{{ held.chain }}"
     valid_at:
       kept: "{{ renew_within }}"
-  register: held
-  failed_when: false
+  delegate_to: localhost
+  register: chain_held
+  when: held.chain | length > 0
 
 # Issued an hour back, so a sender's clock a little behind accepts it.
 - name: Issue the certificate
-  community.crypto.x509_certificate:
-    path: "{{ served.tls.chain }}"
+  community.crypto.x509_certificate_pipe:
+    content: "{{ held.chain or omit }}"
     provider: ownca
     csr_content: "{{ request.csr }}"
-    ownca_path: "{{ served.tls.ca }}"
-    ownca_privatekey_path: "{{ served.tls.ca_key }}"
+    ownca_content: "{{ ca.certificate }}"
+    ownca_privatekey_content: "{{ ca_key.privatekey }}"
     ownca_not_before: "-1h"
     ownca_not_after: "{{ lifetime }}"
-    force: "{{ not held.valid_at.kept | default(false) }}"
-    mode: "0600"
+    force: "{{ not chain_held.valid_at.kept | default(false) }}"
+  delegate_to: localhost
+  register: chain
+  no_log: true
+
+- name: Write the CA, the certificate and their keys onto the host
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ served.tls[item.name] }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {name: ca_key, content: "{{ ca_key.privatekey }}", mode: "0600"}
+    - {name: ca, content: "{{ ca.certificate }}", mode: "0644"}
+    - {name: key, content: "{{ key.privatekey }}", mode: "0600"}
+    - {name: chain, content: "{{ chain.certificate }}", mode: "0600"}
+  no_log: true
 
 # Its URLs on the address host.json names, its key and the CA it trusts,
 # which the sender's own configuration reads and repeats none of.
