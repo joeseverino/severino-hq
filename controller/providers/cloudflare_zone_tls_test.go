@@ -8,9 +8,10 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// A zone's reconcile sets only the TLS settings it declares that Cloudflare
-// holds otherwise, each to the declared value, and sends nothing on a plan.
-func TestZoneReconcileSetsOnlyTheDeclaredSettingsThatDiffer(t *testing.T) {
+// A zone's reconcile raises only the TLS settings it declares that Cloudflare
+// holds weaker, each to the declared value, never lowers one held stronger,
+// and sends nothing on a plan.
+func TestZoneReconcileRaisesOnlyTheDeclaredSettingsHeldWeaker(t *testing.T) {
 	cases := []struct {
 		name    string
 		spec    runtime.CloudflareZoneTLSSpec
@@ -20,6 +21,7 @@ func TestZoneReconcileSetsOnlyTheDeclaredSettingsThatDiffer(t *testing.T) {
 	}{
 		{"nothing declared reads nothing", runtime.CloudflareZoneTLSSpec{Zone: "z000.example"}, true, false, map[string]string{}},
 		{"a lower minimum is raised", runtime.CloudflareZoneTLSSpec{Zone: "z000.example", MinTLSVersion: "1.2"}, true, true, map[string]string{"min_tls_version": "1.2"}},
+		{"a stronger mode at Cloudflare is kept", runtime.CloudflareZoneTLSSpec{Zone: "z000.example", Ssl: "full", MinTLSVersion: "1.0"}, true, false, map[string]string{}},
 		{"full_strict reads as strict", runtime.CloudflareZoneTLSSpec{Zone: "z000.example", Ssl: "strict"}, true, false, map[string]string{}},
 		{"a plan sends nothing", runtime.CloudflareZoneTLSSpec{Zone: "z000.example", Ssl: "strict", MinTLSVersion: "1.3"}, false, true, map[string]string{}},
 	}

@@ -3,29 +3,33 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// A domain's TLS settings as its cloudflare.zone declaration holds them: each
-// one declared is read, and set only where Cloudflare holds another value, so
-// applying it again sends nothing. Only these two settings are ever written,
-// under Zone Settings Write.
+// A domain's TLS settings as its cloudflare.zone_tls declaration holds them:
+// each one declared is a floor, read and raised only where Cloudflare holds a
+// weaker value, so applying it again sends nothing and a setting raised at
+// Cloudflare since is never lowered. Only these two settings are ever
+// written, under Zone Settings Write.
 
-// zoneSetting is one setting a zone's declaration holds, by Cloudflare's id for it.
+// zoneSetting is one setting a zone's declaration holds, by Cloudflare's id
+// for it, with the values it takes weakest first.
 type zoneSetting struct {
 	id, value string
+	order     []string
 }
 
 // zoneTLSSettings is what the declaration holds, in the order they are set.
 func zoneTLSSettings(spec runtime.CloudflareZoneTLSSpec) []zoneSetting {
 	held := []zoneSetting{}
 	if spec.Ssl != "" {
-		held = append(held, zoneSetting{"ssl", string(spec.Ssl)})
+		held = append(held, zoneSetting{"ssl", string(spec.Ssl), []string{"off", "flexible", "full", "strict"}})
 	}
 	if spec.MinTLSVersion != "" {
-		held = append(held, zoneSetting{"min_tls_version", string(spec.MinTLSVersion)})
+		held = append(held, zoneSetting{"min_tls_version", string(spec.MinTLSVersion), []string{"1.0", "1.1", "1.2", "1.3"}})
 	}
 	return held
 }
@@ -47,7 +51,7 @@ func zoneSettingRead(raw json.RawMessage, err error) (cfStringSetting, error) {
 	return cloudflareDecode[cfStringSetting](raw, "zone setting")
 }
 
-// cloudflareZoneTLSReconcile sets each TLS setting the zone declares that Cloudflare holds otherwise.
+// cloudflareZoneTLSReconcile raises each TLS setting the zone declares that Cloudflare holds weaker.
 func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.CloudflareZoneTLSSpec, _ struct{}, apply bool) (Result, error) {
 	held := zoneTLSSettings(spec)
 	if len(held) == 0 {
@@ -66,7 +70,11 @@ func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.
 			return Result{}, err
 		}
 		status[setting.id] = settingValue(item.Value)
-		if status[setting.id] == setting.value {
+		live := slices.Index(setting.order, status[setting.id])
+		if live < 0 {
+			return Result{}, &ProviderError{Message: "cloudflare holds a " + setting.id + " of " + status[setting.id] + ", which HQ cannot rank against the declared one"}
+		}
+		if live >= slices.Index(setting.order, setting.value) {
 			continue
 		}
 		changed = true
@@ -79,7 +87,7 @@ func (r *Registry) cloudflareZoneTLSReconcile(ctx context.Context, spec runtime.
 		}
 	}
 	if !changed {
-		return result(false, status, "Reconciled", "Its TLS settings are as declared.", "Domain unchanged."), nil
+		return result(false, status, "Reconciled", "Its TLS settings are as strong as declared.", "Domain unchanged."), nil
 	}
 	return result(true, status, "Reconciled", "Its TLS settings were set.", "Domain's TLS settings set."), nil
 }
