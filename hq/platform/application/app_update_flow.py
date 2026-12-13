@@ -207,8 +207,7 @@ def _fixed(state: UpdateState) -> Read | None:
     approve as it stands. None for any other update."""
 
     update = state.update
-    fix = fix_of(update.repository, update.branch) if update is not None and update.proposed else None
-    if fix is None:
+    if update is None or not update.proposed or (fix := fix_of(update.repository, update.branch)) is None:
         return None
     if update.head != fix.head:
         return Read(Standing(FAILED, MOVED, word="Stopped"), yours=True)
