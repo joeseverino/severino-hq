@@ -111,8 +111,10 @@ class RemoveAccessNameTests(TestCase):
             operation.refresh_from_db()
             release_anchor(operation)
 
-        standing = [each.spec["removed"] for each in ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND)]
-        self.assertFalse([removed for removed in standing if "gone.example.com" in removed])
+        standing = {
+            name for each in ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND) for name in each.spec["removed"]
+        }
+        self.assertNotIn("gone.example.com", standing)
 
     def test_a_name_a_wildcard_record_answers_for_is_refused(self):
         store(DNS_RECORD_KIND, record("*.example.com", "A", "198.51.100.20"))
