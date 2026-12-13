@@ -11309,7 +11309,7 @@
         ],
         "type": "object"
       },
-      "ContainerHardeningOpenRequest": {
+      "ContainerHardeningApplyRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
         "properties": {
@@ -38260,10 +38260,10 @@
         "x-hq-effect": "remote_write"
       }
     },
-    "/api/v2/capabilities/container.hardening.open/": {
+    "/api/v2/capabilities/container.hardening.apply/": {
       "post": {
-        "description": "Propose the Compose change that meets a container's hardening check as a pull request, to approve as an app update.",
-        "operationId": "containerHardeningOpenV2",
+        "description": "Fix a container's hardening check: propose the Compose change that meets it as a pull request, then preview, merge and apply it once its checks pass.",
+        "operationId": "containerHardeningApplyV2",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
@@ -38273,7 +38273,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ContainerHardeningOpenRequest"
+                "$ref": "#/components/schemas/ContainerHardeningApplyRequest"
               }
             }
           },
@@ -38327,11 +38327,11 @@
             ]
           }
         ],
-        "summary": "Open fix",
+        "summary": "Fix hardening check",
         "tags": [
           "hq.infrastructure"
         ],
-        "x-hq-capability": "container.hardening.open",
+        "x-hq-capability": "container.hardening.apply",
         "x-hq-effect": "infrastructure_change"
       }
     },
@@ -42379,7 +42379,7 @@
                 "certificate.renew",
                 "contact.submission.delete",
                 "contact.submission.review",
-                "container.hardening.open",
+                "container.hardening.apply",
                 "content.create",
                 "content.delete",
                 "content.update",

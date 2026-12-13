@@ -2028,6 +2028,16 @@ Its security properties:
   machine (`reached`). A refused merge (`head_moved`, `checks_failing`, `checks_pending`) queues
   no run.
 
+A container's hardening finding offers Fix (`container.hardening.apply`,
+`app_update_open.py`), the one press that carries the change to the running
+container: it proposes the Compose edit as a pull request from a branch of
+HQ's own, and is that update's approval. Once a stored reading of the
+repository, which a check's end on GitHub makes due, holds every check on the
+commit HQ made passed, the sweep queues the preview as the person who pressed
+Fix, and the merge and apply follow as above. A head that moved since stops
+it, said on the update's Approve step. Its security properties are that
+module's.
+
 The press is the update finding's one remedy and the container page's Upgrade
 band, beside the pull request it reviews. The merge's `input` holds the head,
 so the band reads how the approval at that head stands (previewing, merging,

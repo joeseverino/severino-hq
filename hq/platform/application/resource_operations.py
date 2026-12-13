@@ -661,7 +661,7 @@ ACTION_CAPABILITY = {
     OperationRequest.Action.ENABLE: "infrastructure.resource.enable",
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
-    OperationRequest.Action.PROPOSE: "container.hardening.open",
+    OperationRequest.Action.PROPOSE: "container.hardening.apply",
 }
 # The verbs whose press follows the operation it asked for (``asks.operation_ask``)
 # until the read its end asks for is in (``controller._read_back``). A merge,

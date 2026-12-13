@@ -16,7 +16,7 @@ from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged, run_ended
 from .app_update_deployments import deployed, run_started
-from .app_update_open import OPEN as OPEN_PRESS, proposed
+from .app_update_open import OPEN as OPEN_PRESS, fix_of, proposed
 from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers.running import Container, containers
@@ -186,6 +186,8 @@ def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if (asked.preview or asked.merge) is not None and not _ended_badly(asked):
         return Read(Standing(DONE, word="Approved"))
+    if asked.preview is None and (fixed := _fixed(state)) is not None:
+        return fixed
     if state.approval.adopt:
         return Read(
             Standing(IDLE, state.approval.held, word="Needs a playbook", url=reverse("control_plane:playbooks")),
@@ -196,6 +198,27 @@ def _approve(state: UpdateState) -> Read:
     if state.kind != UpdateKind.OPEN:
         return Read(Standing(IDLE), yours=True)
     return _held(state)
+
+
+def _fixed(state: UpdateState) -> Read | None:
+    """The person's step of a fix HQ proposed, which its press of Fix took
+    (``app_update_open``): approved while its head is the commit HQ made and
+    nothing refused its preview; else stopped, saying why, and theirs to
+    approve as it stands. None for any other update."""
+
+    update = state.update
+    fix = fix_of(update.repository, update.branch) if update is not None and update.proposed else None
+    if fix is None:
+        return None
+    if update.head != fix.head:
+        return Read(Standing(FAILED, MOVED, word="Stopped"), yours=True)
+    if fix.refused is not None:
+        return Read(fix.refused, yours=True)
+    return Read(Standing(DONE, word="Approved"))
+
+
+# Why a fix's press merges nothing more, once its branch moved.
+MOVED = "Its branch has a commit HQ did not make"
 
 
 def _held(state: UpdateState) -> Read:

@@ -842,16 +842,16 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("refused", merge.result["then"])
 
 
-# The branch HQ proposes the app's not-root fix from.
+# The branch HQ proposes the app's not-root fix from, and the commit it makes there.
 PROPOSED = "hq/harden/app-app-not-root"
+COMMITTED = "e" * 40
 
 
 class ProposedFixTests(TestCase):
-    """Open fix proposes a container's hardening change as a pull request
-    from a branch of HQ's own, which is then approved and applied as an
-    update that moves no image."""
+    """One press of Fix proposes a container's hardening change as a pull
+    request from a branch of HQ's own, and once every check on the commit HQ
+    made passes, previews, merges and applies it as that person."""
 
-    press = ApproveUpdateTests.press
     merges = ApproveUpdateTests.merges
     merge = ApproveUpdateTests.merge
     runs = ApproveUpdateTests.runs
@@ -859,7 +859,16 @@ class ProposedFixTests(TestCase):
     applies = ApproveUpdateTests.applies
     worked = ApproveUpdateTests.worked
     settle = ApproveUpdateTests.settle
-    merged = ApproveUpdateTests.merged
+
+    def container_page(self):
+        """The app's container page, its record as the sweep adopted it."""
+
+        from hq.platform.core.testing import operator
+
+        if "_auth_user_id" not in self.client.session:
+            operator(self.client)
+        record = ManagedResource.objects.get(kind="portainer.container", spec__name="app")
+        return self.client.get(reverse("control_plane:detail", args=[record.key]))
 
     def setUp(self):
         from hq.platform.core.testing import managing_everything
@@ -879,14 +888,53 @@ class ProposedFixTests(TestCase):
         inventory("portainer.runtime", [runtime("app", service="app", **{**KEPT, "user": "", **fields})])
         store(compose=list(compose), updater=UPDATER, pull_requests=list(pulls))
 
-    def propose(self, key="example-propose-1"):
+    def propose(self, key="example-propose-1", principal=PERSON):
         payload = {"address": f"{APP}:app", "check": "not-root"}
-        return run_capability("container.hardening.open", payload, principal=PERSON, idempotency_key=key).answer
+        return run_capability("container.hardening.apply", payload, principal=principal, idempotency_key=key).answer
 
     def proposals(self):
         return OperationRequest.objects.filter(action=OperationRequest.Action.PROPOSE)
 
-    def test_open_fix_asks_for_one_pull_request_of_the_one_compose_file(self):
+    def opened(self):
+        """The controller's report of the proposal: it committed the fix and opened pull request #7 from it."""
+
+        claimed = claim_next_operation(CONTROLLER, capabilities=(("github.proposal", "propose"),))["operation"]
+        status = {
+            "number": 7,
+            "head_sha": COMMITTED,
+            "committed": COMMITTED,
+            "url": "https://github.com/example/alpha/pull/7",
+        }
+        generation = OperationRequest.objects.get(pk=claimed["id"]).input["generation"]
+        report_operation(
+            claimed["id"],
+            ControllerReport(success=True, observed_generation=generation, status=status),
+            controller_id=CONTROLLER,
+        )
+
+    def read(self, checks, *, head=COMMITTED):
+        """GitHub read again, as a check's end on its head makes due: the
+        pull request open at ``head`` with ``checks``, stored by the sweep."""
+
+        from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
+
+        from ..report_testing import bridged
+        from .inventory_records import a_sweep
+
+        opened = pull(moves=()) | {"branch": PROPOSED, "head": head, "checks": checks}
+        bridged(
+            "inventory",
+            a_sweep(**{PULL_REQUEST_KIND: [{"connection_ref": "github", "repository": "example/alpha", **opened}]}),
+        )
+
+    def step(self, title):
+        from ..app_updates import app_updates, update_state
+
+        (update,) = app_updates()
+        state = update_state(update.containers[0])
+        return next(step for step in state.flow.steps if step.title == title)
+
+    def test_fix_asks_for_one_pull_request_of_the_one_compose_file(self):
         answer = self.propose()
 
         self.assertTrue(answer["ok"], answer)
@@ -901,9 +949,12 @@ class ProposedFixTests(TestCase):
         from hq.platform.core.testing import operator
 
         operator(self.client)
-        url = reverse("control_plane:container_fix_open", kwargs={"address": f"{APP}:app", "check": "not-root"})
+        url = reverse("control_plane:container_fix", kwargs={"address": f"{APP}:app", "check": "not-root"})
         self.assertEqual(self.client.post(url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.proposals().count(), 1)
+        # An agent's press waits for a person.
+        held = self.propose(key="example-propose-agent", principal=AGENT)
+        self.assertEqual(held.get("status"), "awaiting_approval", held)
 
     def test_a_check_it_meets_or_whose_compose_file_no_repository_holds_is_refused(self):
         self.arrange(user="1000:1000")
@@ -912,12 +963,43 @@ class ProposedFixTests(TestCase):
         self.assertFalse(self.propose(key="example-propose-2")["ok"])
         self.assertFalse(self.proposals().exists())
 
-    def test_the_pull_request_it_opens_is_approved_and_applied_as_an_update(self):
-        self.arrange(pull(moves=()) | {"branch": PROPOSED, "title": "Runs as a user other than root: app"})
+    def test_one_press_previews_merges_and_applies_the_commit_hq_made_once_its_checks_pass(self):
+        self.propose()
+        self.opened()
+        self.read({"state": "pending", "total": 1, "failing": [], "running": 1})
 
-        merge = self.merged()
+        # Its checks running, the press stands as its approval and nothing runs yet.
+        self.assertFalse(self.runs().exists())
+        self.assertEqual(self.step("Approve").standing.label, "Approved")
 
-        self.assertEqual(self.preview().input["parameters"], {"revision": HEAD})
-        self.assertEqual(merge.state, OperationRequest.State.SUCCEEDED)
+        self.read({"state": "success", "total": 1, "failing": [], "running": 0})
+
+        preview = self.preview()
+        self.assertEqual(preview.input["parameters"], {"revision": COMMITTED})
+        self.worked()
+        merge = self.settle()
+        self.assertEqual(merge.input["head_sha"], COMMITTED)
+        self.worked(stated=receipt())
         (run,) = self.applies()
-        self.assertEqual(run.input["parameters"], {"revision": MERGED})
+        self.assertEqual((run.state, run.input["parameters"]), (OperationRequest.State.SUCCEEDED, {"revision": MERGED}))
+        # Every step is the person's who pressed Fix.
+        self.assertEqual({each.requested_actor for each in OperationRequest.objects.all()}, {PERSON.actor})
+
+    def test_a_failing_check_or_a_commit_hq_did_not_make_merges_nothing_and_its_row_says_why(self):
+        moved = "Its branch has a commit HQ did not make"
+        self.propose()
+        self.opened()
+        self.read({"state": "failure", "total": 1, "failing": ["scan"], "running": 0})
+
+        self.assertFalse(self.runs().exists())
+        checks = self.step("Checks")
+        self.assertEqual(checks.standing.state, "failed")
+        self.assertContains(self.container_page(), "Failing check: scan")
+
+        self.read({"state": "success", "total": 1, "failing": [], "running": 0}, head="d" * 40)
+
+        self.assertFalse(self.runs().exists())
+        approve = self.step("Approve")
+        self.assertEqual(approve.standing.state, "failed")
+        self.assertIn(moved, approve.line)
+        self.assertContains(self.container_page(), moved)
