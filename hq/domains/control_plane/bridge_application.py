@@ -22,17 +22,16 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hq.domains.control_plane.bridge_actions import (
     ACTIONS,
-    CONTROLLER,
     EVENTS_ACTIONS,
     WORKER_ACTIONS,
     Action,
+    Unread,
+    controller_of,
 )
 from hq.domains.control_plane.bridge_contract import declared_names
 from hq.domains.control_plane.secret_shapes import struck
-from hq.platform.application import refused_reports
 from hq.platform.application.input_errors import pydantic_refusal
-from hq.platform.application.security import CONTROLLER_INTERFACE
-from hq.platform.core import bindings, strict_json
+from hq.platform.core import strict_json
 from hq.platform.core.outside_requests import thread_of_its_own
 from hq_bridge.protocol import MAX_BODY_BYTES
 
@@ -93,13 +92,9 @@ async def payload_of(action: Action, request: Request) -> Any:
         return None
     try:
         # Parsed as every door parses a request: a repeated member is refused.
-        payload = strict_json.loads(raw)
+        return strict_json.loads(raw)
     except ValueError as exc:
         raise Refused(HTTPStatus.BAD_REQUEST, "The payload is not JSON.") from exc
-    try:
-        return action.read(payload)
-    except ValueError as exc:
-        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc)) from exc
 
 
 def _refuse_secrets(action: Action, parameters: dict[str, Any]) -> None:
@@ -116,27 +111,14 @@ def _refuse_secrets(action: Action, parameters: dict[str, Any]) -> None:
 
 
 def _run(action: Action, parameters: dict[str, Any], payload: Any) -> bytes:
-    # The bridge's door: whatever an action writes is the controller's.
-    with bindings.operation_context(
-        interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation=f"bridge.{action.name}"
-    ):
-        answer = json.dumps(action.run(parameters, payload), sort_keys=True).encode()
-        refused_reports.accepted(action.name, _controller(parameters))
-        return answer
-
-
-def _controller(parameters: dict[str, Any]) -> str:
-    named = parameters.get("controller-id")
-    return named if isinstance(named, str) else ""
+    try:
+        return json.dumps(action.serve(parameters, payload), sort_keys=True).encode()
+    except Unread as exc:
+        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc)) from exc
 
 
 def _refused(action: Action, controller_id: str, refusal: Refused) -> None:
-    # Kept apart from the action, which a refusal runs nothing of, so a
-    # controller whose reports stop landing is a finding and not a silence.
-    with bindings.operation_context(
-        interface=CONTROLLER_INTERFACE, actor=CONTROLLER, operation=f"bridge.{action.name}.refused"
-    ):
-        refused_reports.note(action.name, controller_id, int(refusal.status), refusal.detail)
+    action.refused(controller_id, int(refusal.status), refusal.detail)
 
 
 def endpoint(action: Action) -> Callable[[Request], Awaitable[Response]]:
@@ -146,7 +128,7 @@ def endpoint(action: Action) -> Callable[[Request], Awaitable[Response]]:
         try:
             parameters = parameters_of(action, request)
             _refuse_secrets(action, parameters)
-            controller_id = _controller(parameters)
+            controller_id = controller_of(parameters)
             payload = await payload_of(action, request)
             # Calls in flight together each hold their own connection, and
             # SQLite orders their writes.

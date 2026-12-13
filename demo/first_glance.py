@@ -217,8 +217,7 @@ def _swept_since() -> None:
         records = ProviderInventory.objects.filter(kind=kind).values_list("records", flat=True).first() or []
         kept = (settled(record) for record in records)
         payload[kind] = {"ok": True, "records": [{**record, "read_at": now} for record in kept if record]}
-    with doors.controller(READINGS_ACTION):
-        bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
+    bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
     # The deploy approved above runs: HQ's container is recreated on its image.
     (container,) = (each for name, each, _port, _image in SERVICES if name == HQ)
     docker.recreated(container, rehearsals.APPROVED.image)
@@ -246,8 +245,7 @@ def _read_what_was_asked() -> None:
         for kind, records in ProviderInventory.objects.filter(kind__in=forced).values_list("kind", "records")
     }
     if payload:
-        with doors.controller(READINGS_ACTION):
-            bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
+        bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
 
 
 # How GitHub's delivery log says an answered delivery.
