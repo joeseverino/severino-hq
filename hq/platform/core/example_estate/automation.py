@@ -819,7 +819,7 @@ UPGRADE_FAILED = Ended(
     ),
 )
 # How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.
-ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED}
+ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED, APPS_APPLY: APPLIED}
 # HQ's preview of the host playbook, stopped as it read the recap, and one that says nothing would change.
 HOST_PREVIEW_FAILED = Ended(
     Ending.TASK_FAILED,
