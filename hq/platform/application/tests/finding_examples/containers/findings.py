@@ -533,7 +533,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("web", "Runs privileged"),
-                        presses=("infrastructure.resource.update", "container.hardening.apply"),
+                        presses=("container.hardening.apply", "infrastructure.resource.update"),
                     ),
                 ),
             ),

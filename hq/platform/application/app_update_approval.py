@@ -812,6 +812,13 @@ def approval_of(update: AppUpdate, identity: str = "") -> Approval:
     )
 
 
+def held_back(items: tuple[Container, ...]) -> str:
+    """Why a change to ``items`` could not be applied now, as an approval of it
+    would be held back (``_approval``); "" where it could."""
+
+    return _approval(items, _Refused("", ""), "", "").held
+
+
 def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 

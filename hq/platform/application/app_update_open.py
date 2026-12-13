@@ -69,7 +69,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability
-lazy from .app_update_approval import applies_on, preview_fix
+lazy from .app_update_approval import applies_on, held_back, preview_fix
 lazy from .app_update_flow import UPDATE as SEQUENCE
 lazy from .app_updates import UpdateKind, managed_by, of_app, update_state
 lazy from .approval_subjects import every_call, waits_for_a_person
@@ -79,11 +79,13 @@ lazy from .capabilities import Consented
 lazy from .containers.running import containers
 lazy from .containers.standard import STANDARD
 lazy from .dependency_updates import Branch, asked_at, last_run, request_open
+lazy from .findings.steps import Does
 lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, suggest_key
 lazy from .labels import dotted
 lazy from .projection import read_once
 lazy from .refusal_status import RefusalEnvelope
 lazy from .resource_operations import REFUSED, THEN, OperationAsked, OperationCommand, refusal, request_proposal
+lazy from .routes import reverse
 lazy from .standards import Standing as Met
 lazy from .ui import ended
 
@@ -161,6 +163,20 @@ class ProposeFixCommand:
         str, Field(pattern=r"^[^:\s]+:[^:\s]+$", max_length=200), Describe("The container, as `machine:container`.")
     ]
     check: Annotated[str, Field(pattern=r"^[a-z][a-z-]*$", max_length=60), Describe("The check it fails, by its id.")]
+
+
+def fix_press(item: Any, check_id: str) -> Does | None:
+    """The press of Fix for ``item``'s unmet ``check_id``, built only where
+    ``proposal_of`` makes its proposal, so no press is offered without the
+    repository it proposes in; drawn unusable, saying why, while what would
+    apply it cannot (``held_back``)."""
+
+    try:
+        proposal_of(item, check_id)
+    except PolicyError, RecordNotFound:
+        return None
+    url = reverse("control_plane:container_fix", kwargs={"address": item.address, "check": check_id})
+    return Does(FIX, item.address, url=url, method="POST", refused=held_back((item,)))
 
 
 def proposal_of(item: Any, check_id: str) -> dict[str, Any]:

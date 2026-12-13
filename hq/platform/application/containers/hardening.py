@@ -491,22 +491,13 @@ def help_for(item: Container, check: Check) -> Help:
     Needs you alike: the compose change that meets it, and the update that
     adopts it or marks the check as one its job requires (``_intended``)."""
 
+    from ..app_update_open import fix_press
+
     remedies = (_intended(item, check),) if item.running.watcher else (_adopt(item, "Adopt container"),)
     step = item.hardening.step(check)
-    return Help(fixes=(*remedies, *_fix(item, check), *((step,) if step else ())))
-
-
-def _fix(item: Container, check: Check) -> tuple[Does, ...]:
-    """The press that fixes ``check`` through a pull request on the
-    repository holding the container's Compose file, where one does."""
-
-    from ..app_update_open import FIX
-    from ..app_updates import managed_by
-
-    if not item.hardening.covers(check.id) or managed_by(item) is None:
-        return ()
-    url = reverse("control_plane:container_fix", kwargs={"address": item.address, "check": check.id})
-    return (Does(FIX, item.address, url=url, method="POST"),)
+    # Fixing it comes before marking it intended, where HQ can fix it.
+    fix = fix_press(item, check.id)
+    return Help(fixes=(*((fix,) if fix else ()), *remedies, *((step,) if step else ())))
 
 
 def _intended(item: Container, check: Check) -> Does:
