@@ -8,9 +8,9 @@ from urllib.parse import parse_qsl, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.template import Context, Template
+from django.template import RequestContext, Template
 from django.template.loader import render_to_string
-from django.test import Client
+from django.test import Client, RequestFactory
 from django.urls import reverse
 
 from hq.platform.application.asks import DONE, QUEUED, Ask, Standing
@@ -75,7 +75,10 @@ def _keyed_probe():
         '{% load write_tags %}<form method="post" action="/probe-keyed/{answer}/" data-fragment-target="sent">'
         '{% write_token %}<button data-probe="{answer}">Send</button></form>'
     )
-    forms = "".join(Template(form.replace("{answer}", answer)).render(Context({})) for answer in _KEYED_ANSWERS)
+    forms = "".join(
+        Template(form.replace("{answer}", answer)).render(RequestContext(RequestFactory().get("/probe/"), {}))
+        for answer in _KEYED_ANSWERS
+    )
     return f"""<!doctype html><html><head><title>Probe</title>
 {_FRAGMENT_JS}
 </head><body><main>
@@ -128,7 +131,7 @@ def _dialog_probe():
 
     slot = Template('<div data-fragment="/probe-slot/" data-fragment-load>waiting</div>')
     dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
-        Context({"slot": slot})
+        RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
     )
     return f"""<!doctype html><html><head><title>Probe</title>
 {_FRAGMENT_JS}
@@ -147,10 +150,10 @@ _PANEL = '<div data-probe="panel" data-fragment="/probe-panel/">{ask}<p>{said}</
 def _asking_dialog_probe():
     ask = Template(
         '{% include "partials/_visit_refresh.html" with subject="page" name="example" refresh="[data-probe=panel]" %}'
-    ).render(Context({}))
+    ).render(RequestContext(RequestFactory().get("/probe/")))
     slot = Template('<div data-fragment="/probe-panel/" data-fragment-load>waiting</div>')
     dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
-        Context({"slot": slot})
+        RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
     )
     return (
         f"""<!doctype html><html><head><title>Probe</title>
@@ -176,9 +179,13 @@ _ASKING_HEAD = """<main class="content" id="content">
 
 def _asking_head_probe():
     visit = PageVisit("page", "example")
-    head = render_to_string("partials/_page_head.html", {"page": {"title": "Probe"}, "page_visit": visit})
+    head = render_to_string(
+        "partials/_page_head.html",
+        {"page": {"title": "Probe"}, "page_visit": visit},
+        request=RequestFactory().get("/probe/"),
+    )
     control = Template('{% include "partials/_visit_refresh.html" with visit=visit %}').render(
-        Context({"visit": visit})
+        RequestContext(RequestFactory().get("/probe/"), {"visit": visit})
     )
     scripts = f"""<!doctype html><html><head><title>Probe</title>
 {_FRAGMENT_JS}
@@ -194,7 +201,9 @@ def _visit_control(standing, **named):
     """The control a visit's view answers, its readings standing as ``standing``."""
 
     return render_to_string(
-        "partials/_visit_refresh.html", {**named, "visit_standing": standing, "visit_follows": FOLLOWS}
+        "partials/_visit_refresh.html",
+        {**named, "visit_standing": standing, "visit_follows": FOLLOWS},
+        request=RequestFactory().get("/probe/"),
     )
 
 
@@ -205,10 +214,12 @@ def _followed_dialog_probe(*, in_main):
     after it, as a page's and the frame's are."""
 
     ask = Ask("Example read", "/example/read/", _VISIT_LIVE, follows="estate", title="Reads the example again.")
-    panel = Template('{% include "partials/_ask.html" with ask=ask %}').render(Context({"ask": ask}))
+    panel = Template('{% include "partials/_ask.html" with ask=ask %}').render(
+        RequestContext(RequestFactory().get("/probe/"), {"ask": ask})
+    )
     slot = Template('<div data-fragment="/probe-followed-panel/" data-fragment-load>waiting</div>')
     dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
-        Context({"slot": slot})
+        RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
     )
     opener = '<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>'
     main = f'<main class="content" id="content">{opener}{dialog if in_main else ""}</main>'
@@ -336,7 +347,8 @@ def _rows_pages(frame):
 
     def draw(order, **values):
         content = Template(_ROWS).render(
-            Context(
+            RequestContext(
+                RequestFactory().get("/probe/"),
                 {
                     "rows": [_row(key) for key in order],
                     "presses": presses,
@@ -344,7 +356,7 @@ def _rows_pages(frame):
                     "other": "An example part beside the rows.",
                     "aside": "Not marked",
                     **values,
-                }
+                },
             )
         )
         return sent(_MAIN.sub(lambda m: m[1] + content + m[2], str(frame), count=1), frame.headers)
@@ -414,7 +426,10 @@ class FragmentBrowserTests(BrowserGate):
             if row == "refused":
                 # Refused, and answered with another page that says why: what
                 # a redirect elsewhere answers, which a route cannot send.
-                return self.fulfill(route, Template(_ELSEWHERE).render(Context({"refused": _REFUSED})))
+                return self.fulfill(
+                    route,
+                    Template(_ELSEWHERE).render(RequestContext(RequestFactory().get("/probe/"), {"refused": _REFUSED})),
+                )
             if row == "declined":
                 # Refused, answered with the sentence alone (``refusal_response``).
                 return route.fulfill(status=409, content_type="text/plain; charset=utf-8", body=_DECLINED)
