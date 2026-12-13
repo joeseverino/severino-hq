@@ -102,9 +102,12 @@ RUN go build -trimpath -ldflags='-s -w -buildid=' -o /out/hq-controller ./cmd/hq
 # as worker:deploy builds it for Cloudflare. The runtime it runs in is the
 # host's own, which hq-host install fetches at the release the lock pins
 # (controller/host/workerd.go), so the image carries the bundle alone.
-# Its node is mise's, from mise.lock; no install script runs.
+# Its node is mise's, from mise.lock; no install script runs. Node's own
+# build links libatomic, which the slim base leaves out.
 FROM tools AS local-worker
-RUN mise install node
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mise install node
 WORKDIR /tools/worker
 COPY worker/package.json worker/package-lock.json ./
 RUN mise exec node -- npm ci --ignore-scripts --no-audit --no-fund
