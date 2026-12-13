@@ -186,7 +186,11 @@ func checkedEdit(before, edited []byte, service string, wanted map[string]any, r
 	}
 	_ = yaml.Unmarshal(before, &want)
 	declared, _ := want["services"].(map[string]any)
-	block, _ := declared[service].(map[string]any)
+	// A key that is not a string decodes the service as a map HQ cannot compare.
+	block, ok := declared[service].(map[string]any)
+	if !ok {
+		return nil, errNoService
+	}
 	maps.Copy(block, wanted)
 	for _, key := range remove {
 		delete(block, key)

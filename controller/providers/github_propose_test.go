@@ -114,6 +114,7 @@ func TestGitHubProposeWritesOnlyWhereItMay(t *testing.T) {
 		{"the default branch", with("branch", "main"), runtime.DependencyUpdatesPlan{}, ""},
 		{"a branch outside HQ's own", with("branch", "renovate/app"), runtime.DependencyUpdatesPlan{}, ""},
 		{"a file that is not an app's Compose file", with("path", ".github/workflows/ci.yml"), runtime.DependencyUpdatesPlan{}, ""},
+		{"a Compose file outside the apps' directory", with("path", "compose/../compose.yaml"), runtime.DependencyUpdatesPlan{}, ""},
 		{"a repository HQ's plan does not name", proposeSpec, runtime.DependencyUpdatesPlan{Owners: []runtime.DependencyUpdatesOwner{{Owner: "example", Repositories: []string{"example/other"}}}}, runtime.GitHubProposalRefusalNotPlanned},
 		{"a service the file does not declare", with("service", "worker"), runtime.DependencyUpdatesPlan{}, runtime.GitHubProposalRefusalNoService},
 	} {

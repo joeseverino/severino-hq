@@ -65,6 +65,7 @@ func TestComposeEditRefusesWhatItCannotSay(t *testing.T) {
 	}{
 		{"a service the file does not declare", composeBefore, "worker", "user: \"1000:1000\"", nil, errNoService},
 		{"a service written as a flow mapping", "services:\n  app: {image: example/app}\n", "app", "user: \"1\"", nil, errNoService},
+		{"a service with a key that is not a string", "services:\n  app:\n    image: example/app\n    1: x\n", "app", "user: \"1\"", nil, errNoService},
 		{"an edit the file already holds", composeBefore, "app", "user: \"0:0\"", nil, errUnchanged},
 		{"a key it removes the service lacks", composeBefore, "app", "", []string{"network_mode"}, errUnchanged},
 	} {

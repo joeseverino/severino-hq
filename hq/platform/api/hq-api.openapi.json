@@ -16866,7 +16866,7 @@
           "path": {
             "description": "The Compose file it edits, from the repository's root.",
             "maxLength": 200,
-            "pattern": "^compose/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\\.ya?ml$",
+            "pattern": "^compose/[A-Za-z0-9_.-]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+\\.ya?ml$",
             "title": "Compose file",
             "type": "string"
           },

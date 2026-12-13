@@ -204,7 +204,7 @@ PROPOSAL_KIND = "github.proposal"
 PROPOSE = "propose"
 # A Compose file of one app, as the repositories HQ reads lay them out
 # (``github_compose.go``, composeApp).
-COMPOSE_FILE = r"^compose/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.ya?ml$"
+COMPOSE_FILE = r"^compose/[A-Za-z0-9_.-]*[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+\.ya?ml$"
 # Why GitHub or the controller would not open one: the repository is not one
 # HQ's update plan names, the App is not installed there, the file does not
 # hold the service, or the edit would leave the file as it is.
