@@ -169,7 +169,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 			break
 		}
 		if args[1] == "--tls" {
-			// severino-hq-tls.service, each day: the events Worker's certificate for its senders.
+			// severino-hq-workerd-tls.service, each day: the events Worker's certificate for its senders.
 			err = machine(stdout).RenewTLS(ctx, host.Lib)
 			break
 		}

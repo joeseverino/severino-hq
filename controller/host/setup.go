@@ -170,14 +170,19 @@ func pinnedRunner(tree string) (string, error) {
 // Setup applies the playbook in tree with image, tags narrowing it, its output
 // in the private log. Its container acts on the host as root. A whole apply
 // then starts what starts a controller pass, which the playbook leaves to it.
-// It first puts in place the programs the units run from outside the tree
+// A whole apply restarts each running service whose definition or what it
+// reads at its start changed (restartChanged). It first puts in place the programs the units run from outside the tree
 // (Programs), which the playbook's first check finds, so no way onto a host
 // applies units whose programs are missing.
 func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string) error {
 	if err := m.Programs(ctx); err != nil {
 		return err
 	}
+	began := time.Now()
 	if err := m.apply(ctx, image, tree, "setup", tags...); err != nil || len(tags) > 0 {
+		return err
+	}
+	if err := m.restartChanged(ctx, began); err != nil {
 		return err
 	}
 	units := filepath.Join(tree, "deploy", "systemd")
@@ -189,15 +194,20 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 }
 
 // RenewTLS applies the playbook's tls tag with the runner the tree pins:
-// severino-hq-tls.timer's run, which issues the events Worker's certificate
-// for its senders again in its window and restarts the Worker on it. The
-// programs are an install's, and its log is its own, so an install's stays.
+// severino-hq-workerd-tls.timer's run, which issues the events Worker's
+// certificate for its senders again in its window, a credential of the
+// Worker's, so restartChanged restarts it on a new one. The programs are an
+// install's, and its log is its own, so an install's stays.
 func (m *Machine) RenewTLS(ctx context.Context, tree string) error {
 	image, err := pinnedRunner(tree)
 	if err != nil {
 		return err
 	}
-	return m.apply(ctx, image, tree, "tls", "tls")
+	began := time.Now()
+	if err := m.apply(ctx, image, tree, "tls", "tls"); err != nil {
+		return err
+	}
+	return m.restartChanged(ctx, began)
 }
 
 // apply runs the playbook in tree with image through nsenter, tags narrowing

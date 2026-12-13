@@ -1,7 +1,8 @@
 # The private CA of this host's events Worker, the certificate its senders'
 # socket serves, and each sender's facts, from deploy/workerd/senders.json and
 # the address host.json names (local_events): host.yml's `tls` tag, which
-# every apply runs and severino-hq-tls.timer runs alone each day to renew.
+# every apply runs and severino-hq-workerd-tls.timer runs alone each day to
+# renew.
 #
 # Its security properties: the CA's key and the certificate's are made on
 # this host and never leave it, in a directory root's alone that nothing is
@@ -12,8 +13,13 @@
 #
 # Renewal is the certificate's window, as cert-manager and step-ca renew: a
 # certificate lives nine days and is issued again once it has three left, at
-# two thirds of its life, and the Worker restarted on it if it runs. The CA is issued again a year before it ends, by its own key,
-# so a sender holding the old one still verifies what it signs.
+# two thirds of its life. The certificate is a credential of the Worker's, so
+# hq-host restarts the Worker on a new one once the apply ends
+# (controller/host/restart.go); systemd keeps its sockets open across the
+# restart, and the listener resumes from the Hub's log. The CA is issued
+# again a year before it ends, by its own key, so a sender holding the old
+# one still verifies what it signs.
+
 # Read on the host, from the tree, which the setup's container is not lent.
 - name: Read what the senders are served with
   ansible.builtin.slurp:
@@ -107,17 +113,6 @@
     ownca_not_after: "{{ lifetime }}"
     force: "{{ not held.valid_at.kept | default(false) }}"
     mode: "0600"
-  register: issued
-
-# workerd reads its certificate once, at its start. systemd keeps its
-# sockets open across the restart, and the listener resumes from the Hub's
-# log, so an event is delayed, never lost. One not running yet starts later
-# in the apply, on this certificate.
-- name: Restart the Worker on the certificate
-  ansible.builtin.command:
-    argv: [systemctl, try-restart, severino-hq-workerd.service]
-  when: issued is changed
-  changed_when: true
 
 # Its URLs on the address host.json names, its key and the CA it trusts,
 # which the sender's own configuration reads and repeats none of.

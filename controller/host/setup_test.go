@@ -195,3 +195,65 @@ func TestAFailedSetupPutsTheUnitsBack(t *testing.T) {
 		t.Error("systemd was not told the units were put back")
 	}
 }
+
+// A setup restarts a running service once what it starts on changes: its
+// definition, a credential, or what its X-Restart-Triggers names, whether a
+// release, a rollback or a renewal changed it. One that runs once, or is not
+// running, is never restarted, and nothing unchanged is.
+func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
+	f := synced(t)
+	credential, triggers := filepath.Join(f.root, "key.pem"), filepath.Join(f.root, "config")
+	for path, body := range map[string]string{credential: "first", filepath.Join(triggers, "worker.capnp"): "first"} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reads := "LoadCredential=KEY:" + credential + "\n" + restartTriggers + "=" + triggers + "\n"
+	units := map[string]string{
+		"severino-hq-example.service": "[Service]\nExecStart=/bin/true\n" + reads,
+		"severino-hq-idle.service":    "[Service]\nExecStart=/bin/true\n" + reads,
+		"severino-hq-once.service":    "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n" + reads,
+	}
+	for name, body := range units {
+		f.ship(name, body)
+		if err := os.WriteFile(filepath.Join(f.machine.Systemd, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.active = append(f.active, "severino-hq-example.service", "severino-hq-once.service")
+	restarts := func(unit string) int {
+		return len(slices.DeleteFunc(f.calls(), func(call string) bool { return call != "systemctl try-restart "+unit }))
+	}
+	change := func(path string) {
+		if err := os.WriteFile(path, []byte("changed"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setup := func() {
+		if err := f.machine.Setup(context.Background(), runnerImage, f.machine.Lib); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Running from before any record of what it started on.
+	setup()
+	setup()
+	change(credential)
+	setup()
+	change(filepath.Join(triggers, "worker.capnp"))
+	if err := f.machine.RenewTLS(context.Background(), f.machine.Lib); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := restarts("severino-hq-example.service"); got != 3 {
+		t.Errorf("the running service was restarted %d times, not once at first and once for each change", got)
+	}
+	for _, unit := range []string{"severino-hq-idle.service", "severino-hq-once.service"} {
+		if got := restarts(unit); got != 0 {
+			t.Errorf("%s was restarted %d times", unit, got)
+		}
+	}
+}

@@ -2,7 +2,8 @@
 Description=Renew the certificate Severino HQ's events Worker serves its senders
 # The setup's tls tag alone (deploy/ansible/tls.yml), through the runner
 # image the tree pins, as an install applies it: it issues the certificate
-# again in its window and restarts the Worker on it, and changes nothing else.
+# again in its window, and the Worker is restarted on a new one, as on any
+# change to what it starts on.
 Requires=docker.service
 After=docker.service
 
@@ -19,5 +20,6 @@ RuntimeDirectory=severino-hq-workerd-tls
 # The private log, root's alone, as hq-host makes it.
 LogsDirectory=severino-hq
 LogsDirectoryMode=0700
-# The registry of hq-host's runs, which its container is registered in.
-ReadWritePaths=/run/severino-hq-runs
+# The registry of hq-host's runs, which its container is registered in, and
+# what each service was last started on, which a new certificate restarts.
+ReadWritePaths=/run/severino-hq-runs /var/lib/severino-hq/started
