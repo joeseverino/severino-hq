@@ -1048,7 +1048,9 @@ class ProposedFixTests(TestCase):
         (committed,) = pull()["files"]
         beside = committed | {"path": "compose/app/.env"}
 
-        self.read({"state": "success", "total": 1, "failing": [], "running": 0}, files=[committed, beside], changed_files=2)
+        self.read(
+            {"state": "success", "total": 1, "failing": [], "running": 0}, files=[committed, beside], changed_files=2
+        )
 
         self.assertFalse(self.runs().exists())
         self.assertEqual(self.step("Approve").standing.state, "failed")
