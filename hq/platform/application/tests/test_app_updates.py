@@ -31,6 +31,7 @@ def pull(number=7, app="app", moves=(), read=True):
         "head": "f" * 40,
         "head_repository": "example/alpha",
         "branch": f"renovate/app-{number}",
+        "base_branch": "main",
         "checks": {"state": "success", "total": 1, "failing": [], "running": 0},
         "files": [file],
         "changed_files": 1,

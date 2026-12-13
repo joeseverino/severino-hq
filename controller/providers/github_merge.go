@@ -44,6 +44,19 @@ func (r *Registry) githubMerge(ctx context.Context, spec GitHubPullRequestSpec, 
 		return Result{}, err
 	}
 	g := r.githubRepository(ctx, c, spec.Repository)
+	// Only onto the default branch, which the host applies from: a pull
+	// request retargeted since it was approved merges nowhere.
+	pull, err := json200(g.api.PullsGetWithResponse(ctx, owner, repo, strconv.Itoa(spec.Number)))
+	if err != nil {
+		return Result{}, err
+	}
+	described, err := json200(g.api.ReposGetWithResponse(ctx, owner, repo))
+	if err != nil {
+		return Result{}, err
+	}
+	if described.DefaultBranch == "" || pull.Base.Ref != described.DefaultBranch {
+		return Result{}, mergeRefused(runtime.GitHubMergeRefusalNotDefaultBranch, which+" is open against "+pull.Base.Ref+", not "+spec.Repository+"'s default branch.")
+	}
 	runs, err := json200(g.api.ActionsListWorkflowRunsForRepoWithResponse(ctx, owner, repo, &githubapi.ActionsListWorkflowRunsForRepoParams{HeadSha: new(spec.HeadSha), PerPage: new(githubRunsPage)}))
 	if err != nil {
 		return Result{}, err

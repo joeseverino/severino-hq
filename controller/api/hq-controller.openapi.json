@@ -3586,14 +3586,16 @@
           "not_mergeable",
           "checks_failing",
           "checks_pending",
-          "not_installed"
+          "not_installed",
+          "not_default_branch"
         ],
         "x-enum-varnames": [
           "GitHubMergeRefusalHeadMoved",
           "GitHubMergeRefusalNotMergeable",
           "GitHubMergeRefusalChecksFailing",
           "GitHubMergeRefusalChecksPending",
-          "GitHubMergeRefusalNotInstalled"
+          "GitHubMergeRefusalNotInstalled",
+          "GitHubMergeRefusalNotDefaultBranch"
         ]
       },
       "GitHubMergeStatus": {

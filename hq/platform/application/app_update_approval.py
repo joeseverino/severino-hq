@@ -607,6 +607,8 @@ def _unapprovable(update: AppUpdate) -> _Refused:
     review = "Review it on GitHub"
     if not update.renovates:
         return _Refused(worded("HQ did not open it from this repository. Review it on GitHub."), review)
+    if not update.onto_default:
+        return _Refused(worded("It merges into a branch other than its default. Review it on GitHub."), review)
     if not update.whole:
         return _Refused(worded("HQ could not read every file it changes. Review it on GitHub."), review)
     if not update.within_apps:
@@ -635,6 +637,7 @@ REFUSED = {
     "checks_failing": ("Merge refused", "GitHub says its checks fail"),
     "checks_pending": ("Merge held", "Its checks have not all passed"),
     "not_installed": ("Merge refused", "HQ's GitHub App is not installed on its repository"),
+    "not_default_branch": ("Merge refused", "GitHub says it merges into a branch other than its default"),
 }
 
 

@@ -116,6 +116,9 @@ class AppUpdate:
     # as, HQ's GitHub App, and its head branch is the repository's own, never
     # a fork's.
     renovates: bool
+    # Whether it merges into the repository's default branch, which the host
+    # applies from.
+    onto_default: bool
     # Whether every file it changes lies in the directory of an app it names.
     within_apps: bool
     # Whether HQ read every file GitHub says it changes.
@@ -383,6 +386,7 @@ def _update(
         renovates=bool(repository.updater)
         and pull.author == repository.updater
         and pull.head_repository.casefold() == repository.name.casefold(),
+        onto_default=bool(repository.default_branch) and pull.base_branch == repository.default_branch,
         within_apps=all(each.app in named for each in changed),
         whole=len(changed) == pull.changed_files,
     )

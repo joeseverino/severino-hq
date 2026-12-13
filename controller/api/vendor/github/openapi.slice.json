@@ -5409,6 +5409,23 @@
       "properties": {
        "sha": {
         "type": "string"
+       },
+       "parents": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "url": {
+           "type": "string"
+          },
+          "html_url": {
+           "type": "string"
+          },
+          "sha": {
+           "type": "string"
+          }
+         }
+        }
        }
       }
      }
@@ -6065,12 +6082,24 @@
        "sha"
       ]
      },
+     "base": {
+      "type": "object",
+      "properties": {
+       "ref": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "ref"
+      ]
+     },
      "changed_files": {
       "type": "integer",
       "example": 5
      }
     },
     "required": [
+     "base",
      "head",
      "html_url",
      "number",

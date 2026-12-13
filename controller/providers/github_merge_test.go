@@ -17,10 +17,12 @@ const (
 
 var mergeSpec = Object{"repository": "example/app", "number": 6, "head_sha": mergeHead}
 
-// mergeRoutes is a pull request whose head's checks answer as given.
-func mergeRoutes(checks string) map[string]string {
+// mergeRoutes is a pull request into base whose head's checks answer as given.
+func mergeRoutes(base, checks string) map[string]string {
 	api := func(path string) string { return githubFakeAPI + " /repos/example/app" + path }
 	return map[string]string{
+		api(""):         `{"default_branch":"main","html_url":"https://github.com/example/app"}`,
+		api("/pulls/6"): `{"number":6,"html_url":"https://github.com/example/app/pull/6","head":{"sha":"` + mergeHead + `"},"base":{"ref":"` + base + `"},"changed_files":1}`,
 		api("/actions/runs?head_sha=" + mergeHead + "&per_page=50"): `{"workflow_runs":[{"id":5,"name":"Dependency graph","event":"dynamic","check_suite_id":50,"status":"completed","conclusion":"failure"}]}`,
 		api("/commits/" + mergeHead + "/check-runs?per_page=100"):   checks,
 		githubFakeAPI + " PUT " + mergeRoute:                        `{"sha":"ffff000000000000000000000000000000000000","merged":true,"message":"Pull Request successfully merged"}`,
@@ -31,7 +33,7 @@ func mergeRoutes(checks string) map[string]string {
 const mergeChecksPass = `{"check_runs":[{"id":9,"name":"build","status":"completed","conclusion":"success"},{"id":10,"name":"graph","status":"completed","conclusion":"failure","check_suite":{"id":50}}]}`
 
 func TestGitHubMergeSquashesTheApprovedHead(t *testing.T) {
-	h := newGitHubHarness(t, mergeRoutes(mergeChecksPass), runtime.Environment{})
+	h := newGitHubHarness(t, mergeRoutes("main", mergeChecksPass), runtime.Environment{})
 
 	plan, err := h.r.runAction(t.Context(), runtime.ResourceKindGitHubPullRequest, "merge", mergeSpec, nil, false)
 	if err != nil || !plan.Changed || len(h.recorded()) != 0 {
@@ -62,20 +64,22 @@ func TestGitHubMergeRefusalsSayWhy(t *testing.T) {
 	running := `{"check_runs":[{"id":9,"name":"build","status":"in_progress","conclusion":null}]}`
 	for _, test := range []struct {
 		name   string
+		base   string
 		checks string
 		refuse map[string]int
 		why    runtime.GitHubMergeRefusal
 		merges bool
 	}{
-		{"the head moved after the approval", mergeChecksPass, map[string]int{mergeRoute: http.StatusConflict}, runtime.GitHubMergeRefusalHeadMoved, true},
-		{"GitHub cannot merge it as it stands", mergeChecksPass, map[string]int{mergeRoute: http.StatusMethodNotAllowed}, runtime.GitHubMergeRefusalNotMergeable, true},
-		{"its head fails its checks", failing, nil, runtime.GitHubMergeRefusalChecksFailing, false},
-		{"its head's checks still run", running, nil, "checks_pending", false},
-		{"its head has no checks", `{"check_runs":[]}`, nil, "checks_pending", false},
-		{"the App is not installed on it", mergeChecksPass, map[string]int{"/repos/example/app/installation": http.StatusNotFound}, runtime.GitHubMergeRefusalNotInstalled, false},
+		{"the head moved after the approval", "main", mergeChecksPass, map[string]int{mergeRoute: http.StatusConflict}, runtime.GitHubMergeRefusalHeadMoved, true},
+		{"GitHub cannot merge it as it stands", "main", mergeChecksPass, map[string]int{mergeRoute: http.StatusMethodNotAllowed}, runtime.GitHubMergeRefusalNotMergeable, true},
+		{"its head fails its checks", "main", failing, nil, runtime.GitHubMergeRefusalChecksFailing, false},
+		{"its head's checks still run", "main", running, nil, "checks_pending", false},
+		{"its head has no checks", "main", `{"check_runs":[]}`, nil, "checks_pending", false},
+		{"the App is not installed on it", "main", mergeChecksPass, map[string]int{"/repos/example/app/installation": http.StatusNotFound}, runtime.GitHubMergeRefusalNotInstalled, false},
+		{"it was retargeted off the default branch", "release", mergeChecksPass, nil, "not_default_branch", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			h := newGitHubHarness(t, mergeRoutes(test.checks), runtime.Environment{})
+			h := newGitHubHarness(t, mergeRoutes(test.base, test.checks), runtime.Environment{})
 			for path, code := range test.refuse {
 				h.refuse(githubFakeAPI, path, code)
 			}

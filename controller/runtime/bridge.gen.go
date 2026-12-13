@@ -322,11 +322,12 @@ func (e GitHubInstallationRecordSelection) Valid() bool {
 
 // Defines values for GitHubMergeRefusal.
 const (
-	GitHubMergeRefusalChecksFailing GitHubMergeRefusal = "checks_failing"
-	GitHubMergeRefusalChecksPending GitHubMergeRefusal = "checks_pending"
-	GitHubMergeRefusalHeadMoved     GitHubMergeRefusal = "head_moved"
-	GitHubMergeRefusalNotInstalled  GitHubMergeRefusal = "not_installed"
-	GitHubMergeRefusalNotMergeable  GitHubMergeRefusal = "not_mergeable"
+	GitHubMergeRefusalChecksFailing    GitHubMergeRefusal = "checks_failing"
+	GitHubMergeRefusalChecksPending    GitHubMergeRefusal = "checks_pending"
+	GitHubMergeRefusalHeadMoved        GitHubMergeRefusal = "head_moved"
+	GitHubMergeRefusalNotDefaultBranch GitHubMergeRefusal = "not_default_branch"
+	GitHubMergeRefusalNotInstalled     GitHubMergeRefusal = "not_installed"
+	GitHubMergeRefusalNotMergeable     GitHubMergeRefusal = "not_mergeable"
 )
 
 // Valid indicates whether the value is a known member of the GitHubMergeRefusal enum.
@@ -337,6 +338,8 @@ func (e GitHubMergeRefusal) Valid() bool {
 	case GitHubMergeRefusalChecksPending:
 		return true
 	case GitHubMergeRefusalHeadMoved:
+		return true
+	case GitHubMergeRefusalNotDefaultBranch:
 		return true
 	case GitHubMergeRefusalNotInstalled:
 		return true

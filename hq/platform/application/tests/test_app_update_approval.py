@@ -361,6 +361,7 @@ class ApproveUpdateTests(TestCase):
         cases = (
             ("opened by another login", {"author": "example-writer"}, None),
             ("its head in a fork", {"head_repository": "example-fork/alpha"}, None),
+            ("open against another branch", {"base_branch": "release"}, None),
             ("a file outside its apps", {"files": [*renovates["files"], outside], "changed_files": 2}, None),
             ("more files than HQ read", {"changed_files": 101}, None),
             ("no playbook adopted to apply it", {}, ()),

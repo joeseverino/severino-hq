@@ -613,6 +613,7 @@ def app_update(name, app=UPDATED_APP, number=58, newer=NEWER):
         "head": hexed("update", name, app, length=40),
         "base": hexed("head", name, length=40),
         "branch": f"renovate/{app}",
+        "base_branch": "main",
         "head_repository": f"example/{name}",
         "labels": ["dependencies"],
         "checks": {"state": "success", "total": 2, "failing": [], "running": 0, "names": ["validate", "scan"]},

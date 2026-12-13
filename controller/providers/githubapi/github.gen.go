@@ -2932,6 +2932,11 @@ type EnvironmentApprovalsState string
 // FileCommit File Commit
 type FileCommit struct {
 	Commit struct {
+		Parents []struct {
+			HTMLURL string `json:"html_url,omitempty"`
+			Sha     string `json:"sha,omitempty"`
+			URL     string `json:"url,omitempty"`
+		} `json:"parents,omitempty"`
 		Sha string `json:"sha,omitempty"`
 	} `json:"commit"`
 }
@@ -3134,6 +3139,9 @@ type PublicUser struct {
 
 // PullRequest Pull requests let you tell others about changes you've pushed to a repository on GitHub. Once a pull request is sent, interested parties can review the set of changes, discuss potential modifications, and even push follow-up commits if necessary.
 type PullRequest struct {
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 	ChangedFiles int `json:"changed_files"`
 	Head         struct {
 		Sha string `json:"sha"`
