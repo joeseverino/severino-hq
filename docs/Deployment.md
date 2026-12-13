@@ -109,7 +109,9 @@ synthetic estate at a scale whose search index is about twice production's
 (`manage.py seed scale --scale`, `hq/platform/core/bench.py`). That database
 depends only on the release's image and the scale, so main's Upgrade estate job
 seeds each main commit's once (`image:verify:upgrade --publish`) and keeps it
-in the registry as `upgrade-estate:<image ID>-x<scale>`, and the drill
+in the registry as `upgrade-estate:<image ID>-x<scale>`. `seed` loads what it
+wrote through its own release's shapes before it commits, so an estate that
+release refuses fails the job and is never kept. The drill
 restores that copy. The candidate's release phase then migrates it, its web
 must come up healthy, and every stored value must load through its shapes
 (`manage.py stored_json`). The job's summary says how long the release phase
@@ -417,7 +419,7 @@ from the tree, and every unit and the deploy call it.
 | `deploy IMAGE` | verifies the signature, refuses an image that drops an extension production runs, pulls, and hands over to the image's own `hq-host release` |
 | `release IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), restarts HQ on the image (its release phase, then its web) and applies the whole setup. Any failure rolls back, the database too when the release migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `install [--check]` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--check` prints what an apply would change and changes nothing |
-| `setup RUNNER` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with |
+| `setup RUNNER` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with. `setup --tls` applies only the playbook's `tls` tag, in the runner the tree pins, and restarts the events Worker on a certificate it issues (`severino-hq-workerd-tls.timer`) |
 | `sync IMAGE` | replaces the tree with the image's, refusing a unit that names a path the tree lacks |
 | `verify` | reports where the host differs from its release: the tree, each file the setup would change (a check run of it), and the Actions runner's sudo rules. It holds them to one runner unit, not root, with its NOPASSWD rule for `hq-host deploy *`, no unrestricted rule, and no command `sudo -l` lists that HQ does not render. A failure names the command and the grep that finds its file. Root alone can list another account's rules, so the rules are checked here (`severino-hq-script-drift.timer`, daily) |
 | `backup` | snapshots and archives HQ's volumes, where docker says they are, with no network; the next applying controller pass copies the archive off-site ([Backup](Backup.md)) |
@@ -436,7 +438,8 @@ release's units and tmpfiles rule, renders the drop-ins and the runner's sudo
 rule `host.json` decides (the rule passes the host's `visudo` first), makes the
 signer's accounts and groups (`deploy/sysusers/severino-hq.conf`, read in
 place) and the directories the units write, starts the renderer and HQ, preflights the
-controller, and enables and starts every unit that
+controller, issues the events Worker's certificate for its senders (`tls.yml`, the `tls` tag),
+and enables and starts every unit that
 installs. `controller/host/setup.go` states its security properties.
 
 - **An apply** runs in a privileged container with the host's PID namespace,
@@ -470,7 +473,10 @@ and nsenter), applies the playbook again and requires that to change nothing
 (Molecule's idempotence step), then requires its units running, its deploy
 rule installed, every unit an earlier release shipped and this one does not
 stopped, disabled and removed, and verify to name a unit edited after it and
-no other change the setup would make.
+no other change the setup would make. Its `host.json` names a senders'
+address, where a sender trusting the published CA alone is answered over
+HTTPS, plain HTTP is not, and a certificate a day from its end is issued
+again by the renewal unit and served.
 
 ### Units
 
@@ -487,6 +493,16 @@ compare it. A drop-in directory named for a prefix of HQ's unit names
 it is the release's alone: a drop-in there the release does not ship is
 removed, and so is such a directory it ships nothing in.
 
+A service reads its definition and its files once, when it starts, so every
+whole setup and every renewal end by restarting each running service of the
+release whose start changed (`controller/host/restart.go`): its installed unit
+and drop-ins, each file its `LoadCredential=` and `EnvironmentFile=` name, and
+each path its `X-Restart-Triggers=` names, as NixOS's restart triggers do. The
+digest of what each was last started on is kept under
+`/var/lib/severino-hq/started`. A oneshot reads what it needs at each run, and
+the web is restarted by every release, so neither is restarted there. A unit
+that reads a file of the tree at its start names it as its trigger.
+
 | Unit | Runs |
 | :--- | :--- |
 | `severino-hq-web.service` | the web container; the only thing that starts it. Once HQ is ready, a health poll that reads unhealthy stops it and fails the unit, which restarts it, and a supervisor or health read that hangs for 90 seconds misses the watchdog (`WatchdogSec=`), which does the same |
@@ -501,6 +517,9 @@ removed, and so is such a directory it ships nothing in.
 | `var-lib-severino\x2dhq-automation.mount` | the worker's journal over itself, `noexec`, `nosuid`, `nodev`, when the worker's unit starts (`RequiresMountsFor`) |
 | `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
+| `severino-hq-workerd.socket` / `.service` | the inbound-events Worker in workerd for the senders on this host, on the sockets systemd binds: the listener's, and the senders' HTTPS ([The Worker on HQ's host](Security.md#the-worker-on-hqs-host)) |
+| `severino-hq-workerd-keys.service` | `hq-host mint-keys`, before the Worker starts: each key it shares, made once and kept |
+| `severino-hq-workerd-tls.service` / `.timer` | `hq-host setup --tls`, daily: issues the senders' certificate again with three of its nine days left, and the Worker is restarted on it |
 | `severino-hq-unit.socket` / `severino-hq-unit@.service` | `hq-host unit --serve`, one instance per connection from the controller |
 | `severino-hq-sign-web.socket` / `severino-hq-sign-controller.socket` and their `@.service` | `hq-host sign --serve web` or `controller`, as that client's signer account, one instance per request from that client's container, whose group alone may connect ([TPM](Security.md#tpm)) |
 | `severino-hq-sign-probe@.service` | `hq-host sign --probe web` or `controller`, as that client's signer account, at boot and on each install, which `multi-user.target.d/severino-hq-sign-probe.conf` wants: where a signer is named, it proves the TPM still signs and loads that client's key without making or changing one, and fails, naming the fix, when the host has no TPM, the account may not open it, the key directory is out of its reach, or the key is not provisioned (exit 4, which an install names as its next step and does not fail on); it tells a host with a TPM whose keys are in files so (exit 3, a success). It leaves one line as its status, which `hq-host check` prints, and the check fails on a run that failed or none since the release was installed |

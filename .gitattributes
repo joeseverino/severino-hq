@@ -8,6 +8,7 @@
 /deploy/systemd/severino-hq-workerd.service.d/10-keys.conf linguist-generated
 /deploy/workerd/hq-events.capnp linguist-generated
 /deploy/workerd/keys linguist-generated
+/deploy/workerd/senders.json linguist-generated
 /docs/Connections.md linguist-generated
 /docs/Posture.md linguist-generated
 /docs/Shared-UI.md linguist-generated

@@ -37,6 +37,7 @@ bar() {
         severino-hq-web.service) echo 7 ;;
         severino-hq-workerd.service) echo 9 ;;
         severino-hq-workerd-keys.service) echo 9 ;;
+        severino-hq-workerd-tls.service) echo 9 ;;
         *) return 1 ;;
     esac
 }

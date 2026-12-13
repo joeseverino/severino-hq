@@ -1,0 +1,190 @@
+package host
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+)
+
+// restartTriggers is the key a unit names what else it reads at its start
+// by: each file, or directory read whole, beside its definition and the
+// files systemd hands it. systemd leaves an X- key to its readers
+// (systemd.unit(5)), as NixOS's switch reads its own.
+const restartTriggers = "X-Restart-Triggers"
+
+// startedDir is where each service the setup keeps running has the digest
+// of what it was last started on, beneath State.
+const startedDir = "started"
+
+// restartChanged restarts each service of the release's that keeps running
+// whose definition, or anything it reads at its start, differs from what it
+// was last started on: its installed unit and drop-ins, each file its
+// LoadCredential= and EnvironmentFile= name, and what its X-Restart-Triggers
+// names. This is how a release, a rollback or a renewal reaches a running
+// process, as NixOS restarts a unit whose triggers changed: systemd reads a
+// unit's files on daemon-reload, and its process reads its own once.
+//
+// A service with no digest yet is restarted when it was running before
+// since, when this setup began, since what it started on is unknown, and is
+// otherwise recorded as it is. A oneshot reads what it needs at each run,
+// and the web is restarted by every release (Deployer.Release), so neither
+// is restarted here.
+func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
+	shipped, err := Shipped(m.UnitDir())
+	if err != nil {
+		return err
+	}
+	installed, err := Shipped(m.Systemd)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(m.State, startedDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	var errs []error
+	for _, unit := range shipped {
+		if !strings.HasSuffix(unit, ".service") || strings.Contains(unit, "/") || strings.Contains(unit, "@.") ||
+			unit == hostcore.WebUnit || oneshot(m.UnitDir(), unit, shipped) {
+			continue
+		}
+		if !slices.Contains(installed, unit) {
+			continue
+		}
+		digest, err := m.startDigest(unit, installed)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		stamp := filepath.Join(dir, unit)
+		held, err := os.ReadFile(stamp)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+			continue
+		}
+		if string(held) == digest {
+			continue
+		}
+		if m.active(ctx, unit) && (len(held) > 0 || m.startedBefore(ctx, unit, since)) {
+			if err := m.run(ctx, "systemctl", "try-restart", unit); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+		}
+		errs = append(errs, atomicfile.WriteFile(stamp, []byte(digest), 0o600))
+	}
+	return errors.Join(errs...)
+}
+
+// oneshot is whether unit's definition under dir makes it a oneshot, which
+// reads what it needs each time it runs.
+func oneshot(dir, unit string, shipped []string) bool {
+	kind := ""
+	for _, part := range append([]string{unit}, dropInsOf(unit, shipped)...) {
+		assignments, _ := serviceAssignments(filepath.Join(dir, part))
+		for _, assignment := range assignments {
+			if value, ok := strings.CutPrefix(assignment, "Type="); ok {
+				kind = value
+			}
+		}
+	}
+	return kind == "oneshot"
+}
+
+// startedBefore is whether unit became active before since, or when that
+// cannot be read.
+func (m *Machine) startedBefore(ctx context.Context, unit string, since time.Time) bool {
+	out, err := m.Command(ctx, "systemctl", "show", "--timestamp=unix", "--property=ActiveEnterTimestamp", "--value", unit).Output()
+	seconds, parsed := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(string(out)), "@"), 10, 64)
+	return err != nil || parsed != nil || time.Unix(seconds, 0).Before(since)
+}
+
+// startDigest is a digest of what unit starts on, as installed under the
+// machine's unit directory: its files in the order systemd reads them, then
+// each path they name that it reads, by name and content, one missing told
+// as missing.
+func (m *Machine) startDigest(unit string, installed []string) (string, error) {
+	digest := sha256.New()
+	var read []string
+	for _, part := range append([]string{unit}, dropInsOf(unit, installed)...) {
+		file := filepath.Join(m.Systemd, part)
+		content, err := os.ReadFile(file)
+		if err != nil {
+			return "", err
+		}
+		digest.Write([]byte(part + "\x00" + string(content) + "\x00"))
+		assignments, err := serviceAssignments(file)
+		if err != nil {
+			return "", err
+		}
+		for _, assignment := range assignments {
+			key, value, _ := strings.Cut(assignment, "=")
+			switch key {
+			case "LoadCredential", "LoadCredentialEncrypted":
+				if _, source, ok := strings.Cut(value, ":"); ok && filepath.IsAbs(source) {
+					read = append(read, source)
+				}
+			case "EnvironmentFile":
+				read = append(read, strings.TrimPrefix(value, "-"))
+			case restartTriggers:
+				read = append(read, strings.Fields(value)...)
+			}
+		}
+	}
+	slices.Sort(read)
+	for _, path := range slices.Compact(read) {
+		err := digestPath(digest, path)
+		if errors.Is(err, fs.ErrNotExist) {
+			digest.Write([]byte(path + "\x00missing\x00"))
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+// digestPath writes path's name and content to digest, or for a directory
+// each file beneath it, read within it (os.Root) so a link swapped in while
+// it is walked cannot lead outside.
+func digestPath(digest io.Writer, path string) error {
+	held, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !held.IsDir() {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		_, err = digest.Write([]byte(path + "\x00" + string(content) + "\x00"))
+		return err
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := root.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		_, err = digest.Write([]byte(filepath.Join(path, name) + "\x00" + string(content) + "\x00"))
+		return err
+	})
+}

@@ -1,0 +1,25 @@
+[Unit]
+Description=Renew the certificate Severino HQ's events Worker serves its senders
+# The setup's tls tag alone (deploy/ansible/tls.yml), through the runner
+# image the tree pins, as an install applies it: it issues the certificate
+# again in its window, and the Worker is restarted on a new one, as on any
+# change to what it starts on.
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host setup --tls
+# Past the setup's own bound, within which its container is removed. A
+# oneshot has no start timeout of its own, and one that hangs keeps its
+# timer from firing again.
+TimeoutStartSec=20min
+# Where hq-host stages the setup's variables: /run itself is read-only here.
+RuntimeDirectory=severino-hq-workerd-tls
+# The private log, root's alone, as hq-host makes it.
+LogsDirectory=severino-hq
+LogsDirectoryMode=0700
+# The registry of hq-host's runs, which its container is registered in, and
+# what each service was last started on, which a new certificate restarts.
+ReadWritePaths=/run/severino-hq-runs /var/lib/severino-hq/started

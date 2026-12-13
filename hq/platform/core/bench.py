@@ -11,6 +11,7 @@ import random
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from itertools import batched
 from typing import Any
 
 from django.contrib.auth import get_user_model
@@ -29,6 +30,7 @@ from hq.domains.control_plane.models import (
     OperationRequest,
     ProviderConnection,
 )
+from hq.domains.control_plane.observations.github import COMPOSE_KEPT
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
@@ -668,15 +670,16 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
             for index, (where, each) in enumerate(zip(on_machine, containers, strict=True))
         ],
     )
-    # A repository the GitHub App reads, which the estate lays its events over.
+    # The repositories the GitHub App reads, which the estate lays its events
+    # over, each holding as many apps' Compose files as a record keeps.
     _store(
         "github.repository",
         [
             {
                 "connection_ref": "example-github",
-                "repository": "example/repo-0",
+                "repository": f"example/repo-{index}",
                 "default_branch": "main",
-                "compose": [f"compose/{each['name']}/compose.yaml" for each in containers],
+                "compose": [f"compose/{each['name']}/compose.yaml" for each in apps],
                 "compose_images": [
                     {
                         "path": f"compose/{each['name']}/compose.yaml",
@@ -684,12 +687,14 @@ def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedR
                         "image": each["image"],
                         "build": True,
                     }
-                    for each in containers
+                    for each in apps
                 ],
                 "builds": [
-                    {"app": each["name"], "commits": [f"{index:040x}"]} for index, each in enumerate(containers)
+                    {"app": each["name"], "commits": [f"{number:040x}"]}
+                    for number, each in enumerate(apps, index * COMPOSE_KEPT)
                 ],
             }
+            for index, apps in enumerate(batched(containers, COMPOSE_KEPT, strict=False))
         ],
     )
     return sorted([*hosts, *resources], key=lambda resource: (resource.kind, resource.key))

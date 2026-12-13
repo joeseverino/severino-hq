@@ -8,6 +8,10 @@
 collections:
   - name: ansible.posix
     version: 2.2.2
+  # The host's setup: the private CA and the certificate the events Worker
+  # serves its senders (deploy/ansible/tls.yml).
+  - name: community.crypto
+    version: 3.6.1
   - name: community.docker
     version: 5.4.1
   # community.docker's dependency: plugin utilities, no modules.

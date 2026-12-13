@@ -194,22 +194,28 @@ BUTTON_EDGES = settled(
     + """
   const found = [];
   const controls = [...document.querySelectorAll(pressed)].filter((control) => control.parentElement && control.checkVisibility());
-  // Every parent's probe is placed before any is read, so the page's style
-  // is worked out once, where a probe placed and read in turn has it worked
-  // out again for each parent.
+  // The token resolves alike in every parent that holds the same value of
+  // it, in the same ink and scheme, so a probe is placed in one parent of
+  // each: WebKit weighs every insertion against the page's :has() rules,
+  // which on a page of many rows costs milliseconds each. Every probe is
+  // placed before any is read, so the page's style is worked out once.
+  const resolvedIn = new Map(controls.map(({parentElement: parent}) => {
+    const style = getComputedStyle(parent);
+    return [parent, [style.getPropertyValue('--field-line'), style.color, style.colorScheme].join('|')];
+  }));
   const probes = new Map();
-  for (const control of controls) {
-    if (probes.has(control.parentElement)) continue;
+  for (const [parent, alike] of resolvedIn) {
+    if (probes.has(alike)) continue;
     const probe = document.createElement('span');
     probe.style.cssText = 'position: absolute; border: 1px solid var(--field-line)';
-    control.parentElement.append(probe);
-    probes.set(control.parentElement, probe);
+    parent.append(probe);
+    probes.set(alike, probe);
   }
-  const fieldLine = new Map([...probes].map(([parent, probe]) => [parent, getComputedStyle(probe).borderTopColor]));
+  const fieldLine = new Map([...probes].map(([alike, probe]) => [alike, getComputedStyle(probe).borderTopColor]));
   probes.forEach((probe) => probe.remove());
   for (const control of controls) {
     const style = getComputedStyle(control);
-    const edge = fieldLine.get(control.parentElement);
+    const edge = fieldLine.get(resolvedIn.get(control.parentElement));
     const sides = ['Top', 'Right', 'Bottom', 'Left'].filter((side) =>
       parseFloat(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== 'none' && style[`border${side}Color`] === edge);
     if (sides.length) found.push(`${describe(control)} wears a field's edge`);

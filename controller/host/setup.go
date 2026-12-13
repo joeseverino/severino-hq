@@ -170,13 +170,49 @@ func pinnedRunner(tree string) (string, error) {
 // Setup applies the playbook in tree with image, tags narrowing it, its output
 // in the private log. Its container acts on the host as root. A whole apply
 // then starts what starts a controller pass, which the playbook leaves to it.
-// It first puts in place the programs the units run from outside the tree
+// A whole apply restarts each running service whose definition or what it
+// reads at its start changed (restartChanged). It first puts in place the programs the units run from outside the tree
 // (Programs), which the playbook's first check finds, so no way onto a host
 // applies units whose programs are missing.
 func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string) error {
 	if err := m.Programs(ctx); err != nil {
 		return err
 	}
+	began := time.Now()
+	if err := m.apply(ctx, image, tree, "setup", tags...); err != nil || len(tags) > 0 {
+		return err
+	}
+	if err := m.restartChanged(ctx, began); err != nil {
+		return err
+	}
+	units := filepath.Join(tree, "deploy", "systemd")
+	starters, err := passStarters(units)
+	if err != nil {
+		return err
+	}
+	return m.start(ctx, units, starters)
+}
+
+// RenewTLS applies the playbook's tls tag with the runner the tree pins:
+// severino-hq-workerd-tls.timer's run, which issues the events Worker's
+// certificate for its senders again in its window, a credential of the
+// Worker's, so restartChanged restarts it on a new one. The programs are an
+// install's, and its log is its own, so an install's stays.
+func (m *Machine) RenewTLS(ctx context.Context, tree string) error {
+	image, err := pinnedRunner(tree)
+	if err != nil {
+		return err
+	}
+	began := time.Now()
+	if err := m.apply(ctx, image, tree, "tls", "tls"); err != nil {
+		return err
+	}
+	return m.restartChanged(ctx, began)
+}
+
+// apply runs the playbook in tree with image through nsenter, tags narrowing
+// it, its output in the private log named log.
+func (m *Machine) apply(ctx context.Context, image, tree, log string, tags ...string) error {
 	label, play := "Host setup", []string{"--connection", "community.docker.nsenter"}
 	if len(tags) > 0 {
 		label += " (" + strings.Join(tags, ", ") + ")"
@@ -187,18 +223,9 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 	// profile_tasks), which a check's report, written to stdout, cannot carry.
 	confine := []string{"--privileged", "--pid", "host", "--mount", readOnly(playbook, playbook), "--env", "ANSIBLE_REMOTE_TMP=" + setupTmp,
 		"--env", "ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks"}
-	err := m.setupRun(ctx, image, tree, confine, play, func(ctx context.Context, args []string) error {
-		return m.private(ctx, label, "setup", "docker", args...)
+	return m.setupRun(ctx, image, tree, confine, play, func(ctx context.Context, args []string) error {
+		return m.private(ctx, label, log, "docker", args...)
 	})
-	if err != nil || len(tags) > 0 {
-		return err
-	}
-	units := filepath.Join(tree, "deploy", "systemd")
-	starters, err := passStarters(units)
-	if err != nil {
-		return err
-	}
-	return m.start(ctx, units, starters)
 }
 
 // SetupDrift is what an apply of the playbook in tree would change on this

@@ -580,6 +580,10 @@ internet. The same Worker runs on the host in workerd
 listener holds its socket beside Cloudflare's. Every install runs it, and
 mints on the host each key it shares with its senders, under
 `/var/lib/severino-hq/local-events`: no vault item and no Worker secret.
+It answers its senders over HTTPS, with a certificate for the address below
+from a CA of the host's own, which the setup renews daily. Beside the keys
+the install publishes `senders.json`: each sender's URLs, its key file and
+the CA file it trusts (`ca.pem`), which its own configuration reads.
 
 1. Name the address the senders' containers reach this host on, such as
    the gateway of their Docker network, in `host.json`, then install again.
@@ -591,17 +595,21 @@ mints on the host each key it shares with its senders, under
 
    A host firewall that drops what arrives from a container's bridge (ufw's
    input chain) admits that network to this address and port, and nothing
-   wider.
+   wider. A new address issues a new CA and certificate, so restart each
+   sender after the install.
 
-2. Send Pocket ID's audit-log stream there, so a change to a client or a
+2. Have Pocket ID trust the CA: mount `ca.pem` read-only into its container,
+   in a directory of its own, and add that directory to `SSL_CERT_DIR`
+   beside the system's (`/etc/ssl/certs:/etc/hq-events`). `SSL_CERT_FILE`
+   would replace the public roots it needs.
+3. Send Pocket ID's audit-log stream there, so a change to a client or a
    group is read in seconds: in its environment, set `AUDIT_LOG_STREAM_URL`
-   to `http://192.0.2.1:8788/pocket-id`, `AUDIT_LOG_STREAM_FORMAT` to `json`,
-   and `AUDIT_LOG_STREAM_KEY_FILE` to the file
-   `/var/lib/severino-hq/local-events/POCKET_ID_WEBHOOK_SECRET` mounted
-   read-only into its container, then restart it.
-3. Send its back-channel logout there, so signing a person out at Pocket ID
+   to `senders.json`'s `pocket_id.url` (`https://192.0.2.1:8788/pocket-id`),
+   `AUDIT_LOG_STREAM_FORMAT` to `json`, and `AUDIT_LOG_STREAM_KEY_FILE` to
+   its `key_file` mounted read-only into its container, then restart it.
+4. Send its back-channel logout there, so signing a person out at Pocket ID
    ends their HQ sessions at once: on HQ's client, set the Back-channel
-   logout URL to `http://192.0.2.1:8788/pocket-id/logout`.
+   logout URL to its `logout_url` (`https://192.0.2.1:8788/pocket-id/logout`).
 
 **Check:** **Events** lists the local event listener online, a change to a
 client appears there within seconds, and a sign-out at Pocket ID shows as a

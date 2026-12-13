@@ -77,7 +77,8 @@
     content: |
       {"vault": "Example Vault", "env_item": "example env",
        "connect": {"unit": "drill-connect.service", "url": "http://127.0.0.1:880", "credential": "op_connect_example"},
-       "runner": {"unit": "actions.runner.example.service", "user": "nobody"}}
+       "runner": {"unit": "actions.runner.example.service", "user": "nobody"},
+       "local_events": {"senders": "127.0.0.2:8788"}}
     dest: /etc/severino-hq/host.json
     mode: "0644"
 
