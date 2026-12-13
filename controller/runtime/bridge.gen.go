@@ -2824,8 +2824,9 @@ type GitHubProposalSpecRepository = string
 
 // GitHubProposalStatus What a github.proposal reports: the pull request it opened or found open, or why none.
 type GitHubProposalStatus struct {
-	HeadSha string `json:"head_sha,omitempty"`
-	Number  int    `json:"number,omitempty"`
+	Committed string `json:"committed,omitempty"`
+	HeadSha   string `json:"head_sha,omitempty"`
+	Number    int    `json:"number,omitempty"`
 
 	// Refused Why a proposal opened no pull request, as its status says it.
 	Refused GitHubProposalRefusal `json:"refused,omitempty"`

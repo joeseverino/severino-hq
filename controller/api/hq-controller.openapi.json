@@ -4151,6 +4151,10 @@
             "default": "",
             "type": "string"
           },
+          "committed": {
+            "default": "",
+            "type": "string"
+          },
           "url": {
             "default": "",
             "type": "string"

@@ -22,7 +22,8 @@ import (
 //   - only a branch under GitHubPullBranchProposal, so never the default
 //     branch, which it reads and opens the pull request against;
 //   - one pull request per branch: while one is open from it, asking again
-//     answers that one and writes nothing.
+//     answers that one and writes nothing, so its status names no commit of
+//     its own.
 
 // GitHubProposalSpec is a github.proposal declaration.
 type GitHubProposalSpec = runtime.GitHubProposalSpec
@@ -105,14 +106,17 @@ func (r *Registry) githubPropose(ctx context.Context, spec GitHubProposalSpec, _
 		return Result{}, err
 	}
 	commit := githubapi.ReposCreateOrUpdateFileContentsJSONRequestBody{Message: spec.Title, Content: base64.StdEncoding.EncodeToString(edited), Sha: file.Sha, Branch: spec.Branch}
-	if _, err := json200(api.ReposCreateOrUpdateFileContentsWithResponse(ctx, owner, repo, spec.Path, commit)); err != nil {
+	written, err := json200(api.ReposCreateOrUpdateFileContentsWithResponse(ctx, owner, repo, spec.Path, commit))
+	if err != nil {
 		return Result{}, err
 	}
 	opened, err := json201(api.PullsCreateWithResponse(ctx, owner, repo, githubapi.PullsCreateJSONRequestBody{Title: spec.Title, Head: spec.Branch, Base: base, Body: spec.Body}))
 	if err != nil {
 		return Result{}, err
 	}
-	status := runtime.GitHubProposalStatus{Number: opened.Number, HeadSha: opened.Head.Sha, URL: opened.HTMLURL}
+	// The commit as GitHub made it, which HQ merges only while it heads the
+	// pull request: a push to the branch after it is never merged unseen.
+	status := runtime.GitHubProposalStatus{Number: opened.Number, HeadSha: opened.Head.Sha, Committed: written.Commit.Sha, URL: opened.HTMLURL}
 	return Result{Changed: true, Status: status, Message: "Proposed as " + spec.Repository + "#" + strconv.Itoa(status.Number) + "."}, nil
 }
 

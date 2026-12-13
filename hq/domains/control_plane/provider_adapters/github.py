@@ -245,6 +245,9 @@ class GitHubProposalStatus(ProviderModel):
 
     number: int = 0
     head_sha: str = ""
+    # The commit it made on its branch, "" where it answered a pull request
+    # already open: the one head HQ merges as its own.
+    committed: str = ""
     url: str = ""
     refused: ProposalRefusal | None = None
 

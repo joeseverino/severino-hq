@@ -17,6 +17,7 @@ const (
 	proposeBase   = "aaaa000000000000000000000000000000000000"
 	proposeBranch = "hq/harden/app-proxy-own-network"
 	proposePath   = "/repos/example/app/contents/compose/app/compose.yaml"
+	proposeCommit = "eeee000000000000000000000000000000000000"
 )
 
 var proposeSpec = Object{
@@ -33,8 +34,9 @@ func proposeRoutes(open string) map[string]string {
 		api(""):              `{"default_branch":"main","html_url":"https://github.com/example/app"}`,
 		api("/commits/main"): `{"sha":"` + proposeBase + `"}`,
 		api("/contents/compose/app/compose.yaml?ref=" + proposeBase): `{"encoding":"base64","sha":"b10b","content":"` + base64.StdEncoding.EncodeToString([]byte(composeBefore)) + `"}`,
-		api("/git/refs"): `{"ref":"refs/heads/` + proposeBranch + `"}`,
-		api("/pulls"):    `{"number":12,"html_url":"https://github.com/example/app/pull/12","head":{"sha":"cccc000000000000000000000000000000000000"},"changed_files":1}`,
+		api("/git/refs"):                      `{"ref":"refs/heads/` + proposeBranch + `"}`,
+		githubFakeAPI + " PUT " + proposePath: `{"commit":{"sha":"` + proposeCommit + `"}}`,
+		api("/pulls"):                         `{"number":12,"html_url":"https://github.com/example/app/pull/12","head":{"sha":"cccc000000000000000000000000000000000000"},"changed_files":1}`,
 	}
 }
 
@@ -56,7 +58,7 @@ func TestGitHubProposeCommitsOneFileOnItsOwnBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := result.Status.(runtime.GitHubProposalStatus); status.Number != 12 || status.HeadSha == "" || !result.Changed {
+	if status := result.Status.(runtime.GitHubProposalStatus); status.Number != 12 || status.HeadSha == "" || status.Committed != proposeCommit || !result.Changed {
 		t.Fatalf("result %+v", result)
 	}
 	writes := h.writes()
@@ -91,7 +93,7 @@ func TestGitHubProposeAnswersThePullRequestOpenFromItsBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := result.Status.(runtime.GitHubProposalStatus); status.Number != 9 || result.Changed || len(h.writes()) != 0 {
+	if status := result.Status.(runtime.GitHubProposalStatus); status.Number != 9 || status.Committed != "" || result.Changed || len(h.writes()) != 0 {
 		t.Fatalf("a second press is the same pull request, writing nothing: %+v %v", result, h.writes())
 	}
 }
