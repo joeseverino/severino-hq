@@ -154,3 +154,175 @@
       ansible.builtin.file:
         path: "{{ credentials.path }}"
         state: absent
+
+    # The events Worker serves its senders HTTPS on the address host.json
+    # names (stage.yml), with a certificate a sender verifies against the CA
+    # the setup published, for that address, as Pocket ID's Go client does.
+    - name: Read the senders' facts the setup published
+      ansible.builtin.slurp:
+        src: /var/lib/severino-hq/local-events/senders.json
+      register: published
+
+    - name: Post to Pocket ID's route as a sender does, trusting the published CA alone
+      ansible.builtin.uri:
+        url: "{{ sender.url }}"
+        method: POST
+        body: "{}"
+        ca_path: "{{ sender.ca_file }}"
+        status_code: 401
+      vars:
+        sender: "{{ (published.content | b64decode | from_json).pocket_id }}"
+
+    # Each community.crypto module runs in Molecule's own Python, as the
+    # setup's run in the runner image, so the host needs no cryptography.
+    - name: Read the certificate the Worker serves
+      community.crypto.get_certificate:
+        host: 127.0.0.2
+        port: 8788
+      delegate_to: localhost
+      register: served
+
+    - name: It names the senders' address and nothing else
+      ansible.builtin.assert:
+        that:
+          - served.subject_alt_name == ['IP:127.0.0.2']
+          - not served.expired
+        fail_msg: "{{ served.subject_alt_name }}, expired {{ served.expired }}"
+
+    - name: Ask in plain HTTP
+      ansible.builtin.uri:
+        url: http://127.0.0.2:8788/pocket-id
+        method: POST
+        body: "{}"
+        status_code: 401
+      register: plain
+      failed_when: false
+
+    - name: Plain HTTP is never answered
+      ansible.builtin.assert:
+        that: plain.status != 401
+
+    # A certificate a day from its end is issued again by the daily renewal,
+    # and the Worker serves the new one.
+    - name: Read the CA and the certificate's key
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - /var/lib/severino-hq/local-events/ca.pem
+        - /var/lib/severino-hq/local-events-tls/ca.key
+        - /var/lib/severino-hq/local-events-tls/key.pem
+      register: tls_files
+      no_log: true
+
+    - name: Ask for a certificate for the senders' address
+      community.crypto.openssl_csr_pipe:
+        privatekey_content: "{{ tls_files.results[2].content | b64decode }}"
+        subject_alt_name: [IP:127.0.0.2]
+        use_common_name_for_san: false
+      delegate_to: localhost
+      register: request
+      changed_when: false
+      no_log: true
+
+    - name: Issue one that ends tomorrow
+      community.crypto.x509_certificate_pipe:
+        provider: ownca
+        csr_content: "{{ request.csr }}"
+        ownca_content: "{{ tls_files.results[0].content | b64decode }}"
+        ownca_privatekey_content: "{{ tls_files.results[1].content | b64decode }}"
+        ownca_not_after: +1d
+      delegate_to: localhost
+      register: short
+      no_log: true
+
+    - name: Put it in place
+      ansible.builtin.copy:
+        content: "{{ short.certificate }}"
+        dest: /var/lib/severino-hq/local-events-tls/chain.pem
+        mode: "0600"
+
+    - name: Renew as the timer does
+      ansible.builtin.systemd_service:
+        name: severino-hq-workerd-tls.service
+        state: started
+
+    - name: Read the certificate kept
+      ansible.builtin.slurp:
+        src: /var/lib/severino-hq/local-events-tls/chain.pem
+      register: kept_file
+
+    - name: Read its window
+      community.crypto.x509_certificate_info:
+        content: "{{ kept_file.content | b64decode }}"
+        valid_at:
+          renewed: +3d
+      delegate_to: localhost
+      register: kept
+
+    - name: Read the certificate the Worker serves now
+      community.crypto.get_certificate:
+        host: 127.0.0.2
+        port: 8788
+      delegate_to: localhost
+      register: renewed
+
+    - name: The renewal issued a certificate past its window and the Worker serves it
+      ansible.builtin.assert:
+        that:
+          - kept.valid_at.renewed
+          - renewed.serial_number == kept.serial_number
+          - renewed.serial_number != served.serial_number
+        fail_msg: "served {{ renewed.serial_number }}, kept {{ kept.serial_number }} until {{ kept.not_after }}"
+
+    # The CA signs for no DNS name: one it issues for a public name, outside
+    # the setup, is refused by a verifier that has it as its only root.
+    - name: Ask for a certificate for a public name
+      community.crypto.openssl_csr_pipe:
+        privatekey_content: "{{ tls_files.results[2].content | b64decode }}"
+        subject_alt_name: [DNS:example.com]
+        use_common_name_for_san: false
+      delegate_to: localhost
+      register: public_request
+      changed_when: false
+      no_log: true
+
+    - name: Have the CA issue it
+      community.crypto.x509_certificate_pipe:
+        provider: ownca
+        csr_content: "{{ public_request.csr }}"
+        ownca_content: "{{ tls_files.results[0].content | b64decode }}"
+        ownca_privatekey_content: "{{ tls_files.results[1].content | b64decode }}"
+        ownca_not_after: +1d
+      delegate_to: localhost
+      register: public
+      no_log: true
+
+    - name: Make a file for it
+      ansible.builtin.tempfile:
+        suffix: .pem
+      register: public_file
+
+    - name: Write it there
+      ansible.builtin.copy:
+        content: "{{ public.certificate }}"
+        dest: "{{ public_file.path }}"
+        mode: "0600"
+
+    - name: Verify it with the CA as the only root
+      ansible.builtin.command:
+        argv: [openssl, verify, -CAfile, /var/lib/severino-hq/local-events/ca.pem, "{{ public_file.path }}"]
+      register: public_verified
+      changed_when: false
+      failed_when: false
+
+    - name: Remove it
+      ansible.builtin.file:
+        path: "{{ public_file.path }}"
+        state: absent
+
+    - name: A certificate the CA issues for a DNS name is refused
+      ansible.builtin.assert:
+        that:
+          - public_verified.rc != 0
+          - "'excluded subtree violation' in public_verified.stdout ~ public_verified.stderr"
+        fail_msg: "{{ public_verified.stdout }}{{ public_verified.stderr }}"
