@@ -58,7 +58,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | deploy IMAGE | release [--stage DIR] IMAGE | rehearse-units IMAGE | sync IMAGE | verify | mint-keys DIR LIST | backup | unit --serve | sign --provision|--renew|--serve CLIENT | sign --probe | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
+const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | setup --vars | setup --tls | deploy IMAGE | release [--stage DIR] IMAGE | rehearse-units IMAGE | sync IMAGE | verify | mint-keys DIR LIST | backup | unit --serve | sign --provision|--renew|--serve CLIENT | sign --probe | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
 
 // passes are the controller passes `hq-host controller` launches, by flag.
 var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
@@ -166,6 +166,11 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 			if vars, err = machine(stdout).SetupVariables(host.Lib); err == nil {
 				_, err = fmt.Fprintln(stdout, string(vars))
 			}
+			break
+		}
+		if args[1] == "--tls" {
+			// severino-hq-tls.service, each day: the events Worker's certificate for its senders.
+			err = machine(stdout).RenewTLS(ctx, host.Lib)
 			break
 		}
 		var runner string

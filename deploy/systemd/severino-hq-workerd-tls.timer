@@ -1,0 +1,13 @@
+[Unit]
+Description=Renew the certificate Severino HQ's events Worker serves its senders, daily
+
+[Timer]
+# The certificate lives nine days and is renewed with three left, so a day
+# missed is renewed the next.
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=yes
+Unit=severino-hq-workerd-tls.service
+
+[Install]
+WantedBy=timers.target

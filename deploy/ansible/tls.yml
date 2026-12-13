@@ -1,0 +1,128 @@
+# The private CA of this host's events Worker, the certificate its senders'
+# socket serves, and each sender's facts, from deploy/workerd/senders.json and
+# the address host.json names (local_events): host.yml's `tls` tag, which
+# every apply runs and severino-hq-tls.timer runs alone each day to renew.
+#
+# Its security properties: the CA's key and the certificate's are made on
+# this host and never leave it, in a directory root's alone that nothing is
+# lent (the tmpfiles rule); systemd hands workerd the certificate and its
+# key as credentials, never the CA's. The CA may sign for the senders'
+# address alone (its name constraints, which Go's verifier enforces), so a
+# sender that trusts it trusts it for nothing else.
+#
+# Renewal is the certificate's window, as cert-manager and step-ca renew: a
+# certificate lives nine days and is issued again once it has three left, at
+# two thirds of its life, and the Worker restarted on it if it runs. The CA is issued again a year before it ends, by its own key,
+# so a sender holding the old one still verifies what it signs.
+# Read on the host, from the tree, which the setup's container is not lent.
+- name: Read what the senders are served with
+  ansible.builtin.slurp:
+    src: "{{ tree }}/deploy/workerd/senders.json"
+  register: senders_file
+
+- name: Take the senders' address and the certificate's life
+  ansible.builtin.set_fact:
+    served: "{{ senders_file.content | b64decode | from_json }}"
+    senders_ip: "{{ ('https://' ~ host.local_events) | urlsplit('hostname') }}"
+    lifetime: "+9d"
+    renew_within: "+3d"
+
+- name: Make the CA's key
+  community.crypto.openssl_privatekey:
+    path: "{{ served.tls.ca_key }}"
+    type: ECC
+    curve: secp256r1
+    mode: "0600"
+
+# A request is made in memory and written nowhere, so it changes nothing.
+- name: Ask for the CA's certificate
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ served.tls.ca_key }}"
+    common_name: HQ local events CA
+    use_common_name_for_san: false
+    basic_constraints: ["CA:TRUE", "pathlen:0"]
+    basic_constraints_critical: true
+    key_usage: [keyCertSign, cRLSign]
+    key_usage_critical: true
+    name_constraints_permitted: ["IP:{{ senders_ip }}/{{ 128 if ':' in senders_ip else 32 }}"]
+    name_constraints_critical: true
+  register: ca_request
+  changed_when: false
+
+- name: Read the CA's certificate
+  community.crypto.x509_certificate_info:
+    path: "{{ served.tls.ca }}"
+    valid_at:
+      kept: "+365d"
+  register: ca_held
+  failed_when: false
+
+- name: Sign the CA's certificate
+  community.crypto.x509_certificate:
+    path: "{{ served.tls.ca }}"
+    provider: selfsigned
+    csr_content: "{{ ca_request.csr }}"
+    privatekey_path: "{{ served.tls.ca_key }}"
+    selfsigned_not_after: "+3650d"
+    force: "{{ not ca_held.valid_at.kept | default(false) }}"
+    mode: "0644"
+
+- name: Make the certificate's key
+  community.crypto.openssl_privatekey:
+    path: "{{ served.tls.key }}"
+    type: ECC
+    curve: secp256r1
+    mode: "0600"
+
+- name: Ask for the certificate
+  community.crypto.openssl_csr_pipe:
+    privatekey_path: "{{ served.tls.key }}"
+    subject_alt_name: ["IP:{{ senders_ip }}"]
+    use_common_name_for_san: false
+    basic_constraints: ["CA:FALSE"]
+    basic_constraints_critical: true
+    key_usage: [digitalSignature]
+    key_usage_critical: true
+    extended_key_usage: [serverAuth]
+  register: request
+  changed_when: false
+
+- name: Read the certificate
+  community.crypto.x509_certificate_info:
+    path: "{{ served.tls.chain }}"
+    valid_at:
+      kept: "{{ renew_within }}"
+  register: held
+  failed_when: false
+
+# Issued an hour back, so a sender's clock a little behind accepts it.
+- name: Issue the certificate
+  community.crypto.x509_certificate:
+    path: "{{ served.tls.chain }}"
+    provider: ownca
+    csr_content: "{{ request.csr }}"
+    ownca_path: "{{ served.tls.ca }}"
+    ownca_privatekey_path: "{{ served.tls.ca_key }}"
+    ownca_not_before: "-1h"
+    ownca_not_after: "{{ lifetime }}"
+    force: "{{ not held.valid_at.kept | default(false) }}"
+    mode: "0600"
+  register: issued
+
+# workerd reads its certificate once, at its start. systemd keeps its
+# sockets open across the restart, and the listener resumes from the Hub's
+# log, so an event is delayed, never lost. One not running yet starts later
+# in the apply, on this certificate.
+- name: Restart the Worker on the certificate
+  ansible.builtin.command:
+    argv: [systemctl, try-restart, severino-hq-workerd.service]
+  when: issued is changed
+  changed_when: true
+
+# Its URLs on the address host.json names, its key and the CA it trusts,
+# which the sender's own configuration reads and repeats none of.
+- name: Publish each sender's facts
+  ansible.builtin.template:
+    src: senders.json.j2
+    dest: "{{ served.published }}"
+    mode: "0644"

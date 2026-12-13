@@ -1,0 +1,8 @@
+{#- Each sender of this host's events Worker, by provider: its URLs on the
+    address host.json names, its key and the CA it trusts. -#}
+{%- set facts = {} -%}
+{%- for name, sender in served.senders.items() -%}
+{%- set urls = dict(sender.paths.keys() | zip(sender.paths.values() | map('regex_replace', '^', 'https://' ~ host.local_events))) -%}
+{%- set _ = facts.update({name: urls | combine({'key_file': sender.key_file, 'ca_file': served.tls.ca})}) -%}
+{%- endfor -%}
+{{ facts | to_nice_json }}

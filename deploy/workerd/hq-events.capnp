@@ -10,9 +10,10 @@ const config :Workerd.Config = (
     (name = "answers", worker = .answers),
     (name = "state", disk = (path = "/var/lib/severino-hq-workerd", writable = true)),
   ],
-  # Each is handed in by its name (-S), as systemd bound it.
+  # Each is handed in by its name (-S), as systemd bound it. The senders'
+  # serves TLS with the certificate the host's CA issued for its address.
   sockets = [
-    (name = "senders", http = (), service = "events"),
+    (name = "senders", https = (tlsOptions = (keypair = (privateKey = embed "/TLS_KEY", certificateChain = embed "/TLS_CHAIN"), minVersion = tls1Dot3)), service = "events"),
     (name = "listener", http = (), service = "events"),
   ],
 );

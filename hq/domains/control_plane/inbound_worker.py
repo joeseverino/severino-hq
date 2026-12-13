@@ -47,6 +47,21 @@ SENDERS = "SENDERS"
 # listener, root's alone, each file bind-mounted into the one that holds it.
 LOCAL_STATE = "/var/lib/severino-hq-workerd"
 LOCAL_KEYS = "/var/lib/severino-hq/local-events"
+# The host's private CA and the certificate its copy serves the senders, which
+# the setup issues and renews (deploy/ansible/tls.yml): the CA's key and the
+# certificate's key in a directory root's alone that nothing is lent, the CA's
+# certificate beside the keys for each sender to trust. workerd is handed the
+# certificate and its key as the credentials TLS_CHAIN and TLS_KEY.
+LOCAL_TLS = "/var/lib/severino-hq/local-events-tls"
+TLS_KEY, TLS_CHAIN = "TLS_KEY", "TLS_CHAIN"
+TLS = {
+    "ca_key": f"{LOCAL_TLS}/ca.key",
+    "ca": f"{LOCAL_KEYS}/ca.pem",
+    "key": f"{LOCAL_TLS}/key.pem",
+    "chain": f"{LOCAL_TLS}/chain.pem",
+}
+# Where the setup publishes each sender's facts for its own configuration.
+PUBLISHED = f"{LOCAL_KEYS}/senders.json"
 # The directory the Worker's static pages are served from, beside wrangler.jsonc.
 PUBLIC = "public"
 # The Worker's static pages under it: its root, and what any path it does not answer is given.
@@ -222,9 +237,10 @@ const config :Workerd.Config = (
     (name = "answers", worker = .answers),
     (name = "state", disk = (path = "{LOCAL_STATE}", writable = true)),
   ],
-  # Each is handed in by its name (-S), as systemd bound it.
+  # Each is handed in by its name (-S), as systemd bound it. The senders'
+  # serves TLS with the certificate the host's CA issued for its address.
   sockets = [
-    (name = "senders", http = (), service = "events"),
+    (name = "senders", https = (tlsOptions = (keypair = (privateKey = embed "/{TLS_KEY}", certificateChain = embed "/{TLS_CHAIN}"), minVersion = tls1Dot3)), service = "events"),
     (name = "listener", http = (), service = "events"),
   ],
 );
@@ -251,13 +267,39 @@ def _keys() -> str:
     severino-hq-workerd-keys.service mints."""
 
     _paths, secrets = _served(Sender.HOST)
-    loaded = "".join(f"LoadCredential={secret}:{LOCAL_KEYS}/{secret}\n" for secret in secrets)
+    files = {**{secret: f"{LOCAL_KEYS}/{secret}" for secret in secrets}, TLS_KEY: TLS["key"], TLS_CHAIN: TLS["chain"]}
+    loaded = "".join(f"LoadCredential={name}:{path}\n" for name, path in files.items())
     return f"""\
 # Written by `mise run manage -- inbound_worker` with the events Worker's
 # config on this host (deploy/workerd/hq-events.capnp): each secret its
-# routes and its listener are checked with.
+# routes and its listener are checked with, and the certificate and key its
+# senders' socket serves.
 [Service]
 {loaded}"""
+
+
+def _senders() -> dict[str, object]:
+    """What the host's setup reads to serve its senders TLS and to publish
+    each one's facts (deploy/ansible/tls.yml): where the CA and the
+    certificate are kept, and each sender's routes and key file, to which the
+    setup adds the address host.json names."""
+
+    served = [route for route in routes() if route["sender"] == Sender.HOST]
+    return {
+        "tls": TLS,
+        "published": PUBLISHED,
+        "senders": {
+            str(route["provider"]): {
+                "paths": {
+                    name: route[field]
+                    for name, field in (("url", "path"), ("logout_url", "logout_path"))
+                    if route[field]
+                },
+                "key_file": f"{LOCAL_KEYS}/{route['secret_binding']}",
+            }
+            for route in served
+        },
+    }
 
 
 def _worker_files() -> dict[Path, str]:
@@ -292,6 +334,7 @@ def _host_files() -> dict[Path, str]:
         # Each secret by name, which severino-hq-workerd-keys.service mints.
         deploy / "workerd/keys": "".join(f"{secret}\n" for secret in _served(Sender.HOST)[1]),
         deploy / "systemd/severino-hq-workerd.service.d/10-keys.conf": _keys(),
+        deploy / "workerd/senders.json": json.dumps(_senders(), indent=2) + "\n",
     }
 
 
