@@ -76,9 +76,10 @@ def stopped(task=REFUSED_TASK, message=REFUSED_SAID):
 
 class ApproveUpdateTests(TestCase):
     def setUp(self):
-        from hq.platform.core.testing import managing_everything
+        from hq.platform.core.testing import managing_everything, operator
 
         managing_everything()
+        operator(username=PERSON.actor)
         arranged(pull(moves=[moved()]))
         self.supply = Supply(self, applies())
         self.supply.machines = (*self.supply.machines, Machine(APP))
@@ -314,13 +315,13 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("Interrupts resolving 1 name", page.context["container"]["state"].approval.said)
 
     def test_an_approved_agents_call_previews_and_merges_as_approved(self):
-        from django.contrib.auth import get_user_model
+        from hq.platform.core.testing import operator
 
         from ..history import asked_by
         from ..security import web_principal
 
         self.press(principal=AGENT)
-        approver, _ = get_user_model().objects.get_or_create(username=APPROVER)
+        approver = operator(username=APPROVER)
         held = ApprovalRequest.objects.get()
         approve(ApproveCommand(str(held.pk)), principal=web_principal(approver))
 
@@ -830,6 +831,19 @@ class ApproveUpdateTests(TestCase):
         self.assertIn("refused", merge.result["then"])
         self.assertEqual(self.standing().tone, "serious")
 
+    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_merged(self):
+        from django.contrib.auth import get_user_model
+
+        from ..roles import Role, assign
+
+        self.press()
+        assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
+
+        preview = self.worked()
+
+        self.assertFalse(self.merges().exists())
+        self.assertIn("refused", preview.result["then"])
+
     def test_a_new_adoption_since_the_approval_runs_nothing(self):
         from .procedures import NEXT_REVISION
 
@@ -872,9 +886,10 @@ class ProposedFixTests(TestCase):
         return self.client.get(reverse("control_plane:detail", args=[record.key]))
 
     def setUp(self):
-        from hq.platform.core.testing import managing_everything
+        from hq.platform.core.testing import managing_everything, operator
 
         managing_everything()
+        operator(username=PERSON.actor)
         self.arrange()
         self.supply = Supply(self, applies())
         self.supply.machines = (*self.supply.machines, Machine(APP))
@@ -986,16 +1001,38 @@ class ProposedFixTests(TestCase):
         # Every step is the person's who pressed Fix.
         self.assertEqual({each.requested_actor for each in OperationRequest.objects.all()}, {PERSON.actor})
 
-    def test_a_failing_check_or_a_commit_hq_did_not_make_merges_nothing_and_its_row_says_why(self):
-        moved = "Its branch has a commit HQ did not make"
+    def test_a_failing_check_ends_the_press_and_a_later_pass_merges_nothing(self):
         self.propose()
         self.opened()
         self.read({"state": "failure", "total": 1, "failing": ["scan"], "running": 0})
 
         self.assertFalse(self.runs().exists())
-        checks = self.step("Checks")
-        self.assertEqual(checks.standing.state, "failed")
+        self.assertEqual(self.step("Checks").standing.state, "failed")
+        self.assertEqual(self.step("Approve").standing.state, "failed")
         self.assertContains(self.container_page(), "Failing check: scan")
+
+        self.read({"state": "success", "total": 1, "failing": [], "running": 0})
+
+        self.assertFalse(self.runs().exists())
+
+    def test_a_person_who_may_no_longer_run_its_playbook_has_nothing_previewed(self):
+        from django.contrib.auth import get_user_model
+
+        from ..roles import Role, assign
+
+        self.propose()
+        self.opened()
+        assign(get_user_model().objects.get(username=PERSON.actor), Role.VIEWER)
+
+        self.read({"state": "success", "total": 1, "failing": [], "running": 0})
+
+        self.assertFalse(self.runs().exists())
+        self.assertEqual(self.step("Approve").standing.state, "failed")
+
+    def test_a_commit_hq_did_not_make_merges_nothing_and_its_row_says_why(self):
+        moved = "Its branch has a commit HQ did not make"
+        self.propose()
+        self.opened()
 
         self.read({"state": "success", "total": 1, "failing": [], "running": 0}, head="d" * 40)
 

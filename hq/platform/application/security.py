@@ -1,7 +1,7 @@
 """Application-level principals and capability enforcement."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -418,6 +418,19 @@ def person_of(principal: Principal) -> AbstractBaseUser | None:
     # token's subject.
     key = principal.person_key
     return users._default_manager.filter(linked_accounts__provider=SIGN_IN, linked_accounts__login=key).first()
+
+
+def held_now(principal: Principal) -> Principal:
+    """``principal`` holding what its person's role grants now, or for an
+    agent no person signed in, its approver's: a step HQ takes later in its
+    name is refused once that grant is gone. Nothing for one that is nobody's."""
+
+    found = person_of(principal)
+    if found is None and principal.approved_by:
+        users = get_user_model()
+        found = users._default_manager.filter(**{users.USERNAME_FIELD: principal.approved_by}).first()
+    role = roles.role_of(found) if found is not None else ""
+    return replace(principal, capabilities=roles.grants(role) if role else frozenset())
 
 
 def person(principal: Principal) -> AbstractBaseUser:

@@ -46,11 +46,11 @@ from .infrastructure import (
     save_managed_resource,
 )
 from .moments import Span
-from .record_errors import PolicyError, RecordNotFound, Sentence, worded
+from .record_errors import HostRefusal, PolicyError, RecordNotFound, Sentence, worded
 from .records.saves import Created
 from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
-from .security import CONTROLLER_INTERFACE, Principal
+from .security import CONTROLLER_INTERFACE, AuthorizationError, Principal
 from .ui import counted, ended
 lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
@@ -256,6 +256,9 @@ REPLACES = "replaces"
 THEN = "then"
 # The key of what an operation's step said once HQ refused to queue it (``refusal``).
 REFUSED = "refused"
+# What refuses a step HQ queues in a person's name, each said on the step
+# before it: a refusal of the host's, or of the person's authority.
+STEP_REFUSALS = (HostRefusal, AuthorizationError)
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
@@ -857,7 +860,7 @@ def follow(operation: OperationRequest, *, started: bool = False) -> None:
     try:
         with transaction.atomic():
             said = step(operation, then)
-    except PolicyError as refused:
+    except STEP_REFUSALS as refused:
         said = {REFUSED: str(refused)}
     if not said:
         return

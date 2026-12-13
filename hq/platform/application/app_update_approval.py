@@ -65,6 +65,7 @@ lazy from .automation_runs import (
 )
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
+lazy from .security import held_now
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .entity_links import web_url
@@ -316,8 +317,9 @@ def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) 
     """Preview the fix HQ proposed (``app_update_open``) at ``head``, the
     commit HQ made, as the approval of the press ``asked`` is, once for that
     press and head: as its requester, on the machines and with the playbook
-    the press fixed (``carried``). None while its checks have not all passed;
-    refused where anything else would refuse an approval."""
+    the press fixed (``carried``). None while its checks run; refused once
+    they fail, which ends the press, and where anything else would refuse an
+    approval or its requester may no longer run the playbook."""
 
     updates = tuple(
         update
@@ -330,13 +332,17 @@ def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) 
         # The one file HQ committed, and nothing beside it.
         if not update.whole or update.files != (carried.get("path"),):
             raise PolicyError("It changes more than the one file HQ committed. Review it on GitHub.")
-        # A failing or missing check waits: it never merges.
-        if update.checks is None or update.checks.state != "success":
+        # A press is carried through one conclusion of its checks: a running
+        # or unread one waits, and a failure ends it, never resumed on a pass.
+        if update.checks is None or update.checks.state == "pending":
             return None
+        if update.checks.state != "success":
+            raise PolicyError("Its checks failed. Run them again, then press Fix again.")
         if reason := _unapprovable(update).why:
             raise PolicyError(reason)
     manifest, hosts = _approved_playbook(carried)
     acting = acting_for(asked)
+    may_run(manifest, held_now(acting))
 
     def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
         save_carried(declared, principal=acting, current_key=current_key)
@@ -513,6 +519,11 @@ def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[st
     )
     if pull is None or pull.spec.get("head_sha") != then.get("head_sha"):
         raise PolicyError("The pull request was approved at another head since, so nothing merged.")
+    # The merge is its approver's while they may still run what applies it.
+    manifest = operation_registry().get(str((then.get(THEN) or {}).get("operation", "")))
+    if manifest is None:
+        raise PolicyError("The playbook changed after it was approved, so nothing merged.")
+    may_run(manifest, held_now(acting_for(preview)))
     # The merge is a step of each update its preview is.
     filed = SEQUENCE.flow(*preview.flows.filter(sequence=SEQUENCE.name).values_list("key", flat=True))
     # Keyed on the preview, so a merge GitHub refused is asked again by the next approval at the same head.

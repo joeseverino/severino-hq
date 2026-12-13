@@ -39,13 +39,16 @@ Its security properties:
   the press proposed and nothing beside it, into the default branch. The
   controller refuses a commit of its own whose parent is not the default
   branch's head, so a push under it never rides along.
-- A failing or missing check never merges: the preview waits until the
-  reading says every check passed, and a merge GitHub finds checks failing on
-  is refused.
+- A failing or missing check never merges: the preview waits while the
+  checks run, and a merge GitHub finds checks failing on is refused. A press
+  carries the chain through one conclusion of them: a failure ends it, and a
+  later pass merges nothing until a new press.
 - A person's press is the one approval, and every step is audit-attributed to
   them: each is asked as the press's requester and its approver
-  (``resource_operations.acting_for``). An agent's press waits for a person
-  every time, as an approval's does.
+  (``resource_operations.acting_for``), and the preview and the merge are
+  refused once that person may no longer run the playbook
+  (``security.held_now``). An agent's press waits for a person every time, as
+  an approval's does.
 - The edit is HQ's own (``containers.hardening``) and names only the service
   and the file the container runs from, in the repository ``managed_by``
   finds; the controller writes only that file, in a repository HQ's update
@@ -86,7 +89,15 @@ lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, 
 lazy from .labels import dotted
 lazy from .projection import read_once
 lazy from .refusal_status import RefusalEnvelope
-lazy from .resource_operations import REFUSED, THEN, OperationAsked, OperationCommand, refusal, request_proposal
+lazy from .resource_operations import (
+    REFUSED,
+    STEP_REFUSALS,
+    THEN,
+    OperationAsked,
+    OperationCommand,
+    refusal,
+    request_proposal,
+)
 lazy from .routes import reverse
 lazy from .standards import Standing as Met
 lazy from .ui import ended
@@ -291,13 +302,16 @@ def _fixes() -> dict[tuple[str, str], Fix]:
 def fixes_due() -> None:
     """Preview each fix whose checks passed at the commit HQ made, once for
     its press: asked once a reading of the repositories is stored. A refusal
-    is said on its press, which the update shows until it is asked again."""
+    is said on its press, which the update shows until it is asked again,
+    and ends it: only a new press carries the fix on."""
 
     for fix in _fixes().values():
+        if fix.refused is not None:
+            continue
         try:
             with transaction.atomic():
                 preview_fix(fix.asked, fix.head, fix.carried)
-        except PolicyError as refused:
+        except STEP_REFUSALS as refused:
             said = {THEN: {REFUSED: str(refused)}}
             OperationRequest.objects.filter(pk=fix.asked.pk).update(result={**(fix.asked.result or {}), **said})
 
