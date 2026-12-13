@@ -39,7 +39,11 @@ def _next_step(item: Mapping[str, Any], actions: list[ActionLink], *, here: bool
 
     said = str(item.get("action") or "").strip()
     url = item.get("url") or ""
-    if not said or (here and lists_many(url)) or any(action.label == said or (url and _identity(action) == ("GET", url)) for action in actions):
+    if (
+        not said
+        or (here and lists_many(url))
+        or any(action.label == said or (url and _identity(action) == ("GET", url)) for action in actions)
+    ):
         return [], ""
     # A next step said as a label is a link; said as a sentence it is advice.
     if not url or said.endswith("."):
