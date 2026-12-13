@@ -14,7 +14,7 @@ lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.findings.derived import rule_of
 lazy from hq.platform.application.findings.model import CONTAINERS_CARD
 lazy from hq.platform.application.machines import container_context
-lazy from hq.platform.application.problems import About, grouped, problems_by_part
+lazy from hq.platform.application.problems import About, beside, grouped, problems_by_part
 lazy from hq.platform.application.resource_capabilities import offered_changes
 lazy from hq.platform.application.security import web_principal
 
@@ -90,17 +90,15 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
     found = grouped(problems_by_part(parts, principal))
     card = [(rule_of(row["key"]), row) for row in found.get(CONTAINERS_CARD, ())]
     drawn = {rule for rule, _row in card}
-    return {
-        "page": found.get("page", ()),
-        "source": (
-            *(row for rule, row in card if rule not in (HARDENING, UPDATE)),
-            *(item.supply_chain.notes(principal, drawn) if item else ()),
-        ),
-        "runtime": (
-            *(row for rule, row in card if rule == HARDENING),
-            *(item.posture.notes(principal, drawn) if item else ()),
-        ),
-    }
+    source = (
+        *(row for rule, row in card if rule not in (HARDENING, UPDATE)),
+        *(item.supply_chain.notes(principal, drawn) if item else ()),
+    )
+    runtime = (
+        *(row for rule, row in card if rule == HARDENING),
+        *(item.posture.notes(principal, drawn) if item else ()),
+    )
+    return {"page": beside(found.get("page", ()), (*source, *runtime)), "source": source, "runtime": runtime}
 
 
 class ContainerListView(PageMixin, TemplateView):

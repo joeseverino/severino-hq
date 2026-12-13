@@ -16,7 +16,7 @@ lazy from .entity_links import EntityLink, web_url
 lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
 lazy from .moments import moment
-lazy from .routes import reverse
+lazy from .routes import lists_many, reverse
 lazy from .ui import ended
 lazy from .workflow_contracts import ActionLink
 
@@ -31,14 +31,15 @@ def _identity(action: ActionLink) -> tuple[str, str]:
     return (action.method, action.url)
 
 
-def _next_step(item: Mapping[str, Any], actions: list[ActionLink]) -> tuple[list[ActionLink], str]:
+def _next_step(item: Mapping[str, Any], actions: list[ActionLink], *, here: bool) -> tuple[list[ActionLink], str]:
     """The owner's named next step: a link to where it is done, or a sentence;
     nothing where a button already is it, by its address or by its words, as
-    a press it leads with is (``dashboard._queue_item``)."""
+    a press it leads with is (``dashboard._queue_item``), nor, drawn on its
+    subject's own page (``here``), a page of many things that leads away from it."""
 
     said = str(item.get("action") or "").strip()
     url = item.get("url") or ""
-    if not said or any(action.label == said or (url and _identity(action) == ("GET", url)) for action in actions):
+    if not said or (here and lists_many(url)) or any(action.label == said or (url and _identity(action) == ("GET", url)) for action in actions):
         return [], ""
     # A next step said as a label is a link; said as a sentence it is advice.
     if not url or said.endswith("."):
@@ -132,10 +133,10 @@ def _buttons(item: Any) -> list[ActionLink]:
     return actions
 
 
-def decision(item: Mapping[str, Any]) -> dict[str, Any]:
+def decision(item: Mapping[str, Any], *, here: bool = False) -> dict[str, Any]:
     actions = _buttons(item)
     subject = item.get("subject") or {}
-    links, advice = _next_step(item, actions)
+    links, advice = _next_step(item, actions, here=here)
     anchor = item_anchor(str(item.get("key", "")))
     # A command under a control that says what it does stands alone.
     said = {action.label for action in actions + links} | {item.get("action", "")}

@@ -2,6 +2,7 @@
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.html import escape
 
 from hq.platform.application.containers.running import EXAMPLES
 from hq.platform.application.decisions import decision
@@ -65,3 +66,18 @@ class ContainerRecordPageTests(TestCase):
         # The press is its button alone, never said again as words beneath it.
         rows = [decision(row) for row in response.context["container"]["problems"]["runtime"]]
         self.assertNotIn("Mark as intended", [row["advice"] for row in rows])
+
+    def test_a_serious_check_above_the_page_offers_nothing_its_card_offers_or_a_list(self):
+        store("portainer.runtime", {**ON_BOX, **EXAMPLES.kept, "container": "web", "privileged": True})
+        response = self.open("web")
+        problems = response.context["container"]["problems"]
+
+        self.assertTrue(problems["page"])
+        page = response.content.decode()
+        for row in problems["runtime"]:
+            for step in row["steps"]:
+                if step["kind"] == "press":
+                    # Offered beside its check in the card, and nowhere else on the page.
+                    self.assertEqual(page.count(escape(step["link"]["url"])), 1, step["link"]["label"])
+        # On its own page, nothing leads back to the list of every container.
+        self.assertNotContains(response, "Open containers")
