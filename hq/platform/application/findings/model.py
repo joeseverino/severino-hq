@@ -576,6 +576,18 @@ def opens(label: str, url: str) -> ActionLink:
     return read_link("open", label, url)
 
 
+# The name of a lead that is the list of every record of its subject's kind,
+# which its subject's own page leaves off.
+ITS_KIND = "its-kind"
+
+
+def opens_its_kind(label: str, url: str) -> ActionLink:
+    """The list of every record of the finding's subject's kind as the page its
+    card leads with, under ``label``: never drawn on that subject's own page."""
+
+    return read_link(ITS_KIND, label, url)
+
+
 def distinct(findings: Iterable[Finding]) -> tuple[Finding, ...]:
     """Each of ``findings`` once by its subject, part and line, in that order:
     a detector that walks several routes to one place may word it twice."""

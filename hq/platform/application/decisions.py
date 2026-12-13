@@ -16,7 +16,7 @@ lazy from .entity_links import EntityLink, web_url
 lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
 lazy from .moments import moment
-lazy from .routes import lists_many, reverse
+lazy from .routes import reverse
 lazy from .ui import ended
 lazy from .workflow_contracts import ActionLink
 
@@ -35,13 +35,13 @@ def _next_step(item: Mapping[str, Any], actions: list[ActionLink], *, here: bool
     """The owner's named next step: a link to where it is done, or a sentence;
     nothing where a button already is it, by its address or by its words, as
     a press it leads with is (``dashboard._queue_item``), nor, drawn on its
-    subject's own page (``here``), a page of many things that leads away from it."""
+    subject's own page (``here``), the list of every record of its kind."""
 
     said = str(item.get("action") or "").strip()
     url = item.get("url") or ""
     if (
         not said
-        or (here and lists_many(url))
+        or (here and item.get("lists_its_kind"))
         or any(action.label == said or (url and _identity(action) == ("GET", url)) for action in actions)
     ):
         return [], ""

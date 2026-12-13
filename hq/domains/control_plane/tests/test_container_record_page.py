@@ -83,3 +83,7 @@ class ContainerRecordPageTests(TestCase):
                     self.assertEqual(page.count(escape(url)), 2 if url == kept else 1, step["link"]["label"])
         # On its own page, nothing leads back to the list of every container.
         self.assertNotContains(response, "Open containers")
+        # A page of another kind that names no one record still leads from it.
+        errors = reverse("errors:list")
+        led = decision({**above, "action": "Open errors", "url": errors, "lists_its_kind": False}, here=True)
+        self.assertIn(errors, [action.url for action in led["actions"]])

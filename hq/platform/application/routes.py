@@ -11,16 +11,13 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
-from urllib.parse import urlsplit
 
 from django.urls import (
-    Resolver404,
     URLPattern,
     URLResolver,
     get_resolver,
     get_script_prefix,
     get_urlconf,
-    resolve,
     reverse as _reverse,  # noqa: TID251 - the one caller of Django's
 )
 
@@ -68,17 +65,6 @@ def reverse(viewname, urlconf=None, args=None, kwargs=None, current_app=None) ->
         # Something unhashable was passed (a view callable, a list argument),
         # which Django answers directly.
         return _reverse(viewname, urlconf=urlconf, args=args, kwargs=kwargs, current_app=current_app)
-
-
-def lists_many(url: str) -> bool:
-    """Whether ``url`` is an HQ page about no one thing, such as a list of a
-    kind's records: its address takes no value. An address outside HQ is not."""
-
-    try:
-        match = resolve(urlsplit(url).path) if url.startswith("/") else None
-    except Resolver404:
-        return False
-    return match is not None and not match.args and not match.kwargs
 
 
 def forget() -> None:
