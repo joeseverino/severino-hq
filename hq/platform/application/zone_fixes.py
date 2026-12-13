@@ -77,10 +77,12 @@ def _tls_measured(_command: OperationCommand, target: object = None) -> Approval
     the warning a raise to strict carries, since strict refuses an origin
     without a valid certificate and so takes its site down."""
 
-    zone = ManagedResource.objects.filter(key=str(target), kind=ZONE_KIND).first()
+    zone = ManagedResource.objects.filter(key=str(target)).first()
     if zone is None:
         return None
     try:
+        if zone.kind != ZONE_KIND:
+            raise PolicyError("Only a domain's TLS settings are raised.")
         spec, mode = _raised(zone)
     except PolicyError:
         spec, mode = {}, ""
