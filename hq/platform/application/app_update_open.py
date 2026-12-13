@@ -35,8 +35,10 @@ Its security properties:
   refuses a merge whose head moved after the preview (``head_moved``).
 - Only a branch under HQ's proposal prefix is merged: the update must be from
   the branch the press proposed, under ``PROPOSAL_BRANCH``, opened by HQ's App
-  from the repository itself, changing that app's files alone
-  (``AppUpdate.proposed``).
+  from the repository itself (``AppUpdate.proposed``), changing the one file
+  the press proposed and nothing beside it, into the default branch. The
+  controller refuses a commit of its own whose parent is not the default
+  branch's head, so a push under it never rides along.
 - A failing or missing check never merges: the preview waits until the
   reading says every check passed, and a merge GitHub finds checks failing on
   is refused.
@@ -230,7 +232,7 @@ def propose_fix(command: ProposeFixCommand, *, consented: Consented) -> Operatio
         consented=consented,
         current_key=key if current else None,
     )
-    then = {THEN: SEQUENCE.then(repository=spec["repository"], branch=spec["branch"], **applies)}
+    then = {THEN: SEQUENCE.then(repository=spec["repository"], branch=spec["branch"], path=spec["path"], **applies)}
     return request_proposal(OperationCommand(), consented=consented, current_key=key, carries=then)
 
 

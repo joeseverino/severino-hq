@@ -110,6 +110,12 @@ func (r *Registry) githubPropose(ctx context.Context, spec GitHubProposalSpec, _
 	if err != nil {
 		return Result{}, err
 	}
+	// The contents API commits onto whatever heads the branch, so a push
+	// between the reset and the commit would sit under HQ's: its one parent
+	// is the default branch's head, or no pull request opens.
+	if parents := written.Commit.Parents; len(parents) != 1 || parents[0].Sha != head.Sha {
+		return Result{}, &ProviderError{Message: spec.Branch + " moved before HQ's commit landed on it, so HQ opened no pull request."}
+	}
 	opened, err := json201(api.PullsCreateWithResponse(ctx, owner, repo, githubapi.PullsCreateJSONRequestBody{Title: spec.Title, Head: spec.Branch, Base: base, Body: spec.Body}))
 	if err != nil {
 		return Result{}, err

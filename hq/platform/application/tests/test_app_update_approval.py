@@ -913,16 +913,16 @@ class ProposedFixTests(TestCase):
             controller_id=CONTROLLER,
         )
 
-    def read(self, checks, *, head=COMMITTED):
+    def read(self, checks, *, head=COMMITTED, **fields):
         """GitHub read again, as a check's end on its head makes due: the
-        pull request open at ``head`` with ``checks``, stored by the sweep."""
+        pull request open at ``head`` with ``checks`` and ``fields``, stored by the sweep."""
 
         from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND
 
         from ..report_testing import bridged
         from .inventory_records import a_sweep
 
-        opened = pull(moves=()) | {"branch": PROPOSED, "head": head, "checks": checks}
+        opened = pull(moves=()) | {"branch": PROPOSED, "head": head, "checks": checks} | fields
         bridged(
             "inventory",
             a_sweep(**{PULL_REQUEST_KIND: [{"connection_ref": "github", "repository": "example/alpha", **opened}]}),
@@ -1004,3 +1004,14 @@ class ProposedFixTests(TestCase):
         self.assertEqual(approve.standing.state, "failed")
         self.assertIn(moved, approve.line)
         self.assertContains(self.container_page(), moved)
+
+    def test_a_pull_request_that_changes_more_than_the_one_file_hq_committed_merges_nothing(self):
+        self.propose()
+        self.opened()
+        (committed,) = pull()["files"]
+        beside = committed | {"path": "compose/app/.env"}
+
+        self.read({"state": "success", "total": 1, "failing": [], "running": 0}, files=[committed, beside], changed_files=2)
+
+        self.assertFalse(self.runs().exists())
+        self.assertEqual(self.step("Approve").standing.state, "failed")

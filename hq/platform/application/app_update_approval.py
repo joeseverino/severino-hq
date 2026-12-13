@@ -327,6 +327,9 @@ def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) 
     if not updates or updates[0].head != head or _at_work(_moved(updates)) is not None:
         return None
     for update in updates:
+        # The one file HQ committed, and nothing beside it.
+        if not update.whole or update.files != (carried.get("path"),):
+            raise PolicyError("It changes more than the one file HQ committed. Review it on GitHub.")
         # A failing or missing check waits: it never merges.
         if update.checks is None or update.checks.state != "success":
             return None

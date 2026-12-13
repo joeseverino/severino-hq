@@ -35,7 +35,7 @@ func proposeRoutes(open string) map[string]string {
 		api("/commits/main"): `{"sha":"` + proposeBase + `"}`,
 		api("/contents/compose/app/compose.yaml?ref=" + proposeBase): `{"encoding":"base64","sha":"b10b","content":"` + base64.StdEncoding.EncodeToString([]byte(composeBefore)) + `"}`,
 		api("/git/refs"):                      `{"ref":"refs/heads/` + proposeBranch + `"}`,
-		githubFakeAPI + " PUT " + proposePath: `{"commit":{"sha":"` + proposeCommit + `"}}`,
+		githubFakeAPI + " PUT " + proposePath: `{"content":{"path":"compose/app/compose.yaml","sha":"c0de"},"commit":{"sha":"` + proposeCommit + `","parents":[{"sha":"` + proposeBase + `"}]}}`,
 		api("/pulls"):                         `{"number":12,"html_url":"https://github.com/example/app/pull/12","head":{"sha":"cccc000000000000000000000000000000000000"},"changed_files":1}`,
 	}
 }
@@ -95,6 +95,21 @@ func TestGitHubProposeAnswersThePullRequestOpenFromItsBranch(t *testing.T) {
 	}
 	if status := result.Status.(runtime.GitHubProposalStatus); status.Number != 9 || status.Committed != "" || result.Changed || len(h.writes()) != 0 {
 		t.Fatalf("a second press is the same pull request, writing nothing: %+v %v", result, h.writes())
+	}
+}
+
+func TestGitHubProposeOpensNothingOnACommitAPushLandedUnder(t *testing.T) {
+	h := proposeHarness(t, `[]`)
+	// A push to the branch between its reset and HQ's commit is the commit's parent.
+	h.routes[githubFakeAPI+" PUT "+proposePath] = `{"content":{"path":"compose/app/compose.yaml","sha":"c0de"},"commit":{"sha":"` + proposeCommit + `","parents":[{"sha":"bbbb000000000000000000000000000000000000"}]}}`
+	result, err := h.r.runAction(t.Context(), runtime.ResourceKindGitHubProposal, "propose", proposeSpec, nil, true)
+	if err == nil {
+		t.Fatalf("a commit on someone else's is refused: %+v", result)
+	}
+	for _, write := range h.writes() {
+		if write.path == "/repos/example/app/pulls" {
+			t.Errorf("no pull request is opened from it: %v", h.writes())
+		}
 	}
 }
 

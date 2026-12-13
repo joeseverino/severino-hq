@@ -121,6 +121,8 @@ class AppUpdate:
     onto_default: bool
     # Whether every file it changes lies in the directory of an app it names.
     within_apps: bool
+    # Each file it changes, as HQ read them.
+    files: tuple[str, ...]
     # Whether HQ read every file GitHub says it changes.
     whole: bool
     # Each check on its head as its last run stands, or as GitHub told HQ
@@ -388,6 +390,7 @@ def _update(
         and pull.head_repository.casefold() == repository.name.casefold(),
         onto_default=bool(repository.default_branch) and pull.base_branch == repository.default_branch,
         within_apps=all(each.app in named for each in changed),
+        files=tuple(each.path for each in changed),
         whole=len(changed) == pull.changed_files,
     )
 
