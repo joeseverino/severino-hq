@@ -24,20 +24,23 @@ import (
 // (systemd.unit(5)), as NixOS's switch reads its own.
 const restartTriggers = "X-Restart-Triggers"
 
-// startedDir is where each service the setup keeps running has the digest
-// of what it was last started on, beneath State.
+// startedDir is where each unit the setup keeps running has the digest of
+// what it was last started on, beneath State.
 const startedDir = "started"
 
-// restartChanged restarts each service of the release's that keeps running
-// whose definition, or anything it reads at its start, differs from what it
-// was last started on: its installed unit and drop-ins, each file its
-// LoadCredential= and EnvironmentFile= name, and what its X-Restart-Triggers
-// names. This is how a release, a rollback or a renewal reaches a running
-// process, as NixOS restarts a unit whose triggers changed: systemd reads a
-// unit's files on daemon-reload, and its process reads its own once.
+// restartChanged restarts each socket and service of the release's that
+// keeps running whose definition, or anything it reads at its start, differs
+// from what it was last started on: its installed unit and drop-ins, and for
+// a service each file its LoadCredential= and EnvironmentFile= name, and what
+// its X-Restart-Triggers names. This is how a release, a rollback or a
+// renewal reaches a running process, as NixOS restarts a unit whose triggers
+// changed: systemd reads a unit's files on daemon-reload, and its process
+// reads its own once, a socket's what it listens on (systemd.socket(5)).
+// Sockets go first (restartSocket), so a service they start again starts on
+// what it is now and is not restarted twice.
 //
-// A service with no digest yet is restarted when it was running before
-// since, when this setup began, since what it started on is unknown, and is
+// A unit with no digest yet is restarted when it was running before since,
+// when this setup began, since what it started on is unknown, and is
 // otherwise recorded as it is. A oneshot reads what it needs at each run,
 // and the web is restarted by every release (Deployer.Release), so neither
 // is restarted here.
@@ -54,38 +57,87 @@ func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	started := map[string]bool{}
 	var errs []error
-	for _, unit := range shipped {
-		if !strings.HasSuffix(unit, ".service") || strings.Contains(unit, "/") || strings.Contains(unit, "@.") ||
-			unit == hostcore.WebUnit || oneshot(m.UnitDir(), unit, shipped) {
-			continue
-		}
-		if !slices.Contains(installed, unit) {
-			continue
-		}
-		digest, err := m.startDigest(unit, installed)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		stamp := filepath.Join(dir, unit)
-		held, err := os.ReadFile(stamp)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			errs = append(errs, err)
-			continue
-		}
-		if string(held) == digest {
-			continue
-		}
-		if m.active(ctx, unit) && (len(held) > 0 || m.startedBefore(ctx, unit, since)) {
-			if err := m.run(ctx, "systemctl", "try-restart", unit); err != nil {
+	for _, kind := range []string{".socket", ".service"} {
+		for _, unit := range shipped {
+			if !strings.HasSuffix(unit, kind) || strings.Contains(unit, "/") || strings.Contains(unit, "@.") ||
+				!slices.Contains(installed, unit) ||
+				kind == ".service" && (unit == hostcore.WebUnit || oneshot(m.UnitDir(), unit, shipped)) {
+				continue
+			}
+			digest, err := m.startDigest(unit, installed)
+			if err != nil {
 				errs = append(errs, err)
 				continue
 			}
+			stamp := filepath.Join(dir, unit)
+			held, err := os.ReadFile(stamp)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+				continue
+			}
+			if string(held) == digest {
+				continue
+			}
+			if !started[unit] && m.active(ctx, unit) && (len(held) > 0 || m.startedBefore(ctx, unit, since)) {
+				if kind == ".socket" {
+					err = m.restartSocket(ctx, unit, installed, started)
+				} else {
+					err = m.run(ctx, "systemctl", "try-restart", unit)
+				}
+				if err != nil {
+					errs = append(errs, err)
+					continue
+				}
+			}
+			errs = append(errs, atomicfile.WriteFile(stamp, []byte(digest), 0o600))
 		}
-		errs = append(errs, atomicfile.WriteFile(stamp, []byte(digest), 0o600))
 	}
 	return errors.Join(errs...)
+}
+
+// restartSocket restarts socket, so it binds what its definition lists now,
+// the service it starts stopped first and, when it was running, started
+// again after, marked in started; one that was starting or waiting to
+// restart is left for the socket to start. systemd keeps a running socket's
+// file descriptors until it is restarted (systemd.socket(5)), and refuses to
+// start one whose service is starting or active (socket.c's socket_start),
+// which is why NixOS's switch stops a socket-activated service and its
+// socket together.
+// An Accept=yes socket's services each hold one connection, never its
+// listener, so they are left to finish.
+func (m *Machine) restartSocket(ctx context.Context, socket string, installed []string, started map[string]bool) error {
+	service, accept := strings.TrimSuffix(socket, ".socket")+".service", false
+	for _, part := range append([]string{socket}, dropInsOf(socket, installed)...) {
+		assignments, err := sectionAssignments(filepath.Join(m.Systemd, part), "[Socket]")
+		if err != nil {
+			return err
+		}
+		for _, assignment := range assignments {
+			key, value, _ := strings.Cut(assignment, "=")
+			switch key {
+			case "Service":
+				service = value
+			case "Accept":
+				accept = systemdTrue(value)
+			}
+		}
+	}
+	running := !accept && m.active(ctx, service)
+	if !accept {
+		if err := m.run(ctx, "systemctl", "stop", service); err != nil {
+			return err
+		}
+	}
+	if err := m.run(ctx, "systemctl", "restart", socket); err != nil {
+		return err
+	}
+	if !running {
+		return nil
+	}
+	started[service] = true
+	return m.run(ctx, "systemctl", "start", service)
 }
 
 // oneshot is whether unit's definition under dir makes it a oneshot, which
@@ -93,7 +145,7 @@ func (m *Machine) restartChanged(ctx context.Context, since time.Time) error {
 func oneshot(dir, unit string, shipped []string) bool {
 	kind := ""
 	for _, part := range append([]string{unit}, dropInsOf(unit, shipped)...) {
-		assignments, _ := serviceAssignments(filepath.Join(dir, part))
+		assignments, _ := sectionAssignments(filepath.Join(dir, part), "[Service]")
 		for _, assignment := range assignments {
 			if value, ok := strings.CutPrefix(assignment, "Type="); ok {
 				kind = value
@@ -125,7 +177,7 @@ func (m *Machine) startDigest(unit string, installed []string) (string, error) {
 			return "", err
 		}
 		digest.Write([]byte(part + "\x00" + string(content) + "\x00"))
-		assignments, err := serviceAssignments(file)
+		assignments, err := sectionAssignments(file, "[Service]")
 		if err != nil {
 			return "", err
 		}

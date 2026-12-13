@@ -198,8 +198,11 @@ func TestAFailedSetupPutsTheUnitsBack(t *testing.T) {
 
 // A setup restarts a running service once what it starts on changes: its
 // definition, a credential, or what its X-Restart-Triggers names, whether a
-// release, a rollback or a renewal changed it. One that runs once, or is not
-// running, is never restarted, and nothing unchanged is.
+// release, a rollback or a renewal changed it. A running socket whose
+// definition changes, a drop-in the playbook writes among it, is restarted
+// with its service stopped first and started after, so the service starts on
+// every socket it now names. One that runs once, or is not running, is never
+// restarted, and nothing unchanged is.
 func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	f := synced(t)
 	credential, triggers := filepath.Join(f.root, "key.pem"), filepath.Join(f.root, "config")
@@ -212,9 +215,12 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 		}
 	}
 	reads := "LoadCredential=KEY:" + credential + "\n" + restartTriggers + "=" + triggers + "\n"
+	listens := "[Socket]\nListenStream=/run/example/listener.sock\n"
 	units := map[string]string{
 		"severino-hq-example.service": "[Service]\nExecStart=/bin/true\n" + reads,
+		"severino-hq-example.socket":  listens,
 		"severino-hq-idle.service":    "[Service]\nExecStart=/bin/true\n" + reads,
+		"severino-hq-idle.socket":     listens,
 		"severino-hq-once.service":    "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n" + reads,
 	}
 	for name, body := range units {
@@ -223,9 +229,12 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.active = append(f.active, "severino-hq-example.service", "severino-hq-once.service")
-	restarts := func(unit string) int {
-		return len(slices.DeleteFunc(f.calls(), func(call string) bool { return call != "systemctl try-restart "+unit }))
+	f.active = append(f.active, "severino-hq-example.service", "severino-hq-example.socket", "severino-hq-once.service")
+	count := func(calls ...string) int {
+		return len(slices.DeleteFunc(f.calls(), func(call string) bool { return !slices.Contains(calls, call) }))
+	}
+	restarts := func(service string) int {
+		return count("systemctl try-restart "+service, "systemctl start "+service)
 	}
 	change := func(path string) {
 		if err := os.WriteFile(path, []byte("changed"), 0o600); err != nil {
@@ -247,13 +256,34 @@ func TestASetupRestartsARunningServiceWhoseStartChanged(t *testing.T) {
 	if err := f.machine.RenewTLS(context.Background(), f.machine.Lib); err != nil {
 		t.Fatal(err)
 	}
+	before := len(f.calls())
+	senders := filepath.Join(f.machine.Systemd, "severino-hq-example.socket.d", "10-senders.conf")
+	if err := os.MkdirAll(filepath.Dir(senders), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(senders, []byte("[Socket]\nListenStream=192.0.2.1:8788\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	setup()
 
-	if got := restarts("severino-hq-example.service"); got != 3 {
+	if got := restarts("severino-hq-example.service"); got != 4 {
 		t.Errorf("the running service was restarted %d times, not once at first and once for each change", got)
+	}
+	if got := count("systemctl restart severino-hq-example.socket"); got != 2 {
+		t.Errorf("the running socket was restarted %d times, not once at first and once for its drop-in", got)
+	}
+	last := f.calls()[before:]
+	stop, restart, start := slices.Index(last, "systemctl stop severino-hq-example.service"),
+		slices.Index(last, "systemctl restart severino-hq-example.socket"), slices.Index(last, "systemctl start severino-hq-example.service")
+	if stop < 0 || stop > restart || restart > start {
+		t.Errorf("a changed socket was not restarted between its service's stop and start:\n%s", strings.Join(last, "\n"))
 	}
 	for _, unit := range []string{"severino-hq-idle.service", "severino-hq-once.service"} {
 		if got := restarts(unit); got != 0 {
 			t.Errorf("%s was restarted %d times", unit, got)
 		}
+	}
+	if got := count("systemctl restart severino-hq-idle.socket"); got != 0 {
+		t.Errorf("a socket not running was restarted %d times", got)
 	}
 }

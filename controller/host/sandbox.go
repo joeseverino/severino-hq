@@ -78,7 +78,7 @@ func sandboxProperties(dir, unit string, shipped []string, instance string) ([]s
 	named := strings.NewReplacer("%i", instance, "%I", instance)
 	var properties []string
 	for _, name := range append([]string{unit}, dropInsOf(unit, shipped)...) {
-		assignments, err := serviceAssignments(filepath.Join(dir, name))
+		assignments, err := sectionAssignments(filepath.Join(dir, name), "[Service]")
 		if err != nil {
 			return nil, err
 		}
@@ -92,17 +92,17 @@ func sandboxProperties(dir, unit string, shipped []string, instance string) ([]s
 	return properties, nil
 }
 
-// serviceAssignments is each Key=value line of file's [Service] section, in
-// order, a line continued with a backslash joined to the next
-// (systemd.syntax(7)).
-func serviceAssignments(file string) ([]string, error) {
+// sectionAssignments is each Key=value line of file's section (as
+// "[Service]"), in order, a line continued with a backslash joined to the
+// next (systemd.syntax(7)).
+func sectionAssignments(file, section string) ([]string, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	var assignments []string
-	section, pending := "", ""
+	in, pending := "", ""
 	lines := bufio.NewScanner(f)
 	for lines.Scan() {
 		line := strings.TrimSpace(lines.Text())
@@ -117,8 +117,8 @@ func serviceAssignments(file string) ([]string, error) {
 		switch {
 		case line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";"):
 		case strings.HasPrefix(line, "["):
-			section = line
-		case section == "[Service]" && strings.Contains(line, "="):
+			in = line
+		case in == section && strings.Contains(line, "="):
 			key, value, _ := strings.Cut(line, "=")
 			assignments = append(assignments, strings.TrimSpace(key)+"="+strings.TrimSpace(value))
 		}

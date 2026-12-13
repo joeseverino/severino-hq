@@ -493,7 +493,7 @@ func sandboxed(units string) ([]sandboxedService, error) {
 		if strings.Contains(unit, "/") || !strings.HasSuffix(unit, ".service") {
 			continue
 		}
-		assignments, err := serviceAssignments(filepath.Join(units, unit))
+		assignments, err := sectionAssignments(filepath.Join(units, unit), "[Service]")
 		if err != nil {
 			return nil, err
 		}

@@ -433,13 +433,19 @@ func dropped() <-chan struct{} {
 }
 
 // localHub is the Worker on this host as the listener meets it: newHub's
-// handler, served on a socket of this account's, as systemd binds it.
+// handler, served on a socket in this account's directory with the mode
+// severino-hq-workerd.socket gives it. systemd, not this account, owns that
+// node on a host, which a test cannot make, so the node's owner is not read.
 func localHub(t *testing.T, serve func(context.Context, *websocket.Conn)) (*hub, string) {
 	t.Helper()
 	w := newHub(t, serve)
 	path := filepath.Join(socketDir(t), "events.sock")
 	server := &http.Server{Handler: w.Config.Handler}
-	go func(l net.Listener) { _ = server.Serve(l) }(listen(t, path))
+	served := listen(t, path)
+	if err := os.Chmod(path, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	go func(l net.Listener) { _ = server.Serve(l) }(served)
 	t.Cleanup(func() { server.Close() })
 	return w, path
 }
