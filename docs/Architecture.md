@@ -1845,7 +1845,8 @@ handler resolves the one adopted playbook whose manifest `fixes` the
 image-update finding and takes a `revision` input. It refuses none, and more
 than one, naming them, since HQ never picks. It also refuses a caller that the
 playbook's own run command would refuse (its authority, and an agent rule that
-denies it), a head that moved, an update whose diff GitHub did not give,
+denies it), a head that moved, an update open against any branch but the
+repository's default, an update whose diff GitHub did not give,
 checks that are not passing, and an approval at that head that is previewing,
 merging, applying or merged. Otherwise it writes the `github.pull_request`
 record at that head and queues the preview: a run of the playbook, as the
@@ -1863,7 +1864,10 @@ follow-on for the step's action once the step ends, however it ended
 preview queues the merge once for that preview, as its requester and
 approver (`resource_operations.queue_carried`), so a replayed report
 queues nothing and a merge GitHub refused is asked again by the next approval
-at the same head; the controller's settle
+at the same head. It is refused once they may no longer run the playbook, by
+what their role grants now (`security.held_now`), and the controller reads the
+pull request and refuses a merge into any branch but the default
+(`not_default_branch`). The controller's settle
 of the merge with its commit queues the apply, that commit as its `revision`
 (`automation_runs.queue_follow_up`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due

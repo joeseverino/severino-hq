@@ -420,9 +420,9 @@ UPDATE = SequenceSpec(
         "approve-held": Example("update-approve-held", _UPDATED, APPROVE, IDLE, APPROVE),
         # A change to the sources its host builds its image from is approved as a pin's is.
         "source-to-approve": Example("app-update-source", _BUILT, APPROVE, IDLE, APPROVE),
-        # A fix's press is its approval: it waits on its checks, and one failing merges nothing.
+        # A fix's press is its approval: it waits on its checks, and one failing ends it, pressed again.
         "fix-checking": Example("fix-checking", _BUILT, CHECKS, RUNNING),
-        "fix-checks-failed": Example("fix-checks-failed", _BUILT, CHECKS, FAILED),
+        "fix-checks-failed": Example("fix-checks-failed", _BUILT, CHECKS, FAILED, APPROVE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED, APPROVE),
         # Its machine refused the login the preview plays as, so it is refused before it is asked.

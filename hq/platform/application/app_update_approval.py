@@ -65,7 +65,6 @@ lazy from .automation_runs import (
 )
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, consent
-lazy from .security import held_now
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .entity_links import web_url
@@ -77,6 +76,7 @@ lazy from .labels import capfirst, dotted, short_commit
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
 lazy from .playbook_reach import logins_refused, reached
+lazy from .security import held_now
 lazy from .sequences import Flow
 
 _COMMIT = re.compile(COMMIT)
