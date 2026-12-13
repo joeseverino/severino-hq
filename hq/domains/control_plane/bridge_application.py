@@ -96,12 +96,6 @@ async def payload_of(action: Action, request: Request) -> Any:
         payload = strict_json.loads(raw)
     except ValueError as exc:
         raise Refused(HTTPStatus.BAD_REQUEST, "The payload is not JSON.") from exc
-    # The bridge's one door for secrets: nothing past it holds one. Struck
-    # rather than refused, since an outsider writes some of these strings.
-    # Held to the contract as struck, so what an action reads conforms.
-    payload, strikes = struck(payload, declared_names())
-    for pointer, what in strikes:
-        logger.warning("bridge.secret_struck action=%s at=%s held=%s", action.name, pointer, what)
     try:
         return action.read(payload)
     except ValueError as exc:
