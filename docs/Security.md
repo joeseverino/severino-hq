@@ -1214,8 +1214,9 @@ Setting it up is [Senders on this host](Install.md#senders-on-this-host).
 - Each copy serves only its own senders' routes, by the `SENDERS` each is
   given, so a host route is never answered from the internet, and Cloudflare's
   Worker holds none of a host sender's secrets.
-- `hq-host install` puts workerd at `/usr/local/lib/severino-hq-workerd`,
-  root's: it fetches Cloudflare's npm package at the version the lock pins and
+- Every setup, an install's and a deploy's, puts workerd at
+  `/usr/local/lib/severino-hq-workerd`, root's, before it applies the units:
+  it fetches Cloudflare's npm package at the version the lock pins and
   refuses one whose sha512 is not the lock's integrity, which
   `controller/host/workerd.gen.go` carries into the signed `hq-host`.
   `hq-host check` fails a program there that is not the one it verified.

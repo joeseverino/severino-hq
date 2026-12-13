@@ -10,8 +10,9 @@
 //	hq-host automation       run the automation worker until no run is queued
 //	hq-host install          set the host up for the release in the root-owned tree;
 //	                         --check to print what that would change, changing nothing
-//	hq-host setup RUNNER     apply the tree's setup in RUNNER, a digest this host holds,
-//	                         verified by nothing here: install's second half;
+//	hq-host setup RUNNER     install the programs the units run, then apply the tree's setup
+//	                         in RUNNER, a digest this host holds, verified by nothing here:
+//	                         install's second half;
 //	                         --vars to print the variables it applies the playbook with
 //	hq-host deploy IMAGE     verify and pull IMAGE, then hand over to its hq-host
 //	hq-host release IMAGE    switch HQ to IMAGE, install it, or roll back

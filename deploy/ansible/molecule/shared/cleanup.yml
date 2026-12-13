@@ -40,7 +40,8 @@
 
     - name: Remove what they wrote
       ansible.builtin.shell: |
-        rm -rf /usr/local/lib/severino-hq /usr/local/lib/severino-hq-drill /usr/local/bin/hq-controller \
+        rm -rf /usr/local/lib/severino-hq /usr/local/lib/severino-hq-drill /usr/local/lib/severino-hq-verifier \
+          /usr/local/lib/severino-hq-workerd /usr/local/bin/hq-controller \
           /var/lib/severino-hq /var/log/severino-hq /etc/severino-hq /opt/apps/severino-hq \
           /etc/sudoers.d/severino-hq-deploy /etc/tmpfiles.d/severino-hq.conf /run/severino-hq* /run/hq-*
       changed_when: true

@@ -39,7 +39,8 @@ type Machine struct {
 	HostConfig string
 	// Programs installs the programs the host runs from outside the tree,
 	// each at its pinned release: the signature verifier a deploy uses, and
-	// the runtime of the events Worker on this host.
+	// the runtime of the events Worker on this host. One already in place at
+	// its pin is left as it is, so every setup runs it.
 	Programs func(ctx context.Context) error
 	// Command builds a command; a test substitutes its own.
 	Command func(ctx context.Context, name string, args ...string) *exec.Cmd

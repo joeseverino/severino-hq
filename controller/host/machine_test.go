@@ -200,7 +200,7 @@ func newFakeHost(t *testing.T) *fakeHost {
 	f.machine.Own = func(string) error { return nil }
 	f.machine.Owner = func(*os.Root, string) error { return nil }
 	f.machine.Lend = func(string) error { return nil }
-	f.machine.Programs = func(context.Context) error { return nil }
+	f.machine.Programs = func(ctx context.Context) error { return f.program(ctx, "install-programs").Run() }
 	f.machine.Sudoers = filepath.Join(root, "sudoers.d")
 	f.machine.HostConfig = filepath.Join(root, "host.json")
 	if err := os.WriteFile(f.machine.HostConfig, []byte(hostJSON), 0o600); err != nil {
