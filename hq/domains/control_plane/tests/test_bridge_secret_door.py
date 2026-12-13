@@ -68,6 +68,7 @@ EXAMPLES: dict[str, Any] = {
                 "subject": "example/app",
                 "delivery_id": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
                 "received_at": "2026-01-15T12:00:00Z",
+                "token": "logout",
             }
         ],
     },

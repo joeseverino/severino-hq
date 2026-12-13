@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, WithJsonSchema, with_config
 from hq.domains.control_plane.bridge_names import Enumeration
 from hq.domains.control_plane.models import InboundEvent, InboundFact, InboundOutcome, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
+from hq.domains.control_plane.secret_shapes import VERIFIED_TOKEN
 lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
@@ -95,6 +96,7 @@ class InboundArrival(TypedDict):
                 max_length=8192,
                 description="A back-channel logout's token, forwarded whole, which HQ verifies as its logout view does.",
             ),
+            VERIFIED_TOKEN,
         ]
     ]
 
