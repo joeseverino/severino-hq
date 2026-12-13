@@ -501,9 +501,9 @@ def help_for(item: Container, check: Check) -> Help:
     fix = fix_press(item, check.id)
     fixes = (*((fix,) if fix else ()), *remedies)
     # Each check's press is offered on the container's page, which a row
-    # failing several opens instead.
-    page = container_link(item.machine.name, item.running.name, item.running.watcher)
-    at = next(iter(open_link(page.label, page.url)), None)
+    # failing several opens instead, by its kind since the row names it.
+    page = container_link(item.machine.name, item.running.name, item.running.watcher).url
+    at = next(iter(open_link("container", page)), None)
     return Help(fixes=(*(replace(each, at=at) for each in fixes), *((step,) if step else ())))
 
 

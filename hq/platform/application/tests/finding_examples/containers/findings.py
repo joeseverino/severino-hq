@@ -545,7 +545,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("web", "Runs privileged, holds the Docker socket"),
-                        presses=("Open web",),
+                        presses=("Open container",),
                         reason="",
                     ),
                 ),
