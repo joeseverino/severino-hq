@@ -182,12 +182,21 @@
       delegate_to: localhost
       register: served
 
+    - name: Read its names
+      community.crypto.x509_certificate_info:
+        content: "{{ served.cert }}"
+      delegate_to: localhost
+      register: served_info
+
     - name: It names the senders' address and nothing else
       ansible.builtin.assert:
         that:
-          - served.subject_alt_name == ['IP:127.0.0.2']
-          - not served.expired
-        fail_msg: "{{ served.subject_alt_name }}, expired {{ served.expired }}"
+          - served_info.subject_alt_name == ['IP:127.0.0.2']
+          - served_info.subject_alt_name_critical
+          - not served_info.expired
+        fail_msg: >-
+          {{ served_info.subject_alt_name }}, critical {{ served_info.subject_alt_name_critical }},
+          expired {{ served_info.expired }}
 
     - name: Ask in plain HTTP
       ansible.builtin.uri:
@@ -218,6 +227,7 @@
       community.crypto.openssl_csr_pipe:
         privatekey_content: "{{ tls_files.results[2].content | b64decode }}"
         subject_alt_name: [IP:127.0.0.2]
+        subject_alt_name_critical: true
         use_common_name_for_san: false
       delegate_to: localhost
       register: request
