@@ -3,8 +3,11 @@ useDefault = true
 
 # Files whose secret-shaped values are a provider's published examples or a
 # test's stand-ins: the vendored OpenAPI bundle, the client code generated
-# from a provider's schema, and tests. A finding anywhere else is reviewed,
-# and one that holds no credential goes in .gitleaksignore by fingerprint.
+# from a provider's schema, and tests, the Worker's specs among them. A
+# finding anywhere else is reviewed, and one that holds no credential goes in
+# .gitleaksignore by fingerprint. A fingerprint names its commit, and a pull
+# request's squash merge writes a new one, so a fingerprint holds only once
+# its commit is on main: a stand-in a test needs lives under these paths.
 [[allowlists]]
 description = "Vendored and generated provider code, and test fixtures"
 paths = [
@@ -13,6 +16,7 @@ paths = [
   '''_test\.go$''',
   '''(^|/)tests/''',
   '''(^|/)tests?(_[^/]+)?\.py$''',
+  '''^worker/spec/''',
 ]
 
 # GitHub's stateless installation token, ghs_, the app's id and a JSON Web
