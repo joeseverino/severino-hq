@@ -324,11 +324,8 @@ def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) 
         for update in app_updates()
         if update.proposed and (update.repository, update.branch) == (carried.get("repository"), carried.get("branch"))
     )
-    once = f"fix:{asked.pk}:{head}"
     if not updates or updates[0].head != head or _at_work(_moved(updates)) is not None:
         return None
-    if (previewed := OperationRequest.objects.filter(idempotency_key=once).first()) is not None:
-        return previewed
     for update in updates:
         # A failing or missing check waits: it never merges.
         if update.checks is None or update.checks.state != "success":
@@ -344,7 +341,7 @@ def preview_fix(asked: OperationRequest, head: str, carried: Mapping[str, Any]) 
     with own_operation(asked, operation=APPROVE, principal=acting):
         flow, then = _previewed(manifest, updates, head, save)
         bound = {**_run_input(manifest, head, hosts, then(hosts)), CHECK: True}
-    return queue_follow_up(manifest, bound, asked=asked, once=once, flow=flow)
+    return queue_follow_up(manifest, bound, asked=asked, once=f"fix:{asked.pk}:{head}", flow=flow)
 
 
 def _approved_playbook(then: Mapping[str, Any]) -> tuple[OperationManifest, tuple[str, ...]]:
