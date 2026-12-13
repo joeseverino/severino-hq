@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.consoles import cloudflare_zone
+from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.routes import reverse
-lazy from hq.domains.control_plane.models import ManagedResource
 
 from ..display_words import Code
 from ..entity_links import entity_link
@@ -25,6 +25,7 @@ from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
 from .steps import Do, Outside, Runs, Yours
 lazy from ..freshness import never_read
+lazy from ..infrastructure import enabled_resources
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering, stronger_postures, zone_postures
 lazy from ..zones import ZONE_KIND, zone_catalog
 
@@ -251,8 +252,15 @@ def _tls_settings(finding: Finding, node: TopologyNode | None) -> ActionLink:
 def _declared_zone(finding: Finding, node: TopologyNode | None) -> str:
     """The domain's declaration, which HQ's fixes to it change; "" while undeclared."""
 
-    held = ManagedResource.objects.filter(kind=ZONE_KIND, spec__zone=_zone_named(finding, node))
-    return held.values_list("key", flat=True).first() or ""
+    name = normalized_hostname(_zone_named(finding, node))
+    return next(
+        (
+            resource.key
+            for resource in enabled_resources()
+            if resource.kind == ZONE_KIND and normalized_hostname(resource.spec.get("zone")) == name
+        ),
+        "",
+    )
 
 
 # The rules this module raises, beside the detectors that decide them.
