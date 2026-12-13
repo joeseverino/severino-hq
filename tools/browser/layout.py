@@ -10,7 +10,7 @@ from tools.browser.gate import RULE_COSTS, BrowserGate
 from tools.browser.probes.settle import FINISH_TRANSITIONS, SETTLE
 from tools.browser.probes.tables import CELLS, TABLES_THAT_DO_NOT_FIT
 from tools.browser.stress import stress_estate
-from tools.browser.survey import CLOSE_OPENED, open_every_fold
+from tools.browser.survey import close_every_fold, open_every_fold
 from tools.browser.widths import viewport
 
 # A key that changes nothing, pressed before a batch a gate opens, so the
@@ -137,8 +137,7 @@ class LayoutBrowserTests(BrowserGate):
             opened.append(self.every_anchored_popover_keeps_the_layout_rules)
         self.hold(name, width, opened, disclosures="open", **where)
         if self.folds_opened:
-            self.page.evaluate(CLOSE_OPENED)
-            self.settle()
+            close_every_fold(self)
 
     def opens_every_fold(self, name):
         """Every fold open, round after round, and every layout check held on
