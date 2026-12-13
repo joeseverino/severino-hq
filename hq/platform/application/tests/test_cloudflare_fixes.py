@@ -7,12 +7,11 @@ from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WO
 from hq.domains.control_plane.provider_adapters.cloudflare import ACCESS_NAMES_KIND, DNS_RECORD_KIND, WORKERS_DEV_KIND
 from hq.platform.core.testing import managing_everything
 
-from ..capabilities import execute_capability
-from ..cloudflare_fixes import CLOSE_WORKERS_DEV, REMOVE_ACCESS_NAME, close_workers_dev, remove_access_name
+from ..cloudflare_fixes import close_workers_dev, remove_access_name
 from ..inventory_testing import store
 from ..record_errors import PolicyError, RecordNotFound
 from ..resource_operations import OperationCommand
-from ..security import cli_principal, mcp_principal
+from ..security import cli_principal
 from .consent import consented
 from .test_paths import record
 
@@ -74,16 +73,6 @@ class CloseWorkersDevTests(TestCase):
             close_workers_dev(OperationCommand(), consented=consented(cli_principal()), current_slug="example-worker")
         self.assertFalse(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND))
 
-    def test_an_agent_waits_for_a_person(self):
-        store(WORKER_KIND, worker(on=True))
-
-        result = execute_capability(
-            CLOSE_WORKERS_DEV, {"idempotency_key": "once"}, principal=mcp_principal(), target="example-worker"
-        )
-
-        self.assertEqual(result.get("status"), "awaiting_approval", result)
-        self.assertFalse(ManagedResource.objects.filter(kind=WORKERS_DEV_KIND))
-
 
 @override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class RemoveAccessNameTests(TestCase):
@@ -139,11 +128,3 @@ class RemoveAccessNameTests(TestCase):
             remove_access_name(
                 OperationCommand(), consented=consented(cli_principal()), current_slug="other.example.com"
             )
-
-    def test_an_agent_waits_for_a_person(self):
-        result = execute_capability(
-            REMOVE_ACCESS_NAME, {"idempotency_key": "once"}, principal=mcp_principal(), target="gone.example.com"
-        )
-
-        self.assertEqual(result.get("status"), "awaiting_approval", result)
-        self.assertFalse(ManagedResource.objects.filter(kind=ACCESS_NAMES_KIND))

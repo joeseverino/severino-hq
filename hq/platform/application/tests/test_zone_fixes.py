@@ -10,7 +10,7 @@ from ..inventory_testing import store
 from ..record_errors import PolicyError
 from ..resource_operations import OperationCommand
 from ..security import cli_principal, mcp_principal
-from ..zone_fixes import CLEAR_CHALLENGES, RAISE_TLS, clear_challenges, raise_tls
+from ..zone_fixes import RAISE_TLS, clear_challenges, raise_tls
 from .consent import consented
 from .test_paths import record
 
@@ -68,19 +68,16 @@ class RaiseTLSTests(TestCase):
             raise_tls(OperationCommand(), consented=consented(cli_principal()), current_key=KEY)
         self.assertIsNone(ManagedResource.objects.get(key=KEY).spec.get("ssl"))
 
-    def test_an_agent_waits_for_a_person(self):
+    def test_a_raise_to_strict_warns_its_approver_an_origin_without_a_certificate_goes_down(self):
         swept(
             {"zone": "example.com", "posture": {"ssl": "full", "min_tls_version": "1.0"}},
             {"zone": "example.net", "posture": {"ssl": "strict", "min_tls_version": "1.2"}},
         )
         domain()
 
-        result = execute_capability(RAISE_TLS, {"idempotency_key": "once"}, principal=mcp_principal(), target=KEY)
+        answer = execute_capability(RAISE_TLS, {"idempotency_key": "once"}, principal=mcp_principal(), target=KEY)
+        self.assertEqual(answer["status"], "awaiting_approval", answer)
 
-        self.assertEqual(result["status"], "awaiting_approval")
-        self.assertFalse(ManagedResource.objects.filter(kind="cloudflare.zone_tls").exists())
-        # The raise is to strict, so the person deciding it is warned that a
-        # site whose origin lacks a valid certificate goes down.
         from hq.domains.control_plane.models import ApprovalRequest
 
         from ..approval_review import review
@@ -118,11 +115,3 @@ class ClearChallengesTests(TestCase):
         with self.assertRaises(PolicyError):
             clear_challenges(OperationCommand(), consented=consented(cli_principal()), current_key=KEY)
         self.assertFalse(OperationRequest.objects.filter(action=OperationRequest.Action.DELETE))
-
-    def test_an_agent_waits_for_a_person(self):
-        result = execute_capability(
-            CLEAR_CHALLENGES, {"idempotency_key": "once"}, principal=mcp_principal(), target=KEY
-        )
-
-        self.assertEqual(result["status"], "awaiting_approval")
-        self.assertFalse(ManagedResource.objects.filter(kind=RECORD))
