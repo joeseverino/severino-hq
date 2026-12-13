@@ -482,6 +482,12 @@ runner = [
 molecule = [
     "molecule==26.12.0",
 ]
+# Holds HQ's own Ansible (deploy/ansible) to its production profile
+# (lint:ansible), in the worker's environment, on the ansible-core and the
+# collections the image ships.
+ansible-lint = [
+    "ansible-lint==26.11.1",
+]
 # Generates the API cases of test:api-properties, and of a label of it the test task runs.
 fuzz = [
     "schemathesis==4.35.3",

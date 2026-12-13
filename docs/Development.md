@@ -247,8 +247,10 @@ every task's `uv run` refuses a lock that `pyproject.toml` has moved past, and
 no virtualenv is made by hand. `uv lock` and `uv add` honor it too: change the
 lock outside a mise task, or with `UV_LOCKED=0`.
 
-The default groups are `dev` and `tools`; the browser gate adds `browser`. The
-image installs a hashed export with every default group omitted.
+The default groups are `dev` and `tools`; the browser gate adds `browser`, and
+`lint:ansible` adds `ansible-lint` to the runner group's environment, where
+HQ's own Ansible is linted against the ansible-core and collections the image
+ships. The image installs a hashed export with every default group omitted.
 
 ## The gates
 
