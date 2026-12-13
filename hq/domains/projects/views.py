@@ -505,9 +505,7 @@ def _met(posture) -> Cell:
     """How many checks a repository passes of those read, over each it does not meet."""
 
     unmet = tuple(Cell(result.check.unmet, muted=True) for result in posture.unmet)
-    return replace(
-        Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=unmet, sort=str(posture.met)
-    )
+    return replace(Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=unmet, sort=str(posture.met))
 
 
 _POSTURE_COLUMNS = (
