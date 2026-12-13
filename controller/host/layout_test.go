@@ -349,9 +349,6 @@ func TestTheLocalEventsWorkerIsWhereTheLayoutSays(t *testing.T) {
 	if got := unitValue(t, filepath.Join(systemd, "severino-hq-workerd.socket"), "ListenStream"); got != LocalEventsSocket {
 		t.Errorf("the listener's socket is bound at %s, the listener is lent %s", got, LocalEventsSocket)
 	}
-	if got := unitValue(t, filepath.Join(systemd, "severino-hq-workerd.socket"), "SocketUser"); got != strconv.Itoa(hostcore.WebUID) {
-		t.Errorf("the listener's socket is %s's", got)
-	}
 	minted := HostProgram + " mint-keys " + LocalEventsKeys + " " + Lib + "/deploy/workerd/keys"
 	if got := unitValue(t, filepath.Join(systemd, "severino-hq-workerd-keys.service"), "ExecStart"); got != minted {
 		t.Errorf("the keys are minted by %q", got)

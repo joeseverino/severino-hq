@@ -41,8 +41,9 @@ func unitValue(t *testing.T, file, key string) string {
 	return value
 }
 
-// unitRuleBreaks is every way the units shipped in dir break the rule that
-// keeps a drop-in from silently replacing a unit's command.
+// unitRuleBreaks is every way the units shipped in dir break the rules that
+// keep a drop-in from silently replacing a unit's command and an account
+// from being one the host cannot resolve.
 func unitRuleBreaks(t *testing.T, dir string) []string {
 	t.Helper()
 	shipped, err := Shipped(dir)
@@ -52,7 +53,23 @@ func unitRuleBreaks(t *testing.T, dir string) []string {
 	read := func(name, key string) string {
 		return unitValue(t, filepath.Join(dir, name), key)
 	}
-	return dropInCommandBreaks(read, shipped)
+	return append(dropInCommandBreaks(read, shipped), numericAccountBreaks(read, shipped)...)
+}
+
+// systemd resolves each account a unit names through the host's user
+// database, a number too, and fails the unit at start for one with no entry
+// (get_user_creds), as a container's numeric account has. A directory
+// tmpfiles gives such an account is the boundary instead.
+func numericAccountBreaks(read func(name, key string) string, shipped []string) []string {
+	var breaks []string
+	for _, name := range shipped {
+		for _, key := range []string{"User", "Group", "SocketUser", "SocketGroup"} {
+			if value := read(name, key); value != "" && strings.Trim(value, "0123456789") == "" {
+				breaks = append(breaks, fmt.Sprintf("%s names %s=%s, a number systemd must find an account for", name, key, value))
+			}
+		}
+	}
+	return breaks
 }
 
 // A drop-in wins, so one that replaces ExecStart with anything but what the
@@ -266,6 +283,7 @@ func TestAUnitThatBreaksARuleIsNamed(t *testing.T) {
 		drop  string
 	}{
 		{name: "a drop-in that replaces the command", write: map[string]string{"severino-hq-web.service.d/20-exec.conf": "[Service]\nExecStart=\nExecStart=/bin/true\n"}},
+		{name: "an account by number", write: map[string]string{"severino-hq-unit.socket.d/10-owner.conf": "[Socket]\nSocketUser=10001\n"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := copyUnits(t)

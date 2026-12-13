@@ -1224,9 +1224,10 @@ Setting it up is [Senders on this host](Install.md#senders-on-this-host).
   its state directory, where its Hub keeps its log. It has no network: its
   two sockets are bound by systemd (`severino-hq-workerd.socket`) and handed
   in, so it answers on them alone and can reach nothing.
-- The listener reaches it on a Unix socket of the web account's, mode 0600,
-  in a directory of that account's alone, which only the listener's
-  container is lent. The peer the kernel reports for it is systemd, which
+- The listener reaches it on a Unix socket in a directory of the web
+  account's alone, which only the listener's container is lent: the
+  directory is the boundary, as for the unit socket, so the socket itself is
+  open to every account that can reach it. The peer the kernel reports for it is systemd, which
   bound it (`runtime.DialActivated`), so a socket some account bound in its
   place is refused. The listener names the channel `local`, so Events shows
   it apart from Cloudflare's.
