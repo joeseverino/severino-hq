@@ -345,6 +345,25 @@ class CommandViewTests(SignedInTestCase):
                 with self.subTest(spec.name, confirms=CONFIRMATION in form.fields):
                     self.assertNotIn(CONFIRMATION, {*form.errors, *posted})
 
+    def test_a_destructive_command_is_pressed_only_from_its_confirmation(self):
+        """The shared form confirms every press, so a page's control for a
+        destructive command opens the page that asks its confirmation, and a
+        press that posts it straight from anywhere else cannot be declared."""
+
+        from django.core.exceptions import ImproperlyConfigured
+
+        from hq.platform.application.contracts import Effect
+        from hq.platform.application.pages import PageAction
+
+        for spec in capability_registry():
+            if spec.effect is not Effect.DESTRUCTIVE:
+                continue
+            with self.subTest(spec.name):
+                self.assertEqual(PageAction.command(spec.name, "example").method, "get")
+                with self.assertRaises(ImproperlyConfigured):
+                    PageAction.post(spec.name, "example")
+                self.assertEqual(PageAction.post(spec.name, "example", confirms=True).method, "post")
+
     def test_result_redirect_is_bound_to_an_unguessable_session_token(self):
         response = self.client.post("/commands/project.create/", self._create_payload(slug="result-token"))
         query = parse_qs(urlsplit(response["Location"]).query)

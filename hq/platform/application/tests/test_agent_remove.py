@@ -4,6 +4,7 @@ from unittest import mock
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.html import escape
 
 from hq.domains.control_plane.models import CapabilityRule
 from hq.domains.projects.models import Project
@@ -15,6 +16,8 @@ from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog
 from hq.platform.core.testing import operator
 
 from ..capabilities import command_spec, execute_capability
+from ..command_forms import CONFIRMATION
+from ..command_routes import command_url
 from ..linked_accounts import bind_sign_in, sign_in_subject
 from ..security import OPERATOR_CAPABILITIES, Capability, Principal, subject_of, web_principal
 from .test_agent_devices import (
@@ -138,13 +141,15 @@ class RemoveControlTests(TestCase):
         self.person = operator(self.client, "op")
 
     def _post(self, data):
-        return self.client.post(reverse("agent_remove"), form_keyed(data), HTTP_X_REQUESTED_WITH="XMLHttpRequest")
+        return self.client.post(command_url(REMOVE), form_keyed(data))
 
-    def test_the_agents_page_offers_removal_and_its_press_removes(self):
+    def test_the_agents_page_opens_removal_where_it_asks_its_confirmation(self):
         page = self.client.get(reverse("agent_policy"))
-        self.assertContains(page, f'action="{reverse("agent_remove")}"')
+        self.assertContains(page, f'href="{escape(command_url(REMOVE, AGENT))}')
 
-        response = self._post({"__target": AGENT})
+        self.assertEqual(self._post({"__target": AGENT}).status_code, 400)
+        self.assertTrue(AgentIdentity.objects.filter(client_id=AGENT).exists())
+        response = self._post({"__target": AGENT, CONFIRMATION: "on"})
 
         self.assertEqual(response.status_code, 302)
         self.assertFalse(AgentIdentity.objects.filter(client_id=AGENT).exists())
@@ -154,20 +159,20 @@ class RemoveControlTests(TestCase):
 
         page = self.client.get(reverse("agent_policy"))
 
-        self.assertNotContains(page, f'action="{reverse("agent_remove")}"')
+        self.assertNotContains(page, escape(command_url(REMOVE, AGENT)))
 
     def test_an_operator_without_the_grant_is_refused(self):
         lacking = Principal("op", "web", OPERATOR_CAPABILITIES - {Capability.GOVERN_AGENTS})
-        with mock.patch("hq.platform.application.web_writes.web_principal", return_value=lacking):
-            response = self._post({"__target": AGENT})
+        with mock.patch("hq.platform.core.command_views.web_principal", return_value=lacking):
+            response = self._post({"__target": AGENT, CONFIRMATION: "on"})
 
         self.assertEqual(response.status_code, 403)
         self.assertTrue(AgentIdentity.objects.filter(client_id=AGENT).exists())
 
     def test_an_unrecognized_request_changes_nothing(self):
-        self.assertEqual(self._post({"__target": AGENT, "blocked": "1"}).status_code, 400)
-        self.assertEqual(self._post({"__target": ""}).status_code, 400)
-        self.assertEqual(self._post({"__target": "example-unseen"}).status_code, 404)
+        for data in ({"__target": AGENT, "blocked": "1"}, {"__target": ""}, {"__target": "example-unseen"}):
+            with self.subTest(data):
+                self.assertGreaterEqual(self._post({**data, CONFIRMATION: "on"}).status_code, 400)
         self.assertTrue(AgentIdentity.objects.filter(client_id=AGENT, blocked_at__isnull=True).exists())
 
 

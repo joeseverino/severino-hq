@@ -10,7 +10,10 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters import pocket_id
 from hq.domains.control_plane.provider_adapters.pocket_id import API_KIND, API_RECORD, DEVICE_SCOPE, PocketIDAPISpec
 from hq.platform.application import agent_access, agent_registry
+from hq.platform.application.agent_access import REMOVE_AGENT
 from hq.platform.application.capabilities import run_capability
+from hq.platform.application.command_forms import CONFIRMATION
+from hq.platform.application.command_routes import command_url
 from hq.platform.application.linked_accounts import sign_in_subject
 from hq.platform.application.markup_testing import all_elements, select
 from hq.platform.application.plugin_testing import form_keyed
@@ -167,7 +170,7 @@ class GrantPageTests(TestCase):
 
         for subject, left in ((first, {AGENT: {"delegated": True, "machine": []}}), (second, {})):
             with self.subTest(subject):
-                self.client.post(reverse("agent_remove"), form_keyed({"__target": subject}))
+                self.client.post(command_url(REMOVE_AGENT), form_keyed({"__target": subject, CONFIRMATION: "on"}))
                 self.assertEqual(self.grants(), left)
 
     def test_hqs_api_is_written_only_from_its_catalog_and_the_grants(self):
