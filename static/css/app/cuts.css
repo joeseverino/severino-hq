@@ -154,8 +154,11 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
    face's glyph box tall, never less than 1.2em, and its padding leaves the
    line the words' height and the target on their baseline. A button (`.btn`)
    is a target already, drawn as every button is (page.css), and a pill keeps
-   its one size. In a cell of words (its prose role, read as base.css reads
-   `.prose`) a link is a word of its sentence, and takes no padding. */
+   its one size. A target laid out as a box of its own (an item of a cell
+   that lays its parts out in a row) takes its padding back out of its
+   margins, which an inline box ignores, so its words stay on the line of the
+   words beside it. In a cell of words (its prose role, read as base.css
+   reads `.prose`) a link is a word of its sentence, and takes no padding. */
 .data-table > tbody > tr > td:not([data-cell~=prose]) :is(.stack-list > li, .line-list li, .cell-line, .cell-detail) a[href]:not(.btn),
 .data-table > tbody > tr > td:not([data-cell~=prose]) > a[href]:not(.btn),
 .data-table > tbody > tr > td:not([data-cell~=prose]) > .cell-short > a[href]:not(.btn),
@@ -163,6 +166,7 @@ input:where([type=text], [type=url], [type=email], [type=search], :not([type])) 
 .data-table > tbody > tr > td:not([data-cell~=prose]) > .cell-short > strong > a[href]:not(.btn):only-child,
 .data-table > tbody > tr > td:not([data-cell~=prose]) span[data-tip][tabindex]:not(.pill) {
   padding-block: calc((var(--target-min) - 1.2em) / 2);
+  margin-block: calc((1.2em - var(--target-min)) / 2);
 }
 .data-table > tbody > tr > td[data-cell~=prose] :is(li, a[href]:not(.btn)) { line-height: inherit; }
 /* A box a reader presses or tabs to is a target tall, as a link on a line of its own is (figures.css); a short value's box (`cell-short`, tables.css) is the cell's own. */

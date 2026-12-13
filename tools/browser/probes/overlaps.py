@@ -151,7 +151,10 @@ TOUCHING_TEXT = (
 # other words. A box set in a line (an inline-block, an item of an inline flex
 # or grid) stands on the line it is set in, so runs are grouped by the block
 # their line is laid out in, and the runs of one line by their glyph boxes
-# sharing most of their height. A run's baseline is its glyph box's foot,
+# sharing most of their height. A table's cell is one such block whatever
+# boxes it lays its parts out in (a control cell's row of items, a stack of
+# lines beside a link), since what stands side by side in it reads as one
+# line. A run's baseline is its glyph box's foot,
 # read from a text range, less its face's descent. The line's baseline is the
 # one most characters set in the block's own run of words stand on, or, where
 # every run is in a box of its own, the one most characters stand on. A run
@@ -202,11 +205,12 @@ WORDS_OFF_THEIR_LINE = (
     const block = lineBox(el);
     let flat = true;
     for (let up = el; up !== block; up = up.parentElement) if (!/^(inline|contents)$/.test(getComputedStyle(up).display)) flat = false;
+    const group = el.closest('td, th') ?? block;
     const layer = layerOf(el, floating);
     for (const rect of range.getClientRects()) {
       if (rect.width < 1 || !painted(el, rect)) continue;
-      if (!runs.has(block)) runs.set(block, []);
-      runs.get(block).push({node, el, layer, flat, rect, baseline: rect.bottom - descent(style, rect), size: node.data.trim().length});
+      if (!runs.has(group)) runs.set(group, []);
+      runs.get(group).push({node, el, layer, flat, rect, baseline: rect.bottom - descent(style, rect), size: node.data.trim().length});
     }
   }
   const found = [];
