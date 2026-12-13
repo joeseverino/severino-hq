@@ -121,6 +121,10 @@
   community.crypto.openssl_csr_pipe:
     privatekey_content: "{{ key.privatekey }}"
     subject_alt_name: ["IP:{{ senders_ip }}"]
+    # The subject is empty, so the address is the certificate's only name, and
+    # RFC 5280 section-4.2.1.6 then makes its extension critical; a strict
+    # client refuses the certificate otherwise.
+    subject_alt_name_critical: true
     use_common_name_for_san: false
     basic_constraints: ["CA:FALSE"]
     basic_constraints_critical: true
