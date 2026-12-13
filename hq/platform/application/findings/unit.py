@@ -238,8 +238,7 @@ def unit_causes(estate: FindingEstate, unit: str) -> tuple[str, ...]:
         starts = tuple(each for each in units if unit in (each.unit, each.activates))
         if any(each.unit == unit and each.failed for each in starts):
             causes.append(matter_key(FAILED, node.id, unit))
-        if any(each.absent for each in starts):
-            causes.append(matter_key(NOT_INSTALLED, node.id))
+        causes.extend(_set_up_key(node.id, each) for each in starts if each.absent and not each.foreign)
     return tuple(causes)
 
 
@@ -335,7 +334,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 look_into=LookInto(service_unit=unit.unit),
                 # A job cannot start without a unit it requires, so its failure
                 # follows from that unit not being set up.
-                follows=(matter_key(NOT_INSTALLED, node.id),) if _requires_absent((unit,), units) else (),
+                follows=_set_up_first(node.id, unit, units),
             )
             for unit in sorted(failed, key=lambda each: f"{each.named} failed")
         )
@@ -378,11 +377,20 @@ def _why(unit: UnitState) -> Quoted:
     return Quoted(ended(capfirst(unit.status)))
 
 
-def _requires_absent(failed: tuple[UnitState, ...], units: tuple[UnitState, ...]) -> bool:
-    """Whether a failed unit requires one of ``units`` that is not set up."""
+def _set_up_first(node: str, failed: UnitState, units: tuple[UnitState, ...]) -> tuple[str, ...]:
+    """The findings that each unit ``failed`` requires and ``units`` holds as
+    not set up are, so its failure follows from them."""
 
-    absent = {unit.unit for unit in units if unit.absent and not unit.foreign}
-    return any(name in absent for unit in failed for name in unit.requires)
+    absent = {unit.unit: unit for unit in units if unit.absent and not unit.foreign}
+    return tuple(dict.fromkeys(_set_up_key(node, absent[name]) for name in failed.requires if name in absent))
+
+
+def _set_up_key(node: str, unit: UnitState) -> str:
+    """The finding that says ``unit`` on ``node`` is not set up: the
+    machine's own where installing HQ's release sets it up, since that one
+    step sets up every unit it ships, else the unit's."""
+
+    return matter_key(NOT_INSTALLED, node, "" if unit.absent == INSTALLED_BY_RELEASE else unit.unit)
 
 
 @dataclass(frozen=True, slots=True)
@@ -402,8 +410,10 @@ class Setup:
 # Installing the release installs, enables and starts every unit it ships
 # (``hq-host install``); a unit it installed that is off or idle needs only
 # turning on or starting, each a verb HQ asks of its own units.
+INSTALLED_BY_RELEASE = "Not installed"
+
 SETUP = {
-    "Not installed": Setup(
+    INSTALLED_BY_RELEASE: Setup(
         "Installing HQ's release sets {it} up.", "Install HQ's release", lambda _unit: f"{HQ_HOST} install", ()
     ),
     "Switched off": Setup(
@@ -460,21 +470,34 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
         absent = tuple(unit for unit in units if unit.absent and not unit.foreign)
         if not absent:
             continue
-        sentence, steps = _set_up(node, absent)
-        found.append(
-            Finding(
-                rule=NOT_INSTALLED,
-                subject=node.id,
-                scope=UNIT_KIND,
-                claim=f"{absent[0].named} is not set up"
-                if len(absent) == 1
-                else f"{counted(len(absent), 'HQ unit', 'HQ units')} are not set up",
-                severity=Tone.SERIOUS,
-                gist=sentence,
-                evidence=tuple(item for unit in absent for item in (("Job", unit.unit.said), ("State", unit.absent))),
-                fixes=steps,
+        # Installing HQ's release sets up every unit it ships, so those it
+        # would install are the machine's one finding; each unit that only
+        # needs turning on or starting is its own, titled by it with its own
+        # press, so no row offers two its words cannot tell apart.
+        installed = tuple(unit for unit in absent if unit.absent == INSTALLED_BY_RELEASE)
+        groups = [(installed, "")] if installed else []
+        groups += [((unit,), unit.unit) for unit in absent if unit.absent != INSTALLED_BY_RELEASE]
+        mine = []
+        for group, part in groups:
+            sentence, steps = _set_up(node, group)
+            mine.append(
+                Finding(
+                    rule=NOT_INSTALLED,
+                    subject=node.id,
+                    part=part,
+                    scope=UNIT_KIND,
+                    claim=f"{group[0].named} is not set up"
+                    if len(group) == 1
+                    else f"{counted(len(group), 'HQ unit', 'HQ units')} are not set up",
+                    severity=Tone.SERIOUS,
+                    gist=sentence,
+                    evidence=tuple(
+                        item for unit in group for item in (("Job", unit.unit.said), ("State", unit.absent))
+                    ),
+                    fixes=steps,
+                )
             )
-        )
+        found.extend(sorted(mine, key=lambda finding: str(finding.claim)))
     return tuple(found)
 
 
