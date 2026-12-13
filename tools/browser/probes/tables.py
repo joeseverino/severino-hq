@@ -703,17 +703,22 @@ PAST_THE_GUTTER = (
   if (!text) return [...new Set(found)];
   const range = document.createRange();
   const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  // What the page does not draw (a closed dialog, a folded row) is passed
+  // over before any style is read: WebKit keeps no style for it, and works
+  // it out again on each read once the page has changed.
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const el = node.parentElement;
-    if (!node.data.trim() || inScroller(el)) continue;
+    if (!node.data.trim()) continue;
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()];
+    if (!rects.length || inScroller(el)) continue;
     let block = el;
     while (block !== main && /^(inline|contents)/.test(getComputedStyle(block).display)) block = block.parentElement;
     const style = getComputedStyle(block);
     if (style.overflowX !== 'visible') continue;
     const b = box(block);
     const inner = b.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
-    range.selectNodeContents(node);
-    const lines = [...range.getClientRects()].map((r) => painted(el, r)).filter(Boolean);
+    const lines = rects.map((r) => painted(el, r)).filter(Boolean);
     if (!lines.length) continue;
     const far = Math.max(...lines.map((r) => r.right));
     if (far > inner + 1) found.push(`${describe(block)}: "${node.data.trim().slice(0, 40)}" runs ${Math.round(far - inner)}px past its padding`);
@@ -726,11 +731,12 @@ PAST_THE_GUTTER = (
   const quoted = /^"((?:[^"\\\\]|\\\\.)*)"/;
   const marks = [];
   for (const el of main.querySelectorAll('*')) {
+    if (!el.checkVisibility()) continue;
     for (const side of ['before', 'after']) {
       const mark = getComputedStyle(el, `::${side}`);
       const words = quoted.exec(mark.content)?.[1];
       if (!words?.trim() || mark.display === 'none') continue;
-      if (el.matches('input, img, select, textarea, br, hr, iframe, svg, svg *') || !el.checkVisibility() || inScroller(el)) break;
+      if (el.matches('input, img, select, textarea, br, hr, iframe, svg, svg *') || inScroller(el)) break;
       // Its style written as one block: a mark computes hundreds of
       // properties, and WebKit's setProperty is costly on each call.
       const drawn = document.createElement('span');
