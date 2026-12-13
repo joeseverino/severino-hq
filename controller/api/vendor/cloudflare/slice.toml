@@ -2,9 +2,9 @@
 strip = ["readOnly", "writeOnly", "format", "default"]
 
 # A DNS record and a zone setting are unions the provider models itself, a D1
-# query is one statement of its own, an Access application goes back as it was
-# read with only its names changed, and a Worker's workers.dev switches are
-# both sent false, which the generated body would leave out.
+# query is one statement of its own, an Access application goes back as read,
+# in Update's terms, with only its names changed, and a Worker's workers.dev
+# switches are both sent false, which the generated body would leave out.
 encodes = [
   "access-applications-update-an-access-application",
   "d1-query-database",
