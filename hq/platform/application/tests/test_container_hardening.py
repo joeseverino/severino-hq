@@ -147,3 +147,44 @@ class NoShellTests(TestCase):
             ),
         ):
             self.assertEqual(sync.posture.state_of("health-checked"), "met")
+
+
+class SeededFixTests(TestCase):
+    """Every seeded container's checks offer Fix exactly where HQ can propose
+    the change that meets one, and a Fix held back names what frees it."""
+
+    def walk(self, seed: str) -> list:
+        from hq.platform.core import seeds
+
+        from ..app_update_open import FIX, proposal_of
+        from ..containers.hardening import help_for
+        from ..record_errors import PolicyError, RecordNotFound
+
+        offered = []
+        with seeds.built(seed):
+            for item in containers():
+                for check in STANDARD:
+                    with self.subTest(seed=seed, container=item.address, check=check.id):
+                        press = next(
+                            (each for each in help_for(item, check).fixes if getattr(each, "capability", "") == FIX),
+                            None,
+                        )
+                        try:
+                            proposal_of(item, check.id)
+                        except PolicyError, RecordNotFound:
+                            self.assertIsNone(press)
+                            continue
+                        self.assertIsNotNone(press)
+                        offered.append(press)
+        self.assertTrue(offered, seed)
+        return offered
+
+    def test_with_no_applier_adopted_each_fix_is_held_by_the_step_that_adopts_one(self):
+        from .finding_examples.containers.findings import NO_PLAYBOOK
+
+        for press in self.walk("showcase"):
+            self.assertEqual(press.refused, NO_PLAYBOOK)
+
+    def test_with_the_applier_adopted_each_fix_is_live(self):
+        for press in self.walk("app-updates"):
+            self.assertFalse(press.refused)
