@@ -822,6 +822,28 @@ const hqFragment = (() => {
     });
   });
 
+  // Every submit keeps the button's label, size, focus and posted value.
+  // The button's own busy band gives visible feedback (page.css). The live
+  // announcement takes no room. Only undo marks this press added.
+  const sending = (form, submitter) => {
+    const controls = [...form.elements].filter((control) =>
+      control.type === "submit" && !control.hasAttribute("aria-disabled"));
+    const status = form.querySelector("[data-submit-status]");
+    form.setAttribute("aria-busy", "true");
+    controls.forEach((control) => control.setAttribute("aria-disabled", "true"));
+    submitter?.setAttribute("aria-busy", "true");
+    if (status) {
+      status.hidden = false;
+      if (form.dataset.submitLabel) status.textContent = form.dataset.submitLabel;
+    }
+    return () => {
+      form.removeAttribute("aria-busy");
+      controls.forEach((control) => control.removeAttribute("aria-disabled"));
+      submitter?.removeAttribute("aria-busy");
+      if (status) status.hidden = true;
+    };
+  };
+
   // A form answered in place. A question (GET) that cannot be answered here
   // is asked the ordinary way. A post is never sent twice: what went wrong is
   // said beside the form, in its `[data-fragment-status]` or in the region,
@@ -835,9 +857,6 @@ const hqFragment = (() => {
   // the one form base.html draws) is answered in the region it sits in, and
   // the keyboard stays where it pressed.
   const submit = async (form, submitter, region) => {
-    // Busy, not disabled: a disabled button drops the focus it holds. A
-    // second press while the first is out is ignored.
-    if (form.getAttribute("aria-busy") === "true") return;
     const body = new FormData(form, submitter);
     // What the button says of where and how it sends overrides its form's.
     const posting = (submitter?.hasAttribute("formmethod") ? submitter.formMethod : form.method) === "post";
@@ -851,14 +870,8 @@ const hqFragment = (() => {
     // A press's region is the page's, whose status lines are other forms'.
     const status =
       form.querySelector("[data-fragment-status]") || (pressed ? null : region.querySelector("[data-fragment-status]"));
-    // `elements`, so a button that names the form from outside it counts.
-    const controls = [...form.elements].filter((control) => control instanceof HTMLButtonElement);
-    form.setAttribute("aria-busy", "true");
-    controls.forEach((control) => control.setAttribute("aria-disabled", "true"));
-    // The button pressed says so at once, where it stands (page.css), until
-    // the answer replaces it.
-    submitter?.setAttribute("aria-busy", "true");
-    if (status) status.textContent = form.dataset.fragmentBusy || "";
+    const finish = sending(form, submitter);
+    if (status) status.textContent = "";
     // Asked before the swap: afterwards the region is another element.
     const box = form.closest("dialog");
     const done = box && !box.contains(region) ? box : null;
@@ -904,9 +917,7 @@ const hqFragment = (() => {
       else if (pressed) sayOn(region, said);
       else explain(region, said.join(" "));
     } finally {
-      form.removeAttribute("aria-busy");
-      submitter?.removeAttribute("aria-busy");
-      controls.forEach((control) => control.removeAttribute("aria-disabled"));
+      finish();
     }
   };
 
@@ -926,9 +937,18 @@ const hqFragment = (() => {
     const form = event.target;
     if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
     const region = submittedTo(form, event.submitter);
-    if (!region) return;
-    event.preventDefault();
-    submit(form, event.submitter, region);
+    if (!region && !form.hasAttribute("data-submit-busy")) return;
+    if (form.getAttribute("aria-busy") === "true") {
+      event.preventDefault();
+      return;
+    }
+    if (region) {
+      event.preventDefault();
+      submit(form, event.submitter, region);
+    } else {
+      // Keep native navigation. Restore the form before Back can bring it back.
+      window.addEventListener("pagehide", sending(form, event.submitter), { once: true });
+    }
   });
 
   // A form marked `data-fragment-auto` is sent once by the page that drew

@@ -1340,6 +1340,13 @@ control, its label for a screen reader alone (the column's heading names it on t
 errors under it. A row's own buttons are posting `{% button %}`s, which post the page's own form,
 so they sit in this one.
 
+### partials/_form_actions.html
+
+**A press leaves the closing row in place.** Whether the answer replaces the page or
+a region, the pressed button shows its busy band and keeps its words. A screen reader
+hears the progress in a status outside the layout. A repeat press sends nothing while
+the first is out. A refusal in place has its own visible line.
+
 ### partials/_icon_links.html (host only)
 
 A run of links on one line (`{% list kind="dots" %}`), each a link of words that says what it

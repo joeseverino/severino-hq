@@ -590,6 +590,12 @@ PARTS = (
         "form_actions",
         "A form's closing row: its one verb, Cancel, and what saving does.",
         "form-actions-note",
+        rules="""
+        **A press leaves the closing row in place.** Whether the answer replaces the page or
+        a region, the pressed button shows its busy band and keeps its words. A screen reader
+        hears the progress in a status outside the layout. A repeat press sends nothing while
+        the first is out. A refusal in place has its own visible line.
+        """,
         public=True,
         example=forms.FORM_ACTIONS,
     ),
