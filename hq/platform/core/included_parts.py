@@ -550,7 +550,9 @@ PARTS = (
         form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
         with its help under it (`templates/django/forms/field.html`). It ends with one closing row
         (`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
-        the page has one. Its options: `fields` names a template for fields beyond the form's own loop,
+        the page has one. For a standard form pass just `form` and `verb`. Use `only` to keep the
+        page's other values out of the form. A custom fields template that reads the page's context
+        needs that context too. `fields` names a template for fields beyond the form's own loop,
         and `method="get"` makes it a query with no write token. `bar=True` pins the closing row to the
         screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
         A field's help is its command's meaning (`records.described`), so the form and the command page

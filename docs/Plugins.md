@@ -1216,7 +1216,15 @@ in one query, in the list's order; one that draws every row so sets
 `draws_records`, and its list read answers each item's identifier alone. It
 reads within some values of a filter through `scope()`.
 
-A form renders as `{{ form }}`, and one field as `{{ field.as_field_group }}`.
+A standard form is
+`{% include "partials/_form.html" with form=form verb="Save" only %}`.
+The partial draws the write token, errors, fields and closing row. Pass
+`cancel_url` for a way back. Options forwarded to another partial stay
+optional, so omit unused ones. Use `only` to keep page variables from
+setting form options. Omit it when a custom fields template needs the
+page's context.
+
+The fields render as `{{ form }}`, and one field as `{{ field.as_field_group }}`.
 HQ's form renderer draws every field in its own markup, with the help text and
 errors the control's `aria-describedby` names, and a checkbox inside its label.
 The page draws `form.non_field_errors` where it says them.

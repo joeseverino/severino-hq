@@ -91,7 +91,7 @@ ENTRIES = {
     # unusable, with what it needs beside it.
     "form/write-gap": Example(
         '{% section "Example record" %}{% include "partials/_form.html" with form=form verb="Save example" '
-        'cancel_url="#" gap=gap note="" choices="" choice_field="" bar="" %}{% endsection %}',
+        'cancel_url="#" gap=gap only %}{% endsection %}',
         {
             "form": ExampleForm(),
             "gap": WriteGap(
@@ -107,18 +107,18 @@ ENTRIES = {
     # (`SuffixedInput`), sent with the number past its limit.
     "form/choice-cards": Example(
         '{% section "Example policy" %}{% include "partials/_form.html" with form=form verb="Save example" '
-        'cancel_url="" note="" choices="" choice_field="" bar="" %}{% endsection %}',
+        "only %}{% endsection %}",
         {"form": ExampleChoices(data={"answer": "refuse", "share": "150"})},
     ),
     "form/lookup": Example(
         '{% section "Example lookup" %}{% include "partials/_form.html" with method="get" form=form verb="Look up" '
-        'cancel_url="" note="" choices="" choice_field="" bar="" %}{% endsection %}',
+        "only %}{% endsection %}",
         {"form": _ExampleLookup()},
         premise=(_ONE_QUESTION, _QUESTION_PARTS),
     ),
     "form/lookup-help": Example(
         '{% section "Example group" %}{% include "partials/_form.html" with form=form verb="Add example group" '
-        'cancel_url="" note="" choices="" choice_field="" bar="" %}{% endsection %}',
+        "only %}{% endsection %}",
         {"form": _ExampleNaming(data={})},
         premise=(_ONE_QUESTION, _QUESTION_PARTS),
     ),

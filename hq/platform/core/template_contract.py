@@ -332,14 +332,18 @@ class _Reads:
 
     def _include(self, node: Any, bound: set[str], guards: frozenset[str]) -> None:
         self.note(node.template, bound, guards)
-        self.note(node.extra_context, bound, guards)
         name = node.template.var
         if not self.descend or not isinstance(name, str) or name in self._including:
+            self.note(node.extra_context, bound, guards)
             return
-        given = set(node.extra_context)
         inner = _Reads(self.engine)
         inner._including = [*self._including, name]
-        inner.walk(self.engine.get_template(name).nodelist, given, frozenset())
+        inner.walk(self.engine.get_template(name).nodelist, set(), frozenset())
+        # A forwarded option stays optional under its caller's name. Filters
+        # run before the include, so their inputs still follow their own rules.
+        for key, value in node.extra_context.items():
+            optional = inner.found.pop(key, True) is False and not value.filters
+            self.note(value, bound, guards, guarded=optional)
         if node.isolated_context:
             return
         # What the included template needs and is not given comes from here.

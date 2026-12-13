@@ -28,7 +28,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_document_picture.html` | `alt`, `src` | nothing | A picture of a document (a scan, a photo of a receipt), held in a page's shape before it arrives. |
 | `partials/_dropzone.html` | `field` | `hint`, `title` | A file field that also accepts a drop. |
 | `partials/_empty_state.html` | `message` | `absent`, `action_label`, `action_url`, `inline`, `remedy`, `why` | The one empty state: what is missing, then what would fill it. |
-| `partials/_form.html` | `bar`, `cancel_url`, `choice_field`, `choices`, `form`, `note`, `verb` | `action`, `fields`, `gap`, `hooks`, `in_place`, `method`, `next`, `table_body` | A form that writes: its token, its errors, its fields or its table, and its closing row. |
+| `partials/_form.html` | `form`, `verb` | `action`, `bar`, `cancel_url`, `choice_field`, `choices`, `fields`, `gap`, `hooks`, `in_place`, `method`, `next`, `note`, `table_body` | A form that writes: its token, its errors, its fields or its table, and its closing row. |
 | `partials/_form_actions.html` | `verb` | `bar`, `cancel_url`, `choice_field`, `choices`, `gap`, `in_place`, `live`, `note` | A form's closing row: its one verb, Cancel, and what saving does. |
 | `partials/_form_errors.html` | nothing | `form` | What was wrong with a submitted form as a whole, above its fields. |
 | `partials/_icon.html` | `name` | nothing | One of the host's icons, by `name`, the height of the text beside it. |
@@ -1306,7 +1306,9 @@ the frame `form_page.html`: one card spanning its column holding this one partia
 form's token, then its errors above the fields (`partials/_form_errors.html`), then each field
 with its help under it (`templates/django/forms/field.html`). It ends with one closing row
 (`partials/_form_actions.html`): the primary verb, Cancel, and a note on what saving does where
-the page has one. Its options: `fields` names a template for fields beyond the form's own loop,
+the page has one. For a standard form pass just `form` and `verb`. Use `only` to keep the
+page's other values out of the form. A custom fields template that reads the page's context
+needs that context too. `fields` names a template for fields beyond the form's own loop,
 and `method="get"` makes it a query with no write token. `bar=True` pins the closing row to the
 screen's foot once the form has changed, drawn in its place from the first draw so nothing moves.
 A field's help is its command's meaning (`records.described`), so the form and the command page
