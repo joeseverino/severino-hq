@@ -491,6 +491,10 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
         if self.container is not None:
             context["container"] = self.container
+            # Its State names the machine it runs on only where the trail does not.
+            machine = self.container.get("machine")
+            trailed = machine is not None and self.home is not None and self.home.url == machine.url
+            context["band_machine"] = None if trailed else machine
         # A change a credential asked for that nobody has answered, said on the
         # page an operator opens when a declaration has not moved.
         # Each said as who asked for it, from the audit row that opened it.
