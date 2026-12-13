@@ -40,6 +40,9 @@ class Command(BaseCommand):
                     "createsuperuser", interactive=False, username=owner, email=f"{owner}@example.invalid", verbosity=0
                 )
                 seeds.plant(name, get_user_model().objects.get_by_natural_key(owner), options["scale"])
+                # A set its own release's shapes refuse is never kept: the
+                # upgrade drill starts each later release from it.
+                call_command("stored_json", stdout=self.stdout)
         except seeds.SeedRefused as refused:
             raise CommandError(str(refused)) from None
         if options["env_file"]:

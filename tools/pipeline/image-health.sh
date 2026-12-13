@@ -27,7 +27,7 @@
 # release phase and the start took, failing on neither. Where none is kept, the
 # release seeds it at the tests' small scale, which proves the same and times
 # nothing. With UPGRADE_ESTATE_PUBLISH the release seeds it at UPGRADE_SCALE
-# and pushes it there, and nothing is checked.
+# and pushes it there; `seed` keeps no set its own shapes refuse.
 set -euo pipefail
 
 image="${1:?usage: image-health.sh IMAGE}"

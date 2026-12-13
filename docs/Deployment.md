@@ -109,7 +109,9 @@ synthetic estate at a scale whose search index is about twice production's
 (`manage.py seed scale --scale`, `hq/platform/core/bench.py`). That database
 depends only on the release's image and the scale, so main's Upgrade estate job
 seeds each main commit's once (`image:verify:upgrade --publish`) and keeps it
-in the registry as `upgrade-estate:<image ID>-x<scale>`, and the drill
+in the registry as `upgrade-estate:<image ID>-x<scale>`. `seed` loads what it
+wrote through its own release's shapes before it commits, so an estate that
+release refuses fails the job and is never kept. The drill
 restores that copy. The candidate's release phase then migrates it, its web
 must come up healthy, and every stored value must load through its shapes
 (`manage.py stored_json`). The job's summary says how long the release phase
