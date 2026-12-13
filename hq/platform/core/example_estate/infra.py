@@ -138,14 +138,16 @@ def _route(hostname, port):
 def observe(declared):
     """One sweep read each of ``declared`` just now, and found it as declared.
 
-    The certificate also carries what its last issue reported."""
+    The certificate also carries what its last issue reported, and the domain
+    the connection its read came through."""
 
     issued = {
         CERTIFICATE: {
             "issuer": "Let's Encrypt",
             "not_after": (now() + CERTIFICATE_EXPIRES).isoformat(),
             "not_before": (now() + CERTIFICATE_EXPIRES - timedelta(days=90)).isoformat(),
-        }
+        },
+        network.ZONE_KEY: {"connection_ref": CLOUDFLARE},
     }
     for record in declared:
         ManagedResource.objects.filter(pk=record.pk).update(
