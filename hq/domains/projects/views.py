@@ -44,7 +44,6 @@ from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
-lazy from hq.platform.application import standards
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
 lazy from hq.platform.application.findings.derived import resolved
@@ -503,12 +502,12 @@ def _access(subject) -> Cell:
 
 
 def _met(posture) -> Cell:
-    """How many checks a repository passes of those read, as its badge counts
-    them (a check failed by design passes), over each it does not meet."""
+    """How many checks a repository passes of those read, over each it does not meet."""
 
-    passes = posture.met + len(posture.intended)
     unmet = tuple(Cell(result.check.unmet, muted=True) for result in posture.unmet)
-    return replace(Cell.toned(f"{passes} of {posture.measured}", posture.tone), lines=unmet, sort=str(passes))
+    return replace(
+        Cell.toned(f"{posture.met} of {posture.measured}", posture.tone), lines=unmet, sort=str(posture.met)
+    )
 
 
 _POSTURE_COLUMNS = (
@@ -541,8 +540,8 @@ class PostureView(PageMixin, TemplateView):
         context["postures"] = DataTable.of("Repositories", _POSTURE_COLUMNS, context["repositories"])
         everywhere = []
         for check in STANDARD:
-            held = [state for item in found if (state := item.state_of(check.id))]
-            if held and all(state == standards.Standing.MET for state in held):
+            held = [result for item in found for result in item.results if result.check.id == check.id]
+            if held and all(result.passes for result in held):
                 everywhere.append(check)
         principal = web_principal(self.request.user)
         raised = (resolved(finding, principal) for finding in REPOSITORY_STANDARD.raised(repositories_measured()))

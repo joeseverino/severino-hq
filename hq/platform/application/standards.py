@@ -266,6 +266,13 @@ class CheckResult:
         return self.reading.standing is Standing.MET
 
     @property
+    def passes(self) -> bool:
+        """Met, or failed by design: what every count, mark and list of the
+        checks that pass reads."""
+
+        return self.met or self.state == INTENDED
+
+    @property
     def group(self) -> str:
         """The checks it is drawn among in a meter: those of its scope."""
 
@@ -273,7 +280,7 @@ class CheckResult:
 
     @property
     def tone(self) -> str:
-        if self.met:
+        if self.passes:
             return Tone.GOOD
         if self.state == Standing.UNMET and self.enforced:
             return Tone.SERIOUS if self.check.serious else Tone.ATTENTION
@@ -295,7 +302,9 @@ class Measurement:
 
     @property
     def met(self) -> int:
-        return sum(1 for result in self.results if result.state == Standing.MET)
+        """How many of its checks pass, those failed by design among them."""
+
+        return sum(1 for result in self.results if result.passes)
 
     @property
     def measured(self) -> int:
@@ -338,7 +347,7 @@ class Measurement:
     def passing(self) -> Phrase:
         """How many checks pass, those failed by design among them and named, in ``tone``."""
 
-        said = f"{self.met + len(self.intended)} of {counted(self.measured, 'check passes', 'checks pass')}"
+        said = f"{self.met} of {counted(self.measured, 'check passes', 'checks pass')}"
         return Phrase(f"{said}, {len(self.intended)} by design" if self.intended else said, self.tone)
 
     @property
