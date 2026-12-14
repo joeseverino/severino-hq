@@ -120,20 +120,34 @@ def _failed() -> dict[str, Sequence]:
 _REASON = "example-host is busy with a run of “Empty a cache”. Ask again once that run ends."
 
 
-def _held() -> dict[str, object]:
-    """The person's step held by another run on its machine: the run named in
-    short and linked beside its disabled press, whose reason is its
-    description, never a line of the page."""
+def _approve(standing: Standing, reason: str) -> dict[str, object]:
+    """The person's Approve step standing as ``standing``, its press refused for ``reason``."""
 
     checks = (_check("validate", DONE, "Passed", "58 s"),)
     steps = (
         _opened(),
         Step("Checks", Standing(DONE, "1 of 1 passed", word="Passed"), checks, by=GITHUB),
-        Step("Approve", Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/"), by=PERSON),
+        Step("Approve", standing, by=PERSON),
         *_waiting(*_AFTER, *_LATER),
     )
-    press = PageAction("Approve example", "/example/approve/", refusal=_REASON)
+    press = PageAction("Approve example", "/example/approve/", refusal=reason)
     return {"sequence": Sequence(_KEY, "example/apps#58", steps), "press": press}
+
+
+def _held() -> dict[str, object]:
+    """The person's step held by another run on its machine: the run named in
+    short and linked beside its disabled press, whose reason is its
+    description, never a line of the page."""
+
+    return _approve(Standing(IDLE, word="Waiting on 0a1b2c3d", url="/example/runs/3/"), _REASON)
+
+
+def _refused() -> dict[str, object]:
+    """The person's step whose press its command refuses with nothing named
+    to clear it: the reason itself drawn beside the disabled press, so a
+    refused press never stands alone."""
+
+    return _approve(Standing(IDLE), "Its checks are failing on its head commit.")
 
 
 def _retry() -> dict[str, object]:
@@ -167,5 +181,6 @@ STATES = {
     "sequence-ended": Example(_DRAWN, _ended),
     "sequence-failed": Example(_DRAWN, _failed),
     "sequence-held": Example(_PRESSED, _held),
+    "sequence-refused": Example(_PRESSED, _refused),
     "sequence-retry": Example(_PRESSED, _retry),
 }
