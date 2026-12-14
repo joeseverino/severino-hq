@@ -9,8 +9,8 @@ as HQ; no page is made for the demo alone.
 | Command | What it does |
 | --- | --- |
 | `mise run demo:build [seed]` | Seeds a throwaway database, signs in, follows every link from the dashboard and saves each page to `var/demo` (another seed: `var/demo-<seed>`). |
-| `mise run browser:demo` | Builds, then serves `var/demo` over plain HTTP and checks it in WebKit (below), or in the engine `HQ_BROWSER_ENGINE` names. Part of the `browser` gate, so every pull request runs it, and in Chromium as `browser:demo-chromium`. |
-| `mise run dev:scratch --demo [seed]` | Builds that seed and serves it on loopback, on a port the system picks; the log names the address. |
+| `mise run browser:demo` | Builds, then serves `var/demo` over plain HTTP and checks it in WebKit (below), or in the engine `HQ_BROWSER_ENGINE` names. A leg of the `browser` gate and of CI's Browser job. |
+| `mise run dev:scratch --demo [--seed <seed>]` | Builds that seed and serves it on loopback, on a port the system picks; the log names the address. |
 | `mise run dev:look --rule survey demo/all` | Builds the showcase if its sources changed, then judges each page `browser:demo` loads with every layout check the browser gates hold, at their widths, served as its static host serves it; `demo/<path>` names one page, `--seed` another set. |
 | `mise run dev:look --docs` | Builds the showcase and redraws every screenshot in the docs from it in WebKit, each framed as `SHOTS` in `demo/screenshot.py` declares, so none shows a real HQ. Run it after a change to a page one shows. |
 
@@ -68,12 +68,9 @@ controller reports HQ's own pages use. It:
   under way.
 
 It dismisses nothing. What is left is left on purpose, declared by the
-estate beside the records that raise it (`LEFT_ON_PURPOSE` in
-`hq/platform/core/example_estate/__init__.py`), each by the key its finding's
-rule gives it: two image updates, an image run by tag alone, a certificate to
-renew, the site's Worker still on workers.dev, the GitHub App's installation
-without the apps repository and the deployments write, the edge's disabled
-package source and the security upgrades it waits on; and, in
+estate beside the records that raise it, each by the key its finding's rule
+gives it: a `LEFT_ON_PURPOSE` in each example estate module that seeds such a
+record, gathered in `hq/platform/core/example_estate/__init__.py`; and, in
 `first_glance.py`, the agent's held DNS change, the one request the
 dashboard opens with. A build whose queue holds anything else, or lacks one
 of these, stops, so a finding the estate raises shows in the demo once its
@@ -231,6 +228,8 @@ repository's Pages settings. `demo/` is not copied into the Docker image.
 | `first_glance.py` | The estate settled for a first-time visitor, and the things it leaves to do on purpose. |
 | `demo.js` | The script the demo adds to each page. |
 | `demo-theme.js` | Runs first: the chosen theme, and the saved copy of an address with a query. |
+| `serve.py` | The built demo served over plain HTTP, as a static host serves it, for `browser:demo` and `dev:look`. |
+| `screenshot.py` | The docs' screenshots, each declared in `SHOTS` and drawn from the built showcase (`dev:look --docs`). |
 | `examples.py` | A page's own markup apart from the examples it draws in shadow roots, which the build never follows or saves. |
 | `tests/` | Each estate the demo is built from settles; fast and `lint:source` run it on a checkout. |
 | `../tools/demo_check.py` | The checks above; plain unittest, no Django. |
