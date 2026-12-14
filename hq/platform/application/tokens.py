@@ -18,9 +18,9 @@ from jwt import PyJWK, PyJWKClient
 
 lazy from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 
-from . import own_devices, roles
+from . import roles
+from .command_fields import REGISTERED
 from .linked_accounts import sign_in_subject
-from .own_devices import REGISTERED
 from .refusal_codes import Code
 from .security import (
     AuthorizationError,
@@ -299,9 +299,10 @@ class Ungranted(AuthorizationError):
 def token_principal(claims: dict[str, Any], interface: str) -> Principal:
     """The agent or the person's device a verified token names, on the surface it called through.
 
-    A ``DEVICE_SCOPE`` token from a client its person registered is a device,
-    never paused; every other is an agent, its grant never widened past its
-    person's role. A token naming a person with no role is refused.
+    A ``DEVICE_SCOPE`` token a registered client got through its person's
+    sign-in is that person's device, never paused; every other is an agent,
+    its grant never widened past its person's role. A token naming a person
+    with no role is refused.
     """
 
     grant = granted(claims)
@@ -331,12 +332,6 @@ def token_principal(claims: dict[str, Any], interface: str) -> Principal:
     if not is_agent(interface):
         raise ValueError(f"{interface!r} is not an interface a token reaches HQ through.")
     _require_a_persons_client(claims, person_key)
-    # The provider's grant is one half; the other is the person's own word in
-    # HQ, so a grant given to an agent's client by mistake promotes nothing.
-    # Unregistered, it is an agent, its grant still naming the permission so
-    # the Agents page can say what the provider gave it.
-    if not own_devices.registered(actor, person_key):
-        return agent_principal(actor, interface, grant, person_key=person_key, resolution=resolution)
     return device_principal(actor, permissions, grant, person_key=person_key, resolution=resolution)
 
 

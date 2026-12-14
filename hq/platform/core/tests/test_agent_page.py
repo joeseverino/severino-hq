@@ -1,5 +1,5 @@
 """The Agents page: each agent with its own block and the tailnet devices it
-calls from, the person's devices, and what an agent finds at the MCP endpoint,
+calls from, and what an agent finds at the MCP endpoint,
 asked of the server only when opened."""
 
 import re
@@ -14,13 +14,13 @@ from django.utils import timezone
 from hq.domains.control_plane.provider_adapters.pocket_id import DEVICE_SCOPE
 from hq.platform.application import agent_access, agent_registry, denials, roles
 from hq.platform.application.linked_accounts import SIGN_IN
-from hq.platform.application.markup_testing import actions, select, within
+from hq.platform.application.markup_testing import select, within
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import Capability, Principal, agent_grant, agent_grantable, agent_principal
 from hq.platform.core.bindings import operation_context
-from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, OwnDevice
+from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount
 from hq.platform.core.testing import person
 from hq.platform.mcp.listing import Endpoint, Offer, Offered
 
@@ -91,7 +91,6 @@ class AccessTests(TestCase):
         access = within(page, "id", "agent-access")
         self.assertEqual([element for element in access if element.tag == "button"], [])
         self.assertEqual(select(page, "data-policy"), [])
-        self.assertNotIn(reverse("own_device"), actions(page))
 
 
 class AgentRowTests(TestCase):
@@ -108,6 +107,15 @@ class AgentRowTests(TestCase):
         self.assertIsNotNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
 
         _submit(self.client, self.page(), "data-agent", AGENT, pressing="blocked")
+        self.assertIsNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
+
+    def test_a_press_refuses_a_field_it_has_no_place_for_by_its_name(self):
+        posted = {"__target": AGENT, "blocked": "true", "example_extra": "x"}
+
+        answer = self.client.post(reverse("agent_block"), posted, follow=True)
+
+        (said,) = [str(message) for message in answer.context["messages"]]
+        self.assertIn("example_extra", said)
         self.assertIsNone(AgentIdentity.objects.get(client_id=AGENT).blocked_at)
 
 
@@ -198,45 +206,6 @@ class AddingAnAgentDocsTests(SimpleTestCase):
         }
         self.assertIn(linked.rpartition("#")[2], headings)
         self.assertIn(f"/agents/#{ADDING_AN_AGENT}", guide)
-
-
-class DeviceTests(TestCase):
-    def setUp(self):
-        self.person = get_user_model().objects.create_user("op", password="x" * 20)
-        LinkedAccount.objects.create(user=self.person, provider=SIGN_IN, login="example-key")
-        self.client.force_login(self.person)
-
-    def test_only_the_signed_in_persons_devices_are_shown_and_each_can_be_removed(self):
-        other = get_user_model().objects.create_user("other", password="x" * 20)
-        OwnDevice.objects.create(user=self.person, client_id="example-phone")
-        OwnDevice.objects.create(user=other, client_id="example-tablet")
-
-        page = self.client.get(reverse("agent_policy"))
-
-        self.assertEqual([row.attrs["data-device"] for row in select(page, "data-device")], ["example-phone"])
-        _submit(self.client, page, "data-device", "example-phone")
-        self.assertEqual(list(OwnDevice.objects.values_list("client_id", flat=True)), ["example-tablet"])
-
-    def test_a_device_is_registered_by_its_form_posted_as_the_page_draws_it(self):
-        action = reverse("own_device")
-        drawn = {
-            element.attrs["name"]: element.attrs.get("value", "")
-            for element in within(self.client.get(reverse("agent_policy")), "action", action)
-            if element.tag in {"input", "button"} and element.attrs.get("name")
-        }
-
-        self.client.post(action, {**drawn, "__target": "example-phone"})
-
-        self.assertEqual(list(OwnDevice.objects.values_list("client_id", flat=True)), ["example-phone"])
-
-    def test_a_press_refuses_a_field_it_has_no_place_for_by_its_name(self):
-        posted = {"__target": "example-phone", "registered": "true", "example_extra": "x"}
-
-        answer = self.client.post(reverse("own_device"), posted, follow=True)
-
-        (said,) = [str(message) for message in answer.context["messages"]]
-        self.assertIn("example_extra", said)
-        self.assertFalse(OwnDevice.objects.exists())
 
 
 # Written out, so the module imports at a base without them.

@@ -680,13 +680,14 @@ is refused the audit log (`read_audit_log`) and the calendar
   a person allowed, they name that person (`sub`; a client-credentials token's
   is `client-<client_id>`). But nothing in them says the client is the person's
   own device rather than an agent the person authorized.
-- So a device's standing takes two halves. One permission on HQ's Pocket ID
-  API resource, `own_device` (`DEVICE_SCOPE`), given by an administrator to
-  each device's client; and the person's own registration of that client in
-  HQ, on the Agents page (`OwnDevice`, `agent.device.set`, held only by a
-  person), matched to the token's subject as bound at their sign-in. A token
-  carrying the permission from a client its person registered is
-  `device_principal`'s, on the `device` interface. Its other permissions are
+- So a device's standing is one permission on HQ's Pocket ID API resource,
+  `own_device` (`DEVICE_SCOPE`), given by an administrator to each device's
+  client, and its person is the token's subject as bound at their sign-in.
+  Pocket ID is the one record of which clients are devices: HQ writes its
+  grants there itself, so a second registry in HQ would guard only against
+  the operator's own misconfiguration, never against a compromised HQ. A
+  token carrying the permission from a registered client a person signed in
+  is `device_principal`'s, on the `device` interface. Its other permissions are
   bounded by its person's role, held only where a person may hold them
   (`HELD_ONLY_AT`), and never stopped by the Agents pause. Its client is the
   actor, so the audit log names the device, and revoking that client in
@@ -712,10 +713,10 @@ is refused the audit log (`read_audit_log`) and the calendar
   - A use case that keeps something of a person's finds them by the token's
     subject, bound at their sign-in.
   - So a device token can approve an agent's request. A stolen one is
-    stopped by blocking its client or removing its registration on the Agents
-    page, or by removing that client's `own_device` grant in Pocket ID, each
-    of which ends it alone, and every act it made names the client in the
-    audit log.
+    stopped at once by blocking its client on the Agents page, read on every
+    call, and for good by removing that client's `own_device` grant, or the
+    client, in Pocket ID. Each ends it alone, and every act it made names the
+    client in the audit log.
   - <a id="pocket-id"></a>HQ writes its API in Pocket ID as its manager
     client, a confidential client the operator registers once by hand, with
     the values the Connections page shows. It proves itself with a federated
@@ -839,13 +840,11 @@ is refused the audit log (`read_audit_log`) and the calendar
     document it stored, for up to 24 hours past its expiry. Any other refusal,
     such as a 403 challenge, refuses every token request for that client,
     refreshes included, until the document answers again.
-- So the provider administrator's grant alone never makes a device. From its
-  claims, an agent's client given `own_device` in its delegated grant cannot
-  be told from the person's phone. With no registration by that person it is
-  admitted as an agent, and a registration another person made grants it
-  nothing (`test_delegated_tokens.py`). A person registers only for
-  themselves, only a client id a provider could have registered, and only
-  once they have signed in through the provider, so a token can name them.
+- So the administrator's grant is the whole of a device's standing: an
+  agent's client given `own_device` in its delegated grant stands as the
+  person who signed it in, as their phone does. A device acts only for the
+  person its token's subject names, never for anyone else
+  (`test_delegated_tokens.py`).
 - A token's lifetime is the identity provider's to set. HQ requires `exp`,
   `iss` and `aud` and refuses an expired token, with
   `SEVERINO_API_LEEWAY_SECONDS` of clock skew, but sets no maximum lifetime
@@ -973,8 +972,8 @@ is refused the audit log (`read_audit_log`) and the calendar
     host without Tailscale) places nothing, and there the client is the finest
     unit and the client's rules alone apply. The Agents page says which of the
     two the deployment is (`data-placement`), naming the socket path.
-  - A person's own client (`OwnDevice`, the `device` interface) needs no
-    device approval: its registration is already the person's own act.
+  - A person's own client (the `device` interface) needs no device
+    approval: its standing is already the person's, granted in Pocket ID.
   - A device block refuses that client from that device alone, at once, while
     the client's other devices run. Like a client's block it holds what was
     asked from there: each held request and queued operation records the

@@ -38,7 +38,6 @@ from hq.platform.application.capabilities import command_spec, run_capability
 from hq.platform.application.capability_policy import SET_POLICY, set_rule
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.linked_accounts import sign_in_subject
-from hq.platform.application.own_devices import SET_OWN_DEVICE
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import (
@@ -56,7 +55,7 @@ from hq.platform.application.tokens import Ungranted, granted as token_grant, to
 from hq.platform.core import bindings, sign_in_key
 from hq.platform.core.attribution import from_the_shell, signing_in
 from hq.platform.core.audit import stamped
-from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, OwnDevice, PersonRole
+from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, PersonRole
 
 from . import doors
 from .infra import CERTIFICATE
@@ -112,7 +111,7 @@ RUNNER_CLAIMS = {"client_id": RUNNER, "sub": f"client-{RUNNER}", "scope": "read 
 # its row offers the permissions to grant.
 UNASKED = "nightly-agent"
 UNASKED_CLAIMS = {"client_id": UNASKED, "sub": f"client-{UNASKED}", "scope": "read"}
-# The owner's phone, registered as their own device.
+# The owner's phone, which Pocket ID grants own_device.
 PHONE = "owner-phone"
 PHONE_CLAIMS = {"client_id": PHONE, "sub": PERSON, "scope": "own_device read"}
 # A coding agent the owner signed in through a client of its own that HQ
@@ -121,9 +120,9 @@ UNGRANTED = "coding-agent"
 UNGRANTED_CLAIMS = {"client_id": UNGRANTED, "sub": PERSON, "scope": "openid profile"}
 # What the agent's update stream watches.
 WATCHED = "hq://projects/hq"
-# How many days ago the assistant and the runner first called, and the phone was registered.
+# How many days ago the assistant and the runner first called, and the phone did.
 FIRST_SEEN = 40
-REGISTERED = 30
+PHONED = 30
 # How many days ago the viewer first signed in, and their reader first called.
 JOINED = 20
 
@@ -228,7 +227,7 @@ def lately(owner=None):
     # The server was approved for the agent the day it was first seen (``history.settle``).
     AgentDevice.objects.filter(identity__client_id=AGENT, approved_at__isnull=False).update(approved_at=F("first_seen"))
     # Each step's events are dated to the day it happened, as its record is.
-    first_seen, blocked_at, registered_at = (now() - timedelta(days=days) for days in (FIRST_SEEN, 1, REGISTERED))
+    first_seen, blocked_at, phoned_at = (now() - timedelta(days=days) for days in (FIRST_SEEN, 1, PHONED))
     # The assistant acts for the owner, so their sign-in names them first; with no owner it is refused.
     if owner is not None:
         with _on(first_seen), doors.page(doors.SIGN_IN), signing_in(owner.get_username()):
@@ -300,22 +299,12 @@ def lately(owner=None):
     if owner is None:
         return
     _block(owner, READER, blocked_at)
-    with _on(registered_at), doors.page("own_device"):
-        registered = run_capability(
-            SET_OWN_DEVICE,
-            {"registered": True},
-            principal=web_principal(owner),
-            target=PHONE,
-            idempotency_key="example-device",
-        ).answer
-    _expect(registered, registered["ok"], "done")
-    OwnDevice.objects.filter(client_id=PHONE).update(registered_at=registered_at)
     # The phone's first call, as the owner's own app.
     phone = token_grant(PHONE_CLAIMS)
     person_key = sign_in_subject(settings.OIDC_ISSUER, PERSON)
-    with _on(registered_at), _first_call(MCP_INTERFACE):
+    with _on(phoned_at), _first_call(MCP_INTERFACE):
         agent_registry.observe(device_principal(PHONE, phone - {"own_device"}, phone, person_key=person_key))
-    AgentIdentity.objects.filter(client_id=PHONE).update(first_seen=registered_at, last_seen=registered_at)
+    AgentIdentity.objects.filter(client_id=PHONE).update(first_seen=phoned_at, last_seen=phoned_at)
     # The runner and the agent read as themselves, and the viewer's agents
     # on their behalf.
     _grant(owner, RUNNER, {"machine": ["read", "sync_documentation"]})

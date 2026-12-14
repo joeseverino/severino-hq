@@ -32,7 +32,6 @@ def _audit_people_and_agents() -> None:
         Appearance,
         Avatar,
         LinkedAccount,
-        OwnDevice,
         PersonRole,
         ReleaseSnapshot,
     )
@@ -50,7 +49,6 @@ def _audit_people_and_agents() -> None:
         observation=("image", "fetched_at", "source", "content_type"),
         required=True,
     )
-    register_audit(OwnDevice, "Own device", required=True)
     register_audit(AgentAccess, "Agent access", required=True)
     # What a call shows of its agent and device as it arrives is HQ looking;
     # a grant, a person, an approval or a block is the event.

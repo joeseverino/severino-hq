@@ -19,7 +19,7 @@ from hq.platform.application.agent_registry import observe
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
 from hq.platform.application.role_choices import Role
 from hq.platform.application.security import DEVICE_INTERFACE, AuthorizationError, Capability, web_principal
-from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
+from hq.platform.core.models import AgentIdentity, AuditLog
 from hq.platform.core.testing import GROUPS_GIVE_ROLES, person, resolving
 
 from .tokens import ISSUER, RESOURCE, _serving, _token
@@ -64,7 +64,6 @@ class RoleBoundTokenTests(TestCase):
                     self.assertEqual(principal.granted, frozenset(ASKED.split()))
 
     def test_a_persons_device_holds_its_grant_within_their_role(self):
-        OwnDevice.objects.create(user=self.person, client_id=PHONE)
         for role, changes in ((Role.OPERATOR, True), (Role.VIEWER, False)):
             with self.subTest(role=role):
                 principal = self._principal(f"{ASKED} own_device", role=role, client=PHONE)
@@ -88,7 +87,6 @@ class RoleBoundTokenTests(TestCase):
 
     def test_a_person_taken_out_of_every_group_is_refused_from_their_agents_next_token(self):
         self._signed_in_earlier(Role.OPERATOR)
-        OwnDevice.objects.create(user=self.person, client_id=PHONE)
 
         for client, scope in ((AGENT, ASKED), (PHONE, f"{ASKED} own_device")):
             with self.subTest(client=client), self.assertRaises(AuthorizationError):
@@ -139,7 +137,6 @@ class RoleBoundTokenTests(TestCase):
                 self._principal(ASKED, sub=sub)
 
     def test_a_token_naming_a_person_with_no_role_is_refused(self):
-        OwnDevice.objects.create(user=self.person, client_id=PHONE)
         for case, client, sub, role in (
             ("a person in no group HQ admits", AGENT, PERSON, ""),
             ("their device", PHONE, PERSON, ""),

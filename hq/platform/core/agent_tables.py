@@ -262,21 +262,6 @@ def _record(record: Any) -> tuple[Below, ...]:
     return (Below("", tuple(lines)),)
 
 
-def own_devices(found: Sequence[tuple[Any, Any]]) -> DataTable:
-    """The signed-in person's own apps, each removable from its row."""
-
-    columns = (TableColumn("App", kind="identifier"), TableColumn("Registered", kind="status"))
-    rows = tuple(
-        Row(
-            (replace(_code(device.client_id), header=True), Cell(moment=device.registered_at)),
-            actions=actions,
-            data={"device": device.client_id},
-        )
-        for device, actions in found
-    )
-    return DataTable("Your apps", columns, rows, region={"empty": "None registered."})
-
-
 def offers(endpoint: Any) -> DataTable:
     """What the MCP endpoint offers, a group for each kind: each by its name
     and whether it only reads, what it says of itself, and the rest of it on

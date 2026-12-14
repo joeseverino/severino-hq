@@ -418,29 +418,6 @@ class AgentDevice(models.Model):
         return f"{self.identity} from {self.name or self.node_id}"
 
 
-class OwnDevice(models.Model):
-    """A client a person registered in HQ as their own device.
-
-    One half of a device's standing: a token earns it only when it carries the
-    identity provider's device permission too, and names this person as its
-    subject (``tokens.token_principal``). So a grant misconfigured in the
-    provider promotes no client nobody registered, and a registration grants
-    nothing to a token another person signed in.
-    """
-
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="own_devices")
-    client_id = models.CharField("client ID", max_length=160)
-    registered_at = models.DateTimeField(default=timezone.now, editable=False)
-
-    class Meta:
-        ordering = ("client_id",)
-        constraints = [models.UniqueConstraint(fields=("user", "client_id"), name="unique_own_device_per_person")]
-
-    @override
-    def __str__(self) -> str:
-        return self.client_id
-
-
 class ActionItemRead(models.Model):
     """An action item a person has seen: which item, and which revision of it."""
 

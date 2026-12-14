@@ -93,18 +93,6 @@ approved, and a block stops that device alone.
 {% endif %}
 
 {% comment %}
-The signed-in person's own devices: a client registered here whose token also
-carries the device permission stands as them. Only theirs, never anybody else's.
-{% endcomment %}
-{% url 'own_device' as device_url %}
-{% section "Your apps" counts=devices.rows id="own-devices" lede="Apps that sign in as you." %}
-  {% data_table devices %}
-  {% if device_form %}
-    {% include "partials/_form.html" with form=device_form action=device_url fields="core/_command_fields.html" choices=device_choices choice_field="registered" %}
-  {% endif %}
-{% endsection %}
-
-{% comment %}
 What an agent finds at the MCP endpoint, read from the server the way a client
 reads it, so whatever the server comes to list appears with nothing here to
 change. Asked for when opened: asking takes the server's SDK into the process.
