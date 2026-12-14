@@ -18,6 +18,7 @@ import time
 import traceback
 from contextlib import ExitStack, redirect_stdout
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn, override
 from unittest import mock
@@ -40,7 +41,7 @@ from hq.platform.core.stalls import stall_watch
 from hq.platform.core.tests.browser.estate_pages import navigation
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
-from tools.browser.gate import ACTION_WITHIN, BrowserGate, add_css, findings_in
+from tools.browser.gate import ACTION_WITHIN, MACHINE, BrowserGate, add_css, findings_in
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
 from tools.browser.stress import stress_pages
@@ -67,6 +68,7 @@ from tools.look.asked import (
     _shooting,
     _shown,
     catalog_pages,
+    declared_flags,
     refuse,
     this_run,
 )
@@ -154,7 +156,13 @@ DRAWN_WITH = (
     "no_script",
     "deep",
     "composed",
+    "css",
 )
+
+
+# What a look of one page at one width, the one a finding names, is drawn
+# without: no base to compare with, no other width, no page followed from it.
+_ONE_PAGE = frozenset({"base", "widths", "deep"})
 
 
 # What the console errors, uncaught errors and policy refusals a page had are
@@ -624,7 +632,7 @@ class Look(States):
             # A line for each new finding, or each defect with every page and
             # width it was found at, then the verdict: what the look's failure
             # says, which a gate shows.
-            pages = said[:-1] or defects(found, rule)
+            pages = said[:-1] or defects(found, rule, partial(self.looked, rule))
             failed = [*pages, said[-1]] * rule_failed + failed
             if not self.judged_at and not self.undrawn:
                 failed.append(nothing := JUDGED_NOTHING.format(rule))
@@ -690,12 +698,7 @@ class Look(States):
         if not (into := os.environ.get(GATE_DETAIL)) or asked.text(_FINDINGS):
             return
         # A base it could not look at drew nothing it judged.
-        held = [flag for flag in DRAWN_WITH if not (flag == "base" and self.base_unfit)]
-        given = {flag: asked.text(flag) for flag in held if asked.text(flag) not in ("", "false")}
-        drawn = [
-            f"--{flag.replace('_', '-')}" + ("" if value == "true" else f" {shlex.quote(value)}")
-            for flag, value in given.items()
-        ]
+        drawn = self.drawn_with({"base"} if self.base_unfit else set())
         lines = [
             verdict,
             f"asked: {' '.join(asked.repeated(_ASKED))}",
@@ -706,10 +709,33 @@ class Look(States):
         ]
         Path(into).write_text("\n".join(lines) + "\n", encoding="utf-8")
         pages = list(dict.fromkeys(blamed)) or list(asked.repeated(_ASKED))
-        engine = asked.text("engine") or "webkit"
-        again = ["mise run dev:look", f"--rule {rule}", f"--engine {engine}", *drawn, shlex.join(pages)]
+        again = ["mise run dev:look", f"--rule {rule}", f"--engine {self.engine()}", *drawn, shlex.join(pages)]
         if rerun := os.environ.get(GATE_RERUN):
             Path(rerun).write_text(" ".join(again) + "\n", encoding="utf-8")
+
+    def engine(self) -> str:
+        return _asked().text("engine") or "webkit"
+
+    def drawn_with(self, dropped) -> list[str]:
+        """The flags the run was given off their defaults that change what it
+        draws or reads, but those ``dropped``."""
+
+        asked, declared = _asked(), declared_flags()
+        given = {flag: asked.text(flag) for flag in DRAWN_WITH if flag not in dropped}
+        return [
+            f"--{flag.replace('_', '-')}" + ("" if value == "true" else f" {shlex.quote(value)}")
+            for flag, value in given.items()
+            if value not in ("", "false") and [value] != declared.get(flag, {}).get("default")
+        ]
+
+    def looked(self, rule, name, width) -> tuple[str, str]:
+        """Where a finding of ``rule`` on ``name`` at ``width`` was found, and
+        the look that draws only that page at that width, as this run drew
+        it, and judges it by the same rule."""
+
+        engine, flags = self.engine(), self.drawn_with(_ONE_PAGE)
+        again = ["mise run dev:look", f"--rule {rule}", f"--engine {engine}", *flags, f"--widths {width}"]
+        return f"{engine} on {MACHINE}: {name} at {width}px", " ".join([*again, shlex.quote(name)])
 
     def look_at_every_page(self, rule) -> Found:
         """Each page at each width, said as it starts, so a look that hangs

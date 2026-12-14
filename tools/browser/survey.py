@@ -21,6 +21,7 @@ from hq.platform.core.verdicts import Finding
 from tools.browser import probes
 from tools.browser.probes import Check, Example, Role
 from tools.browser.reading import _probe
+lazy from hq.platform.core.tests.browser import catalog
 
 
 def _declared() -> dict[str, Check]:
@@ -127,12 +128,17 @@ def reports(check: str) -> bool:
     return (found := declared(check)) is not None and found.role is Role.REPORT
 
 
-def finding(check: str, said: str, place: str, test: str = "", again: str = "") -> Finding:
-    """What one check found once, as the browser verdict and dev:look record
-    it: the Part that draws it (``drawn_by``) and whether it is a report."""
+def finding(check: str, said: str, place: str, test: str = "", again: str = "", page: str = "") -> Finding:
+    """What one check found once on ``page``, as the browser verdict and
+    dev:look record it: the Part that draws it (``drawn_by``), what a reader
+    sees broken, whether it is a report and whether the page is a catalog
+    entry's."""
 
-    part, fix = drawn_by(check, said)
-    return Finding(check, said, place, part, fix, test, again, report=reports(check))
+    part, fix, guessed = drawn_by(check, said)
+    sees = found.reader_sees if (found := declared(check)) is not None else ""
+    return Finding(
+        check, said, place, part, fix, test, again, reports(check), sees, guessed, entry=page in catalog.PAGES
+    )
 
 
 def findings_of(check, returned, value, drawn=None, on=""):
@@ -179,20 +185,21 @@ def _owner(words: list[str]) -> Part | None:
     return next(filter(None, named), None) or next(prefixed, None)
 
 
-def drawn_by(check: str, said: str) -> tuple[str, str]:
-    """The Part that draws what a finding of ``check`` names, and the file
-    that draws it, the one place to fix: the Part the check measures, else
-    the owner of the first class the finding names that one Part owns; empty
-    for markup no Part owns."""
+def drawn_by(check: str, said: str) -> tuple[str, str, bool]:
+    """The Part that draws what a finding of ``check`` names, the file that
+    draws it, the one place to fix, and whether that is a guess: the Part the
+    check measures, else, guessed, the owner of the first class the finding
+    names that one Part owns; empty for markup no Part owns."""
 
     found = declared(check)
-    part = (found.part if found is not None else None) or _owner(_NAMED_CLASS.findall(said))
+    measured = found.part if found is not None else None
+    part = measured or _owner(_NAMED_CLASS.findall(said))
     if part is None:
-        return "", ""
+        return "", "", False
     if part.partial:
-        return part.name or part.partial, f"templates/{part.files()[0]}"
+        return part.name or part.partial, f"templates/{part.files()[0]}", measured is None
     source = inspect.getsourcefile(part.function) if part.function else None
-    return part.name, str(Path(source).relative_to(settings.BASE_DIR)) if source else ""
+    return part.name, str(Path(source).relative_to(settings.BASE_DIR)) if source else "", measured is None
 
 
 # A region waiting on its answer: fragment.js marks one busy until then, and a

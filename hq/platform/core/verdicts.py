@@ -35,7 +35,11 @@ class Finding:
     """What one check found once: the check, what it said, where (engine,
     class, page, width, state), the Part that draws what it names and that
     Part's file, the test that found it, the look that finds it again, and
-    whether it is a report, which fails nothing."""
+    whether it is a report, which fails nothing. ``sees`` is what a reader
+    sees broken (`Check.reader_sees`), ``guessed`` says the Part was read
+    from a class the finding names rather than measured by its check, and
+    ``entry`` that it was found on a catalog entry, a smaller page than any
+    of the estate's."""
 
     check: str
     said: str
@@ -45,6 +49,9 @@ class Finding:
     test: str = ""
     again: str = ""
     report: bool = False
+    sees: str = ""
+    guessed: bool = False
+    entry: bool = False
 
 
 def signature(check: str, said: object) -> tuple[str, str]:
@@ -76,21 +83,31 @@ class Verdict:
         return list(dict.fromkeys(finding.place for finding in self.found))
 
     def head(self) -> str:
-        part = f"Part {self.first.part}, " if self.first.part else ""
+        first = self.first
+        part = f"Part {first.part}{' (unconfirmed)' * first.guessed}, " if first.part else ""
         places = self.places()
-        said = f"{part}rule {self.first.check}: {len(places)} place{'s' * (len(places) != 1)}"
+        said = f"{part}rule {first.check}: {len(places)} place{'s' * (len(places) != 1)}"
         return f"report, {said}" if self.report else said
+
+    def reproduction(self) -> Finding | None:
+        """The finding whose look draws the defect on the least page: one
+        found on a catalog entry, else the first any look finds again."""
+
+        found = [finding for finding in self.found if finding.again]
+        return next((finding for finding in found if finding.entry), found[0] if found else None)
 
     def __str__(self) -> str:
         first = self.first
-        lines = [self.head(), f"  Fix at: {first.fix or 'the page, since no Part owns what it names'}"]
+        fix = first.fix or "the page, since no Part owns what it names"
+        guessed = " (unconfirmed: its Part owns a class the finding names)" * bool(first.fix and first.guessed)
+        lines = [self.head(), *([f"  Seen: {first.sees}"] if first.sees else []), f"  Fix at: {fix}{guessed}"]
         alike: dict[tuple[str, str], list[Finding]] = {}
         for finding in self.found:
             alike.setdefault(signature(finding.check, finding.said), []).append(finding)
         for said in alike.values():
             lines += [f"  {said[0].said}", *(f"    at {place}" for place in dict.fromkeys(f.place for f in said))]
-        if first.again:
-            lines.append(f"  Found again by: {first.again}")
+        if smallest := self.reproduction():
+            lines.append(f"  Found again by: {smallest.again}")
         return "\n".join(lines)
 
 

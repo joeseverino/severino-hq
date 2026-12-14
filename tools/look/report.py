@@ -103,14 +103,16 @@ def found_lines(found: Found, report: Callable[[str, int], str] | None = None) -
     ]
 
 
-def defects(found: Found, rule: str) -> list[str]:
+def defects(found: Found, rule: str, looked: Callable[[str, int], tuple[str, str]]) -> list[str]:
     """What fails of what a look found as one verdict per defect
-    (`verdicts`), each with every page and width it was found at; a survey's
-    finding opens with its check's name."""
+    (`verdicts`), each with every place it was found at and the look that
+    finds it again on one page at one width, as ``looked`` words them; a
+    survey's finding opens with its check's name."""
 
     every = [
-        finding(check, line, f"{name} at {width}")
+        finding(check, line, place, again=again, page=name)
         for (name, width), said in failing(rule, found).items()
+        for place, again in [looked(name, width)]
         for check, line in _by_check(rule, said)
     ]
     return [str(verdict) for verdict in verdicts(every) if not verdict.report]
