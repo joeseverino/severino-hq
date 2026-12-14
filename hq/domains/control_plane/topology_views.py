@@ -224,7 +224,7 @@ class TopologyView(PageMixin, TemplateView):
         asked = self.request.GET
         view = asked.get("lens", "").strip()
         active_lens = lens_for(view)
-        topology = derive_topology(principal=web_principal(self.request.user), request=self.request)
+        topology = derive_topology(principal=web_principal(self.request.user))
         if active_lens is not None:
             topology = apply_lens(topology, active_lens)
         topology, trace = apply_trace(
@@ -482,7 +482,7 @@ class TopologyNodeView(TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        topology = derive_topology(principal=web_principal(self.request.user), request=self.request)
+        topology = derive_topology(principal=web_principal(self.request.user))
         active_lens = lens_for(self.request.GET.get("lens", "").strip())
         if active_lens is not None:
             topology = apply_lens(topology, active_lens)

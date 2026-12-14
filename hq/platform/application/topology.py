@@ -79,7 +79,6 @@ lazy from .adoption import manages_through
 lazy from .answers.relationship import RelationshipsRecord
 lazy from .domains import host_traffic
 lazy from .facts import kinds_read
-lazy from .hq_self import serving
 lazy from .integration_specs import DetailRead, ResourceSpec
 lazy from .topology_estate import add_estate
 
@@ -436,13 +435,10 @@ def _measure(nodes: dict[str, TopologyNode]) -> None:
             )
 
 
-def derive_topology(*, principal: Principal, request: Any = None) -> Topology:
-    """Derive the complete topology visible to ``principal`` from live state.
+def derive_topology(*, principal: Principal) -> Topology:
+    """Derive the complete topology visible to ``principal`` from live state."""
 
-    ``request``, where there is one, says which address reached HQ.
-    """
-
-    with projection_scope(seed=serving(request) if request is not None else None):
+    with projection_scope():
         return _derive(principal)
 
 

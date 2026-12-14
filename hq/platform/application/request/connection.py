@@ -377,7 +377,7 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
     reported_address = forwarding.reported if untrusted_forwarding else ""
     reported_device = tailnet.device_at(reported_address, known)
     declared = declared_machines()
-    own = hq_service(request, catalog=machines.machine_catalog())
+    own = hq_service(catalog=machines.machine_catalog())
     peer_device = reported_device if untrusted_forwarding else device
     name, _port = split_host_port(request.get_host())
     forwarder = tailnet.device_at(peer, known) if forwarding.forwarded else None

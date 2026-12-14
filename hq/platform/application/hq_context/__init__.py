@@ -28,7 +28,7 @@ lazy from ..controller_page import controller_keys
 lazy from ..entity_links import entity_link
 lazy from ..findings import backup as backup_findings
 lazy from ..findings.derived import estate_findings, finding_key
-lazy from ..hq_self import hq_hostnames, own_machine, serving, site_label
+lazy from ..hq_self import hq_hostnames, own_machine, site_label
 lazy from ..problems import About, grouped, problems_by_part
 lazy from ..records import commands as records
 lazy from ..request import context as request_context
@@ -90,7 +90,7 @@ class HQContext:
 def hq_context(request: Any = None, *, principal: Principal) -> HQContext:
     """HQ as the page and the resource say it to ``principal``, for ``request`` when there is one."""
 
-    with projection_scope(seed=serving(request) if request is not None else None):
+    with projection_scope():
         return _context(request, principal)
 
 

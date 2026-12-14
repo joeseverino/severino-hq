@@ -189,6 +189,7 @@ class Server(uvicorn.Server):
                     if listener is None:
                         continue
                     self.servers.append(await self.serving(listener, self.config.http_protocol_class))
+                    serves_at(*listener.getsockname())
                     logger.info("serve.handed address=%s:%d", *listener.getsockname())
                     return
         finally:
@@ -210,7 +211,15 @@ class Server(uvicorn.Server):
         unix_server.remove_bound(PROBE_SOCKET, self.probe_bound)
 
 
+def serves_at(host: str, port: int) -> None:
+    """Say where this process serves HQ, as the development server says it
+    (``hq_self.listens_at``): in Uvicorn's own variables, before it serves."""
+
+    os.environ["UVICORN_HOST"], os.environ["UVICORN_PORT"] = host, str(port)
+
+
 def main() -> None:
+    serves_at(*LISTENS_AT)
     server = Server(config(), handoff=os.environ.get(HANDOFF, ""))
     # Ctrl-C ends the server as uvicorn's own command does, without a traceback.
     with contextlib.suppress(KeyboardInterrupt):

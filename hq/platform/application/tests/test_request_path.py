@@ -304,9 +304,7 @@ class ReadParityTests(TestCase):
         request = a_request(**NPM_HEADERS)
         with request_context.bind(request):
             served = list_resource("request.path", {}, principal=reader)
-        from ..hq_self import serving
-
-        with projection_scope(seed=serving(request)):
+        with projection_scope():
             page = serialize_request_path(request_path(request))
 
         self.assertEqual(served, page)
@@ -319,9 +317,7 @@ class ReadParityTests(TestCase):
         request = a_request(**NPM_HEADERS)
         with request_context.bind(request):
             served = list_resource("request.path", {}, principal=reader)
-        from ..hq_self import serving
-
-        with projection_scope(seed=serving(request)):
+        with projection_scope():
             decided = [result.check.id for result in request_path(request).connection.checks.results]
         sent = [layer["id"] for hop in served["items"] for layer in hop.get("layers", ())]
 

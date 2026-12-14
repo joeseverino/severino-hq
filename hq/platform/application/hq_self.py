@@ -7,6 +7,7 @@ nothing reconciles it.
 """
 
 import ipaddress
+import os
 import socket
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -43,10 +44,6 @@ def __getattr__(name: str) -> str:
 
 # Names a deployment answers to that are not a place anyone reaches it by.
 _NOT_A_SITE = frozenset({"localhost", "testserver"})
-
-# The projection key holding the address a request reached HQ on.
-_SERVED_AT = "hq.served_at"
-_SERVED_PORT = "hq.served_port"
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,22 +105,18 @@ def served_port(request: Any) -> int | None:
         return None
 
 
-def serving(request: Any) -> dict[str, Any]:
-    """A projection seed carrying the address and port ``request`` reached HQ on."""
+def listens_at() -> tuple[tuple[str, ...], int | None]:
+    """Where this process serves HQ: the address its server listens on, when it
+    can name a machine, and the port; () and None in a process serving nothing.
 
-    return {_SERVED_AT: served_at(request), _SERVED_PORT: served_port(request)}
+    A fact of the process, which each server sets in ``UVICORN_HOST`` and
+    ``UVICORN_PORT`` before it serves (``hq.config.serve``, ``tools/dev/serve.py``),
+    so every request and every answer derived ahead of one reads the same.
+    """
 
-
-def scoped_served_at() -> tuple[str, ...]:
-    """The address the current projection was seeded with, or ()."""
-
-    return read_once(_SERVED_AT, tuple)
-
-
-def scoped_served_port() -> int | None:
-    """The port the current projection was seeded with, or None."""
-
-    return read_once(_SERVED_PORT, lambda: None)
+    host = host_of(os.environ.get("UVICORN_HOST", ""))
+    port = os.environ.get("UVICORN_PORT", "")
+    return ((host,) if _matchable(host) else ()), (int(port) if port.isdigit() else None)
 
 
 @cache
@@ -213,7 +206,7 @@ def hq_machine(
     return owners.pop() if len(owners) == 1 else ""
 
 
-def hq_service(request: Any = None, *, catalog: Iterable[Any] | None = None) -> SelfService | None:
+def hq_service(*, catalog: Iterable[Any] | None = None) -> SelfService | None:
     """HQ's own service, or None when it answers at no name worth listing.
 
     The machine is the machine catalog's answer, so every page agrees.
@@ -223,7 +216,7 @@ def hq_service(request: Any = None, *, catalog: Iterable[Any] | None = None) -> 
     if not hostnames:
         return None
     if catalog is None:
-        catalog = machines.machine_catalog(served_at=served_at(request) if request is not None else None)
+        catalog = machines.machine_catalog()
     found = next((item for item in catalog if item.hq_hostnames), None)
     return SelfService(hostnames=hostnames, machine=found.name if found else "")
 

@@ -33,7 +33,7 @@ lazy from . import machines, services
 lazy from .containers.running import container_on, container_watchers
 lazy from .containers.state import ContainerState
 lazy from .expiry import days_until
-lazy from .hq_self import hq_service, scoped_served_at, scoped_served_port
+lazy from .hq_self import hq_service, listens_at
 lazy from .inventory import record_identity
 lazy from .known_hosts import operator
 lazy from .moments import moment
@@ -807,7 +807,7 @@ def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
     every page that draws a request's path draws the one it reads.
     """
 
-    own = hq_service(request, catalog=machines.machine_catalog())
+    own = hq_service(catalog=machines.machine_catalog())
     if own is None:
         return None
     walked = path_to(_asked_for(request, own))
@@ -841,8 +841,8 @@ def _to_hq(name: str, routes: tuple[Route, ...]) -> tuple[Route, ...]:
 
 
 def _hq_hop(own: Any) -> Hop:
-    served = ", ".join(scoped_served_at())
-    port = scoped_served_port()
+    at, port = listens_at()
+    served = ", ".join(at)
     return Hop(
         "hq",
         "HQ",

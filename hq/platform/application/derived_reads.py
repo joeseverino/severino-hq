@@ -35,7 +35,6 @@ lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
 lazy from .facts import stored_snapshot
 lazy from .glance import machine_metrics
-lazy from .hq_self import serving
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
 lazy from .paths import path_to
@@ -360,7 +359,7 @@ def list_request_path(*, principal: Principal | None = None) -> dict[str, Any]:
             "unread": ["not read: request, because this caller made no HTTP request to describe"],
         }
 
-    with projection_scope(seed=serving(request)):
+    with projection_scope():
         return serialize_request_path(request_path(request, principal))
 
 
