@@ -1,5 +1,5 @@
 {% load static %}{% comment %}
-fragment.js with every frame it clones: a notice of each tone, the warning
+fragment.js, after the requests it builds on (requests.js), with every frame it clones: a notice of each tone, the warning
 that ends in a link, and the messages' list. A page loads the script only
 through this part (ScriptFrameTests), so no page has it without its frames.
 
@@ -12,4 +12,5 @@ leaves out in an info notice, drawn only in the saved copy it runs in.
 <template data-notice-link="warning">{% notice tone="warning" %}<a href=""></a>{% endnotice %}</template>{% if saved_copy %}
 <template data-notice="info">{% notice tone="info" %}{% endnotice %}</template>{% endif %}{% endpartialdef %}
 {% include "partials/_messages.html#frame" %}
+<script src="{% static 'js/requests.js' %}" {% csp_nonce_attr %} defer></script>
 <script src="{% static 'js/fragment.js' %}" {% csp_nonce_attr %} defer></script>

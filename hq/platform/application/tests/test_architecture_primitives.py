@@ -14,20 +14,21 @@ from .source import template_files
 
 @tag("source", "tree")
 class FragmentPrimitiveTests(SimpleTestCase):
-    """Reads are one component: `static/js/fragment.js` and the part it asks for.
+    """Reads are one component: `static/js/fragment.js`, the requests it builds
+    on (`static/js/requests.js`), and the part it asks for.
 
     `lint:js` holds the scripts to it; this holds the templates that load
     and name its parts.
     """
 
-    PRIMITIVE = "fragment.js"
+    PRIMITIVE = ["requests.js", "fragment.js"]
 
     def test_the_primitive_loads_before_the_scripts_that_use_it(self):
         base = render_to_string("base.html")
         deferred = re.findall(r'js/([\w-]+\.js)"[^>]*\bdefer\b', base)
 
-        self.assertGreater(len(deferred), 1)
-        self.assertEqual(deferred[0], self.PRIMITIVE)
+        self.assertGreater(len(deferred), len(self.PRIMITIVE))
+        self.assertEqual(deferred[: len(self.PRIMITIVE)], self.PRIMITIVE)
 
     def test_every_part_a_template_names_is_one_a_template_defines(self):
         sources = [path.read_text(encoding="utf-8") for _name, path in template_files()]

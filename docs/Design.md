@@ -549,7 +549,8 @@ region). So a behavior either listens on the document and asks where an event
 landed, or sets up its elements through `hqFragment.each(selector, setup)`.
 That runs once for each element on the page as drawn and in every part placed
 since. *Gates:* `lint:js` (no other script fetches, reads a response as text,
-parses markup or keeps an interval, and fragment.js does each once; no script
+parses markup or keeps an interval, and the primitive, fragment.js and the
+requests.js it builds on, does each once; no script
 asks the page for an element at load outside `hqFragment.each`);
 `FragmentPrimitiveTests` (every named part is defined); `FragmentBrowserTests`
 (browser).
