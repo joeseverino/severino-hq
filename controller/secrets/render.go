@@ -114,7 +114,8 @@ type Runner struct {
 	Web    Web
 	Log    *slog.Logger
 	Now    func() time.Time
-	// Sleep waits between attempts, and hands the Connect client its wait. It
+	// Sleep waits between attempts: the Connect client's, the SSH identity
+	// lock's and the restarted container's. It
 	// is clock.Sleep outside a test; it stays a field because the render tests
 	// reach the Connect fake over real loopback, which a synctest bubble's
 	// fake clock cannot hold.
@@ -431,7 +432,7 @@ func (r *Runner) render(ctx context.Context, tree *install.Tree, status *secrets
 	// with, the application environment included: its in-place write truncates
 	// first. Taken before anything is touched, so a launcher that holds it
 	// longer than the wait leaves this run with nothing half done.
-	unlock, err := tree.LockSSH(ctx)
+	unlock, err := tree.LockSSH(ctx, r.Sleep)
 	if err != nil {
 		return result, err
 	}

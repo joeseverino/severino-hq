@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 )
 
 func tmpfs(string) error { return nil }
@@ -398,13 +400,13 @@ func TestSSHLockWaitsForAReaderAndGivesUpWithTheContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := tree.LockSSH(ctx); !errors.Is(err, ErrHost) {
+	if _, err := tree.LockSSH(ctx, clock.Sleep); !errors.Is(err, ErrHost) {
 		t.Fatalf("the exclusive lock was taken over a reader: %v", err)
 	}
 	if err := syscall.Flock(int(reader.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	unlock, err := tree.LockSSH(context.Background())
+	unlock, err := tree.LockSSH(context.Background(), clock.Sleep)
 	if err != nil {
 		t.Fatal(err)
 	}
