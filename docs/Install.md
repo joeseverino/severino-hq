@@ -194,7 +194,9 @@ everything about this host the repository does not hold.
    An unknown field, a non-loopback URL, or a value with quotes, `%`, `$` or a
    backslash is refused.
    `grants` and `automation` are optional
-   ([Tokens on the host](Deployment.md#tokens-on-the-host)).
+   ([Tokens on the host](Deployment.md#tokens-on-the-host)), as are `signer`
+   ([step 10](#single-sign-on)) and `local_events`
+   ([Senders on this host](#senders-on-this-host)).
 
 **Check:** the runner shows as idle under the repository's Actions runners,
 and the file parses:
@@ -405,10 +407,7 @@ sudo systemctl restart severino-hq-web
 ```
 
 `hq-host check` fails while the running web holds its key otherwise than
-`host.json` names, with that restart. Add `signer` only once a release that
-knows it runs on the host: an earlier `hq-host` refuses a `host.json` with a
-member it does not know, so its setup, `hq-host verify` and the controller's
-grants would stop reading the file until the deploy.
+`host.json` names, with that restart.
 
 On a host without a TPM, leave `signer` out and
 print what to register, which makes the key file the first time:
@@ -640,8 +639,7 @@ HQ is installed.
   Each deploy sets the host up again from `host.json`; rerun `hq-host install`
   when `host.json` changes between releases.
 - **Backup.** `hq-host install` enabled the nightly backup. It needs
-  `/etc/severino-hq/backup.env`, `sqlite3`, and `age` to encrypt
-  ([Backup](Backup.md)).
+  `/etc/severino-hq/backup.env` and `sqlite3` ([Backup](Backup.md)).
 
 ## When the first run fails
 
