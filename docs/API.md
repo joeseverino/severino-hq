@@ -34,7 +34,7 @@ A web operator holds every capability HQ has. A token holds less:
 | Token | Principal | Holds |
 |---|---|---|
 | Any client's | an agent, here as on `/api/mcp/` | the permissions the token was granted, never widened, within the role of the person who signed it in, if one did ([Security](Security.md#agents)) |
-| A client an administrator gave the `own_device` permission | a person's own device | its granted permissions uncapped, those held for a person in the browser included; the Agents pause does not stop it |
+| A client an administrator gave the `own_device` permission | a person's own device | the permissions the token was granted within its person's role, those held for a person in the browser included; the Agents pause does not stop it |
 
 An agent's call from a tailnet device does nothing until the person it acts for
 approves that device for its client on the Agents page. Until then it is a 403
@@ -614,7 +614,7 @@ command, derived from how the finding is settled, and `check` is the link that r
 second executor; every mutation still names and enters a registered capability.
 
 MCP's `get_findings` answers the same findings in a shape of its own
-(`hq/platform/mcp/finding_actions.py`, `schema_version` 4), since an agent
+(`hq/platform/mcp/finding_actions.py`, its `schema_version` `AGENT_FINDINGS_SCHEMA_VERSION`), since an agent
 cannot follow a web path. Every action is a tool call, `{label, tool,
 arguments}`, built from what the finding holds and never read out of a URL.
 
@@ -871,8 +871,8 @@ answer's schema component, since a `$ref` response takes no other field.
 `mise run lint` names it when it is behind.
 
 `manage.py test tests.fuzz.api_properties` generates bounded requests through
-Django's real WSGI middleware, using Schemathesis from the tools dependency
-set. Host cases have read authority. A synthetic capability tests authorized
+Django's real WSGI middleware, using Schemathesis from the `fuzz` dependency
+group. Host cases have read authority. A synthetic capability tests authorized
 writes and durable retry without provider effects. Each case rolls back
 database changes and blocks outbound connections. A text field that holds a
 document of a shape no JSON Schema keyword states (a release report) names it
