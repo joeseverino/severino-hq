@@ -67,22 +67,11 @@ func (f *issuance) lineageDir(t *testing.T) string {
 	return dir
 }
 
-// certbotLineage lays out a lineage the way certbot left one: live/ names
-// links into archive/.
-func (f *issuance) certbotLineage(t *testing.T, fullchain, privateKey []byte) {
+// savedLineage is a lineage an earlier issuance saved.
+func (f *issuance) savedLineage(t *testing.T, fullchain, privateKey []byte) {
 	t.Helper()
-	archive := filepath.Join(f.acmeDir, "config", "archive", "a")
-	live := f.lineageDir(t)
-	for _, dir := range []string{archive, live} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, data := range map[string][]byte{"fullchain": fullchain, "privkey": privateKey, "cert": fullchain, "chain": fullchain} {
-		_ = os.WriteFile(filepath.Join(archive, name+"1.pem"), data, 0o600)
-		if err := os.Symlink(filepath.Join("..", "..", "archive", "a", name+"1.pem"), filepath.Join(live, name+".pem")); err != nil {
-			t.Fatal(err)
-		}
+	if err := saveLineage(f.lineageDir(t), fullchain, privateKey); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -97,7 +86,7 @@ func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newIssuance(t)
 		oldChain, oldKey, _ := newTestPKI(t).leaf(2, tlsNow.AddDate(0, 0, 5), "a.example", "*.a.example")
-		f.certbotLineage(t, oldChain, oldKey)
+		f.savedLineage(t, oldChain, oldKey)
 
 		fullchain, privateKey, err := f.r.issueCertificate(t.Context(), issuanceSpec)
 		if err != nil {
@@ -222,7 +211,7 @@ func TestFailedIssuanceLeavesNoPartialLineage(t *testing.T) {
 					f := newIssuance(t)
 					oldChain, oldKey, _ := newTestPKI(t).leaf(2, tlsNow.AddDate(0, 0, 5), c.spec.Domains...)
 					if existing {
-						f.certbotLineage(t, oldChain, oldKey)
+						f.savedLineage(t, oldChain, oldKey)
 					}
 					c.prepare(f)
 					_, _, err := f.r.issueCertificate(t.Context(), c.spec)
@@ -250,7 +239,7 @@ func TestFailedIssuanceLeavesNoPartialLineage(t *testing.T) {
 
 // A certificate that does not cover the spec's names is never saved.
 func TestIssuedCertificateIsCheckedBeforeItIsSaved(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "live", "a")
+	dir := filepath.Join(t.TempDir(), "certificate", "a")
 	pki := newTestPKI(t)
 	chain, key, _ := pki.leaf(2, tlsNow.AddDate(0, 3, 0), "a.example")
 	if err := saveIssued(dir, issued{fullchain: chain, privateKey: key}, []string{"a.example", "b.example"}); err == nil {

@@ -689,10 +689,10 @@ func FuzzReadFirewall(f *testing.F) {
 
 func TestTheCertificateStateIsTheControllersWithoutFollowingLinks(t *testing.T) {
 	l := newLaunch(t)
-	if err := os.MkdirAll(filepath.Join(l.controller.ACME, "live", "example"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(l.controller.ACME, "certificate", "example"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(l.controller.ACME, "live", "example", "privkey.pem"), []byte("key"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(l.controller.ACME, "certificate", "example", "privkey.pem"), []byte("key"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
@@ -710,7 +710,7 @@ func TestTheCertificateStateIsTheControllersWithoutFollowingLinks(t *testing.T) 
 	l.run(t, Plan)
 
 	slices.Sort(owned)
-	want := []string{".", "escape", "live", "live/example", "live/example/privkey.pem"}
+	want := []string{".", "certificate", "certificate/example", "certificate/example/privkey.pem", "escape"}
 	if !slices.Equal(owned, want) {
 		t.Errorf("owned %v", owned)
 	}

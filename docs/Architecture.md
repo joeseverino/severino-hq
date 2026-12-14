@@ -1470,7 +1470,7 @@ never written to disk.
 
 The certificate gets a fresh P-256 key, and is saved only after it is checked
 against its names and key. `fullchain.pem` and `privkey.pem` are written beside
-`config/live/<name>/` and exchanged with it in one rename, so a reader sees the
+`certificate/<name>/` and exchanged with it in one rename, so a reader sees the
 old pair or the new one.
 
 Public DNS records reconcile and delete; their zone is declaration-only,
