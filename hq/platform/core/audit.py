@@ -13,7 +13,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from functools import cache
+from functools import cache, partial
 from logging import getLogger
 from typing import Any, Literal, overload
 from uuid import UUID
@@ -583,31 +583,41 @@ def record_event(
         **stamps.get("metadata", {}),
     }
 
-    required = required or database.changed()
-    try:
-        with transaction.atomic() if not required and transaction.get_connection().in_atomic_block else nullcontext():
-            row = AuditLog.objects.create(
-                user=user,
-                action=action,
-                object_type=object_type,
-                object_id=object_id,
-                object_repr=object_repr,
-                operation_id=operation_id,
-                connection=(str(connection or "").strip() or _connection_context.get())[:160],
-                message=message,
-                metadata=event_metadata,
-                **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
-            )
-    except Exception as exc:
-        # A stale transaction never commits, and runs again (``database.serialized``).
-        if required or isinstance(exc, Stale):
-            raise
-        logger.exception("Failed to write AuditLog entry")
+    write = partial(
+        AuditLog.objects.create,
+        user=user,
+        action=action,
+        object_type=object_type,
+        object_id=object_id,
+        object_repr=object_repr,
+        operation_id=operation_id,
+        connection=(str(connection or "").strip() or _connection_context.get())[:160],
+        message=message,
+        metadata=event_metadata,
+        **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
+    )
+    row = write() if required or database.changed() else best_effort(write)
+    if row is None:
         return None
     for rows in _tallies.get():
         rows.append(row)
     emit_line("audit.recorded", _line(row))
     return row
+
+
+def best_effort[T](write: Callable[[], T]) -> T | None:
+    """An audit write that never undoes the work around it: in a savepoint of
+    its own, its failure logged. A stale transaction, which runs again
+    (``database.serialized``), and an unbound door still raise."""
+
+    try:
+        with transaction.atomic() if transaction.get_connection().in_atomic_block else nullcontext():
+            return write()
+    except Stale, Unattributed:
+        raise
+    except Exception:
+        logger.exception("Failed to write AuditLog entry")
+        return None
 
 
 @contextmanager

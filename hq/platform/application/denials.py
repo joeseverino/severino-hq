@@ -6,23 +6,21 @@ minute. The credential is never recorded, and recording never blocks the
 refusal.
 """
 
-import logging
 import threading
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import partial
 from time import monotonic
 
 from django.utils import timezone
 
-from hq.platform.core.audit import Unattributed, emit_line, record_event
+from hq.platform.core.audit import best_effort, emit_line, record_event
 from hq.platform.core.models import AuditLog
 from hq.platform.core.write_bounds import Bound
 
 from .refusal_codes import Code
 from .ui import ended
 lazy from .capabilities import capability_title
-
-logger = logging.getLogger("severino.denials")
 
 LABEL = "Access denied"
 COALESCE_WINDOW = timedelta(seconds=60)
@@ -59,25 +57,19 @@ def record_denial(
         "authenticated": authenticated,
         **_device(device),
     }
-    try:
-        if not authenticated and _coalesce(interface, reason, source):
-            return
-        record_event(
-            action=AuditLog.Action.DENIED,
-            type_label=LABEL,
-            message=_message(reason, actor=actor, capability=capability, detail=detail),
-            metadata={**metadata, COUNT: 1},
-        )
-    except Unattributed:
-        # A door that bound nobody is a defect, never a failed write to shrug off.
-        raise
-    except Exception:  # noqa: BLE001 - best effort by contract
-        logger.warning(
-            "Refusal not recorded: %s on %s",
-            reason,
-            interface,
-            extra={"event": "audit.denial.unrecorded"},
-        )
+
+    def write() -> None:
+        if authenticated or not _coalesce(interface, reason, source):
+            # Raised to ``best_effort``, whose one savepoint holds the coalesced count's write too.
+            record_event(
+                action=AuditLog.Action.DENIED,
+                type_label=LABEL,
+                message=_message(reason, actor=actor, capability=capability, detail=detail),
+                metadata={**metadata, COUNT: 1},
+                required=True,
+            )
+
+    best_effort(write)
 
 
 def _device(device: str) -> dict[str, str]:
@@ -127,20 +119,19 @@ def record_limited(*, interface: str, reason: Code, actor: str, source: str = ""
             return
         closed = window
         opened = _windows[key] = _Window(now)
-    try:
+
+    def write() -> AuditLog:
         if closed is not None:
             _write_count(closed)
-        row = record_event(
+        return record_event(
             action=AuditLog.Action.DENIED,
             type_label=LABEL,
             message=_message(reason, actor=actor, capability="", detail=""),
             metadata={**metadata, COUNT: 1},
+            required=True,
         )
-    except Unattributed:
-        raise
-    except Exception:  # noqa: BLE001 - best effort by contract
-        logger.warning("Refusal not recorded: %s on %s", reason, interface, extra={"event": "audit.denial.unrecorded"})
-        return
+
+    row = best_effort(write)
     with _windows_lock:
         opened.row, opened.written = (row.pk, 1) if row is not None else (None, 0)
 
@@ -160,10 +151,7 @@ def settle(actor: str) -> None:
         ]
         windows = [_windows.pop(key) for key in closed]
     for window in windows:
-        try:
-            _write_count(window)
-        except Exception:  # noqa: BLE001 - best effort by contract
-            logger.warning("Refusal count not recorded", extra={"event": "audit.denial.unrecorded"})
+        best_effort(partial(_write_count, window))
 
 
 def _write_count(window: _Window) -> None:

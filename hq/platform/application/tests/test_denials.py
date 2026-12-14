@@ -2,6 +2,7 @@
 
 from unittest import mock
 
+from django.db import DatabaseError, transaction
 from django.test import TestCase
 
 from hq.platform.core.models import AuditLog
@@ -20,6 +21,20 @@ class NeverInTheWayTests(TestCase):
             record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, actor="example-agent")
 
         self.assertEqual(_denials().count(), 0)
+
+    def test_a_failed_count_never_undoes_the_change_around_it(self):
+        record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, authenticated=False, source="192.0.2.7")
+
+        def failing(row, **kwargs):
+            # As Django's own save fails: the transaction it is in is marked for rollback.
+            with transaction.mark_for_rollback_on_error():
+                raise DatabaseError("disk I/O error")
+
+        with transaction.atomic():
+            AuditLog.objects.bulk_create([AuditLog(action="updated", object_type="example", message="the change")])
+            with mock.patch.object(AuditLog, "save", failing):
+                record_denial(interface="mcp", reason=Code.AGENTS_PAUSED, authenticated=False, source="192.0.2.7")
+        self.assertTrue(AuditLog.objects.filter(object_type="example").exists())
 
 
 class WhoColumnTests(TestCase):
