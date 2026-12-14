@@ -34,6 +34,8 @@ from hq.platform.application.command_routes import command_url
 from hq.platform.application.decisions import item_anchor
 from hq.platform.application.effects import Effect
 from hq.platform.application.fragments import regions
+from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate import REQUEST, SSO, doors
@@ -460,6 +462,16 @@ class DemoBuild(TestCase):
             session[DEMO_SESSION_KEY] = True
             session.save()
             self._crawl(client, collected, _offered_words(owner))
+            self._save_dismissed(client)
+
+    def _save_dismissed(self, client: Client) -> None:
+        """Needs you with every row dismissed, which demo.js draws each row
+        the reader dismisses from, as HQ draws it."""
+
+        for part in ("doing", "told"):
+            client.post(f"{reverse('action_items_set_aside')}?part={part}", form_keyed(), secure=True)
+        response = client.get(reverse("action_items"))
+        (OUT / "__fragments__" / "dismissed.html").write_bytes(_inject(response.content.decode(), response))
 
     def _crawl(self, client: Client, collected: Path, searched: set[str]) -> None:
         fragments: dict[str, str] = {}

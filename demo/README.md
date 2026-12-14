@@ -121,7 +121,9 @@ cannot do four things HQ relies on, and each is handled here, never in HQ:
   says which kind it was ("The demo can't sort"). Each page
   carries the policy HQ sends for its own route, so the API reference loads.
 - **Forms** have nowhere to post. Dismissals are kept in the browser's
-  localStorage; a read command's form (a lookup) says the demo can't run it,
+  localStorage, and Needs you is drawn with them: each dismissed row from a
+  copy the build saves with every row dismissed, under its Dismissed fold.
+  A read command's form (a lookup) says the demo can't run it,
   any other form shows "Demo only: nothing was saved" as an HQ message, and
   a post a script sends (a page asking for its readings as it opens) is
   answered with nothing changed. Reset demo, in the user menu, clears
