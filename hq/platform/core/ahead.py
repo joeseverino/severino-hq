@@ -37,7 +37,7 @@ from django.db import connection
 from django.utils import timezone
 
 from hq.platform.application import derivations
-from hq.platform.core import first_visits, live, revisions
+from hq.platform.core import live, page_costs, revisions
 from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.wal_watch import Watch
@@ -98,7 +98,7 @@ class Keeper:
     def start(self, duties: tuple[Duty, ...] = (), *, visits: bool = False) -> None:
         """Start the thread, settling ``duties``, once it has read what it
         measures later writes from; with ``visits``, it then visits each
-        listed page (``first_visits``)."""
+        listed page (``page_costs.visit_listed``)."""
 
         self.duties = duties
         self._visits = visits
@@ -200,7 +200,7 @@ class Keeper:
                 if self._visits:
                     self._visits = False
                     try:
-                        first_visits.walk(self._between)
+                        page_costs.visit_listed(self._between)
                     except Exception:  # what it would have stored, a reader derives
                         logger.exception("ahead.first_visits_failed")
                 if not self._stopping.is_set():

@@ -6,19 +6,23 @@ data (controller/host/rehearse.go), so the numbers come from the measured releas
 repeat of a statement is a query the page runs again for another row (N+1), so
 `repeated_queries` grows with the rows a page draws.
 
-The walk signs in as the first active operator through a session of its own, which it deletes
-when it ends and never prints, and asks as a browser does through HQ's proxy: over HTTPS, at the
-site's own host.
+The walk reads as the active operator who signed in last, through a session of its own that
+records no sign-in, lasts minutes at most, is deleted when the walk ends and is never printed, and
+asks as a browser does through HQ's proxy: over HTTPS, at the site's own host. A starting web
+process walks the listed pages the same way once (``visit_listed``).
 """
 
+import logging
+import time
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from html.parser import HTMLParser
+from importlib import import_module
 from typing import Any, NamedTuple, override
 
 lazy from django.conf import settings
-lazy from django.contrib.auth import get_user_model
+lazy from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY, get_user_model
 lazy from django.db import connection
 lazy from django.test import Client
 
@@ -29,8 +33,12 @@ lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.role_choices import Role
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core import redirects
-lazy from hq.platform.core.dev_sign_in import new_session
 
+logger = logging.getLogger("severino.ahead")
+
+# How long the walk's session could sign a request in, in seconds, were the process to end before
+# it deletes it.
+LASTS = 300
 # Why a walk measured nothing, in the document it writes.
 NO_OPERATOR = "no active operator to sign in as"
 SIGNED_OUT = "the walk was answered signed out"
@@ -61,21 +69,75 @@ def walk(pages: list[str]) -> dict[str, Any]:
         "extensions": [{"id": plugin.id, "version": plugin.version} for plugin in installed_plugins()],
         "pages": {},
     }
+    try:
+        with closing(as_operator(pages)) as asked:
+            said["pages"] = {page: cost(client, page) for page, client in asked}
+    except _NoOperator:
+        return said | {"unread": NO_OPERATOR}
+    except _SignedOut:
+        return said | {"unread": SIGNED_OUT}
+    return said
+
+
+def visit_listed(between: Callable[[], bool] = lambda: True) -> int:
+    """Ask each listed page once, while ``between``, run before each, says to go on; how many
+    were asked. A starting process does, so no reader's visit is its first (ahead.keeping)."""
+
+    started, visited = time.monotonic(), 0
+    try:
+        with closing(as_operator(listed_pages(), between)) as asked:
+            for page, client in asked:
+                _answer(client, page)
+                visited += 1
+    except _NoOperator:
+        return 0
+    logger.info("ahead.first_visits pages=%d ms=%d", visited, (time.monotonic() - started) * 1000)
+    return visited
+
+
+def as_operator(pages: list[str], between: Callable[[], bool] = lambda: True) -> Iterator[tuple[str, Client]]:
+    """Each of ``pages`` while ``between``, run before each, says to go on, with a client that
+    reads as the active operator who signed in last."""
+
     operator = (
-        get_user_model()._default_manager.filter(person_role__role=Role.OPERATOR, is_active=True).order_by("pk").first()
+        get_user_model()
+        ._default_manager.filter(person_role__role=Role.OPERATOR, is_active=True)
+        .order_by("-last_login", "pk")
+        .first()
     )
     if operator is None:
-        return said | {"unread": NO_OPERATOR}
-    session = new_session(operator)
+        raise _NoOperator
+    session = _session(operator)
     client = Client(HTTP_HOST=settings.SEVERINO_SITE_HOST, raise_request_exception=False)
     client.cookies[settings.SESSION_COOKIE_NAME] = session.session_key
     try:
-        said["pages"] = {page: cost(client, page) for page in pages}
-    except _SignedOut:
-        return said | {"unread": SIGNED_OUT}
+        for page in pages:
+            if not between():
+                return
+            yield page, client
     finally:
         session.delete()
-    return said
+
+
+def _session(user):
+    """A saved session that reads as ``user``'s, made without signing them in.
+
+    Saved, because a page reads its session from the store by its cookie, and with single sign-on
+    on, one with no live ID token is sent to the identity provider (``oidc.HQSessionRefresh``)
+    whoever the request names. ``login`` would record a sign-in on every walk."""
+
+    session = import_module(settings.SESSION_ENGINE).SessionStore()
+    session[SESSION_KEY] = user._meta.pk.value_to_string(user)
+    session[BACKEND_SESSION_KEY] = settings.AUTHENTICATION_BACKENDS[0]
+    session[HASH_SESSION_KEY] = user.get_session_auth_hash()
+    session.set_expiry(LASTS)
+    session["oidc_id_token_expiration"] = session.get_expiry_date().timestamp()
+    session.save()
+    return session
+
+
+class _NoOperator(Exception):
+    """No active operator to read the pages as."""
 
 
 class _SignedOut(Exception):

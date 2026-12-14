@@ -583,11 +583,12 @@ A new process has remembered nothing. It has loaded none of the modules a page
 needs and compiled none of its templates, and after a release no answer is
 stored for it either, since the cache's key carries the code's identity
 (`code_identity`). So once its first pass ends, the thread visits each listed
-page (`core.first_visits`), wherever templates are cached. It visits as the
+page (`page_costs.visit_listed`), wherever templates are cached. It visits as the
 active operator who signed in last, through Django's test client in this
 process. Between two pages it waits for requests that are deriving and
 settles its duties. What the pages ask is stored and remembered like any
-reader's, so the first visit a person makes finds it warm. The walk reads
+reader's, so the first visit a person makes finds it warm. The walk, the one
+`manage.py page_costs` measures pages with in perf and a release's rehearsal, reads
 through a session of its own because a page reads its session from the store
 by its cookie, and with single sign-on on, `oidc.HQSessionRefresh` sends a
 session without a live ID token to the identity provider. That session is

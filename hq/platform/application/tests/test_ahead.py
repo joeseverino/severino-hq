@@ -425,7 +425,7 @@ class KeeperThreadTests(TransactionTestCase):
 
         with (
             mock.patch.object(ahead, "STOPS_WITHIN", 60.0),
-            mock.patch.object(ahead.first_visits, "walk", walk),
+            mock.patch.object(ahead.page_costs, "visit_listed", walk),
             ahead.keeping(visits=True),
         ):
             started.set()
