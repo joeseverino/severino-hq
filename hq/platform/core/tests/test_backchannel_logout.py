@@ -136,13 +136,15 @@ class BackchannelLogoutTests(CallbackMixin, TestCase):
             bridged("events", {"source": "local", "events": [arrival]})
 
     def test_a_token_forwarded_by_the_hosts_events_worker_ends_its_persons_sessions(self):
+        from hq.domains.control_plane.bridge_actions import CONTROLLER
         from hq.domains.control_plane.models import InboundEvent, InboundOutcome
 
         self._forwarded(_logout_token(), "example-delivery")
 
         self.assertEqual([self._live(key) for key in [*self.sessions, self.others]], [False, False, False, True])
         ended = AuditLog.objects.get(action=AuditLog.Action.LOGOUT, object_id=str(self.person.pk))
-        self.assertEqual(ended.metadata["sessions"], 3)
+        # The provider's act, written as the controller's that carried it.
+        self.assertEqual((ended.metadata["sessions"], ended.actor), (3, CONTROLLER))
         event = InboundEvent.objects.get()
         self.assertEqual((event.subject, event.outcome, event.source), (SUBJECT, InboundOutcome.APPLIED, "local"))
 

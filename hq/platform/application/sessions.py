@@ -22,7 +22,7 @@ lazy from . import tokens
 lazy from .capabilities import run_capability
 lazy from .refusal_codes import Door, answered_by
 lazy from .refusal_status import refusal_of
-lazy from .security import internal_principal
+lazy from .security import Principal
 
 # The capability the identity provider's back-channel logout runs.
 SIGN_OUT = "session.sign_out"
@@ -102,10 +102,15 @@ class Logout:
     subject: str = ""
 
 
-def end_sessions(token: str) -> Logout:
+def end_sessions(token: str, *, principal: Principal) -> Logout:
     """End the HQ sessions a back-channel logout ``token`` names, once it
     verifies: the one way a logout is acted on, whether the provider posted
-    it here or through the events Worker on HQ's host."""
+    it here or through the events Worker on HQ's host.
+
+    ``principal`` is the door's that carried the token, so the sign-out is
+    written as the provider's act through it: HQ's logout endpoint, or the
+    controller, whose binding is in force on the bridge.
+    """
 
     try:
         claims = tokens.decode(
@@ -135,7 +140,7 @@ def end_sessions(token: str) -> Logout:
     ran = run_capability(
         SIGN_OUT,
         {"subject": subject.strip(), "sid": str(claims.get("sid") or "")},
-        principal=internal_principal("oidc-backchannel-logout"),
+        principal=principal,
         idempotency_key=jti,
     )
     if ran.answer.get("ok"):

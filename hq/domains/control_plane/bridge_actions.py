@@ -360,7 +360,7 @@ def _job(parameters: Parameters, payload: Any) -> Any:
 
 def _events(parameters: Parameters, payload: Any) -> Any:
     del parameters
-    return apply_events(payload)
+    return apply_events(payload, principal=internal_principal(CONTROLLER))
 
 
 def _schedule(parameters: Parameters, payload: Any) -> Any:
