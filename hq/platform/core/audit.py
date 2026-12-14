@@ -8,7 +8,7 @@ to whoever the request being answered signed in (``request.context``).
 
 import json
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
@@ -35,11 +35,12 @@ lazy from hq.platform.application.labels import capfirst, plural
 lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.request.identity import signed_in
 
-from . import speculation, tracing
+from . import database, speculation, tracing
 from .attribution import OperationContext, bound
 from .audit_words import REDACTED, changes_said
 from .facets import Facet, Timing, as_metadata as facet_metadata
 from .models import AuditLog, object_type_label
+from .sqlite.base import Stale
 
 logger = getLogger("severino.audit")
 
@@ -536,14 +537,10 @@ def record_event(
     connection: str = "",
     name: str = "",
 ) -> AuditLog | None:
-    """Write an audit row, optionally failing the surrounding transaction.
-
-    Signals and informational events remain best-effort so an unavailable
-    audit sink cannot make unrelated reads or housekeeping fail. Mutating
-    application services can pass ``required=True`` when committed state
-    without its audit record would violate their contract. ``name`` is what a
-    person calls the object when the row is written, where its own name is a
-    key they do not know it by and its model registered no ``named``.
+    """Write an audit row: a change's own (in a transaction that changed a
+    row, or ``required``) commits with it or neither does, and any other is
+    best effort, in a savepoint of its own. ``name`` is what a person calls
+    the object, where its own name is a key and its model registered no ``named``.
     """
 
     # A page fetched on a guess does nothing worth recording, so it does not
@@ -586,23 +583,26 @@ def record_event(
         **stamps.get("metadata", {}),
     }
 
+    required = required or database.changed()
     try:
-        row = AuditLog.objects.create(
-            user=user,
-            action=action,
-            object_type=object_type,
-            object_id=object_id,
-            object_repr=object_repr,
-            operation_id=operation_id,
-            connection=(str(connection or "").strip() or _connection_context.get())[:160],
-            message=message,
-            metadata=event_metadata,
-            **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
-        )
-    except Exception:
-        logger.exception("Failed to write AuditLog entry")
-        if required:
+        with transaction.atomic() if not required and transaction.get_connection().in_atomic_block else nullcontext():
+            row = AuditLog.objects.create(
+                user=user,
+                action=action,
+                object_type=object_type,
+                object_id=object_id,
+                object_repr=object_repr,
+                operation_id=operation_id,
+                connection=(str(connection or "").strip() or _connection_context.get())[:160],
+                message=message,
+                metadata=event_metadata,
+                **({"created_at": stamps["created_at"]} if "created_at" in stamps else {}),
+            )
+    except Exception as exc:
+        # A stale transaction never commits, and runs again (``database.serialized``).
+        if required or isinstance(exc, Stale):
             raise
+        logger.exception("Failed to write AuditLog entry")
         return None
     for rows in _tallies.get():
         rows.append(row)

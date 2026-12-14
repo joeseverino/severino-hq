@@ -103,7 +103,8 @@ class DatabaseWrapper(base.DatabaseWrapper):
         self.next_optimistic = False
         # Inside a transaction begun optimistically that has not written yet.
         self.reading = False
-        self.stale = False
+        # Whether the transaction begun last went stale, kept once it ends, and its ``total_changes`` as it began.
+        self.stale, self.began = False, 0
 
     @override
     def create_cursor(self, name=None):
@@ -123,6 +124,7 @@ class DatabaseWrapper(base.DatabaseWrapper):
 
     @override
     def _start_transaction_under_autocommit(self):
+        self.stale, self.began = False, self.connection.total_changes
         if not self.next_optimistic:
             super()._start_transaction_under_autocommit()
             _note_holder(self.settings_dict["NAME"])
@@ -142,7 +144,7 @@ class DatabaseWrapper(base.DatabaseWrapper):
     def running(self, execute, query, *args):
         head = query.lstrip()[:9].upper()
         # Marks still run, so the blocks it is inside end as they began.
-        if self.stale and not head.startswith(MARKS):
+        if self.stale and self.in_atomic_block and not head.startswith(MARKS):
             raise Stale("This transaction read what another has since changed.")
         upgrades = self.reading and writes(query)
         try:
@@ -172,21 +174,18 @@ class DatabaseWrapper(base.DatabaseWrapper):
             # Even where the code it ran caught the error, it never commits.
             self._rollback()
             raise Stale("This transaction read what another has since changed.")
-        self._ended()
+        self.reading = False
         return super()._commit()
 
     @override
     def _rollback(self):
-        self._ended()
+        self.reading = False
         return super()._rollback()
 
     @override
     def _close(self):
-        self._ended()
+        self.reading = False
         return super()._close()
-
-    def _ended(self) -> None:
-        self.reading, self.stale = False, False
 
 
 def _note_path(database: str) -> Path:

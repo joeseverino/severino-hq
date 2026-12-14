@@ -9,6 +9,7 @@ from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 
 from hq.platform.core import bindings, database
+from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
 
 
@@ -97,13 +98,30 @@ class WriteLockTests(TransactionTestCase):
                 seen.append(AuditLog.objects.filter(object_type="report").count())
             if len(seen) == 1:
                 self.assertEqual(another_writer(), "wrote")
-            AuditLog.objects.create(action="created", object_type="example", message=f"saw {seen[-1]}")
+            # Best effort: its own failure is caught where it is written.
+            record_event(action="created", type_label="example", message=f"saw {seen[-1]}")
             after.append(another_writer())
 
-        database.serialized(work)
+        with bindings.operation_context(interface="web", actor="example", operation="example.write"):
+            database.serialized(work)
         self.assertEqual(seen, [0, 1])
         self.assertEqual(self.written(), ["saw 1"])
         self.assertIn("database is locked", after[-1])
+
+    def test_a_change_commits_only_with_its_row_and_a_record_beside_none_undoes_nothing(self):
+        with patch.object(AuditLog.objects, "create", side_effect=RuntimeError("db")):
+            with self.assertRaises(RuntimeError), transaction.atomic():
+                AuditLog(action="updated", object_type="example.change", message="the change").save()
+                record_event(action="updated", type_label="example.import")
+            with self.assertRaises(RuntimeError):
+                record_event(action="updated", type_label="example.import", required=True)
+        self.assertFalse(AuditLog.objects.filter(object_type="example.change").exists())
+        with transaction.atomic():
+            self.assertIsNone(
+                record_event(action="viewed", type_label="example.viewed", metadata={"unwritable": object()})
+            )
+            AuditLog(action="updated", object_type="example.change", message="the change").save()
+        self.assertTrue(AuditLog.objects.filter(object_type="example.change").exists())
 
     def test_a_statement_holds_the_lock_only_when_it_writes(self):
         statements = {

@@ -3,7 +3,6 @@ import inspect
 import pkgutil
 from annotationlib import Format
 from dataclasses import dataclass
-from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
 
@@ -146,15 +145,3 @@ class AuditSdkTests(TestCase):
             event.metadata,
             {"actor": "example-client", "changed": 2, "interface": "cli", "operation": "example.import"},
         )
-
-    def test_required_audit_event_fails_closed(self):
-        with (
-            patch.object(AuditLog.objects, "create", side_effect=RuntimeError("db")),
-            self.assertRaises(RuntimeError),
-        ):
-            record_operation("example.import", "Imported.", required=True)
-
-    def test_best_effort_audit_event_preserves_signal_safety(self):
-        with patch.object(AuditLog.objects, "create", side_effect=RuntimeError("db")):
-            event = record_operation("example.refresh", "Refreshed.")
-        self.assertIsNone(event)
