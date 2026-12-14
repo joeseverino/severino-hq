@@ -5,10 +5,12 @@ import io
 import json
 from unittest import mock
 
+from asgiref.sync import async_to_sync
+from django.conf import settings
 from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.models import Session
 from django.core.management import call_command
-from django.test import TestCase, modify_settings
+from django.test import AsyncClient, TestCase, modify_settings
 
 from hq.platform.application import derivations
 from hq.platform.application.plugin_testing import installed, sibling
@@ -78,13 +80,31 @@ class VisitListedTests(TestCase):
         derivations.forget()
         self.addCleanup(derivations.forget)
 
-    def test_what_a_page_asks_is_remembered_for_the_pass(self):
-        operator()
-        with as_production(), mock.patch.object(page_costs, "listed_pages", return_value=["/"]):
-            self.assertEqual(page_costs.visit_listed(), 1)
+    def test_a_readers_first_visit_is_answered_from_what_the_walk_derived(self):
+        user = operator()
+        with as_production():
+            # A reader signed in before the process started, who arrives
+            # through the server: the request carries where it was reached (an
+            # ASGI scope), as the walk's does not.
+            client = AsyncClient()
+            async_to_sync(client.aforce_login)(user)
+            with mock.patch.object(page_costs, "listed_pages", return_value=["/"]):
+                self.assertEqual(page_costs.visit_listed(), 1)
+            # The walk's own session is gone; the reader's stays.
+            self.assertEqual(Session.objects.count(), 1)
+            reader = {
+                "path": "/",
+                "query_string": "",
+                "scheme": "https",
+                "server": ("192.0.2.10", 8000),
+                "headers": [(b"host", settings.SEVERINO_SITE_HOST.encode())],
+            }
 
-        self.assertTrue(derivations._remembered())
-        self.assertFalse(Session.objects.exists())
+            with derivations.counting() as (ran, _served):
+                response = async_to_sync(client.request)(**reader)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(dict(ran), {})
 
     def test_it_stops_when_told_to(self):
         operator()

@@ -20,7 +20,7 @@ from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
 from .containers.running import Running, container_watchers
 from .containers.state import ContainerCount
-from .hq_self import hq_hostnames, hq_machine, scoped_served_at
+from .hq_self import hq_hostnames, hq_machine, listens_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import host_of, machines_index, observed_answers, points_at_host
 from .machine_aliases import same_machine
@@ -203,18 +203,14 @@ def _own(address: str) -> bool:
     return network_of(host) != "loopback" and host.lower() != "localhost"
 
 
-def machine_catalog(*, served_at: tuple[str, ...] | None = None) -> tuple[Machine, ...]:
+def machine_catalog() -> tuple[Machine, ...]:
     """Every machine anything has reported, with what ties to it, read once
-    per projection and shared by every caller in it.
+    per projection and shared by every caller in it."""
 
-    ``served_at`` is the address a request reached HQ on; left out, the
-    projection's (see ``hq_self.serving``), else none.
-    """
-
-    return read_once(f"machines.catalog:{served_at!r}", lambda: _catalog(served_at))
+    return read_once("machines.catalog", _catalog)
 
 
-def _catalog(served_at: tuple[str, ...] | None) -> tuple[Machine, ...]:
+def _catalog() -> tuple[Machine, ...]:
     connections = connection_rows()
     containers = _containers()
     opened = _reached(connections)
@@ -237,7 +233,7 @@ def _catalog(served_at: tuple[str, ...] | None) -> tuple[Machine, ...]:
         index,
         hq_names,
         observed_answers() if hq_names else {},
-        served_at=scoped_served_at() if served_at is None else served_at,
+        served_at=listens_at()[0],
         devices=present.values(),
     )
     hq_on = aliases.get(hq_on, hq_on)
@@ -317,13 +313,13 @@ def _host_addresses(containers: dict[str, list[Running]]) -> dict[str, str]:
     return {host: found[0].host_address for host, found in containers.items() if found and found[0].host_address}
 
 
-def machine(name: str, *, served_at: tuple[str, ...] | None = None) -> Machine | None:
+def machine(name: str) -> Machine | None:
     """A machine by its name, or by another name it is known as: a tailnet
     device name that is the same machine as a declared one, or the key it was
     declared under, for instance."""
 
     wanted = name.strip().lower()
-    catalog = machine_catalog(served_at=served_at)
+    catalog = machine_catalog()
     return next(
         (item for item in catalog if item.name.lower() == wanted),
         next(

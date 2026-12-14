@@ -875,8 +875,8 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_DEBUG_TOOLBAR_IPS` | development | who sees the toolbar; loopback by default |
 | `HQ_DEV_PROFILE` | development | the development server's profile, `secure` for `dev` or `scratch` for `dev:scratch`; set by mise.toml |
 | `HQ_DEV_ACCOUNT` | development | the scratch server's throwaway account, which its sign-in link signs in; set by mise.toml |
-| `UVICORN_HOST` | development | the address a development server listens on; the scratch sign-in link is routed only on loopback |
-| `UVICORN_PORT` | development | the port a development server listens on, which its sign-in link names; set by `tools/dev/serve.py` once it has bound it |
+| `UVICORN_HOST` | platform | the address the server listens on, which places HQ's own machine; set by the image's server before it serves, and for a development server by its task; the scratch sign-in link is routed only on loopback |
+| `UVICORN_PORT` | platform | the port the server listens on, which HQ's own path and the scratch sign-in link name; set by the image's server before it serves, and by `tools/dev/serve.py` once it has bound it |
 | `HQ_DEV_SEED` | development | the data set the scratch database was seeded with; `empty` adds a line to the server's log naming the command that fills it; set by `tools/dev/dev.sh` |
 | `HQ_WATCH_URL` | development | the HQ address `mise run watch` signs in to and streams from ([Watching a resource](Development.md#watching-a-resource)) |
 | `HQ_WATCH_CLIENT` | development | the identity provider client `mise run watch` signs in as, a person's own device |

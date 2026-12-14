@@ -13,7 +13,7 @@ from typing import Any
 lazy from .cadence import recently_used
 lazy from .demo import showing_demo
 lazy from .domains import composition
-lazy from .hq_self import scoped_served_at, scoped_served_port
+lazy from .hq_self import listens_at
 
 # The estate: what is declared, what the controller observed, and the readings
 # and registry records joined to them.
@@ -89,8 +89,8 @@ def composed_variant() -> tuple[Any, ...]:
 def estate_variant(principal: Any = None) -> tuple[Any, ...]:
     """What an estate derivation depends on besides rows and the clock.
 
-    Who is reading, since a projection is narrowed to what they may see; the
-    address and port the request reached HQ on, which place HQ's own service;
+    Who is reading, since a projection is narrowed to what they may see; where
+    this process serves HQ, which places HQ's own service;
     and whether HQ is in use, which sets the sweep interval a finding quotes.
     """
 
@@ -101,7 +101,7 @@ def estate_variant(principal: Any = None) -> tuple[Any, ...]:
             principal.interface,
             tuple(sorted(str(item) for item in principal.capabilities)),
         )
-    return (*reader, tuple(scoped_served_at()), scoped_served_port(), recently_used())
+    return (*reader, *listens_at(), recently_used())
 
 
 # A part of a page names the read set it is drawn from, and the live stream
