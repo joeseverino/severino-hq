@@ -14,8 +14,6 @@
 //                     A part around the control that names its own address
 //                     (`data-fragment`, a dialog's panel) is fetched from
 //                     there. Only a part that cannot be had loads the page
-//   form[data-ask-auto] asks when the page is showing, with nobody pressing
-//                     anything
 //   data-ask-outcome  the page draws how the work ended, failure included
 //   data-ask-said     what an ask nobody pressed says of its work, in the
 //                     tone `data-ask-tone` names, which it says in its note
@@ -258,29 +256,6 @@
     landing.forEach((control) => land(control));
   };
 
-  // Only while the page is showing: a tab in the background asks for nothing,
-  // and asks again when it is brought back, which costs nothing if HQ finds
-  // the readings still fresh. The server decides what is read and whether it
-  // is due; this only says the page is being looked at, and is answered with
-  // the control drawn again.
-  // One inside a shut dialog is not being looked at: it asks when the dialog
-  // opens, or when the part holding it arrives in an open one. Each asks once
-  // while the page is showing, so the control it is answered with, placed
-  // again, does not ask again.
-  const asked = new Set();
-  const askAuto = (root = document) => {
-    if (!showing()) return;
-    root.querySelectorAll("[data-ask] form[data-ask-auto]").forEach((form) => {
-      if (form.closest("dialog:not([open])")) return;
-      const control = form.closest("[data-ask]");
-      if (isLive(control) || asked.has(control.id)) return;
-      if (control.id) asked.add(control.id);
-      hqFragment
-        .swap(control, { url: form.action, method: "POST", body: new FormData(form), background: true })
-        .catch(() => {});
-    });
-  };
-
   // A press refused at once (fragment.js) stored nothing to draw, so the
   // control says it as it says a failure the server drew: its sentence, in
   // the words and tone of the frame, the button's title, the row's open line.
@@ -310,25 +285,6 @@
   });
 
   placed(document);
-  askAuto();
-  document.addEventListener("visibilitychange", () => {
-    asked.clear();
-    askAuto();
-  });
-  // A part of the page drawn again may hold work under way, ended, or an ask
-  // of its own.
-  document.addEventListener("hq:fragment", (event) => {
-    placed(event.target);
-    askAuto(event.target);
-  });
-  // `toggle` does not bubble.
-  document.addEventListener(
-    "toggle",
-    (event) => {
-      if (!(event.target instanceof HTMLDialogElement && event.target.open)) return;
-      event.target.querySelectorAll("[data-ask]").forEach((control) => asked.delete(control.id));
-      askAuto(event.target);
-    },
-    true,
-  );
+  // A part of the page drawn again may hold work under way or ended.
+  document.addEventListener("hq:fragment", (event) => placed(event.target));
 })();

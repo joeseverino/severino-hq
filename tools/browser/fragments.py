@@ -484,7 +484,7 @@ class FragmentBrowserTests(BrowserGate):
         state = self.page.evaluate(
             "(note) => ({asks: document.querySelectorAll('[data-ask]').length,"
             " newNote: document.querySelector(note).was !== true,"
-            " named: [...document.querySelector('form[data-ask-auto]').elements].some((field) => field.matches(note))})",
+            " named: [...document.querySelector('form[data-fragment-auto]').elements].some((field) => field.matches(note))})",
             note,
         )
         self.assertEqual(state, {"asks": 1, "newNote": True, "named": True})

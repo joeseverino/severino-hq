@@ -87,7 +87,7 @@
   const asking = (control, url, askers) =>
     [...control.querySelectorAll(askers)].some((asker) => (asker.formAction || asker.action) === url.href);
   const asksAt = (url) => [...document.querySelectorAll("[data-ask][id]")]
-    .filter((control) => asking(control, url, "[data-ask-button], form[data-ask-auto]"));
+    .filter((control) => asking(control, url, "[data-ask-button], form[data-fragment-auto]"));
   const readAgain = async (url) => {
     let page = await (await plainFetch(demo.served)).text();
     asksAt(url).filter((control) => asking(control, url, "[data-ask-button]")).forEach((control) => {

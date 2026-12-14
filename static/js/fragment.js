@@ -430,6 +430,7 @@ const hqFragment = (() => {
       if (!root.isConnected) return;
       expire(root);
       root.dispatchEvent(new CustomEvent("hq:fragment", { bubbles: true }));
+      send(root);
     });
     listen();
   };
@@ -743,15 +744,46 @@ const hqFragment = (() => {
     });
   };
 
+  // A form marked `data-fragment-auto` is the page asking, with nobody
+  // pressing anything, for what it was drawn without. It is sent while the
+  // page is showing and the form is in view, once for each form and region:
+  // the answer that draws it again, while what it asked for is on its way,
+  // does not ask again. A tab brought back, or a disclosure or dialog
+  // opened, asks again, which costs nothing if what it asks for is fresh.
+  const autoSent = new Set();
+  const autoKey = (form, region) => `${form.action} ${region.id}`;
+  const send = (root) => {
+    if (document.visibilityState !== "visible") return;
+    within(root, "form[data-fragment-auto]").forEach((form) => {
+      const region = regionFor(form);
+      if (!region || closed(form) || region.dataset.fragmentLive) return;
+      const key = autoKey(form, region);
+      if (autoSent.has(key)) return;
+      autoSent.add(key);
+      swap(region, { url: form.action, method: "POST", body: new FormData(form), background: true })
+        .catch(() => {});
+    });
+  };
+
   // A disclosure or a dialog that opens reads what it held back: both fire
   // `toggle`, which does not bubble.
   document.addEventListener(
     "toggle",
     (event) => {
-      if (event.target.open) reveal(event.target);
+      if (!event.target.open) return;
+      reveal(event.target);
+      within(event.target, "form[data-fragment-auto]").forEach((form) => {
+        const region = regionFor(form);
+        if (region) autoSent.delete(autoKey(form, region));
+      });
+      send(event.target);
     },
     true,
   );
+  document.addEventListener("visibilitychange", () => {
+    autoSent.clear();
+    send(document.documentElement);
+  });
 
   const declaredRegion = (control) => {
     if (control.dataset.fragmentTarget) return document.getElementById(control.dataset.fragmentTarget);
@@ -922,16 +954,6 @@ const hqFragment = (() => {
     }
   });
 
-  // A form marked `data-fragment-auto` is sent once by the page that drew
-  // it: the page asking for what it was drawn without. Opening a page is not
-  // a request to stay signed in, so it never renews a session.
-  const auto = (form) => {
-    const region = regionFor(form);
-    if (!region) return;
-    swap(region, { url: form.action, method: "POST", body: new FormData(form), background: true })
-      .catch(() => {});
-  };
-
   // A script's setup for the elements a selector matches, run once for each:
   // on the page as drawn, and in every part placed since, so an element an
   // answer brings in is set up as the one it replaced was. A setup that
@@ -951,10 +973,7 @@ const hqFragment = (() => {
   reveal(document);
   expire(document.documentElement);
   listen();
-  // Only the page as drawn: an answer to the form is drawn with it again
-  // while a reading is still due, and sending it then would ask forever.
-  // eslint-disable-next-line no-restricted-syntax -- sent once per page, never per part placed
-  document.querySelectorAll("form[data-fragment-auto]").forEach(auto);
+  send(document.documentElement);
 
   return { swap, fail, each };
 })();
