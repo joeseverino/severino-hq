@@ -438,6 +438,8 @@ UPDATE = SequenceSpec(
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
         "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY),
+        # Another playbook releases it on its machine, so its apply is held back saying so.
+        "released-elsewhere": Example("app-update-released-elsewhere", _MERGED, APPLY, IDLE, APPLY),
     },
 )
 

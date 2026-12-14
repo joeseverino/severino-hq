@@ -223,8 +223,8 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         if watcher is not None:
             capabilities = resource_capabilities(watcher, running=container.verbs)
             actions.extend(
-                verb_action(verb, watcher.key, allowed, origin=self.request.get_full_path())
-                for verb, allowed in capabilities.page_actions
+                verb_action(verb, watcher.key, origin=self.request.get_full_path())
+                for verb in capabilities.page_verbs
                 if verb in LIFECYCLE_VERBS
             )
         elif container:

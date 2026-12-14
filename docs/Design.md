@@ -81,8 +81,7 @@ It never opens with a question word and holds no pronoun, no
 everything/each/every and no clause saying what the part holds. A kicker over
 a heading names the group, never a word the heading says again.
 
-The Vale style `tools/lint/vale/styles/Plain` swaps each retired name for the
-one name per thing:
+A thing has one name. Those a page most often reaches for:
 
 | Thing | Its one name |
 | --- | --- |
@@ -95,7 +94,9 @@ one name per thing:
 | a wait | "shortly" |
 
 A capability and the button that runs it say the same words.
-*Gate:* `lint:prose`, over the paths `tools/lint/vale/.vale.ini` gives Plain.
+*Gate:* `lint:prose`, whose Vale style `tools/lint/vale/styles/Plain` swaps
+each retired label for its one name (`Retired.yml`), over the paths
+`tools/lint/vale/.vale.ini` gives it.
 
 **A sentence says what is true, in a few plain words.** A value HQ does not
 have and has no reason to give is left out, and its row with it: never "Not
@@ -198,7 +199,7 @@ dividers at any width and a short last row ends in plain surface.
 
 A band of a fixed count lays out as whole even rows (never 3+1). A band counts
 its own cells (not a dialog a cell opens, not its note) and takes the tracks
-for that count, two to six (`--tracks-2-1` up to `--tracks-6-3-1`). A lone
+for that count, two to six (the `--tracks-*` tokens in figures.css). A lone
 cell takes the band, so no page says how many it holds.
 
 A part that draws a band marks its box `data-band` (the facts and the
@@ -247,24 +248,26 @@ filling the view edge to edge and scrolled as the page scrolls
 `{% block document %}`; `lint:file-rules` fails any other template that
 empties the footer and any other rule that fills the view from the column.
 
-**One menu.** `.overflow-menu` for "more actions", a section group's dropdown
-in the header, the user menu and a dashboard reading's panel are one primitive:
-a `[data-menu]` holding a button and the `popover` it names with
-`popovertarget`. The browser opens the panel in the top layer and closes it on
-Escape, a press outside or another menu opening, then hands focus back to the
-button, with no script. A menu inside another, such as a section's links in the
-open sections drawer, leaves the outer one open. The panel hangs from its own
-button by anchor positioning (`anchor-scope: --menu`, page.css "Menus"). It
-hangs below the button from its right edge, or from its left where that would
-cross the screen (`position-try-fallbacks: flip-inline`, decided against the
-viewport). A section's links open from its left edge, and in the drawer beside
-the list, down or up from their row on the side with more height, held to it
-and scrolling when longer (`position-try-order`), so every link can be reached
-on any screen. A menu opens on a press. A section group also opens on hover where
-the pointer can hover, and a press then keeps it open. WebKit has no
-`interestfor`, so a few lines of app.js do that one job, and the browser still
-opens, closes and dismisses the popover. Inside a menu every control is a plain
+**One menu.** `.overflow-menu` for "more actions", the user menu and a fact's
+panel (a dashboard reading's among them) are one primitive: a `[data-menu]`
+holding a button and the `popover` it names with `popovertarget`. The browser
+opens the panel in the top layer and closes it on Escape, a press outside or
+another menu opening, then hands focus back to the button, with no script. A
+menu inside another leaves the outer one open. The panel hangs from its own
+button by anchor positioning (`anchor-scope: --menu`, page.css "Menus"),
+below the button from its right edge, or from its left where that would cross
+the page's gutter (`position-try-fallbacks: flip-inline`, decided against the
+viewport). A menu opens on a press. Inside a menu every control is a plain
 row; a destructive one is only its color.
+
+A section group in the header is a disclosure of its links, one of a set that
+opening one closes the others of (`<details name>`,
+`partials/_site_header.html`). On the bar its links hang beneath it from its
+left edge by the same anchor positioning; in the open sections drawer they
+open in place, as an accordion does. A few lines of app.js give a group what
+a menu has (a press outside or Escape closes it, Escape handing focus back to
+its button) and open it on hover where the pointer can hover, a press then
+keeping it open.
 
 Every popover open is one floating panel, a menu's, a fact's, the sections
 drawer, a filter bar's folded choices and a table's filter alike: its frame is
@@ -354,32 +357,21 @@ between an age and a moment. The year is said only when it is not this one. The 
 neither wraps inside itself.
 
 A page shows them through the built-in `|when` filter, which wraps the words
-in `<time datetime title>`. Its forms are `moments.WHEN_FORMS`, where a new one is added. The `datetime` is what a table sorts on, so a date
-column needs nothing else.
-
-| Write | Says | For |
-| --- | --- | --- |
-| `{{ at\|when }}` | "5 minutes ago", or "Oct 3, 9:29 AM" past a day, the exact moment on hover | a moment, on any page |
-| `when:"at"` | "Oct 3, 9:29 AM" however near | a sentence, after "from" or "until", where an age would not read |
-| `when:"day"` | "Oct 3" | a day |
-| `when:"exact"` | "Oct 3, 2026, 9:29:15 AM CDT" | a printed page, which has no hover |
-| `when:"weekday"`, `"month"`, `"numeral"` | "Monday", "October 2026", "3" | a calendar |
-| `when:"dateline"` | "Wednesday, Nov 18" | the day a page opens on, over its title |
-| `when:"length"` | "5 minutes", either way from now | a wait |
-| `when:"since"` | "since 9:29 AM" today, "since Oct 3" before | how long a state has held; the form says the "since" |
-| `when:"expiry"` | "expires in 3 days", "expired 4 days ago" | a deadline |
-| `{{ at\|when_text }}` | the words of any form, as plain text | an attribute, or a table cell's line, which sorts on the first `<time>` it holds |
-| `when_range` | "Oct 3 – Oct 9", a year both ends share said once | a run of days |
+in `<time datetime title>`, the exact moment on hover. Its forms
+(`when:"at"`, `when:"day"`, and the rest) are `moments.WHEN_FORMS`, each with
+the words it writes and what it is for, where a new one is added;
+`{{ at|when_text }}` writes a form's words as plain text, for an attribute or
+a table cell's line, which sorts on the first `<time>` it holds. The
+`datetime` is what a table sorts on, so a date column needs nothing else.
 
 `when` is the only way a template writes a moment. HQ's engine
-(`hq/platform/core/template_engine.py`) has no `date`, `time`, `timesince`,
-`timeuntil` or `{% now %}`, so a template that asks for one fails as it
-compiles.
+(`hq/platform/core/template_engine.py`) withholds `date`, `time`, `timesince`,
+`timeuntil` and `{% now %}` (`WITHHELD`), so a template that asks for one
+fails as it compiles.
 
 A column's weekday heading is a label its projection writes, and a machine
-value (a `?month=` address) is built by the view. Extensions get all five from
-`hq_sdk.ui`.
-*Gate:* `test_a_template_that_writes_a_moment_itself_fails_as_it_compiles`.
+value (a `?month=` address) is built by the view. Extensions get the moment
+functions from `hq_sdk.ui`.
 
 A count's plural has one owner too: `counted`, which spells a single noun
 through `labels.plural` ("2 entries"). A phrase gives its plural too
@@ -437,11 +429,19 @@ and read from there, so a page and the button it describes cannot disagree.
 
 - A link that runs a command is `action_links.command_action`, which takes a
   `variant` of the declared words and no label.
-- A finding's `FindingRemedy` says its command's words too, or its own
-  `intent` where the command's name would not say what this press does ("Add
-  an access list"), declared once on the remedy. An intent names no value: the
-  row it stands in names the thing, and a name would stretch the button past a
-  phone's width.
+- Whether a press would succeed is its command's to say, declared once on its
+  handler (`integration_specs.refused_when`). Every press is drawn through
+  `capabilities.refusal`, which asks it without effect of what the press
+  names, so one the command would refuse is drawn unusable with that sentence,
+  and the runner asks it again before the handler, so a call made anyway is
+  refused in the same words. A page passes no reason of its own.
+- A finding's press says its command's words too, or the `intent` of the
+  `Does` or `Runs` that names its command where the command's name would not
+  say what this press does ("Add an access list")
+  (`hq/platform/application/findings/steps.py`). Whether it is offered is its
+  command's, as every press's is. An intent names no value: the row it stands
+  in names the thing, and a name would stretch the button past a phone's
+  width.
 - A template names a button with `{% words "name" "variant" %}`, in a control
   and in a sentence that says which one to press.
 
@@ -491,20 +491,8 @@ somebody opens it, or a reading its queue is drawn from is due (below).
 refreshed in place or asked again is a *region*: an element that says where it
 comes from, and nothing else. `static/js/fragment.js` is the one script that
 fetches a part, parses it and puts it in place, and the one timer that asks
-again.
-
-| On the element | Means |
-| --- | --- |
-| `data-fragment="<url>"` | a region, and the address that answers it; empty for the page it is on |
-| `data-fragment-name="<part>"` | the part asked for by name, sent as `X-Fragment` |
-| `data-fragment-load` | a placeholder, fetched when the page is up or when the disclosure or dialog around it opens |
-| `data-fragment-live="<set>"` | asked again when a change to that read set commits, for as long as the server keeps drawing the attribute |
-| `data-fragment-until="<seconds>"` | beside it: asked again once that many seconds pass, where it reads otherwise with no change to hear (a read nobody answered by the end of its wait) |
-| `data-fragment-part="<key>"` | inside a region: replaced one by one, and only when changed, while nothing around them changed; else the region is placed whole |
-| `data-fragment-links` | links and forms inside that lead to the region's own page are answered in place |
-| `data-fragment-history="replace"` | an in-place answer replaces the address; a region given another value is not answered in place, since nothing restores its entry on Back |
-| `data-fragment-failure`, `data-fragment-fallback` | what the region says when it cannot be had, and the page that answers the same thing |
-| `data-fragment-target="<id>"` on a link or form | its answer belongs in that region; empty for the region it is inside |
+again. Its opening comment says what each `data-fragment` attribute a region,
+a link or a form carries means.
 
 On the server a part is `{% partialdef name inline %}` in the page's own
 template, so the page and the part are one definition. Any `PageMixin` view
@@ -547,11 +535,15 @@ reaches radios only with Option-Tab, and WebKit stops matching
 matches; a ring drawn on `:focus` would also follow a click in Chromium.
 
 A swap keeps what the reader did: the keyboard stays on the control that was
-pressed, a disclosure with an id stays as it was, the page does not scroll,
-and the region is `aria-busy` while it waits. A newer question for a region
-ends the older one. A question that fails falls back to the link or form it
-enhanced; a post is never sent twice, and says what went wrong beside the
-form. A session that ended says so and offers the way back in. A hidden tab
+pressed, a disclosure with an id stays as it was, a field they changed and
+have not sent keeps what they typed, the page does not scroll, and the region
+is `aria-busy` while it waits. A newer question for a region ends the older
+one, and no answer lands over a part answered to a question asked after it.
+A read nobody pressed for (a live refresh, a placeholder) waits for the
+reader's own question on the same part, and one overtaken asks again, so it
+reads the part as the reader left it. A question that fails falls back to the
+link or form it enhanced; a post is never sent twice, and says what went
+wrong beside the form. A session that ended says so and offers the way back in. A hidden tab
 holds no stream, and one brought back hears what changed while it was away.
 
 Script that needs a part calls `hqFragment.swap(region, {url})`; script that
@@ -561,8 +553,9 @@ region). So a behavior either listens on the document and asks where an event
 landed, or sets up its elements through `hqFragment.each(selector, setup)`.
 That runs once for each element on the page as drawn and in every part placed
 since. *Gates:* `lint:js` (no other script fetches, reads a response as text,
-parses markup or keeps an interval, and fragment.js does each once; no script
-asks the page for an element at load outside `hqFragment.each`);
+parses markup or keeps an interval, and the primitive, fragment.js and the
+requests.js it builds on, does each once; no script asks the page for an
+element at load outside `hqFragment.each`);
 `FragmentPrimitiveTests` (every named part is defined); `FragmentBrowserTests`
 (browser).
 
@@ -764,8 +757,8 @@ Decoration:
    in `hq/platform/core/part_examples/`, which the `Part` names. An entry that
    draws several parts together goes in the module of its family under
    `families/`, the prefix of its name (`table/`, `form/`); a new family is a
-   new module there, imported by the catalog's `__init__.py` and listed in
-   `test_browser_probes.py`'s `MODULES`.
+   new module there, imported by the catalog's `__init__.py`, and the guards
+   over the browser modules find it themselves (`tools/tests/browser_modules.py`).
    The entry is drawn through the part's own partial or tag, and held by the
    whole survey. An entry whose state is not on the page by itself says so as
    its premise, a finding of the survey wherever the entry is read. An

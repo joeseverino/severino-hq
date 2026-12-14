@@ -36,7 +36,6 @@ from .record_errors import Sentence, worded
 from .routes import reverse
 from .tone import Phrase, Tone, words_and_tone
 from .ui import button_classes, ended
-lazy from . import cadence
 lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
 lazy from .cadence import every_sweep
 lazy from .facts import stored_snapshots
@@ -477,7 +476,7 @@ def _untried(asked: datetime) -> Standing:
     failed when none is arriving to take it. Readings in a database copied from
     elsewhere are no controller of this HQ's (``WorkerStanding.here``)."""
 
-    controller = cadence.controller_standing()
+    controller = ReadMoments.now().controller
     until = asked + read_request_lifetime()
     if controller.here and controller.seen_at is not None and controller.seen_at > asked:
         return Standing(RUNNING, REFRESHING, since=asked, until=until)

@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import wraps
-from typing import TYPE_CHECKING, Annotated, Any, Final, final
+from typing import TYPE_CHECKING, Annotated, Any, Final, cast, final
 
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -26,7 +26,7 @@ lazy from hq.platform.core.audit import bound_who, say_on_save
 lazy from hq.platform.core.models import AuditLog
 
 from .answer_clock import reached
-from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, in_way_of, subject_by
+from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
 from .command_fields import Describe
 from .contracts import Effect
 from .derivations import as_of
@@ -34,7 +34,7 @@ from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, seri
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .references import Kind, Reference
 from .refusal_codes import Code
-from .refusal_status import refusal_of, refuse
+from .refusal_status import RefusalEnvelope, refusal_of, refuse
 from .sealing import Sealed, sealer
 from .security import (
     INTERNAL_INTERFACE,
@@ -50,6 +50,7 @@ from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import command_action
 lazy from .approval_review import asked, ends, work
+lazy from .automation_runs import held_words
 lazy from .capabilities import execute_approved, validate_command
 lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
@@ -140,7 +141,7 @@ def _window() -> timedelta:
 
 def hold_for_approval(
     spec, payload: dict[str, Any], command: Any, target: Any, *, principal: Principal
-) -> HeldCall | None:
+) -> HeldCall | RefusalEnvelope | None:
     """Hold this call for a person, or return nothing if it needs no holding.
 
     The one call site is the capability runner, immediately after authority and
@@ -167,10 +168,10 @@ def hold_for_approval(
         # that is already waiting, so a caller that retries learns nothing new
         # and creates nothing new.
         return _awaiting(existing, repeated=True)
-    # A call something under way would refuse is refused now, as its handler
+    # A call its command would refuse now is refused now, as its handler
     # would refuse it, rather than held for an Approve that could not run.
-    if (waiting := in_way_of(spec, command)) is not None:
-        raise waiting.refusal
+    if (refused := capabilities.declared_refusal(spec, capabilities.named_by(spec, command, target))) is not None:
+        return cast(RefusalEnvelope, refused.answer())
     outstanding = ApprovalRequest.objects.filter(
         requested_actor=principal.actor,
         requested_person_key=principal.person_key,
@@ -550,17 +551,21 @@ def _unappliable(held: ApprovalRequest) -> Refusal | None:
     """Why approving ``held`` now could not apply it, or None: its subject
     moved since it was asked, so its press would settle it stale, as a call
     that no longer validates or measures (a machine gone) does; or something
-    under way stands in its way (``in_way_of``), named and linked until it ends."""
+    its command would refuse it now (``refused_when``), saying why: a run in
+    its way named and linked until it ends."""
 
     spec = capabilities.capability_spec(held.capability)
     try:
         command = validate_command(spec, held.payload, held.target or None)
         if moved(held, spec, command):
             return Refusal(MOVED)
-        waiting = in_way_of(spec, command)
+        refused = capabilities.declared_refusal(spec, capabilities.named_by(spec, command, held.target or None))
     except HostRefusal, PydanticValidationError:
         return Refusal(MOVED)
-    return None if waiting is None else Refusal(waiting.waits, waiting.refusal, href=waiting.href)
+    if refused is None:
+        return None
+    holding = held_words(refused.details)
+    return Refusal(holding.waits, href=holding.href) if holding is not None else Refusal(refused.said)
 
 
 def _decision_link(approval_id: Any, decision: str) -> ActionLink:

@@ -46,7 +46,7 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
 | --- | --- |
 | A person in the browser | their role's capabilities, as resolved at their last sign-in or renewal |
 | An agent a person signed in (a token naming them in `sub`) | its grant, within that person's role as its token's `groups` resolve it |
-| A person's registered device | its grant, within that person's role as its token's `groups` resolve it |
+| A person's own device (its client holds `own_device`) | its grant, within that person's role as its token's `groups` resolve it |
 | A machine's own token (its subject `client-<client_id>`) | its grant, less a person's own settings, pins and set-asides |
 | A person with no role, or a token naming one | nothing: a token is refused with 403 at either door |
 | Any other token naming no person (its subject its client, or none) | nothing: refused with 403 at either door |
@@ -90,8 +90,6 @@ What each subject holds, with `HELD_ONLY_AT` and `NEEDS_A_PERSON` applied on top
   token by about four thirds of their length; HQ's server takes a
   request head of up to 16 KiB, so a person in more groups than that
   holds is refused.
-- Every account that existed before roles holds `operator` until its next
-  sign-in resolves it.
 - The Agents page names each agent's person, their role and when it was last
   confirmed. It splits its grant into what is in force, what HQ's settings
   hold back and what lies beyond its person's role, by the same rule its token
@@ -1103,8 +1101,8 @@ Worker run on the host ([below](#the-worker-on-hqs-host)). Setting it up is
   id it holds has every event after it. A listener that reconnects presents the last id it handled (`Last-Event-ID`, a number) and
   is sent exactly the events after it; one whose id the log no longer holds,
   or that holds none (0), is told so and HQ reads everything again. A
-  listener of the release before the log, which sends no header, is sent
-  each event as it is, since the Worker deploys apart from HQ's release. Only a
+  listener that sends no header is sent each event without its id and
+  nothing from the log. Only a
   socket of the current token is sent the log, so the log adds nothing a
   socket could not already hear.
 - Every event a verified request carries is forwarded, one HQ takes or not,
@@ -1384,8 +1382,8 @@ nothing leaked.
       plain HTTP is worth trying, indefinitely.
 - [ ] The container runs read-only, with every capability dropped,
       `no-new-privileges`, a pids limit and a memory limit
-      (`controller/host/web.go`). `/tmp` is the only
-      writable path outside the volumes.
+      (`controller/host/web.go`). Outside its volumes it writes only its
+      `/tmp` and `/run/hq-web` tmpfs and its own spool volume.
 - [ ] The host image and the composed image are cosign-signed by this
       repository's own workflows, the composition verifies the host image
       before building on it, and the deploy verifies the composition before
@@ -1431,8 +1429,8 @@ nothing leaked.
 - [ ] The app environment's source of truth is the 1Password app-environment
       item. It is rendered to the root-only noswap tmpfs at
       `/run/severino-hq-secrets/web/`, never to the runner-writable checkout,
-      and the entrypoint sources it; the on-host `.env` contains no secrets
-      and cannot redirect the bind.
+      and `hq-host run-web` binds it read-only into the container, where HQ's
+      settings read it (`SEVERINO_APP_ENV_PATH`).
 - [ ] HQ stores exactly one class of secret: a certificate an operator generated
       themselves and asked HQ to install. Its private key is sealed to the
       controller, whose private half the web never holds
@@ -1454,8 +1452,10 @@ nothing leaked.
       reports, and a writer reads it only through `admission`, which refuses
       a stand-in.
 - [ ] Provider credentials remain outside the web container entirely. The
-      controller report guard rejects any status carrying a key named
-      `private`, `secret`, `token`, `password`, or `credential`.
+      bridge strikes in place every string of a controller report that has a
+      secret's shape or sits under a name a secret travels under
+      (`hq/domains/control_plane/secret_shapes.py`, its words in
+      `secret_words.py`), and keeps the rest of the report.
 - [ ] The Connect reader token can read only the vault `host.json` names. It
       is a host-bound encrypted systemd credential, never a file in that vault.
       Without a TPM, the credential key sits on the same disk as the
@@ -1489,12 +1489,15 @@ nothing leaked.
 
 ## What HQ does not do
 
-- Talk to the public internet from the app server *with a credential*. The
-  outbound calls HQ does make are narrow and named: the content index, and the
-  two public-registry lookups behind `lookup.name.read` / `lookup.address.read`.
-- Give a lookup a credential. The lookups carry none, which is why they are
-  allowed to run in the web process, rather than being queued through the
-  controller like provider work.
+- Talk to the public internet from the app server *with a credential*. Every
+  outside read the web process makes goes through one reader
+  (`fetch` in `hq/platform/application/http_read.py`) and carries none: the
+  content index, the public-registry lookups behind `lookup.name.read` and
+  `lookup.address.read`, GitHub's public API, an image registry's anonymous
+  pull token, OSV, and a person's picture from their identity provider.
+- Give a lookup a credential. The reads above carry none, which is why they
+  run in the web process, rather than being queued through the controller
+  like provider work.
 - Read contact submissions from the web process. The controller reads and
   changes them through the Cloudflare API connection.
 - Run a customer portal, or answer a webhook itself. Providers' webhooks

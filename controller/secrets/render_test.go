@@ -101,6 +101,11 @@ func sshConnection(n int) item {
 	}}
 }
 
+// unreached is the Connect deadline of a case not about that deadline: longer
+// than any test binary runs, so a loaded machine never turns its outcome. A
+// case about the deadline sets its own.
+const unreached = 24 * time.Hour
+
 func newHost(t *testing.T, items ...item) *machine {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -124,7 +129,7 @@ func newHost(t *testing.T, items ...item) *machine {
 			Layout: install.Layout{SecretDir: filepath.Join(root, "secrets"), RuntimeDir: runtime, WebDir: filepath.Join(runtime, "web"),
 				RootUID: os.Getuid(), RootGID: os.Getgid(), WebUID: os.Getuid(), WebGID: os.Getgid()},
 			RegistryPath:   "../../hq/config/controller-connections.json",
-			ConnectTimeout: 5 * time.Second, FullEvery: 24 * time.Hour, HealthAttempts: 12, HealthInterval: 5 * time.Second,
+			ConnectTimeout: unreached, FullEvery: 24 * time.Hour, HealthAttempts: 12, HealthInterval: 5 * time.Second,
 		},
 		Mounts: func(string) error { return h.mountErr },
 		open: func(endpoint string, token connect.Token) (*connect.Client, error) {
@@ -1074,7 +1079,7 @@ func TestAnUnhealthyRestartIsRetriedUntilItIsHealthy(t *testing.T) {
 		t.Fatalf("the owed restart waited for Connect: %v %+v", err, result)
 	}
 	h.fake.Set(func(s *connecttest.State) { s.Unavailable = 0 })
-	h.runner.Config.ConnectTimeout = 5 * time.Second
+	h.runner.Config.ConnectTimeout = unreached
 	if result := h.ok(); result.Restarted || h.web.restarts != 4 {
 		t.Fatalf("a healthy container was restarted again: %+v", result)
 	}
@@ -1120,10 +1125,10 @@ func TestNothingInstalledIsTouchedWhileALauncherHoldsTheLock(t *testing.T) {
 		rotated := secretToken + "-rotated"
 		vault.Items[0].Fields[3].Value = &rotated
 	})
-	// Long enough for the read before the lock on a loaded machine; the run
-	// then waits on the lock until this ends.
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// The run's first wait is on the launcher's lock, and ends the run there.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	h.runner.Sleep = func(context.Context, time.Duration) error { cancel(); return nil }
 	if _, err := h.runner.Run(ctx); Class(err) != "host" {
 		t.Fatalf("the renderer went ahead under a launcher's lock: %v", err)
 	}

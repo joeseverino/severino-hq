@@ -33,7 +33,6 @@ lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, appr
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
 lazy from .asks import IDLE, Standing
-lazy from .command_routes import command_reach
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .deploy_flow import deploy_from
@@ -440,11 +439,12 @@ class UpdateAction:
 
     @property
     def remedy(self) -> Does:
-        url, _ = command_reach(self.capability, self.target)
-        return Does(self.capability, url=url, method="POST")
+        return Does(self.capability, self.target, method="POST")
 
-    def control(self, back: str, refused: str = "") -> PageAction | None:
-        return PageAction.command(self.capability, self.target, primary=True, query={"next": back}, refused=refused)
+    def control(self, back: str) -> PageAction | None:
+        """Its control, drawn unusable with its capability's reason while the press would be refused."""
+
+        return PageAction.command(self.capability, self.target, primary=True, query={"next": back})
 
 
 @dataclass(frozen=True, slots=True)
@@ -517,7 +517,7 @@ class UpdateState:
         page its step is taken on (``step``)."""
 
         if press := self.yours:
-            return press.control(back, refused=self.approval.held)
+            return press.control(back)
         return PageAction.of(self.step) if self.step else None
 
     @property
@@ -617,7 +617,7 @@ def _standing(item: Container) -> UpdateState | None:
             move,
             ended(f"Merged in {managed.repository}, not applied"),
             UpdateAction(APPLY, {"repository": managed.repository, "app": managed.app, "head_sha": head}),
-            apply_of(managed.repository, head, (item,), identity),
+            apply_of(managed.repository, head, merged_of(managed.repository, managed.app), identity),
             managed=managed,
             plan=plan_to(item, pinned.reference()) if pinned else None,
             to_tag=pinned.tag if pinned else "",

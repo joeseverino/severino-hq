@@ -17,12 +17,12 @@ Where every pin lives, and how to move one.
 | cosign, on the host, in every workflow and in an extension's admission | `mise.toml`, checksums in `mise.lock`; the host's verifier, `controller/host/verifier.gen.go`, is generated from that lock's linux-x64 entry, and an admission installs it from the host checkout's lock | `lint:controller`, which fails a stale `verifier.gen.go`; `hq-host install` checks the download against its digest |
 | The API reference bundle | `static/vendor/scalar/standalone.js`, version and SHA-256 in `UPSTREAM` | a test |
 
-A plain `uv sync` installs the runtime dependencies and the `dev` and
-`tools` groups, the ones `[tool.uv] default-groups` names. The other groups
-install only for the tasks that name them with `uv run --group`: `browser`
-(Playwright) for the browser gates and `dev:look`, `fuzz` (Schemathesis) for
-`test:api-properties`. `test_group_imports.py` holds every module outside
-such a task to the default groups' imports.
+A plain `uv sync` installs the runtime dependencies and the groups
+`[tool.uv] default-groups` names in `pyproject.toml`. Every other group of
+its `[dependency-groups]`, each with what reads it beside it, installs only
+for a task that names it with `uv run --group`. The image installs a hashed
+export with every default group omitted. `test_group_imports.py` holds every
+module outside such a task to the default groups' imports.
 
 ## Updates
 
@@ -39,7 +39,9 @@ Renovate moves that workflow's own action and image too.
 - **One weekly pull request**, `deps: update dependencies`, opened on Monday:
   every minor, patch and digest update across uv, mise, Actions, Go, npm,
   Docker, the runner image, Trivy, Cordon and the API reference bundle. A
-  release is proposed once it is 7 days old.
+  release is proposed once it is 7 days old. Playwright, mise and uv each
+  move on a pull request of their own, with the image or package that must
+  match their release.
 - **Lock maintenance**, `deps: lock file maintenance`, the same day: it
   refreshes what only `uv.lock`, `mise.lock` and the npm locks name. Renovate
   never groups it with other updates.

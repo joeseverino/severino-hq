@@ -147,16 +147,22 @@ class RevisionTests(TestCase):
         revisions.install()
         self.assertIsNotNone(revisions.read().of([READING]))
 
-    def test_install_drops_a_trigger_for_a_table_no_model_owns(self):
+    def test_install_forgets_a_table_no_model_owns(self):
+        """A deleted model leaves its trigger and its revision behind; once
+        both are gone, the key that moves with every table stands again."""
+
         with connection.cursor() as cursor:
             cursor.execute(
                 f'CREATE TRIGGER "{revisions.TRIGGER_PREFIX}gone_insert" AFTER INSERT ON '
                 f'"{READING}" BEGIN SELECT 1; END'
             )
+        Revision.objects.create(name="gone", value=3)
 
         revisions.install()
 
         self.assertNotIn(f"{revisions.TRIGGER_PREFIX}gone_insert", revisions.read().triggers)
+        with projection_scope():
+            self.assertIsNotNone(derivations.every_revision())
 
 
 class AutocommitRevisionTests(TransactionTestCase):
@@ -186,6 +192,27 @@ class AutocommitRevisionTests(TransactionTestCase):
             self.assertEqual(_revision(READING), before)
             self.assertEqual(count(), 0)
             self.assertEqual(len(calls), 2)
+
+
+class SerializedDerivationTests(TransactionTestCase):
+    def test_a_capability_deriving_before_it_writes_holds_no_writer_back(self):
+        """Work ``serialized`` runs takes the write lock at its own first
+        write, however much it derives before it, and what it derived is
+        stored once it commits."""
+
+        from hq.platform.core.database import holds_write_lock, serialized
+
+        with declared("test.serialized", reads=("core.UpstreamReading",)) as (register, calls):
+            count = register(_readings)
+
+            def work():
+                count()
+                return holds_write_lock()
+
+            self.assertFalse(serialized(work))
+            with projection_scope():
+                count()
+            self.assertEqual(len(calls), 1)
 
 
 class ConcurrentDerivationTests(TransactionTestCase):
@@ -593,6 +620,8 @@ SAMPLES = {
     "dashboard.links": lambda s: _of("outward_links", "offered_links")(),
     "automation.adopting_ends": lambda s: _of("automation_sources", "_ends")(),
     "calendar.mine": lambda s: _of("hq.domains.calendars.services", "entry_events")(*WINDOW),
+    "read_requests.moments": lambda s: _of("read_requests", "_moments")(),
+    "read_requests.pending": lambda s: _of("read_requests", "_pending")(),
     **{
         f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))
         for name in ("certificates", "registrations", "deploys", "containers", "changes")

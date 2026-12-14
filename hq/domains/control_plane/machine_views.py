@@ -153,18 +153,14 @@ def policy_edit(key: str) -> PageAction | None:
 
 def _route_approval(device: ManagedResource | None) -> PageAction | None:
     """The press that approves the routes a machine advertises, through its
-    tailnet device, unusable with the reason its connection gives."""
+    tailnet device, where its kind takes it."""
 
-    allowed = (
-        resource_capabilities(device, running=()).actions.get(OperationRequest.Action.APPROVE_ROUTES)
-        if device is not None
-        else None
-    )
-    if allowed is None:
+    if (
+        device is None
+        or OperationRequest.Action.APPROVE_ROUTES not in resource_capabilities(device, running=()).actions
+    ):
         return None
-    return PageAction.command(
-        ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key, refused=allowed.refused
-    )
+    return PageAction.command(ACTION_CAPABILITY[OperationRequest.Action.APPROVE_ROUTES], device.key)
 
 
 # The policy test's dialog, which the tailnet page's head and a machine's page open.
@@ -460,9 +456,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
             return ()
         if len(self.playbooks_here) == 1:
             here, hosts = self.playbooks_here[0], (normalized_hostname(self.record["name"]),)
-            # A run already in its way draws the press refused, rather than refusing its form.
-            refused = here.in_way.sentence if here.in_way else ""
-            only = PageAction.command(here.capability, variant=HERE, query={"hosts": hosts}, refused=refused)
+            only = PageAction.command(here.capability, variant=HERE, query={"hosts": hosts})
             return (only,) if only is not None else ()
         dialog = PageDialog("run-playbook", RUN_HERE, "control_plane/_run_playbook.html")
         return (PageAction(RUN_HERE, reverse("control_plane:playbooks"), modal=dialog),)

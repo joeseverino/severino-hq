@@ -103,13 +103,13 @@ const builtMarkup = {
     "Markup is the server's: clone a <template> the partial that owns the region draws (`template.content.firstElementChild.cloneNode(true)`), never build an element in a script.",
 };
 
-// In fragment.js each of these happens once, where a disable comment says
+// In the primitive each of these happens once, where a disable comment says
 // so; a second one is refused, and a comment left over is reported unused.
 // The parser is declared and called, never handed out, so no script outside
 // the closure can reach the policy's sink.
 const oncePerPage = [
-  { object: "window", property: "fetch", message: "fragment.js crosses the session boundary in hqFetch alone." },
-  { object: "window", property: "setTimeout", message: "fragment.js keeps one timer, hqEvery's." },
+  { object: "window", property: "fetch", message: "requests.js crosses the session boundary in hqFetch alone." },
+  { object: "window", property: "setTimeout", message: "requests.js keeps one timer, hqEvery's." },
   { property: "parseFromString", message: "fragment.js parses markup in parse alone." },
   { property: "createPolicy", message: "fragment.js mints the page's one Trusted Types policy, in parse." },
 ];
@@ -144,6 +144,10 @@ const loadTimeQuery = {
   message:
     "An element found once at load is lost when a fragment replaces its part: set it up through `hqFragment.each(selector, setup)`, or listen on the document.",
 };
+
+// The primitive's files: the session boundary and the one loop
+// (requests.js), and the reads built on them (fragment.js).
+const PRIMITIVE = ["static/js/requests.js", "static/js/fragment.js"];
 
 const scriptSyntax = [...primitiveSyntax, ...drawnMarkup, layoutReads, submitterRebuilt, loadTimeQuery];
 
@@ -182,21 +186,23 @@ export default [
   },
   {
     files: ["static/js/**/*.js"],
-    ignores: ["static/js/fragment.js"],
+    ignores: PRIMITIVE,
     rules: {
       "no-restricted-globals": ["error", ...primitiveGlobals],
       "no-restricted-properties": ["error", ...primitiveProperties],
       "no-restricted-syntax": ["error", ...scriptSyntax, builtMarkup],
     },
   },
+  // Each file of the primitive declares its own names.
+  { files: ["static/js/requests.js"], languageOptions: { globals: { hqEvery: "off", hqFetch: "off" } } },
+  { files: ["static/js/fragment.js"], languageOptions: { globals: { hqFragment: "off" } } },
   {
-    files: ["static/js/fragment.js"],
-    languageOptions: { globals: { hqEvery: "off", hqFetch: "off", hqFragment: "off" } },
+    files: PRIMITIVE,
     rules: {
       "no-restricted-globals": [
         "error",
-        { name: "fetch", message: "fragment.js crosses the session boundary in hqFetch alone, as window.fetch." },
-        { name: "setTimeout", message: "fragment.js keeps one timer, hqEvery's, as window.setTimeout." },
+        { name: "fetch", message: "requests.js crosses the session boundary in hqFetch alone, as window.fetch." },
+        { name: "setTimeout", message: "requests.js keeps one timer, hqEvery's, as window.setTimeout." },
       ],
       "no-restricted-properties": ["error", ...oncePerPage],
       "no-restricted-syntax": ["error", parserStaysInside, ...drawnMarkup, layoutReads, submitterRebuilt, loadTimeQuery, builtMarkup],

@@ -63,9 +63,8 @@ hqFragment.each("[data-topology]", (workspace) => {
     try {
       // The region takes its newest question only, so quick selections never
       // interleave.
-      await hqFragment.swap(detail, { url: node.dataset.topologyBody, inner: true, renew: false });
+      await hqFragment.swap(detail, { url: node.dataset.topologyBody, inner: true });
     } catch (error) {
-      if (error.name === "AbortError") return;
       hqFragment.fail(detail, {
         ...error,
         link: { href: node.querySelector("[data-topology-select]")?.href || "#map", label: "Open details" },

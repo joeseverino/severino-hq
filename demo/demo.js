@@ -7,8 +7,8 @@
 // - says so, by kind (a sort, a page, a filter), on a page whose query the demo
 //   has no copy of;
 // - answers the connection panel's header read with the headers HQ sent at build;
-// - saves dismissals in localStorage, pressed again on each page load, and shows "Demo only: nothing was saved"
-//   for any other form that posts;
+// - saves dismissals in localStorage, and answers Needs you as HQ draws it with them;
+//   shows "Demo only: nothing was saved" for any other form that posts;
 // - keeps the chosen theme in localStorage, as HQ keeps it on the account;
 // - locks the Demo data switch on;
 // - adds "Reset demo" to the user menu, which clears localStorage.
@@ -44,7 +44,7 @@
   // itself (the connection panel's) gets the headers HQ sent when the demo was
   // built, since GitHub Pages can't send them.
   const plainFetch = window.fetch.bind(window);
-  const once = (path) => { let kept; return () => (kept ??= plainFetch(path).then((r) => r.json())); };
+  const once = (path, as = (r) => r.json()) => { let kept; return () => (kept ??= plainFetch(path).then(as)); };
   const answers = once("/__fragments__/index.json");
   const sent = once("/__fragments__/headers.json");
   const demo = window.hqDemo;
@@ -87,7 +87,7 @@
   const asking = (control, url, askers) =>
     [...control.querySelectorAll(askers)].some((asker) => (asker.formAction || asker.action) === url.href);
   const asksAt = (url) => [...document.querySelectorAll("[data-ask][id]")]
-    .filter((control) => asking(control, url, "[data-ask-button], form[data-ask-auto]"));
+    .filter((control) => asking(control, url, "[data-ask-button], form[data-fragment-auto]"));
   const readAgain = async (url) => {
     let page = await (await plainFetch(demo.served)).text();
     asksAt(url).filter((control) => asking(control, url, "[data-ask-button]")).forEach((control) => {
@@ -96,6 +96,44 @@
     return new Response(page, { headers: { "Content-Type": "text/html" } });
   };
   const regionPosts = (url) => [...document.querySelectorAll("form[data-fragment-target]")].some((form) => form.action === url.href);
+
+  // Needs you as HQ draws it with the dismissals kept here: each dismissed
+  // row moved from the page as saved to the Dismissed fold of the copy the
+  // build saved with every row dismissed, and each count over the rows that
+  // are left. A row is cut from its own <tr> to the next one, its detail row
+  // with it: the queue is one table, with no table inside a row.
+  const QUEUE = "/action-items/";
+  const TRIAGE = /\/(set-aside|bring-back)\/$/;
+  const allDismissed = once("/__fragments__/dismissed.html", (r) => r.text());
+  const attribute = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const nextRow = (page, from) => Math.min(...[page.indexOf("<tr", from), page.indexOf("</tbody>", from)].filter((at) => at >= 0));
+  const cut = (page, value) => {
+    const at = page.indexOf(`name="key" value="${value}"`);
+    if (at < 0) return page;
+    let end = nextRow(page, at);
+    if (page.startsWith('<tr class="row-detail"', end)) end = nextRow(page, end + 1);
+    return page.slice(0, page.lastIndexOf("<tr", at)) + page.slice(end);
+  };
+  const counted = (rows) => (rows.match(/data-attention-item/g) || []).length;
+  const GROUP = /<tr class="row-group">([\s\S]*?<span class="count">)\d+(<\/span>[\s\S]*?<\/tr>)([\s\S]*?)(?=<tr class="row-group">|<\/tbody>)/g;
+  const recount = (page) => page.replace(/(<span class="count">)\d+(<\/span><\/h2>)([\s\S]*?<\/table>)/g, (_, open, close, body) =>
+    `${open}${counted(body)}${close}${body.replace(GROUP, (group, head, rest, rows) => (counted(rows) ? `<tr class="row-group">${head}${counted(rows)}${rest}${rows}` : rows))}`);
+  const withDismissals = async (page) => {
+    const kept = read().dismissed.map(attribute);
+    if (!kept.length) return page;
+    const copy = await allDismissed();
+    const from = copy.lastIndexOf("<", copy.indexOf(" data-set-aside"));
+    let aside = copy.slice(from, copy.indexOf("</main>"));
+    [...aside.matchAll(/name="key" value="([^"]*)"/g)].forEach(([, value]) => { if (!kept.includes(value)) aside = cut(aside, value); });
+    const left = kept.reduce(cut, page);
+    return recount(left.replace("</main>", counted(aside) ? `${aside}</main>` : "</main>"));
+  };
+  // The page this document was served from, as HQ would draw it now.
+  const servedNow = async () => {
+    const page = await (await plainFetch(demo.served)).text();
+    return demo.served === QUEUE ? withDismissals(page) : page;
+  };
+
   window.fetch = async (input, init = {}) => {
     // A request is asked by a string, a URL (the command center's) or a Request.
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
@@ -106,6 +144,10 @@
     // answered as it was drawn: nothing changed, and an empty answer would
     // empty the region.
     if (method !== "GET" && !partial) return new Response("", { status: 200 });
+    // A Dismiss or Restore is answered with the page it was pressed on, and
+    // Needs you, asked for again, is drawn with the dismissals kept here.
+    const queue = demo.served === QUEUE && url.pathname === QUEUE && !url.search;
+    if (partial && !demo.leaving && (TRIAGE.test(url.pathname) || queue)) return new Response(await servedNow(), { headers: await sent() });
     if (partial && method !== "GET" && asksAt(url).length) return readAgain(url);
     if (partial) {
       // This page is being replaced by its address's saved copy
@@ -200,21 +242,12 @@
     if (demo.unanswered) unanswered();
     if (demo.answeredAs) answeredAs();
 
-    // Each saved dismissal pressed again on its row, which app.js answers as
-    // it answered the first press: the row moves under its quiet line with
-    // Restore, and the counts over it and the header's follow.
-    const { dismissed } = read();
-    let pressed = 0;
-    document.querySelectorAll("[data-attention-item]").forEach((row) => {
-      if (row.closest("[data-set-aside]") || !dismissed.includes(dismissing(row)?.value)) return;
-      dismissing(row).click();
-      pressed += 1;
-    });
-    // Every other count is the build's, less what was dismissed, and a badge
-    // drawn with the page less only what no row here was pressed for.
-    const drawn = new Set(document.querySelectorAll("[data-action-count]"));
-    hqFragment.each("[data-action-count]", (badge) => lessDismissed(badge, drawn.has(badge) ? pressed : 0));
-    hqFragment.each('.page-facts a[href="/action-items/"] strong', (line) => lessDismissed(line, 0));
+    // Needs you drawn with the dismissals kept here, and every other count
+    // the build's less them.
+    const content = document.getElementById("content");
+    if (demo.served === QUEUE && content && read().dismissed.length) hqFragment.swap(content, { background: true }).catch(() => {});
+    hqFragment.each("[data-action-count]", lessDismissed);
+    hqFragment.each('.page-facts a[href="/action-items/"] strong', lessDismissed);
 
     // Demo data is always on here.
     const demoSwitch = document.querySelector('form[action="/demo/"] [role="switch"]');
@@ -234,13 +267,20 @@
     else document.querySelector(".site-header")?.append(reset);
   });
 
-  // A row's own Dismiss, while it is not dismissed.
-  const dismissing = (row) => row.querySelector(':scope > .row-actions button[name="key"][formaction*="set-aside"]');
+  // What a Dismiss or Restore covers: its row's key, else each row its
+  // family folds, else each row of its part of the queue not yet dismissed.
+  const covered = (button) => {
+    if (button.name === "key") return [button.value];
+    const fold = button.closest("tr[id]");
+    const rows = fold ? document.querySelectorAll(`[data-folded="${fold.id}"]`) : button.closest("section")?.querySelectorAll("[data-attention-item]") || [];
+    return [...rows].filter((row) => !row.closest("[data-set-aside]"))
+      .map((row) => row.querySelector(':scope > .row-actions button[name="key"]')?.value).filter(Boolean);
+  };
   // A count the build saved, less the dismissals kept here, in its own words.
-  const lessDismissed = (count, pressed) => {
+  const lessDismissed = (count) => {
     const saved = Number(count.textContent.match(/\d+/)?.[0]);
     if (!count.textContent.trim() || Number.isNaN(saved)) return;
-    const left = Math.max(0, saved - read().dismissed.length + pressed);
+    const left = Math.max(0, saved - read().dismissed.length);
     if (count.matches("[data-action-count]")) {
       count.textContent = String(left);
       count.hidden = left === 0;
@@ -249,42 +289,29 @@
     }
   };
 
-  // Save dismissals and un-dismissals.
-  document.addEventListener("click", (event) => {
-    // The row's own Dismiss or Restore, as app.js finds it.
-    const button = event.target.closest('[data-attention-item] .row-actions button[name="key"][formaction]');
-    if (!button) return;
-    const state = read();
-    const dismissing = /set-aside/.test(button.getAttribute("formaction"));
-    state.dismissed = dismissing ? [...new Set([...state.dismissed, button.value])] : state.dismissed.filter((key) => key !== button.value);
-    write(state);
-  }, true);
   // Every other form that posts shows the note instead. A filter or a search
   // is a GET, answered from its saved copy like any address with a query. A
   // post to an address the demo saved an answer from (a Refresh) asks for a
   // reading again, and says the demo can't; an ask's own control says so
   // where it was pressed. A read command's form (a lookup) has nothing to
-  // save, and says the demo can't run it. Prevented here, before app.js
+  // save, and says the demo can't run it. Prevented here, before fragment.js
   // hears it, the form is never marked as sending.
   document.addEventListener("submit", async (event) => {
     if (event.defaultPrevented) return;
     if (event.submitter?.matches("[data-ask-button]")) return;
     if ((event.target.getAttribute("method") || "get").toLowerCase() === "get") return;
-    event.preventDefault();
     // A button's formAction is the page's own address when it names none.
     const button = event.submitter?.hasAttribute("formaction") ? event.submitter : null;
     const action = new URL(button?.formAction || event.target.action, location.href).pathname;
-    // A family's Dismiss, or Dismiss all over a part of the queue: each row
-    // it covers dismissed as its own button would.
-    const routes = document.querySelector("[data-triage-routes]")?.dataset;
-    if (button && action === routes?.dismiss) {
-      const fold = button.closest("tr[id]");
-      const rows = fold
-        ? document.querySelectorAll(`[data-folded="${fold.id}"]`)
-        : button.closest("section")?.querySelectorAll("[data-attention-item]") || [];
-      rows.forEach((row) => { if (!row.closest("[data-set-aside]")) dismissing(row)?.click(); });
+    // A Dismiss or Restore saves what it covers, and is posted as in HQ.
+    if (button && TRIAGE.test(action)) {
+      const state = read();
+      const keys = covered(button);
+      state.dismissed = action.endsWith("/set-aside/") ? [...new Set([...state.dismissed, ...keys])] : state.dismissed.filter((key) => !keys.includes(key));
+      write(state);
       return;
     }
+    event.preventDefault();
     const [saved, found] = await Promise.all([answers(), demo.routes()]);
     if (Object.keys(saved).some((address) => address.split(/[?|]/)[0] === action)) say(READ_AGAIN);
     else if (found.reads.includes(action)) say("The demo can't run a lookup. It has only the answers saved with it.");

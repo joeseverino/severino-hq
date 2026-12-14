@@ -15,23 +15,17 @@ import of `tools` from outside it.
 | `look/` | `dev:look`, its shots and verdicts, a look against a base, its shares, and `audit:css-usage`'s look over the same pages |
 | `gate/` | the inner-loop gate, `check`, `test`'s runs by label and at a ref, and the list of shell files the shell gate checks |
 | `lib/` | shell libraries the file tasks source: the heavy-gate lock, the tree export, the composed set, the source URL, the worker's environment |
+| `perf/` | `mise run perf` and `audit:mcp`: what HQ costs per page, in memory, at a cold start and in an MCP client, read against a base |
+| `audit/` | the ast-grep rules `audit:ast` counts, which report and never fail |
 | `pipeline/` | CI and release programs: reports, composition, image checks, the release rehearsals |
 | `structural/` | the structural bar and its baseline |
 | `lint/` | the locked lint tools (axe-core, browser-compat-data, ESLint, Redocly, Stylelint), installed by `setup:lint-tools`, the browser floor Stylelint and `audit:bcd` hold the stylesheet to, and the import contract that counts the modules in a cycle (`import_cycles.py`) |
 | `tests/` | the tests of the top-level modules and of the browser gate |
 
-The top level holds what the dev tools read the same way (`task.py`: a task's parsed flags, the pages a tool is asked for, a throwaway checkout of a ref), the built demo's check (`demo_check.py`, `browser:demo`), the credential minting (`credentials.py`) and the
-permission lists it and its tests read, `audit:image`'s reader of a built
-image (`audit_image.py`), `audit:supports`'s asker of the gates' engines
-(`audit_supports.py`), `audit:fact-values`'s reader of every fact value a
-template writes (`audit_fact_values.py`), `lint:sdk-breaking`, which holds `hq_sdk` to
-its base's extensions (`sdk_breaking.py`), `audit:sdk-unused`, which lists
-each `hq_sdk` export no extension imports (`audit_sdk_unused.py`), `lint:source-scans`, which
-refuses a command form that breaks something in any tracked text file
-(`source_scans.py`), `lint:drift-secret-words`, which writes the automation
-worker's copy of HQ's secret words (`secret_words.py`), and the check-or-write every
-derived file's writer outside Django runs as its `lint:drift-*` gate
-(`derived.py`).
+Each top-level module is one task's program, a derived file's writer, or a
+piece several tools read the same way (`task.py`), and its docstring's first
+line says which: `head -n 2 tools/*.py` reads them all, and
+`mise tasks info <task>` shows what a task runs.
 
 Language: shell (POSIX sh) for a short pipeline of other programs; Python for
 anything with logic, run through `uv run`, or plain stdlib at the runner's

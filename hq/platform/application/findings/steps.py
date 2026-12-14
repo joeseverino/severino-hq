@@ -7,7 +7,7 @@ without loading every detector.
 
 import re
 import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Any, Literal
@@ -103,19 +103,18 @@ class Does:
     it; ``at`` is the link to the page that offers a press for each of its
     finding's parts (a check), which a finding whose presses repeat their
     words part by part offers in their place; ``url`` and ``method`` name a
-    route that runs it on something other than its target; ``refused`` is
-    why it is held back now, said beside its press, which stays drawn
-    unusable."""
+    route that runs it on something other than its target. Whether it is
+    offered now is its command's to say (``refused_when``)."""
 
     capability: str
-    target: str = ""
+    # A command about one record names it; any other the fields its route takes.
+    target: str | Mapping[str, str] = ""
     by_hand: ByHand | None = None
     intent: str = ""
     at: ActionLink | None = None
     variant: str = ""
     url: str = ""
     method: str = "GET"
-    refused: str = ""
 
     def __post_init__(self) -> None:
         # The one place a fix names a command, so the one place it is held to
@@ -123,6 +122,9 @@ class Does:
         spec = capability_spec(self.capability)
         if spec is None:
             raise ValueError(f"{self.capability!r} is not a command HQ has.")
+        if isinstance(self.target, Mapping):
+            # A fix is a key of the findings it folds, so what it names is frozen.
+            object.__setattr__(self, "target", frozendict(self.target))
         if spec.effect == Effect.DESTRUCTIVE:
             raise ValueError(f"{self.capability!r} is destructive, and a finding never offers it as a press.")
         if self.capability == READ_NOW_CAPABILITY and (self.target or self.variant or self.url or self.intent):

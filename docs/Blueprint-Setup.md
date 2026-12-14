@@ -24,6 +24,7 @@ repository must change. Three kinds exist:
 | The required check, **Ready** | the `ready` job's name in `.github/workflows/ci.yml` | the ruleset's required check |
 | The extension check, **Severino HQ · Production** | the admission action and the controller (`controller/providers/github_delivery.go`) | an extension's commit |
 | The site name | `SEVERINO_SITE_NAME` (default in `hq/config/settings.py`) | page titles and the header |
+| The repository and the public demo addresses | `REPOSITORY` and `DEMO` in [`hq/platform/core/source.py`](../hq/platform/core/source.py) | the outbound `User-Agent` (`USER_AGENT` in `hq/platform/application/http_read.py`), the demo's About panel, the inbound Worker's pages and the links to the source |
 
 ### Host paths
 
@@ -77,9 +78,7 @@ the connections can see.
 | Value | Where |
 | :--- | :--- |
 | `/etc/severino-hq/backup.env`: `SEVERINO_BACKUP_AGE_RECIPIENTS` | the host ([Backup](Backup.md)) |
-| `SEVERINO_HQ_DEPLOY_HOST`, an SSH destination | the shell running `mise run check --release` |
-| `HQ_LOCAL_PYTHONPATH`, `HQ_LOCAL_PLUGINS` | `mise.local.toml` ([Development](Development.md#the-extension-set)) |
-| `SEVERINO_FAILURE_LOG_IDENTITY` | the operator's shell, for `mise run failure-logs` |
+| The extension set, the deploy host the release check reads, the identity that opens sealed logs | `mise.local.toml` ([Development](Development.md#the-extension-set)) |
 | `GITHUB_WEBHOOK_SECRET`, `TAILSCALE_WEBHOOK_SECRET`, `CLOUDFLARE_WEBHOOK_SECRET`, `SOCKET_TOKEN` | a 1Password item of the operator's, for `mise run worker:deploy --with-secrets` and `mise run wire-github-app` ([Install](Install.md#12-hear-providers-events)) |
 | Internal CA roots | `/usr/local/share/ca-certificates` on the host |
 
@@ -88,8 +87,8 @@ the connections can see.
 - [`README.md`](../README.md): the badge URLs (`github.com/<owner>/<repo>`).
 - [`.github/SECURITY.md`](../.github/SECURITY.md): the reporting address.
 - `Documentation=` in `deploy/systemd/*`: the repository URL.
-- The outbound `User-Agent` strings in
-  `hq/domains/content/content_sync.py` and `controller/providers/glance.go`.
+- The controller's outbound `User-Agent`, `nwsUserAgent` in
+  `controller/providers/glance.go`, which `github_profile.go` reuses.
 - [`tools/pipeline/admission_policy.py`](../tools/pipeline/admission_policy.py):
   `host`, then `mise run fix`, which writes `policy/plugin-admission-v1.json`.
 - [`LICENSE`](../LICENSE): the copyright holder.

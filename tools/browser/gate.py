@@ -641,7 +641,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         place = f"{browser_engine()} on {MACHINE} {type(self).__name__}: {self.where_found(params)}"
         again = self.rerun(params, found)
         findings = [
-            finding(check, said, place, self.id(), again)
+            finding(check, said, place, self.id(), again, str(params.get("page", "")))
             for check, lines in found.items()
             for said in (line if isinstance(line, str) else json.dumps(line, sort_keys=True) for line in lines)
         ]

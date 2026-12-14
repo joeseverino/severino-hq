@@ -1,372 +1,53 @@
 """Fragments in a real browser: a region fetched, refreshed and drawn again as fragment.js answers it."""
 
 import re
-import threading
-from datetime import UTC, datetime
+from functools import partial
 from typing import override
 from urllib.parse import parse_qsl, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.template import RequestContext, Template
-from django.template.loader import render_to_string
 from django.test import Client, RequestFactory
 from django.urls import reverse
 
-from hq.platform.application.asks import DONE, QUEUED, Ask, Standing
-from hq.platform.application.pages import PageAction, PageVisit
-from hq.platform.application.visit_refresh import FOLLOWS
-from hq.platform.core import ahead
-from hq.platform.core.models import UpstreamReading
-from hq.platform.core.outside_requests import connections_of_its_own
-from hq.platform.core.tests.browser.answers import answered, sent
+from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from hq.platform.core.tests.browser.serving import NONCE, ORIGIN
+from hq.platform.core.tests.browser.serving import ORIGIN
+from tools.browser.fragment_probes import (
+    _BOARD,
+    _DECLINED,
+    _ELSEWHERE,
+    _FIXED,
+    _FOCUS,
+    _FRAGMENT_PROBE,
+    _HELD,
+    _PRESSED,
+    _PROBE_STATE,
+    _PROBE_STRIP,
+    _REACHED,
+    _REFUSED,
+    _ROWS_SHOWN,
+    _SAID,
+    _SEEN,
+    _VISIT_DONE,
+    _VISIT_LIVE,
+    NOTED,
+    NOTED_REFUSED,
+    _asking_dialog_probe,
+    _asking_head_probe,
+    _dialog_probe,
+    _followed_dialog_probe,
+    _keyed_probe,
+    _posted,
+    _rows_pages,
+    _stored,
+    _turns_page,
+    _visit_control,
+    noted_page,
+)
 from tools.browser.gate import BrowserGate, streamed
 from tools.browser.probes.settle import SETTLE
-
-# fragment.js and ask.js, each through the part that draws the frames it
-# clones, as base.html loads them.
-_FRAGMENT_JS = render_to_string("scripts/fragment.html", {"csp_nonce": NONCE})
-_ASK_JS = render_to_string("scripts/ask.html", {"csp_nonce": NONCE})
-
-# A live region that names its parts, a disclosure and a menu, a
-# placeholder behind a closed disclosure, and one whose address answers a
-# whole page. The page hears what commits from the change it was drawn after
-# (``_STREAM``, filled in as it is answered).
-_FRAGMENT_PROBE = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body data-live="{{_STREAM}}"><main>
-<section data-fragment="/probe-strip/" data-fragment-live="estate">
-<details data-fragment-part="first"><summary>First</summary>as drawn</details>
-<div data-fragment-part="second" data-menu><button popovertarget="second-panel">Second</button><div id="second-panel" popover>as drawn</div></div>
-</section>
-<details data-probe="fold"><summary>More</summary>
-<div data-fragment="/probe-slot/" data-fragment-load data-fragment-failure="Could not be read.">waiting</div>
-</details>
-<div data-fragment="/probe-page/" data-fragment-load data-fragment-failure="Could not be read.">waiting</div>
-</main></body></html>"""
-
-_PROBE_STRIP = """<section data-fragment="/probe-strip/">
-<details data-fragment-part="first"><summary>First</summary>as drawn</details>
-<div data-fragment-part="second" data-menu><button popovertarget="second-panel">Second</button><div id="second-panel" popover>read again</div></div>
-</section>"""
-
-# A form answered in place whose submitting button shares a field's name,
-# between that field and another.
-_FORM_PROBE = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-<form action="/probe-sent/" data-fragment-target="sent">
-<input name="key" value="field">
-<button name="key" value="button">Send</button>
-<input name="note" value="last">
-</form>
-<div id="sent" data-fragment="/probe-sent/">waiting</div>
-</main></body></html>"""
-
-# One write form per kind of answer, each drawn with the tag every write form
-# carries its retry key from, answered in place.
-_KEYED_ANSWERS = ("ok", "refused", "broken", "lost")
-
-
-def _keyed_probe():
-    form = (
-        '{% load write_tags %}<form method="post" action="/probe-keyed/{answer}/" data-fragment-target="sent">'
-        '{% write_token %}<button data-probe="{answer}">Send</button></form>'
-    )
-    forms = "".join(
-        Template(form.replace("{answer}", answer)).render(RequestContext(RequestFactory().get("/probe/"), {}))
-        for answer in _KEYED_ANSWERS
-    )
-    return f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-{forms}
-<div id="sent" data-fragment="/probe-sent/">waiting</div>
-</main></body></html>"""
-
-
-# A region that asks to add its answers to history, which nothing restores.
-_PUSH_PROBE = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-<div id="pushed" data-fragment data-fragment-links data-fragment-history="push">
-<a data-probe="push" href="/probe-push/?turn=2">Next</a>
-</div>
-</main></body></html>"""
-
-
-def _stored():
-    """A reading stored and taken back, each committed, and the keeper's pass
-    that finds them, from a thread of its own: Django refuses this one the
-    database while Playwright's loop runs."""
-
-    def store():
-        with connections_of_its_own():
-            keeper = ahead.Keeper()
-            keeper.turn()
-            UpstreamReading.objects.create(key="example.live", value={}, observed_at=datetime.now(UTC))
-            UpstreamReading.objects.filter(key="example.live").delete()
-            keeper.turn()
-
-    writer = threading.Thread(target=store)
-    writer.start()
-    writer.join()
-
-
-# The probes whose answer never changes, by their address.
-_FIXED = {
-    "/probe-slot/": "<p>read when opened</p>",
-    "/probe-page/": _FRAGMENT_PROBE,
-    "/probe-form/": _FORM_PROBE,
-    "/probe-sent/": '<div id="sent" data-fragment="/probe-sent/">sent</div>',
-    "/probe-push/": _PUSH_PROBE,
-}
-
-
-def _dialog_probe():
-    """The shared modal holding back a placeholder until it opens, opened by
-    the platform's own command so no script of HQ's opens it."""
-
-    slot = Template('<div data-fragment="/probe-slot/" data-fragment-load>waiting</div>')
-    dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
-        RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
-    )
-    return f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-</head><body><main>
-<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>
-{dialog}
-</main></body></html>"""
-
-
-# A dialog's panel, fetched from its own address when the dialog opens: first
-# as last read, with the ask a page about one thing draws; then, once that
-# read has landed, as it is now and with nothing left to ask.
-_PANEL = '<div data-probe="panel" data-fragment="/probe-panel/">{ask}<p>{said}</p></div>'
-
-
-def _asking_dialog_probe():
-    ask = Template(
-        '{% include "partials/_visit_refresh.html" with subject="page" name="example" refresh="[data-probe=panel]" %}'
-    ).render(RequestContext(RequestFactory().get("/probe/")))
-    slot = Template('<div data-fragment="/probe-panel/" data-fragment-load>waiting</div>')
-    dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
-        RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
-    )
-    return (
-        f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-{_ASK_JS}
-</head><body data-live="/live/"><main>
-<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>
-{dialog}
-</main></body></html>""",
-        _PANEL.format(ask=ask, said="as last read"),
-        _PANEL.format(ask="", said="as it is now"),
-    )
-
-
-# A page about one thing: the content draws its ask, and the page's own head
-# its note, first as last read and then as it is now.
-_ASKING_HEAD = """<main class="content" id="content">
-{head}
-<p data-probe="said">{said}</p>
-{control}
-</main>"""
-
-
-def _asking_head_probe():
-    visit = PageVisit("page", "example")
-    head = render_to_string(
-        "partials/_page_head.html",
-        {"page": {"title": "Probe"}, "page_visit": visit},
-        request=RequestFactory().get("/probe/"),
-    )
-    control = Template('{% include "partials/_visit_refresh.html" with visit=visit %}').render(
-        RequestContext(RequestFactory().get("/probe/"), {"visit": visit})
-    )
-    scripts = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-{_ASK_JS}
-</head><body data-live="/live/">"""
-    return [
-        scripts + _ASKING_HEAD.format(head=head, said=said, control=control) + "</body></html>"
-        for said in ("as last read", "as it is now")
-    ]
-
-
-def _visit_control(standing, **named):
-    """The control a visit's view answers, its readings standing as ``standing``."""
-
-    return render_to_string(
-        "partials/_visit_refresh.html",
-        {**named, "visit_standing": standing, "visit_follows": FOLLOWS},
-        request=RequestFactory().get("/probe/"),
-    )
-
-
-def _followed_dialog_probe(*, in_main):
-    """A dialog whose panel, fetched from its own address, holds a press
-    following its work, as a search's or a connection's row draws one: the
-    page's own address never draws it. The dialog is in the page's main or
-    after it, as a page's and the frame's are."""
-
-    ask = Ask("Example read", "/example/read/", _VISIT_LIVE, follows="estate", title="Reads the example again.")
-    panel = Template('{% include "partials/_ask.html" with ask=ask %}').render(
-        RequestContext(RequestFactory().get("/probe/"), {"ask": ask})
-    )
-    slot = Template('<div data-fragment="/probe-followed-panel/" data-fragment-load>waiting</div>')
-    dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
-        RequestContext(RequestFactory().get("/probe/"), {"slot": slot})
-    )
-    opener = '<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>'
-    main = f'<main class="content" id="content">{opener}{dialog if in_main else ""}</main>'
-    page = f"""<!doctype html><html><head><title>Probe</title>
-{_FRAGMENT_JS}
-{_ASK_JS}
-</head><body data-live="/live/">{main}{"" if in_main else dialog}</body></html>"""
-    return page, f'<div data-fragment="/probe-followed-panel/">{panel}</div>'
-
-
-# The readings a page asked for, under way, then landed.
-_VISIT_LIVE = Standing(QUEUED, "Waiting for a fresh reading.")
-_VISIT_DONE = Standing(DONE, "Refreshed just now.")
-
-
-_PROBE_STATE = """(failure) => ({
-  first: document.querySelector('[data-fragment-part="first"]').kept === true,
-  firstOpen: document.querySelector('[data-fragment-part="first"]').open,
-  second: document.querySelector('[data-fragment-part="second"]').textContent,
-  secondOpen: document.querySelector('[data-fragment-part="second"] [popover]').matches(':popover-open'),
-  live: document.querySelector('[data-fragment-live]') !== null,
-  slot: document.querySelector('[data-probe="fold"]').textContent,
-  page: [...document.querySelectorAll(failure)].map((line) => line.textContent),
-  titles: document.querySelectorAll('main title, main main').length,
-})"""
-
-
-# Rows a page lets the reader reorder and delete, each by its own
-# posting button, drawn in a real page's frame: base.html's content, its one post
-# form and its scripts. Between enough lines that the rows are reached by
-# scrolling; above them a region drawn in parts, as the dashboard's glance
-# is, so the content a press is answered in holds another region's parts;
-# beside them a region of its own with a press of its own, one with no id
-# whose press is the content's, a press
-# answered with no page and one the server fails, and a link and a form of
-# the page's own.
-_ROWS = """{% load action_tags notice_tags %}{% if said %}<ul class="messages"><li class="msg">{{ said }}</li></ul>{% endif %}
-{% if held %}<ul class="messages"><li>{% notice tone="error" %}{{ held }}{% endnotice %}</li></ul>{% endif %}
-<p data-probe="other">{{ other }}</p>
-<div id="probe-strip" data-fragment="/probe-strip/"><p data-fragment-part="first">An example part of another region.</p></div>
-{% for line in lines %}<p>An example line {{ line }}.</p>{% endfor %}
-<ul class="list-rows" data-probe="rows">{% for row in rows %}<li data-row="{{ row.key }}"><span>Example {{ row.key }}</span>
-{% if not forloop.first %}{% button "\u2191" offer=row.up look="glyph" title="Move up" %}{% endif %}
-{% if not forloop.last %}{% button "\u2193" offer=row.down look="glyph" title="Move down" %}{% endif %}
-{% button "\u00d7" offer=row.delete look="glyph" title="Delete" %}
-</li>{% endfor %}</ul>
-<div id="probe-aside" data-fragment><span data-probe="aside">{{ aside }}</span>
-{% button "Mark" offer=presses.mark %}</div>
-<div data-fragment>{% button "Loose" offer=presses.loose %}</div>
-{% button "Quiet" offer=presses.quiet %}
-{% button "Broken" offer=presses.broken %}
-{% button "Refused" offer=presses.refused %}
-{% button "Declined" offer=presses.declined %}
-<table><tbody><tr id="probe-card"><td>Example card</td><td>{% button "Held" offer=presses.held %}</td></tr></tbody></table>
-<a data-probe="link" href="/probe-rows/?again=1">Again</a>
-<form method="post" action="/probe-rows/plain/"><button data-probe="plain">Send</button></form>
-{% for line in lines %}<p>An example line after {{ line }}.</p>{% endfor %}"""
-_MAIN = re.compile(r"(<main\b[^>]*>).*?(</main>)", re.DOTALL)
-
-# Why the server refused a press: drawn among the messages of the page it
-# sent the press on to, and as the whole answer to one it answered itself.
-_REFUSED = "Example refused: its connection only reads."
-_DECLINED = "Example declined: it needs a connection that manages."
-# Refused, and sent back to the page it was pressed on, which says why among its messages.
-_HELD = "Example held: another run holds it."
-# Another page, saying the refusal among its messages. Read again, it would
-# not: a message is said once.
-_ELSEWHERE = """<!doctype html><html><head><title>Elsewhere</title></head><body>
-<main class="content" id="elsewhere"><ul class="messages"><li>{% notice tone="error" %}{{ refused }}{% endnotice %}</li></ul></main>
-</body></html>"""
-
-# What each press leaves of the rows.
-_PRESSED = {("ABC", "C", "up"): "ACB", ("ABC", "B", "up"): "BAC", ("ABC", "B", "delete"): "AC"}
-
-# The rows in the order the page shows them, and the page's messages: the
-# list base.html draws first in the content.
-_ROWS_SHOWN = "() => [...document.querySelectorAll('[data-row]')].map((row) => row.dataset.row).join('')"
-_SAID = "() => [...document.querySelectorAll('main > ul:first-child > li')].map((line) => line.textContent.trim())"
-
-# Where the keyboard is: which posting button, by where it posts and what it says.
-_FOCUS = "() => [document.activeElement.getAttribute('formaction'), document.activeElement.value]"
-_REACHED = "(b) => { b.scrollIntoView({block: 'center', behavior: 'instant'}); b.focus({preventScroll: true}); return scrollY; }"
-# Whether the refusal among the page's messages is on screen, uncovered.
-_SEEN = """() => {
-  const line = document.querySelector('main > ul:first-child [role=alert]');
-  const box = line.getBoundingClientRect();
-  return line.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-}"""
-
-
-def _posted(request):
-    """A post's fields, sent by a form (urlencoded) or by a script (multipart)."""
-
-    body = request.post_data or ""
-    if "multipart/form-data" in (request.headers.get("content-type") or ""):
-        return dict(re.findall(r'name="([^"]+)"\r\n\r\n([^\r]*)', body))
-    return dict(parse_qsl(body))
-
-
-def offer_of(url, value=""):
-    """A press as an offer carries it, for a page drawn without HQ's commands."""
-
-    return PageAction._built(label=value, url=url, method="post", sends={"action": value})
-
-
-def _row(key):
-    url = f"/probe-rows/{key}/"
-    return {"key": key, **{way: offer_of(url, way) for way in ("up", "down", "delete")}}
-
-
-def _rows_pages(frame):
-    """The rows page in each state a press leaves it, in ``frame``'s page."""
-
-    # Each press of the page's own, by what it sends, at where it posts.
-    where = {
-        "mark": "aside",
-        "loose": "loose",
-        "quiet": "quiet",
-        "broken": "broken",
-        "refused": "refused",
-        "declined": "declined",
-        "held": "held",
-    }
-    presses = {sent: offer_of(f"/probe-rows/{path}/", sent) for sent, path in where.items()}
-
-    def draw(order, **values):
-        content = Template(_ROWS).render(
-            RequestContext(
-                RequestFactory().get("/probe/"),
-                {
-                    "rows": [_row(key) for key in order],
-                    "presses": presses,
-                    "lines": range(40),
-                    "other": "An example part beside the rows.",
-                    "aside": "Not marked",
-                    **values,
-                },
-            )
-        )
-        return sent(_MAIN.sub(lambda m: m[1] + content + m[2], str(frame), count=1), frame.headers)
-
-    pages = {
-        order: draw(order, said="Example moved." if order != "ABC" else "") for order in ("ABC", *_PRESSED.values())
-    }
-    pages["marked"] = draw("ABC", aside="Marked", other="An example part drawn again elsewhere.")
-    pages["held"] = draw("ABC", held=_HELD)
-    return pages
 
 
 class FragmentBrowserTests(BrowserGate):
@@ -410,6 +91,11 @@ class FragmentBrowserTests(BrowserGate):
         self.visit = _VISIT_DONE
         self.order = "ABC"
         self.posted = []
+        # What the board is drawn after, the addresses answered slowly, and
+        # each slow answer held with what it read when it was asked.
+        self.board_read = "as drawn"
+        self.slow = set()
+        self.waiting = []
 
     def answer_rows(self, route, parts):
         """The rows page. A press posts and is answered with the page as it
@@ -468,14 +154,30 @@ class FragmentBrowserTests(BrowserGate):
         wait on the request alone can find no stream yet; each wait here lets
         the handler run."""
 
-        for _ in range(500):
-            if self.streams:
-                break
-            self.page.wait_for_timeout(20)
-        else:
-            self.fail("The page opened no live stream.")
-        (stream,) = self.streams
+        (stream,) = self.arrived(self.streams, "The page opened no live stream.")
         return stream
+
+    def arrived(self, routes, failure):
+        """``routes`` once a route's handler has held one in it."""
+
+        for _ in range(500):
+            if routes:
+                return routes
+            self.page.wait_for_timeout(20)
+        raise self.failureException(failure)
+
+    def slow_answer(self):
+        """Answers the one question held back, as it was answered when asked."""
+
+        self.arrived(self.waiting, "No question was held back.").pop()()
+
+    def answer_or_hold(self, address, answer):
+        """Gives ``answer``, or holds it back while its address is slow."""
+
+        if address not in self.slow:
+            return answer()
+        self.slow.discard(address)
+        return self.waiting.append(answer)
 
     @override
     def respond(self, route):
@@ -490,6 +192,19 @@ class FragmentBrowserTests(BrowserGate):
             return self.fulfill(route, _keyed_probe())
         if parts.path.startswith("/probe-keyed/"):
             return self.answer_keyed(route, parts.path.removeprefix("/probe-keyed/").strip("/"))
+        if parts.path == "/probe-turns/":
+            board = _turns_page(int(dict(parse_qsl(parts.query)).get("turn", 1)), self.board_read)
+            return self.answer_or_hold(address, partial(self.fulfill, route, board))
+        if parts.path == "/probe-noted/":
+            return self.fulfill(route, noted_page())
+        if parts.path == "/probe-noted/save/":
+            # Refused with a sentence the first time, saved the next.
+            note = _posted(request)["note"]
+            self.posted.append((parts.path, note))
+            if len(self.posted) > 1:
+                return self.fulfill(route, noted_page(note))
+            refused = {"status": 409, "content_type": "text/plain; charset=utf-8", "body": NOTED_REFUSED}
+            return self.answer_or_hold(address, partial(route.fulfill, **refused))
         if parts.path == "/probe/":
             return self.fulfill(route, _FRAGMENT_PROBE.replace("{_STREAM}", f"/live/?after={self.drawn}"))
         if (fixed := _FIXED.get(parts.path)) is not None:
@@ -769,7 +484,7 @@ class FragmentBrowserTests(BrowserGate):
         state = self.page.evaluate(
             "(note) => ({asks: document.querySelectorAll('[data-ask]').length,"
             " newNote: document.querySelector(note).was !== true,"
-            " named: [...document.querySelector('form[data-ask-auto]').elements].some((field) => field.matches(note))})",
+            " named: [...document.querySelector('form[data-fragment-auto]').elements].some((field) => field.matches(note))})",
             note,
         )
         self.assertEqual(state, {"asks": 1, "newNote": True, "named": True})
@@ -853,3 +568,115 @@ class FragmentBrowserTests(BrowserGate):
                     # load: the test's own doing, as a failed status is
                     # (gate's _FAILED_ANSWER).
                     self.refusals = [heard for heard in self.refusals if "Failed to load resource: net::" not in heard]
+
+    def board(self):
+        return self.page.evaluate(_BOARD)
+
+    def read_again(self, stream):
+        """HQ draws the board after another change, and the page hears it."""
+
+        self.board_read = "read again"
+        streamed(stream, "id: 1\ndata: estate\n\n")
+
+    def turned_and_read(self):
+        self.page.wait_for_function(
+            "() => document.querySelector('[data-probe=turn]').textContent === 'Turn 2'"
+            " && document.querySelector('[data-probe=read]').textContent === 'read again'"
+            " && !document.querySelector('[aria-busy]')"
+        )
+        self.page.evaluate(SETTLE)
+        return self.board()
+
+    def test_a_slow_read_overtaken_by_the_readers_own_never_overwrites_it(self):
+        """A change's read still out when the reader turns a page lands
+        under their answer, never over it, and is read again as they left it."""
+
+        self.page.goto(f"{ORIGIN}/probe-turns/", wait_until="load")
+        self.slow = {"/probe-turns/"}
+        self.read_again(self.opened_stream())
+        self.arrived(self.waiting, "The change's read was not asked.")
+        self.page.locator("[data-probe=next]").click()
+        self.page.wait_for_function("() => document.querySelector('[data-probe=turn]').textContent === 'Turn 2'")
+        self.slow_answer()
+        board = self.turned_and_read()
+
+        self.assertEqual((board["turn"], board["address"]), ("Turn 2", "?turn=2"))
+        self.assertIn(("/probe-turns/?turn=2", ""), self.asked[-1:])
+
+    def test_a_change_heard_while_the_reader_waits_is_read_after_their_answer(self):
+        """The reader's answer is never ended by a read nobody pressed for:
+        the change is read once it is in, from where it left the page."""
+
+        self.page.goto(f"{ORIGIN}/probe-turns/", wait_until="load")
+        stream = self.opened_stream()
+        self.slow = {"/probe-turns/?turn=2"}
+        self.page.locator("[data-probe=next]").click()
+        self.arrived(self.waiting, "The turn was not asked.")
+        self.read_again(stream)
+        self.page.evaluate(SETTLE)
+        self.slow_answer()
+        board = self.turned_and_read()
+
+        self.assertEqual((board["turn"], board["address"]), ("Turn 2", "?turn=2"))
+        self.assertNotIn(("/probe-turns/", ""), self.asked[1:])
+
+    def test_a_live_read_keeps_what_the_reader_is_typing_and_where(self):
+        """A field the reader changed keeps their value, the keyboard and its
+        selection stay where they were, a field they left takes HQ's new
+        value, and nothing on the page moves."""
+
+        self.page.goto(f"{ORIGIN}/probe-turns/", wait_until="load")
+        stream = self.opened_stream()
+        self.page.locator("[name=other]").fill("chosen")
+        self.page.locator("[name=kind]").select_option("b")
+        note = self.page.locator("[name=note]")
+        note.fill("typed by hand")
+        note.evaluate("(field) => field.setSelectionRange(2, 5)")
+        before = self.board()
+        self.read_again(stream)
+        self.page.wait_for_function("() => document.querySelector('[data-probe=read]').textContent === 'read again'")
+        self.page.evaluate(SETTLE)
+        after = self.board()
+
+        self.assertEqual(after["values"], ["typed by hand", "chosen", "read again", "b"])
+        self.assertEqual((after["focus"], after["selection"]), ("note", [2, 5]))
+        self.assertEqual((after["top"], after["scroll"], after["busy"]), (before["top"], before["scroll"], 0))
+
+    def noted(self):
+        return self.page.evaluate(NOTED)
+
+    def test_a_refused_form_says_its_sentence_keeps_its_edit_and_sends_again(self):
+        """A form answered in place is sent once while it is out, says the
+        server's sentence on its line and to assistive technology, keeps the
+        reader's words and the keyboard on its button, and sends again when
+        pressed again."""
+
+        self.page.goto(f"{ORIGIN}/probe-noted/", wait_until="load")
+        self.page.locator("[name=note]").fill("example")
+        self.slow = {"/probe-noted/save/"}
+        save = self.page.get_by_role("button", name="Save")
+        save.focus()
+        self.page.keyboard.press("Enter")
+        self.arrived(self.waiting, "The form was not sent.")
+        self.page.keyboard.press("Enter")
+        self.page.evaluate(SETTLE)
+        sending = self.noted()
+        self.slow_answer()
+        self.page.wait_for_function(
+            "(said) => document.querySelector('[data-fragment-status]').textContent === said", arg=NOTED_REFUSED
+        )
+        self.page.evaluate(SETTLE)
+        refused = self.noted()
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_function(
+            "() => document.querySelector('[data-probe=saved]').textContent === 'Saved example.'"
+        )
+        self.page.evaluate(SETTLE)
+        saved = self.noted()
+
+        self.assertEqual((sending["heard"], sending["busy"] > 0), ("Working…", True))
+        self.assertEqual(
+            refused, {"line": NOTED_REFUSED, "heard": NOTED_REFUSED, "focus": "Save", "note": "example", "busy": 0}
+        )
+        self.assertEqual(self.posted, [("/probe-noted/save/", "example")] * 2)
+        self.assertEqual((saved["heard"], saved["focus"], saved["busy"]), ("Saved example.", "Save", 0))

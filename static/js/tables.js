@@ -1,13 +1,12 @@
 (() => {
-  let searchTimer = null;
-
   // Selection is keyed by row id, survives table refreshes and pagination,
   // and persists across full reloads of the same list page for the session.
   const selectionKey = `hq-selection:${window.location.pathname}`;
 
   const readSelection = () => {
     try {
-      return JSON.parse(window.sessionStorage.getItem(selectionKey)) || [];
+      const ids = JSON.parse(window.sessionStorage.getItem(selectionKey));
+      return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
     } catch {
       return [];
     }
@@ -276,128 +275,58 @@
     }
   };
 
-  function initializeSelection() {
-    document.querySelectorAll("[data-selectable-table]").forEach((table) => {
-      if (table.dataset.selectionReady) return;
-      table.dataset.selectionReady = "true";
-      const rows = [...table.querySelectorAll("[data-row-select]")];
-      const selectAll = table.querySelector("[data-select-all]");
-      const bar = table.closest("main").querySelector("[data-table-selection]");
-      if (!rows.length || !selectAll || !bar) return;
+  // The selection belongs to the list, even when a filter leaves no rows.
+  // A live read can replace the table alone, so neither part holds the other.
+  const showCount = (bar) => {
+    bar.hidden = selectedIds.size === 0;
+    bar.querySelector("[data-selection-count]").textContent = selectedIds.size;
+  };
 
-      const update = () => {
-        rows.forEach((input) => { input.checked = selectedIds.has(input.value); });
-        const visible = rows.filter((input) => input.checked).length;
-        bar.hidden = selectedIds.size === 0;
-        bar.querySelector("[data-selection-count]").textContent = selectedIds.size;
-        selectAll.checked = visible === rows.length;
-        selectAll.indeterminate = visible > 0 && visible < rows.length;
-        persistSelection();
-      };
-      selectAll.addEventListener("change", () => {
-        rows.forEach((input) => {
-          if (selectAll.checked) selectedIds.add(input.value);
-          else selectedIds.delete(input.value);
+  const showSelection = (table) => {
+    const rows = table.querySelectorAll("[data-row-select]");
+    let visible = 0;
+    rows.forEach((input) => {
+      input.checked = selectedIds.has(input.value);
+      if (input.checked) visible += 1;
+    });
+    const all = table.querySelector("[data-select-all]");
+    if (!all) return;
+    all.checked = visible > 0 && visible === rows.length;
+    all.indeterminate = visible > 0 && visible < rows.length;
+  };
+
+  const selectionChanged = (main) => {
+    persistSelection();
+    main.querySelectorAll("[data-table-selection]").forEach(showCount);
+    main.querySelectorAll("[data-selectable-table]").forEach(showSelection);
+  };
+
+  if (typeof hqFragment !== "undefined") {
+    hqFragment.each("main [data-selectable-table]", (table) => {
+      const main = table.closest("main");
+      if (!main.querySelector("[data-table-selection]")) return;
+      showSelection(table);
+      table.addEventListener("change", ({ target }) => {
+        if (!target.matches("[data-select-all], [data-row-select]")) return;
+        const rows = target.matches("[data-select-all]") ? table.querySelectorAll("[data-row-select]") : [target];
+        rows.forEach(({ value }) => {
+          if (target.checked) selectedIds.add(value);
+          else selectedIds.delete(value);
         });
-        update();
+        selectionChanged(main);
       });
-      rows.forEach((input) => input.addEventListener("change", () => {
-        if (input.checked) selectedIds.add(input.value);
-        else selectedIds.delete(input.value);
-        update();
-      }));
+    });
+    hqFragment.each("main [data-table-selection]", (bar) => {
+      showCount(bar);
       bar.querySelector("[data-clear-selected]").addEventListener("click", () => {
         selectedIds.clear();
-        update();
+        selectionChanged(bar.closest("main"));
       });
       bar.querySelector("[data-copy-selected]").addEventListener("click", async () => {
         await navigator.clipboard.writeText([...selectedIds].join("\n"));
       });
-      // Re-apply the persisted selection to freshly rendered rows.
-      update();
     });
   }
-
-  function tableUrl(form) {
-    const params = new URLSearchParams(new FormData(form));
-    return `${window.location.pathname}?${params.toString()}`;
-  }
-
-  // The parts of a list page that a search, a sort or a page turn changes,
-  // each one that every answer has: a list emptied by its filters still has
-  // its results, holding the empty state, so clearing them brings the table
-  // back.
-  const TABLE_PARTS = [
-    "[data-table-toolbar]",
-    "[data-table-selection]",
-    "[data-table-results]",
-    "[data-search-results]",
-  ];
-
-  // The fetch, the swap and focus are the fragment primitive's; the address
-  // bar is the navigation's, already at `url`.
-  async function refreshTable(url) {
-    try {
-      await hqFragment.swap(TABLE_PARTS, {
-        url,
-        strict: false,
-        busy: document.querySelector("main"),
-        title: true,
-      });
-      initializeSelection();
-    } catch (error) {
-      if (error.name !== "AbortError") window.location.assign(url);
-    }
-  }
-
-  // Marks the navigation a typed search asks for, which replaces the search
-  // before it rather than adding to Back.
-  const TABLE = Symbol("table");
-  const formOf = (element) => (element instanceof HTMLFormElement ? element : element?.form);
-
-  // A list's links, its toolbar and Back and Forward between its answers are
-  // navigations this page answers in place. The history API's own writes, a
-  // fragment's (`hashChange`) and every other navigation are the browser's.
-  const answersInPlace = (event) => {
-    if (!event.canIntercept || event.hashChange || event.downloadRequest !== null) return false;
-    if (event.info === TABLE) return true;
-    if (event.navigationType === "traverse") return Boolean(document.querySelector("[data-table-results]"));
-    const source = event.sourceElement;
-    return Boolean(
-      source?.matches("a.table-sort-link, .pagination a") || formOf(source)?.matches("[data-table-toolbar]"),
-    );
-  };
-
-  window.navigation.addEventListener("navigate", (event) => {
-    if (!answersInPlace(event)) return;
-    const url = event.destination.url;
-    // Focus stays on what was pressed and the page where it was read; a
-    // traverse is put back where the entry was left once its rows are in.
-    const scroll = event.navigationType === "traverse" ? "after-transition" : "manual";
-    event.intercept({ focusReset: "manual", scroll, handler: () => refreshTable(url) });
-  });
-
-  document.addEventListener("input", (event) => {
-    const input = event.target.closest("[data-table-toolbar] input[type=search]");
-    if (!input) return;
-    window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(() => {
-      // The toolbar may have been replaced since this timer was scheduled;
-      // read the live form so a stale query is never sent.
-      const form = input.isConnected
-        ? input.form
-        : document.querySelector("[data-table-toolbar]");
-      if (form) window.navigation.navigate(tableUrl(form), { history: "replace", info: TABLE });
-    }, 250);
-  });
-
-  // A box ticked or an option chosen asks at once, as the form's own submit.
-  document.addEventListener("change", (event) => {
-    const control = event.target.closest(
-      "[data-table-toolbar] input[type=checkbox], [data-table-toolbar] select",
-    );
-    control?.form.requestSubmit();
-  });
 
   // "/" focuses search from anywhere on a list page, GitHub-style.
   document.addEventListener("keydown", (event) => {
@@ -410,8 +339,5 @@
     search.select();
   });
 
-  document.addEventListener("DOMContentLoaded", () => {
-    initializeSelection();
-    landOnRow();
-  });
+  document.addEventListener("DOMContentLoaded", landOnRow);
 })();

@@ -30,7 +30,7 @@ lazy from hq.platform.core.attribution import own_operation
 
 from .command_fields import Describe
 from .contracts import Effect
-from .integration_specs import CapabilitySpec
+from .integration_specs import CapabilitySpec, Named, refused_when
 from .projection import read_once
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
@@ -50,7 +50,16 @@ from .workflow_contracts import ActionLink
 lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
-lazy from .app_updates import Approval, AppUpdate, app_updates, merged_of, target_at_head, update_state
+lazy from .app_updates import (
+    Approval,
+    AppUpdate,
+    UpdateState,
+    app_updates,
+    managed_by,
+    merged_of,
+    target_at_head,
+    update_state,
+)
 lazy from .approval_review import ChangePreview
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_logins import LOGIN_REFUSED
@@ -276,9 +285,6 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
         raise RecordNotFound("No open app update is that pull request.")
     if updates[0].head != command.head_sha:
         raise PolicyError("The update has a new head commit since you reviewed it. Review it again.")
-    for update in updates:
-        if reason := _unapprovable(update).why:
-            raise PolicyError(reason)
 
     def save(declared: ManagedResourceCommand, current_key: str | None) -> None:
         save_managed_resource(declared, consented=consented, current_key=current_key)
@@ -435,16 +441,27 @@ def _moved(updates: tuple[AppUpdate, ...]) -> tuple[Container, ...]:
 
 def applied_on(manifest: OperationManifest, items: tuple[Container, ...]) -> tuple[str, ...]:
     """The machines an update of ``items`` applies on: each one they run on,
-    refused where the playbook may not run. The playbook releases every app
-    of the machine it runs on and refuses a commit that moves an app the
-    machine does not run, so it never runs anywhere else."""
+    refused where the playbook may not run, or where its last pull there
+    named the apps it releases and this is none of them. The playbook
+    releases every app of the machine it runs on and refuses a commit that
+    moves only apps the machine does not release, so it never runs anywhere
+    else."""
 
     hosts = tuple(sorted({normalized_hostname(item.machine.name) for item in items}))
     if not hosts:
         raise PolicyError("HQ reads no container of the app, so it has no machine to apply it on.")
     if not all(manifest.admits(MACHINE_KIND, host) for host in hosts):
         raise PolicyError("The playbook that applies it does not run on every machine the app runs on.")
+    releases = read_once("app_update_approval.pulls", _pulls).apps
+    for item in items:
+        host, managed = normalized_hostname(item.machine.name), managed_by(item)
+        if managed is not None and managed.app not in releases.get(host, (managed.app,)):
+            raise ReleasedElsewhere("The playbook that applies it does not release it on the machine it runs on.")
     return hosts
+
+
+class ReleasedElsewhere(PolicyError):
+    """An app its machine's pull does not release: another playbook does."""
 
 
 # The repository that holds an app's Compose files, and the app, as an
@@ -555,8 +572,50 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
 
 
+def _held(capability: str, offered_on: Callable[[Mapping[str, Any]], tuple[Container, ...]]) -> Callable[[Named], str]:
+    """Why a press of ``capability`` on what it names is held back now, as the
+    update of a container ``offered_on`` gives it stands (``update_state``):
+    "" where no update offers that press, which the handler answers."""
+
+    def held(named: Named) -> str:
+        if not isinstance(named, Mapping):
+            return ""
+
+        def offers(state: UpdateState | None) -> bool:
+            press = state.action if state is not None else None
+            return (
+                press is not None
+                and press.capability == capability
+                and all(named.get(field) == value for field, value in press.target.items())
+            )
+
+        states = (update_state(item) for item in offered_on(named))
+        return next((state.approval.held for state in states if offers(state) and state.approval.held), "")
+
+    return held
+
+
+def _approved_on(named: Mapping[str, Any]) -> tuple[Container, ...]:
+    """The containers of every update the pull request ``named`` moves."""
+
+    pull = (named.get("repository", ""), named.get("number", ""))
+    return tuple(
+        item
+        for update in app_updates()
+        if (update.repository, str(update.number)) == pull
+        for item in update.containers
+    )
+
+
+def _applied_on(named: Mapping[str, Any]) -> tuple[Container, ...]:
+    repository = named.get("repository", "")
+    return merged_of(repository, named.get("app", "")) if repository in repositories() else ()
+
+
 def capabilities() -> tuple[CapabilitySpec, ...]:
-    handler = waits_for_a_person(every_call)(measured_by(_measured, shown=_shown)(approve_update))
+    handler = refused_when(_held(APPROVE, _approved_on))(
+        waits_for_a_person(every_call)(measured_by(_measured, shown=_shown)(approve_update))
+    )
     return (
         CapabilitySpec(
             APPROVE,
@@ -589,7 +648,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             ApplyUpdateCommand,
-            waits_for_a_person(every_call)(apply_update),
+            refused_when(_held(APPLY, _applied_on))(waits_for_a_person(every_call)(apply_update)),
             execution_notes=(
                 "Refuse unless one adopted playbook applies app updates and you may run it.",
                 "Refuse an app whose containers each run what the default branch pins, or a head that moved.",
@@ -791,27 +850,40 @@ def applied_at(machine: str, app: str) -> str:
     run that succeeded there whose ``apps.pull`` reading has the app
     released, or "" where none has."""
 
-    released = read_once("app_update_approval.released", _released)
+    released = read_once("app_update_approval.pulls", _pulls).released
     return released.get((normalized_hostname(machine), app), "")
 
 
-def _released() -> dict[tuple[str, str], str]:
-    """The revision each machine last released each app at, by the machine's
-    name and the app: read once, since a page asks it of every app it draws."""
+class _Pulls(NamedTuple):
+    """What the applier's runs said of each machine's apps: the revision each
+    machine last released each app at, by the machine's name and the app,
+    and the apps its newest pull there named, which are those it releases
+    there; a refused pull names each of them too."""
+
+    released: dict[tuple[str, str], str]
+    apps: dict[str, frozenset[str]]
+
+
+def _pulls() -> _Pulls:
+    """Read once, since a page asks it of every app it draws."""
 
     runs = OperationRequest.objects.filter(
-        action=OperationRequest.Action.RUN,
-        state=OperationRequest.State.SUCCEEDED,
-        result__stated__has_key="readings",
+        action=OperationRequest.Action.RUN, result__stated__has_key="readings"
     ).order_by("-created_at")
-    found: dict[tuple[str, str], str] = {}
-    for run in runs.only("input", "result").iterator():
+    released: dict[tuple[str, str], str] = {}
+    apps: dict[str, frozenset[str]] = {}
+    for run in runs.only("input", "result", "state").iterator():
         revision = str(((run.input or {}).get("parameters") or {}).get(REVISION) or "")
         for host, readings in (run.result["stated"]["readings"] or {}).items():
-            for each in (readings or {}).get(PULLED) or ():
-                if (release := _read(AppRelease, each)) is not None and release.result == RELEASED:
-                    found.setdefault((host, release.project), revision)
-    return found
+            pulled = [release for each in (readings or {}).get(PULLED) or () if (release := _read(AppRelease, each))]
+            if pulled:
+                apps.setdefault(host, frozenset(release.project for release in pulled))
+            if run.state != OperationRequest.State.SUCCEEDED:
+                continue
+            for release in pulled:
+                if release.result == RELEASED:
+                    released.setdefault((host, release.project), revision)
+    return _Pulls(released, apps)
 
 
 def approval_of(update: AppUpdate, identity: str = "") -> Approval:
@@ -853,6 +925,8 @@ def _approval(items: tuple[Container, ...], refused: _Refused, does: str, identi
         return Approval(refused.why, clears=refused.clears, run=refused.run)
     try:
         hosts = applied_on(manifest, items)
+    except ReleasedElsewhere as refusal:
+        return Approval(str(refusal), clears="Released by another playbook")
     except PolicyError as refusal:
         return Approval(str(refusal), clears="Check where its playbook runs")
     # A machine that refused the login the run plays as refuses the press, as ``reached`` does.

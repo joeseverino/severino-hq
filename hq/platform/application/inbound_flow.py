@@ -67,7 +67,7 @@ def _landed(arrived: Arrived) -> Read | None:
 
     if not arrived.reads:
         return None
-    moments = ReadMoments.now()
+    moments = ReadMoments.now().with_own_work()
     lapsed = reached(arrived.applied_at + read_request_lifetime())
     parts = tuple(_part(kind, arrived.applied_at, moments, lapsed) for kind in arrived.reads)
     url = arrived.audit
@@ -97,7 +97,7 @@ def _subjects() -> dict[str, Arrived]:
     was read is done, as the events list says, and on its way no longer."""
 
     adapt = connection.ops.adapt_datetimefield_value
-    read = json.dumps({kind: adapt(at) for kind, at in ReadMoments.now().read.items()})
+    read = json.dumps({kind: adapt(at) for kind, at in ReadMoments.now().with_own_work().read.items()})
     unread = RawSQL(
         "EXISTS (SELECT 1 FROM json_each(reads) AS due LEFT JOIN json_each(%s) AS seen ON seen.key = due.value"
         " WHERE seen.value IS NULL OR seen.value <= applied_at)",

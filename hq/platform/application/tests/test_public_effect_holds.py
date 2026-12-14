@@ -14,7 +14,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.testing import declare, managing_everything
 
 from ..adoption import ADOPT, ADOPT_SERVICE
-from ..capabilities import capability_registry, execute_capability
+from ..capabilities import capability_registry, declared_refusal, execute_capability
 from ..default_hold import may_be_held_by_default
 from ..integration_specs import capability_schema
 from ..security import Capability, Principal, could_hold
@@ -106,7 +106,14 @@ class HoldTests(TestCase):
 
                     result = execute_capability(name, keyed(payload), principal=agent(key), target=target)
 
-                    self.assertEqual(result.get("status"), "awaiting_approval", result)
+                    # A call its command refuses for this record is answered
+                    # with that refusal and never held; any other waits.
+                    refused = declared_refusal(spec, target or "") if target else None
+                    self.assertEqual(
+                        result.get("status") or result["error"]["message"],
+                        refused.message if refused else "awaiting_approval",
+                        result,
+                    )
                     self.assertEqual(ManagedResource.objects.get(key=resource.key).generation, resource.generation)
                     self.assertFalse(ManagedResource.objects.filter(key=key).exclude(pk=resource.pk).exists())
                     self.assertFalse(OperationRequest.objects.exists())

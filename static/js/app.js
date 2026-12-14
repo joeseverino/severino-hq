@@ -66,9 +66,12 @@
   }
 }
 
+// A choice (a box or a select) marked `data-submit-on-change`, or in a form
+// so marked, sends its form as it changes.
 document.addEventListener("change", (event) => {
-  const control = event.target.closest("[data-submit-on-change]");
-  if (control?.form) control.form.requestSubmit();
+  const choice = event.target;
+  if (!choice.matches?.("select, input[type=checkbox], input[type=radio]")) return;
+  if (choice.closest("[data-submit-on-change]")) choice.form?.requestSubmit();
 });
 
 // Dense pages provide only stable section metadata and ordinary fragment
@@ -144,70 +147,6 @@ document.addEventListener("change", (event) => {
   });
 })();
 
-// Dismissing a queue row, or restoring one, happens in place: the row's own
-// button posts as it would without script, and the row answers at once
-// instead of the whole queue being composed and drawn again. A dismissed row
-// becomes one quiet line with the way back; the counts over it and the
-// header's follow. "Dismiss all" and a family's "Dismiss" stay ordinary
-// posts, since what they cover is the server's to say.
-document.addEventListener("click", (event) => {
-  // The row's own Dismiss or Restore posts the row's key (action_tags.triage).
-  const button = event.target.closest('[data-attention-item] .row-actions button[name="key"][formaction]');
-  if (!button || event.defaultPrevented) return;
-  const row = button.closest("[data-attention-item]");
-  const form = document.getElementById(button.getAttribute("form"));
-  if (!row || !form) return;
-  event.preventDefault();
-  const was = { action: button.getAttribute("formaction"), label: button.textContent };
-  const other = button.dataset.other ? JSON.parse(button.dataset.other) : null;
-  const dismissing = !("dismissed" in row.dataset) && !row.closest("[data-set-aside]");
-  const body = new FormData(form, button);
-  button.disabled = true;
-  hqFetch(was.action, { method: "POST", body, credentials: "same-origin" })
-    .then((response) => {
-      if (!response.ok) throw new Error(String(response.status));
-      // Counts over the row: its family's row, its domain's row group, its section's.
-      const step = dismissing ? -1 : 1;
-      const counts = new Set();
-      for (let box = row.parentElement; box; box = box.parentElement) {
-        const count = box.querySelector(":scope > tr.row-group .count, :scope[data-queue] > .section-head .count");
-        if (count) counts.add(count);
-      }
-      const family = row.dataset.folded && document.getElementById(row.dataset.folded);
-      const familyCount = family?.querySelector(".count");
-      if (familyCount) counts.add(familyCount);
-      if (dismissing) row.querySelector(".row-expand[aria-expanded=true]")?.click();
-      counts.forEach((count) => { count.textContent = String(Math.max(0, Number(count.textContent) + step)); });
-      // A family with nothing left to do folds away, as the server draws it,
-      // and leaves each of its rows standing on its quiet line.
-      if (family) {
-        family.hidden = familyCount?.textContent === "0";
-        if (family.hidden) document.querySelectorAll(`tr[data-folded="${CSS.escape(family.id)}"]`).forEach((each) => each.toggleAttribute("data-open", true));
-      }
-      if (!row.closest("[data-set-aside]")) {
-        document.querySelectorAll("[data-action-count]").forEach((badge) => {
-          const next = Math.max(0, Number(badge.textContent || 0) + step);
-          badge.textContent = String(next);
-          badge.hidden = next === 0;
-        });
-      }
-      // The button becomes its opposite, posting to the other route.
-      if (dismissing) row.dataset.dismissed = `Dismissed: ${row.querySelector("[data-attention-title]")?.textContent.trim() || ""}`;
-      else delete row.dataset.dismissed;
-      const routes = document.querySelector("[data-triage-routes]")?.dataset;
-      const next = other || {
-        action: dismissing ? routes?.restore : routes?.dismiss,
-        label: dismissing ? "Restore" : "Dismiss",
-      };
-      button.dataset.other = JSON.stringify(was);
-      button.setAttribute("formaction", next.action);
-      button.textContent = next.label;
-    })
-    // Whatever went wrong, the plain form still works.
-    .catch(() => { button.setAttribute("form", form.id); form.requestSubmit(button); })
-    .finally(() => { button.disabled = false; });
-});
-
 // Choosing what a command acts on loads that record's current values into
 // the form, by asking for the same page with the choice in its address.
 document.addEventListener("change", (event) => {
@@ -242,18 +181,20 @@ document.addEventListener("click", (event) => {
 // The command center is an operator palette over the same authorization-aware
 // discovery used by the full search page. The normal GET form remains the
 // fallback: without JavaScript, or with no palette choice active, Enter searches
-// every record scope as usual. The results inside it are its own to answer,
-// and it binds them again each time.
+// every record scope as usual. Its results are a region the input names
+// (`data-fragment-search`), which fragment.js answers as the person types;
+// the options in it are read as they stand, so an answer brings in options
+// that work at once.
 // eslint-disable-next-line no-restricted-syntax -- the frame's dialog, which no fragment holds
 document.querySelectorAll("[data-command-center-form]").forEach((form) => {
   const dialog = form.closest("dialog");
   const input = form.querySelector("[data-command-center-input]");
-  let results = form.querySelector("[data-command-center-results]");
-  let options = [];
+  const results = () => form.querySelector("[data-command-center-results]");
+  const optionsOf = () => [...form.querySelectorAll("[data-command-center-option]")];
   let activeIndex = -1;
-  let debounceTimer;
 
   const setActive = (index, { scroll = true } = {}) => {
+    const options = optionsOf();
     if (!options.length) index = -1;
     if (index >= options.length) index = 0;
     if (index < -1) index = options.length - 1;
@@ -271,30 +212,22 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
     }
   };
 
-  const bindResults = () => {
-    options = [...results.querySelectorAll("[data-command-center-option]")];
-    setActive(-1, { scroll: false });
-    options.forEach((option, index) => {
-      // Movement, not merely appearing under a stationary pointer. Results are
-      // replaced while the operator types, so `pointerenter` would promote
-      // whatever new row lands under the cursor and make Enter navigate when
-      // the operator intended the full search fallback.
-      option.addEventListener("pointermove", () => setActive(index, { scroll: false }));
-      option.addEventListener("focus", () => setActive(index, { scroll: false }));
-    });
+  // Movement, not merely appearing under a stationary pointer. Results are
+  // replaced while the operator types, so `pointerenter` would promote
+  // whatever new row lands under the cursor and make Enter navigate when
+  // the operator intended the full search fallback.
+  const choose = (event) => {
+    const option = event.target.closest?.("[data-command-center-option]");
+    if (option) setActive(optionsOf().indexOf(option), { scroll: false });
   };
+  form.addEventListener("pointermove", choose);
+  form.addEventListener("focusin", choose);
+  form.addEventListener("hq:fragment", () => setActive(-1, { scroll: false }));
 
-  const load = async () => {
+  const load = () => {
     const url = new URL(form.action, window.location.href);
     if (input.value.trim()) url.searchParams.set("q", input.value.trim());
-    try {
-      await hqFragment.swap(results, { url });
-      results = form.querySelector("[data-command-center-results]");
-      bindResults();
-    } catch (error) {
-      // Typing on makes its own request; the one it replaced is not a failure.
-      if (error.name !== "AbortError") hqFragment.fail(results, error);
-    }
+    hqFragment.swap(results(), { url }).catch((error) => hqFragment.fail(results(), error));
   };
 
   const open = () => {
@@ -326,14 +259,9 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
   });
   dialog?.addEventListener("close", () => {
     input.setAttribute("aria-expanded", "false");
-    clearTimeout(debounceTimer);
     setActive(-1, { scroll: false });
   });
-  input.addEventListener("input", () => {
-    setActive(-1, { scroll: false });
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(load, 110);
-  });
+  input.addEventListener("input", () => setActive(-1, { scroll: false }));
   input.addEventListener("keydown", (event) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -344,7 +272,7 @@ document.querySelectorAll("[data-command-center-form]").forEach((form) => {
     }
   });
   form.addEventListener("submit", (event) => {
-    const active = options[activeIndex];
+    const active = optionsOf()[activeIndex];
     if (!active) return;
     event.preventDefault();
     window.location.assign(active.href);

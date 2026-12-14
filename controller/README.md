@@ -17,15 +17,25 @@ socket this account can trust: its own, mode 0600, in its own private
 directory, answered by its own uid. `SEVERINO_BRIDGE_SOCKET` names the path. No
 process is started to reach HQ, and a bridge that is not there fails the pass.
 
-`cmd/hq-controller` is a one-shot process. Without `--apply` it produces a
-preflight plan; `--apply` claims and executes queued operations. Reconciliation
+`cmd/hq-controller` runs a pass and exits. Without `--apply` it produces a
+preflight plan; `--apply` claims and executes queued operations, and
+`--glance` reads only the dashboard panels HQ is waiting on. Reconciliation
 requires a connection that declares the relevant `manages` capability. Named
-connections must belong to the requested provider.
+connections must belong to the requested provider. Its other modes, each
+stated in `cmd/hq-controller/main.go`'s package comment, are the questions a
+timer or the host asks of HQ (`job`, `events`, `waiting`, `pass-due`), the
+resident `listen` that holds the inbound-events socket open, and `ready`, the
+image's healthcheck.
 
 `hq-controller job NAME` asks HQ for one piece of scheduled work over the same
 socket and exits as the job ended. The release rehearsal runs it inside the
 rehearsed web container; it loads no connection and links into no provider
 call.
+
+`cmd/hq-host` is the host's side of HQ, what systemd and the deploy run on the
+machine (`host/`); its package comment lists every subcommand.
+`cmd/structural-inspector` reads one Go file for the structural bar and prints
+what it declares as JSON, executing no provider code.
 
 `cmd/hq-edge` is the receiver on a Caddy edge the controller deploys
 certificates and routes to over SSH (`edge/`, which states what it trusts). Its

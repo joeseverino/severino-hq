@@ -276,8 +276,7 @@ was read, and a unit's state is judged as of then, never against the present
 moment. A reading out of date (`freshness`: two of the slowest sweeps the
 controller ever runs) is judged by no rule: `unit-state-unread` says when it
 was read and, while the bridge refuses the controller's sweep, why
-(`reading_facts.unjudged`, held for every rule by
-`test_no_rule_measures_an_aged_reading_from_now`).
+(`reading_facts.unjudged`).
 
 `hq/platform/application/findings/unit.py` raises its rules on the same
 node; the Checks page (`/infrastructure/findings/checks/`) lists each with
@@ -514,7 +513,7 @@ first, and its Source filter picks them apart:
 - Through HQ: what anyone did through HQ, from the audit log.
 - Outside HQ: when a reading's records changed between two sweeps. The sweep
   writes a `Reading` audit event with counts only, comparing each record as its
-  kind's `from_record` would declare it, so a container's uptime is not a
+  kind's `ProviderSpec.record_spec` would declare it, so a container's uptime is not a
   change and its image is.
 - Deploys: the deploys GitHub records.
 - Containers: when each container last started, from Docker's inspect.
@@ -587,7 +586,7 @@ the declarations:
   reading HQ takes itself
   comes from its public registry's node; one whose connection no controller
   reports now comes from a node naming that connection.
-- A kind that mirrors live records (`from_record`) is used by the connection
+- A kind that mirrors live records (`ProviderSpec.sweeps`) is used by the connection
   holding its record, matched by the identity adoption uses and read through
   the record's `connection_ref`, or else the kind's `connection_providers`.
 - A reading whose spec `connects` makes the declared containers it names talk
@@ -854,13 +853,13 @@ card's title and its risk are of one move. A plan holds:
   action and its steps all read that one answer;
 - the writable mounts that hold its data;
 - what would verify it (its health check, a request to each name it serves);
-- every reason it cannot go ahead yet, as an id and a reason (`not-declared`,
-  `runtime-unread`, `no-target-digest`, `target-affected`, `own-pipeline` for
-  HQ's own image).
+- every reason it cannot go ahead yet, each a `Blocker`, an id and a reason
+  (`_blockers` in `upgrades.py`).
 
-A separate list says what keeps it from applying without a person: what is not
-known about the target (`target-unread`, `no-provenance`, `no-package-list`,
-`not-scanned`). Anything but a vetted patch waits.
+A separate list says what keeps it from applying without a person
+(`_not_automatic`): every blocker, what is not known about the target
+(`_unvetted`), and the bar only a vetted patch with a check that shows it
+works clears.
 
 `hq.platform.application.app_updates` reads each open Renovate pull request
 that changes a file under `compose/<app>/`. The app is that directory, never

@@ -95,6 +95,10 @@ DROPZONE_STATES = {
 ROW_FIELD = Example(context=lambda: {"field": ExampleForm()["name"]})
 FORM = Example(context=lambda: {"form": ExampleForm(), "verb": "Save example", "cancel_url": "#"})
 FORM_ACTIONS = Example(context={"verb": "Save example", "cancel_url": "#", "note": "Saving changes the example."})
+# Answered in place: its Cancel answered there, and the line its refusal is said on.
+FORM_ACTIONS_IN_PLACE = Example(
+    '{% include "partials/_form_actions.html" with verb="Save example" cancel_url="#" live=True in_place=True only %}'
+)
 FILTER_BAR = Example(
     '{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}'
     '{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}',

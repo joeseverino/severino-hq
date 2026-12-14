@@ -180,7 +180,7 @@ def is_report(path):
 # A list's toolbar boxes (a filter's options and its toggles), the sort its
 # server stands at, the links its headings sort by, and the queue's choices.
 _TOOLBAR_BOX = re.compile(r'<input type="checkbox" name="([^"]+)" value="([^"]*)"')
-_DEFAULT_SORT = re.compile(r'<select name="sort">.*?<option value="([^"]*)" selected>', re.DOTALL)
+_DEFAULT_SORT = re.compile(r'<select name="sort"[^>]*>.*?<option value="([^"]*)" selected>', re.DOTALL)
 _SORT_LINK = re.compile(r'<a class="table-sort-link"[^>]* href="([^"]+)"')
 _QUEUE_CHOICES = re.compile(r'<select name="(status|source)"[^>]*>(.*?)</select>', re.DOTALL)
 _OPTION = re.compile(r'<option value="([^"]+)"')
@@ -200,9 +200,9 @@ PRESSED_AT = (PHONE_SCREEN[0], WIDE)
 
 # The address shows what was asked for and the answer is in place.
 _ASKED = """([name, value]) => new URLSearchParams(location.search).getAll(name).includes(value)
-  && !document.querySelector('main[aria-busy]')"""
+  && !document.querySelector('[data-fragment-entries][aria-busy]')"""
 _LET_GO = """([name, value]) => !new URLSearchParams(location.search).getAll(name).includes(value)
-  && !document.querySelector('main[aria-busy]')"""
+  && !document.querySelector('[data-fragment-entries][aria-busy]')"""
 # The places of the headings a list's table has dropped, and those places as
 # each frame draws them from now on.
 _DROPPED = """(region) => [...document.querySelector(region + ' > .data-table').tHead.rows[0].cells]

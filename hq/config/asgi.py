@@ -167,8 +167,11 @@ async def lifespan(_app):
             # Derived answers asked again as their inputs change, so a
             # request finds its answer stored, and then the pages open on HQ
             # told what changed (``core.live``), and the controller rung
-            # when a pass is due.
-            keeping((cadence.RINGS, host_work.SCHEDULED)),
+            # when a pass is due. Its first pass is followed by a visit to
+            # each listed page, so a reader's first is not the process's:
+            # wherever templates are cached, so a server that reloads on each
+            # change does not walk them each time.
+            keeping((cadence.RINGS, host_work.SCHEDULED), visits=settings.TEMPLATE_CACHE),
             # The identity provider's signing keys, read outside every request.
             tokens.keeping_keys(),
         ):

@@ -8,10 +8,12 @@ from unittest import mock
 
 from django.test import SimpleTestCase, tag
 
+from hq.platform.core import verdicts
 from hq.platform.core.stylesheets import SHEETS
+from hq.platform.core.tests.browser import catalog
 from hq.platform.core.tests.browser.serving import static_file
 from tools.browser import survey
-from tools.browser.probes import axe, settle
+from tools.browser.probes import Role, axe, settle
 from tools.browser.probes.audit import AUDIT
 from tools.browser.probes.palette import LINE_CONTRAST, losses, lost_fills
 from tools.browser.survey import palette_probes, survey_checks
@@ -113,6 +115,27 @@ class SurveyCheckTests(SimpleTestCase):
 
         said = "th.is-folded in tr.row-detail is drawn over tr#example.is-expanded by 200x20px"
         self.assertEqual(survey.drawn_by("into a neighbor", said)[1], "templates/partials/_data_table.html")
+
+    def test_a_failure_says_what_a_reader_sees_and_the_least_page_that_finds_it_again(self):
+        """A defect found on an estate page and on a catalog entry is found
+        again on the entry alone, and a Part read from a class the finding
+        names, never measured by its check, is said to be unconfirmed."""
+
+        gates = {name: check for name, check in survey.CHECKS.items() if check.role is Role.GATE}
+        measured = next(name for name, check in gates.items() if check.part)
+        guessed = next(name for name, check in gates.items() if not check.part)
+        entry = catalog.PAGES[0]
+        for check, unconfirmed in ((measured, False), (guessed, True)):
+            with self.subTest(check=check):
+                found = [
+                    survey.finding(check, "table.data-table +40px", page, again=f"look {page}", page=page)
+                    for page in ("/infrastructure/containers/", entry)
+                ]
+                (verdict,) = verdicts.verdicts(found)
+                self.assertIn(gates[check].reader_sees, str(verdict))
+                self.assertEqual("unconfirmed" in str(verdict), unconfirmed)
+                self.assertIn(f"look {entry}", str(verdict))
+                self.assertNotIn("look /infrastructure", str(verdict))
 
 
 @tag("source")

@@ -792,7 +792,6 @@ class DemoSiteTests(unittest.TestCase):
                     page.locator("#content > .messages").wait_for()
                     self.assertIn(said, page.locator("#content > .messages").inner_text())
                     self.assertIsNone(form.get_attribute("aria-busy"), "the form is not left sending")
-                    self.assertFalse(form.locator("[data-submit-status]").is_visible())
             browser.close()
 
     def test_an_export_is_saved_as_a_file(self):
@@ -939,16 +938,20 @@ class DemoSiteTests(unittest.TestCase):
             page.goto(self.origin + "/action-items/", wait_until="load")
             waiting = int(page.locator("[data-action-count]").first.text_content())
             # A queue row's own Dismiss (action_tags.triage), pressed as a
-            # reader finds it: the button by that name the row shows.
+            # reader finds it, on a row HQ is acting on: a live region of
+            # its own (queue_table), answered as any row's press is.
             dismiss = page.get_by_role("button", name="Dismiss", exact=True)
-            row = page.locator("[data-attention-item]").filter(has=dismiss).first
+            row = page.locator("[data-attention-item][data-fragment-live]").filter(has=dismiss).first
             key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
             row.get_by_role("button", name="Dismiss", exact=True).click()
+            # Drawn as HQ draws it, at once and after a reload: under the
+            # Dismissed fold, with Restore.
+            kept = page.locator(f'[data-set-aside] [data-attention-item] button[value="{key}"]')
+            expect(kept).to_have_text("Restore")
             page.reload(wait_until="load")
-            kept = page.locator(f'[data-attention-item]:has(button[value="{key}"])').first
-            self.assertIsNotNone(kept.get_attribute("data-dismissed"))
-            self.assertEqual(kept.locator(f'button[value="{key}"]').text_content().strip(), "Restore")
-            self.assertEqual(page.locator("[data-action-count]").first.text_content(), str(waiting - 1))
+            expect(kept).to_have_text("Restore")
+            expect(page.locator(f'[data-queue] button[value="{key}"]')).to_have_count(0)
+            expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
             # Every other page counts the queue less it, the dashboard's line too.
             page.goto(self.origin + "/", wait_until="load")
             expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
@@ -957,10 +960,9 @@ class DemoSiteTests(unittest.TestCase):
             page.goto(self.origin + "/action-items/", wait_until="load")
             page.get_by_role("button", name="Dismiss all").click()
             page.reload(wait_until="load")
-            self.assertEqual(page.locator('[data-attention-item] button[formaction*="set-aside"]').count(), 0)
+            expect(page.locator('[data-attention-item] button[formaction*="set-aside"]')).to_have_count(0)
             with page.expect_navigation(wait_until="load"):
                 page.evaluate("document.querySelector('.demo-reset').click()")
             page.goto(self.origin + "/action-items/", wait_until="load")
-            again = page.locator(f'[data-attention-item]:has(button[value="{key}"])').first
-            self.assertIsNone(again.get_attribute("data-dismissed"))
+            expect(page.locator(f'[data-attention-item] button[value="{key}"]')).to_have_text("Dismiss")
             browser.close()

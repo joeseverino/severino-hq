@@ -24,7 +24,6 @@ lazy from hq.platform.application.automation_runs import (
     AGAIN,
     apply_action,
     operation_registry,
-    run_in_way,
 )
 lazy from hq.platform.application.labels import lower_first, short_run
 lazy from hq.platform.application.moments import Span, moment
@@ -153,12 +152,9 @@ class RunView(RecordPageMixin, TemplateView):
         principal = web_principal(self.request.user)
         cancel = cancel_action(run["id"], run["action"], playbook, run["state"], run["effect"], principal)
         # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that
-        # playbook is adopted, drawn refused while another run is in its way.
-        manifest = None if self.following_run else operation_registry().get(playbook)
-        in_way = run_in_way(manifest, run["hosts"]) if manifest is not None else None
-        again = manifest and PageAction.command(
-            run["kind"], variant=AGAIN, query={"again": str(run["id"])}, refused=in_way.sentence if in_way else ""
-        )
+        # playbook is adopted.
+        adopted = not self.following_run and playbook in operation_registry()
+        again = PageAction.command(run["kind"], variant=AGAIN, query={AGAIN: str(run["id"])}) if adopted else None
         return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
 
     @override

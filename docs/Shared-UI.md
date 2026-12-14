@@ -249,7 +249,7 @@ Host filters: `|breakable[:arg]`, `|counted:arg`, `|measured:arg`, `|money`, `|m
 
 Classes: `actions-col`, `allocation`, `cell-part`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `nowrap`, `one-line`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `whole`, `wide-only`.
 
-Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit-status`, `data-tip`. Styled attributes: `data-chart`.
+Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-tip`. Styled attributes: `data-chart`.
 
 | Shape | Drawn by hand | Write instead |
 | --- | --- | --- |
@@ -1344,8 +1344,10 @@ so they sit in this one.
 
 **A press leaves the closing row in place.** Whether the answer replaces the page or
 a region, the pressed button shows its busy band and keeps its words. A screen reader
-hears the progress in a status outside the layout. A repeat press sends nothing while
-the first is out. A refusal in place has its own visible line.
+hears the progress through the page's one announcer (fragment.js), which takes no room.
+A repeat press sends nothing while the first is out. A refusal in place has its own
+visible line, which the announcer says too, and a press after it sends again.
+*Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
 
 ### partials/_icon_links.html (host only)
 
@@ -1608,7 +1610,9 @@ written, never parsed for a number or a date. Sections keep their own rows.
 *Gate:* `test_any_table_sorts_by_a_heading`.
 
 Rows selected together (`data-selectable-table`) start with a column of tick-boxes: the heading
-that selects every row, then each row's, keyed by `Row(key=)` (`DataTable(selectable=True)`).
+that selects the rows on this page, then each row's, keyed by `Row(key=)` (`DataTable(selectable=True)`).
+On a list, selection follows those keys across searches, page turns and live reads. Even an
+empty result keeps the count and the controls to copy or clear the selection.
 
 ### partials/_table_toolbar.html (host only)
 

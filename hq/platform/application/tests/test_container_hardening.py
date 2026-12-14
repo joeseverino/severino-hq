@@ -180,11 +180,14 @@ class SeededFixTests(TestCase):
         return offered
 
     def test_with_no_applier_adopted_each_fix_is_held_by_the_step_that_adopts_one(self):
+        from ..capabilities import refusal
         from .finding_examples.containers.findings import NO_PLAYBOOK
 
         for press in self.walk("showcase"):
-            self.assertEqual(press.refused, NO_PLAYBOOK)
+            self.assertEqual(refusal(press.capability, press.target), NO_PLAYBOOK)
 
     def test_with_the_applier_adopted_each_fix_is_live(self):
+        from ..capabilities import refusal
+
         for press in self.walk("app-updates"):
-            self.assertFalse(press.refused)
+            self.assertFalse(refusal(press.capability, press.target))

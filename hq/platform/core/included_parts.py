@@ -593,11 +593,14 @@ PARTS = (
         rules="""
         **A press leaves the closing row in place.** Whether the answer replaces the page or
         a region, the pressed button shows its busy band and keeps its words. A screen reader
-        hears the progress in a status outside the layout. A repeat press sends nothing while
-        the first is out. A refusal in place has its own visible line.
+        hears the progress through the page's one announcer (fragment.js), which takes no room.
+        A repeat press sends nothing while the first is out. A refusal in place has its own
+        visible line, which the announcer says too, and a press after it sends again.
+        *Catalog:* `part/form-actions-in-place`. *Walk:* `FragmentBrowserTests`.
         """,
         public=True,
         example=forms.FORM_ACTIONS,
+        states={"in-place": forms.FORM_ACTIONS_IN_PLACE},
     ),
     _part(
         "form_errors",

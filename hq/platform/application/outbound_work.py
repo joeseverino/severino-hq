@@ -32,10 +32,10 @@ from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .contracts import DOTTED_NAME, Effect
 from .describe import Describe
 from .freshness import READ_AGAIN
-from .integration_specs import CapabilitySpec, declared, requested
+from .integration_specs import CapabilitySpec, Named, declared, refused_when, requested
 from .process_caches import kept
 from .projection import read_once
-from .record_errors import RecordConflict, RecordNotFound
+from .record_errors import RecordConflict
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import WAITING_INTERFACES, Principal, internal_principal, person_of
@@ -260,13 +260,16 @@ def capability_for(work: OutboundWork) -> CapabilitySpec:
     def whole(_command: Any, *, principal: Principal) -> WorkRequested | RefusalEnvelope:
         return request_work(work, "", principal=principal)
 
+    handler = about if work.takes_subject else whole
+    if work.refuse is not None:
+        handler = refused_when(_refused(work))(handler)
     return CapabilitySpec(
         work.name,
         work.summary,
         work.effect,
         work.required_capability,
         _NoArguments,
-        about if work.takes_subject else whole,
+        handler,
         "key" if work.takes_subject else None,
         subject_resource=work.subject_resource,
         target_label=work.subject_label,
@@ -284,29 +287,16 @@ def _refusal(work: OutboundWork, subject: str) -> str:
     return (work.refuse(subject) if work.refuse else "") or ""
 
 
-def refusal(name: str, subject: str = "") -> str:
-    """Why the work named ``name`` would be refused for ``subject`` now, or "".
+def _refused(work: OutboundWork) -> Callable[[Named], str]:
+    """The work's ``refuse`` as its capability declares it (``refused_when``):
+    "" for work about one record asked of none, whose link chooses its record,
+    and the choice is answered when it is made."""
 
-    What a link to the work reads, so it is drawn unusable before a press
-    rather than refused after one. "" for a name no work declares, and for
-    work about one record asked of none: that link chooses its record, and the
-    choice is answered when it is made. A refusal may read the database, so a
-    request asks each one once however many rows offer it.
-    """
+    def why(named: Named) -> str:
+        subject = named if isinstance(named, str) else ""
+        return "" if work.takes_subject and not subject else _refusal(work, subject)
 
-    work = declared_work().get(name)
-    if work is None or work.refuse is None or (work.takes_subject and not subject):
-        return ""
-
-    def answer() -> str:
-        # A refusal may say a record is missing as a capability does, by
-        # raising; the link says the same sentence.
-        try:
-            return _refusal(work, subject)
-        except RecordNotFound as exc:
-            return str(exc)
-
-    return read_once(f"outbound_work.refusal:{name}:{subject}", answer)
+    return why
 
 
 class WorkRequested(AskedAnswer):
@@ -334,12 +324,9 @@ def request_work(work: OutboundWork, subject: str, *, principal: Principal) -> W
     A caller with a request to answer gets a job on its own thread. A command
     line has no thread that outlives it, so there the work runs to its end
     before the answer. Reached only as a capability, which has authorized the
-    caller.
+    caller and asked its refusal (``refused_when``).
     """
 
-    reason = _refusal(work, subject)
-    if reason:
-        return cast(RefusalEnvelope, refuse(Code.PRECONDITION, reason))
     waited = principal.interface in WAITING_INTERFACES
     try:
         job = (run if waited else start)(

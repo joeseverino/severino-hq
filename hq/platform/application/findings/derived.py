@@ -68,10 +68,9 @@ from .model import (
     written_fact,
 )
 from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
-lazy from .. import automation_runs, cadence, capabilities, references, resource_capabilities
+lazy from .. import automation_runs, cadence, capabilities, references
 lazy from ..domains import composition, resources_of
 lazy from ..records.saves import row
-lazy from ..resource_operations import ASKED_ACTION
 lazy from .gathered import gather_findings
 
 _CLAIM_NAMESPACE = "infrastructure.finding"
@@ -219,12 +218,6 @@ def _press(
     if fix.capability == READ_NOW_CAPABILITY:
         read = read_now_link(principal, **asdict(reads), name="remedy", recommended=True) if reads else None
         return Press(read) if read else None
-    # A record's verb is pressed only where the record's own page would offer
-    # it now (its kind acts through something, its connection manages, its
-    # state allows the verb), and drawn with that page's refusal otherwise. A
-    # fix pressed on a route of its own (``url``) leads to the page that offers it.
-    verb = "" if fix.url else ASKED_ACTION.get(fix.capability, "")
-    refused = fix.refused or (resource_capabilities.refused(fix.target, verb) if verb else "")
     action = next(
         (
             candidate
@@ -246,7 +239,6 @@ def _press(
             variant=fix.variant,
             intent=fix.intent,
             recommended=True,
-            refused=refused,
         )
     )
 

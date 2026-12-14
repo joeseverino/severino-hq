@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"io/fs"
@@ -209,8 +208,9 @@ func (t *Tree) Lock() (func(), error) {
 }
 
 // LockSSH serializes the connections document and the identities as one
-// generation: the launcher holds the shared lock while it copies them.
-func (t *Tree) LockSSH(ctx context.Context) (func(), error) {
+// generation: the launcher holds the shared lock while it copies them. sleep
+// is the caller's wait between attempts, clock.Sleep outside a test.
+func (t *Tree) LockSSH(ctx context.Context, sleep func(context.Context, time.Duration) error) (func(), error) {
 	file, err := t.runtime.OpenFile(sshLockName, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, hostError("The SSH identity lock could not be opened.")
@@ -224,7 +224,7 @@ func (t *Tree) LockSSH(ctx context.Context) (func(), error) {
 			file.Close()
 			return nil, hostError("Timed out waiting for the SSH identity lock.")
 		}
-		_ = clock.Sleep(ctx, 100*time.Millisecond)
+		_ = sleep(ctx, 100*time.Millisecond)
 	}
 }
 

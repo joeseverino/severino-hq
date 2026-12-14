@@ -30,7 +30,7 @@ lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import DatabaseError, OperationalError, connection, transaction
 
 lazy from hq.platform.core import revisions
-lazy from hq.platform.core.database import holds_write_lock, without_waiting
+lazy from hq.platform.core.database import holds_write_lock, reads_before_writing, without_waiting
 lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
@@ -294,9 +294,9 @@ def _answer(
     key = None if _UNCACHED.get() else _key(declared, variant)
     value, until, found = _stored_for_the_page(declared, variant, key)
     if not found and (handed := _awaited(key)) is not None:
-        # Another thread derived this very answer and is storing it.
+        # Another thread derived this very answer and stores it under ``key``.
         value, until = handed
-        return value, until, None
+        found = True
     if not found:
         with _deriving(key) as derived, _for_a_request():
             value, until, learned = _compute(declared, args, kwargs)
@@ -363,7 +363,7 @@ _CUT_SHORT = threading.Event()
 GIVES_WAY = 2.0
 
 
-def _give_way() -> bool:
+def give_way() -> bool:
     """Wait for the requests deriving to finish, at most ``GIVES_WAY``, or
     until the keeper is asked meanwhile; whether none is deriving now."""
 
@@ -557,6 +557,13 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
 
     if key is None:
         return False
+    if reads_before_writing():
+        # Stored once the transaction commits, never in it: storing would take
+        # the write lock for the rest of it, holding every writer back while it
+        # derives, and fail it as stale where another committed since it
+        # began. Its key is the revisions it read, so it stands after.
+        transaction.on_commit(partial(_keep, key, value, until), robust=True)
+        return False
     # Stored until its own moment, or the cache's own timeout, which bounds how
     # long a key no one asks for again is kept. Django serves an entry through
     # its expiry and the answer ends at it, so it expires a step before.
@@ -681,7 +688,7 @@ def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
 
     asked: list[str] = []
     for name, variant, ask in _remembered():
-        _give_way()
+        give_way()
         between()
         derived, _key = _ask_once(name, variant, ask)
         if derived:

@@ -10,12 +10,12 @@ every ask during one is answered by the next.
 """
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.db.models import Max
-from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations import read_together
@@ -24,14 +24,17 @@ lazy from hq.domains.jobs.models import Job
 lazy from hq.platform.core.attribution import continuing
 lazy from hq.platform.core.audit import say_on_delete
 
+from .derivations import derivation
 lazy from . import entity_links, outbound_work
 lazy from .answer_clock import reached
-lazy from .cadence import every_sweep, swept
+lazy from .cadence import controller_standing, every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
 lazy from .facts import kinds_tried
-lazy from .projection import read_once
 lazy from .references import Kind
 lazy from .sweep_verdict import SweepStep, step_tried
+
+if TYPE_CHECKING:
+    from .cadence import WorkerStanding
 
 
 def read_request_lifetime() -> timedelta:
@@ -71,15 +74,7 @@ class ForcedRead:
 def connection_providers(connection_ref: str) -> tuple[str, ...]:
     """The providers a connection ref is reported as, by any controller."""
 
-    return read_once("read_requests.connection_providers", _providers).get(connection_ref, ())
-
-
-def _providers() -> dict[str, tuple[str, ...]]:
-    # Every ref's at once, so a page of Read now controls reads them in one query.
-    found: dict[str, set[str]] = {}
-    for ref, provider in ProviderConnection.objects.exclude(provider="").values_list("connection_ref", "provider"):
-        found.setdefault(ref, set()).add(provider)
-    return {ref: tuple(sorted(providers)) for ref, providers in found.items()}
+    return ReadMoments.now().providers.get(connection_ref, ())
 
 
 def forced_kinds(connection_ref: str, kind: str) -> tuple[str, ...] | None:
@@ -107,20 +102,19 @@ class ReadMoments:
     probed: Mapping[str, datetime]
     # When a pass was last told to probe the connections, which answers an
     # ask of one whether the probe reached it, failed, or no longer finds it.
-    probing: datetime | None = None
+    probing: datetime | None
+    # The providers each connection ref is reported as, by any controller.
+    providers: Mapping[str, tuple[str, ...]]
+    # The controller's last arrival, which says whether a read not yet
+    # answered is under way, waiting, or waits for nothing.
+    controller: WorkerStanding
 
-    @classmethod
-    def now(cls) -> ReadMoments:
-        """Read once for every answer a page judges, each container's update among them."""
+    @staticmethod
+    def now() -> ReadMoments:
+        """Derived once per change, so a page whose controls judge a pending
+        read costs what it does with none to judge."""
 
-        return read_once("read_requests.moments", cls._read)
-
-    @classmethod
-    def _read(cls) -> ReadMoments:
-        probed: dict[str, datetime] = {}
-        for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
-            probed[ref] = max(observed_at, probed.get(ref, observed_at))
-        return cls({**_read_elsewhere(), **kinds_tried()}, probed, step_tried(SweepStep.CONNECTIONS))
+        return _moments()
 
     def answered(self, asked: datetime, kinds: tuple[str, ...] | None, connection_ref: str = "") -> bool:
         """Whether a read of ``kinds`` (None: every kind a sweep reads), and
@@ -134,27 +128,60 @@ class ReadMoments:
             return bool(swept_at) and min(swept_at) > asked
         return all(self.read.get(kind, asked) > asked for kind in kinds)
 
+    def with_own_work(self) -> ReadMoments:
+        """These, and when HQ's own work last read each kind it reads: a read
+        request never waits on one (``cadence.ask`` starts its work instead),
+        but an event can make one due (``inbound_flow``)."""
 
-def _read_elsewhere() -> dict[str, datetime]:
-    """When each kind no snapshot holds was last read: one only its reconcile
-    reads again (``rechecked_every``), by its resources' latest reading, and
-    one HQ's own work reads, by when that work last ended."""
+        readers = outbound_work.readers()
+        ended = dict(
+            Job.objects.filter(kind__in=set(readers.values()), finished_at__isnull=False)
+            .values("kind")
+            .annotate(at=Max("finished_at"))
+            .values_list("kind", "at")
+        )
+        own = {kind: ended[name] for kind, name in readers.items() if name in ended}
+        return replace(self, read={**own, **self.read})
+
+
+_MOMENTS_READS = (
+    "control_plane.ProviderConnection",
+    "control_plane.ManagedResource",
+    "control_plane.ProviderInventory",
+    "core.UpstreamReading",
+)
+
+
+@derivation("read_requests.moments", reads=_MOMENTS_READS)
+def _moments() -> ReadMoments:
+    probed: dict[str, datetime] = {}
+    providers: dict[str, set[str]] = {}
+    for ref, observed_at, provider in ProviderConnection.objects.values_list(
+        "connection_ref", "observed_at", "provider"
+    ):
+        probed[ref] = max(observed_at, probed.get(ref, observed_at))
+        if provider:
+            providers.setdefault(ref, set()).add(provider)
+    return ReadMoments(
+        {**_reconciled(), **kinds_tried()},
+        probed,
+        step_tried(SweepStep.CONNECTIONS),
+        {ref: tuple(sorted(found)) for ref, found in providers.items()},
+        controller_standing(),
+    )
+
+
+def _reconciled() -> dict[str, datetime]:
+    """When each kind only its reconcile reads again (``rechecked_every``) was
+    last read, by its resources' latest reading: no snapshot holds it."""
 
     rechecked = [kind for kind, provider in PROVIDERS.items() if provider.rechecked_every]
-    reconciled = (
+    return dict(
         ManagedResource.objects.filter(kind__in=rechecked, last_observed_at__isnull=False)
         .values("kind")
         .annotate(at=Max("last_observed_at"))
         .values_list("kind", "at")
     )
-    readers = outbound_work.readers()
-    ended = dict(
-        Job.objects.filter(kind__in=set(readers.values()), finished_at__isnull=False)
-        .values("kind")
-        .annotate(at=Max("finished_at"))
-        .values_list("kind", "at")
-    )
-    return {**dict(reconciled), **{kind: ended[name] for kind, name in readers.items() if name in ended}}
 
 
 def asked_at(kind: str) -> datetime | None:
@@ -167,10 +194,16 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
     """Read requests not yet answered and not yet expired, oldest first: of
     ``asked`` where a caller holds every request already, else of all."""
 
-    if asked is None:
-        since = timezone.now() - read_request_lifetime()
-        # Read once for every caller a page draws, each container's plan among them.
-        asked = read_once("read_requests.pending", lambda: tuple(ReadRequest.objects.filter(requested_at__gte=since)))
+    return _pending() if asked is None else _forced(asked)
+
+
+@derivation("read_requests.pending", reads=(*_MOMENTS_READS, "control_plane.ReadRequest"))
+def _pending() -> tuple[ForcedRead, ...]:
+    # Derived whether or not a read waits, so a page costs the same either way.
+    return _forced(ReadRequest.objects.all())
+
+
+def _forced(asked: Iterable[ReadRequest]) -> tuple[ForcedRead, ...]:
     return unanswered(
         ForcedRead(
             request.connection_ref,
