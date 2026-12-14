@@ -97,6 +97,45 @@ _PUSH_PROBE = f"""<!doctype html><html><head><title>Probe</title>
 </main></body></html>"""
 
 
+def _turns_page(turn, read):
+    """A live board around a region its own links turn in place, beside a
+    form the reader may be filling in, as HQ draws it after ``read``: each
+    field holds that read's value."""
+
+    fields = "".join(f'<input name="{name}" value="{read}">' for name in ("note", "other", "fresh"))
+    return f"""<!doctype html><html><head><title>Probe</title>
+{_FRAGMENT_JS}
+</head><body data-live="/live/"><main>
+<section id="board" data-fragment data-fragment-live="estate">
+<p data-probe="read">{read}</p>
+<div id="turns" data-fragment data-fragment-links data-fragment-history="replace">
+<p data-probe="turn">Turn {turn}</p><a data-probe="next" href="/probe-turns/?turn={turn + 1}">Next</a>
+</div>
+<form method="post" action="/probe-note/">{fields}
+<select name="kind"><option value="a" selected>A</option><option value="b">B</option></select></form>
+</section>
+</main></body></html>"""
+
+
+# What the board shows: its read, its turn and its fields, the keyboard's
+# place and selection in them, where the note stands and the page's scroll.
+_BOARD = """() => {
+  const field = (name) => document.querySelector(`[name="${name}"]`);
+  const at = document.activeElement;
+  return {
+    read: document.querySelector('[data-probe=read]').textContent,
+    turn: document.querySelector('[data-probe=turn]').textContent,
+    address: location.search,
+    values: ['note', 'other', 'fresh', 'kind'].map((name) => field(name).value),
+    focus: at.name || null,
+    selection: [at.selectionStart ?? null, at.selectionEnd ?? null],
+    top: field('note').getBoundingClientRect().top,
+    scroll: scrollY,
+    busy: document.querySelectorAll('[aria-busy]').length,
+  };
+}"""
+
+
 def _stored():
     """A reading stored and taken back, each committed, and the keeper's pass
     that finds them, from a thread of its own: Django refuses this one the
@@ -410,6 +449,11 @@ class FragmentBrowserTests(BrowserGate):
         self.visit = _VISIT_DONE
         self.order = "ABC"
         self.posted = []
+        # What the board is drawn after, the addresses answered slowly, and
+        # each slow answer held with what it read when it was asked.
+        self.board_read = "as drawn"
+        self.slow = set()
+        self.waiting = []
 
     def answer_rows(self, route, parts):
         """The rows page. A press posts and is answered with the page as it
@@ -468,14 +512,23 @@ class FragmentBrowserTests(BrowserGate):
         wait on the request alone can find no stream yet; each wait here lets
         the handler run."""
 
-        for _ in range(500):
-            if self.streams:
-                break
-            self.page.wait_for_timeout(20)
-        else:
-            self.fail("The page opened no live stream.")
-        (stream,) = self.streams
+        (stream,) = self.arrived(self.streams, "The page opened no live stream.")
         return stream
+
+    def arrived(self, routes, failure):
+        """``routes`` once a route's handler has held one in it."""
+
+        for _ in range(500):
+            if routes:
+                return routes
+            self.page.wait_for_timeout(20)
+        raise self.failureException(failure)
+
+    def slow_answer(self):
+        """Answers the one question held back, with what it read when asked."""
+
+        route, board = self.arrived(self.waiting, "No question was held back.").pop()
+        self.fulfill(route, board)
 
     @override
     def respond(self, route):
@@ -490,6 +543,12 @@ class FragmentBrowserTests(BrowserGate):
             return self.fulfill(route, _keyed_probe())
         if parts.path.startswith("/probe-keyed/"):
             return self.answer_keyed(route, parts.path.removeprefix("/probe-keyed/").strip("/"))
+        if parts.path == "/probe-turns/":
+            board = _turns_page(int(dict(parse_qsl(parts.query)).get("turn", 1)), self.board_read)
+            if address in self.slow:
+                self.slow.discard(address)
+                return self.waiting.append((route, board))
+            return self.fulfill(route, board)
         if parts.path == "/probe/":
             return self.fulfill(route, _FRAGMENT_PROBE.replace("{_STREAM}", f"/live/?after={self.drawn}"))
         if (fixed := _FIXED.get(parts.path)) is not None:
@@ -853,3 +912,76 @@ class FragmentBrowserTests(BrowserGate):
                     # load: the test's own doing, as a failed status is
                     # (gate's _FAILED_ANSWER).
                     self.refusals = [heard for heard in self.refusals if "Failed to load resource: net::" not in heard]
+
+    def board(self):
+        return self.page.evaluate(_BOARD)
+
+    def read_again(self, stream):
+        """HQ draws the board after another change, and the page hears it."""
+
+        self.board_read = "read again"
+        streamed(stream, "id: 1\ndata: estate\n\n")
+
+    def turned_and_read(self):
+        self.page.wait_for_function(
+            "() => document.querySelector('[data-probe=turn]').textContent === 'Turn 2'"
+            " && document.querySelector('[data-probe=read]').textContent === 'read again'"
+            " && !document.querySelector('[aria-busy]')"
+        )
+        self.page.evaluate(SETTLE)
+        return self.board()
+
+    def test_a_slow_read_overtaken_by_the_readers_own_never_overwrites_it(self):
+        """A change's read still out when the reader turns a page lands
+        under their answer, never over it, and is read again as they left it."""
+
+        self.page.goto(f"{ORIGIN}/probe-turns/", wait_until="load")
+        self.slow = {"/probe-turns/"}
+        self.read_again(self.opened_stream())
+        self.arrived(self.waiting, "The change's read was not asked.")
+        self.page.locator("[data-probe=next]").click()
+        self.page.wait_for_function("() => document.querySelector('[data-probe=turn]').textContent === 'Turn 2'")
+        self.slow_answer()
+        board = self.turned_and_read()
+
+        self.assertEqual((board["turn"], board["address"]), ("Turn 2", "?turn=2"))
+        self.assertIn(("/probe-turns/?turn=2", ""), self.asked[-1:])
+
+    def test_a_change_heard_while_the_reader_waits_is_read_after_their_answer(self):
+        """The reader's answer is never ended by a read nobody pressed for:
+        the change is read once it is in, from where it left the page."""
+
+        self.page.goto(f"{ORIGIN}/probe-turns/", wait_until="load")
+        stream = self.opened_stream()
+        self.slow = {"/probe-turns/?turn=2"}
+        self.page.locator("[data-probe=next]").click()
+        self.arrived(self.waiting, "The turn was not asked.")
+        self.read_again(stream)
+        self.page.evaluate(SETTLE)
+        self.slow_answer()
+        board = self.turned_and_read()
+
+        self.assertEqual((board["turn"], board["address"]), ("Turn 2", "?turn=2"))
+        self.assertNotIn(("/probe-turns/", ""), self.asked[1:])
+
+    def test_a_live_read_keeps_what_the_reader_is_typing_and_where(self):
+        """A field the reader changed keeps their value, the keyboard and its
+        selection stay where they were, a field they left takes HQ's new
+        value, and nothing on the page moves."""
+
+        self.page.goto(f"{ORIGIN}/probe-turns/", wait_until="load")
+        stream = self.opened_stream()
+        self.page.locator("[name=other]").fill("chosen")
+        self.page.locator("[name=kind]").select_option("b")
+        note = self.page.locator("[name=note]")
+        note.fill("typed by hand")
+        note.evaluate("(field) => field.setSelectionRange(2, 5)")
+        before = self.board()
+        self.read_again(stream)
+        self.page.wait_for_function("() => document.querySelector('[data-probe=read]').textContent === 'read again'")
+        self.page.evaluate(SETTLE)
+        after = self.board()
+
+        self.assertEqual(after["values"], ["typed by hand", "chosen", "read again", "b"])
+        self.assertEqual((after["focus"], after["selection"]), ("note", [2, 5]))
+        self.assertEqual((after["top"], after["scroll"], after["busy"]), (before["top"], before["scroll"], 0))

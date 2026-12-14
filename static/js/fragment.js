@@ -76,9 +76,22 @@ const hqFragment = (() => {
 
   // Where an expired session is sent: the page says, from the route itself.
   const SIGN_IN = document.body.dataset.signIn;
-  // What a request in flight is keyed by -> its abort. A newer request for
-  // the same thing ends the older one, so answers never land out of order.
-  const pending = new WeakMap();
+  // The questions out, each with the parts it would place in, and each part
+  // placed with when its question was asked. A part's answer is newer than
+  // any asked before it, so an older answer never lands over it.
+  const out = new Set();
+  const placedAt = new Map();
+  let asked = 0;
+  const overlaps = (regions, others) =>
+    regions.some((region) => others.some((other) => region.contains(other) || other.contains(region)));
+  const overtaken = (regions, ticket) =>
+    [...placedAt].some(([root, at]) => at > ticket && root.isConnected && overlaps(regions, [root]));
+  const stamp = (roots, ticket) => {
+    placedAt.forEach((_, root) => {
+      if (!root.isConnected) placedAt.delete(root);
+    });
+    roots.forEach((root) => placedAt.set(root, ticket));
+  };
   // Region -> the validator of the answer it shows and the address it came
   // from, presented with the next question so an unchanged part costs a 304.
   const shown = new WeakMap();
@@ -284,6 +297,51 @@ const hqFragment = (() => {
     }
   };
 
+  // What the reader has typed or chosen and not sent outlives an answer that
+  // draws its field again: each field they changed takes their value back,
+  // found by its form's address, its name and its place among fields of that
+  // name. The form being sent takes the server's answer.
+  const FIELDS = "input:not([type=hidden], [type=submit], [type=button], [type=reset], [type=image], [type=file]), textarea, select";
+  const checkable = (field) => field.type === "checkbox" || field.type === "radio";
+  const fieldKey = (field) => {
+    const scope = field.form || field.closest("[id]") || document;
+    const same = within(scope, FIELDS).filter((other) => other.name === field.name);
+    const form = field.form?.id || field.form?.getAttribute("action") || "";
+    return `${form} ${field.name} ${checkable(field) ? field.value : same.indexOf(field)}`;
+  };
+  const stateOf = (field) =>
+    checkable(field)
+      ? field.checked
+      : field.matches("select")
+        ? [...field.options].map((option) => option.selected).join()
+        : field.value;
+  const drawnState = (field) =>
+    checkable(field)
+      ? field.defaultChecked
+      : field.matches("select")
+        ? [...field.options].map((option) => option.defaultSelected).join()
+        : field.defaultValue;
+  const editsOf = (regions, sent) =>
+    new Map(
+      regions
+        .flatMap((region) => within(region, FIELDS))
+        .filter((field) => field.name && (!sent || field.form !== sent) && stateOf(field) !== drawnState(field))
+        .map((field) => [fieldKey(field), stateOf(field)]),
+    );
+  const reapply = (edits, roots) => {
+    if (!edits.size) return;
+    roots.flatMap((root) => within(root, FIELDS)).forEach((field) => {
+      const key = field.name && fieldKey(field);
+      if (!edits.has(key)) return;
+      const value = edits.get(key);
+      if (checkable(field)) field.checked = value;
+      else if (field.matches("select")) {
+        const chosen = value.split(",");
+        [...field.options].forEach((option, at) => { option.selected = chosen[at] === "true"; });
+      } else field.value = value;
+    });
+  };
+
   // What a region draws around its parts, each part reduced to its key.
   const frameOf = (root) => {
     const copy = root.cloneNode(true);
@@ -401,8 +459,12 @@ const hqFragment = (() => {
   //   gone               a region of the page's main, outside a dialog, that
   //                      the answered page no longer draws has left it:
   //                      `hq:gone` is told to it, then it is removed
+  //   sent               the form being sent, whose fields take the answer's
+  //                      values; every other field the reader changed keeps
+  //                      what they typed
   //
-  // Resolves true when the answer was placed, false when it was unchanged.
+  // Resolves true when the answer was placed, false when it was unchanged or
+  // a newer answer stands where it would go.
   // Rejects when it could not be had, with nothing on the page touched.
   const swap = async (target, options = {}) => {
     const groups = regionsOf(target);
@@ -413,10 +475,36 @@ const hqFragment = (() => {
     const url = options.url || single?.dataset.fragment || window.location.href;
     const key = options.busy || regions[0];
     const busy = options.busy ? [options.busy] : regions;
+    // A question nobody pressed for waits for one somebody did on the same
+    // part, whose answer it would otherwise end or overwrite, then asks the
+    // part as that answer left it.
+    const background = options.renew === false && !options.method;
+    const askAgain = () => {
+      const again = single ? (single.isConnected ? single : single.id && document.getElementById(single.id)) : target;
+      return again ? swap(again, options) : false;
+    };
+    const ahead = background && [...out].find((question) => !question.background && overlaps(question.regions, regions));
+    if (ahead) {
+      await ahead.settled;
+      return askAgain();
+    }
 
-    pending.get(key)?.abort();
-    const controller = new AbortController();
-    pending.set(key, controller);
+    // A newer question for the same thing ends the older one.
+    out.forEach((question) => {
+      if (question.key === key) question.controller.abort();
+    });
+    let settle;
+    const question = {
+      key,
+      busy,
+      regions,
+      background,
+      ticket: ++asked,
+      controller: new AbortController(),
+      settled: new Promise((resolve) => { settle = resolve; }),
+    };
+    const { controller } = question;
+    out.add(question);
     busy.forEach((element) => element.setAttribute("aria-busy", "true"));
     try {
       const held = single && !options.method ? shown.get(single) : null;
@@ -465,8 +553,14 @@ const hqFragment = (() => {
         }
         throw error;
       }
+      // An answer to an older question than what the part now shows is not
+      // placed; one nobody pressed for asks again, as the part now stands.
+      if (overtaken(regions, question.ticket) || !regions.some((region) => region.isConnected)) {
+        return background ? askAgain() : false;
+      }
       options.before?.(page);
       const memo = focusOf(regions, options.focus);
+      const edits = editsOf(regions, options.sent);
       const at = [window.scrollX, window.scrollY];
       let roots = [];
       if (options.inner) {
@@ -487,15 +581,18 @@ const hqFragment = (() => {
       if (validator && roots.length === 1) shown.set(roots[0], { url: String(url), validator });
       if (options.title && page.title) document.title = page.title;
       if (options.history === "replace") window.history.replaceState({}, "", landed);
+      stamp(roots, question.ticket);
+      reapply(edits, roots);
       refocus(memo, roots);
       if (window.scrollX !== at[0] || window.scrollY !== at[1]) window.scrollTo(at[0], at[1]);
       announce(roots);
       return true;
     } finally {
-      if (pending.get(key) === controller) {
-        pending.delete(key);
-        busy.forEach((element) => element.removeAttribute("aria-busy"));
-      }
+      out.delete(question);
+      busy.forEach((element) => {
+        if (![...out].some((other) => other.busy.includes(element))) element.removeAttribute("aria-busy");
+      });
+      settle();
     }
   };
 
@@ -734,6 +831,7 @@ const hqFragment = (() => {
         // A press is marked busy on its form, which nobody sees: the region
         // stays as it was drawn until the answer replaces it.
         busy: pressed ? form : undefined,
+        sent: form,
         focus: pressed,
         page: Boolean(pressed),
         // A press refused and sent back to this page is answered with it,

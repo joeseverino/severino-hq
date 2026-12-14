@@ -535,11 +535,15 @@ reaches radios only with Option-Tab, and WebKit stops matching
 matches; a ring drawn on `:focus` would also follow a click in Chromium.
 
 A swap keeps what the reader did: the keyboard stays on the control that was
-pressed, a disclosure with an id stays as it was, the page does not scroll,
-and the region is `aria-busy` while it waits. A newer question for a region
-ends the older one. A question that fails falls back to the link or form it
-enhanced; a post is never sent twice, and says what went wrong beside the
-form. A session that ended says so and offers the way back in. A hidden tab
+pressed, a disclosure with an id stays as it was, a field they changed and
+have not sent keeps what they typed, the page does not scroll, and the region
+is `aria-busy` while it waits. A newer question for a region ends the older
+one, and no answer lands over a part answered to a question asked after it.
+A read nobody pressed for (a live refresh, a placeholder) waits for the
+reader's own question on the same part, and one overtaken asks again, so it
+reads the part as the reader left it. A question that fails falls back to the
+link or form it enhanced; a post is never sent twice, and says what went
+wrong beside the form. A session that ended says so and offers the way back in. A hidden tab
 holds no stream, and one brought back hears what changed while it was away.
 
 Script that needs a part calls `hqFragment.swap(region, {url})`; script that
@@ -550,8 +554,8 @@ landed, or sets up its elements through `hqFragment.each(selector, setup)`.
 That runs once for each element on the page as drawn and in every part placed
 since. *Gates:* `lint:js` (no other script fetches, reads a response as text,
 parses markup or keeps an interval, and the primitive, fragment.js and the
-requests.js it builds on, does each once; no script
-asks the page for an element at load outside `hqFragment.each`);
+requests.js it builds on, does each once; no script asks the page for an
+element at load outside `hqFragment.each`);
 `FragmentPrimitiveTests` (every named part is defined); `FragmentBrowserTests`
 (browser).
 
