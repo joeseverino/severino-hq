@@ -229,8 +229,8 @@
   // Nobody pressed anything for it, so it never takes the page away.
   const refresh = (control, selector) => {
     const region = control.closest(selector);
-    if (region?.dataset.fragment !== undefined && region !== control) return hqFragment.swap(region, { renew: false });
-    return hqFragment.swap([selector], { renew: false });
+    if (region?.dataset.fragment !== undefined && region !== control) return hqFragment.swap(region, { background: true });
+    return hqFragment.swap([selector], { background: true });
   };
 
   // A failure is said where it was asked. A surface that draws the outcome
@@ -276,7 +276,7 @@
       if (isLive(control) || asked.has(control.id)) return;
       if (control.id) asked.add(control.id);
       hqFragment
-        .swap(control, { url: form.action, method: "POST", body: new FormData(form), renew: false })
+        .swap(control, { url: form.action, method: "POST", body: new FormData(form), background: true })
         .catch(() => {});
     });
   };

@@ -176,7 +176,7 @@ const hqFragment = (() => {
     }
   };
 
-  const read = async (url, { name, method, body, renew, signal, validator }) => {
+  const read = async (url, { name, method, body, background, signal, validator }) => {
     const headers = {};
     if (name) headers["X-Fragment"] = name;
     if (validator) headers["If-None-Match"] = validator;
@@ -186,7 +186,7 @@ const hqFragment = (() => {
       headers,
       signal,
       credentials: "same-origin",
-      renewSession: renew,
+      renewSession: !background,
     });
     if (response.status === 304) return { response, page: null };
     // A session that ended under an open tab answers with the sign-in page.
@@ -445,7 +445,8 @@ const hqFragment = (() => {
   //
   //   url, method, body  the question; the region's own address by default
   //   name               the part asked for; the region's own by default
-  //   renew              false for a question nobody pressed anything to ask
+  //   background         true for a question nobody pressed anything to ask,
+  //                      which never takes the page away to renew a session
   //   inner              the answer becomes the region's content, not the region
   //   strict             false lets a selector's matches differ in number: what
   //                      the answer no longer has is removed
@@ -475,15 +476,15 @@ const hqFragment = (() => {
     const url = options.url || single?.dataset.fragment || window.location.href;
     const key = options.busy || regions[0];
     const busy = options.busy ? [options.busy] : regions;
-    // A question nobody pressed for waits for one somebody did on the same
-    // part, whose answer it would otherwise end or overwrite, then asks the
-    // part as that answer left it.
-    const background = options.renew === false && !options.method;
+    // A read nobody pressed for waits for the reader's own question on the
+    // same part, whose answer it would otherwise end or overwrite, then asks
+    // the part as that answer left it. A post is never sent again.
+    const rereads = Boolean(options.background) && !options.method;
     const askAgain = () => {
       const again = single ? (single.isConnected ? single : single.id && document.getElementById(single.id)) : target;
       return again ? swap(again, options) : false;
     };
-    const ahead = background && [...out].find((question) => !question.background && overlaps(question.regions, regions));
+    const ahead = rereads && [...out].find((question) => !question.background && overlaps(question.regions, regions));
     if (ahead) {
       await ahead.settled;
       return askAgain();
@@ -498,7 +499,7 @@ const hqFragment = (() => {
       key,
       busy,
       regions,
-      background,
+      background: Boolean(options.background),
       ticket: ++asked,
       controller: new AbortController(),
       settled: new Promise((resolve) => { settle = resolve; }),
@@ -512,7 +513,7 @@ const hqFragment = (() => {
         name: options.name ?? (names.size === 1 ? [...names][0] : ""),
         method: options.method,
         body: options.body,
-        renew: options.renew ?? true,
+        background: options.background,
         signal: controller.signal,
         validator: held && held.url === String(url) ? held.validator : "",
       });
@@ -556,7 +557,7 @@ const hqFragment = (() => {
       // An answer to an older question than what the part now shows is not
       // placed; one nobody pressed for asks again, as the part now stands.
       if (overtaken(regions, question.ticket) || !regions.some((region) => region.isConnected)) {
-        return background ? askAgain() : false;
+        return rereads ? askAgain() : false;
       }
       options.before?.(page);
       const memo = focusOf(regions, options.focus);
@@ -632,10 +633,10 @@ const hqFragment = (() => {
       const [first] = regions;
       const asking =
         regions.length === 1
-          ? swap(first, { renew: false, gone: true })
+          ? swap(first, { background: true, gone: true })
           : swap(
               regions.map((region) => `#${CSS.escape(region.id)}`),
-              { url: first.dataset.fragment || window.location.href, renew: false, strict: false },
+              { url: first.dataset.fragment || window.location.href, background: true, strict: false },
             );
       asking.catch((error) => {
         if (error.signIn) regions.forEach((region) => fail(region, error));
@@ -692,7 +693,7 @@ const hqFragment = (() => {
       hqEvery(
         () => {
           if (region.isConnected && region.matches("[data-fragment-live]")) {
-            swap(region, { renew: false, gone: true }).catch(() => {});
+            swap(region, { background: true, gone: true }).catch(() => {});
           }
           return false;
         },
@@ -709,7 +710,7 @@ const hqFragment = (() => {
     if (slot.dataset.fragmentLoading) return;
     slot.dataset.fragmentLoading = "true";
     try {
-      await swap(slot, { renew: false });
+      await swap(slot, { background: true });
     } catch (error) {
       fail(slot, error);
       if (!slot.childElementCount) slot.remove();
@@ -904,7 +905,7 @@ const hqFragment = (() => {
   const auto = (form) => {
     const region = regionFor(form);
     if (!region) return;
-    swap(region, { url: form.action, method: "POST", body: new FormData(form), renew: false })
+    swap(region, { url: form.action, method: "POST", body: new FormData(form), background: true })
       .catch(() => {});
   };
 
