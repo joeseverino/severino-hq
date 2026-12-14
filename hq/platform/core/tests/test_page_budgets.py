@@ -4,6 +4,8 @@ from collections import Counter
 
 from django.test import TestCase, override_settings
 
+from hq.domains.control_plane.models import ProviderConnection
+from hq.platform.application.cadence import ask
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
 from hq.platform.application.tests.host_only import host_only
@@ -55,7 +57,11 @@ class StoredPageBudgetTests(TestCase):
     # A failure names every statement sent twice.
     maxDiff = None
 
-    def _costs(self, seeded: Seeded) -> tuple[dict[str, int], dict[str, tuple[int, int]], Counter, Counter, dict]:
+    def _costs(
+        self, seeded: Seeded
+    ) -> tuple[
+        dict[str, int], dict[str, tuple[int, int]], Counter, Counter, dict, tuple[dict[str, int], dict[str, int]]
+    ]:
         # Each size starts as a process that has served no page.
         forget()
         self.client.force_login(seeded.user)
@@ -75,12 +81,19 @@ class StoredPageBudgetTests(TestCase):
                 found[name] = (page_costs.queries(sent), sum(served.values()))
                 if twice := page_costs.repeats(sent):
                     repeated[name] = sorted(twice)
-        return deriving, found, Counter(first), again, repeated
+            # Each page as the release walk measures it, then with a read asked of every
+            # connection, and of each, that no pass has answered yet.
+            walked = {name: page_costs.cost(self.client, urls[name])["queries"] for name in STORED_PAGES}
+            for ref in ProviderConnection.objects.values_list("connection_ref", flat=True).distinct():
+                ask(connection=ref)
+            ask(every=True)
+            pending = {name: page_costs.cost(self.client, urls[name])["queries"] for name in STORED_PAGES}
+        return deriving, found, Counter(first), again, repeated, (pending, walked)
 
     def test_a_page_costs_the_same_at_any_size_asks_each_query_once_and_a_second_visit_derives_nothing(self):
         small, large = at_both_sizes(self._costs)
-        (small_deriving, small_stored, small_first, small_again, small_twice) = small
-        (large_deriving, large_stored, large_first, large_again, large_twice) = large
+        (small_deriving, small_stored, small_first, small_again, small_twice, small_pending) = small
+        (large_deriving, large_stored, large_first, large_again, large_twice, large_pending) = large
 
         self.assertEqual(large_deriving, small_deriving)
         self.assertEqual(large_stored, small_stored)
@@ -88,3 +101,6 @@ class StoredPageBudgetTests(TestCase):
         self.assertLessEqual(max(large_first.values()), READERS)
         self.assertEqual((small_again, large_again), (Counter(), Counter()))
         self.assertEqual((small_twice, large_twice), ({}, {}))
+        # A read waiting on the controller changes what a page's controls say, never what it costs.
+        self.assertEqual(small_pending[0], small_pending[1])
+        self.assertEqual(large_pending[0], large_pending[1])

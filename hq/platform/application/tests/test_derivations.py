@@ -620,6 +620,8 @@ SAMPLES = {
     "dashboard.links": lambda s: _of("outward_links", "offered_links")(),
     "automation.adopting_ends": lambda s: _of("automation_sources", "_ends")(),
     "calendar.mine": lambda s: _of("hq.domains.calendars.services", "entry_events")(*WINDOW),
+    "read_requests.moments": lambda s: _of("read_requests", "_moments")(),
+    "read_requests.pending": lambda s: _of("read_requests", "_pending")(),
     **{
         f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))
         for name in ("certificates", "registrations", "deploys", "containers", "changes")
