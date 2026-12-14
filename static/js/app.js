@@ -66,9 +66,12 @@
   }
 }
 
+// A choice (a box or a select) marked `data-submit-on-change`, or in a form
+// so marked, sends its form as it changes.
 document.addEventListener("change", (event) => {
-  const control = event.target.closest("[data-submit-on-change]");
-  if (control?.form) control.form.requestSubmit();
+  const choice = event.target;
+  if (!choice.matches?.("select, input[type=checkbox], input[type=radio]")) return;
+  if (choice.closest("[data-submit-on-change]")) choice.form?.requestSubmit();
 });
 
 // Dense pages provide only stable section metadata and ordinary fragment
