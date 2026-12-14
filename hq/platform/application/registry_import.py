@@ -294,7 +294,6 @@ def _audit(planned: _Planned, slug: str) -> None:
         type_label=load(planned.kind.model).__name__,
         message=ended(f"Imported {planned.kind.noun} {planned.slug}: {planned.outcome}"),
         metadata={"outcome": planned.outcome, "kept": planned.kept},
-        required=True,
     )
 
 
@@ -374,7 +373,6 @@ def import_registry(command: HQImportCommand, *, principal: Principal) -> HqImpo
                 type_label="Registry",
                 message=(f"Imported {counted(len(projects), 'project')} and {counted(len(assets), 'asset')}."),
                 metadata={"summary": summary},
-                required=True,
             )
             if command.check_only:
                 transaction.set_rollback(True)

@@ -75,39 +75,35 @@ class ControlPlaneConfig(AppConfig):
             ApprovalRequest,
             APPROVAL_AUDIT_LABEL,
             subject=approval_subject,
-            required=True,
         )
         # Who asked for a connection to be read now, and when.
         register_audit(ReadRequest, READ_REQUEST, connection=lambda request: request.connection_ref)
         # Who asked for a dashboard panel to be read now, filed with the other
         # asks for a reading, so the log's one toggle shows or hides them all.
-        register_audit(DashboardRefreshRequest, READ_REQUEST, observation=("completed_at",), required=True)
+        register_audit(DashboardRefreshRequest, READ_REQUEST, observation=("completed_at",))
         # What the dashboard shows, and on which machines, under one label.
-        register_audit(DashboardConfiguration, DASHBOARD, required=True)
+        register_audit(DashboardConfiguration, DASHBOARD)
         register_audit(
             DashboardMachine,
             DASHBOARD,
             subject=lambda placement: Reference(Kind.RESOURCE, placement.machine.key),
-            required=True,
         )
         # What a scan found in the automation source, and who rejected it, under the source's key.
         register_audit(
             SourceProposal,
             "Playbook scan result",
             subject=lambda proposal: Reference(Kind.RESOURCE, proposal.operation.resource.key),
-            required=True,
         )
         # Which commit of it became the catalog HQ runs from, and who adopted it.
         register_audit(AdoptedCatalog, "Adopted playbooks", subject=_source)
         # An operator's rule for what one agent may run.
-        register_audit(CapabilityRule, "Capability policy", required=True)
+        register_audit(CapabilityRule, "Capability policy")
         # A secret handed to one resource: that it was set, never what it holds.
         register_audit(
             SealedSecret,
             "Sealed secret",
             redact=("sealed",),
             subject=lambda secret: Reference(Kind.RESOURCE, secret.resource.key),
-            required=True,
         )
 
 

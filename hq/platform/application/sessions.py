@@ -73,7 +73,6 @@ def sign_out(command: SignOutCommand) -> SessionsEnded:
             message=f"{user} signed out of {counted(len(theirs), 'session')}: the identity provider signed them out",
             metadata={"sessions": len(theirs)},
             user=user,
-            required=True,
         )
     return {"ok": True, "sessions": len(theirs)}
 
