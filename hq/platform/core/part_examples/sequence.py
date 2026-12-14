@@ -147,7 +147,7 @@ def _refused() -> dict[str, object]:
     to clear it: the reason itself drawn beside the disabled press, so a
     refused press never stands alone."""
 
-    return _approve(Standing(IDLE), "Its checks are failing on its head commit.")
+    return _approve(Standing(IDLE), "Its pull request conflicts with its base branch.")
 
 
 def _retry() -> dict[str, object]:
