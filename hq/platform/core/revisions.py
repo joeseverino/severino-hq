@@ -7,6 +7,7 @@ nor a count written from Python after autocommit does (docs/Architecture.md,
 Derived once per change).
 """
 
+import json
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -55,7 +56,11 @@ def counted_tables(connection=default_connection) -> list[str]:
 
 def install(connection=default_connection) -> list[str]:
     """Put the triggers on every counted table, and the audit log's guard
-    (``append_only``); return the tables counted."""
+    (``append_only``); return the tables counted.
+
+    A table no model owns any longer (a deleted model's, an uninstalled
+    extension's) loses its triggers and its revision with them, so only a
+    counted table has a revision to read."""
 
     if connection.vendor != "sqlite":
         return []
@@ -71,6 +76,10 @@ def install(connection=default_connection) -> list[str]:
         for (name,) in cursor.fetchall():
             if name not in wanted:
                 cursor.execute(f"DROP TRIGGER {quote(name)}")
+        cursor.execute(
+            f"DELETE FROM {revision} WHERE name NOT IN (SELECT value FROM json_each(%s))",  # noqa: S608 - a model's own table, quoted
+            [json.dumps(tables)],
+        )
         for table in tables:
             for event in EVENTS:
                 # The table name is a model's own, quoted as an identifier and

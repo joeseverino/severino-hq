@@ -147,16 +147,22 @@ class RevisionTests(TestCase):
         revisions.install()
         self.assertIsNotNone(revisions.read().of([READING]))
 
-    def test_install_drops_a_trigger_for_a_table_no_model_owns(self):
+    def test_install_forgets_a_table_no_model_owns(self):
+        """A deleted model leaves its trigger and its revision behind; once
+        both are gone, the key that moves with every table stands again."""
+
         with connection.cursor() as cursor:
             cursor.execute(
                 f'CREATE TRIGGER "{revisions.TRIGGER_PREFIX}gone_insert" AFTER INSERT ON '
                 f'"{READING}" BEGIN SELECT 1; END'
             )
+        Revision.objects.create(name="gone", value=3)
 
         revisions.install()
 
         self.assertNotIn(f"{revisions.TRIGGER_PREFIX}gone_insert", revisions.read().triggers)
+        with projection_scope():
+            self.assertIsNotNone(derivations.every_revision())
 
 
 class AutocommitRevisionTests(TransactionTestCase):

@@ -482,7 +482,8 @@ it, and a counter never commits apart from its rows.
 
 `hq.platform.core.revisions.install` restores the triggers after every
 `migrate`, since SQLite drops them when a migration rebuilds a table. It also
-creates the cache table. Reading the revisions also reads which triggers exist,
+creates the cache table, and deletes the triggers and revision of a table no
+model owns any longer. Reading the revisions also reads which triggers exist,
 in one statement. A table without its triggers has no revision, and its
 derivations run on every call.
 
