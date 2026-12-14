@@ -152,12 +152,24 @@ class TableComponentTests(LayoutBrowserTests):
         row, and everything the table script sets up after landing still runs."""
 
         self.page.goto(f"{ORIGIN}/projects/#%", wait_until="load")
-        ready = self.page.eval_on_selector_all(
-            self.css(SELECTORS["selectable_table"]), "(tables) => tables.map((table) => table.dataset.selectionReady)"
-        )
+        table = self.css(SELECTORS["selectable_table"])
+        rows = self.page.locator(table).get_by_role("checkbox", name="Select row")
+        row = rows.first
+        row.check()
+        clear = self.page.get_by_role("button", name="Clear selection")
+        self.assertTrue(clear.is_visible())
+        # A live read replaces only the table, leaving the toolbar in place.
+        self.page.evaluate("selector => hqFragment.swap(selector, {url: location.pathname})", table)
+        self.assertTrue(row.is_checked())
+        clear.click()
+        self.assertFalse(row.is_checked())
+        self.assertFalse(clear.is_visible())
+        self.page.get_by_role("checkbox", name="Select all rows").check()
+        self.assertTrue(clear.is_visible())
+        self.assertTrue(rows.evaluate_all("rows => rows.every(row => row.checked)"))
+        row.uncheck()
+        self.assertFalse(self.page.get_by_role("checkbox", name="Select all rows").is_checked())
         self.kept_the_policy()
-        self.assertTrue(ready)
-        self.assertEqual(set(ready), {"true"})
 
     @with_script
     def test_a_table_with_rows_open_is_fitted_as_it_stands_with_them_closed(self):

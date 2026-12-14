@@ -1608,7 +1608,9 @@ written, never parsed for a number or a date. Sections keep their own rows.
 *Gate:* `test_any_table_sorts_by_a_heading`.
 
 Rows selected together (`data-selectable-table`) start with a column of tick-boxes: the heading
-that selects every row, then each row's, keyed by `Row(key=)` (`DataTable(selectable=True)`).
+that selects the rows on this page, then each row's, keyed by `Row(key=)` (`DataTable(selectable=True)`).
+On a list, selection follows those keys across searches, page turns and live reads. Even an
+empty result keeps the count and the controls to copy or clear the selection.
 
 ### partials/_table_toolbar.html (host only)
 
