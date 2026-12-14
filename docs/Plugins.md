@@ -101,28 +101,9 @@ registration.
 ## The golden path
 
 An extension imports host behavior only through `hq_sdk`. Its repository owns the
-domain; the SDK owns integration mechanics:
-
-| Need | Import from |
-| --- | --- |
-| Manifest and navigation | `hq_sdk.plugin` |
-| Finding rules and the findings they raise | `hq_sdk.findings` |
-| Capabilities, principals, strict JSON commands | `hq_sdk.capabilities` |
-| A link to a page or an HQ command | `hq_sdk.workflows` |
-| Read resources, strict filters, search projection | `hq_sdk.resources` |
-| Connections | `hq_sdk.connections` |
-| Capability-gated Django views, a query added to an address | `hq_sdk.web` |
-| Audit attribution and summary events | `hq_sdk.audit` |
-| Work that reaches a network or a provider | `hq_sdk.outbound` |
-| Kept reads and derivations | `hq_sdk.reads` |
-| References to other records | `hq_sdk.references` |
-| A record's row rules, in its `Meta.constraints` | `hq_sdk.rules` |
-| A record's create and edit page, a form's post and a control's press, each running one command | `hq_sdk.writes` |
-| Calendar sources | `hq_sdk.calendar` |
-| A form field that takes files, with the largest it takes | `hq_sdk.forms` |
-| Tables, forms, UI projections, money, global search | the matching `hq_sdk.*` module |
-| Moving rows the host keeps under a renamed capability | `hq_sdk.migrations` |
-| Synthetic siblings and style checks | `hq_sdk.testing` |
+domain; the SDK owns integration mechanics, one module to a job (the manifest,
+findings, capabilities, pages, tables, outbound work, tests and the rest), and
+each module's docstring says which: `head -n 1 hq_sdk/*.py` lists them.
 
 A form that takes files names each field `hq_sdk.forms.FileField` (or
 `MultipleFileField`) with the largest file it takes, and its view names the
@@ -659,9 +640,10 @@ stay in their package even when the host would be their only consumer.
 ### The integration
 
 An integration provider returns one frozen `PluginIntegration` of lazy, typed
-callables for every runtime contribution: capabilities, resources,
-connections, dashboard cards, overview, finding rules, search, calendars, outbound
-work, [read cadences](#how-old-a-reading-may-get), health and [demo data](#demo-data). HQ calls only the one a surface needs. The manifest carries
+callables for every runtime contribution, each a field of the class in
+`hq/platform/application/plugins.py`: capabilities, dashboard cards, finding
+rules, [read cadences](#how-old-a-reading-may-get), [demo data](#demo-data)
+and the rest. HQ calls only the one a surface needs. The manifest carries
 static install, routing, navigation and authority metadata plus exactly one
 executable entry point; an extension never registers a surface on its own. How
 the host compiles these into one graph is in
@@ -788,15 +770,16 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | Field | For |
 | --- | --- |
 | `Finding.gist` | what was read of this one, in a short sentence that answers its title: its numbers, versions, dates, the error it got ("Runs 1.102.3; 1.102.4 is out."). Never why it matters (`why` says that), a restatement of its claim or how HQ works; empty where the title says it all |
-| `Finding.remedies` | the HQ commands that fix it, each a `FindingRemedy`; HQ offers each one the reader may run as a press |
-| `Finding.primary` | the page the work is done on (a short label; a sentence is shown as a sentence) |
+| `Finding.fixes` | what to do about it, in order: a `Does` names an HQ command, which HQ offers as a press to a reader who may run it, and a `Do` says a step in words |
+| `Finding.primary` | the page the work is done on, as `opens(label, url)` |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
 | `Finding.why` | why it is as urgent as its severity says: what was read and what makes that this urgent, in one sentence. Required of every item the queue may show, never a restatement of its rating; the plugin check's `attention-item-says-why` fails a `Finding` built without it |
 | `Finding.clears` | what clears an item a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the panel says it after the why. The plugin check's `threshold-says-what-clears-it` fails a why that names a constant without it |
 
-An item the queue shows with none of a remedy, a step, a page or a held
-request's decision is refused when its source is read, so the source
+An item the queue shows with none of a fix, a step, a remedy, a page or a
+held request's decision is refused when its source is read
+(`checked_attention` in `hq/platform/application/plugins.py`), so the source
 reads as unreadable.
 
 **Capabilities.** HQ validates every `CapabilitySpec` before describing or
