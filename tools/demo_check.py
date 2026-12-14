@@ -938,14 +938,17 @@ class DemoSiteTests(unittest.TestCase):
             page.goto(self.origin + "/action-items/", wait_until="load")
             waiting = int(page.locator("[data-action-count]").first.text_content())
             # A queue row's own Dismiss (action_tags.triage), pressed as a
-            # reader finds it: the button by that name the row shows.
+            # reader finds it, on a row HQ is acting on: a live region of
+            # its own (queue_table), answered as any row's press is.
             dismiss = page.get_by_role("button", name="Dismiss", exact=True)
-            row = page.locator("[data-attention-item]").filter(has=dismiss).first
+            row = page.locator("[data-attention-item][data-fragment-live]").filter(has=dismiss).first
             key = row.get_by_role("button", name="Dismiss", exact=True).get_attribute("value")
             row.get_by_role("button", name="Dismiss", exact=True).click()
-            page.reload(wait_until="load")
-            # Drawn as HQ draws it: under the Dismissed fold, with Restore.
+            # Drawn as HQ draws it, at once and after a reload: under the
+            # Dismissed fold, with Restore.
             kept = page.locator(f'[data-set-aside] [data-attention-item] button[value="{key}"]')
+            expect(kept).to_have_text("Restore")
+            page.reload(wait_until="load")
             expect(kept).to_have_text("Restore")
             expect(page.locator(f'[data-queue] button[value="{key}"]')).to_have_count(0)
             expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))

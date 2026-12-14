@@ -45,9 +45,9 @@
 // region its form holds.
 //
 // A button that posts a form from outside it (`{% button %}` with `post`) needs none of
-// these: it is answered in the nearest region with an id it sits in, and a
-// page's content is one (base.html's `main`), so every such press keeps the
-// page.
+// these: it is answered in the nearest region with an id it sits in that is
+// not live, and a page's content is one (base.html's `main`), so every such
+// press keeps the page.
 //
 // Every link and form above works without this file: it only removes the
 // page load.
@@ -937,11 +937,13 @@ const hqFragment = (() => {
   // The region a press is answered in: the form's own, when the form names
   // one; else, for a button outside its form, the nearest region it sits in
   // that has an id, by which the answer's page is found again, as the page's
-  // content always can be.
+  // content always can be. A live region is passed over: it follows its read
+  // set only while the server draws it so, and what a press changes can move
+  // its part elsewhere (a row dismissed into its fold).
   const submittedTo = (form, submitter) => {
     if (form.dataset.fragmentTarget !== undefined || form.closest("[data-fragment-links]")) return regionFor(form);
     if (!submitter || form.contains(submitter)) return null;
-    return answerable(submitter.closest("[data-fragment][id]"));
+    return answerable(submitter.closest("[data-fragment][id]:not([data-fragment-live])"));
   };
 
   // On the window, so it hears a submit after every listener on the
