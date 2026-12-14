@@ -550,6 +550,43 @@ class OneThreadDerivesTests(TransactionTestCase):
         self.assertEqual(found, [0, 0])
         self.assertEqual(len(calls), 1)
 
+    def test_a_pass_handed_a_requests_answer_still_remembers_the_question(self):
+        here = threading.current_thread()
+        started, release = threading.Event(), threading.Event()
+        awaited = derivations._awaited
+
+        def slow():
+            if threading.current_thread() is not here:
+                started.set()
+                release.wait(10)
+            return _readings()
+
+        def awaiting(key):
+            # The pass waits on the request's answer: let the request finish.
+            release.set()
+            return awaited(key)
+
+        with declared("test.flight.handed", reads=(READING,)) as (register, calls):
+            read = register(slow)
+            with projection_scope():
+                read()
+            _write()
+            found: list[int] = []
+            asking = self._ask_from_another_thread(read, found)
+            self.assertTrue(started.wait(10))
+            with (
+                mock.patch.object(derivations, "GIVES_WAY", 0.01),
+                mock.patch.object(derivations, "_awaited", awaiting),
+                self.assertNoLogs("severino.derivations", "ERROR"),
+            ):
+                derive_ahead()
+            asking.join(10)
+
+            self.assertEqual(found, [1])
+            self.assertEqual([name for name, _variant, _ask in derivations._remembered()], ["test.flight.handed"])
+        # Once before the write, once by the request; the pass was handed its answer.
+        self.assertEqual(len(calls), 2)
+
     def test_a_thread_inside_a_transaction_derives_for_itself(self):
         started, release = threading.Event(), threading.Event()
         here = threading.current_thread()

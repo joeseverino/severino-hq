@@ -294,9 +294,9 @@ def _answer(
     key = None if _UNCACHED.get() else _key(declared, variant)
     value, until, found = _stored_for_the_page(declared, variant, key)
     if not found and (handed := _awaited(key)) is not None:
-        # Another thread derived this very answer and is storing it.
+        # Another thread derived this very answer and stores it under ``key``.
         value, until = handed
-        return value, until, None
+        found = True
     if not found:
         with _deriving(key) as derived, _for_a_request():
             value, until, learned = _compute(declared, args, kwargs)
