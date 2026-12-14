@@ -401,14 +401,6 @@
     }, 250);
   });
 
-  // A box ticked or an option chosen asks at once, as the form's own submit.
-  document.addEventListener("change", (event) => {
-    const control = event.target.closest(
-      "[data-table-toolbar] input[type=checkbox], [data-table-toolbar] select",
-    );
-    control?.form.requestSubmit();
-  });
-
   // "/" focuses search from anywhere on a list page, GitHub-style.
   document.addEventListener("keydown", (event) => {
     if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;

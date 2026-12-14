@@ -180,7 +180,7 @@ def is_report(path):
 # A list's toolbar boxes (a filter's options and its toggles), the sort its
 # server stands at, the links its headings sort by, and the queue's choices.
 _TOOLBAR_BOX = re.compile(r'<input type="checkbox" name="([^"]+)" value="([^"]*)"')
-_DEFAULT_SORT = re.compile(r'<select name="sort">.*?<option value="([^"]*)" selected>', re.DOTALL)
+_DEFAULT_SORT = re.compile(r'<select name="sort"[^>]*>.*?<option value="([^"]*)" selected>', re.DOTALL)
 _SORT_LINK = re.compile(r'<a class="table-sort-link"[^>]* href="([^"]+)"')
 _QUEUE_CHOICES = re.compile(r'<select name="(status|source)"[^>]*>(.*?)</select>', re.DOTALL)
 _OPTION = re.compile(r'<option value="([^"]+)"')
