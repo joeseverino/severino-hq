@@ -302,23 +302,19 @@ const hqFragment = (() => {
     const form = field.form?.id || field.form?.getAttribute("action") || "";
     return `${form} ${field.name} ${checkable(field) ? field.value : same.indexOf(field)}`;
   };
-  const stateOf = (field) =>
-    checkable(field)
-      ? field.checked
-      : field.matches("select")
-        ? [...field.options].map((option) => option.selected).join()
-        : field.value;
-  const drawnState = (field) =>
-    checkable(field)
-      ? field.defaultChecked
-      : field.matches("select")
-        ? [...field.options].map((option) => option.defaultSelected).join()
-        : field.defaultValue;
+  // A field's state as it stands, or as the server drew it (`drawn`).
+  const stateOf = (field, drawn = false) => {
+    const [checked, selected, value] = drawn
+      ? ["defaultChecked", "defaultSelected", "defaultValue"]
+      : ["checked", "selected", "value"];
+    if (checkable(field)) return field[checked];
+    return field.matches("select") ? [...field.options].map((option) => option[selected]).join() : field[value];
+  };
   const editsOf = (regions, sent) =>
     new Map(
       regions
         .flatMap((region) => within(region, FIELDS))
-        .filter((field) => field.name && (!sent || field.form !== sent) && stateOf(field) !== drawnState(field))
+        .filter((field) => field.name && (!sent || field.form !== sent) && stateOf(field) !== stateOf(field, true))
         .map((field) => [fieldKey(field), stateOf(field)]),
     );
   const reapply = (edits, roots) => {
